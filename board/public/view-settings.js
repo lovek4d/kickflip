@@ -127,34 +127,11 @@
 
   create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
     const { $, site } = B;
-    const { esc, fetchJSON, restartNotice, pageCopy, copyNote, downLanding } = BoardUI;
-    // While the board can't be reached, each part reads its last answer here and the whole body turns read only under
-    // the copy line, reopening live once the board answers; a part with no copy waits out a restart, then the body shows
-    // the landing (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md).
-    const settingsBody = $('.settings-body');
-    let readOnly = false;
-    function fromCopy(savedAt) {
-      if (readOnly) return;
-      readOnly = true;
-      settingsBody.inert = true;
-      settingsBody.insertAdjacentHTML('afterbegin', copyNote('Settings', savedAt));
-      // poll: settings-retry
-      B.every(5000, () => { fetchJSON(site.url('api/settings'), { limit: 0 }).then(() => { if (B.alive()) ctx.reload(); }, () => {}); });
-    }
-    function down(e) {
-      if (readOnly || root.classList.contains('down')) return;
-      root.classList.add('down');
-      settingsBody.insertAdjacentHTML('afterbegin', downLanding(e.down));
-    }
-    const saved = (url, r) => { if (r.ok) pageCopy.save(url, r.body); return r; };
-    async function get(url, onWait) {
-      try { return saved(url, await fetchJSON(url, { limit: 0, sleep: B.sleep })); } catch {}
-      const c = await pageCopy.read(url);
-      if (c) { fromCopy(c.savedAt); return { ok: true, status: 200, body: c.body }; }
-      try { return saved(url, await fetchJSON(url, { onWait, sleep: B.sleep })); } catch (e) { down(e); throw e; }
-    }
-    const waitIn = (sel) => () => { $(sel).innerHTML = restartNotice(); };
+    const { esc, restartNotice } = BoardUI;
     const modal = $('#boardSettingsModal');
+    // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
+    const answers = globalThis.BoardAnswers.mount(B, { modal, body: $('.settings-body'), reload: () => ctx.reload() });
+    const waitIn = (sel) => () => { $(sel).innerHTML = restartNotice(); };
     const previous = document.activeElement;
     const unfitModal = BoardDialogs.fitSheet(modal);
     let dismissing = false;
@@ -187,9 +164,8 @@
     let active = [];
     const ACTIVE_HEAD = 'This board still has active work';
     const ACTIVE_FATE = 'Running implementers will be stopped with a note. PRs stay open on GitHub; this board stops polling them.';
-    const loadClosure = async () => {
-      const { body: d } = await get(`/_hub/close-board/${encodeURIComponent(route)}`);
-      if (!B.alive()) return;
+    const closureURL = `/_hub/close-board/${encodeURIComponent(route)}`;
+    const paintClosure = (d) => {
       closure = d;
       closeRow.disabled = false;
       $('#closeBoardReason').textContent = '';
@@ -197,13 +173,16 @@
       active = [...(d.prs || []).map((p) => `PR #${p.pr} (${p.repo}) — ${p.file}/${p.id}`), ...(d.builders || []).map((b) => `${b.label} — ${b.key}`)];
       $('#closeBoardWarning').innerHTML = active.length ? `<h3>${ACTIVE_HEAD}</h3><ul>${active.map((line) => `<li>${esc(line)}</li>`).join('')}</ul><p>${ACTIVE_FATE}</p>` : '';
     };
-    loadClosure().catch(() => { if (B.alive()) $('#closeBoardReason').textContent = 'Could not load Close board. Is the host awake?'; });
+    answers.load(closureURL, paintClosure).catch(() => { if (B.alive()) $('#closeBoardReason').textContent = 'Could not load Close board. Is the host awake?'; });
     B.on(closeRow, 'click', async () => {
       if (closing || closeRow.disabled) return;
       closeRow.disabled = true;
+      // The sheet opens only on a live answer, whatever the row was drawn from.
       try {
-        await loadClosure();
+        const { body: d, saved } = await answers.get(closureURL);
         if (!B.alive()) return;
+        if (saved) throw new Error('Out of reach');
+        paintClosure(d);
         $('#closeBoardError').textContent = '';
         BoardUI.openSheet(closeSheet);
         // Not the red button: a key still held from the row would hold it.
@@ -357,21 +336,21 @@
       $('#boardRepoValue').textContent = repo.github || repo.remote ? `${repo.github || repo.remote} · ${repo.branch || 'Branch not recorded'}` : `Local only, lands don’t push · ${repo.branch || 'main'}`;
       syncPRs();
     };
-    get(repoURL).then(({ body }) => {
-      if (!B.alive()) return;
+    answers.load(repoURL, (body) => {
       repo = body;
       tickets?.render();
       if (tickets) syncTickets();
       showRepo();
       $('#boardRepo').disabled = Boolean(repo.local);
       $('#boardRepoChange').hidden = Boolean(repo.local);
-    }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
+    }, { holds: '#boardRepo, #ticketsForm' }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
     B.on($('#boardRepo'), 'click', () => {
       closeRepo = BoardDialogs.branchSheet({ repo, async save(input) {
         const r = await fetch(repoURL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
         const out = await r.json();
         if (!r.ok) throw new Error(out.error || 'Could not save branch.');
         repo = out;
+        answers.keep(repoURL, out);
         if (!B.alive()) return;
         showRepo();
         loadBuildTargets();
@@ -387,11 +366,12 @@
       if (unsaved()) ticketsForm.setAttribute('data-dirty', '');
       else ticketsForm.removeAttribute('data-dirty');
     }
+    // POST api/settings body, its answer kept for the next open. → {settings, overrides, defaults}
+    const settingsURL = site.url('api/settings');
+    const sendSettings = (body) => answers.send(settingsURL, body, ({ settings, overrides, defaults }) => ({ settings, overrides, defaults }));
     async function postTickets(value) {
       try {
-        const r = await fetch(site.url('api/settings'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tickets: value }) });
-        const out = await r.json();
-        if (!r.ok) throw new Error(out.error || 'Could not save tickets.');
+        const out = await sendSettings({ tickets: value });
         savedTickets = out.settings.tickets || { source: 'none' };
         // Mirror Linear issues shows only while the tickets are in Linear.
         if (auto) { auto = { ...auto, settings: out.settings }; paintOverrides(); }
@@ -458,12 +438,12 @@
       syncPicks();
     }
 
-    get(site.url('api/board'), waitIn('#list')).then(({ body: d }) => {
-      if (!B.alive()) return;
+    const boardURL = site.url('api/board');
+    answers.load(boardURL, (d) => {
       buildKind = d.kind || 'web';
       paintOverrides();
       showReviewers(d.reviewers);
-    }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    }, { holds: '#list, #save', onWait: waitIn('#list'), pick: ({ kind, reviewers }) => ({ kind, reviewers }) }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
 
     B.on($('#list'), 'change', (ev) => {
       const id = ev.target.dataset?.pick;
@@ -477,6 +457,7 @@
       try {
         const out = await BoardUI.waitOn($('#save'), site.send('reviewers', { picks: [...ticked] }));
         status.textContent = 'Saved';
+        answers.keep(boardURL, { reviewers: out.board.reviewers });
         showReviewers(out.board.reviewers);
       } catch (e) { status.textContent = e?.reason || 'Could not send. Is the host awake?'; }
     });
@@ -586,6 +567,7 @@
           const r = await fetch(site.url('api/pause'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pause }) });
           const body = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(body.error);
+          answers.keep(settingsURL, { paused_until: body.paused_until });
           return body;
         })(), { group: pauseBox.querySelectorAll('button') });
         if (!B.alive()) return;
@@ -596,14 +578,16 @@
         if (B.alive()) status.textContent = error.message || 'Could not save. Is the host awake?';
       }
     });
-    get(site.url('api/settings'), waitIn('#overridesStatus')).then(({ body: d }) => {
+    // Linear's teams and the key's state as the ticket editor first reads them, with draw, and asks again, without.
+    const linearAnswer = (url, pick) => async (draw) => (draw ? answers.load(url, draw, { holds: '#ticketsForm', pick }) : pick((await answers.get(url)).body));
+    answers.load(settingsURL, (d) => {
       pauseChoices = d.pause_choices || [];
       paintPause(d.paused_until);
-      if (!B.alive()) return;
       savedTickets = d.settings?.tickets || { source: 'none' };
-      tickets = BoardDialogs.ticketsControl($('#boardTickets'), { value: savedTickets, repo: () => repo.github || '', title: () => ctx.siteTitle || '',
-        loadLinear: async () => (await get('/_hub/api/linear')).body,
-        keyState: async () => (await get('/_hub/api/settings')).body.linear,
+      if (tickets) tickets.set(savedTickets);
+      else tickets = BoardDialogs.ticketsControl($('#boardTickets'), { value: savedTickets, repo: () => repo.github || '', title: () => ctx.siteTitle || '',
+        loadLinear: linearAnswer('/_hub/api/linear', (d) => d),
+        keyState: linearAnswer('/_hub/api/settings', (d) => d.linear),
         change(_value, _valid, { loaded, typing } = {}) {
           if (!loaded) ticketsTouched = true;
           if (typing) syncTickets(); else saveTickets();
@@ -620,15 +604,10 @@
       landing = landingOf(d.settings);
       for (const button of landingButtons()) button.disabled = false;
       syncPRs();
-    }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
+    }, { holds: '#pauseBoard, #ticketsForm, #landingSection, #overrideRows, #buildTarget', onWait: waitIn('#overridesStatus') }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
     // A setting's control keeps its face, disabled with a spinner beside it (ui.js waitOn), while POST api/settings saves
     // it. → {settings, overrides, defaults}
-    const postSettings = (toggle, body, wait) => BoardUI.waitOn(toggle, (async () => {
-      const r = await fetch(site.url('api/settings'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error);
-      return out;
-    })(), wait);
+    const postSettings = (toggle, body, wait) => BoardUI.waitOn(toggle, sendSettings(body), wait);
     // → the saved settings
     const saveToggle = async (toggle, body, wait) => (await postSettings(toggle, body, wait)).settings;
 
@@ -655,12 +634,11 @@
       $('#buildTargetSub').innerHTML = buildTargetSub(buildTarget);
     };
     // A new repo brings its own scripts, so a repo save lists them again.
-    const loadBuildTargets = () => get(site.url('api/build-targets')).then(({ body }) => {
-      if (!B.alive()) return;
-      buildTargets = body.targets;
-      showBuildTargets();
-    }).catch(() => { $('#buildTargetStatus').textContent = 'Could not list the repo’s build scripts. Is the host awake?'; });
-    loadBuildTargets();
+    const targetsURL = site.url('api/build-targets');
+    const paintBuildTargets = ({ targets }) => { buildTargets = targets; showBuildTargets(); };
+    const noBuildTargets = () => { $('#buildTargetStatus').textContent = 'Could not list the repo’s build scripts. Is the host awake?'; };
+    const loadBuildTargets = () => answers.get(targetsURL).then(({ body }) => { if (B.alive()) paintBuildTargets(body); }).catch(noBuildTargets);
+    answers.load(targetsURL, paintBuildTargets, { holds: '#buildTarget' }).catch(noBuildTargets);
     B.on($('#buildTarget'), 'change', async () => {
       const select = $('#buildTarget');
       try {
@@ -678,8 +656,9 @@
 
     // Scripts (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
     // switch again, since both follow the scripts.
-    const reloadPermissions = () => get(site.url('api/permissions')).then(({ ok, body }) => { if (ok && B.alive()) drawPermissions(body); }, () => {});
-    const scripts = globalThis.BoardScripts.mount(B, { get, buildTarget: () => buildTarget, showBuildTargets, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
+    const permissionsURL = site.url('api/permissions');
+    const reloadPermissions = () => answers.get(permissionsURL).then(({ ok, body }) => { if (ok && B.alive()) drawPermissions(body); }, () => {});
+    const scripts = globalThis.BoardScripts.mount(B, { answers, buildTarget: () => buildTarget, showBuildTargets, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
 
     // Description saves on blur, with no Save or Cancel; an empty one is refused and the saved text comes back. The
     // source line says how it was last set (store.mjs readBoardDescription).
@@ -692,16 +671,15 @@
       const day = at ? new Date(at) : null;
       $('#boardDescriptionSource').textContent = SOURCES[source] && day ? `${SOURCES[source]} · ${day.getMonth() + 1}/${day.getDate()}` : '';
     };
-    get(site.url('api/description')).then(({ body }) => { if (B.alive()) showDescription(body); }, () => {});
+    const descriptionURL = site.url('api/description');
+    answers.load(descriptionURL, showDescription, { holds: '#boardDescription' }).catch(() => {});
     B.on(descriptionBox, 'blur', async () => {
       const status = $('#boardDescriptionStatus');
       const want = descriptionBox.value.trim();
       if (want === savedDescription) { descriptionBox.value = want; return; }
       if (!want) { descriptionBox.value = savedDescription; status.textContent = 'A board needs a description'; return; }
       try {
-        const r = await fetch(site.url('api/description'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ description: want }) });
-        const out = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(out.error);
+        const out = await answers.send(descriptionURL, { description: want });
         if (!B.alive()) return;
         showDescription(out);
         status.textContent = 'Saved. The hub routes by it from the next request.';
@@ -745,13 +723,12 @@
     function stillWaiting() {
       if (!B.alive()) return;
       B.toast('Still waiting on the board');
-      get(site.url('api/permissions')).then(({ ok, body }) => { if (ok && B.alive()) drawPermissions(body); }, () => {});
+      reloadPermissions();
     }
-    get(site.url('api/permissions'), waitIn('#permissions')).then(({ ok, body }) => {
-      if (!B.alive()) return;
+    answers.load(permissionsURL, (body, ok) => {
       if (!ok) { permissions.innerHTML = `<p class="muted small">${esc(body.error || 'Could not load permissions.')}</p>`; return; }
       drawPermissions(body);
-    }).catch(() => { if (B.alive()) permissions.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    }, { holds: '#permissions', onWait: waitIn('#permissions') }).catch(() => { if (B.alive()) permissions.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
     B.on(permissions, 'change', async (e) => {
       const toggle = e.target.closest?.('input[data-perm]');
       if (!toggle) return;
@@ -761,9 +738,7 @@
       // The switch spins until the answer is drawn, so it never shows its old face in between
       // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md).
       const saving = (async () => {
-        const r = await fetch(site.url('api/permissions'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, on }) });
-        const out = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(out.error);
+        const out = await answers.send(permissionsURL, { id, on });
         if (!B.alive()) return;
         drawPermissions(out);
         $(`#perm-${id}Status`).textContent = on ? 'Saved. The session runs it without asking.' : 'Saved. The session asks first again.';
@@ -775,19 +750,19 @@
 
     // Saving writes board.json through POST api/rules, whose `rules {scope: "board"}` event wakes Claude to acknowledge
     // the change; replies show below, newest first.
-    get(site.url('api/rules'), waitIn('#rules')).then(({ body: d }) => {
-      if (!B.alive()) return;
-      RulesEditor.mount($('#rules'), {
+    const rulesURL = site.url('api/rules');
+    let rulesEditor = null;
+    answers.load(rulesURL, (d) => {
+      if (rulesEditor) rulesEditor.set(d.board);
+      else rulesEditor = RulesEditor.mount($('#rules'), {
         rules: d.board, buttons: { primary: 'primary', quiet: '', icon: 'ghost' }, empty: 'No rules for this board yet.',
         placeholder: 'Add a rule, such as: Ask before touching main',
         async save(body) {
-          const r = await fetch(site.url('api/rules'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-          const out = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(out.error || 'Could not save. Is the host awake?');
+          const out = await answers.send(rulesURL, body, ({ rules }) => ({ board: rules }));
           return { rules: out.rules, message: out.id ? 'Saved. Claude acknowledges it below.' : 'Nothing changed.' };
         },
       });
-    }).catch(() => { $('#rules').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    }, { holds: '#rules', onWait: waitIn('#rules') }).catch(() => { $('#rules').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
     // Read when the page opens and on each of its board's change signals, which a reply's write sends
     // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md).
     const readReplies = () => site.events({ kind: 'rules' }).then((events) => {
@@ -798,6 +773,7 @@
 
     // Schedules: the CLI adds them; here each is edited (Save sends its text and cadence) or removed, through POST
     // api/schedules, whose answer redraws the list. An open edit marks [data-dirty].
+    const schedulesURL = site.url('api/schedules');
     const schedulesEl = $('#schedules');
     const schedulesStatus = $('#schedulesStatus');
     let schedules = [];
@@ -809,9 +785,7 @@
     async function sendSchedule(body) {
       schedulesStatus.textContent = 'Saving…';
       try {
-        const r = await fetch(site.url('api/schedules'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-        const out = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(out.error || 'Could not save. Is the host awake?');
+        const out = await answers.send(schedulesURL, body);
         if (!B.alive()) return;
         schedules = out.schedules;
         editingSchedule = null;
@@ -819,11 +793,10 @@
         drawSchedules();
       } catch (e) { if (B.alive()) schedulesStatus.textContent = e.message || 'Could not save. Is the host awake?'; }
     }
-    get(site.url('api/schedules'), waitIn('#schedules')).then(({ body }) => {
-      if (!B.alive()) return;
+    answers.load(schedulesURL, (body) => {
       schedules = body.schedules;
       drawSchedules();
-    }).catch(() => { schedulesEl.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    }, { holds: '#schedules', onWait: waitIn('#schedules') }).catch(() => { schedulesEl.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
     B.on(schedulesEl, 'click', (e) => {
       const btn = e.target.closest?.('button[data-act]');
       const id = btn?.closest('[data-schedule]').dataset.schedule;

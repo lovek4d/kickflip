@@ -1,0 +1,20 @@
+# Board Settings draws its saved answers, then the live ones
+
+Board Settings showed Loading… in each part on every open, though this device held every part's last answer: copies showed only while the board was out of reach. The owner chose "Draw the saved answers first, then the live ones".
+
+Supersedes in part [A board out of reach keeps its copy, undimmed, or shows a landing](2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md): only its sentence that copies are shown solely while the board is out of reach, and for Settings only. Out of reach, Settings still shows the copy line, goes read only and reopens live.
+
+## Decision
+
+`settings-answers.js` `load` draws a part's saved answer at once and its live answer when it comes. Loading… shows only with no copy. A live answer equal to the saved one draws nothing; one that differs leaves the scroll and the focus where they are.
+
+- **Nothing is changed or sent off a saved answer.** Each load names the controls it fills, and they are held until its live answer lands, by the hub page's `HubKit.holdUntilLive` ([The hub page paints its last answer at once, and sends wait for the live one](2026-11-17-1700-the-hub-page-paints-its-last-answer-at-once.md)), told which control was tapped. The hold is per part, so one slow answer, such as Linear's, holds only its own. Held controls look the same: a tap gets the hub page's toast, a text box takes no typing, and a select's pick goes back. Scrolling, Done, links and Close board work.
+- **Close board's sheet opens only on a live answer**, which its tap asks for, so the active work it lists is current.
+- **One editor each.** The ticket picker and the rules editor are mounted on the first draw and handed the live answer after it, never mounted again.
+- **A save refreshes the copy**, so the next open doesn't flash the old value.
+- **A copy is `{build, data}`**, as the hub page saves its own, because both read `/_hub/api/settings`: with two shapes under one key, each overwrote a copy the other could use. A copy from another app build is ignored while the board is reachable. A copy saved in the old shape reads as none, until the next open with the board in reach replaces it.
+- **Out of reach, the shell reopens it.** Once the board answers, `shell.js` takes the Settings sheet down and mounts it again over the sheets it was over, with the URL and the board under it left as they are.
+
+## Considered
+
+Holding the whole sheet until every answer is in, as the hub page does with its one answer: Settings reads many, and the slowest would hold them all.

@@ -84,7 +84,7 @@ window.AppShell = (function () {
     // asks since the number in copyVersion, so that follows the save.
     const BUILD = document.documentElement.dataset.build;
     // The hub page's and its settings' answers, which app open also refills after an update (BoardUI.pageCopy.refill).
-    const copies = BoardUI;
+    const ui = BoardUI;
     const HUB_PAGES = ['/_hub/api/hub', '/_hub/api/settings'];
     const syncedAt = new Map();
     const getJSON = (url) => fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url} ${r.status}`))));
@@ -94,7 +94,7 @@ window.AppShell = (function () {
       syncedAt.set(route, Date.now());
       const key = new URL(`/${encodeURIComponent(route)}/`, location.href).href;
       try {
-        const version = await copies.syncCopy(key, BUILD, getJSON);
+        const version = await ui.syncCopy(key, BUILD, getJSON);
         if (version !== null) localStorage.setItem(`site:${route}:copyVersion`, JSON.stringify({ build: BUILD, version }));
       } catch { /* the copy stays as it was until the next change */ }
     }
@@ -189,13 +189,19 @@ window.AppShell = (function () {
       if (!settings?.root.querySelector('[data-dirty]')) { finish(); return; }
       BoardDialogs.confirm('Leave without saving? Your unsaved edits here will be lost.').then((leave) => { if (leave) finish(); });
     }
+    // Settings opened out of reach opens again live once the board answers (settings-answers.js): its sheet alone, over
+    // the sheets it was over, with the URL and the board left as they are.
+    function reopenSettings() {
+      removeSettings();
+      ui.opening('stack', showSettings);
+    }
     function showSettings() {
       if (settings) return;
       const root = document.createElement('div');
       root.className = 'view-settings';
       root.innerHTML = AppViews.settings.markup({}, { siteTitle: titleOf(current.route) });
       current.root.appendChild(root);
-      const v = AppViews.settings.create(root, '/' + encodeURIComponent(current.route), { dismiss: dismissSettings, open: openHere, sidebarChanged: refreshSidebar, siteTitle: titleOf(current.route), signal: signalFor(current.route) });
+      const v = AppViews.settings.create(root, '/' + encodeURIComponent(current.route), { dismiss: dismissSettings, reload: reopenSettings, open: openHere, sidebarChanged: refreshSidebar, siteTitle: titleOf(current.route), signal: signalFor(current.route) });
       settings = { root, v };
       v.mount();
     }
@@ -273,7 +279,7 @@ window.AppShell = (function () {
     // again until it has. auto: a push's ask or the cold load's, whose sheet is an auto-open.
     const paneAsk = (view, href, auto) => {
       const ask = view.kind === 'questions' ? (B) => B.focusQuestion?.(view.id) : (B) => B.openPage?.(href);
-      return auto ? (B) => BoardUI.opening('auto', () => ask(B)) : ask;
+      return auto ? (B) => ui.opening('auto', () => ask(B)) : ask;
     };
     // A newer ask drops the retries of an older one, so a late retry never sets an earlier pick over the later one.
     let asked = 0;
@@ -373,7 +379,7 @@ window.AppShell = (function () {
     show(first);
     if (pane) askPane(pane);
     openStream();
-    if (current?.view.kind !== 'hub') copies.pageCopy.refill(HUB_PAGES, BUILD, getJSON);
+    if (current?.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, BUILD, getJSON);
     (async () => { for (const route of boards()) await keepFresh(route); })();
     addEventListener('visibilitychange', () => { if (!document.hidden) openStream(); });
     addEventListener('pageshow', openStream);

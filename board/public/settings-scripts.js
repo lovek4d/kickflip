@@ -6,7 +6,7 @@
 // repo's; with none, it stays ticked and disabled, and Add to repo files the task that writes the repo's, whose open
 // task a line links in its place. Add build target opens an empty box for build-<target>, which the server keeps once
 // saved. An unsaved box marks #scriptsList [data-dirty].
-(globalThis.BoardScripts ||= {}).mount = (B, { get, buildTarget, showBuildTargets, scriptsChanged }) => {
+(globalThis.BoardScripts ||= {}).mount = (B, { answers, buildTarget, showBuildTargets, scriptsChanged }) => {
   const { $, site } = B;
   const BoardUI = globalThis.BoardUI;
   const { esc } = BoardUI;
@@ -65,19 +65,17 @@
   const savedWords = (name) => (isOff(name) ? `Saved. kickflip’s copy is off, so the repo’s .kickflip/${name} still runs.`
     : name === 'release' ? 'Saved. The next release task’s land runs it.' : name === 'test' ? 'Saved. The next land runs it.'
       : name === buildNameOf(buildTarget()) ? 'Saved. Main rebuilds with it; each task takes it from its next build.' : 'Saved. Pick it under Build target to run it.');
-  get(site.url('api/scripts')).then(({ ok, body }) => {
-    if (!B.alive()) return;
+  const url = site.url('api/scripts');
+  answers.load(url, (body, ok) => {
     if (!ok) { $('#scriptsStatus').textContent = body.error || 'Could not read the scripts.'; return; }
     view = body;
     show();
     showBuildTargets();
-  }).catch(() => { if (B.alive()) $('#scriptsStatus').textContent = 'Could not read the scripts. Is the host awake?'; });
+  }, { holds: '#scriptsList, #scriptAdd' }).catch(() => { if (B.alive()) $('#scriptsStatus').textContent = 'Could not read the scripts. Is the host awake?'; });
   // POST api/scripts body, control waiting on it, then draws the answer once settle() has run. A save or a home's
   // change lists the build targets and Run release script's switch again, since both follow the scripts.
   const post = (control, body, settle = () => {}) => BoardUI.waitOn(control, (async () => {
-    const r = await fetch(site.url('api/scripts'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const out = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(out.error);
+    const out = await answers.send(url, body);
     if (!B.alive()) return;
     view = out;
     settle();

@@ -6,7 +6,7 @@
   "board/domain.mjs": 257321,
   "board/public/style.css": 124459,
   "board/public/ui-cards.js": 66512,
-  "board/public/view-settings.js": 54942,
+  "board/public/view-settings.js": 53811,
   "board/questions.mjs": 78067,
   "board/runs.mjs": 151534,
   "board/server.mjs": 152506,

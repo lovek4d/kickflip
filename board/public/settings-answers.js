@@ -1,0 +1,128 @@
+// Board Settings' answers (view-settings.js, settings-scripts.js): each part draws the answer this device last saved at
+// once, then the live one when it comes, and takes no change until then
+// ([Board Settings draws its saved answers, then the live ones](../../docs/adr/2026-12-18-1215-board-settings-draws-its-saved-answers-then-the-live-ones.md)).
+// A copy is {build, data} in BoardUI.pageCopy under its URL, as the hub page saves its own (hub-kit.js live), since both
+// read /_hub/api/settings. One from another app build shows only while the board is out of reach.
+//
+// Out of reach, a part draws its copy and the whole body turns read only under the copy line, reopening live once the
+// board answers; a part with no copy waits out a restart, then the body shows the landing
+// (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md).
+//
+// Load it after ui-snapshot.js, toasts.js and hub-kit.js. mount(B, {modal, body, reload}) → {load, get, send, keep}.
+(globalThis.BoardAnswers ||= {}).mount = (B, { modal, body, reload }) => {
+  const { root, site } = B;
+  const { fetchJSON, pageCopy, copyNote, downLanding } = globalThis.BoardUI;
+  const build = document.documentElement.dataset.build;
+
+  let readOnly = false;
+  function fromCopy(savedAt) {
+    if (readOnly) return;
+    readOnly = true;
+    body.inert = true;
+    body.insertAdjacentHTML('afterbegin', copyNote('Settings', savedAt));
+    // poll: settings-retry
+    B.every(5000, () => { fetchJSON(site.url('api/settings'), { limit: 0 }).then(() => { if (B.alive()) reload(); }, () => {}); });
+  }
+  function down(e) {
+    if (readOnly || root.classList.contains('down')) return;
+    root.classList.add('down');
+    body.insertAdjacentHTML('afterbegin', downLanding(e.down));
+  }
+
+  // The holds of each load whose live answer is still out: a selector of the controls it fills.
+  const out = new Set();
+  const held = (el) => [...out].some(({ holds }) => holds && el.closest?.(holds));
+  // A held text box takes no typing, and looks the same.
+  const lock = () => { for (const el of root.querySelectorAll('textarea, input')) el.readOnly = held(el); };
+  // A page's own toast would show under the modal.
+  let toasts = null;
+  const toast = (text) => (toasts ||= globalThis.BoardToasts.create(modal)).toast(text);
+  B.atUnmount(() => toasts?.destroy());
+  globalThis.HubKit.holdUntilLive({ ...B, toast }, held);
+  // A select opens before its click, so a held one's pick goes back to the option it was drawn with.
+  B.on(root, 'change', (e) => {
+    if (!held(e.target)) return;
+    e.stopPropagation();
+    e.target.selectedIndex = Math.max(0, [...e.target.options].findIndex((o) => o.defaultSelected));
+  }, true);
+
+  // A selector that finds el again once its part is redrawn: its own names and those of what it sits in.
+  const NAMES = /^(id|name|value|aria-label|data-.*)$/;
+  function pathOf(el) {
+    const path = [];
+    for (let at = el; at !== body; at = at.parentElement) {
+      const names = [...at.attributes].filter(({ name }) => NAMES.test(name)).map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`).join('');
+      if (names) path.unshift(names);
+    }
+    return path.join(' ');
+  }
+  // Runs draw() with the heading or row at the top of the view left where it is, and focus on the control that had it.
+  function inPlace(draw) {
+    const focused = body.contains(document.activeElement) && document.activeElement !== body ? document.activeElement : null;
+    const path = focused && pathOf(focused);
+    const top = body.getBoundingClientRect().top;
+    const mark = [...body.querySelectorAll('h2, #closeBoard')].find((el) => el.getBoundingClientRect().top >= top);
+    const was = mark?.getBoundingClientRect().top;
+    draw();
+    if (mark) body.scrollTop += mark.getBoundingClientRect().top - was;
+    if (path && !focused.isConnected) body.querySelector(path)?.focus({ preventScroll: true });
+  }
+
+  // Each URL's answer as last kept, for a save that answers with part of it.
+  const bodies = new Map();
+  // Saves patch over url's last answer, so the next open draws what a save in Settings changed.
+  function keep(url, patch) {
+    const data = { ...bodies.get(url), ...patch };
+    bodies.set(url, data);
+    pageCopy.saveAnswer(url, build, data);
+  }
+  // POSTs body to url and keeps what kept(answer) takes of the answer, all of it by default. → the answer; a refusal
+  // throws its words, none when the host gave none
+  async function send(url, body, kept = (out) => out) {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error);
+    keep(url, kept(out));
+    return out;
+  }
+  // → {ok, body, saved}, saved true for the copy shown while the board is out of reach
+  async function ask(url, onWait) {
+    const live = async (opts) => ({ ...await fetchJSON(url, { sleep: B.sleep, ...opts }), saved: false });
+    try { return await live({ limit: 0 }); } catch {}
+    const copy = await pageCopy.read(url);
+    if (copy?.body.data) { fromCopy(copy.savedAt); return { ok: true, body: copy.body.data, saved: true }; }
+    try { return await live({ onWait }); } catch (e) { down(e); throw e; }
+  }
+  // url's live answer, its copy saved, for a list read again after a change.
+  async function get(url) {
+    const r = await ask(url);
+    if (r.ok && !r.saved) keep(url, r.body);
+    return r;
+  }
+  // Draws url's answer with paint(pick(body), ok): the saved one at once, then the live one unless it is the same. holds
+  // names the controls that take no change until the live one lands; onWait hears a restart being waited out.
+  // → pick(body) of the live answer, or of the copy while the board is out of reach
+  async function load(url, paint, { holds = '', onWait = undefined, pick = (b) => b } = {}) {
+    const mine = { holds };
+    out.add(mine);
+    lock();
+    let drawn = null, landed = false;
+    const draw = (data, ok) => { inPlace(() => paint(data, ok)); lock(); };
+    pageCopy.read(url).then((copy) => {
+      if (landed || !build || copy?.body.build !== build || !B.alive()) return;
+      const data = pick(copy.body.data);
+      drawn = JSON.stringify(data);
+      draw(data, true);
+    });
+    const r = await ask(url, onWait);
+    const data = pick(r.body);
+    if (!B.alive()) return data;
+    landed = true;
+    if (!r.saved) out.delete(mine);
+    if (!r.ok || JSON.stringify(data) !== drawn) draw(data, r.ok); else lock();
+    // Kept once painted, so a copy is always one this build can draw.
+    if (r.ok && !r.saved) keep(url, r.body);
+    return data;
+  }
+  return { load, get, send, keep };
+};

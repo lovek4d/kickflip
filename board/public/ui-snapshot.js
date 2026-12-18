@@ -42,7 +42,8 @@
   const pageCopy = {
     save: (url, body) => copyStore('pages', 'readwrite', (store) => store.put({ savedAt: new Date().toISOString(), body }, url)).catch(() => {}),
     read: (url) => copyStore('pages', 'readonly', (store) => store.get(url)).then((c) => (typeof c?.savedAt === 'string' ? c : null), () => null),
-    // The hub page's and its settings' copy, {build, data}: the one shape HubKit.live reads and saves.
+    // A copy of one answer, {build, data}: the one shape the hub page, its settings (HubKit.live) and Board settings
+    // (settings-answers.js) read and save.
     saveAnswer: (url, build, data) => pageCopy.save(url, { build, data }),
     // Saves each of urls' answer, from get(url) as syncCopy takes it, where the copy is missing or another build's, so
     // the page opens drawn after an update (shell.js). A failed answer leaves its copy as it was, and a copy this build

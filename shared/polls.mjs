@@ -134,7 +134,7 @@ export const POLLS = Object.freeze([
   { id: 'permission-hook-retry', group: 'backoff', name: 'Permission hook retry', what: 'only while the hub is down; a session waiting on a prompt sleeps between tries', every: 2 * SECOND, runs: 'Hook', where: 'hub/permission-hook.mjs' },
   { id: 'lock-heartbeat', group: 'backoff', name: 'Lock heartbeat', what: 'only while a lock is held, such as a clone or a ticket write', every: 5 * SECOND, runs: 'Hub', where: 'hub/locks.mjs' },
   { id: 'down-retry', group: 'backoff', name: 'Retries while a board is down', what: 'only while the board doesn’t answer', every: 5 * SECOND, runs: 'Each open page', where: 'board/public/app.js' },
-  { id: 'settings-retry', group: 'backoff', name: 'Settings retry', what: 'only while Board settings shows a saved copy', every: 5 * SECOND, runs: 'Each open page', where: 'board/public/view-settings.js' },
+  { id: 'settings-retry', group: 'backoff', name: 'Settings retry', what: 'only while Board settings shows a saved copy', every: 5 * SECOND, runs: 'Each open page', where: 'board/public/settings-answers.js' },
   { id: 'test-progress', group: 'backoff', name: 'Test run progress', what: 'only while a test run runs', every: 2 * MINUTE, runs: 'Each board', where: 'board/test-runs.mjs' },
 ]);
 

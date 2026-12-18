@@ -23,6 +23,9 @@
   // remote, its row can't be picked and says why (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   // With keyState(), Hub's /_hub/api/settings `linear`, as Board Settings passes it, a status word above the list reads
   // its live state (docs/adr/2026-11-04-0227-every-new-card-gets-a-ticket-in-the-boards-current-source.md).
+  // The first loadLinear(draw) and keyState(draw) may draw a saved answer, and the live one, before they resolve with the
+  // live one; a later read passes no draw. set(value) redraws the picker for another value, as Board Settings' live answer
+  // ([Board Settings draws its saved answers, then the live ones](../../docs/adr/2026-12-18-1215-board-settings-draws-its-saved-answers-then-the-live-ones.md)).
   /**
    * @param {any} root
    * @param {Record<string, any>} [options]
@@ -31,7 +34,7 @@
     const BoardUI = globalThis.BoardUI;
     const { esc } = BoardUI;
     /** @type {any} */
-    const draft = { ...value };
+    let draft = { ...value };
     let creating = false, createError = '', destroyed = false, asking = false;
     /** @type {any} */
     let key = null;
@@ -44,10 +47,10 @@
       const on = draft.source === 'linear' && keyWorks();
       return `<div class="tk-status${on ? ' on' : ''}" data-tk-status role="status">${BoardUI.iconText('dot', on ? 'green' : 'grey', statusWord())}</div>`;
     }
-    async function load() {
+    async function load(draw) {
       linear = { loading: true };
       render();
-      linear = await loadLinear().catch((e) => ({ set: true, error: e.message || 'Is the host awake?' }));
+      linear = await loadLinear(draw).catch((e) => ({ set: true, error: e.message || 'Is the host awake?' }));
     }
     const workspace = () => linear?.url_key ?? linear?.workspace ?? draft.workspace;
     const newName = () => (draft.newName ?? title()).trim();
@@ -61,7 +64,8 @@
       : draft.source === 'github' ? Boolean(repo())
       : Boolean(ready() && draft.team && draft.project && (draft.project !== '__new' || (isNew && newName())));
     const pickDefaults = () => {
-      if (draft.source !== 'linear' || !ready()) return;
+      // A drawn list may be a saved one, which can lack the project the board is on.
+      if (draft.source !== 'linear' || !ready() || linear.drawn) return;
       if (!linear.teams?.some((t) => t.key === draft.team)) draft.team = linear.teams?.[0]?.key;
       if (draft.project === '__new' || linear.projects?.some((p) => p.id === draft.project && p.team === draft.team)) return;
       draft.project = isNew ? '__new' : linear.projects?.find((p) => p.team === draft.team)?.id;
@@ -95,8 +99,11 @@
       const body = detail(source);
       return `<div class="tk-item" data-tk-item="${source}"><button type="button" class="tk-row" data-tk-source="${source}" aria-pressed="${draft.source === source}"${off ? ' aria-disabled="true"' : ''}>${MARKS[source]()}<span class="tk-words"><b>${name}</b><span class="tk-means">${off ? 'Needs a repo on GitHub.' : means}</span></span><span class="tk-dot" aria-hidden="true"></span></button>${body && `<div class="tk-detail">${body}</div>`}</div>`;
     }
+    let shown = '';
     function render() {
-      root.innerHTML = `${status()}<div class="tk-list" role="group" aria-label="External tickets">${ROWS.map(row).join('')}</div>`;
+      const html = `${status()}<div class="tk-list" role="group" aria-label="External tickets">${ROWS.map(row).join('')}</div>`;
+      if (html === shown) return;
+      root.innerHTML = shown = html;
       if (draft.source === 'linear' && ready()) {
         root.querySelector('[data-tk="team"]').value = draft.team || '';
         root.querySelector('[data-tk="project"]').value = draft.project || '';
@@ -160,11 +167,17 @@
     root.addEventListener('click', click);
     root.addEventListener('input', input);
     root.addEventListener('change', input);
-    render();
-    if (draft.source === 'linear' && !linear) load().then(() => { if (destroyed) return; pickDefaults(); render(); change(read(), valid(), { loaded: true }); });
+    function start() {
+      render();
+      if (draft.source !== 'linear' || linear) return;
+      const draw = (lists) => { if (destroyed) return; linear = { ...lists, drawn: true }; render(); };
+      load(draw).then(() => { if (destroyed) return; pickDefaults(); render(); change(read(), valid(), { loaded: true }); });
+    }
+    start();
     // Without an answer there is no status word.
-    if (keyState) keyState().then((state) => { if (destroyed) return; key = state; render(); }, () => {});
-    return { read, valid, render, nameChanged() {
+    const drawKey = (state) => { if (destroyed) return; key = state; render(); };
+    if (keyState) keyState(drawKey).then(drawKey, () => {});
+    return { read, valid, render, set(next) { draft = { ...next }; pickDefaults(); start(); }, nameChanged() {
         const field = root.querySelector('[data-tk="newName"]');
         if (field && draft.newName === undefined) field.value = title();
       },

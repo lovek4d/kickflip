@@ -256,6 +256,8 @@
   function openSheet(sheet, { modal = true, auto = false, centred = false } = {}) {
     auto ||= how === 'auto';
     centred &&= globalThis.matchMedia('(min-width: 900px)').matches;
+    // A sheet taken off the page just now is in the stack until its close event, and can't show again.
+    for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet.isConnected === false) unstack(at);
     const over = opensOver({ auto }) || (centred && layers.length > 0);
     const own = () => layers.find((l) => l.sheet === sheet && !l.page);
     if (sheet.open && !own()) return;

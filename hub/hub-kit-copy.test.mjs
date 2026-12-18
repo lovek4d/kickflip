@@ -97,9 +97,13 @@ test('until the live answer is in, every button, checkbox and form submit is hel
   assert.equal(tap('submit', el('#sheet')), false, 'the New task box sends through the outbox');
   assert.equal(tap('click', el()), false, 'a tap on text is not a control');
   assert.equal(toasts.length, 4);
+  assert.equal(tap('click', el('[data-dur-at]')), true, 'a pause’s Custom field, whose picker posts as it closes');
   waiting = false;
   assert.equal(tap('click', el('button')), false);
   assert.equal(tap('submit', el()), false);
+  const [live, saved] = [el('button'), el('button')];
+  HubKit.holdUntilLive(B, (target) => target === saved);
+  assert.deepEqual([tap('click', live), tap('click', saved)], [false, true], 'a page can hold part by part');
 });
 
 test("a hub load nothing answers is aborted at the board's load limit, ending as offline so the next load goes out", async () => {
