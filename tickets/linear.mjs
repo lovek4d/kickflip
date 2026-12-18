@@ -5,7 +5,7 @@
 // Every request goes to KICKFLIP_LINEAR_URL when it is set, else Linear's GraphQL API, through the fetch passed in.
 import { aToZ } from '../shared/a-to-z.mjs';
 import { readSecret, writeSecret } from '../hub/secrets.mjs';
-import { noteOurs } from '../hub/our-posts.mjs';
+import { isOurs, noteOurs } from '../hub/our-posts.mjs';
 
 export class LinearError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
@@ -22,7 +22,12 @@ const endpoint = () => process.env.KICKFLIP_LINEAR_URL || 'https://api.linear.ap
 export const NEWS_ISSUES = 50;
 export const NEWS_HISTORY = 10;
 export const NEWS_HISTORY_READS = 20;
-const HISTORY_FIELDS = 'nodes { createdAt actor { name } fromState { name } toState { name } fromAssignee { name } toAssignee { name } fromTitle toTitle } pageInfo { hasNextPage endCursor }';
+const HISTORY_FIELDS = 'nodes { id createdAt actor { name } fromState { name } toState { id name } fromAssignee { name } toAssignee { id name } fromTitle toTitle } pageInfo { hasNextPage endCursor }';
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md): an edit of
+// ours is noted as the history entry it made, the field it set and the id of the value it set. Linear groups nearby edits
+// into one entry, so one the owner changes again, or whose title they change, is theirs in that field.
+const editKey = (entry, field, value) => `${entry}:${field}:${value}`;
+const EDIT_HISTORY = 'history(first: 10) { nodes { id toState { id } toAssignee { id } } }';
 
 export function readLinearKey(home) {
   const saved = readSecret('linear', home);
@@ -98,11 +103,14 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       return { ...d.projectCreate.project, team: t.key };
     },
     // project is the source's project, by id or name; assignee a user id the issue is assigned to; parent the TEAM-n it
-    // is a sub-issue of. → {identifier, url}
+    // is a sub-issue of. The issue goes under an id made here and noted as ours first, as a comment does (postComment).
+    // → {identifier, url}
     async createIssue({ team: teamKey, project, title, description, assignee, parent }) {
       const t = await team(teamKey);
       const parentId = parent && (await call('query($id: String!) { issue(id: $id) { id } }', { id: parent })).issue.id;
-      const input = { teamId: t.id, projectId: projectOf(t, project).id, title, ...(description ? { description } : {}), ...(assignee ? { assigneeId: assignee } : {}), ...(parentId ? { parentId } : {}) };
+      const id = crypto.randomUUID();
+      const input = { id, teamId: t.id, projectId: projectOf(t, project).id, title, ...(description ? { description } : {}), ...(assignee ? { assigneeId: assignee } : {}), ...(parentId ? { parentId } : {}) };
+      await noteOurs('linear', id);
       const d = await call('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { identifier url } } }', { input });
       if (!d.issueCreate.success) throw new LinearError('Linear did not create the issue.');
       return d.issueCreate.issue;
@@ -155,7 +163,7 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     // every one, oldest first: one query for them all whatever their count, read 100 a page by the page's cursor. Throws
     // when any page fails, so a reader's mark stays put until every page has read.
     // → [{id, body, createdAt, url, issue: its identifier, project: its issue's project's id or null, author: the
-    // writer's {id, name}, or null}]
+    // writer's {id, name}, or null, ours: whether kickflip posted it}]
     async issueComments({ projects = [], tickets = [] }, { since }) {
       const filter = { issue: { or: [...projects.map((p) => ({ project: projectFilter(p) })), ...tickets.map(ticketFilter)] }, createdAt: { gt: since } };
       const nodes = [];
@@ -165,7 +173,7 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
         if (!page.pageInfo.hasNextPage) break;
         after = page.pageInfo.endCursor;
       }
-      return nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
+      return nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null, ours: isOurs({ place: 'linear', id: c.id }) }))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
     // [The ticket feed carries state, assignee and title changes](../docs/adr/2026-12-09-0224-the-ticket-feed-carries-state-assignee-and-title-changes.md)
@@ -176,14 +184,14 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     // reaches since: nothing here leans on the order Linear lists history in. Linear multiplies nested page sizes into a
     // query's complexity, and each query's pages stay well under its limit. A state set as the issue was made, from
     // none, is no change. Throws when any page fails, so a reader's mark stays put until every page has read.
-    // → [{identifier, title, url, createdAt, project: its id or null, creator: name or null, changes: [{field: state |
-    // assignee | title, from, to: a name or title, or null, by: the actor's name, or null for an integration's, at}],
-    // oldest first}], oldest created first
+    // → [{identifier, title, url, createdAt, project: its id or null, creator: name or null, ours: whether kickflip
+    // created it, changes: [{field: state | assignee | title, from, to: a name or title, or null, by: the actor's name,
+    // or null for an integration's, at, ours: whether kickflip made it}], oldest first}], oldest created first
     async ticketNews({ projects = [], tickets = [] }, { since }) {
       const filter = { or: [...projects.map((p) => ({ project: projectFilter(p) })), ...tickets.map(ticketFilter)], updatedAt: { gt: since } };
       const issues = [];
       for (let after = null; ;) {
-        const { issues: page } = await call(`query($filter: IssueFilter!, $after: String) { issues(first: ${NEWS_ISSUES}, after: $after, orderBy: updatedAt, filter: $filter) { nodes { identifier title url createdAt project { id } creator { name } history(first: ${NEWS_HISTORY}) { ${HISTORY_FIELDS} } } pageInfo { hasNextPage endCursor } } }`, { filter, after });
+        const { issues: page } = await call(`query($filter: IssueFilter!, $after: String) { issues(first: ${NEWS_ISSUES}, after: $after, orderBy: updatedAt, filter: $filter) { nodes { id identifier title url createdAt project { id } creator { name } history(first: ${NEWS_HISTORY}) { ${HISTORY_FIELDS} } } pageInfo { hasNextPage endCursor } } }`, { filter, after });
         issues.push(...page.nodes.map((i) => ({ ...i, entries: [...i.history.nodes], more: i.history.pageInfo })));
         if (!page.pageInfo.hasNextPage) break;
         after = page.pageInfo.endCursor;
@@ -201,11 +209,11 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
           round.forEach((i, n) => { i.entries.push(...d[`h${n}`].history.nodes); i.more = d[`h${n}`].history.pageInfo; });
         }
       }
-      const changesOf = (h) => [['state', h.fromState?.name, h.toState?.name], ['assignee', h.fromAssignee?.name, h.toAssignee?.name], ['title', h.fromTitle, h.toTitle]]
+      const changesOf = (h) => [['state', h.fromState?.name, h.toState?.name, h.toState?.id], ['assignee', h.fromAssignee?.name, h.toAssignee?.name, h.toAssignee?.id], ['title', h.fromTitle, h.toTitle]]
         .filter(([field, from, to]) => (from ?? null) !== (to ?? null) && !(field === 'state' && !from))
-        .map(([field, from, to]) => ({ field, from: from ?? null, to: to ?? null, by: h.actor?.name ?? null, at: h.createdAt }));
+        .map(([field, from, to, value]) => ({ field, from: from ?? null, to: to ?? null, by: h.actor?.name ?? null, at: h.createdAt, ours: isOurs({ place: 'linear', id: editKey(h.id, field, value) }) }));
       return issues.map((i) => ({
-        identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, project: i.project?.id ?? null, creator: i.creator?.name ?? null,
+        identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, project: i.project?.id ?? null, creator: i.creator?.name ?? null, ours: isOurs({ place: 'linear', id: i.id }),
         changes: i.entries.filter((h) => h.createdAt > since).flatMap(changesOf).sort((a, b) => a.at.localeCompare(b.at)),
       })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
@@ -218,8 +226,9 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       } catch (e) { if (e.notFound) return null; throw e; }
     },
     async assignIssue(identifier, assignee) {
-      const d = await call('mutation($id: String!, $assigneeId: String!) { issueUpdate(id: $id, input: { assigneeId: $assigneeId }) { success } }', { id: identifier, assigneeId: assignee });
+      const d = await call('mutation($id: String!, $assigneeId: String!) { issueUpdate(id: $id, input: { assigneeId: $assigneeId }) { success issue { ' + EDIT_HISTORY + ' } } }', { id: identifier, assigneeId: assignee });
       if (!d.issueUpdate.success) throw new LinearError('Linear did not assign the issue.');
+      await noteEdit(identifier, d.issueUpdate.issue, 'assignee', assignee);
     },
     // Moves issue, as issue() read it, toward target, one way: its team's states are looked up only for a move forward.
     // → the state's name when the issue moved, else null (there or past it, or no state fits the target).
@@ -235,10 +244,23 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       return setState(issue, state);
     },
   };
+  // Notes an edit that set field (state or assignee) to value as ours, by the newest history entry that changes field,
+  // read from the edit's own answer, or once more when that doesn't hold it yet. An edit neither read shows stays
+  // unnoted, and the edit itself stands whatever the second read does.
+  async function noteEdit(identifier, answered, field, value) {
+    const to = field === 'state' ? 'toState' : 'toAssignee';
+    const entryOf = (issue) => {
+      const newest = issue?.history.nodes.find((h) => h[to]);
+      return newest?.[to].id === value ? newest.id : null;
+    };
+    const entry = entryOf(answered) ?? entryOf((await call(`query($id: String!) { issue(id: $id) { ${EDIT_HISTORY} } }`, { id: identifier }).catch(() => null))?.issue);
+    if (entry) await noteOurs('linear', editKey(entry, field, value));
+  }
   // → the state's name
   async function setState(issue, state) {
-    const d = await call('mutation($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success } }', { id: issue.identifier, stateId: state.id });
+    const d = await call(`mutation($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success issue { ${EDIT_HISTORY} } } }`, { id: issue.identifier, stateId: state.id });
     if (!d.issueUpdate.success) throw new LinearError('Linear did not move the issue.');
+    await noteEdit(issue.identifier, d.issueUpdate.issue, 'state', state.id);
     return state.name;
   }
   return api;

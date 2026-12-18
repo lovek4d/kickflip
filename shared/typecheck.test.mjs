@@ -305,7 +305,7 @@ const CEILINGS = {
   'shared/tailscale.mjs': 5,
   'shared/tailscale.test.mjs': 2,
   'shared/temp-dir.test.mjs': 1,
-  'shared/test-helpers.mjs': 35,
+  'shared/test-helpers.mjs': 30,
   'shared/usage-gate.mjs': 8,
   'shared/usage-gate.test.mjs': 1,
   'starter/public/claude.js': 3,

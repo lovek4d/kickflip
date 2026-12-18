@@ -7,16 +7,31 @@ through `boardPosts`. A comment one listener posted was heard by every other as 
 on a board's issue woke that board, and a board's comments reached a following session.
 
 - **One module.** `hub/our-posts.mjs` owns it: `noteOurs(place, id)` where a post goes out, and
-  `isOurs({place, id, text, mine})` at every reader.
-- **Noted at one spot per place.** Linear: the client's `postComment` (`tickets/linear.mjs`), which every Linear comment
+  `isOurs({place, id, text, mine})` where a place is read.
+- **The read functions tag entries.** Each function that turns what a place answers into entries sets `ours: true` or
+  `false` on every one: Linear's `issueComments` and `ticketNews`, GitHub's `fetchPR`, `fetchPRs` (its issue feed
+  included), `reviewsSince` and `prForReview`, and the Slack poll's `taggedReads`. Every other reader takes the field and
+  none calls `isOurs`, which a test in `hub/our-posts.test.mjs` holds, so a new reader can't forget to ask. Slack is
+  tagged in the poll rather than the connector because one call both posts and reads: the sends are noted first.
+- **What a reader does with ours is its own.** A comment of ours is passed over by every listener. A ticket or change of
+  ours reaches a session's feed marked `ours`, printed "by kickflip", since a session wants to know the ticket moved.
+  `review post` refuses only for a newer review or comment not ours, and `review overlap` marks ours "(kickflip)".
+- **Comments are noted at one spot per place.** Linear: the client's `postComment` (`tickets/linear.mjs`), which every Linear comment
   goes through, a board's, the hub's or a session's. It makes the comment's id (a UUID v4, which Linear's
   `CommentCreateInput` takes), notes it, then posts, so a poll that reads the comment before the post returns already
   knows it. A post that fails keeps its id noted: Linear may have made the comment all the same (a timed-out request),
   an id never used again harms nothing, and it ages out as any entry does. Slack: the poll's `recordSends`, which records every message the
   connector posted, queued ones included, noting its ts before its record; a reaction's ts is the message it went on,
   so it is not noted.
+- **Linear's created issues and edits are noted too.** `createIssue` makes the issue's id and notes it first, as a comment
+  does. An edit takes no id of ours, so `assignIssue` and the state moves note it afterwards, as
+  `<history entry's id>:<state | assignee>:<id of the value set>`. The entry comes from the edit's own answer, or from one
+  more read when it isn't there yet. The entry's id alone is not enough: Linear groups nearby changes into one entry, so
+  the owner's own change just after ours can share it. With the field and value in the key, what they change reads as
+  theirs.
 - **GitHub notes nothing.** Every post Claude writes there carries `CLAUDE_MARK`, so the owner's post carrying it is ours.
-  The marker moved into the module; `hub/pr-report.mjs` re-exports it.
+  The marker moved into the module; `hub/pr-report.mjs` re-exports it. The owner's logins are the account the read runs as
+  and, in the hub's one check for every board, each board's own.
 - **The sign-off decides nothing.** A Slack message goes by its noted ts alone; the sign-off stays on LLM-written posts
   as words for people ([our posts are told by their recorded ids, never by the signature](2026-12-16-1519-our-posts-are-told-by-their-recorded-ids-never-by-the-signature.md),
   which dropped the fallback this first kept).
@@ -31,3 +46,7 @@ Gaps that stay:
 
 - A Slack thread one of our posts opened before the record began is not known as ours to DM intake, which knew it from
   the boards' stored timestamps; an @kickflip reply in such a thread files as an ask.
+- An edit to a Linear issue reads as the owner's when a poll reads it before it is noted, or when neither the edit's
+  answer nor the second read shows its history entry.
+- An assign, close or reopen kickflip makes on a GitHub issue reads as the owner's: a timeline event holds no text to
+  carry the marker.

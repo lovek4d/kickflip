@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchPR, fetchPRs, reportOf, checksPassed, githubLogin, PR_VIEW_FIELDS, PR_BATCH } from './pr-report.mjs';
-import { fakeGh, prView, writePR, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeRate, writeTimeout, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
+import { fetchPR, fetchPRs, prForReview, reportOf, reviewsSince, checksPassed, githubLogin, PR_VIEW_FIELDS, PR_BATCH } from './pr-report.mjs';
+import { fakeGh, prView, writePR, writePRFiles, writeMergeBase, writeUser, writeIssueComments, writeIssueFeed, writeReviewComments, writeReviews,writeRate, writeTimeout, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = tempDir('pr-report-');
@@ -48,7 +48,7 @@ test('labels and maps each REST event shape, drops Claude and bots, and merges b
   ]);
   writeReviewComments(dir, 7, [{ ...comment(8, 'bea', '2026-10-23T11:00:30Z'), path: 'app.mjs', line: 12, in_reply_to_id: 88 }]);
   writeReviews(dir, 7, [{ id: 9, user: { login: 'ann' }, submitted_at: '2026-10-23T11:00:15Z', body: '', state: 'APPROVED' }]);
-  const fetched = await fetchPR(input);
+  const fetched = await fetchPR({ ...input, login: 'owner' });
   const copy = structuredClone(fetched);
   const report = reportOf(fetched, { ...input, me: 'owner' });
   assert.deepEqual(report.events, [
@@ -178,6 +178,40 @@ test('cards on several boards share one read of their PR while different logins 
   assert.equal(poll.watched, 1);
   assert.deepEqual(queried(dir), [[], ['o/r#7']]);
   assert.deepEqual((await checkGitHub({ every: 5, manifest })).events, []);
+});
+
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+test("every review, comment and issue a GitHub read returns says whether it is kickflip's own: one of its logins' with the marker", async () => {
+  const at = '2026-10-23T11:00:00Z';
+  const mark = 'Done\n\n<!-- claude-bridge -->';
+  const three = (id) => [comment(id, 'owner', at, mark), comment(id + 1, 'owner', at), comment(id + 2, 'ann', at, mark)];
+  writeUser(dir, { login: 'owner' });
+  writeIssueComments(dir, 7, three(1));
+  writeReviewComments(dir, 7, three(11).map((c) => ({ ...c, path: 'app.mjs' })));
+  writeReviews(dir, 7, three(21).map((r) => ({ ...r, submitted_at: at, state: 'COMMENTED' })));
+  writePRFiles(dir, 7, []);
+  writeMergeBase(dir, 7, 'base');
+  const want = [true, false, false];
+  const ours = (list) => list.map((e) => e.ours);
+  const shown = ({ issueComments, reviewComments, reviews }) => [issueComments, reviewComments, reviews].map(ours);
+  assert.deepEqual(shown(await fetchPR(input)), [want, want, want]);
+  assert.deepEqual(shown(await fetchPR({ ...input, login: 'ann' })), [[false, false, true], [false, false, true], [false, false, true]], "the board's own login");
+  writeIssueFeed(dir, 'o/r', [{ number: 3, title: 'Ours', url: 'https://github.com/o/r/issues/3', createdAt: at, author: { login: 'owner' }, body: mark, comments: three(31) },
+    { number: 4, title: 'Theirs', url: 'https://github.com/o/r/issues/4', createdAt: at, author: { login: 'owner' }, body: 'By hand', comments: [] }]);
+  const feeds = [{ repo: 'o/r', since }];
+  const all = await fetchPRs([{ repo: 'o/r', pr: 7 }], [], [], feeds);
+  assert.deepEqual(shown(all.results[0]), [want, want, want]);
+  assert.deepEqual(all.feeds['o/r'].map((i) => [i.ours, ours(i.comments)]), [[true, want], [false, []]]);
+  const both = await fetchPRs([{ repo: 'o/r', pr: 7 }], [], [], feeds, ['ann']);
+  assert.deepEqual(shown(both.results[0])[0], [true, false, true], "a board's login beside the query's own");
+  const byLogin = (list) => list.map((e) => [e.kind, e.login, e.ours]).sort();
+  const expected = (kinds) => kinds.flatMap((kind) => [[kind, 'ann', false], [kind, 'owner', false], [kind, 'owner', true]]).sort();
+  assert.deepEqual(byLogin(await reviewsSince(input)), expected(['comment', 'comment', 'review']));
+  assert.deepEqual(byLogin((await prForReview({ repo: 'o/r', pr: 7, login: undefined })).said), expected(['comment', 'inline', 'review']));
+  writeIssueComments(dir, 7, []); writeReviewComments(dir, 7, []); writeReviews(dir, 7, []);
+  fs.unlinkSync(path.join(dir, 'calls.jsonl'));
+  await fetchPR(input);
+  assert.ok(!calls(dir).some((a) => a[1] === 'user'), 'with no marked post, no login is looked up');
 });
 
 test('fetchPRs reads a batch of PRs in one GraphQL query, in the shapes reportOf reads, with the login and points left', async () => {

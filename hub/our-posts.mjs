@@ -1,11 +1,15 @@
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
-// kickflip posts as the owner on Linear, Slack and GitHub and reads each place back, so every reader asks here whether a
-// post is ours before it takes it as the owner's (or anyone's) word. Each post is noted where it goes out, at one spot
-// per place: the Linear client's postComment (tickets/linear.mjs), before it posts, and the Slack poll's recordSends
-// (slack-poll.mjs), once the call answers with the message's ts and before its record.
+// kickflip posts as the owner on Linear, Slack and GitHub and reads each place back. The functions that read a place ask
+// here whether each entry is ours and return it with the answer, as ours: true or false: the Linear client's issueComments
+// and ticketNews (tickets/linear.mjs), the PR reads and the issue feed (pr-report.mjs), and the Slack poll
+// (slack-poll.mjs). Every other reader takes that field.
+// Each post is noted where it goes out: by the Linear client, a comment and a created issue before it goes, and an edit
+// under its history entry's key once Linear answers; and by the Slack poll's recordSends, once the call answers with the
+// message's ts and before its record.
 // GitHub notes nothing: each post Claude writes there carries CLAUDE_MARK in its body, written as the owner.
-// ~/.claude/kickflip/our-posts.json {linear: {<comment id>: at}, slack: {<message ts>: at}}, written under its lock by
-// any process; an entry stays KEEP_DAYS, dropped by age rather than once read, since several listeners read one post.
+// ~/.claude/kickflip/our-posts.json {linear: {<a comment's id, an issue's id or an edit's key>: at}, slack: {<message
+// ts>: at}}, written under its lock by any process; an entry stays KEEP_DAYS, dropped by age rather than once read, since
+// several listeners read one post.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,8 +46,8 @@ export function noteOurs(place, id, now = new Date()) {
   });
 }
 
-// Whether a post read back on place is one of ours. Linear and Slack go by the noted id (a comment's id, a message's
-// ts) alone; the signature is words for people and decides nothing. GitHub goes by the owner's own post (mine)
+// Whether a post read back on place is one of ours, for the function that reads the place. Linear and Slack go by the
+// noted id alone; the signature is words for people and decides nothing. GitHub goes by the owner's own post (mine)
 // carrying CLAUDE_MARK in its text.
 /** @param {{ place: string, id?: string, text?: string, mine?: boolean }} post */
 export function isOurs({ place, id = undefined, text = '', mine = false }) {

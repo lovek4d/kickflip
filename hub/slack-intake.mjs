@@ -8,7 +8,7 @@
 // each as "<name>: <text>". Its from names the Slack thread, {channel, thread_ts, ts, reacted}, reacted the received
 // status's emoji (statusEmojis), the reaction the task's status then adds to
 // (docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md).
-// Not filed: a group DM or channel, Slackbot's notices and a bot's or app's posts, our own posts (our-posts.mjs isOurs),
+// Not filed: a group DM or channel, Slackbot's notices and a bot's or app's posts, our own posts (ours, as the poll marks them),
 // a thread already filed, and a thread one of our posts opened, such as a board's day thread, where an @kickflip is a
 // slack-question (review-send.mjs hearReviews). Each is still moved past. A thread is already filed when intake filed
 // it, or when any board's ask came from that thread or permalink, whatever its task became, so nothing is filed twice;
@@ -20,7 +20,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { appendEvent, isListening, listBoards, readJSON, saveJSON } from './boards.mjs';
 import { readSlack, statusEmojis, slackMarkdown } from './slack.mjs';
-import { isOurs } from './our-posts.mjs';
 import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
@@ -43,7 +42,7 @@ export function askReads(now = new Date()) {
 }
 
 // Files each new kickflip DM the call found as a queued request, which the router then routes at once. asks: the call's
-// asks. → {filed: ['<name> in <channel>: <link>'], skipped: ['<link>: a thread already filed'], failed: [why]}
+// asks, as the poll marks them. → {filed: ['<name> in <channel>: <link>'], skipped: ['<link>: a thread already filed'], failed: [why]}
 export async function fileSlackAsks({ asks, boards = listBoards(), now = new Date() }) {
   const filed = [];
   const skipped = [];
@@ -53,7 +52,7 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   const horizon = Math.max(Number(saved.since), now.getTime() / 1000 - KEEP_DAYS * 86400);
   const state = { since: saved.since, threads: Object.fromEntries(Object.entries(saved.threads).filter(([, ts]) => Number(ts) > horizon)) };
   const key = (m) => `${m.channel}:${m.thread_ts || m.ts}`;
-  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !isOurs({ place: 'slack', id: m.ts }) && !state.threads[key(m)])
+  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !m.ours && !state.threads[key(m)])
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   const filedBefore = new Set();
   if (fresh.length) {
@@ -64,7 +63,7 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   const received = statusEmojis().received;
   for (const m of fresh) {
     const thread = m.thread_ts || m.ts;
-    if (state.threads[key(m)] || isOurs({ place: 'slack', id: thread })) continue;
+    if (state.threads[key(m)] || m.thread_ours) continue;
     if (filedBefore.has(key(m)) || filedBefore.has(m.permalink)) { skipped.push(`${m.permalink}: a thread already filed`); continue; }
     const name = m.name || m.user;
     try {
@@ -102,8 +101,8 @@ export async function followReads(boards = listBoards()) {
 // The owner's naming kickflip has no sender name, so it is the owner's word; their other replies carry their name, as a
 // teammate's do. A file in a reply is its name and permalink. The owner's own reply clears each recommended reply
 // waiting on a message of that thread ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
-// Not copied: our own posts (our-posts.mjs isOurs), a bot's, and an empty one. Each reply is marked read once it is
-// in, so a failure part way copies none twice. follows: followReads' follows; threads: the call's threads.
+// Not copied: our own posts, a bot's, and an empty one. Each reply is marked read once it is in, so a failure part way
+// copies none twice. follows: followReads' follows; threads: the call's threads, as the poll marks them.
 // → {copied: ['<route> <key>: <name>'], failed: [why]}
 export async function followSlackAsks({ follows, threads }) {
   const copied = [];
@@ -116,7 +115,7 @@ export async function followSlackAsks({ follows, threads }) {
     try {
       for (const m of read.messages.filter((x) => Number(x.ts) > Number(thread.heard)).sort((a, b) => Number(a.ts) - Number(b.ts))) {
         const text = [m.text, ...(m.files || []).map((f) => `${f.name}: ${f.permalink}`)].filter((t) => t?.trim()).join('\n');
-        if (!m.bot && text && !isOurs({ place: 'slack', id: m.ts })) {
+        if (!m.bot && text && !m.ours) {
           const origin = domain ? `https://${domain}.slack.com` : new URL(thread.link).origin;
           const link = `${origin}/archives/${thread.channel}/p${m.ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}`;
           const theirs = m.user === owner && namesKickflip(m.text) ? null : m.name || m.user;

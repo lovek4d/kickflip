@@ -20,7 +20,7 @@ import { slackOwed, sendShape } from './slack-out.mjs';
 import { askReads, fileSlackAsks, followReads, followSlackAsks } from './slack-intake.mjs';
 import { hearReads, hearReviews } from './review-send.mjs';
 import { drainRoutes } from './router.mjs';
-import { noteOurs } from './our-posts.mjs';
+import { isOurs, noteOurs } from './our-posts.mjs';
 import { CLOCKS } from '../shared/polls.mjs';
 
 const ERROR_LOG_MS = 60 * 60_000;
@@ -56,6 +56,17 @@ export async function recordSends(sends, answer) {
     try { if (await send.fail(f.error, { counts: !answer.unreachable })) dropped.push(`${send.what}: ${f.error}`); } catch (e) { failed.push(`recording ${send.what}'s failure: ${e.message}`); }
   }
   return { posted, failed, dropped };
+}
+
+// What the call read, each message with ours, whether kickflip posted it, and each ask with thread_ours, whether
+// kickflip opened the thread it is in. The call posts before it reads, so it runs once recordSends has noted the sends.
+// → {asks, threads}
+export function taggedReads({ asks, threads }) {
+  const ours = (ts) => isOurs({ place: 'slack', id: ts });
+  return {
+    asks: asks.map((m) => ({ ...m, ours: ours(m.ts), thread_ours: ours(m.thread_ts || m.ts) })),
+    threads: threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, ours: ours(m.ts) })) })),
+  };
 }
 
 const CONNECTOR_TAG = 'slack-connector';
@@ -113,10 +124,11 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     if (pushed) {
       try { await withdraw([CONNECTOR_TAG], '_hub'); } catch (err) { log('slack: withdrawing the connector push failed:', err.message); }
     }
+    const { asks, threads } = taggedReads(answer);
     for (const [part, run] of [
-      ['filed', () => fileSlackAsks({ asks: answer.asks, boards: all, now })],
-      ['copied', () => followSlackAsks({ follows: follow.follows, threads: answer.threads })],
-      ['heard', () => hearReviews({ hears: hear.hears, threads: answer.threads })],
+      ['filed', () => fileSlackAsks({ asks, boards: all, now })],
+      ['copied', () => followSlackAsks({ follows: follow.follows, threads })],
+      ['heard', () => hearReviews({ hears: hear.hears, threads })],
     ]) {
       try {
         const out = await run();

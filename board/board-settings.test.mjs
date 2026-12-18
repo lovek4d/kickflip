@@ -116,7 +116,9 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--notes-from', path.join(home, 'notes.md'), '--new-ticket'), 0);
   assert.deepEqual([item('B2').ticket, item('B2').ticket_created], ['ENG-101', true]);
   // A ticket kickflip makes is the owner's from the start.
-  assert.deepEqual(world.issues['ENG-101'].input, { teamId: 'team-eng', projectId: 'proj-audit', title: 'feat: two', description: '# Why it matters', assigneeId: 'user-me' });
+  const { id: madeId, ...made } = world.issues['ENG-101'].input;
+  assert.match(madeId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(made, { teamId: 'team-eng', projectId: 'proj-audit', title: 'feat: two', description: '# Why it matters', assigneeId: 'user-me' });
   assert.equal(world.issues['ENG-101'].assignee, 'user-me');
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).filter((m) => /^ticket-/.test(m.line ?? '')).map((m) => [m.line, fillRefs(m.text, m.refs)]);
   world.issues['ENG-8'] = { team: 'OPS', assignee: 'user-me', state: 'o-todo' };

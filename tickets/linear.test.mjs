@@ -17,7 +17,8 @@ function withHome(t) {
 }
 const linearIn = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')).linear; } catch { return undefined; } };
 
-test('the client reads the viewer and teams, creates projects and issues, and finds issues by identifier through the fetch it is given', async () => {
+test('the client reads the viewer and teams, creates projects and issues, and finds issues by identifier through the fetch it is given', async (t) => {
+  withHome(t);
   const world = linearWorld();
   const linear = fakeLinear(world);
   const client = linearClient(world.key, { fetch: linear.fetch });
@@ -28,7 +29,9 @@ test('the client reads the viewer and teams, creates projects and issues, and fi
   assert.deepEqual(linear.calls.at(-1).variables.input, { name: 'Hub board', teamIds: ['team-ops'] });
   const byId = await client.createIssue({ team: 'ENG', project: 'proj-audit', title: 'Rate limits', description: 'Why' });
   const byName = await client.createIssue({ team: 'ENG', project: 'backend audit', title: 'Second' });
-  assert.deepEqual([byId.identifier, world.issues[byId.identifier].input], ['ENG-102', { teamId: 'team-eng', projectId: 'proj-audit', title: 'Rate limits', description: 'Why' }]);
+  const { id, ...input } = world.issues[byId.identifier].input;
+  assert.match(id, /^[0-9a-f-]{36}$/, 'under an id of its own making');
+  assert.deepEqual([byId.identifier, input], ['ENG-102', { teamId: 'team-eng', projectId: 'proj-audit', title: 'Rate limits', description: 'Why' }]);
   assert.equal(world.issues[byName.identifier].input.projectId, 'proj-audit');
   const sub = await client.createIssue({ team: 'ENG', project: 'proj-audit', title: 'A slice', description: 'Its part', assignee: null, parent: byId.identifier });
   assert.equal(world.issues[sub.identifier].input.parentId, `issue-${byId.identifier}`, "a sub-issue names its parent by the parent's id");
@@ -40,7 +43,41 @@ test('the client reads the viewer and teams, creates projects and issues, and fi
   await assert.rejects(linearClient(world.key, { fetch: async () => { throw new Error('offline'); } }).viewer(), /Could not reach Linear: offline/);
 });
 
-test("a card's target maps to the team's workflow state by type and name, and a closed issue never reopens", async () => {
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+test("each ticket, change and comment the client reads says whether it is kickflip's own, and an edit the owner makes to the same history entry is theirs", async (t) => {
+  withHome(t);
+  const world = linearWorld();
+  const client = linearClient(world.key, /** @type {any} */ ({ fetch: fakeLinear(world).fetch }));
+  const since = new Date(Date.now() - 60_000).toISOString();
+  const made = (await client.createIssue(/** @type {any} */ ({ team: 'ENG', project: 'proj-audit', title: 'Ours' }))).identifier;
+  const createdAt = new Date().toISOString();
+  Object.assign(world.issues[made], { project: 'proj-audit', createdAt });
+  world.issues['ENG-1'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null, createdAt };
+  const news = async () => Object.fromEntries((await client.ticketNews({ projects: ['Backend Audit'] }, { since })).map((i) => [i.identifier, i]));
+  const changes = async () => (await news())['ENG-1'].changes.map((c) => [c.field, c.to, c.ours]);
+  assert.deepEqual([(await news())[made].ours, (await news())['ENG-1'].ours], [true, false]);
+
+  await client.assignIssue('ENG-1', 'user-me');
+  await client.moveIssue(await client.issue('ENG-1'), 'started');
+  assert.deepEqual((await changes()).sort(), [['assignee', 'Love', true], ['state', 'In Progress', true]]);
+  // Linear groups a nearby edit into the same entry: the owner moves it on and retitles it.
+  Object.assign(world.issues['ENG-1'].history[0], { toState: { id: 's-done', name: 'Done' }, fromTitle: 'One', toTitle: 'Two' });
+  assert.deepEqual((await changes()).sort(), [['assignee', 'Love', true], ['state', 'Done', false], ['title', 'Two', false]]);
+
+  // An entry missing from the edit's own answer is read once more.
+  Object.assign(world, { lateHistory: true });
+  world.issues['ENG-1'].history = [];
+  await client.reopenIssue(await client.issue('ENG-1'));
+  assert.deepEqual(await changes(), [['state', 'In Review', true]]);
+
+  const { id } = await client.postComment('ENG-1', 'Ours');
+  world.issueComments.push({ id: 'theirs', issue: 'ENG-1', body: 'Theirs', createdAt: new Date().toISOString(), user: world.viewer });
+  const comments = await client.issueComments({ tickets: ['ENG-1'] }, { since });
+  assert.deepEqual(Object.fromEntries(comments.map((c) => [c.id, c.ours])), { [id]: true, theirs: false });
+});
+
+test("a card's target maps to the team's workflow state by type and name, and a closed issue never reopens", async (t) => {
+  withHome(t);
   const world = linearWorld();
   const [eng, ops] = world.teams;
   assert.deepEqual(['started', 'review', 'done', 'planned'].map((t) => stateFor(eng.states, t)?.name ?? null), ['In Progress', 'In Review', 'Done', null]);
@@ -223,12 +260,12 @@ test("one comments query covers projects and single tickets, and one issues quer
   world.issues['ENG-4'].history = [{ createdAt: '2026-12-06T00:00:00Z', actor: null, fromTitle: 'a', toTitle: 'b' }];
   const news = await client.ticketNews({ projects: ['web'], tickets: ['ENG-1'] }, { since: '2026-12-01T12:00:00Z' });
   assert.deepEqual(news, [
-    { identifier: 'ENG-1', title: 'ENG-1 title', url: 'https://linear.app/acme/issue/ENG-1', createdAt: '2026-12-01T00:00:00Z', project: 'proj-audit', creator: 'Reporter', changes: [
-      { field: 'state', from: 'Todo', to: 'Done', by: 'Ann', at: '2026-12-05T00:00:00Z' },
-      { field: 'assignee', from: 'Bo', to: null, by: 'Ann', at: '2026-12-05T00:00:00Z' },
+    { identifier: 'ENG-1', title: 'ENG-1 title', url: 'https://linear.app/acme/issue/ENG-1', createdAt: '2026-12-01T00:00:00Z', project: 'proj-audit', creator: 'Reporter', ours: false, changes: [
+      { field: 'state', from: 'Todo', to: 'Done', by: 'Ann', at: '2026-12-05T00:00:00Z', ours: false },
+      { field: 'assignee', from: 'Bo', to: null, by: 'Ann', at: '2026-12-05T00:00:00Z', ours: false },
     ] },
-    { identifier: 'ENG-2', title: 'ENG-2 title', url: 'https://linear.app/acme/issue/ENG-2', createdAt: '2026-12-02T00:00:00Z', project: 'proj-web', creator: 'Reporter', changes: [] },
-    { identifier: 'ENG-3', title: 'ENG-3 title', url: 'https://linear.app/acme/issue/ENG-3', createdAt: '2026-12-03T00:00:00Z', project: 'proj-web', creator: 'Reporter', changes: [] },
+    { identifier: 'ENG-2', title: 'ENG-2 title', url: 'https://linear.app/acme/issue/ENG-2', createdAt: '2026-12-02T00:00:00Z', project: 'proj-web', creator: 'Reporter', ours: false, changes: [] },
+    { identifier: 'ENG-3', title: 'ENG-3 title', url: 'https://linear.app/acme/issue/ENG-3', createdAt: '2026-12-03T00:00:00Z', project: 'proj-web', creator: 'Reporter', ours: false, changes: [] },
   ], "the issues updated since in the projects and among the tickets, oldest created first, each with its changes since, oldest first; never another project's");
   assert.equal(linear.calls.filter((c) => c.query.includes('history(first')).length, 1);
   assert.deepEqual(await client.ticketView('ENG-2'), { ticket: 'ENG-2', title: 'ENG-2 title', state: 'Todo', assignee: null, url: 'https://linear.app/acme/issue/ENG-2' });

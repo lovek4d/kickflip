@@ -9,7 +9,7 @@
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
 // with Mirror Linear issues on, every comment wakes as a kickflip-named one does, and each open task's new thread
 // lines post to its issue, one signed comment per task per poll. Every listener passes over each comment any kickflip
-// process posted, by the id the Linear client noted
+// process posted, which the Linear client's read marks ours
 // ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).
 // The owner's own comment on an issue clears each recommended reply waiting on a comment there
 // ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
@@ -27,7 +27,6 @@ import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, markLinearHeard, markLinearPosted, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
-import { isOurs } from '../hub/our-posts.mjs';
 import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
 import { ticketRef } from '../shared/refs.mjs';
@@ -96,9 +95,7 @@ async function boardHearing(board, linear, now) {
     mark: (next) => markLinearHeard(board.dir, next),
     async heard(c) {
       const task = tasks.find((t) => t.ticket === c.issue);
-      // Read after the comments are: any process notes a comment it posts, at any time.
-      if (isOurs({ place: 'linear', id: c.id })) return;
-      if (!task) return;
+      if (c.ours || !task) return;
       // The owner's own is their word with Mirror Linear issues on or naming kickflip; their other comments carry
       // their name, as anyone's do. An integration's (no author) is a line that wakes no one.
       const mine = c.author?.id === me;

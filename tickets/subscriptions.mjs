@@ -25,7 +25,6 @@ import { namesKickflip } from '../hub/codeword.mjs';
 import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
 import { liveSessions } from '../hub/live.mjs';
 import { githubIssues, signed } from '../hub/pr-report.mjs';
-import { isOurs } from '../hub/our-posts.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 const dir = () => path.join(os.homedir(), '.claude', 'kickflip', 'tickets');
@@ -157,7 +156,7 @@ const append = (session, entry) => {
 };
 
 // The comment poll's listener for each subscribed session (linear-comments.mjs hearComments): {projects, tickets,
-// cursor, heard(comment), mark(cursor)}. A comment any kickflip process posted is passed over (hub/our-posts.mjs).
+// cursor, heard(comment), mark(cursor)}. A comment any kickflip process posted, ours, is passed over.
 export function subscriberHearings() {
   return Object.entries(readRecord().sessions).filter(([, s]) => s.to.some((x) => x.ticket || x.project)).map(([session, s]) => {
     const projects = s.to.filter((x) => x.project).map((x) => x.project);
@@ -166,7 +165,7 @@ export function subscriberHearings() {
       projects, tickets, cursor: { at: s.heard.comments, from: s.heard.comments_from, ids: s.heard.comment_ids }, failed: `session ${session}: could not write a Linear comment to its feed`,
       // c: as linear.mjs issueComments gives it, which reads every listener's issues at once.
       heard: (c) => {
-        if (isOurs({ place: 'linear', id: c.id }) || !(tickets.includes(c.issue) || projects.includes(c.project))) return;
+        if (c.ours || !(tickets.includes(c.issue) || projects.includes(c.project))) return;
         append(session, { kind: 'comment', ticket: c.issue, id: c.id, by: c.author?.name || 'Linear', text: c.body, url: c.url, at: c.createdAt });
       },
       mark: ({ at, from, ids }) => changeRecord((record) => { if (record.sessions[session]) Object.assign(record.sessions[session].heard, { comments: at, comments_from: from, comment_ids: ids }); }),
@@ -175,13 +174,15 @@ export function subscriberHearings() {
 }
 
 // [The ticket feed carries state, assignee and title changes](../docs/adr/2026-12-09-0224-the-ticket-feed-carries-state-assignee-and-title-changes.md):
-// a change as the feed keeps it, by whoever made it, or no by when nobody did (an integration's).
-const changeEntry = (ticket, c, by, url) => ({ kind: 'change', ticket, field: c.field, from: c.from, to: c.to, ...(by ? { by } : {}), at: c.at, url });
+// a change as the feed keeps it, by whoever made it, or no by when nobody did (an integration's). A ticket or change
+// kickflip made carries ours, as it goes out under the owner's name.
+const marked = (read) => (read.ours ? { ours: true } : {});
+const changeEntry = (ticket, c, by, url) => ({ kind: 'change', ticket, field: c.field, from: c.from, to: c.to, ...(by ? { by } : {}), ...marked(c), at: c.at, url });
 
 // The GitHub check's listener for each session following a GitHub repo or issue (github-comments.mjs hearIssueFeeds):
 // {repos, since, heard(e), mark(at), failed}. A repo's followers hear its new issues and every comment on and change to
-// its issues, an issue's the comments on it and its changes; a comment any kickflip process posted, the owner's with
-// the marker, is passed over (hub/our-posts.mjs). Entries take the feed's one shape, the ticket owner/repo#n.
+// its issues, an issue's the comments on it and its changes; a comment any kickflip process posted, ours, is passed
+// over. Entries take the feed's one shape, the ticket owner/repo#n.
 export function subscriberGithubHearings() {
   return Object.entries(readRecord().sessions).filter(([, s]) => s.to.some((x) => x.repo || x.issue)).map(([session, s]) => {
     const repos = s.to.filter((x) => x.repo).map((x) => x.repo);
@@ -189,13 +190,12 @@ export function subscriberGithubHearings() {
     return {
       repos: [...new Set([...repos, ...issues.map((i) => i.split('#')[0])])], since: s.heard.github,
       failed: `session ${session}: could not write a GitHub issue comment to its feed`,
-      // login: the account the check's query ran as, which the session's own comments go out as.
-      heard: (e, login) => {
+      heard: (e) => {
         const followed = repos.includes(e.repo);
-        if (e.kind === 'ticket') { if (followed) append(session, { kind: 'ticket', ticket: e.ref, title: e.title, by: e.login || 'GitHub', url: e.url, at: e.at }); return; }
+        if (e.kind === 'ticket') { if (followed) append(session, { kind: 'ticket', ticket: e.ref, title: e.title, by: e.login || 'GitHub', ...marked(e), url: e.url, at: e.at }); return; }
         if (!(followed || issues.includes(`${e.repo}#${e.number}`))) return;
         if (e.kind === 'change') { append(session, changeEntry(e.ref, e, e.login, e.url)); return; }
-        if (isOurs({ place: 'github', text: e.body, mine: Boolean(e.login) && e.login === login })) return;
+        if (e.ours) return;
         append(session, { kind: 'comment', ticket: e.ref, id: e.id, by: e.login || 'GitHub', text: e.body, url: e.url, at: e.at });
       },
       mark: (at) => changeRecord((record) => { if (record.sessions[session]) record.sessions[session].heard.github = at; }),
@@ -216,7 +216,7 @@ export async function hearTicketNews(linear, failed) {
   catch (e) { failed.push(`could not read the new tickets and changes of the subscribed Linear tickets and projects (${e.message})`); return; }
   // Each entry with its issue's project, oldest first.
   const news = issues.flatMap((i) => [
-    { project: i.project, entry: { kind: 'ticket', ticket: i.identifier, title: i.title, by: i.creator || 'Linear', url: i.url, at: i.createdAt } },
+    { project: i.project, entry: { kind: 'ticket', ticket: i.identifier, title: i.title, by: i.creator || 'Linear', ...marked(i), url: i.url, at: i.createdAt } },
     ...i.changes.map((c) => ({ project: i.project, entry: changeEntry(i.identifier, c, c.by, i.url) })),
   ]).sort((a, b) => a.entry.at.localeCompare(b.entry.at));
   const newest = news.at(-1)?.entry.at;
@@ -254,11 +254,12 @@ export async function commentAs(session, { ticket, text, answers = undefined }, 
   return issue ? github.comment(repo, Number(n), signed(words)) : linear.commentIssue(id, withSignature(words, githubSignOffLine()));
 }
 
-// An entry as one line of text: what came in, on which ticket, by whom. With words, a comment's words follow, and a
-// change's link.
+// An entry as one line of text: what came in, on which ticket, by whom, kickflip for ours. With words, a comment's words
+// follow, and a change's link.
 export function newsLine(e, { words = false } = {}) {
-  if (e.kind === 'ticket') return `new ticket ${e.ticket} by ${e.by}: ${e.title} ${e.url}`;
-  if (e.kind === 'change') return `${e.field} of ${e.ticket}${e.by ? ` by ${e.by}` : ''}: ${e.from ?? 'none'} → ${e.to ?? 'none'}${words ? ` ${e.url}` : ''}`;
+  const by = e.ours ? 'kickflip' : e.by;
+  if (e.kind === 'ticket') return `new ticket ${e.ticket} by ${by}: ${e.title} ${e.url}`;
+  if (e.kind === 'change') return `${e.field} of ${e.ticket}${by ? ` by ${by}` : ''}: ${e.from ?? 'none'} → ${e.to ?? 'none'}${words ? ` ${e.url}` : ''}`;
   return `comment ${e.id} on ${e.ticket} by ${e.by}${words ? ` ${e.url}\n${e.text.replace(/^/gm, '  ')}` : ''}`;
 }
 

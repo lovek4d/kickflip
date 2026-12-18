@@ -53,7 +53,7 @@ function world() {
       save();
       return id;
     },
-    open: (repo, n, title) => { issueOf(repo, n, { title, createdAt: later(), author: { login: 'bo' } }); save(); },
+    open: (repo, n, title, over = {}) => { issueOf(repo, n, { title, createdAt: later(), author: { login: 'bo' }, ...over }); save(); },
     // A title, assignee or state event on issue n of repo, as GraphQL's timelineItems gives it, by login (null: none).
     // → its createdAt
     event: (repo, n, e, login = 'ann', at = later()) => { (issueOf(repo, n).timeline ||= []).push({ createdAt: at, actor: login ? { login } : null, ...e }); save(); return at; },
@@ -197,6 +197,22 @@ test("a board's marked post on an issue reaches no session following its repo; t
   assert.deepEqual(await b.poll(), []);
   assert.deepEqual(readNews('s-follow').map((e) => newsLine(e)), [`comment ${theirs} on o/r#3 by owner`]);
   await unsubscribe('s-follow', { repo: 'o/r' });
+});
+
+test("an issue kickflip opened reaches a follower marked as ours; the owner's own reaches them as theirs", async () => {
+  const b = world();
+  await subscribe('s-made', { repo: 'o/web' }, { github });
+  await b.poll();
+  b.open('o/web', 8, 'From a task', { author: { login: 'owner' }, body: signed('The words.') });
+  b.open('o/web', 9, 'By hand', { author: { login: 'owner' }, body: 'The words.' });
+  assert.deepEqual(await b.poll(), []);
+  const heard = readNews('s-made');
+  assert.deepEqual(heard.map((e) => [e.by, Boolean(e.ours)]), [['owner', true], ['owner', false]]);
+  assert.deepEqual(heard.map((e) => newsLine(e)), [
+    'new ticket o/web#8 by kickflip: From a task https://github.com/o/web/issues/8',
+    'new ticket o/web#9 by owner: By hand https://github.com/o/web/issues/9',
+  ]);
+  await unsubscribe('s-made', { repo: 'o/web' });
 });
 
 test('a repo with more than a page of updates in one check is read page by page, and a later page GitHub fails holds the mark until it reads', async () => {

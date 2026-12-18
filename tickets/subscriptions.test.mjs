@@ -213,6 +213,28 @@ test("a session's comment on a board task's issue is heard by no listener, the b
   await unsubscribe('s-reader', { team: 'ENG', project: 'Backend Audit' });
 });
 
+test("a ticket kickflip made and an edit it made reach a session's feed marked as ours; the owner's own edit and ticket reach it as theirs", async (t) => {
+  const b = await world(t);
+  await b.poll();
+  await subscribe('s-ours', { team: 'ENG', project: 'Web' }, { linear: b.client });
+  const made = (await b.client.createIssue(/** @type {any} */ ({ team: 'ENG', project: 'Web', title: 'Split the poll' }))).identifier;
+  Object.assign(b.w.issues[made], { project: WEB, title: 'Split the poll', creator: 'Love', createdAt: new Date(Date.now() + 1_000).toISOString() });
+  Object.assign(b.w, { now: new Date(Date.now() + 2_000).toISOString() });
+  await b.client.moveIssue(await b.client.issue('ENG-2'), 'started');
+  b.change('ENG-2', { id: 'history-owner', fromState: { id: 's-prog', name: 'In Progress' }, toState: { id: 's-done', name: 'Done' } }, b.w.viewer);
+  b.w.issues['ENG-60'] = { team: 'ENG', project: WEB, state: 's-todo', assignee: null, title: 'By hand', creator: 'Love', createdAt: new Date(Date.now() + 3_600_000).toISOString() };
+  assert.deepEqual(await b.poll(), []);
+  const heard = readNews('s-ours');
+  assert.deepEqual(heard.map((e) => Boolean(e.ours)), [true, true, false, false]);
+  assert.deepEqual(heard.map((e) => newsLine(e)), [
+    `new ticket ${made} by kickflip: Split the poll https://linear.app/acme/issue/${made}`,
+    'state of ENG-2 by kickflip: Todo → In Progress',
+    'state of ENG-2 by Love: In Progress → Done',
+    'new ticket ENG-60 by Love: By hand https://linear.app/acme/issue/ENG-60',
+  ]);
+  await unsubscribe('s-ours', { team: 'ENG', project: 'Web' });
+});
+
 test("one query hears each session's tickets' and projects' state, assignee and title changes beside its new tickets, each by who made it", async (t) => {
   const b = await world(t);
   await b.poll();

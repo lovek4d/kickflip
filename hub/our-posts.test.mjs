@@ -34,6 +34,14 @@ test("a GitHub post is ours when it is the owner's and carries the marker; nothi
   assert.throws(() => isOurs({ place: 'jira', id: '1' }), /no record of our posts on jira/);
 });
 
+test('only the modules that read a place ask whether a post is ours: every other reader takes the ours field its entries carry', () => {
+  const root = new URL('..', import.meta.url).pathname;
+  const asking = ['bin', 'board', 'hooks-plugin', 'hub', 'shared', 'tickets'].flatMap((folder) => fs.readdirSync(path.join(root, folder), { recursive: true }).map((name) => path.join(folder, String(name))))
+    .filter((name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs') && !name.includes('node_modules') && name !== 'hub/our-posts.mjs')
+    .filter((name) => /\bisOurs\b/.test(fs.readFileSync(path.join(root, name), 'utf8')));
+  assert.deepEqual(asking.sort(), ['hub/pr-report.mjs', 'hub/slack-poll.mjs', 'tickets/linear.mjs']);
+});
+
 test('a note drops each entry older than the kept days, so the record stays small', async () => {
   const now = Date.now();
   await noteOurs('linear', 'old', new Date(now - (KEEP_DAYS + 1) * 86_400_000));

@@ -102,17 +102,28 @@ export async function githubUser(login) {
   try { return (await gh(['api', `users/${encodeURIComponent(login)}`])).login; } catch { return null; }
 }
 
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md): which of
+// posts, as REST gives them, are ours: login's, else gh's active account's, with the marker. gh is asked whose account it
+// is only when a post carries the marker. → post => whether it is ours
+async function oursAmong(posts, login) {
+  if (!posts.some((p) => p.body?.includes(CLAUDE_MARK))) return () => false;
+  const me = login || await githubLogin();
+  return (p) => isOurs({ place: 'github', text: p.body ?? '', mine: p.user?.login === me });
+}
+
 // The reviews and comments on PR pr of repo written after the ISO time since: its reviews, and its comments and inline
-// review comments written or edited since (a bot's sticky comment is edited in place). → [{login, at, kind: review | comment}]
-export async function reviewsSince({ repo, pr, since }) {
+// review comments written or edited since (a bot's sticky comment is edited in place), ours those kickflip posted as
+// login. → [{login, at, kind: review | comment, ours}]
+export async function reviewsSince({ repo, pr, since, login = undefined }) {
   const list = async (endpoint) => (await gh(['api', '--paginate', '--slurp', `repos/${repo}/${endpoint}`])).flat();
   const after = (at) => Date.parse(at) > Date.parse(since);
   try {
     const q = `?since=${encodeURIComponent(since)}`;
     const [reviews, comments, inline] = await Promise.all([list(`pulls/${pr}/reviews`), list(`issues/${pr}/comments${q}`), list(`pulls/${pr}/comments${q}`)]);
+    const ours = await oursAmong([...reviews, ...comments, ...inline], login);
     return [
-      ...reviews.filter((r) => after(r.submitted_at)).map((r) => ({ login: r.user?.login ?? null, at: r.submitted_at, kind: 'review' })),
-      ...[...comments, ...inline].map((c) => ({ login: c.user?.login ?? null, at: c.updated_at ?? c.created_at, kind: 'comment' })).filter((c) => after(c.at)),
+      ...reviews.filter((r) => after(r.submitted_at)).map((r) => ({ login: r.user?.login ?? null, at: r.submitted_at, kind: 'review', ours: ours(r) })),
+      ...[...comments, ...inline].map((c) => ({ login: c.user?.login ?? null, at: c.updated_at ?? c.created_at, kind: 'comment', ours: ours(c) })).filter((c) => after(c.at)),
     ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   } catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
 }
@@ -120,8 +131,8 @@ export async function reviewsSince({ repo, pr, since }) {
 // docs/adr/2026-11-25-0000-an-incoming-review-leads-with-the-boards-overlap.md
 // What a review of PR pr of repo reads first, as login: its title, author, head, base branch and the commit it branched
 // from main at (GitHub's merge base), every file it changes (a rename's old path too), its CI still running, and every
-// review, comment and inline comment already on it, each marked bot when an app wrote it.
-// → {title, author, head, base, mergeBase, files, pending, said: [{kind, login, bot, at, state?, path?, line?, body, url}]}
+// review, comment and inline comment already on it, each marked bot when an app wrote it and ours when kickflip did.
+// → {title, author, head, base, mergeBase, files, pending, said: [{kind, login, bot, ours, at, state?, path?, line?, body, url}]}
 export async function prForReview({ repo, pr, login }) {
   const as = await asLogin(login);
   const list = async (endpoint) => (await gh(['api', '--paginate', '--slurp', `repos/${repo}/${endpoint}`], as)).flat();
@@ -131,15 +142,16 @@ export async function prForReview({ repo, pr, login }) {
       list(`pulls/${pr}/files`), list(`pulls/${pr}/reviews`), list(`issues/${pr}/comments`), list(`pulls/${pr}/comments`),
       gh(['api', `repos/${repo}/compare/${encodeURIComponent(view.baseRefName)}...${view.headRefOid}`, '--jq', '{sha: .merge_base_commit.sha}'], as),
     ]);
-    const by = (u) => ({ login: u?.login ?? null, bot: u?.type === 'Bot' || /\[bot\]$/.test(u?.login ?? '') });
+    const ours = await oursAmong([...reviews, ...comments, ...inline], login);
+    const by = (post) => ({ login: post.user?.login ?? null, bot: post.user?.type === 'Bot' || /\[bot\]$/.test(post.user?.login ?? ''), ours: ours(post) });
     return {
       title: view.title, author: view.author?.login ?? null, head: view.headRefOid, base: view.baseRefName, mergeBase: compare.sha,
       files: [...new Set(changed.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)))],
       pending: checksOf(view.statusCheckRollup ?? []).pending,
       said: [
-        ...reviews.map((r) => ({ kind: 'review', ...by(r.user), at: r.submitted_at, state: r.state, body: r.body ?? '', url: r.html_url })),
-        ...comments.map((c) => ({ kind: 'comment', ...by(c.user), at: c.updated_at ?? c.created_at, body: c.body ?? '', url: c.html_url })),
-        ...inline.map((c) => ({ kind: 'inline', ...by(c.user), at: c.updated_at ?? c.created_at, path: c.path, line: c.line ?? null, body: c.body ?? '', url: c.html_url })),
+        ...reviews.map((r) => ({ kind: 'review', ...by(r), at: r.submitted_at, state: r.state, body: r.body ?? '', url: r.html_url })),
+        ...comments.map((c) => ({ kind: 'comment', ...by(c), at: c.updated_at ?? c.created_at, body: c.body ?? '', url: c.html_url })),
+        ...inline.map((c) => ({ kind: 'inline', ...by(c), at: c.updated_at ?? c.created_at, path: c.path, line: c.line ?? null, body: c.body ?? '', url: c.html_url })),
       ].sort((a, b) => String(a.at).localeCompare(String(b.at))),
     };
   } catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
@@ -175,8 +187,9 @@ const pendingRun = (c) => !failed(c) && ((c.status && c.status.toUpperCase() !==
 export const checksPassed = (rollup) => latestRuns(rollup).every((c) => (c.__typename === 'StatusContext'
   ? c.state === 'SUCCESS' : c.status === 'COMPLETED' && ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(c.conclusion)));
 
-// The PR's view, its reviews, and unless comments is false its comments since the ISO time since.
-export async function fetchPR({ repo, pr, since, comments = true }) {
+// The PR's view, its reviews, and unless comments is false its comments since the ISO time since, each review and comment
+// as REST gives it with ours: whether kickflip posted it as login.
+export async function fetchPR({ repo, pr, since, comments = true, login = undefined }) {
   let view;
   try { view = await gh(['pr', 'view', String(pr), '--repo', repo, '--json', PR_VIEW_FIELDS]); }
   catch (e) { throw Object.assign(new Error(`${repo}#${pr}: ${e.message}`), { limited: e.limited }); }
@@ -189,7 +202,9 @@ export async function fetchPR({ repo, pr, since, comments = true }) {
     comments ? list(`pulls/${pr}/comments?since=${encodeURIComponent(since)}`) : none,
     list(`pulls/${pr}/reviews`),
   ]);
-  return { view, issueComments, reviewComments, reviews };
+  const ours = await oursAmong([...issueComments, ...reviewComments, ...reviews], login);
+  const tagged = (posts) => posts.map((p) => ({ ...p, ours: ours(p) }));
+  return { view, issueComments: tagged(issueComments), reviewComments: tagged(reviewComments), reviews: tagged(reviews) };
 }
 
 // The hub's check reads every PR in GraphQL queries of PR_BATCH, about half a point a PR, with no REST call
@@ -269,9 +284,10 @@ const EVENT_FIELDS = `timelineItems(last: ${FEED_EVENTS}, itemTypes: [RENAMED_TI
   + ' ... on RenamedTitleEvent { createdAt actor { login } previousTitle currentTitle }'
   + ` ... on AssignedEvent { createdAt actor { login } ${ASSIGNEE} } ... on UnassignedEvent { createdAt actor { login } ${ASSIGNEE} }`
   + ' ... on ClosedEvent { createdAt actor { login } stateReason } ... on ReopenedEvent { createdAt actor { login } } } }';
-const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } ${EVENT_FIELDS} } }`;
-// A timeline event as the feed's change: {field: title | assignee | state, from, to, login: its actor's or null, at},
-// a state open, closed, or closed as the reason GitHub gives when it isn't completed (closed as not planned).
+const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } body comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } ${EVENT_FIELDS} } }`;
+// A timeline event as the feed's change: {field: title | assignee | state, from, to, login: its actor's or null, at,
+// ours: false, as an event holds no text to carry the marker}, a state open, closed, or closed as the reason GitHub gives
+// when it isn't completed (closed as not planned).
 const changeOf = (e) => {
   const closed = e.stateReason && e.stateReason !== 'COMPLETED' ? `closed as ${e.stateReason.toLowerCase().replace(/_/g, ' ')}` : 'closed';
   const [field, from, to] = {
@@ -281,7 +297,7 @@ const changeOf = (e) => {
     ClosedEvent: ['state', 'open', closed],
     ReopenedEvent: ['state', 'closed', 'open'],
   }[e.__typename];
-  return { field, from: from ?? null, to: to ?? null, login: e.actor?.login ?? null, at: e.createdAt };
+  return { field, from: from ?? null, to: to ?? null, login: e.actor?.login ?? null, at: e.createdAt, ours: false };
 };
 const repoAlias = (alias, repo, fields) => {
   const [owner, name] = repo.split('/');
@@ -296,19 +312,20 @@ export const PR_BATCH = 10;
 const prAlias = ({ repo, pr }, i) => repoAlias(`pr${i}`, repo, `pullRequest(number: ${Number(pr)}) { ${PR_QUERY_FIELDS} }`);
 
 // prs: [{repo, pr}], each once; repos: [owner/name], each once; issueRepos: [owner/name], each once, the repos to list open
-// issues of; feeds: [{repo, since}], each repo once, the repos to read the issue feed of. → {login: the account's, rate:
+// issues of; feeds: [{repo, since}], each repo once, the repos to read the issue feed of; logins: the boards' own, whose
+// marked posts are ours beside those of the account the query runs as. → {login: the account's, rate:
 // {remaining, resetAt} after the last query, results, open, issues, feeds}, results lined up with prs, each fetchPR's
 // shape {view, issueComments, reviewComments, reviews}, or {error, reason: GitHub's} for a PR GitHub didn't answer;
 // open maps each repo GitHub answered
 // to its open PRs [{number, headRefName, isCrossRepository}]; issues maps each issue repo GitHub answered to {total,
 // nodes: [{number, title, url, createdAt, author, assignees}]}, newest first; feeds maps each feed repo GitHub answered
-// to its issues [{number, title, url, createdAt, author: login, comments: [{id, login, at, body, url}], changes: [{field,
-// from, to, login, at}] (changeOf)}], every page of
+// to its issues [{number, title, url, createdAt, author: login, ours, comments: [{id, login, at, body, url, ours}],
+// changes: [{field, from, to, login, at, ours}] (changeOf)}], every page of
 // them: a repo whose later page GitHub didn't answer is left out, as unread.
 // The repos' reads go in a query of their own, which throws when it fails as a whole; the PRs follow, PR_BATCH a query.
 // A batch that fails as a whole is asked again once as two halves (a one-PR batch as itself), and each PR of a half that
 // fails again gets the query's reason, as one error the batch's PRs share.
-export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
+export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], logins = []) {
   const aliases = [];
   repos.forEach((repo, i) => {
     const [owner, name] = repo.split('/');
@@ -323,7 +340,9 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
   let rate = data.rateLimit ?? null;
   const open = Object.fromEntries(repos.flatMap((repo, i) => (data[`open${i}`]?.pullRequests ? [[repo, data[`open${i}`].pullRequests.nodes]] : [])));
   const issues = Object.fromEntries(issueRepos.flatMap((repo, i) => (data[`issues${i}`]?.issues ? [[repo, { total: data[`issues${i}`].issues.totalCount, nodes: data[`issues${i}`].issues.nodes }]] : [])));
-  const commentsOf = (page) => (page?.nodes ?? []).map((c) => ({ id: c.databaseId ?? null, login: user(c.author)?.login ?? null, at: c.createdAt ?? null, body: c.body ?? '', url: c.url ?? null }));
+  const mine = new Set([data.viewer?.login, ...logins].filter(Boolean));
+  const ours = (post) => isOurs({ place: 'github', text: post.body ?? '', mine: mine.has(post.author?.login) });
+  const commentsOf = (page) => (page?.nodes ?? []).map((c) => ({ id: c.databaseId ?? null, login: user(c.author)?.login ?? null, at: c.createdAt ?? null, body: c.body ?? '', url: c.url ?? null, ours: ours(c) }));
   // An issue's comments still short: a page that goes on before its oldest, which is after the mark. → the next read, or none
   const shortOf = (feed, issue, page) => (page?.pageInfo?.hasPreviousPage && issue.comments[0]?.at > feed.since ? [{ ...feed, issue, before: page.pageInfo.startCursor }] : []);
   const fed = {};
@@ -341,7 +360,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
   const takePage = (feed, answer, i) => {
     const page = answer[`feed${i}`]?.issues;
     if (!page) { delete fed[feed.repo]; return []; }
-    const got = page.nodes.map((n) => ({ number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, author: n.author?.login ?? null, comments: commentsOf(n.comments), changes: (n.timelineItems?.nodes ?? []).map(changeOf) }));
+    const got = page.nodes.map((n) => ({ number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, author: n.author?.login ?? null, ours: ours(n), comments: commentsOf(n.comments), changes: (n.timelineItems?.nodes ?? []).map(changeOf) }));
     page.nodes.forEach((n, k) => short.push(...shortOf(feed, got[k], n.comments)));
     fed[feed.repo] = [...(fed[feed.repo] || []), ...got];
     return page.pageInfo?.hasNextPage ? [{ ...feed, after: page.pageInfo.endCursor }] : [];
@@ -380,7 +399,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
   }
   const results = nodes.map((p) => {
     if (p.error) return p;
-    const comment = (c) => ({ id: c.databaseId ?? null, user: user(c.author), created_at: c.createdAt ?? null, body: c.body ?? null, html_url: c.url ?? null });
+    const comment = (c) => ({ id: c.databaseId ?? null, user: user(c.author), created_at: c.createdAt ?? null, body: c.body ?? null, html_url: c.url ?? null, ours: ours(c) });
     const reviewComments = (p.reviewThreads?.nodes ?? []).flatMap((t) => t.comments?.nodes ?? []).map((c) => ({ ...comment(c), path: c.path ?? null, line: c.line ?? null, in_reply_to_id: c.replyTo?.databaseId ?? null, pull_request_review_id: c.pullRequestReview?.databaseId ?? null }));
     return {
       view: { state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, mergeable: p.mergeable, mergeStateStatus: p.mergeStateStatus, headRefOid: p.headRefOid,
@@ -392,20 +411,22 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
         requested: (p.reviewRequests?.nodes ?? []).map((n) => n.requestedReviewer?.login ?? n.requestedReviewer?.name).filter(Boolean) },
       issueComments: (p.comments?.nodes ?? []).map(comment),
       reviewComments,
-      reviews: (p.reviews?.nodes ?? []).map((r) => ({ id: r.databaseId ?? null, user: user(r.author), submitted_at: r.submittedAt ?? null, body: r.body ?? null, state: r.state ?? null, html_url: r.url ?? null })),
+      reviews: (p.reviews?.nodes ?? []).map((r) => ({ id: r.databaseId ?? null, user: user(r.author), submitted_at: r.submittedAt ?? null, body: r.body ?? null, state: r.state ?? null, html_url: r.url ?? null, ours: ours(r) })),
     };
   });
   return { login: data.viewer?.login ?? null, rate, results, open, issues, feeds: fed };
 }
 
+// The report of a PR as fetchPR or fetchPRs read it, for a board whose login is me: ours under another login reads as
+// that login's.
 export function reportOf({ view, issueComments, reviewComments, reviews }, { pr, since, me }) {
-  const comment = (c, kind) => ({ kind, id: c.id ?? null, login: c.user?.login ?? null, at: c.created_at ?? null, body: c.body ?? null });
+  const comment = (c, kind) => ({ kind, id: c.id ?? null, login: c.user?.login ?? null, at: c.created_at ?? null, body: c.body ?? null, ours: c.ours });
   const events = [
     ...issueComments.map((c) => ({ ...comment(c, 'issue_comment'), url: c.html_url ?? null })),
     ...reviewComments.map((c) => ({ ...comment(c, 'review_comment'), path: c.path ?? null, line: c.line ?? null, in_reply_to: c.in_reply_to_id ?? null, review_id: c.pull_request_review_id ?? null, url: c.html_url ?? null })),
-    ...reviews.map((r) => ({ kind: 'review', id: r.id ?? null, login: r.user?.login ?? null, at: r.submitted_at ?? null, body: r.body ?? null, state: r.state ?? null, url: r.html_url ?? null })),
-  ].filter((e) => e.at != null && e.at > since).map((e) => ({
-    ...e, who: e.login === me ? (isOurs({ place: 'github', text: e.body ?? '', mine: true }) ? 'me' : 'user')
+    ...reviews.map((r) => ({ kind: 'review', id: r.id ?? null, login: r.user?.login ?? null, at: r.submitted_at ?? null, body: r.body ?? null, state: r.state ?? null, url: r.html_url ?? null, ours: r.ours })),
+  ].filter((e) => e.at != null && e.at > since).map(({ ours, ...e }) => ({
+    ...e, who: e.login === me ? (ours ? 'me' : 'user')
       : /codex/.test(e.login) ? 'codex' : /\[bot\]$|^linear/.test(e.login) ? 'bot' : 'reviewer',
   })).filter((e) => e.who !== 'me' && e.who !== 'bot').sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
   const checks = view.statusCheckRollup ?? [];

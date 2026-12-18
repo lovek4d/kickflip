@@ -76,7 +76,7 @@ function overlapLines({ pr, overlap, cite, readAt }) {
   lines.push(pr.said.length ? 'Already said on the PR (repeat none of it):' : 'Already said on the PR: nothing yet');
   for (const s of pr.said) {
     const what = s.kind === 'review' ? `review, ${String(s.state).toLowerCase()}` : s.kind === 'inline' ? `inline on ${s.path}${s.line ? `:${s.line}` : ''}` : 'comment';
-    lines.push(`- ${s.login}${s.bot ? ' (bot)' : ''}, ${what}, ${s.at}: ${s.url}`);
+    lines.push(`- ${s.login}${s.bot ? ' (bot)' : s.ours ? ' (kickflip)' : ''}, ${what}, ${s.at}: ${s.url}`);
     if (s.body.trim()) lines.push(indent(s.body));
   }
   const level = lineLevelOf(pr);

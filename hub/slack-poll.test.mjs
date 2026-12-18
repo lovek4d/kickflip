@@ -10,7 +10,7 @@ import { fakeDevice } from './fake-device.mjs';
 // push.mjs, boards.mjs and store.mjs read HOME as they load, so it is set before they are imported.
 const home = tempDir('slack-poll-');
 process.env.HOME = home;
-const { slackPoll, recordSends } = await import('./slack-poll.mjs');
+const { slackPoll, recordSends, taggedReads } = await import('./slack-poll.mjs');
 const { noteOurs } = await import('./our-posts.mjs');
 const { slackStatus } = await import('./slack.mjs');
 const { slackOwed, recordSent, skipSend } = await import('./slack-out.mjs');
@@ -265,6 +265,16 @@ test("each message the poll posts is noted as ours, so following its thread pass
   assert.deepEqual([Object.hasOwn(noted, reply.ts), Object.hasOwn(noted, asked)], [true, false]);
   await p.tick();
   assert.deepEqual(eventLog(site).filter((e) => e.kind === 'item-message'), [], 'our reply is not copied back onto its task');
+});
+
+test('every ask and thread message the poll read says whether kickflip posted it, and an ask whether kickflip opened its thread', async () => {
+  await noteOurs('slack', '10.000000');
+  const { asks, threads } = taggedReads({
+    asks: [{ ts: '10.000000' }, { ts: '11.000000', thread_ts: '10.000000' }, { ts: '12.000000', thread_ts: '12.000000' }],
+    threads: [{ channel: 'D1', thread_ts: '10.000000', messages: [{ ts: '10.000000' }, { ts: '11.000000' }] }],
+  });
+  assert.deepEqual(asks.map((m) => [m.ours, m.thread_ours]), [[true, true], [false, true], [false, false]]);
+  assert.deepEqual(threads[0].messages.map((m) => m.ours), [true, false]);
 });
 
 test('a message the call posted is noted as ours even when recording it throws', async () => {

@@ -85,8 +85,8 @@ export async function until(predicate, message, budget = 30000) {
 // comments?: [{id, project, body, createdAt, user}], issueComments?: [{id, issue, body, createdAt, user: {id, name} or
 // null}], every comment on an issue, the posted ones included, now?: the createdAt a new comment gets, historyOrder?:
 // 'oldest' to list each issue's history oldest first, else newest first, failLaterPages?: fail every page of updated
-// issues or of history after the first, failComments?: refuse every issue comment with that message}, answering by the
-// operation each query names.
+// issues or of history after the first, failComments?: refuse every issue comment with that message, lateHistory?: leave
+// an edit's own history entry out of its answer, for the next read to find}, answering by the operation each query names.
 // A page of issues or of history goes by its first, from the cursor after names (the index it starts at). fetch replaces the global
 // one; serve() puts the same API on a loopback port for a hub's KICKFLIP_LINEAR_URL.
 export function fakeLinear(world) {
@@ -146,18 +146,31 @@ export function fakeLinear(world) {
         .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/project/${c.project}#comment-${c.id}`, user: c.user ? { name: c.user } : null }));
       return ok({ comments: { nodes: nodes.slice(0, 100), pageInfo: { hasNextPage: nodes.length > 100 } } });
     }
-    if (query.includes('issueUpdate')) {
-      const issue = world.issues[variables.id];
-      if (variables.stateId) issue.state = variables.stateId;
-      if (variables.assigneeId) issue.assignee = variables.assigneeId;
-      return ok({ issueUpdate: { success: true } });
-    }
     // An issue's history, in world.historyOrder, as a page of first from the index after names.
     const historyPage = (i, first, after) => {
       const all = [...(i.history || [])].sort((a, b) => (world.historyOrder === 'oldest' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt)));
       const from = after ? Number(after) : 0;
       return { nodes: all.slice(from, from + first), pageInfo: { hasNextPage: from + first < all.length, endCursor: String(from + first) } };
     };
+    if (query.includes('issueUpdate')) {
+      const { id, stateId, assigneeId } = /** @type {any} */ (variables);
+      const issue = world.issues[id];
+      const before = historyPage(issue, 10);
+      const entry = { id: `history-${crypto.randomUUID()}`, createdAt: world.now || new Date().toISOString(), actor: world.viewer };
+      if (stateId) {
+        const team = teamOf((t) => t.key === issue.team);
+        Object.assign(entry, { fromState: stateOf(team, issue.state), toState: stateOf(team, stateId) });
+        issue.state = stateId;
+      }
+      if (assigneeId) {
+        const person = (who) => (who ? { id: who, name: who === world.viewer.id ? world.viewer.name : who } : null);
+        Object.assign(entry, { fromAssignee: person(issue.assignee), toAssignee: person(assigneeId) });
+        issue.assignee = assigneeId;
+      }
+      // First in the list, so edits made in one millisecond still read newest first.
+      (issue.history ||= []).unshift(entry);
+      return ok({ issueUpdate: { success: true, issue: { history: world.lateHistory ? before : historyPage(issue, 10) } } });
+    }
     if (world.failLaterPages && query.includes('history(first') && (variables.after || /after: "/.test(query))) return [200, { errors: [{ message: 'Linear could not answer the page' }] }];
     const reads = [...query.matchAll(/(h\d+): issue\(id: "([^"]+)"\) \{ history\(first: (\d+), after: "(\d+)"\)/g)];
     if (reads.length) return ok(Object.fromEntries(reads.map(([, alias, id, first, after]) => [alias, { history: historyPage(world.issues[id], Number(first), after) }])));
@@ -167,7 +180,7 @@ export function fakeLinear(world) {
       if (!issue) return [200, { errors: [{ message: 'Entity not found: Issue', extensions: { type: 'not found' } }] }];
       const team = teamOf((t) => t.key === issue.team);
       const { id, name, type } = stateOf(team, issue.state);
-      return ok({ issue: { id: `issue-${identifier}`, identifier, title: issue.title || identifier, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee, name: issue.assigneeName || issue.assignee } : null, state: { id, name, type }, project: projectNamed(issue.project) } });
+      return ok({ issue: { id: `issue-${identifier}`, identifier, history: historyPage(issue, 10), title: issue.title || identifier, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee, name: issue.assigneeName || issue.assignee } : null, state: { id, name, type }, project: projectNamed(issue.project) } });
     }
     if (query.includes('history(first')) {
       // An issue's updatedAt: its newest creation, change or comment.
@@ -177,7 +190,7 @@ export function fakeLinear(world) {
       const nodes = Object.entries(world.issues)
         .filter(([identifier, i]) => matching(identifier, i) && updated(identifier, i) > updatedAt.gt)
         .sort(([ia, a], [ib, b]) => updated(ib, b).localeCompare(updated(ia, a)))
-        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt, project: i.project ? { id: i.project } : null, creator: { name: i.creator || 'Reporter' },
+        .map(([identifier, i]) => ({ id: i.input?.id ?? `issue-${identifier}`, identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt, project: i.project ? { id: i.project } : null, creator: { name: i.creator || 'Reporter' },
           history: historyPage(i, Number(/history\(first: (\d+)/.exec(query)[1])) }));
       const first = Number(/issues\(first: (\d+)/.exec(query)[1]);
       const from = variables.after ? Number(variables.after) : 0;

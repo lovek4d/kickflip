@@ -133,7 +133,7 @@ export async function checkGitHub({ every, manifest }) {
   // The reason GitHub gave for a check that failed as a whole, for every PR.
   let unanswered = null;
   if (distinct.length || repos.length || issueRepos.length || feeds.length) {
-    try { query = await fetchPRs(distinct, repos, issueRepos, feeds); } catch (e) { failed.push(e.message); unanswered = e.reason ?? e.message; }
+    try { query = await fetchPRs(distinct, repos, issueRepos, feeds, boards.map((b) => b.githubLogin)); } catch (e) { failed.push(e.message); unanswered = e.reason ?? e.message; }
   }
   if (query) await hearIssueFeeds(hearings, query, failed);
   for (const board of boards) await sendIssueReplies(board);

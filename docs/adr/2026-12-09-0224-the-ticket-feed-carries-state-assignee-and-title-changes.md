@@ -15,7 +15,9 @@ Decided:
 - **One more entry kind.** A change is `{kind: 'change', ticket, field: state | assignee | title, from, to, by?, at,
   url}`, `from` or `to` null for none (unassigned). `by` is whoever made it, a Linear user's name or a GitHub login,
   and is left out when the source names nobody, such as an integration's change. A ticket's follower hears its
-  changes; a project's or repo's follower hears the changes to every ticket in it.
+  changes; a project's or repo's follower hears the changes to every ticket in it. A change or new ticket kickflip made
+  carries `ours: true` and prints "by kickflip"
+  ([One hub-wide record of our own posts](2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).
 - **Read from the source's own record, not a diff.** Linear's issue history and GitHub's timeline events each name
   the change, its before and after, and who made it. Diffing the last-seen title, state and assignee could name no
   `by`, and would miss a project ticket's first change, since nothing would have been seen of it before.

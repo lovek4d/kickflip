@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commitNames, overlapOf, lineLevelOf } from './review-overlap.mjs';
-import { fakeGh, writePR, writePRFiles, writeMergeBase, writeReviews, writeIssueComments, writeAccounts, tokens } from '../shared/fake-gh.mjs';
+import { fakeGh, writePR, writePRFiles, writeMergeBase, writeReviews, writeIssueComments, writeAccounts, writeUser, tokens } from '../shared/fake-gh.mjs';
 import { home, site, write, read, boardWith, bin } from './board-fixture.mjs';
 
 // The steps review overlap ends on, which the review follows.
@@ -82,7 +82,8 @@ test('review overlap prints the PR against open worktrees and tasks landed since
   writePRFiles(dir, 7, [{ filename: 'a.txt' }, { filename: 'b2.txt', previous_filename: 'b.txt' }, { filename: 'c.txt' }, { filename: 'z.txt' }]);
   writeMergeBase(dir, 7, base);
   writeReviews(dir, 7, [{ user: { login: 'claude[bot]', type: 'Bot' }, submitted_at: '2026-11-24T09:00:00Z', state: 'COMMENTED', body: 'Missing the bench table.', html_url: 'https://github.com/o/r/pull/7#r1' }]);
-  writeIssueComments(dir, 7, [{ user: { login: 'ann' }, created_at: '2026-11-24T09:30:00Z', body: 'Looks fine to me.', html_url: 'https://github.com/o/r/pull/7#c1' }]);
+  writeIssueComments(dir, 7, [{ user: { login: 'ann' }, created_at: '2026-11-24T09:30:00Z', body: 'Looks fine to me.', html_url: 'https://github.com/o/r/pull/7#c1' },
+    { user: { login: 'owner' }, created_at: '2026-11-24T09:40:00Z', body: 'On it.\n\n<!-- claude-bridge -->', html_url: 'https://github.com/o/r/pull/7#c3' }]);
   assert.equal((await boardWith(['--site', 'audit', 'settings', 'set', 'github-login', 'owner'], env)).code, 0);
 
   const r = await boardWith(['--site', 'audit', 'review', 'overlap', 'https://github.com/o/r/pull/7'], env);
@@ -103,6 +104,8 @@ test('review overlap prints the PR against open worktrees and tasks landed since
     '    Missing the bench table.',
     '- ann, comment, 2026-11-24T09:30:00Z: https://github.com/o/r/pull/7#c1',
     '    Looks fine to me.',
+    '- owner (kickflip), comment, 2026-11-24T09:40:00Z: https://github.com/o/r/pull/7#c3',
+    '    On it.', '    ', '    <!-- claude-bridge -->',
     'Line-level review: not due, as claude[bot] reviewed it; add one only when the owner or the asker asks for it in words',
     STEPS,
   ]);
@@ -135,4 +138,23 @@ test('review post refuses when a comment, a bot\'s sticky one edited in place in
   assert.match((await cli('review', 'post', '437', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T09:00:00Z')).err,
     /PR #437 got a comment after 2026-11-05T09:00:00Z \(claude\[bot\] at 2026-11-05T10:00:00Z\); reread the PR/);
   assert.equal((await cli('review', 'post', '437', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T10:30:00Z')).code, 0);
+});
+
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+test("review post goes through when the only newer comment is kickflip's own, and refuses for the owner's", async () => {
+  const dir = path.join(home, 'fake-gh-ours');
+  const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
+  writeUser(dir, { login: 'owner' });
+  write(home + '/.claude/kickflip/manifest.json', { sites: { orch: { dir: site('orch'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
+  write(site('orch', 'data', 'incoming.json'), { at: 'x', repo: 'o/r', prs: [{ number: 438, title: 'T', author: 'quinn', url: 'u', head: 'abc', touches: [], asked: true }] });
+  write(site('orch', 'data', 'reviews.json'), {});
+  write(path.join(home, 'review.md'), 'One point.\n');
+  const said = (at, body) => ({ user: { login: 'owner' }, created_at: at, body });
+  const ours = said('2026-11-05T10:00:00Z', 'On it.\n\n<!-- claude-bridge -->');
+  const post = () => boardWith(['--site', 'orch', 'review', 'post', '438', '--file', path.join(home, 'review.md'), '--read-at', '2026-11-05T09:00:00Z'], env);
+  writeIssueComments(dir, 438, [ours, said('2026-11-05T10:10:00Z', 'Wait, hold this.')]);
+  assert.match((await post()).err, /PR #438 got a comment after 2026-11-05T09:00:00Z \(owner at 2026-11-05T10:10:00Z\); reread the PR/);
+  writeIssueComments(dir, 438, [ours]);
+  const r = await post();
+  assert.equal(r.code, 0, r.err);
 });

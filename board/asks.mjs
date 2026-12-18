@@ -760,9 +760,9 @@ async function saveReview(site, { number, title, author, url, touches = [], aske
 
 // `review post`: the session's words as one Comment review on an incoming PR at its listed head, as the board's
 // github-login, under the board's header and the claude-bridge marker, then recorded as posted with the review's link.
-// It refuses, posting nothing, when another review landed after readAt, which it requires. With task, a task's key,
-// the PR is any one that task names (taskPR), at its head as GitHub reads it now, and nothing is recorded: the reply to
-// the task's message carries the review's link. → {lines}
+// It refuses, posting nothing, when a review or comment not ours came after readAt, which it requires. With task, a
+// task's key, the PR is one that task names (taskPR), at its head now, and nothing is recorded: its message's
+// reply links the review. → {lines}
 export async function postIncomingReview(site, number, { words, readAt, task }) {
   needSite(site);
   const login = settingsOf(await boardConfig(site)).github_login;
@@ -774,7 +774,7 @@ export async function postIncomingReview(site, number, { words, readAt, task }) 
   try {
     const target = pr || await taskPR(site, number, task, login);
     const repo = target.repo || fail('review post needs a board on GitHub; this board has no repo there');
-    const newer = await reviewsSince({ repo, pr: target.number, since: readAt });
+    const newer = (await reviewsSince({ repo, pr: target.number, since: readAt, login })).filter((r) => !r.ours);
     if (newer.length) fail(`PR #${target.number} got ${newer.length === 1 ? `a ${newer[0].kind}` : `${newer.length} reviews and comments`} after ${readAt} (${newer.map((r) => `${r.login} at ${r.at}`).join(', ')}); reread the PR and review again`);
     const review_url = await postReview({ repo, pr: target.number, head: target.head, body: signed(`${header}\n\n${text}`), login });
     if (pr) await saveReview(site, pr, { state: 'posted', text, review_url });

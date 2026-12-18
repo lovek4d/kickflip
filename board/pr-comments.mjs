@@ -22,7 +22,7 @@ export async function prReport(site, key) {
   const since = item.gh_since || '1970-01-01T00:00:00Z';
   try {
     const me = settingsOf(await boardConfig(site)).github_login || await githubLogin();
-    return await Promise.all(prs.map(async ({ repo, number }) => ({ repo, ...reportOf(await fetchPR({ repo, pr: number, since }), { pr: number, since, me }) })));
+    return await Promise.all(prs.map(async ({ repo, number }) => ({ repo, ...reportOf(await fetchPR({ repo, pr: number, since, login: me }), { pr: number, since, me }) })));
   } catch (e) { fail(e.message); }
 }
 
