@@ -17,7 +17,7 @@ import { githubSignOffLine } from '../hub/slack.mjs';
 import { hasPR, parsePRRef } from '../shared/card-prs.mjs';
 import { refuseOtherRefs } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
-import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
+import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
@@ -49,7 +49,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
     const quoted = notes.map(({ question, answer }) => {
       const answered = noted.find((e) => e.data.id === question);
       if (!answered) fail(`${question} has no note in this submission; its notes are on ${noted.map((e) => e.data.id).join(', ') || 'no question'}`);
-      return `${answered.data.note.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text(answer, 'the note\'s answer')}`;
+      return underNote(question, answered.data.note, answer);
     });
     const replied = (await replyFilesOf(path.join(site, 'data', 'replies'), eventId)).length > 0;
     const unanswered = replied ? [] : noted.filter((e) => !notes.some((n) => n.question === e.data.id));

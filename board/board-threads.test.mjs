@@ -77,6 +77,10 @@ test("a reply to the owner's answers goes under their submission, each --note qu
   await refused(['a2', '--text', 'x', '--note', 'no colon'], /--note takes "<question id>: <answer>"/);
   await refused(['e1', '--text', 'x', '--note', 'q1: y'], /--note answers a note in the owner's answers; "e1" is not one/);
   assert.equal(fs.existsSync(rep('a1.md')), false);
+  // An answer that only repeats its note is refused, whatever its whitespace or quote style.
+  await refused(['a1', '--text', 'x', '--note', 'q1: why not both?', '--note', 'q2: y'], /q1's answer only repeats the owner's note; the answer goes under the quote/);
+  await refused(['a1', '--text', 'x', '--note', 'q1: y', '--note', 'q2: line  one line\ttwo'], /q2's answer only repeats/);
+  assert.equal(fs.existsSync(rep('a1.md')), false);
   // A reply to any answer of the submission is written under its first.
   const r = await board('reply', 'a2', '--site', 'orch', '--text', 'Both, then.', '--note', 'q1: Both cost the same.', '--note', 'q2:Fine.');
   assert.equal(r.code, 0, r.err);
