@@ -15,10 +15,10 @@ const logs = path.join(home, 'logs');
 const stateFile = path.join(home, 'logged-out-state.json');
 fs.mkdirSync(logs, { recursive: true });
 const manifest = { sites: { orch: { route: 'orch', title: 'Orchestrator', hub: true, cmd: ['node', 'board/server.mjs'], dir: path.join(home, 'orch'), owner: { session: 's1', repo: home } } } };
-const pane = (text) => (argv) => (argv[0] === 'has-session' ? { status: 0, stdout: '', stderr: '' } : { status: 0, stdout: text, stderr: '' });
-const run = (tmux) => {
+// failedAt is when the orchestrator's last turn failed on the login, by its transcript, or null.
+const run = (failedAt = null) => {
   const sent = [];
-  return checkLoggedOut({ manifest, now: NOW, tmux, logDir: logs, stateFile, login: () => null, push: async (m, o) => { sent.push([m, o]); } }).then((r) => ({ ...r, sent }));
+  return checkLoggedOut({ manifest, now: NOW, failedAt: () => failedAt, logDir: logs, stateFile, login: () => null, push: async (m, o) => { sent.push([m, o]); } }).then((r) => ({ ...r, sent }));
 };
 
 test('the matcher knows the login prompt and auth errors, not ordinary text', () => {
@@ -26,35 +26,34 @@ test('the matcher knows the login prompt and auth errors, not ordinary text', ()
   assert.ok(!loggedOutText('All tests pass\n❯ '));
 });
 
-test('a hub pane at the login prompt pushes once and holds until the pane clears', async () => {
-  const a = await run(pane('Not logged in · Please run /login'));
+test("the hub board's session failing on the login pushes once and holds until a turn works, as any board's does", async () => {
+  const a = await run(NOW.getTime());
   assert.deepEqual(a.loggedOut, ['orch']);
   assert.equal(a.sent.length, 1);
   assert.equal(a.sent[0][0].title, 'Claude is logged out: tap Reauth');
   assert.equal(a.sent[0][0].url, '/', "the hub page, whose Claude login row's Reauth logs it back in");
   assert.equal(a.sent[0][1].kind, 'fault');
-  assert.equal((await run(pane('Please run /login'))).sent.length, 0);
+  assert.equal((await run(NOW.getTime())).sent.length, 0);
   assert.deepEqual([...loggedOutRoutes(stateFile)], ['orch']);
   assert.equal(loggedOutEpisodes(stateFile).orch.since, NOW.toISOString(), 'its status line counts from here');
-  const c = await run(pane('❯ working'));
+  const c = await run();
   assert.deepEqual(c.loggedOut, []);
   assert.deepEqual([...loggedOutRoutes(stateFile)], []);
-  assert.equal((await run(pane('Please run /login'))).sent.length, 1);
-  await run(pane('ok'));
+  assert.equal((await run(NOW.getTime())).sent.length, 1);
+  await run();
 });
 
 test('a headless run that ended on an auth error pushes once; an old one does not', async () => {
-  const none = () => ({ status: 1, stdout: '', stderr: '' });
   const log = path.join(logs, 'builder-T-1-x.log');
   fs.writeFileSync(log, `${JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Please run /login' })}\n`);
   fs.utimesSync(log, NOW, NOW);
-  const a = await run(none);
+  const a = await run();
   assert.deepEqual(a.loggedOut, ['headless']);
   assert.equal(a.sent.length, 1);
-  assert.equal((await run(none)).sent.length, 0);
+  assert.equal((await run()).sent.length, 0);
   const old = new Date(NOW.getTime() - 3_600_000);
   fs.utimesSync(log, old, old);
-  assert.deepEqual((await run(none)).loggedOut, []);
+  assert.deepEqual((await run()).loggedOut, []);
 });
 
 test('a logged-out board row is red and says so', () => {
@@ -62,7 +61,6 @@ test('a logged-out board row is red and says so', () => {
 });
 
 test("a board whose open run's log ends on the login error holds the episode under its route, and a log its open run names is not headless", async () => {
-  const none = () => ({ status: 1, stdout: '', stderr: '' });
   const other = { sites: { ...manifest.sites, app: { route: 'app', title: 'App', cmd: ['node', 'board/server.mjs'], dir: path.join(home, 'app') } } };
   fs.mkdirSync(path.join(home, 'app', 'data', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(home, 'app', 'data', 'board.json'), '{}');
@@ -72,7 +70,7 @@ test("a board whose open run's log ends on the login error holds the episode und
   const record = path.join(home, 'app', 'data', 'agents', 'T9.json');
   fs.writeFileSync(record, JSON.stringify({ started: '2026-11-14T11:00:00Z', session: { log: 'builder-T-9-x.log' } }));
   const sent = [];
-  const check = () => checkLoggedOut({ manifest: other, now: NOW, tmux: none, logDir: logs, stateFile, login: () => null, push: async (m) => { sent.push(m); } });
+  const check = () => checkLoggedOut({ manifest: other, now: NOW, logDir: logs, stateFile, login: () => null, push: async (m) => { sent.push(m); } });
   assert.deepEqual((await check()).loggedOut, ['app']);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, '/');
@@ -84,7 +82,7 @@ test("a board whose open run's log ends on the login error holds the episode und
   assert.deepEqual((await check()).loggedOut, []);
 });
 
-// The login checks: no pane, no run logs, a fresh state and login record, and login() → the saved login's expiry.
+// The login checks: no run logs, a fresh state and login record, and login() → the saved login's expiry.
 const HOUR = 3_600_000;
 const at = (ms) => new Date(NOW.getTime() + ms).toISOString();
 function loginCheck() {
@@ -93,7 +91,7 @@ function loginCheck() {
   const sent = [];
   const ended = [];
   const check = ({ expires = null, now = NOW, failedAt = () => null } = {}) => checkLoggedOut({
-    manifest, now, tmux: () => ({ status: 1, stdout: '', stderr: '' }), logDir: path.join(dir, 'logs'), ...files,
+    manifest, now, logDir: path.join(dir, 'logs'), ...files,
     login: () => (expires ? { expires_at: expires } : null), failedAt, endOutage: (route) => ended.push(route), push: async (m, o) => { sent.push([m, o]); },
   });
   return { check, sent, ended, ...files };

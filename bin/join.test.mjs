@@ -34,12 +34,8 @@ let pagePort;
 // inProcessHub's close, run in this file's after: the hub serves every test here.
 let closeHub;
 const claudeConfig = path.join(home, 'claude-config');
-// A stand-in tmux for join --hub: logs each call; has-session finds none, and attach-session prints its target.
-const fakeTmux = path.join(bin, 'tmux');
-const tmuxLog = path.join(home, 'tmux-calls.jsonl');
-const tmuxCalls = () => (fs.existsSync(tmuxLog) ? fs.readFileSync(tmuxLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
-// The CLI's env: the fixture's HOME, PATH and stand-ins, with this file's hub, claude config and tmux.
-const env = () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfig, KICKFLIP_HUB_PORT: String(hub.port), KICKFLIP_TMUX: fakeTmux, KICKFLIP_CLAUDE_SETTLE_MS: '0', TMUX: '' });
+// The CLI's env: the fixture's HOME, PATH and stand-ins, with this file's hub and claude config.
+const env = () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfig, KICKFLIP_HUB_PORT: String(hub.port), KICKFLIP_CLAUDE_SETTLE_MS: '0' });
 // A stand-in claude for kickflip join: it logs each call, and a --bg start prints its id and leaves a session record.
 const fakeClaude = path.join(bin, 'claude');
 const claudeLog = path.join(home, 'claude-calls.jsonl');
@@ -83,6 +79,7 @@ before(async () => {
 const fs = require('node:fs');
 const argv = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(claudeLog)}, JSON.stringify({ argv, cwd: process.cwd() }) + '\\n');
+if (argv[0] === 'attach') console.log('attached ' + argv[1]);
 if (!argv.includes('--bg')) process.exit(0);
 const id = require('node:crypto').randomUUID();
 const sessions = ${JSON.stringify(path.join(home, '.claude', 'sessions'))};
@@ -91,13 +88,6 @@ fs.writeFileSync(sessions + '/fake-' + id + '.json', JSON.stringify({ pid: 99999
 console.log('backgrounded · ' + id.slice(0, 8) + ' · board');
 `);
   fs.chmodSync(fakeClaude, 0o755);
-  fs.writeFileSync(fakeTmux, `#!${process.execPath}
-const argv = process.argv.slice(2);
-require('node:fs').appendFileSync(${JSON.stringify(tmuxLog)}, JSON.stringify(argv) + '\\n');
-if (argv[0] === 'attach-session') console.log('attached ' + argv[2]);
-process.exit(argv[0] === 'has-session' ? 1 : 0);
-`);
-  fs.chmodSync(fakeTmux, 0o755);
   fs.mkdirSync(claudeConfig, { recursive: true });
   fs.writeFileSync(path.join(claudeConfig, '.claude.json'), JSON.stringify({ theme: 'dark' }));
   page = http.createServer((req, res) => {
@@ -318,20 +308,19 @@ test("kickflip join records origin's default branch over the checked-out one, an
   assert.deepEqual([same.status, same.stdout], [1, 'This folder already has a board: Legacy (/legacy).\n']);
 });
 
-test('kickflip join --hub in a repo with no origin makes the hub board with no GitHub repo, starts its session in tmux and attaches this terminal', async () => {
+test('kickflip join --hub in a repo with no origin makes the hub board with no GitHub repo, starts its session in the background and attaches this terminal', async () => {
   const repo = gitRepo('second');
-  const claudeBefore = claudeCalls().length;
+  const before = claudeCalls().length;
   const r = await cliIn(repo, ['join', '--name', 'Second', '--hub']);
   assert.equal(r.status, 0, r.stderr);
   const entry = manifest().second;
-  assert.deepEqual([entry.hub, entry.local, entry.github, entry.branch, entry.owner], [true, true, undefined, 'main', { repo }]);
-  const calls = tmuxCalls();
-  assert.deepEqual(calls.map((argv) => argv.slice(0, 6)), [['has-session', '-t', '=kickflip-second'], ['new-session', '-d', '-s', 'kickflip-second', '-c', repo], ['attach-session', '-t', '=kickflip-second']]);
-  const argv = calls[1].slice(calls[1].indexOf(fakeClaude) + 1);
-  assert.equal(argv.includes('--bg'), false);
-  assert.ok(argv.at(-1).startsWith("/kickflip board 'Second' --hub\n"), argv.at(-1));
-  assert.equal(claudeCalls().length, claudeBefore);
-  assert.match(r.stdout, /It is the hub board, so its session runs in tmux, attached here\.\nattached =kickflip-second\n$/);
+  assert.deepEqual([entry.hub, entry.local, entry.github, entry.branch, entry.owner.repo], [true, true, undefined, 'main', repo]);
+  const short = entry.owner.session.slice(0, 8);
+  const [start, attach, ...more] = claudeCalls().slice(before);
+  assert.deepEqual([start.argv[0], start.cwd, attach.argv, more], ['--bg', repo, ['attach', short], []]);
+  assert.ok(start.argv.at(-1).startsWith("/kickflip board 'Second'\n"), start.argv.at(-1));
+  assert.match(start.argv.at(-1), /You are the hub session/);
+  assert.ok(r.stdout.endsWith(`It is the hub board, so its session opens here.\nattached ${short}\n`), r.stdout);
 });
 
 // docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md

@@ -56,9 +56,6 @@ export function claudeEnv(env = process.env, { home = os.homedir() } = {}) {
   if (token) out.CLAUDE_CODE_OAUTH_TOKEN = token;
   return out;
 }
-// The hub board's tmux pane runs claude through this, `/bin/sh -c TOKEN_SHELL sh <tokenFile> <claude> <args…>`, so the
-// token is read in the pane and shows in no process's arguments.
-export const TOKEN_SHELL = 'f=$1; shift; if [ -s "$f" ]; then CLAUDE_CODE_OAUTH_TOKEN=$(cat "$f"); export CLAUDE_CODE_OAUTH_TOKEN; fi; exec "$@"';
 
 // → {expires_at: ISO time the login runs out} | null when no login is saved or it records no expiry: the setup-token's
 // record while its token is saved, else Claude Code's saved login.

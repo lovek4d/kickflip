@@ -1,5 +1,7 @@
 # Every Claude the hub starts reads kickflip's setup-token
 
+Amended by [every board runs in the background, the hub board too](2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md): Reauth runs under the system's `script` command, and no session runs in a tmux pane.
+
 On 2026-12-11 the hub board's orchestrator read "logged out: run /login" and stayed that way through a Restart. The hub runs as a launchd agent, which can read the macOS Keychain, and Claude Code prefers the Keychain's login when it can read it. The owner logs in over SSH or mosh, where the Keychain can't be read, so `/login` there wrote only `~/.claude/.credentials.json`. The Keychain's copy reached the end of its refresh limit, and every Claude the hub started read that dead copy. A `/login` made anywhere else could not fix them.
 
 - **One token, saved by kickflip.** `claude setup-token` makes a long-lived OAuth token: one year, by Claude Code's docs ([Authentication](https://code.claude.com/docs/en/authentication)) and by its own words when it runs. The hub keeps that token in `~/.claude/kickflip/oauth-token`, 0600, with its own record beside it in `oauth-token.json` `{saved_at, expires_at}`. `expires_at` is `saved_at` plus a year: the token carries no expiry the hub can read.

@@ -9736,7 +9736,7 @@ test('Board settings has no Sharing, and the board opens with no shared strip', 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
 test("the board's name opens the board menu, whose Join in terminal opens the sheet: the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
   const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher, claudeAt: null });
-  const join = { command: 'claude attach 3f9a1c7e', tmux: false };
+  const join = { command: 'claude attach 3f9a1c7e' };
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('running'), join }, threads: {} });
   await b.settle();
   const $ = (s) => b.root.querySelector(s);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isBoardSite, listBoards, readManifest, samePath, saveJSON, stopPreviousWatcher, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from './routes.mjs';
-import { clearOutage, closeTmux, sessionOf, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, sessionOf, stopSession, withSessionLock } from './sessions.mjs';
 import { restartHeld } from './auto-restarts.mjs';
 import { withFileLock } from './locks.mjs';
 import { editJSON, itemSources, sitesDir } from '../board/files.mjs';
@@ -211,7 +211,7 @@ async function follow(route, to, title, moves) {
 // (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md). sites/<route> stays, a link to
 // the new folder: it keeps paths, --site and /<route>/ working (routes.mjs currentRoute).
 // → {route, title, left: what still names the old route}
-export async function renameBoard(route, to, { title: typed, live, stop, tmux, stopTries, whileStopped, serverUp } = {}) {
+export async function renameBoard(route, to, { title: typed, live, stop, stopTries, whileStopped, serverUp } = {}) {
   if (typed !== undefined && typeof typed !== 'string') refuse('A title is text.');
   const title = typed?.trim().replace(/\s+/g, ' ');
   if (to === route) return retitle(route, title);
@@ -223,7 +223,6 @@ export async function renameBoard(route, to, { title: typed, live, stop, tmux, s
     try {
       await stopTries(route);
       await stopSession(owner, { live, stop });
-      await closeTmux(route, { manifest: readManifest(), tmux });
       await stopWatcher(board, owner?.session);
       left = await whileStopped(route, () => withManifestLock(async () => {
         // A builder or land may have started until the server stopped.

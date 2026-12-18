@@ -7,9 +7,9 @@
 // its orchestrator for the onboarding tasks that wait on it. A New
 // course (new-course.mjs) records its session there until its page joins. Board sessions start in the background (`claude --bg`) in auto mode, with
 // worktree.bgIsolation "none" so it stays in the repo folder, since its builders make their own worktrees, and with
-// the hook that brings its prompts to the owner's phone. The hub board (`hub: true`) is the one exception: its session
-// runs in the foreground inside a tmux session the hub starts, with the same flags and hook, and `kickflip hub`
-// attaches to it (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md).
+// the hook that brings its prompts to the owner's phone, the hub board (`hub: true`) included: `kickflip hub` attaches a
+// terminal to its session
+// ([Every board runs in the background, the hub board too](../docs/adr/2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md)).
 // checkSessions is the hub's one start flow
 // (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md): a board none listens on gets an
 // orchestrator once a wait needs one (startOrchestrator), resumed while its last turn is inside the prompt cache, else
@@ -24,8 +24,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
@@ -37,7 +36,7 @@ import { deliver } from './push.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
 import { lastTurn as transcriptWrite, loginFailedAt } from './session-activity.mjs';
-import { claudeEnv, inherited, loggedOutRoutes, TOKEN_SHELL, tokenFile } from './claude-login.mjs';
+import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
 import { storedPath, watcherCommand } from '../bin/install.mjs';
 import { joinHandshake, setUpBoard } from './board-join.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
@@ -55,7 +54,7 @@ export const RESTART_AFTER = 2 * 60_000;
 const NOT_LISTENING = 'not listening';
 export class SessionError extends Error {
   // reason: 'none' (no session or folder recorded), 'hub' (no hub board), 'live' (the session runs), 'unknown' (ps gave
-  // no answer, so whether the session runs is unknown), 'failed' (claude or tmux refused)
+  // no answer, so whether the session runs is unknown), 'failed' (claude refused)
   constructor(message, reason) { super(message); this.reason = reason; }
 }
 
@@ -72,42 +71,14 @@ export function claudeBin() {
   return fs.existsSync(local) ? local : 'claude';
 }
 
-// tmux, for the hub board's foreground session. The hub service's PATH may lack Homebrew's or the system's bin.
-function tmuxBin() {
-  if (process.env.KICKFLIP_TMUX) return process.env.KICKFLIP_TMUX;
-  return ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((p) => fs.existsSync(p)) || 'tmux';
-}
-// Runs one tmux command, which returns at once (new-session -d detaches). → {status, stdout, stderr}
-export function runTmux(argv) {
-  const r = spawnSync(tmuxBin(), argv, { encoding: 'utf8', timeout: 10_000, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k))) });
-  if (r.error?.code === 'ENOENT') return { status: 127, stdout: '', stderr: "tmux isn't installed; kickflip doctor names how to install it" };
-  return { status: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || r.error?.message || '' };
-}
-// The tmux session a hub board's session runs in.
-export const tmuxName = (route) => `kickflip-${route}`;
-const hasTmux = (tmux, route) => tmux(['has-session', '-t', `=${tmuxName(route)}`]).status === 0;
+// The short id `claude attach` and `claude stop` take for a background session: its session id's first 8 characters.
+const shortId = (session) => session.slice(0, 8);
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-// The command that opens a board's orchestrator session in a terminal, live: the hub board's tmux session, else
-// `claude attach` with the background session's short id, its session id's first 8 characters. tmux says which, for
-// how to leave it running. → {command, tmux}, null while the board has no session recorded.
+// The command that opens a board's orchestrator session in a terminal, live. → {command}, null while the board has no
+// session recorded.
 export function joinOf(board) {
   const session = board.owner?.session;
-  if (!session) return null;
-  return board.hub ? { command: `tmux attach -t ${tmuxName(board.route)}`, tmux: true } : { command: `claude attach ${session.slice(0, 8)}`, tmux: false };
-}
-
-// After a hub board's session was stopped, waits for its tmux session to be gone, polling has-session up to `limit`
-// times, `sleep` ms apart, and kills one still there, so the resume that follows doesn't refuse it as live. A board
-// that doesn't run in tmux has nothing to wait for.
-export async function closeTmux(route, { manifest = readManifest(), tmux = runTmux, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), limit = 20 } = {}) {
-  if (routeRecord(manifest.sites, route)?.hub !== true) return;
-  for (let polls = 0; hasTmux(tmux, route); polls++) {
-    if (polls >= limit) {
-      tmux(['kill-session', '-t', `=${tmuxName(route)}`]);
-      return;
-    }
-    await sleep(500);
-  }
+  return session ? { command: `claude attach ${shortId(session)}` } : null;
 }
 
 // Runs claude with argv in cwd. → {status, stdout, stderr}. A process `claude --bg` leaves behind can hold our pipes
@@ -149,7 +120,7 @@ export function runClaude(argv, { cwd, timeout = 60_000, cutoff, settle = Number
 
 export async function runSessionStop(record, { cwd, run = runClaude, starts = processStarts, signal = process.kill } = {}) {
   if (record.kind === 'bg') {
-    const result = await run(['stop', record.jobId || record.sessionId.slice(0, 8)], { cwd, timeout: 8000 });
+    const result = await run(['stop', record.jobId || shortId(record.sessionId)], { cwd, timeout: 8000 });
     if (result.status !== 0) throw new SessionError(`claude stop ${result.timedOut ? '' : 'failed: '}${(result.stderr || result.stdout).trim().slice(0, 300)}`, 'failed');
   } else {
     if (!verifiedProcess(record, starts)) throw new SessionError(`Cannot verify session ${record.sessionId}'s process identity; refusing to signal pid ${record.pid}.`, 'failed');
@@ -172,22 +143,16 @@ export async function stopSession(owner, { live = liveSessions, stop = runSessio
   }
 }
 
-// Attaches this terminal to the route's tmux session, or switches to it from inside tmux, until the owner detaches.
-// → {status}
-function attachTmux(route) {
-  const target = `=${tmuxName(route)}`;
-  return runForeground(tmuxBin(), process.env.TMUX ? ['switch-client', '-t', target] : ['attach-session', '-t', target]);
-}
-
-function runForeground(bin, argv) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k) && k !== 'CLAUDE_BG_ISOLATION'));
+// Attaches this terminal to the background session with this short id, until the owner detaches. → {status}
+function attachSession(short) {
+  const env = claudeEnv();
   env.PATH = withKickflip(env.PATH);
-  // A terminal's Ctrl-C or Ctrl-\ signals both processes; this one has to outlive tmux to hand back its exit code.
+  // A terminal's Ctrl-C or Ctrl-\ signals both processes; this one has to outlive claude to hand back its exit code.
   const ignore = () => {};
   process.on('SIGINT', ignore).on('SIGQUIT', ignore);
   const settle = () => process.off('SIGINT', ignore).off('SIGQUIT', ignore);
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, argv, { env, stdio: 'inherit' });
+    const child = spawn(claudeBin(), ['attach', short], { env, stdio: 'inherit' });
     child.on('error', (e) => { settle(); reject(new SessionError(e.message, 'failed')); });
     child.on('close', (code) => { settle(); resolve({ status: code ?? 1 }); });
   });
@@ -204,7 +169,8 @@ const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 // The skill's board entry point, which starts and resumes every board's session alike
 // (docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md).
 const boardLine = (route, title) => `/kickflip board ${quote(joinName(route, title))}`;
-const notYours = (id) => `If your session id (the folder above your scratchpad) isn't ${id}, rejoin with yours and --force.`;
+// The hub board's session starts and resumes as any board's, with this line last.
+const hubLine = (hub) => (hub ? `\nYou are the hub session: read \`${path.join(SKILL_DIR, 'docs', 'hub-session.md')}\`.` : '');
 // A session kickflip starts runs where kickflip already runs, so its join needs no doctor first (SKILL.md's steps)
 // (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md).
 export const STARTED_LINE = 'kickflip started this session, so skip doctor.';
@@ -216,56 +182,44 @@ const joinedLine = (route) => `The hub joined this board for you, so skip doctor
 // first, when given, is the whole first prompt in place of the board line and prompt (a course's /teach, new-course.mjs).
 // dirs are more folders the session may read (a course's source, new-course.mjs): --add-dir takes values until the next
 // flag, so it goes before common's. joined: the hub joined the board for the session (startOrchestrator), so its one
-// step is its watcher, then the brief; else the session joins itself, skipping doctor.
-export const startArgv = ({ route, name, prompt, first, dirs = [], joined = false }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name, route: first ? null : route }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}\n${joined ? joinedLine(route) : STARTED_LINE}`];
+// step is its watcher, then the brief; else the session joins itself, skipping doctor. hub: it is the hub board's.
+export const startArgv = ({ route, name, prompt, first, dirs = [], joined = false, hub = false }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name, route: first ? null : route }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}\n${joined ? joinedLine(route) : STARTED_LINE}${hubLine(hub)}`];
 // The hub records the resumed session as the owner (resumeRecordedSession), so it only relaunches its watcher.
-export const resumePrompt = (route, title) => `${boardLine(route, title)}\nThe hub resumed this session because /${route} had nobody listening, and joined the board for you: relaunch its watcher ${watcherStep(route)}, then go on with what its events ask.`;
+export const resumePrompt = (route, title, hub = false) => `${boardLine(route, title)}\nThe hub resumed this session because /${route} had nobody listening, and joined the board for you: relaunch its watcher ${watcherStep(route)}, then go on with what its events ask.${hubLine(hub)}`;
 // A background session resumed with any flag starts as a copy under a new id, so one goes without them and keeps the
 // options it started with; a session that never ran in the background gets them (Claude Code's `note:` line says which).
 // prompt, when given, is the whole resume prompt in place of the board's (a course's next lesson, new-course.mjs).
-export const resumeArgv = ({ id, route, name, background, prompt }) => ['--resume', id, '--bg', ...(background ? [] : common({ name, route: prompt ? null : route })), prompt || resumePrompt(route, name)];
+export const resumeArgv = ({ id, route, name, background, prompt, hub = false }) => ['--resume', id, '--bg', ...(background ? [] : common({ name, route: prompt ? null : route })), prompt || resumePrompt(route, name, hub)];
 
-const HUB_PROMPT = `You are the hub session: read \`${path.join(SKILL_DIR, 'docs', 'hub-session.md')}\`.`;
-// The hub board's session in the foreground: the recorded one resumed; with fresh, a new one under id, which the
-// manifest already names as the owner (startOrchestrator's fresh start); else a new one that joins with --hub.
-export const hubArgv = ({ route, title, id, fresh = false }) => {
-  if (fresh) return ['--session-id', id, ...common({ name: title, route }), `${boardLine(route, title)}\n${HUB_PROMPT}`];
-  return [
-    ...(id ? ['--resume', id] : []), ...common({ name: title, route }),
-    id ? `${boardLine(route, title)}\n${HUB_PROMPT} ${notYours(id)}` : `${boardLine(route, title)} --hub\n${HUB_PROMPT}`,
-  ];
-};
-
-// Starts the hub board's session in a detached tmux session named tmuxName(route), in cwd. env drops the caller's
-// session variables, since tmux passes its own environment on, and the pane's shell reads the setup-token (TOKEN_SHELL).
-// → the claude argv
-function startTmux(route, argv, { cwd, tmux }) {
-  const bin = claudeBin();
-  const unset = [...new Set(['CLAUDECODE', 'CLAUDE_BG_ISOLATION', ...Object.keys(process.env).filter(inherited)])].flatMap((k) => ['-u', k]);
-  const r = tmux(['new-session', '-d', '-s', tmuxName(route), '-c', cwd, '/usr/bin/env', ...unset,
-    `PATH=${path.isAbsolute(bin) ? `${path.dirname(bin)}:` : ''}${withKickflip(process.env.PATH)}`, '/bin/sh', '-c', TOKEN_SHELL, 'sh', tokenFile(), bin, ...argv]);
-  if (r.status !== 0) throw new SessionError(`tmux new-session failed (${r.status}): ${(r.stderr || r.stdout).trim().slice(0, 300)}`, 'failed');
-  return [bin, ...argv];
-}
-
-// `kickflip hub`: attaches this terminal to the hub board's tmux session, first starting it when none runs: the
-// recorded session resumed in its folder, else a fresh one in repo (default the cwd) that joins with --hub.
-// While the tmux session runs, nothing else starts. Refuses a recorded session live outside tmux, and a missing folder.
-// `repo` is the folder for a fresh session, or for a recorded session whose folder the manifest lacks. → attach's {status}
-export async function hubSession({ manifest = readManifest(), repo, tmux = runTmux, attach = attachTmux, live = liveSessions } = {}) {
-  const board = hubBoard(manifest);
+// `kickflip hub`: attaches this terminal to the hub board's background session, first starting one when none runs, as
+// the start flow does (startOrchestrator). Refuses a session live in a terminal, and a missing folder. `repo` (default
+// the cwd) is the folder of a board with none recorded, recorded here for the start; a recorded session without one
+// needs it given. → attach's {status}
+export async function hubSession({ repo, live = liveSessions, start = startOrchestrator, attach = attachSession } = {}) {
+  const board = hubBoard(readManifest());
   if (!board) throw new SessionError('No hub board is flagged; flag one with kickflip set <route> --hub, or run kickflip join --hub in its repo folder', 'hub');
-  if (!hasTmux(tmux, board.route)) {
-    const owner = board.owner?.session ? board.owner : null;
-    if (owner && !owner.repo && !repo) throw new SessionError(`/${board.route}'s session ${owner.session} has no folder recorded; pass --repo <its folder>`, 'none');
-    refuseLive(owner, live);
-    const cwd = owner?.repo || path.resolve(repo || process.cwd());
-    if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new SessionError(owner?.repo ? `/${board.route}'s recorded folder ${cwd} is gone; rejoin from its new folder with --repo` : `no folder at ${cwd}`, 'none');
-    }
-    startTmux(board.route, hubArgv({ route: board.route, title: board.title, id: owner?.session }), { cwd, tmux });
+  const { session, repo: recorded } = board.owner ?? {};
+  if (session) {
+    const record = live()?.get(session);
+    if (record?.kind === 'bg') return attach(record.jobId || shortId(session));
+    refuseLive(board.owner, live);
+    if (!recorded && !repo) throw new SessionError(`/${board.route}'s session ${session} has no folder recorded; pass --repo <its folder>`, 'none');
   }
-  return attach(board.route);
+  const folder = recorded || path.resolve(repo || process.cwd());
+  if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new SessionError(recorded ? `/${board.route}'s recorded folder ${folder} is gone; rejoin from its new folder with --repo` : `no folder at ${folder}`, 'none');
+  }
+  if (!recorded) {
+    await withManifestLock(async () => {
+      const m = readManifest();
+      const site = routeRecord(m.sites, board.route);
+      site.owner = { ...site.owner, repo: storedPath(folder) };
+      await writeManifest(m);
+    });
+  }
+  // The hub's own start flow can start it first, while this one waits for the session lock.
+  try { await start(board.route, { live }); } catch (e) { if (e.reason !== 'live') throw e; }
+  return attach(shortId(hubBoard(readManifest()).owner.session));
 }
 
 // The session recorded for a route: its site's owner, else a start its join hasn't taken up. → owner + {title} | null
@@ -321,7 +275,7 @@ export async function startSession(route, { manifest = readManifest(), repo, pro
     try { trustFolder(dir); } catch (e) { throw new SessionError(`Couldn't trust this folder for Claude Code: ${e.message}`, 'failed'); }
   }
   const name = routeRecord(manifest?.sites, route)?.title || routeRecord(manifest?.starting, route)?.title || route;
-  const argv = startArgv({ route, name, prompt, first, dirs, joined });
+  const argv = startArgv({ route, name, prompt, first, dirs, joined, hub: routeRecord(manifest?.sites, route)?.hub === true });
   const r = await run(argv, { cwd: dir });
   if (r.status !== 0) {
     const output = (r.stderr || '').trim() || (r.stdout || '').trim();
@@ -333,9 +287,9 @@ export async function startSession(route, { manifest = readManifest(), repo, pro
 }
 
 // Hub settings' Orchestrators: saves the hub's choice, which every board's session takes at its next start. The hub
-// board's session, idle, takes it at once: it is stopped and resumed on the new model (startOrchestrator with deaf), and
-// nothing is typed into its pane. → {model, applies: 'now', 'next start' while that session is busy or not running, or
-// a restart failed, or null with no hub board}
+// board's session, idle, takes it at once: it is stopped and resumed on the new model (startOrchestrator with deaf).
+// → {model, applies: 'now', 'next start' while that session is busy or not running, or a restart failed, or null with no
+// hub board}
 export async function changeOrchestratorModel(value, { manifest = readManifest(), live = liveSessions, restart = (route, options) => startOrchestrator(route, options) } = {}) {
   const model = await setOrchestratorModel(value);
   const board = hubBoard(manifest);
@@ -437,47 +391,25 @@ async function freshBackground(route, site, rec, { live, run, mark, poll }) {
   return { route, session: r.session, previous: rec?.session ?? null };
 }
 
-// The hub board's fresh session: waits for its tmux session to close (closeTmux), records id as the owner (moveOwner),
-// then starts a new session under id in tmux (hubArgv fresh), which joins as the owner it already is. A tmux start that
-// fails moves the owner back.
-async function freshHub(route, site, rec, { manifest, tmux, sleep, limit, mark, id }) {
-  const cwd = rec?.repo || site.owner?.repo;
-  if (!cwd) throw new SessionError(`/${route} has no folder recorded to start its orchestrator in`, 'none');
-  await closeTmux(route, { manifest, tmux, sleep, limit });
-  const from = rec?.session ?? null;
-  await moveOwner(route, { from, to: id, mark, label: site.title || route, repo: cwd });
-  try {
-    startTmux(route, hubArgv({ route, title: site.title || route, id, fresh: true }), { cwd, tmux });
-  } catch (e) {
-    await moveOwner(route, { from: id, to: from });
-    throw e;
-  }
-  return { route, session: id, previous: from };
-}
-
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
-// The one start of a board's orchestrator, under the route's session lock: with deaf, first stops its running session
-// and waits out its tmux session; then resumes the recorded session (resumeRecordedSession) when its last turn is under
-// CACHE_TTL old, else starts one fresh (freshHub for the hub board, freshBackground for the rest) and records it in
-// fresh-state.json {<route>: {session, at}}, so its join prints the board brief. mark winds the session's watcher cursor
-// back to the lines the hub saw when the board went down. → {route, session, previous, fresh}
+// The one start of a board's orchestrator, under the route's session lock: with deaf, first stops its running session;
+// then resumes the recorded session (resumeRecordedSession) when its last turn is under CACHE_TTL old, else starts one
+// fresh (freshBackground) and records it in fresh-state.json {<route>: {session, at}}, so its join prints the board
+// brief. mark winds the session's watcher cursor back to the lines the hub saw when the board went down.
+// → {route, session, previous, fresh}
 export function startOrchestrator(route, {
-  mark = null, deaf = false, now = Date.now(), live = liveSessions, stop = runSessionStop, run = runClaude, tmux = runTmux,
-  sleep, limit, lastTurn = transcriptWrite, id = randomUUID(), poll = () => {},
+  mark = null, deaf = false, now = Date.now(), live = liveSessions, stop = runSessionStop, run = runClaude,
+  lastTurn = transcriptWrite, poll = () => {},
 } = {}) {
   return withSessionLock(route, async ({ resume }) => {
     const manifest = readManifest();
     const site = routeRecord(manifest.sites, route);
     if (!site) throw new SessionError(`/${route} is not open`, 'none');
     const rec = sessionOf(manifest, route);
-    if (deaf) {
-      await stopSession(rec, { live, stop });
-      await closeTmux(route, { manifest, tmux, sleep, limit });
-    }
+    if (deaf) await stopSession(rec, { live, stop });
     const turn = rec?.repo ? lastTurn(rec.repo, rec.session) : null;
-    if (turn != null && now - turn < CACHE_TTL) return { ...(await resume({ manifest, live, run, tmux, mark })), fresh: false };
-    const r = site.hub === true ? await freshHub(route, site, rec, { manifest, tmux, sleep, limit, mark, id })
-      : await freshBackground(route, site, rec, { live, run, mark, poll });
+    if (turn != null && now - turn < CACHE_TTL) return { ...(await resume({ manifest, live, run, mark })), fresh: false };
+    const r = await freshBackground(route, site, rec, { live, run, mark, poll });
     const state = Object.assign(Object.create(null), readJSON(freshStateFile(), {}));
     state[route] = { session: r.session, at: new Date(now).toISOString() };
     saveJSON(freshStateFile(), state);
@@ -493,21 +425,14 @@ export function resumeSession(route, options = {}) {
   return withSessionLock(route, ({ resume }) => resume(options));
 }
 
-async function resumeRecordedSession(route, { manifest = readManifest(), run = runClaude, tmux = runTmux, live = liveSessions, mark = null, prompt } = {}) {
+async function resumeRecordedSession(route, { manifest = readManifest(), run = runClaude, live = liveSessions, mark = null, prompt } = {}) {
   if (routeRecord(readManifest().closed, route)) throw new SessionError(`/${route} is closed; use kickflip reopen ${route}`, 'none');
   const rec = sessionOf(manifest, route);
   if (!rec) throw new SessionError(`/${route} has no recorded session`, 'none');
   if (!rec.repo) throw new SessionError(`/${route}'s session ${rec.session} has no folder recorded; its session records one by rejoining (kickflip join, --repo)`, 'none');
   refuseLive(rec, live);
-  // The hub board comes back in the foreground, in its tmux session; a foreground resume keeps the session's id.
-  if (routeRecord(manifest.sites, route)?.hub === true) {
-    if (hasTmux(tmux, route)) throw new SessionError(`/${route}'s tmux session ${tmuxName(route)} is still open; attach with kickflip hub`, 'live');
-    const argv = startTmux(route, hubArgv({ route, title: rec.title, id: rec.session }), { cwd: rec.repo, tmux });
-    await moveOwner(route, { from: rec.session, to: rec.session, mark });
-    return { route, session: rec.session, previous: rec.session, confirmed: false, repo: rec.repo, argv, output: `in tmux session ${tmuxName(route)}` };
-  }
   const background = await isBackground(rec.session, { run, cwd: rec.repo });
-  const argv = resumeArgv({ id: rec.session, route, name: rec.title, background, prompt });
+  const argv = resumeArgv({ id: rec.session, route, name: rec.title, background, prompt, hub: routeRecord(manifest.sites, route)?.hub === true });
   const r = await run(argv, { cwd: rec.repo });
   if (r.status !== 0) throw new SessionError(`claude --resume failed (${r.status}): ${(r.stderr || r.stdout).trim().slice(0, 300)}`, 'failed');
   const { session, confirmed } = await startedId(r.stdout, rec.session);
@@ -570,6 +495,30 @@ export async function orchestratorStep(entry, { listening, live, waiting, counts
   return { action: 'start', deaf: false, entry: { ...e, started_at: at } };
 }
 
+// The manifest's `migrated` id of the hub board's move out of its terminal.
+const HUB_MOVED = 'hub-board-background';
+// Once per install, an upgrade's move of the hub board's session from a terminal, where earlier versions ran it, to the
+// background: move(route) stops it and resumes it there. It waits while the session is busy; with none running in a
+// terminal, or no folder recorded to resume it in, there is nothing to move. It isn't one of board/migrations.mjs's,
+// since those run under the manifest lock, which a resume takes. → {restarted} or {failed}, as checkSessions returns
+// them, or null when nothing was due
+async function moveHubBoard(manifest, running, move) {
+  if (!manifest.migrated || manifest.migrated.includes(HUB_MOVED)) return null;
+  const board = hubBoard(manifest);
+  const record = running.get(board?.owner?.session);
+  const due = record && record.kind !== 'bg' && board.owner.repo;
+  if (due && record.status === 'busy') return null;
+  await withManifestLock(async () => {
+    const m = readManifest();
+    m.migrated.push(HUB_MOVED);
+    await writeManifest(m);
+  });
+  if (!due) return null;
+  try { await move(board.route); return { restarted: [board.route] }; } catch (e) {
+    return { failed: [`${board.route}: could not move its session to the background (${e.message})`] };
+  }
+}
+
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
 // The hub's one start flow over every board, every 15 seconds, keeping ~/.claude/kickflip/resume-state.json
 // {<route>: entry}. A listening board whose session idled past CACHE_TTL with nothing holding it (idleStopDue) has its
@@ -588,6 +537,7 @@ export async function checkSessions({
   loginFailed = (board) => loginFailedAt(board.owner?.repo, board.owner?.session) !== null, loggedOut = loggedOutRoutes(),
   poll, start = (route, options) => startOrchestrator(route, { live, now: now.getTime(), poll, ...options }),
   stop = (board) => withSessionLock(board.route, () => stopSession(sessionOf(readManifest(), board.route), { live })),
+  move = (route) => withSessionLock(route, async ({ resume }) => { await stopSession(sessionOf(readManifest(), route), { live }); await resume({ live }); }),
   push = deliver, held = (board, record) => restartHeld({ dir: board.dir, record }),
   gateOf = (board) => readUsageGate({ now, dir: board.dir }),
 } = {}) {
@@ -596,6 +546,9 @@ export async function checkSessions({
   // With ps giving no answer, which sessions run is unknown, so nothing starts, stops or pushes and every outage is kept
   // for the next check.
   if (!running) return out;
+  // A move changes what runs, so the rest waits for the next check.
+  const moved = await moveHubBoard(manifest, running, move);
+  if (moved) return { ...out, ...moved };
   const state = readJSON(resumeStateFile(), {});
   const next = Object.create(null);
   for (const board of listBoards(manifest)) {

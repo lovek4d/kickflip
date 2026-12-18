@@ -1384,7 +1384,7 @@ test('a watcher that just exited on an event still counts as listening, until it
 });
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-test("the board carries the command that joins its orchestrator in a terminal: claude attach with the session's short id, tmux attach on the hub board, none without a session", async () => {
+test("the board carries the command that joins its orchestrator in a terminal: claude attach with the session's short id, the hub board's too, none without a session", async () => {
   const manifest = path.join(home, '.claude', 'kickflip', 'manifest.json');
   const before = fs.existsSync(manifest) ? fs.readFileSync(manifest, 'utf8') : null;
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
@@ -1394,8 +1394,7 @@ test("the board carries the command that joins its orchestrator in a terminal: c
     return (await (await fetch(`${base}/api/board`)).json()).join;
   };
   try {
-    assert.deepEqual(await join({ owner: { session: '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234' } }), { command: 'claude attach 3f9a1c7e', tmux: false });
-    assert.deepEqual(await join({ hub: true, owner: { session: '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234' } }), { command: 'tmux attach -t kickflip-t', tmux: true });
+    for (const hub of [{}, { hub: true }]) assert.deepEqual(await join({ ...hub, owner: { session: '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234' } }), { command: 'claude attach 3f9a1c7e' });
     assert.equal(await join({}), null);
   } finally {
     if (before === null) fs.rmSync(manifest, { force: true }); else fs.writeFileSync(manifest, before);

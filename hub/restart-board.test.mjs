@@ -42,18 +42,6 @@ else if (argv[0] === '--resume') {
   return file;
 }
 
-// A stand-in tmux: logs each call; has-session finds no session, so the hub board's resume starts one.
-function fakeTmux(home) {
-  const file = path.join(home, 'bin', 'tmux');
-  write(file, `#!${process.execPath}
-const argv = process.argv.slice(2);
-require('node:fs').appendFileSync(${JSON.stringify(path.join(home, 'tmux.jsonl'))}, JSON.stringify(argv) + '\\n');
-process.exit(argv[0] === 'has-session' ? 1 : 0);
-`);
-  fs.chmodSync(file, 0o755);
-  return file;
-}
-
 // args go before the board server's script in its cmd (serverSignals' args).
 function board(home, route, port, extra, args = []) {
   const dir = path.join(home, '.claude', 'kickflip', 'sites', route);
@@ -63,25 +51,28 @@ function board(home, route, port, extra, args = []) {
 }
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
-test("Restart stops a board's session, waits out the hub board's tmux session, restarts its server and ends its outage, leaving the start to the start flow", async (t) => {
+test("Restart stops a board's session, the hub board's too, restarts its server and ends its outage, leaving the start to the start flow", async (t) => {
   const home = scratch;
   fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
   const [shopPort, hubPort] = await freePorts(2);
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo, { recursive: true });
   const claude = fakeClaude(home);
-  const tmux = fakeTmux(home);
-  const env = { KICKFLIP_CLAUDE: process.env.KICKFLIP_CLAUDE, KICKFLIP_TMUX: process.env.KICKFLIP_TMUX };
-  Object.assign(process.env, { KICKFLIP_CLAUDE: claude, KICKFLIP_TMUX: tmux });
+  const env = { KICKFLIP_CLAUDE: process.env.KICKFLIP_CLAUDE };
+  Object.assign(process.env, { KICKFLIP_CLAUDE: claude });
   const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  // It runs until it is stopped, since its input stays open.
+  const hubSleeper = spawn('cat', { stdio: ['pipe', 'ignore', 'ignore'] });
   t.after(() => {
     Object.assign(process.env, env);
     sleeper.kill();
+    hubSleeper.kill();
     for (const f of fs.readdirSync(path.join(home, '.claude', 'sessions'))) {
       try { process.kill(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'sessions', f), 'utf8')).pid); } catch {}
     }
   });
   write(path.join(home, '.claude', 'sessions', `${sleeper.pid}.json`), { pid: sleeper.pid, sessionId: id, jobId: id.slice(0, 8), kind: 'bg' });
+  write(path.join(home, '.claude', 'sessions', `${hubSleeper.pid}.json`), { pid: hubSleeper.pid, sessionId: hubId, jobId: hubId.slice(0, 8), kind: 'bg' });
   const signal = await serverSignals(t);
   write(path.join(web, 'manifest.json'), { version: 1, sites: {
     shop: board(home, 'shop', shopPort, { title: 'The Shop', owner: { session: id, repo, label: 'Shop' } }, signal.args),
@@ -122,14 +113,11 @@ test("Restart stops a board's session, waits out the hub board's tmux session, r
     assert.equal(manifest.sites.shop.owner.session, id);
     assert.equal(manifest.sites['hub-orchestrator'].restart_at, undefined);
     assert.ok((await fetch(`${base}/shop/_claude/health`)).ok);
-    assert.equal(fs.existsSync(path.join(home, 'tmux.jsonl')), false);
 
     const hubRestart = await restart('hub-orchestrator');
     assert.equal(hubRestart.status, 200);
     assert.deepEqual(await hubRestart.json(), { route: 'hub-orchestrator', title: 'Hub' });
-    const tmuxCalls = fs.readFileSync(path.join(home, 'tmux.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.deepEqual(tmuxCalls.map((a) => a.slice(0, 3)), [['has-session', '-t', '=kickflip-hub-orchestrator']], 'its tmux session is waited out, and none started');
-    assert.equal(calls().length, made.length);
+    assert.deepEqual(calls().slice(made.length).map((c) => c.argv), [['stop', hubId.slice(0, 8)]], 'its background session is stopped, and none started');
   }
 });
 

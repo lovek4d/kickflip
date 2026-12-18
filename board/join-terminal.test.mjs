@@ -14,11 +14,10 @@ const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').repl
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 const SESSION = '3f9a1c7e-0b1d-4c55-9e2a-7d1f00aa1234';
-const HUB = { command: 'tmux attach -t kickflip-hub-orchestrator', tmux: true };
-const BG = { command: 'claude attach 3f9a1c7e', tmux: false };
+const BG = { command: 'claude attach 3f9a1c7e' };
 
-test("a board's join command is the hub board's tmux session, else claude attach with the session id's first 8 characters, and none without a session", () => {
-  assert.deepEqual(joinOf({ route: 'hub-orchestrator', hub: true, owner: { session: SESSION } }), HUB);
+test("a board's join command is claude attach with the session id's first 8 characters, the hub board's too, and none without a session", () => {
+  assert.deepEqual(joinOf({ route: 'hub-orchestrator', hub: true, owner: { session: SESSION } }), BG);
   assert.deepEqual(joinOf({ route: 'ios', owner: { session: SESSION } }), BG);
   assert.equal(joinOf({ route: 'ios', owner: null }), null);
   assert.equal(joinOf({ route: 'hub-orchestrator', hub: true, owner: {} }), null);
@@ -37,18 +36,14 @@ test("the join's state reads the server's link first, then the session's watcher
   assert.equal(st(BG, { watcher: 'stopped', link: 'online' }), 'deaf');
 });
 
-test('an awake session shows its command with Copy and how to leave it running, by how it runs', () => {
-  const hub = ui.joinSheet(HUB, 'awake');
-  assert.match(hub, /<code[^>]*>tmux attach -t kickflip-hub-orchestrator<\/code>/);
-  assert.match(hub, /data-join-copy/);
-  assert.doesNotMatch(hub, /data-join-wake/);
-  assert.match(text(hub), /Running/);
-  assert.match(text(hub), /ctrl-b d leaves it running/);
-  assert.match(text(hub), /\/exit ends the session; the hub starts one when something next waits on it\./);
+test('an awake session shows its command with Copy and how to leave it running', () => {
   const bg = ui.joinSheet(BG, 'awake');
   assert.match(bg, /<code[^>]*>claude attach 3f9a1c7e<\/code>/);
+  assert.match(bg, /data-join-copy/);
+  assert.doesNotMatch(bg, /data-join-wake/);
+  assert.match(text(bg), /Running/);
   assert.match(text(bg), /← \(agent view\) or Ctrl\+Z \(shell\) leaves it running/);
-  assert.doesNotMatch(text(bg), /ctrl-b/);
+  assert.match(text(bg), /\/exit ends the session; the hub starts one when something next waits on it\./);
 });
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md

@@ -69,41 +69,20 @@ console.log('backgrounded · ' + id.slice(0, 8) + ' · board');
 console.log('  claude attach ' + id.slice(0, 8) + '    open in this terminal');
 `);
 fs.chmodSync(fakeClaude, 0o755);
-// A stand-in tmux: logs each call; has-session finds a session while tmuxRunning exists, which new-session makes;
-// attach-session prints its target and exits with attachExit's code.
-const tmuxLog = path.join(home, 'tmux-calls.jsonl');
-const tmuxRunning = path.join(home, 'tmux-running');
-const attachExit = path.join(home, 'attach-exit');
-const fakeTmux = path.join(home, 'bin', 'tmux');
-process.env.KICKFLIP_TMUX = fakeTmux;
-write(fakeTmux, `#!${process.execPath}
-const fs = require('node:fs');
-const argv = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(tmuxLog)}, JSON.stringify({ argv, claudecode: process.env.CLAUDECODE ?? null }) + '\\n');
-if (argv[0] === 'has-session') process.exit(fs.existsSync(${JSON.stringify(tmuxRunning)}) ? 0 : 1);
-if (argv[0] === 'new-session') fs.writeFileSync(${JSON.stringify(tmuxRunning)}, '');
-if (argv[0] === 'attach-session' || argv[0] === 'switch-client') {
-  console.log((argv[0] === 'switch-client' ? 'switched ' : 'attached ') + argv[2]);
-  process.exit(fs.existsSync(${JSON.stringify(attachExit)}) ? Number(fs.readFileSync(${JSON.stringify(attachExit)}, 'utf8')) : 0);
-}
-`);
-fs.chmodSync(fakeTmux, 0o755);
-const tmuxCalls = () => { try { return fs.readFileSync(tmuxLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l).argv); } catch { return []; } };
-const noTmux = () => fs.rmSync(tmuxRunning, { force: true });
 fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
 const calls = () => { try { return fs.readFileSync(fakeLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
 const sleepers = [];
-const liveRecord = (sessionId, cwd) => {
+const liveRecord = (sessionId, cwd, kind = 'interactive') => {
   const c = spawn(process.execPath, ['-e', untilTestEnds()], { stdio: 'ignore' });
   sleepers.push(c);
-  write(path.join(home, '.claude', 'sessions', `${c.pid}.json`), { pid: c.pid, sessionId, cwd, procStart: START, kind: 'interactive' });
+  write(path.join(home, '.claude', 'sessions', `${c.pid}.json`), { pid: c.pid, sessionId, cwd, procStart: START, kind });
   return c;
 };
 
 const cli = (args, { cwd = repo, input = '', entry = SKILL, env = {}, preload } = {}) => new Promise((resolve) => {
   const child = spawn(process.execPath, [...(preload ? ['--import', preload] : []), path.join(entry, 'bin', 'kickflip.mjs'), ...args], {
-    cwd, env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: fakeClaude, KICKFLIP_HUB_PORT: '1', KICKFLIP_CLAUDE_SETTLE_MS: '0', KICKFLIP_INSTALL_POLL_MS: '0', CLAUDECODE: '1', TMUX: '', ...env },
+    cwd, env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: fakeClaude, KICKFLIP_HUB_PORT: '1', KICKFLIP_CLAUDE_SETTLE_MS: '0', KICKFLIP_INSTALL_POLL_MS: '0', CLAUDECODE: '1', ...env },
   });
   let stdout = '';
   let stderr = '';
@@ -164,7 +143,7 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
       // On macOS kickflip reaches brew's daemon as tailscale --socket <path> <args> (../shared/tailscale.mjs).
       const argv = command === 'tailscale' && args[0] === '--socket' ? args.slice(2) : args;
       fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([command, ...argv]) + '\\n');
-      if (!['git', 'node', 'gh', 'claude', 'tailscale', 'tmux', ...(process.platform === 'darwin' ? ['launchctl'] : ['systemctl', 'loginctl'])].includes(command)) throw new Error('unexpected command: ' + command);
+      if (!['git', 'node', 'gh', 'claude', 'tailscale', ...(process.platform === 'darwin' ? ['launchctl'] : ['systemctl', 'loginctl'])].includes(command)) throw new Error('unexpected command: ' + command);
       if (!${healthy}) return { status: 1, stdout: '', stderr: 'unavailable' };
       let stdout = command === 'node' ? 'v24.0.0' : command + ' version';
       if (command === 'launchctl') stdout = 'state = running';
@@ -209,8 +188,7 @@ test('doctor CLI exits 1 on a broken HOME and prints commands', async () => {
   const report = await fixture.run('doctor');
   assert.equal(report.status, 1, report.stderr);
   assert.match(report.stdout, /^yours +gh signed in: needs gh\n +→ gh auth login$/m);
-  // tmux is optional: only a hub board's session runs in it.
-  assert.match(report.stdout, new RegExp(`^optional +tmux: not installed; a hub board’s session \\(kickflip join --hub, kickflip hub\\) runs in it\n +→ ${process.platform === 'darwin' ? 'brew' : 'sudo apt'} install tmux$`, 'm'));
+  assert.doesNotMatch(report.stdout, /tmux/, 'no session runs in it');
   assert.match(report.stdout, /^fixable +kickflip skill link: missing -> .*\n +→ kickflip doctor --fix$/m);
   const structured = await fixture.run('doctor', '--json');
   assert.equal(structured.status, 1);
@@ -386,7 +364,7 @@ test('resume wakes a background session in place with no flags, and records the 
 });
 
 test('the hub starts and resumes every board session with /kickflip board and its name: the title when it hyphenates to the route, else the route, quoted for its shell', async () => {
-  const { startArgv, resumePrompt, hubArgv } = await import('./sessions.mjs');
+  const { startArgv, resumePrompt } = await import('./sessions.mjs');
   assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board" }).at(-1), `/kickflip board 'Bob'\\''s board'\nkickflip started this session, so skip doctor.`, 'a session kickflip starts skips doctor');
   // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: the hub joined the board, so the
   // session's one step is its watcher, under the id the session reads from its own environment.
@@ -395,8 +373,9 @@ test('the hub starts and resumes every board session with /kickflip board and it
     `/kickflip board 'Bob'\\''s board'\nThe hub joined this board for you, so skip doctor and the join: launch its watcher as a background task (run_in_background, never &): ${watcher('bob-s-board')}, then run kickflip board --site bob-s-board brief while it waits, and go on with what the board asks.`);
   assert.equal(resumePrompt('ops', 'Operations'),
     `/kickflip board 'ops'\nThe hub resumed this session because /ops had nobody listening, and joined the board for you: relaunch its watcher as a background task (run_in_background, never &): ${watcher('ops')}, then go on with what its events ask.`);
-  assert.ok(hubArgv({ route: 'dev-hub', title: 'Dev hub' }).at(-1).startsWith("/kickflip board 'Dev hub' --hub\n"));
-  assert.ok(hubArgv({ route: 'dev-hub', title: 'Dev hub', id: 's-hub' }).at(-1).startsWith("/kickflip board 'Dev hub'\n"));
+  const hubLine = `\nYou are the hub session: read \`${path.join(SKILL, 'docs', 'hub-session.md')}\`.`;
+  assert.equal(startArgv({ route: 'ops', name: 'Operations', joined: true, hub: true }).at(-1), startArgv({ route: 'ops', name: 'Operations', joined: true }).at(-1) + hubLine, "the hub board's session gets one more line");
+  assert.equal(resumePrompt('ops', 'Operations', true), resumePrompt('ops', 'Operations') + hubLine);
 });
 
 // One route runs the CLI end to end; the route lookups test below covers each property name in-process.
@@ -470,62 +449,52 @@ test('set --hub moves the hub flag to one board, --no-hub clears it, join --hub 
   assert.deepEqual(flagged(), ['b']);
 });
 
-// The new-session call's claude argv, after `/usr/bin/env -u … [PATH=…] <claude>`.
-const tmuxClaude = (argv) => argv.slice(argv.indexOf(fakeClaude) + 1);
+const HUB_ID = '5e551011-0000-4000-8000-000000000001';
+// The session's transcript in folder, its last turn just now, so the start flow resumes it.
+const turnNow = (session, folder) => {
+  const file = path.join(home, '.claude', 'projects', folder.replace(/[^a-zA-Z0-9]/g, '-'), `${session}.jsonl`);
+  write(file, '{}\n');
+  return file;
+};
 
-test('hub starts the hub board owner in a tmux session in the foreground, in its folder on the hub Orchestrators choice with the phone hook, then attaches this terminal', async () => {
-  const m = hubManifest({ session: 's-hub', repo });
-  write(web('manifest.json'), m);
-  noTmux();
-  const before = [calls().length, tmuxCalls().length];
-  const r = await cli(['hub', '--repo', otherRepo]);
-  assert.deepEqual(r, { status: 0, stdout: 'attached =kickflip-dev-hub\n', stderr: '' });
-  const made = tmuxCalls().slice(before[1]);
-  assert.deepEqual(made.map((argv) => argv.slice(0, 6)), [['has-session', '-t', '=kickflip-dev-hub'], ['new-session', '-d', '-s', 'kickflip-dev-hub', '-c', repo], ['attach-session', '-t', '=kickflip-dev-hub']]);
-  const [env, ...unset] = made[1].slice(6, made[1].indexOf(fakeClaude));
-  assert.equal(env, '/usr/bin/env');
-  assert.ok(unset.join(' ').includes('-u CLAUDECODE'));
-  const argv = tmuxClaude(made[1]);
-  assert.deepEqual(argv.slice(0, -1), ['--resume', 's-hub', ...tools('dev-hub'), '--name', 'Hub', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
-  assert.match(argv.at(-1), /You are the hub session/);
-  assert.ok(argv.at(-1).includes(path.join(SKILL, 'docs', 'hub-session.md')));
-  assert.ok(argv.at(-1).startsWith("/kickflip board 'dev-hub'\n"), 'a resumed hub session rejoins with no --hub, which its entry keeps');
-  assert.equal(calls().length, before[0]);
-  assert.deepEqual(manifest(), m);
+test("hub resumes the hub board's session in the background, in its folder on the hub Orchestrators choice with the phone hook, then attaches this terminal", async () => {
+  write(web('manifest.json'), hubManifest({ session: HUB_ID, repo }));
+  const turn = turnNow(HUB_ID, repo);
+  const before = calls().length;
+  const r = await cli(['hub', '--repo', otherRepo], { input: 'hello' });
+  fs.rmSync(turn);
+  assert.deepEqual(r, { status: 0, stdout: 'foreground stdin: hello\n', stderr: 'foreground stderr\n' });
+  const [resume, attach, ...more] = calls().slice(before);
+  assert.deepEqual(resume.argv.slice(0, -1), ['--resume', HUB_ID, '--bg', ...tools('dev-hub'), '--name', 'dev-hub', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
+  assert.ok(resume.argv.at(-1).startsWith("/kickflip board 'dev-hub'\n"));
+  assert.match(resume.argv.at(-1), /You are the hub session/);
+  assert.deepEqual([resume.cwd, resume.isolation, resume.claudecode], [repo, 'none', null]);
+  assert.deepEqual([attach.argv, attach.claudecode, more], [['attach', HUB_ID.slice(0, 8)], null, []]);
+  assert.equal(manifest().sites['dev-hub'].owner.session, HUB_ID);
 });
 
-test('while the hub board tmux session runs, hub only attaches to it and starts nothing, even with its session live', async () => {
-  write(web('manifest.json'), hubManifest({ session: 's-hub', repo }));
-  write(tmuxRunning, '');
-  const before = tmuxCalls().length;
-  const r = await cli(['hub']);
-  assert.deepEqual([r.status, r.stdout], [0, 'attached =kickflip-dev-hub\n']);
-  assert.deepEqual(tmuxCalls().slice(before).map((argv) => argv[0]), ['has-session', 'attach-session']);
-  assert.equal((await cli(['hub'], { env: { TMUX: '/tmp/tmux-501/default,1,0' } })).stdout, 'switched =kickflip-dev-hub\n');
-  const { hubSession } = await import('./sessions.mjs');
-  const attached = [];
-  const result = await hubSession({ manifest: hubManifest({ session: 's-hub', repo }), tmux: (argv) => ({ status: argv[0] === 'has-session' ? 0 : assert.fail(argv.join(' ')) }),
-    attach: async (route) => { attached.push(route); return { status: 0 }; }, live: () => new Map([['s-hub', { pid: 1, kind: 'interactive' }]]) });
-  assert.deepEqual([result, attached], [{ status: 0 }, ['dev-hub']]);
-  noTmux();
+test("while the hub board's background session runs, hub only attaches to it and starts nothing", async () => {
+  write(web('manifest.json'), hubManifest({ session: HUB_ID, repo }));
+  const session = liveRecord(HUB_ID, repo, 'bg');
+  const before = calls().length;
+  try { assert.equal((await cli(['hub'])).status, 0); } finally { session.kill(); }
+  assert.deepEqual(calls().slice(before).map((c) => c.argv), [['attach', HUB_ID.slice(0, 8)]]);
 });
 
-test('hub starts fresh with no owner, in --repo or the cwd, with the join prompt and hub doc pointer', async () => {
+test('hub starts the hub board fresh when it has no session, in --repo or the cwd, which it records, with the hub doc pointer', async () => {
   for (const options of [{ args: ['--repo', otherRepo], dir: otherRepo, owner: undefined }, { args: [], dir: repo, owner: {} }]) {
     write(web('manifest.json'), hubManifest(options.owner));
-    noTmux();
-    const before = tmuxCalls().length;
+    const before = calls().length;
     const r = await cli(['hub', ...options.args]);
     assert.equal(r.status, 0, r.stderr);
-    const started = tmuxCalls().slice(before).find((argv) => argv[0] === 'new-session');
-    assert.equal(started[5], options.dir);
-    const argv = tmuxClaude(started);
-    assert.equal(argv.includes('--resume'), false);
-    assert.ok(argv.at(-1).startsWith("/kickflip board 'dev-hub' --hub\n"));
-    assert.match(argv.at(-1), /You are the hub session/);
-    assert.ok(argv.at(-1).includes(path.join(SKILL, 'docs', 'hub-session.md')));
+    const [start, attach] = calls().slice(before);
+    assert.deepEqual([start.argv[0], start.argv.includes('--resume'), start.cwd], ['--bg', false, options.dir]);
+    assert.ok(start.argv.at(-1).startsWith("/kickflip board 'dev-hub'\nThe hub joined this board for you"));
+    assert.match(start.argv.at(-1), /You are the hub session/);
+    assert.deepEqual(attach.argv, ['attach', start.id.slice(0, 8)]);
+    const { owner } = manifest().sites['dev-hub'];
+    assert.deepEqual([owner.session, owner.repo], [start.id, options.dir]);
   }
-  noTmux();
 });
 
 test('hub exits 2 with one line telling the owner to flag or join a hub board when no board has the flag', async () => {
@@ -543,31 +512,40 @@ test('hub exits 2 with one line telling the owner to flag or join a hub board wh
   assert.equal(calls().length, before);
 });
 
-test("hub keeps tmux attach's exit code", async () => {
-  for (const status of [7, 42]) {
-    write(web('manifest.json'), hubManifest({ session: 's-hub', repo }));
-    write(attachExit, String(status));
-    const r = await cli(['hub']);
-    assert.equal(r.status, status);
+test("hub keeps claude attach's exit code", async () => {
+  write(web('manifest.json'), hubManifest({ session: HUB_ID, repo }));
+  const session = liveRecord(HUB_ID, repo, 'bg');
+  try {
+    for (const status of [7, 42]) {
+      write(foregroundExit, String(status));
+      assert.equal((await cli(['hub'])).status, status);
+    }
+  } finally {
+    fs.rmSync(foregroundExit);
+    session.kill();
   }
-  fs.rmSync(attachExit);
-  noTmux();
 });
 
-test('hub uses injected tmux and attach runners and refuses a live owner or a missing recorded folder', async () => {
-  const { hubSession } = await import('./sessions.mjs');
-  const m = hubManifest({ session: 's-hub', repo });
-  const ran = [];
-  const tmux = (argv) => { ran.push(argv); return { status: argv[0] === 'has-session' ? 1 : 0, stdout: '', stderr: '' }; };
-  const attach = async (route) => ({ status: 9, route });
-  assert.deepEqual(await hubSession({ manifest: m, tmux, attach, live: () => new Map() }), { status: 9, route: 'dev-hub' });
-  assert.deepEqual(ran.map((argv) => argv.slice(0, 6)), [['has-session', '-t', '=kickflip-dev-hub'], ['new-session', '-d', '-s', 'kickflip-dev-hub', '-c', repo]]);
-  await assert.rejects(hubSession({ manifest: m, tmux, attach, live: () => new Map([['s-hub', { pid: 1, kind: 'interactive' }]]) }), { reason: 'live' });
-  assert.equal(ran.length, 3);
-  const refused = await hubSession({ manifest: m, tmux: (argv) => ({ status: argv[0] === 'has-session' ? 1 : 127, stdout: '', stderr: "tmux isn't installed" }), attach, live: () => new Map() }).catch((e) => e);
-  assert.deepEqual([refused.reason, refused.message], ['failed', "tmux new-session failed (127): tmux isn't installed"]);
-  noTmux();
-  const before = tmuxCalls().length;
+test("hub attaches to the session the hub's own start flow started first, and refuses one live in a terminal, a failed start or a missing recorded folder", async () => {
+  const { hubSession, SessionError } = await import('./sessions.mjs');
+  const m = hubManifest({ session: HUB_ID, repo });
+  write(web('manifest.json'), m);
+  const attached = [];
+  const attach = async (short) => { attached.push(short); return { status: 9 }; };
+  const raced = async () => {
+    const now = manifest();
+    now.sites['dev-hub'].owner.session = 'aaaaaaaa-1111-4111-8111-111111111111';
+    write(web('manifest.json'), now);
+    throw new SessionError('session aaaaaaaa is live', 'live');
+  };
+  assert.deepEqual(await hubSession({ start: raced, attach, live: () => new Map() }), { status: 9 });
+  assert.deepEqual(attached, ['aaaaaaaa']);
+  write(web('manifest.json'), m);
+  const unstarted = async () => assert.fail('started');
+  await assert.rejects(hubSession({ start: unstarted, attach, live: () => new Map([[HUB_ID, { pid: 1, kind: 'interactive' }]]) }), { reason: 'live' });
+  await assert.rejects(hubSession({ start: async () => { throw new SessionError('claude --bg failed (1)', 'failed'); }, attach, live: () => new Map() }), { reason: 'failed' });
+  assert.equal(attached.length, 1);
+  const before = calls().length;
   m.sites['dev-hub'].owner.repo = path.join(home, 'gone');
   write(web('manifest.json'), m);
   const gone = await cli(['hub', '--repo', otherRepo]);
@@ -578,11 +556,12 @@ test('hub uses injected tmux and attach runners and refuses a live owner or a mi
   const r = await cli(['hub']);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /has no folder recorded/);
-  assert.deepEqual(tmuxCalls().slice(before).map((argv) => argv[0]), ['has-session', 'has-session']);
+  assert.equal(calls().length, before);
+  const turn = turnNow(HUB_ID, otherRepo);
   assert.equal((await cli(['hub', '--repo', otherRepo])).status, 0);
-  const started = tmuxCalls().find((argv, i) => i >= before && argv[0] === 'new-session');
-  assert.deepEqual([started[5], tmuxClaude(started).slice(0, 2)], [otherRepo, ['--resume', 's-hub']]);
-  noTmux();
+  fs.rmSync(turn);
+  const [resume] = calls().slice(before);
+  assert.deepEqual([resume.cwd, resume.argv.slice(0, 2)], [otherRepo, ['--resume', HUB_ID]]);
 });
 
 test('a session stop that times out says so', async () => {
@@ -619,39 +598,6 @@ test('runClaude settles KICKFLIP_CLAUDE_SETTLE_MS after a claude whose leftover 
   assert.equal(timers(), before, 'neither the time limit nor the settle is left pending');
 });
 
-// A hub board's session runs in a tmux session SIGTERM closes a moment later: a start that stops it waits for it, and kills one that stays.
-test("a hub board's deaf session start waits for its old tmux session to close before resuming, and kills one that never closes", async () => {
-  const { startOrchestrator } = await import('./sessions.mjs');
-  const dir = path.join(home, 'restart-tmux');
-  write(path.join(dir, 'board.json'), { title: 'Tmuxed' });
-  const m = { sites: { tmuxed: { dir, port: 1, cmd: boardCmd(dir), hub: true, owner: { session: 's-tmuxed', repo } } } };
-  const attempt = async (closesAfter) => {
-    const steps = [];
-    let polls = 0;
-    let open = true;
-    let running = new Map([['s-tmuxed', { pid: 1, sessionId: 's-tmuxed', kind: 'fg' }]]);
-    const tmux = (argv) => {
-      steps.push(argv[0]);
-      if (argv[0] === 'has-session') { if (++polls > closesAfter) open = false; return { status: open ? 0 : 1, stdout: '', stderr: '' }; }
-      if (argv[0] === 'kill-session') open = false;
-      return { status: 0, stdout: '', stderr: '' };
-    };
-    const saved = fs.existsSync(web('manifest.json')) ? manifest() : { sites: {} };
-    write(web('manifest.json'), { ...saved, sites: { ...saved.sites, ...m.sites } });
-    try {
-      const r = await startOrchestrator('tmuxed', { deaf: true, lastTurn: () => Date.now(), live: () => running, stop: async () => { running = new Map(); }, tmux, sleep: async () => {}, limit: 10 });
-      return { steps, r };
-    } finally { write(web('manifest.json'), saved); }
-  };
-  const slow = await attempt(3);
-  assert.deepEqual(slow.steps.filter((s) => s !== 'has-session'), ['new-session'], 'a slow exit is waited out, not killed');
-  assert.ok(slow.steps.indexOf('new-session') >= 3);
-  assert.equal(slow.r.session, 's-tmuxed');
-  const stuck = await attempt(Infinity);
-  assert.deepEqual(stuck.steps.filter((s) => s !== 'has-session'), ['kill-session', 'new-session']);
-  assert.equal(stuck.steps.filter((s) => s === 'has-session').length >= 10, true);
-});
-
 test("while ps can't answer whether a session runs, the deaf push waits for the next check, and start, resume, stop and hub refuse", async () => {
   const { stopSession, hubSession } = await import('./sessions.mjs');
   const { checkListening, listenState } = await import('./boards.mjs');
@@ -673,7 +619,8 @@ test("while ps can't answer whether a session runs, the deaf push waits for the 
   assert.equal(listenState(board, { running: null, wakes: {}, ps: fakePs([{ pid: process.pid, args: 'node other.mjs' }]) }), 'asleep', 'a reused pid does not');
   fs.rmSync(path.join(dir, 'data', 'watcher.json'));
   await assert.rejects(stopSession({ session: 's-unknown' }, { live: () => null, stop: async () => assert.fail('stopped') }), { reason: 'unknown' });
-  await assert.rejects(hubSession({ manifest: hubManifest({ session: 's-hub', repo }), tmux: () => ({ status: 1 }), attach: async () => assert.fail('attached'), live: () => null }), { reason: 'unknown' });
+  write(web('manifest.json'), hubManifest({ session: HUB_ID, repo }));
+  await assert.rejects(hubSession({ start: async () => assert.fail('started'), attach: async () => assert.fail('attached'), live: () => null }), { reason: 'unknown' });
   fs.rmSync(web('resume-state.json'), { force: true });
 
   // ps is asked only about a pid that runs.
@@ -693,21 +640,17 @@ test("while ps can't answer whether a session runs, the deaf push waits for the 
   } finally { ps.stall(false); session.kill(); }
 });
 
-test("the hub board's wake resumes its session in its tmux session, keeping its id, and refuses while that tmux session is open", async () => {
-  const { resumeSession } = await import('./sessions.mjs');
-  const m = hubManifest({ session: 's-hub', repo });
-  write(web('manifest.json'), m);
+test("the hub board's deaf session is stopped and resumed in the background, keeping its id", async () => {
+  const { startOrchestrator } = await import('./sessions.mjs');
+  write(web('manifest.json'), hubManifest({ session: HUB_ID, repo }));
   const ran = [];
-  let open = false;
-  const tmux = (argv) => { ran.push(argv); return { status: argv[0] === 'has-session' ? (open ? 0 : 1) : 0, stdout: '', stderr: '' }; };
-  const r = await resumeSession('dev-hub', { manifest: m, tmux, live: () => new Map(), run: () => assert.fail('ran claude --bg') });
-  assert.deepEqual([r.session, r.previous, r.repo], ['s-hub', 's-hub', repo]);
-  assert.deepEqual(tmuxClaude(ran[1]).slice(0, 2), ['--resume', 's-hub']);
-  assert.match(tmuxClaude(ran[1]).at(-1), /You are the hub session/);
-  assert.equal(manifest().sites['dev-hub'].owner.session, 's-hub');
-  open = true;
-  await assert.rejects(resumeSession('dev-hub', { manifest: m, tmux, live: () => new Map() }), { reason: 'live' });
-  assert.equal(ran.length, 3);
+  let running = new Map([[HUB_ID, { pid: 1, sessionId: HUB_ID, kind: 'bg' }]]);
+  const r = await startOrchestrator('dev-hub', { deaf: true, lastTurn: () => Date.now(), live: () => running, stop: async () => { ran.push(['stopped']); running = new Map(); },
+    run: async (argv) => { ran.push(argv); return { status: 0, stdout: argv[0] === 'agents' ? JSON.stringify([{ sessionId: HUB_ID, kind: 'background' }]) : `backgrounded · ${HUB_ID.slice(0, 8)} · Hub`, stderr: '' }; } });
+  assert.deepEqual([r.session, r.previous, r.fresh, r.repo], [HUB_ID, HUB_ID, false, repo]);
+  assert.deepEqual(ran.map((argv) => argv.slice(0, 3)), [['stopped'], ['agents', '--json', '--all'], ['--resume', HUB_ID, '--bg']]);
+  assert.match(ran[2].at(-1), /You are the hub session/);
+  assert.equal(manifest().sites['dev-hub'].owner.session, HUB_ID);
 });
 
 test('join, start and resume keep clone paths under the installed link across a clone move', async () => {

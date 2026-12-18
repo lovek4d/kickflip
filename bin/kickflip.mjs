@@ -13,8 +13,8 @@
 //               takes letters, digits and spaces, and gives the route, lowercased with dashes for spaces. Records the
 //               folder's origin as `github` and its default branch (origin's, else the checked-out one); the board's
 //               builders branch from the folder's local copy of that branch and land there (`local: true`). Marks the folder trusted for Claude Code, then starts the board's session in
-//               the background as `start` does, or with --hub flags the board as the hub board, starts its session in
-//               the foreground in tmux and attaches this terminal to it, as `hub` does. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
+//               the background as `start` does; --hub also flags the board as the hub board and attaches this
+//               terminal to its session, as `hub` does. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
 //               running. A folder that already has a board names it, records its default branch again when that
 //               changed, saying so, and offers to restart its session
 //   Every other join names its site with --name <name>, which gives its title and its route as above (any characters,
@@ -33,7 +33,6 @@
 //               a site with an owning session: events, the watcher, Needs you. --watch is optional with --session;
 //               with files it watches those (relative to the dir) in place of data/events.jsonl
 //               --hub makes this board the hub board, as `set --hub` does; a join without either keeps the flag.
-//               The hub board's session runs in the foreground in tmux (`hub`); every other board's in the background
 //               --template board runs the shared board (../board/server.mjs) from the site dir,
 //               writing its board.json; --items is "waves" (default) or an item file, made with no
 //               items when missing.
@@ -135,14 +134,13 @@
 //               taken; its settings over this host's but the tailnet's; its integrations.json where this host has
 //               none. Prints {boards: [{route, dir, port, hub, join}], settings, integrations}
 //   kickflip hub [--repo <dir>]
-//               attaches this terminal to the hub board's tmux session (tmux attach; switch-client inside tmux).
-//               With none running, the hub board's session starts in it first, in the foreground: its recorded
-//               session resumed in its recorded folder, or in --repo when no folder is recorded; with no
-//               owner, a fresh session in --repo (default cwd) that joins the board with --hub. Points it to
-//               docs/hub-session.md. While the tmux session runs, nothing else starts
-//               (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md).
-//               Exit 2 when no board has the hub flag (`set --hub`), 3 while its session is live outside tmux;
-//               otherwise keeps tmux's exit code
+//               attaches this terminal to the hub board's background session (claude attach). With none running, it
+//               starts first, as the hub starts any board's: its recorded session resumed while its last turn is
+//               under an hour old, else a fresh one, in its recorded folder, or in --repo (default cwd) when no
+//               folder is recorded
+//               (docs/adr/2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md).
+//               Exit 2 when no board has the hub flag (`set --hub`), 3 while its session is live in a terminal;
+//               otherwise keeps claude attach's exit code
 //   kickflip sessions [--json]
 //               one line per board: route, session id, live (background or terminal) or not, folder
 //   kickflip handshake <route>
@@ -151,7 +149,7 @@
 //               until the watcher answered and the hub's GitHub check reached it. Prints {route, ping}
 //   kickflip set <route> [--icon <key>] [--color <hex>] [--hub | --no-hub]
 //               changes an existing site's icon or color without joining; '' clears one. --hub makes the board the
-//               hub board, whose session runs in tmux and `hub` attaches to (`hub: true` in its entry), clearing the flag from any other
+//               hub board, whose session `hub` attaches to (`hub: true` in its entry), clearing the flag from any other
 //               site; --no-hub clears it. Exit 2 for --hub on a site that isn't a board
 //   kickflip leave <route> [--session <id>] [--force]
 //               removes the entry and keeps its files; --session (or --force) only for a route a session owns

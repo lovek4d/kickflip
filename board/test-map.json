@@ -33,6 +33,9 @@
     "hub/sessions.mjs": [
       "bin/wait-events.mjs"
     ],
+    "hub/sessions.test.mjs": [
+      "docs/hub-session.md"
+    ],
     "board/agents.mjs": [
       "hub/permission-hook.mjs",
       "hub/permission-denied-hook.mjs",

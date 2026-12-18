@@ -1,4 +1,4 @@
-// Claude Code's login error, in a pane or in a headless run's log (docs/adr/2026-11-14-1500-a-logged-out-claude-shows-red-and-pushes-once.md).
+// Claude Code's login error in a headless run's log (docs/adr/2026-11-14-1500-a-logged-out-claude-shows-red-and-pushes-once.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import { lastResult } from '../shared/run-log.mjs';

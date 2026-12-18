@@ -1,14 +1,14 @@
 // A logged-out Claude shows red and pushes once per episode (docs/adr/2026-11-14-1500-a-logged-out-claude-shows-red-and-pushes-once.md).
-// The hub board's tmux pane is read for Claude Code's login prompt, and the logs of headless runs for a final auth error:
-// a board's open runs name theirs, so its route holds the episode and its row goes red; other recent ones count as 'headless'.
 // A board's orchestrator is read by its transcript's error field and every board by the saved login's expiry (checkLoggedOut).
+// The logs of headless runs are read for a final auth error: a board's open runs name theirs, so its route holds the
+// episode and its row goes red; other recent ones count as 'headless'.
 // logged-out-state.json {<route, 'headless' or 'login'>: {since}} holds each open episode; it clears when its finding is gone.
 import fs from 'node:fs';
 import path from 'node:path';
-import { hubBoard, listBoards, readJSON, saveJSON } from './boards.mjs';
-import { clearOutage, tmuxName, runTmux } from './sessions.mjs';
+import { listBoards, readJSON, saveJSON } from './boards.mjs';
+import { clearOutage } from './sessions.mjs';
 import { deliver } from './push.mjs';
-import { loggedOutText, openRunLogs, runLoggedOut } from './login-error.mjs';
+import { openRunLogs, runLoggedOut } from './login-error.mjs';
 import { loggedOutFile, loginRecordFile, readLogin } from './claude-login.mjs';
 import { loginFailedAt } from './session-activity.mjs';
 import { logsDir } from '../shared/run-log.mjs';
@@ -40,9 +40,9 @@ function headlessLoggedOut(dir, now, skip) {
 // orchestrator's last turn failed on the login (session-activity.mjs loginFailedAt), which counts once it is newer than
 // the login the hub last read. A new expiry is a new login: each board logged out before it has its episode and its
 // outage record ended (sessions.mjs clearOutage), so the next session check resumes it as Restart does.
-/** @param {{manifest?: any, now?: Date, tmux?: Function, logDir?: string, stateFile?: string, push?: Function, login?: () => ({expires_at: string} | null), loginFile?: string, failedAt?: (board: any) => number | null, endOutage?: (route: string) => void}} [options] */
+/** @param {{manifest?: any, now?: Date, logDir?: string, stateFile?: string, push?: Function, login?: () => ({expires_at: string} | null), loginFile?: string, failedAt?: (board: any) => number | null, endOutage?: (route: string) => void}} [options] */
 export async function checkLoggedOut({
-  manifest, now = new Date(), tmux = runTmux, logDir = logsDir(), stateFile = loggedOutFile(), push = deliver,
+  manifest, now = new Date(), logDir = logsDir(), stateFile = loggedOutFile(), push = deliver,
   login = readLogin, loginFile = loginRecordFile(), failedAt = (board) => loginFailedAt(board.owner?.repo, board.owner?.session),
   endOutage = clearOutage,
 } = {}) {
@@ -77,11 +77,6 @@ export async function checkLoggedOut({
     found.push({ key: 'login', title: "Claude's login ran out: tap Reauth", body: `It ran out at ${record.expires_at}. Reauth on the hub page logs every board back in.` });
     for (const board of boards) found.push({ key: board.route, quiet: true });
   }
-  const hub = hubBoard(manifest);
-  if (hub) {
-    const name = tmuxName(hub.route);
-    if (tmux(['has-session', '-t', `=${name}`]).status === 0 && loggedOutText(tmux(['capture-pane', '-p', '-t', `=${name}:`]).stdout)) found.push({ key: hub.route, who: `${hub.title}'s session` });
-  }
   // A board whose open run's log ends on the login error is found under its route (it reddens that board's row),
   // a recent log no board's open run names under 'headless'.
   const named = new Set();
@@ -93,7 +88,7 @@ export async function checkLoggedOut({
     else if ((failedAt(board) ?? -Infinity) > since) found.push({ key: board.route, who: `${board.title}'s orchestrator` });
   }
   if (headlessLoggedOut(logDir, now, named)) found.push({ key: 'headless', who: 'a background run' });
-  // A key found twice keeps its first finding: a passed expiry's quiet one ahead of a pane's or a run's push.
+  // A key found twice keeps its first finding: a passed expiry's quiet one ahead of a run's push.
   for (const f of found) {
     if (out.loggedOut.includes(f.key)) continue;
     out.loggedOut.push(f.key);

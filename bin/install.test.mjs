@@ -329,7 +329,7 @@ test('the init command refuses conflicting links before touching launchd or hub 
   const link = path.join(skills, 'kickflip');
   fs.symlinkSync(root, link);
   const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init', '--force'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /^kickflip: refusing to replace link/);
@@ -343,7 +343,7 @@ test('the init command configures links and settings before the hub service and 
   fs.symlinkSync(path.join(home, 'old-dotfiles-statusline'), statusline());
   writeSettings({ keep: 'untouched', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 ~/.claude/hooks/no-paths.py' }] }] } });
   const run = () => spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1', KICKFLIP_INSTALL_POLL_MS: '0' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1', KICKFLIP_INSTALL_POLL_MS: '0' }, encoding: 'utf8',
   });
   const first = run();
   assert.equal(first.status, 1);
@@ -379,7 +379,7 @@ test('the update command installs the latest package into the prefix that owns t
   stub(manager);
   stub('npm', `printf '{"version":"0.4.3"}' > '${path.join(root, 'package.json')}'\n`);
   const kickflip = (folder, command, ...flags) => spawnSync(process.execPath, [path.join(folder, 'bin', 'kickflip.mjs'), command, ...flags], {
-    env: { ...process.env, HOME: home, PATH: tools, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', KICKFLIP_TEST_LOG: log }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, PATH: tools, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TEST_LOG: log }, encoding: 'utf8',
   });
   const run = (folder) => kickflip(folder, 'update');
   const restartCall = process.platform === 'darwin' ? `launchctl kickstart -k gui/${process.getuid()}/local.claude.kickflip-hub` : 'systemctl --user restart kickflip-hub.service';
@@ -426,7 +426,7 @@ test('the uninstall command removes the owned status-line link and preserves ski
   configure();
   const before = fs.readFileSync(settingsFile(), 'utf8');
   const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'uninstall'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.startsWith(`removed ${statusline()}\n`));
@@ -448,7 +448,7 @@ test('uninstall ends the caffeinate Keep awake left running and drops its saved 
   fs.mkdirSync(bin);
   fs.symlinkSync('/bin/ps', path.join(bin, 'ps'));
   const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'uninstall'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: bin, KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: bin, KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, new RegExp(`stopping caffeinate \\(pid ${child.pid}\\)`));
@@ -466,7 +466,7 @@ test('uninstall unmaps / only on the recorded daemon, and leaves it mapped with 
     fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tailnet: true, tailscale: { kind: 'cli', cli: stub, node } }));
   };
   const uninstall = () => spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'uninstall'], {
-    env: { ...process.env, HOME: home, KICKFLIP_TAILSCALE: '', KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_TAILSCALE: '', KICKFLIP_CLAUDE: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   record('nApp');
   const refused = uninstall();
@@ -531,12 +531,11 @@ function healthyDoctor() {
     ['tailscale status --json', JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'mac.tail.ts.net.' } })],
     ['tailscale serve status --json', JSON.stringify({ Web: { 'mac.tail.ts.net:443': { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } })],
     ['launchctl print gui/501/local.claude.kickflip-hub', 'state = running'],
-    ['tmux -V', 'tmux 3.5a'],
     [SKILLS_TREE, tree],
     [`mdfind -onlyin ${path.join(home, '.claude')} kMDItemFSName == "manifest.json"`, path.join(home, '.claude', 'skills', 'other', 'manifest.json') + '\n'],
   ].map(([key, stdout]) => [key, { status: 0, stdout }]));
   const calls = [];
-  const env = { PATH: path.join(home, 'doctor-bin'), HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false' };
+  const env = { PATH: path.join(home, 'doctor-bin'), HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false' };
   fs.mkdirSync(env.PATH);
   fs.writeFileSync(path.join(env.PATH, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const options = { home, cloneRoot: root, port, uid: 501, env, platform: 'darwin', tailnet: true, tailscale: CLI, others: [],
@@ -561,7 +560,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const { options, calls, appRepo } = healthyDoctor();
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
-    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs tmux', 'prereqs Codex', 'prereqs mattpocock skills',
+    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs Codex', 'prereqs mattpocock skills',
     'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup hub login item', 'setup Spotlight', 'setup install',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);
@@ -1064,7 +1063,7 @@ test('doctor --fix --dry-run and install preview all steps without runners, netw
   fs.mkdirSync(skills, { recursive: true });
   const before = fs.readdirSync(skills).sort();
   const output = [];
-  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, write: (line) => output.push(line), run: (command, argv) => { assert.ok(['git', 'node', 'gh', 'claude', 'tmux'].includes(command), `ran ${command} ${argv.join(' ')}`); return { status: 0, stdout: 'v24.0.0' }; }, fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
+  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, write: (line) => output.push(line), run: (command, argv) => { assert.ok(['git', 'node', 'gh', 'claude'].includes(command), `ran ${command} ${argv.join(' ')}`); return { status: 0, stdout: 'v24.0.0' }; }, fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
   assert.equal(result.exitCode, 0);
   assert.deepEqual(fs.readdirSync(skills).sort(), before);
   assert.equal(fs.existsSync(settingsFile()), false);
@@ -1396,7 +1395,7 @@ test('with the tailnet off, uninstall runs no tailscale and leaves / as it is', 
   fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tailscale: { kind: 'cli', cli: stub, node: 'n1' } }));
   const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'uninstall'], {
-    env: { ...process.env, HOME: home, KICKFLIP_TAILSCALE: '', KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_TAILSCALE: '', KICKFLIP_CLAUDE: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /tailscale/);
@@ -1409,7 +1408,7 @@ test('kickflip url and kickflip tailnet status name this host’s address while 
   fs.mkdirSync(path.dirname(stub), { recursive: true });
   fs.writeFileSync(stub, `#!/bin/sh\necho "$@" >> '${log}'\necho '{}'\n`, { mode: 0o755 });
   const kickflip = (...args) => spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), ...args], {
-    env: { ...process.env, HOME: home, KICKFLIP_TAILSCALE: stub, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '19460' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_TAILSCALE: stub, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '19460' }, encoding: 'utf8',
   });
   assert.equal(kickflip('url').stdout, 'http://127.0.0.1:19460/\n');
   assert.equal(kickflip('tailnet').stdout, 'off: the hub serves this host only, at http://127.0.0.1:19460/; kickflip tailnet on adds it to your tailnet\n');

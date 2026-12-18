@@ -96,7 +96,7 @@
 
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
   // Join in terminal, in the board menu the board's name opens. join is /api/board's (hub/sessions.mjs joinOf),
-  // {command, tmux} or null, which the saved copy holds too. Its state: 'down' while the server doesn't answer (link
+  // {command} or null, which the saved copy holds too. Its state: 'down' while the server doesn't answer (link
   // offline), else by the session's watcher (checks.watcher): 'awake' running, 'asleep', 'starting' (the hub starting
   // or resuming it for a wait), 'none' with no session yet, else 'deaf', not listening.
   const joinState = (join, { watcher, link = 'online' } = {}) => (!join ? 'none'
@@ -165,10 +165,8 @@
       : state === 'starting' ? 'The hub is starting the orchestrator. The command works once it runs.'
       : state === 'down' ? 'From the saved copy, while the server doesn’t answer.'
       : state === 'deaf' ? 'Its session isn’t listening for the board’s events. The command opens it while it runs.' : '';
-    const leave = join.tmux ? '<kbd>ctrl-b</kbd> <kbd>d</kbd> leaves it running.'
-      : '<kbd>←</kbd> (agent view) or <kbd>Ctrl+Z</kbd> (shell) leaves it running.';
     return `${head}<div class="join-cmd${greyed ? ' asleep' : ''}"><code>${esc(join.command)}</code>${button}</div>`
-      + `${note ? `<p class="muted small">${note}</p>` : ''}<p class="small">${leave}</p><p class="muted small">/exit ends the session; the hub starts one when something next waits on it.</p>`;
+      + `${note ? `<p class="muted small">${note}</p>` : ''}<p class="small"><kbd>←</kbd> (agent view) or <kbd>Ctrl+Z</kbd> (shell) leaves it running.</p><p class="muted small">/exit ends the session; the hub starts one when something next waits on it.</p>`;
   };
 
   Object.assign(globalThis.BoardUI, { GITHUB_PATH, statusLine,quiet, githubLine, remoteLine, brokenLinks, linksList, setupCard, pendingCheck, githubRefresh, refreshIcon, headerControls, joinState, JOIN_STATES, boardMenu, boardShowMenu, joinSheet });

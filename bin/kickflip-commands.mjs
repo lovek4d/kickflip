@@ -195,10 +195,10 @@ async function startRecorded(route, options) {
   });
 }
 
-// This terminal attached to the hub board's tmux session (../hub/sessions.mjs hubSession); repo is the folder for a fresh one.
+// This terminal attached to the hub board's session (../hub/sessions.mjs hubSession); repo is its folder when none is recorded.
 async function openHub(repo) {
   const { hubSession } = await sessionsModule();
-  const r = await sessionCall(() => hubSession({ manifest: readManifest(), repo }));
+  const r = await sessionCall(() => hubSession({ repo }));
   process.exitCode = r.status;
 }
 
@@ -220,7 +220,7 @@ async function forkHostBoard() {
   catch (e) { fail(e.message); }
 }
 // Bare `kickflip join` (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md): adds the git repo the
-// cwd is in as a local board, its session starting in the background, or with --hub in tmux, attached to this terminal.
+// cwd is in as a local board, its session starting in the background, with --hub attached to this terminal.
 async function joinFolder() {
   const top = git(process.cwd(), 'rev-parse', '--show-toplevel');
   if (!top) fail(`${process.cwd()} is not in a git repo; run kickflip join in the folder of the repo to add as a board`, 2);
@@ -262,7 +262,7 @@ async function joinFolder() {
   });
   out(`Made ${title} at ${siteUrl(route)}, working in ${folder}${github ? ` (${github})` : ''}.`);
   if (args.hub) {
-    out('It is the hub board, so its session runs in tmux, attached here.');
+    out('It is the hub board, so its session opens here.');
     return openHub(folder);
   }
   try { await startRecorded(route, { repo: folder }); }
@@ -271,8 +271,8 @@ async function joinFolder() {
 }
 
 // A folder that already has a board: names it, records branch (the folder's default branch now) when it changed, and,
-// on a yes, restarts its session as the Hub page's Restart does (../hub/restart-board.mjs), then attaches to the hub
-// board's tmux session, or starts one when none is recorded.
+// on a yes, restarts its session as the Hub page's Restart does (../hub/restart-board.mjs), or starts one when none is
+// recorded; the hub board's then opens here.
 // Restarts the hub through its service, failing with `what` and the command to run by hand when it doesn't. why is the
 // stop's in the hub's audit, left for the SIGTERM the service sends it (../hub/hub-runs.mjs askStop).
 function restartHub(what, why) {

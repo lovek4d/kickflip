@@ -209,7 +209,7 @@ export function listBoards(manifest = readManifest()) {
 }
 
 // The board whose manifest entry has `hub: true`, which bin/kickflip.mjs `set --hub` and `join --hub` keep on at most one
-// site: its session runs in the foreground in tmux (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md).
+// site: the one `kickflip hub` opens, whose session reads docs/hub-session.md.
 // → a board, or undefined when no board has it
 export function hubBoard(manifest = readManifest()) {
   const found = Object.entries(manifest?.sites || {}).find(([, s]) => s?.hub === true && isBoardSite(s));

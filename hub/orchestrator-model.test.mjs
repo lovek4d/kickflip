@@ -9,7 +9,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const home = fs.realpathSync(tempDir('orchestrator-model-'));
 process.env.HOME = home;
 const { readOrchestratorModel, setOrchestratorModel } = await import('../shared/hub-settings.mjs');
-const { startArgv, resumeArgv, hubArgv, changeOrchestratorModel } = await import('./sessions.mjs');
+const { startArgv, resumeArgv, changeOrchestratorModel } = await import('./sessions.mjs');
 const { saveJSON } = await import('./boards.mjs');
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const repo = path.join(home, 'repo');
@@ -24,11 +24,7 @@ function fixture({ hub = false, model } = {}) {
   const site = { dir, cmd: ['node', 'board/server.mjs', dir], port: 49001, title: 'Shop', watch: ['data/events.jsonl'], ...(hub ? { hub: true } : {}), owner };
   saveJSON(web('manifest.json'), { version: 1, sites: { shop: site } });
 }
-const tmuxCalls = () => {
-  const calls = [];
-  return { calls, tmux: (argv) => { calls.push(argv); return { status: 0, stdout: '', stderr: '' }; } };
-};
-const running = (status) => () => new Map([[OLD, { pid: 1, sessionId: OLD, kind: 'fg', status }]]);
+const running = (status) => () => new Map([[OLD, { pid: 1, sessionId: OLD, kind: 'bg', status }]]);
 const flag = (argv) => argv[argv.indexOf('--model') + 1];
 
 test("every start, resume and hub board session runs on Hub settings' Orchestrators, Opus until it says Sonnet, whatever model a caller passes", async () => {
@@ -37,7 +33,7 @@ test("every start, resume and hub board session runs on Hub settings' Orchestrat
     const other = value === 'opus' ? 'sonnet' : 'opus';
     assert.equal(flag(startArgv({ route: 'shop', name: 'Shop', model: other })), value);
     assert.equal(flag(resumeArgv({ id: OLD, route: 'shop', name: 'Shop', model: other, background: false })), value);
-    assert.equal(flag(hubArgv({ route: 'shop', title: 'Shop', id: OLD, model: other })), value);
+    assert.equal(flag(startArgv({ route: 'shop', name: 'Shop', hub: true, model: other })), value);
   }
   fs.rmSync(web('settings.json'));
   assert.equal(flag(startArgv({ route: 'shop', name: 'Shop' })), 'opus');
@@ -52,7 +48,7 @@ test("a change of Hub settings' Orchestrators is saved, and soft-restarts the hu
   assert.equal(readOrchestratorModel(home), 'opus');
   assert.deepEqual(await changeOrchestratorModel('sonnet', { restart, live: running('busy') }), { model: 'sonnet', applies: 'next start' });
   assert.equal(restarts.length, 1);
-  const refused = async () => { throw new Error('tmux refused'); };
+  const refused = async () => { throw new Error('claude refused'); };
   assert.equal((await changeOrchestratorModel('opus', { restart: refused, live: running('idle') })).applies, 'next start');
   fixture();
   assert.deepEqual(await changeOrchestratorModel('sonnet', { restart, live: running('idle') }), { model: 'sonnet', applies: null });

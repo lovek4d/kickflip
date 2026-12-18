@@ -1,5 +1,7 @@
 # A logged-out Claude shows red and pushes once
 
+Amended by [every board runs in the background, the hub board too](2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md): no pane is read, and the hub board is found logged out as any board is.
+
 On 11/13 the hub board's Claude Code session sat at a login prompt for over an hour and the board showed only "waiting on you". A logged-out Claude is a fault that needs the owner now, so it is red (AGENTS.md colour priority).
 
 - **Detection.** After each session check the hub (`hub/logged-out.mjs`) reads the hub board's tmux pane (`tmux capture-pane -p`) and the logs of headless runs written in the last 10 minutes (a final `result` event that is an error). Either matching `LOGIN_TEXT` opens an episode.

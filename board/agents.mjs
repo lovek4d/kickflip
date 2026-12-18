@@ -62,7 +62,7 @@ export const guardedHookSettings = (site, key, agent, worktree) => ({
 // "none" is the value that turns isolation off; Claude Code drops any other value and isolates. The PermissionRequest
 // hook sends the session's prompts to the phone, and its timeout stays a minute past the hook's own wait
 // (docs/adr/2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md). Every session the hub starts or resumes gets them,
-// the hub board's foreground one in tmux included. The PermissionDenied hook tells the hub when auto mode refused a
+// the hub board's included. The PermissionDenied hook tells the hub when auto mode refused a
 // call of any tool, which puts it on the card it was about as a red line (board/denials.mjs
 // noteDenial, docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md). The deny rule refuses the
 // Workflow tool at once, since its opt-in prompt waits at a terminal nobody watches
