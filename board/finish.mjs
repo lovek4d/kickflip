@@ -37,6 +37,7 @@ import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
 import { landingAlone } from './land-marker.mjs';
+import { landTo, settleLand } from './land-moves.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
@@ -87,13 +88,18 @@ export async function testHandBack(site, key) {
 // the build while the finish's tests ran, before main moves or the branch is pushed, as builder done's start refuses
 // what came before (runs.mjs refuseNews), so the build's records never close with it unread
 // ([A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)).
+// A land stores its process on the card as it starts and what became of it as it ends (land-moves.mjs): a refusal leaves
+// the land unpushed, being fixed, or verified again.
 // → {said: what became of the card, lines}
 /** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, onWait?: any, onTurn?: any, merge?: boolean, title?: string, resume?: boolean, news?: boolean}} opts */
 export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge = false, title, resume = false, news = false }) {
   const unread = async () => { if (news) await refuseNews(site, key); };
   const refusable = (finish) => finish().catch(async (e) => {
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
-    if (resume && e instanceof BoardError && await landFailed(site, key, e.message.split('\n')[0])) e.resumes = true;
+    const why = e.message.split('\n')[0];
+    if (resume && e instanceof BoardError && await landFailed(site, key, why)) e.resumes = true;
+    else if (e.pushFailed) await landTo(site, key, 'unpushed', { base, error: e.pushFailed });
+    else await settleLand(site, key, why);
     throw e;
   });
   messageText(text);
@@ -149,24 +155,27 @@ function waitLines(site, key, kind) {
 
 // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
 // [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md)
-// data/main-fixes.json {<test file>: <ask event id>}: the ask mainFix filed for each test file failing on base.
+// data/main-fixes.json {<ask event id>: {base, files}}: each ask mainFix filed, with the base branch it is for and the
+// test files that failed there.
 const mainFixesFile = (site) => path.join(site, 'data', 'main-fixes.json');
 // Main's fix for test files failing on base, each file covered by an open task other than key: the task its recorded
 // ask became or was folded into (a record whose task closed is dropped), else one whose title names it, by its path
 // or its name less .mjs. The files none covers go in one ask filed in key's item file, saying
-// asking(those files), related to key and, with block, blocking it, recorded for each of them.
+// asking(those files), related to key and, with block, blocking it, recorded with them.
 // → {covering: Map of each open task's key to the files it covers, filed: the ask's key or null}
-async function mainFix(site, key, files, asking, { block = false } = {}) {
+async function mainFix(site, key, files, base, asking, { block = false } = {}) {
   const open = await openKeys(site);
   const live = (fix) => fix && fix !== key && open.has(fix);
+  /** @type {import('./stored.d.ts').MainFixes} */
   const record = await readJSON(mainFixesFile(site), {});
   const links = await readAskLinks(site);
   const covered = new Map();
-  for (const file of files) {
-    if (!Object.hasOwn(record, file)) continue;
-    const fix = (await askCardOf(site, record[file]))?.key ?? routeRecord(links, record[file]);
-    if (live(fix)) covered.set(file, fix);
-    else delete record[file];
+  for (const [ask, failure] of Object.entries(record)) {
+    const failing = failure.base === base ? files.filter((f) => failure.files.includes(f)) : [];
+    if (!failing.length) continue;
+    const fix = (await askCardOf(site, ask))?.key ?? routeRecord(links, ask);
+    if (live(fix)) for (const file of failing) covered.set(file, fix);
+    else delete record[ask];
   }
   if (files.some((f) => !covered.has(f))) {
     const titled = [];
@@ -182,7 +191,7 @@ async function mainFix(site, key, files, asking, { block = false } = {}) {
   if (uncovered.length) {
     filed = (await askItem(site, parseKey(key).file, { text: asking(uncovered), relate: key, ...(block ? { before: key } : {}) })).key;
     const { item } = await loadItem(site, filed);
-    for (const file of uncovered) record[file] = item.from_ask;
+    record[item.from_ask] = { base, files: uncovered };
   }
   await writeJSON(mainFixesFile(site), record);
   const covering = new Map();
@@ -196,7 +205,7 @@ const makePass = (files, base) => `Make ${files.length === 1 ? 'it' : 'them'} pa
 // covering task gets a line naming the files it still fails on, unless its newest such line names the same.
 async function excusedLand(site, key, files, base) {
   const ref = await cardName(site, key);
-  const { covering } = await mainFix(site, key, files, (fails) => `${base} fails ${fails.join(', ')}; ${ref}'s land went on, since ${fails.length === 1 ? 'it fails' : 'they fail'} there the same way. ${makePass(fails, base)}`);
+  const { covering } = await mainFix(site, key, files, base, (fails) => `${base} fails ${fails.join(', ')}; ${ref}'s land went on, since ${fails.length === 1 ? 'it fails' : 'they fail'} there the same way. ${makePass(fails, base)}`);
   for (const [fix, fails] of covering) {
     const newest = (await readThreadLog(threadFile(site, fix))).findLast((m) => m.line === 'main-still-fails');
     if (newest?.text !== hubLine('main-still-fails', { files: fails.join(', ') }).text) await appendStatus(site, fix, 'main-still-fails', { files: fails.join(', ') });
@@ -209,7 +218,7 @@ async function excusedLand(site, key, files, base) {
 // (landStep), and its lander lands it once the fix is done. → {said, lines}
 async function waitOnMainFix(site, key, { files, log, base }) {
   const ref = await cardName(site, key);
-  const { covering, filed } = await mainFix(site, key, files, (fails) => `${base} fails ${fails.join(', ')}, so ${ref}'s verified land waits on its fix. ${makePass(fails, base)}${log ? ` Full test output: ${log}` : ''}`, { block: true });
+  const { covering, filed } = await mainFix(site, key, files, base, (fails) => `${base} fails ${fails.join(', ')}, so ${ref}'s verified land waits on its fix. ${makePass(fails, base)}${log ? ` Full test output: ${log}` : ''}`, { block: true });
   const lines = [];
   const { file: slug } = parseKey(key);
   const { item } = await loadItem(site, key);
@@ -219,7 +228,9 @@ async function waitOnMainFix(site, key, { files, log, base }) {
   const file = await builderFile(site, key);
   const record = await readJSON(file, null);
   if (record) await writeJSON(file, { ...record, verified: { ...record.verified, at: new Date().toISOString() } });
-  const card = (await Promise.all([...covering.keys(), ...(filed ? [filed] : [])].map((fix) => cardName(site, fix)))).join(', ');
+  const fixes = [...covering.keys(), ...(filed ? [filed] : [])];
+  await landTo(site, key, 'verified', { fix: fixes });
+  const card = (await Promise.all(fixes.map((fix) => cardName(site, fix)))).join(', ');
   await appendStatus(site, key, 'land-held-on-base', { card, files: files.join(', ') });
   return { said: `not landed: ${files.join(', ')} fail on ${base} too, so it is blocked by ${card}, main's fix, and lands once that is done`, lines };
 }
@@ -241,6 +252,7 @@ async function landCard(site, key, { tree, ref, base, remote, repo, text, closin
   if (blocked) fail(`${ref} is blocked ${blocked}, so it can't land; it lands once nothing blocks it`);
   await checkClose(site, key, text, ownerStep, check);
   await checkCallsVerified(site, key);
+  await landTo(site, key, 'landing', { run: { pid: process.pid } });
   // The branch was made from origin's base, which it tracks, and with pushMain off land deletes it before main reaches
   // origin.
   if (remote) {
@@ -309,7 +321,9 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
     const why = e.message.split('\n')[0];
     if (/^rebasing .+ conflicts in |^tests failed in /.test(why)) {
       await appendStatus(site, key, 'lander-handoff', { why: why.startsWith('tests failed') ? 'tests failed' : 'rebase conflicts' });
+      await landTo(site, key, 'fixing', { from: 'land', reason: why });
       try { await launch(site, { key, model: await builderModel(site, key) }, { why }); } catch (err) {
+        await landTo(site, key, 'failed', { reason: `its lander didn't launch: ${err.message}` });
         await appendStatus(site, key, 'lander-failed', { error: err.message });
       }
     } else if (!e.pushFailed) await appendStatus(site, key, 'land-failed', { why });

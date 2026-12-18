@@ -219,7 +219,7 @@
 //                                docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 //                                A
 //                                checking card whose calls are all verified and that has no open question gets one
-//                                headless lander per verification, tracked in data/landers.json (runs.mjs landable;
+//                                headless lander per verification, tracked in data/landers.json (landable.mjs;
 //                                docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md,
 //                                docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md).
 //                                A card whose open PR conflicts gets one headless rebase run per head and base, tracked

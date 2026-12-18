@@ -8,6 +8,12 @@ import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest 
 import { editJSON, itemSources, replace } from './files.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
 import { BoardError } from './checks.mjs';
+import { cardName } from './cards.mjs';
+import { runningLand } from './land-marker.mjs';
+import { waitsToLand } from './land-records.mjs';
+import { moveLand } from './land-state.mjs';
+import { builderFiles } from './runs.mjs';
+import { builderRepo } from './worktree.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 
@@ -26,7 +32,47 @@ export const MIGRATIONS = [
   { id: 'drop-push-minutes', scope: 'hub', run: () => dropHubSetting('pushMinutes') },
   { id: 'hub-reviewers', scope: 'board', run: ({ site }) => reviewersToHub(site) },
   { id: 'drop-ready-main', scope: 'board', run: ({ site }) => dropReadyMain(site) },
+  { id: 'land-state', scope: 'board', run: ({ site }) => storeLands(site) },
+  { id: 'main-fix-bases', scope: 'board', run: ({ site }) => baseMainFixes(site) },
 ];
+
+// [A card holds one land state](../docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)
+// Each open card with no land whose verified build waits to land (land-records.mjs waitsToLand) gets one, verified. One
+// whose land runs meanwhile, on the code before this, is left to it: it lands, or its records bring it back.
+// → a line per file changed
+async function storeLands(site) {
+  const lines = [];
+  for (const { slug, dir, file } of await itemSources(site)) {
+    const due = [];
+    for (const item of (await readPlain(file).catch(() => ({ items: [] }))).items ?? []) {
+      if (item.lane === 'done' || item.land) continue;
+      const records = (await Promise.all((await builderFiles(dir, item.id)).map((f) => readPlain(f).catch(() => null)))).filter(Boolean);
+      if (waitsToLand(item, records) && !runningLand(await cardName(site, `${slug}/${item.id}`))) due.push(item.id);
+    }
+    if (!due.length) continue;
+    await editJSON(file, (itemFile) => { for (const item of itemFile.items) if (due.includes(item.id)) moveLand(item, 'verified'); }, { told: false });
+    lines.push(`${path.basename(file)}: stored the land of ${due.join(', ')}`);
+  }
+  return lines;
+}
+
+// [A card holds one land state](../docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)
+// data/main-fixes.json, {<test file>: <ask event id>}, becomes {<ask event id>: {base, files}}, each for the board's base
+// branch. → a line when it changed
+async function baseMainFixes(site) {
+  const file = path.join(site, 'data', 'main-fixes.json');
+  const had = Object.entries(await readPlain(file).catch(() => ({}))).filter(([, ask]) => typeof ask === 'string');
+  if (!had.length) return [];
+  const { base } = builderRepo(site);
+  await editJSON(file, (fixes) => {
+    for (const [failing, ask] of had) {
+      delete fixes[failing];
+      fixes[ask] ??= { base, files: [] };
+      fixes[ask].files.push(failing);
+    }
+  }, { told: false });
+  return [`main-fixes.json: stored ${base} with each fix`];
+}
 
 // docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
 // No expiry reads a ready task's ready_main any more, so it goes from every item file. → a line per file changed

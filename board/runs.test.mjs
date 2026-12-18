@@ -160,6 +160,10 @@ test("tick launches a verified card's lander, relaunches it fresh once when it e
   assert.equal(launched.length, 2, 'its second exit launches nothing');
   assert.equal(landers().handedBack, true);
   assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
+  const stored = () => readJSON(path.join(data, 'items.json')).items[0].land;
+  assert.deepEqual([stored().state, stored().reason], ['failed', 'its lander exited twice without landing']);
+  await runs.restartLander(site, 't/H1');
+  assert.equal(stored().state, 'verified', 'the lander command puts it back to land');
 });
 
 // [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
@@ -573,4 +577,12 @@ test("a verified build whose record closed in Landing without a hand-back lands 
   assert.equal(readJSON(path.join(data, 'landers.json'))['t/L1'].pid, launched[0].pid);
   assert.equal((await card('t/L2')).land, null);
   await assert.rejects(runs.restartLander(site, 't/L2'), /has no open builder and no lander/);
+
+  // A stored land that waits launches it whatever its last status line says.
+  const waiting = readJSON(items);
+  waiting.items[1].land = { state: 'verified', since: '2026-12-09T21:00:00.000Z' };
+  fs.writeFileSync(items, JSON.stringify(waiting));
+  await tick();
+  assert.equal(launched.length, 2);
+  assert.ok(readJSON(path.join(data, 'landers.json'))['t/L2']);
 });

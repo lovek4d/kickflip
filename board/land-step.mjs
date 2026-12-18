@@ -5,8 +5,8 @@
 // verification the card waits to land, entry its data/landers.json entry {verified, pid, log, relaunched, handedBack}
 // (relaunched counts the launches after the first for that verification), alive whether the entry's process lives,
 // held the words for what holds the server's launches of its kind now (shared/usage-gate.mjs launchHeldWords) or null,
-// and limited whether the entry's run ended on the usage limit, which spends no relaunch. skip is what runs.mjs
-// landable skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
+// and limited whether the entry's run ended on the usage limit, which spends no relaunch. skip is what
+// landable.mjs skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
 // {step: 'blocked', blocked: blockWordsOf's words}, {step: 'resuming'} (its build waits on the board to resume its
 // builder, after a failed land or the orchestrator's builder resume) or {step: 'asking'} (a question on it is open).
 // running: the lander launched for this verification lives. fault: a relaunched lander exited without landing too, or

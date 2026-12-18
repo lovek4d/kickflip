@@ -54,7 +54,8 @@ const CONCEPTS = {
   'ask-item.mjs': ['askItem'],
   'split.mjs': ['splitItem'],
   'settings.mjs': ['settingsOf', 'saveBoardSettings', 'setBoardSetting', 'readBoardRules', 'pickReviewers', 'readHandshake', 'boardTarget'],
-  'runs.mjs': ['startBuilder', 'startTappedBuild', 'startPlanner', 'closeRecord', 'stopPlanner', 'landable', 'builderProgress', 'recordCall', 'openBoardBuilders'],
+  'runs.mjs': ['startBuilder', 'startTappedBuild', 'startPlanner', 'closeRecord', 'stopPlanner', 'builderProgress', 'recordCall', 'openBoardBuilders'],
+  'landable.mjs': ['landable'],
 };
 const MODULES = [...Object.keys(CONCEPTS), 'slack-store.mjs', 'migrations.mjs'];
 // The helpers store.mjs exported for slack-store.mjs and migrations.mjs alone while the cards were still in it.

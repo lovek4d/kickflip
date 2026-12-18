@@ -13,6 +13,29 @@ export interface ItemBrief {
   brief?: { heading: string; text: string; at: string };
 }
 
+// The land of a card's verified build, which land-state.mjs alone writes: one of LAND_STATES, since when, and what that
+// state keeps. A card whose build isn't verified, or whose work went to review, has none.
+export interface Land {
+  state: string;
+  since: string;
+  /** landing: the process that runs the land */
+  run?: { pid: number };
+  /** fixing: who the builder is at it for, a refused land (land) or the orchestrator's builder resume */
+  from?: string;
+  /** fixing and failed: what the land hit */
+  reason?: string;
+  /** verified: the tasks whose fix of the base branch it waits on, by key (finish.mjs waitOnMainFix) */
+  fix?: string[];
+  /** unpushed: the base branch that didn't reach origin, and git's reason */
+  base?: string;
+  error?: string;
+  /** landed: the commit it landed, none when there was nothing to land */
+  sha?: string;
+}
+
+// data/main-fixes.json (finish.mjs mainFix): each ask filed for tests failing on a base branch, by its event id.
+export type MainFixes = Record<string, { base: string; files: string[] }>;
+
 // A card in an item file's items[] (cards.mjs loadItemFile, setItem, addItem).
 export interface Item {
   id: string;
@@ -49,6 +72,7 @@ export interface Item {
   owner_closed?: boolean;
   landed_sha?: string;
   nothing_landed_at?: string;
+  land?: Land;
   held?: boolean;
   held_at?: string;
   filed_held?: boolean;

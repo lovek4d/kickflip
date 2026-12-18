@@ -479,6 +479,10 @@ A board's one choice of how a task lands, a section above Auto in Board settings
 It is stored as two `board.json` settings, read together: `prs`, on unless set (off is Merge), and `skip_draft`, off unless set (on is Ready PR); `board.mjs settings set prs|skip-draft` sets each. With no reviewers on the board a PR merges once it is green and clean, with no approval ([a land waits for your Merge](docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md), [a board can skip the draft](docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md)).
 _Avoid_: PRs switch, Skip the draft, PR mode, no-PR mode, auto-ready
 
+**Land state**:
+Where a task's verified build stands on its way to the base branch, one stored value on the card (`land`): **verified** (waits for the board to land it, on the fix of the base branch's own failing tests too), **landing** (its land runs), **fixing** (its builder is at what its land hit), **failed** (it waits on the orchestrator), **unpushed** (on the base branch here, not on origin) or **landed**. A task whose build isn't verified, or whose work went to review, has none. One table names each state's mover, words, Next and commands, and a move it lacks is an error ([a card holds one land state](docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)).
+_Avoid_: land status, left in Landing
+
 **Review on GitHub**:
 The open task's link to its PR, on every task with an open PR, last on the details list's final line after Notes and Install when present. It reads "Review draft on GitHub ↗" on a draft and "Review on GitHub ↗" once ready, with no PR number, and is orange while a green draft's Ready or manual steps wait on the owner ([a card's external links share the last details line](docs/adr/2026-10-30-2008-a-cards-external-links-share-the-last-details-line.md)).
 _Avoid_: Review #<n> on GitHub, PR link

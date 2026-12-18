@@ -10,7 +10,7 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh } from '../shared/gh.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, outsideOf, liveTags, nextLeft } from './domain.mjs';
 import { askedBy, authorOf, entriesOf } from './ask-from.mjs';
 import { PLANNER_PHASE, plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
@@ -30,6 +30,8 @@ import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, tick
 export { retryTicketMove } from './task-ticket.mjs';
 import { dropPR } from './card-pr.mjs';
 import { reviewItem } from './card-reviewers.mjs';
+import { inProgress } from './land-records.mjs';
+import { landAsWritten } from './land-state.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
@@ -760,11 +762,6 @@ export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `
 export const depCards = (slug, deps) => [...new Set((deps || []).filter((d) => !outside(d)).map((d) => depKey(slug, d)))];
 // The names of what blocks built card from starting: each dep it waits on, then its blocked-until condition.
 export const blockerNames = (card) => [...card.blockedBy.map((d) => d.ref), ...(card.blockedUntil ? [card.blockedUntil] : [])];
-// docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: a card In Progress is one started with
-// none of a PR, a pushed branch or a held Merge, which keep it In Review: a build runs on it, or its build handed back.
-// finished is the built card's.
-const inProgress = (item, records, finished) => !hasPR(item) && !item.pushed && !item.merge_ready && !finished
-  && (Boolean(handedBackAt(records)) || records.some((r) => r?.started && !r.done && builds(r)));
 // → the keys of the open cards waiting on key that nothing blocks now: no dep they wait on, no condition and no owner's block.
 async function unblockedBy(site, key) {
   return [...(await builtCards(site)).values()]
@@ -1009,8 +1006,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (start && next === undefined && item.next_on_questions) { delete item.next; delete item.next_at; delete item.next_on_questions; }
   // The In Review lane sorts by this first arrival, which no later PR, push, merge-ready, tap or land rewrites.
   if ((handover || nothingLanded) && !item.review_since) item.review_since = new Date().toISOString();
-  // A PR or pushed branch handed over ends the land of whatever was verified before it (domain.mjs landLeftAt).
+  // A PR or pushed branch handed over ends the land of whatever was verified before it (land-records.mjs).
   if (pr !== undefined || pushed !== undefined) item.handed_over_at = new Date().toISOString();
+  landAsWritten(item, { done, landed, nothingLanded, mergeReady, pr, pushed });
   // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: since when the card has waited
   // for the owner's Done on a build that landed nothing; a close (placeIn) or the next build's start ends it.
   if (nothingLanded) { item.nothing_landed_at = new Date().toISOString(); delete item.merge_ready; }

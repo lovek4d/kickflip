@@ -12,6 +12,7 @@ import { LANDER } from './domain.mjs';
 import { ownsBuild } from './agent-kinds.mjs';
 import { parseKey, setItem } from './cards.mjs';
 import { pageFiles } from './affected.mjs';
+import { endLand } from './land-moves.mjs';
 import { builderRepo } from './worktree.mjs';
 
 const finish = () => import('./finish.mjs');
@@ -102,5 +103,6 @@ async function handBackPage(site, key, agent, tested) {
   await tested();
   const next = `Check the build, then run builder verified ${key}`;
   const set = await setItem(site, key, { handBack: true, next });
+  await endLand(site, key);
   return { lines: [`handed back for the orchestrator's check: ${files.join(', ')}; Next "${next}"`, ...set.lines] };
 }

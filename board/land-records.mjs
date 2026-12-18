@@ -1,0 +1,50 @@
+// What a card's run records say of its build's hand-back, verification and land. A leaf: domain.mjs, runs.mjs and the
+// modules of a land read it.
+import { hasPR } from '../shared/card-prs.mjs';
+import { builds, byLatestRun, HELPER } from './agent-kinds.mjs';
+
+// docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
+// A judgment call is one line a builder records as it decides, kept on its record as {at, text}; the session's
+// `builder verified` stamps the record verified {at, note}, which covers every call made before it. land refuses while
+// any record on the card has a call after its stamp. → those calls, or all with no stamp.
+export const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !record.verified || String(c.at) > String(record.verified.at));
+
+// A helper's record never stands for the card's build, however late it ran
+// ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)).
+export const newestBuild = (agents) => agents.filter((a) => a?.started && builds(a) && a.kind !== 'install' && a.kind !== HELPER).sort(byLatestRun).at(-1);
+
+// docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
+// When the card's newest build handed back for the orchestrator's check (runs.mjs handBackCalls, relaunchLander): that
+// record closed with handed_back, and no build is open or started since. Install builds don't count. → the time, or null.
+export function handedBackAt(agents) {
+  const newest = newestBuild(agents);
+  return newest?.done && newest.handed_back ? newest.handed_back : null;
+}
+
+// docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
+// When the card's verified build closed though nothing marked it handed back: an In Progress card (item) whose
+// newest build closed without the mark, verified with no call since, and no record of it open, as a builder resumed to
+// fix its land and closed with builder done --next leaves it. A PR or pushed branch handed over since that
+// verification (handed_over_at) finished the land: it went to review
+// ([A land handed to review isn't left in Landing](../docs/adr/2026-12-16-0409-a-land-handed-to-review-isnt-left-in-landing.md)).
+// Such a build waits to land when the card's land says so (land-state.mjs WAITING) or its latest status line is the
+// landing line, which its callers check. → the close's time, or null.
+export function landLeftAt(item, agents) {
+  if (item.lane !== 'progress') return null;
+  const newest = newestBuild(agents);
+  if (!newest?.done || newest.handed_back || !newest.verified) return null;
+  if (String(item.handed_over_at || '') > String(newest.verified.at)) return null;
+  const open = agents.some((a) => a?.started && !a.done && a.kind !== 'install');
+  return open || agents.some((a) => unverifiedCalls(a).length) ? null : newest.done;
+}
+
+// docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: a card In Progress is one started with
+// none of a PR, a pushed branch or a held Merge, which keep it In Review: a build runs on it, or its build handed back.
+// finished is the built card's.
+export const inProgress = (item, records, finished) => !hasPR(item) && !item.pushed && !item.merge_ready && !finished
+  && (Boolean(handedBackAt(records)) || records.some((r) => r?.started && !r.done && builds(r)));
+
+// Whether a verified build of the card waits to land, as its records alone say: it is held for the owner's Merge, or it
+// closed, handed back or not, with every call on the card verified.
+export const waitsToLand = (item, records) => Boolean(item.merge_ready || landLeftAt(item, records)
+  || (handedBackAt(records) && records.some((r) => r?.verified) && !records.some((r) => unverifiedCalls(r).length)));

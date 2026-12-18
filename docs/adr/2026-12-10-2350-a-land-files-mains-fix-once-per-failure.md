@@ -1,5 +1,8 @@
 # A land files main's fix once per failure
 
+Amended by [A card holds one land state](2026-12-18-1230-a-card-holds-one-land-state.md): `data/main-fixes.json` is
+`{<ask event id>: {base, files}}`, and a failure matches on its base branch too.
+
 Amends [A land excused by main's own failing tests files main's fix](2026-12-10-0100-a-land-excused-by-mains-own-failing-tests-files-mains-fix.md)
 and [A land failing on main's own test blocks on main's fix](2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md).
 

@@ -10,7 +10,8 @@ import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
 import { askedCard, buildBoard, cardWords, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
-import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
+import { landable } from './landable.mjs';
+import { alive as runAlive, launchState, queuedPlanners, readLanders } from './runs.mjs';
 import { BoardError } from './checks.mjs';
 import { archivedRefs, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { readActedOn, readDelivered, readWorking } from './marks.mjs';
@@ -273,7 +274,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   // alive and landers: each run's process and each verification's lander (runs.mjs).
   const alive = await runAlive(here);
   const landers = await readLanders(here);
-  // landSkips {<key>: skip}: what runs.mjs landable skips each verified card for, so its land step reads what
+  // landSkips {<key>: skip}: what landable.mjs skips each verified card for, so its land step reads what
   // runs.mjs tick will do. Only a card with a verified record can wait to land, so with none landable isn't read.
   const verifiedAny = files.some(({ agents }) => Object.values(agents || {}).some((byAgent) => Object.values(byAgent).some((r) => r?.verified)));
   // landUnpushed {<key>: {base, error}}: the ones whose land stopped before origin had it.

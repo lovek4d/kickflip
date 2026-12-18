@@ -1,5 +1,8 @@
 # A verified build left in Landing lands again
 
+Amended by [A card holds one land state](2026-12-18-1230-a-card-holds-one-land-state.md): the card's stored land says it
+waits, and the landing line counts only for a card with none.
+
 Card #1578. A verified build's land waits on the orchestrator's check only while its newest build record is closed
 marked `handed_back` (`domain.mjs` `handedBackAt`): that mark is what `runs.mjs` `landable` reads, what puts the card in
 the orchestrator's checking wait, and what `launchLanders` acts on. A build can close in Landing without it. #1560's

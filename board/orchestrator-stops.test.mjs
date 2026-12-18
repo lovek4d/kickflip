@@ -166,7 +166,7 @@ test('builder stop names its run land while the builder is landing, and refuses 
 
 test("land stop on the Merge tap's land stops it and its suite, takes it out of the land queue, and the card's Merge shows again", async (t) => {
   const run = await fakeRun(t);
-  setA1({ merge_ready: { branch: 'A1', at: '2026-11-05T10:00:00.000Z', tapped: '2026-11-05T11:00:00.000Z' } });
+  setA1({ merge_ready: { branch: 'A1', at: '2026-11-05T10:00:00.000Z', tapped: '2026-11-05T11:00:00.000Z' }, land: { state: 'landing', since: now(), run: { pid: run.land } } });
   write(kick('landing', 'A1'), { pid: run.land, at: now(), merge: true });
   write(kick('land.queue', `${String(Date.now()).padStart(15, '0')}-000000-${run.land}`), { card: 'A1' });
   const r = await cli('land', 'stop', 'w/A1');
@@ -177,6 +177,7 @@ test("land stop on the Merge tap's land stops it and its suite, takes it out of 
   assert.deepEqual(fs.readdirSync(kick('land.queue')), []);
   const item = read(waveFile()).items.find((i) => i.id === 'A1');
   assert.ok(item.merge_ready.stopped > item.merge_ready.tapped);
+  assert.equal(item.land.state, 'verified', "it waits for the owner's Merge again");
   assert.deepEqual(thread().map((l) => l.text), ['land stopped by orchestrator']);
   const again = await cli('land', 'stop', 'w/A1');
   assert.equal(again.code, 1);
@@ -185,7 +186,7 @@ test("land stop on the Merge tap's land stops it and its suite, takes it out of 
 
 test("land stop on a headless builder's land stops that builder, and refuses a land that is fast-forwarding main or runs in a session the board did not launch", async (t) => {
   const run = await fakeRun(t, { nested: true });
-  setA1({ lane: 'progress' });
+  setA1({ lane: 'progress', land: { state: 'landing', since: now(), run: { pid: run.land } } });
   write(recordFile(), { started: now(), kind: 'claude', session: { pid: run.root, at: now() } });
   write(kick('landing', 'A1'), { pid: run.land, at: now() });
   write(kick('land.lock'), { card: 'A1', pid: run.land, at: now() });
@@ -206,6 +207,8 @@ test("land stop on a headless builder's land stops that builder, and refuses a l
   assert.match(r.out, /^A1: land stopped by orchestrator\n/);
   assert.ok(![run.root, run.land, run.suite].some(alive), 'the builder, its land and its suite are gone');
   assert.equal(read(recordFile()).stopped.run, 'land');
+  const { land } = read(waveFile()).items.find((i) => i.id === 'A1');
+  assert.deepEqual([land.state, land.reason], ['failed', 'its run was stopped']);
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: the earliest bump first, as every queue takes it.
@@ -292,7 +295,7 @@ test('the server never relaunches a build the orchestrator stopped: it stays tra
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 test("item stall stops the card's run with everything under it, keeps its record open and stopped, flags the card with the reason and says so in its thread", async (t) => {
   const run = await fakeRun(t, { nested: true });
-  setA1({ lane: 'progress' });
+  setA1({ lane: 'progress', land: { state: 'fixing', since: now(), from: 'land', reason: 'tests failed' } });
   write(recordFile(), { started: new Date(Date.now() - 60_000).toISOString(), kind: 'claude', session: { id: 's1', pid: run.root, at: now() }, worktree: { path: '/w/A1' } });
   const r = await cli('item', 'stall', 'w/A1', '--reason', 'Crashed twice on the same test');
   assert.equal(r.code, 0, r.err);
@@ -303,6 +306,7 @@ test("item stall stops the card's run with everything under it, keeps its record
   assert.deepEqual([record.stopped.run, record.done, record.worktree.path], ['build', undefined, '/w/A1']);
   const item = read(waveFile()).items.find((i) => i.id === 'A1');
   assert.deepEqual([item.lane, item.stalled.reason, typeof item.stalled.at], ['progress', 'Crashed twice on the same test', 'string']);
+  assert.equal(item.land.state, 'failed', 'no builder is fixing its land');
   assert.deepEqual(thread().map((l) => [l.who, l.text]), [['claude', 'stalled by orchestrator: Crashed twice on the same test']]);
 
   // A run already gone has nothing to stop; the card is flagged all the same.

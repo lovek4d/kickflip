@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fakeGh, calls } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
-import { landable, landingLine } from './runs.mjs';
+import { landable } from './landable.mjs';
+import { landingLine } from './runs.mjs';
 import { fixesDue } from './ci-fix.mjs';
 import { boardWith, home, at, site, write, read, commit, boardWorktree as worktree, launched, record, itemOf, remoteBoard, onHome, onOrch } from './board-fixture.mjs';
 

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, calls } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
-import { handedBackAt } from './domain.mjs';
+import { handedBackAt } from './land-records.mjs';
 import { boardWith, home, at, site, write, read, git, commit, scratchRepo, boardWorktree as worktree, launched, record, itemOf, remoteBoard, onHome, onOrch } from './board-fixture.mjs';
 
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');

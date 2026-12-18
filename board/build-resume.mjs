@@ -6,6 +6,7 @@ import path from 'node:path';
 import { remove, writeJSON } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
+import { settleLand } from './land-moves.mjs';
 import { newsBuild, newsLines, newsPointer, openBuild, passNews } from './builder-news.mjs';
 import { appendStatus, shownCard } from './cards.mjs';
 import { clearNext } from './questions.mjs';
@@ -19,10 +20,11 @@ export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean
 // Marks the card's build that isn't running, at file, rerun {at, from, text, pr?} for the board server to resume
 // (takeRerun), unless a mark already waits, whose resume the news joins, and adds news {from, text} to it; pr is the open
 // PR an In Review task's build resumes on (resume.mjs reworkOnPR). The mark goes first, so a record closed by its PR's
-// opening takes news (newsBuild).
+// opening takes news (newsBuild). A land the card has is then being fixed.
 export async function markRerun(site, key, file, news, pr) {
   const record = await readRecord(file);
   if (!record.rerun) await writeJSON(file, { ...record, rerun: { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text, ...(pr ? { pr } : {}) } });
+  await settleLand(site, key, news.text);
   await passNews(site, key, news);
   if (record.session?.id) await remove(newsPointer(site, record.session.id));
 }

@@ -32,6 +32,8 @@ test("a land whose test fails on main too, but differently, files main's fix and
   assert.ok(fix, 'a card for main\'s fix was filed');
   assert.match(fix.title, /scan\.test\.mjs/);
   assert.deepEqual(itemOf().deps, [fix.id]);
+  assert.deepEqual([itemOf().land.state, itemOf().land.fix], ['verified', [`w/${fix.id}`]], 'its land names the fix it waits on');
+  assert.deepEqual(read(site('orch', 'data', 'main-fixes.json')), { [fix.from_ask]: { base: 'main', files: ['scan.test.mjs'] } });
   assert.match(r.out, new RegExp(`blocked by .*${fix.id}|blocked by #`));
   assert.ok(threadOf().some((m) => m.line === 'land-held-on-base'), 'the thread says why it waits');
   assert.ok(record().handed_back && record().verified?.at, 'handed back, still verified');

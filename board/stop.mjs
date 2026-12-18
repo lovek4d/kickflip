@@ -12,6 +12,7 @@ import { stopRuns } from './headless.mjs';
 import { bumpCard, isLanding, launchedBuilds, markStalled, markStopped, pidLines, startsBy, stopHeldMerge, stoppedLines, stopProcess } from './runs.mjs';
 import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
 import { clearStoppedLand, runningLand } from './land-marker.mjs';
+import { settleLand } from './land-moves.mjs';
 import { orchestratorDid, stoppedWords } from './domain.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 
@@ -32,6 +33,7 @@ export async function stallCard(site, key, reason, runner = {}) {
   const agent = (await launchedBuilds(site, key, runner))[0];
   const processes = agent ? await stopRuns([agent.pid], runner) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
+  await settleLand(site, key);
   await appendMessage(site, key, { text: `stalled by orchestrator: ${words}` });
   return { lines: [`${ref} stalled: ${words}`, ...pidLines(processes)] };
 }
@@ -54,6 +56,7 @@ export async function stopLand(site, key, runner = {}) {
   else if (land.merge && group === land.pid) {
     await stopHeldMerge(site, key);
     processes = await stopRuns([land.pid], runner);
+    await settleLand(site, key);
     await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
   } else fail(`${ref}'s land runs in a session the board didn't launch; stop it in that session`);
   clearStoppedLand(ref, processes.map((p) => p.pid));

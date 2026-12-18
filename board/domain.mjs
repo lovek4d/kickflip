@@ -32,7 +32,9 @@ import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
-import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, byLatestRun, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { handedBackAt, landLeftAt, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { readLand, WAITING } from './land-state.mjs';
 import { LAND_WORDS, landStep } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -141,34 +143,6 @@ function prStateOf(pr, mergedAt) {
 // A Done card whose least-ready PR closed unmerged: its work never landed.
 export const unlanded = (i) => i.pr?.status === PR_STATE.closed;
 
-// docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-// When the card's newest build handed back for the orchestrator's check (runs.mjs handBackCalls, relaunchLander): that
-// record closed with handed_back, and no build is open or started since. Install builds don't count. → the time, or null.
-export function handedBackAt(agents) {
-  const newest = newestBuild(agents);
-  return newest?.done && newest.handed_back ? newest.handed_back : null;
-}
-// docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
-// When the card's verified build waits to land though nothing marked it handed back: an In Progress card (item) whose
-// newest build closed without the mark, verified with no call since, and no record of it open, as a builder resumed to
-// fix its land and closed with builder done --next leaves it. A PR or pushed branch handed over since that
-// verification (handed_over_at) finished the land: it went to review
-// ([A land handed to review isn't left in Landing](../docs/adr/2026-12-16-0409-a-land-handed-to-review-isnt-left-in-landing.md)).
-// Its callers also need the card's own latest status line to be the landing line, so a build that went back to work
-// after its land isn't one. → the close's time, or null.
-export function landLeftAt(item, agents) {
-  if (item.lane !== 'progress') return null;
-  const newest = newestBuild(agents);
-  if (!newest?.done || newest.handed_back || !newest.verified) return null;
-  if (String(item.handed_over_at || '') > String(newest.verified.at)) return null;
-  const open = agents.some((a) => a?.started && !a.done && a.kind !== BUILDER_KIND.install);
-  const unverified = agents.some((a) => (a?.calls ?? []).some((c) => !a.verified || String(c.at) > String(a.verified.at)));
-  return open || unverified ? null : newest.done;
-}
-// A helper's record never stands for the card's build, however late it ran
-// ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)).
-const newestBuild = (agents) => agents.filter((a) => a?.started && builds(a) && a.kind !== BUILDER_KIND.install && a.kind !== HELPER).sort(byLatestRun).at(-1);
-
 // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md
 // A GitHub latest review's state as a review chip reads it; a dismissed or pending one is none.
 const REVIEW_STATE = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes', COMMENTED: 'commented' };
@@ -276,7 +250,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // Progress instead of In Review for the owner's Done (docs/adr/2026-11-07-1300-a-next-set-after-a-reopen-keeps-the-card-in-progress.md).
   const followUp = Boolean(reopenAt) && Boolean(it.next) && String(it.next_at || '') > String(it.reopened_at || closed || '');
   if (reopenAt && !followUp) it = { ...it, next: undefined };
-  const checkingAt = handedBackAt(agents) || (landing ? landLeftAt(it, agents) : null);
+  const landState = readLand(it);
+  const checkingAt = handedBackAt(agents) || (landing || WAITING.includes(landState?.state) ? landLeftAt(it, agents) : null);
   // The owner's reply to a reopened card that Claude hasn't answered, since its oldest message still owed one.
   const replyAt = reopenAt ? said.filter((m) => String(m.ts) > doneAt && (m.state === 'waiting' || m.state === 'working')).map((m) => String(m.ts)).sort()[0] || null : null;
   const ownerPending = Boolean(replyAt);
@@ -374,7 +349,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const drawing = agents.find((a) => a.kind === VISUAL && a.started && !a.done);
   // A checked card with nothing left to verify waits to land: its land step (landStep), read from the server's lander
   // for it (landers {<key>: {...entry, alive, limited}}), what holds a launch of its kind (landHeld {<kind>: words}, a
-  // bumped card's from landHeld.bumped) and what runs.mjs landable skips it for (landSkips {<key>: skip}); landUnpushed
+  // bumped card's from landHeld.bumped) and what landable.mjs skips it for (landSkips {<key>: skip}); landUnpushed
   // {<key>: {base, error}} names a land that stopped before origin had it. waitedAt: its newest hold line, else its check.
   const verifiedAt = agents.map((a) => a.verified?.at).filter(Boolean).map(String).sort().at(-1) ?? null;
   const lander = routeRecord(landers, key);
@@ -437,7 +412,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the running reviewer's grey row, what it
     // reviews (diff or plan) and since when.
     reviewer: reviewerOf(agents),
-    storedPhase: it.phase || null, phase: null, landing,
+    storedPhase: it.phase || null, phase: null, landing, landState,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
@@ -487,7 +462,7 @@ function ownerWordOf(said, thread, closed) {
 }
 
 // Whether any of a card's records holds a judgment call made since its verification, or with none.
-const unverifiedOf = (agents) => agents.some((a) => a.calls.some((c) => !a.verified || String(c.at) > String(a.verified.at)));
+const unverifiedOf = (agents) => agents.some((a) => unverifiedCalls(a).length > 0);
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // What a card's wait on the orchestrator is read from (orchestratorWaitOf), kept on the item only until buildBoard places
@@ -720,7 +695,7 @@ export function footerOf(it) {
 export const blockWordsOf = (it) => [it.ownerBlock && 'by the owner', it.blockedBy?.length && `by ${it.blockedBy.map((d) => d.ref).join(', ')}`, it.blockedUntil && `until ${it.blockedUntil}`].filter(Boolean).join(' and ');
 const mergeBlockedWords = (it) => `Blocked ${blockWordsOf(it)}`;
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md: what a verified built card's land skips for, given
-// runs.mjs landable's skip: a gone worktree, which a block can't hide, else what blocks the card, else landable's.
+// landable.mjs's skip: a gone worktree, which a block can't hide, else what blocks the card, else landable's.
 export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
   : it.blocked ? { step: 'blocked', blocked: blockWordsOf(it) } : skip ?? null);
 // The words of a land step on the card's status line, as the held and skip lines on its thread read them.

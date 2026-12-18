@@ -150,6 +150,8 @@ test('a push that fails refuses the finish with its reason and keeps the worktre
   assert.match(failed.err, /^main didn't reach origin: .+; its worktree is kept, and finishing again pushes main without testing again\n$/);
   assert.match(threadOf('A1').at(-1).text, /^Landed, but main didn't reach origin: /);
   assert.deepEqual([fs.existsSync(treeOf('A1')), itemOf('A1').lane, record('A1').done], [true, 'progress', undefined]);
+  assert.deepEqual([itemOf('A1').land.state, itemOf('A1').land.base], ['unpushed', 'main']);
+  assert.ok(itemOf('A1').land.error, "it keeps git's reason");
   const landed = git(repo, 'rev-parse', 'main');
   assert.equal(landed, git(treeOf('A1'), 'rev-parse', 'HEAD'), 'main was fast-forwarded');
 
