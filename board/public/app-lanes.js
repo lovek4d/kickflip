@@ -89,6 +89,22 @@ BoardView.part((B) => {
     if (card && !archived.linked.some((c) => c.key === key)) archived.linked.push(card);
     return card;
   }
+  // Paging on from archived.cards' last never reaches a card that joined the archive after the pages loaded, as it is newer
+  // than that last. Once the paging reaches the archive's end, the archive's newest pages are walked down from the top,
+  // adding each card not held, until a page holds one already held; the number added. They go in front of the held cards, so
+  // archived.cards' last stays the oldest card held, the cursor the paging continues from.
+  async function fetchJoined() {
+    const joined = [];
+    for (let last; ;) {
+      const page = await donePage([], last);
+      const fresh = page.cards.filter((c) => !archived.cards.some((a) => a.key === c.key));
+      joined.push(...fresh);
+      if (fresh.length < page.cards.length || page.left === 0) break;
+      last = page.cards.at(-1);
+    }
+    archived.cards.unshift(...joined);
+    return joined.length;
+  }
   function fetchOlder() {
     fetching ||= (async () => {
       const words = B.searchWords();
@@ -100,8 +116,9 @@ BoardView.part((B) => {
         return page.cards.length;
       }
       const page = await donePage([], archived.cards.at(-1));
-      archived.cards.push(...page.cards);
-      return page.cards.length;
+      const fresh = page.cards.filter((c) => !archived.cards.some((a) => a.key === c.key));
+      archived.cards.push(...fresh);
+      return fresh.length + (page.left === 0 && olderThanBoard(state.board) > 0 ? await fetchJoined() : 0);
     })().finally(() => { fetching = null; });
     return fetching;
   }

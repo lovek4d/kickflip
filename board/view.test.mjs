@@ -7982,6 +7982,38 @@ test('past the 100 Done cards the board carries, Show more fetches the next 100 
   b.view.unmount();
 });
 
+test('a Done card that joins the archive after its pages loaded is reached by Show more, and the count reaches 0', async () => {
+  const day = (n) => new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60000).toISOString();
+  const card = (n) => workCard(`D${n}`, { lane: 'done', sortAt: day(n) });
+  const archive = Array.from({ length: 130 }, (_, n) => card(100 + n));
+  const b = boardOnDom({ board: { ...boardOf(Array.from({ length: 100 }, (_, n) => card(n))), doneArchived: 130 }, threads: {} });
+  b.server.done = (params) => {
+    const before = params.get('before');
+    const older = archive.filter((c) => !before || `${c.sortAt}|${c.key}` < before);
+    const cards = older.slice(0, 100);
+    return { cards, left: older.length - cards.length };
+  };
+  await b.settle();
+  const lane = () => b.root.querySelector('#lanes details.lane[data-lane="done"]');
+  const more = () => lane().querySelector('[data-lane-more]');
+  const tap = async (n = 1) => { for (let i = 0; i < n; i++) { b.page.fire(b.root, 'click', { target: more() }); await b.settle(); } };
+  await tap(11);
+  // D99 leaves the board's newest 100 for the archive, newer than every card the pages hold.
+  archive.unshift(card(99));
+  await b.change({ board: { ...boardOf(Array.from({ length: 99 }, (_, n) => card(n))), doneArchived: 131 } });
+  while (more()) await tap();
+  assert.deepEqual([lane().querySelectorAll('details.item').length, more(), lane().querySelector('summary .count').textContent], [230, null, '230']);
+  assert.ok(lane().querySelector('details.item[data-key="w/D99"]'));
+  // A second card joins after the walk ran once: no card shows twice, and the count reaches 0 again.
+  archive.unshift(card(98));
+  await b.change({ board: { ...boardOf(Array.from({ length: 98 }, (_, n) => card(n))), doneArchived: 132 } });
+  while (more()) await tap();
+  const keys = [...lane().querySelectorAll('details.item')].map((i) => i.dataset.key);
+  assert.deepEqual([keys.length, new Set(keys).size, more(), lane().querySelector('summary .count').textContent], [230, 230, null, '230']);
+  assert.ok(lane().querySelector('details.item[data-key="w/D98"]'));
+  b.view.unmount();
+});
+
 test('a slim Done card draws as the whole card does, closed and open', async () => {
   const t = (m) => `2026-11-04T0${m}:00:00.000Z`;
   const built = buildBoard({
