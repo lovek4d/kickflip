@@ -298,7 +298,7 @@ BoardView.part((B) => {
     const stamps = [...new Set([...BoardUI.unreadStamps(state.threadCache.get(key) || [], B.seenBefore.get(key) ?? seenAt), ...asks.filter((ts) => ts > seenAt)])].sort();
     const before = B.seen[key];
     B.markRead([[key, BoardUI.readMark(stamps, w.shown)]]);
-    if (B.seen[key] !== before) B.renderBanner(state.board);
+    if (B.seen[key] !== before) { B.renderBanner(state.board); B.render(); }
   }
   B.on(document, 'visibilitychange', () => { for (const key of watching.keys()) settle(key); });
   B.tick(() => { for (const key of watching.keys()) settle(key); });

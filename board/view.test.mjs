@@ -6289,10 +6289,11 @@ test("a card opened with more than 3 unread messages shows them all, and once cl
   assert.deepEqual(seen(), ['Show more · 5 previous messages', ['Five', 'Six', 'Seven']]);
 });
 
-test("a closed card ends its time line with its count of unread messages, and opening the card reads them, taking away the count and the line it leaves empty", async () => {
+test("a card's count of unread messages ends its time line and stays after the card opens until its lines have shown on screen, then takes away the count and the line it leaves empty", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) },
-    board: boardOf([workCard('A1', { othersAt: [at(5), at(6)] }), workCard('A2', { othersAt: [at(5)], ownerBlock: { until: null }, laneSince: at(6) })]) });
+    board: boardOf([workCard('A1', { othersAt: [at(5), at(6)] }), workCard('A2', { othersAt: [at(5)], ownerBlock: { until: null }, laneSince: at(6) })]),
+    threads: { 'w/A1': [{ ts: at(5), who: 'claude', text: 'Five' }, { ts: at(6), who: 'claude', text: 'Six' }], 'w/A2': [{ ts: at(5), who: 'claude', text: 'Five' }] } });
   await b.settle();
   const card = (key) => b.root.querySelector(`details.item[data-key="${key}"]`);
   const chips = (key) => card(key).querySelector('summary .line2')?.children.map((c) => c.textContent) ?? null;
@@ -6301,6 +6302,9 @@ test("a closed card ends its time line with its count of unread messages, and op
   const time = b.page.win.BoardUI.cardTime(at(6));
   assert.deepEqual([chips('w/A1'), alert('w/A1'), chips('w/A2'), last('w/A2'), alert('w/A2')], [null, '2 new messages', null, `${time} · blocked`, '1 new message']);
   for (const key of ['w/A1', 'w/A2']) { card(key).open = true; b.page.fire(b.root, 'toggle', { target: card(key) }); }
+  await b.settle();
+  assert.deepEqual([alert('w/A1'), alert('w/A2'), last('w/A2')], ['2 new messages', '1 new message', `${time} · blocked`], 'opening reads nothing');
+  b.page.onScreen();
   await b.settle();
   assert.deepEqual([alert('w/A1'), alert('w/A2'), last('w/A2')], [null, null, `${time} · blocked`]);
 });
@@ -6360,7 +6364,7 @@ test("a mark made on another device reaches the page with the board, taking away
   assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/read')), []);
 });
 
-test("opening a building card takes away its unread count and keeps the phase bars, which then end its time line", async () => {
+test("opening a building card keeps its unread count until its lines show, and keeps the phase bars, which then end its time line", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const b = boardOnDom({ seen: { 'w/A1': at(2) },
     board: boardOf([workCard('A1', { lane: 'progress', laneSince: at(6), othersAt: [at(5)], builder: { progress: 'Checking · the limiter', phase: 'checking', at: null } })]) });
@@ -6376,7 +6380,7 @@ test("opening a building card takes away its unread count and keeps the phase ba
   card.open = true; b.page.fire(b.root, 'toggle', { target: card });
   await b.settle();
   assert.equal(row().textContent, `${time} · `);
-  assert.equal(alert(), null);
+  assert.equal(alert().textContent, '1 new message');
   assert.equal(lastChild().getAttribute('class'), 'phase-bars');
 });
 

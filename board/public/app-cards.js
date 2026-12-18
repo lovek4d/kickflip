@@ -328,7 +328,7 @@ BoardView.part((B) => {
   // questions" line (app-threads.js; docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
   // The card a chain is linked to carries linked-root (docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
   function card(it) {
-    const unseen = (times) => (state.openItems.has(it.key) ? 0 : unreadCount(times, seen[it.key]));
+    const unseen = (times) => unreadCount(times, seen[it.key]);
     const unread = unseen(it.othersAt) + Math.min(1, unseen(it.questions?.askedAt));
     return `<details class="item${B.linkedTo()?.key === it.key ? ' linked-root' : ''}" data-key="${esc(it.key)}" ${state.openItems.has(it.key) ? 'open' : ''}>
           <summary class="work">
@@ -420,12 +420,6 @@ BoardView.part((B) => {
       const it = state.board.items.find((i) => i.key === key) || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
       markSeen(it);
       B.renderBanner(state.board);
-      const unread = el.querySelector('summary .card-unread');
-      const line = unread?.parentNode;
-      const dot = unread && [unread.nextElementSibling, unread.previousElementSibling].find((n) => n?.matches('.sep'));
-      dot?.remove();
-      unread?.remove();
-      if (line && !line.children.length) line.remove();
       if (it && !el.querySelector('.detail')) { el.insertAdjacentHTML('beforeend', detail(it)); }
       // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: the board's sync keeps every card's thread, so a card
       // opens from it with no request; one it lacks loads.
