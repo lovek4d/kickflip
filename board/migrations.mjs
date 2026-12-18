@@ -22,7 +22,8 @@ const writePlain = (file, value, options) => replace(file, JSON.stringify(value,
 // An id stays in the list until migrationsLeft finds no ledger without it; then its entry and code can go, and its id
 // joins RETIRED.
 export const MIGRATIONS = [
-  { id: 'drop-idle-notification', scope: 'hub', run: () => dropIdleNotification() },
+  { id: 'drop-idle-notification', scope: 'hub', run: () => dropHubSetting('idleNotification') },
+  { id: 'drop-push-minutes', scope: 'hub', run: () => dropHubSetting('pushMinutes') },
   { id: 'hub-reviewers', scope: 'board', run: ({ site }) => reviewersToHub(site) },
 ];
 
@@ -40,13 +41,13 @@ async function reviewersToHub(site) {
   return held.map((f) => `${path.basename(f.file)}: reviewers moved to the hub's list${f.file === boardFile ? ` and picked (${ids.length})` : ''}`);
 }
 
-// docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
-// The hub's idleNotification setting, which nothing reads once no board pushes when it goes idle, goes from settings.json.
-// → one line when it was there.
-async function dropIdleNotification() {
-  if (!('idleNotification' in readHubSettings())) return [];
-  await updateHubSettings(({ idleNotification: _, ...rest }) => rest);
-  return ['settings.json: dropped idleNotification'];
+// docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md,
+// docs/adr/2026-12-17-2340-no-push-fires-on-time-passing-alone.md
+// A hub setting nothing reads any more goes from settings.json. → one line when it was there.
+async function dropHubSetting(key) {
+  if (!(key in readHubSettings())) return [];
+  await updateHubSettings(({ [key]: _, ...rest }) => rest);
+  return [`settings.json: dropped ${key}`];
 }
 
 // docs/adr/2026-12-10-2030-a-ledger-without-the-retired-migrations-is-refused.md

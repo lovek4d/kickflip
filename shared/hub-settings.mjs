@@ -96,27 +96,13 @@ export const readTestMinutes = (home = os.homedir()) => {
   const stored = read(home).testMinutes;
   return validMinutes(stored) ? stored : TEST_MINUTES;
 };
-// Saves value under key. Throws {status: 400}, naming the setting, for a value validMinutes refuses. → the minutes saved
-async function setMinutes(key, name, value, home) {
+// Throws {status: 400} for a value that isn't one. → the minutes saved
+export async function setTestMinutes(value, home = os.homedir()) {
   const n = /^\d+$/.test(String(value)) ? Number(value) : value;
-  if (!validMinutes(n)) throw Object.assign(new Error(`${name} takes 5 to 240 minutes, in steps of 5`), { status: 400 });
-  await update((file) => ({ ...file, [key]: n }), home);
+  if (!validMinutes(n)) throw Object.assign(new Error('test-minutes takes 5 to 240 minutes, in steps of 5'), { status: 400 });
+  await update((file) => ({ ...file, testMinutes: n }), home);
   return n;
 }
-// Throws {status: 400} for a value that isn't one.
-export const setTestMinutes = (value, home = os.homedir()) => setMinutes('testMinutes', 'test-minutes', value, home);
-
-// docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
-// Hub settings' Notifications › Push after N minutes: how long a card waits on the orchestrator before its stalled
-// push (board/domain.mjs stalledStep), 5 to 240 in steps of 5, PUSH_MINUTES unless settings.json
-// says otherwise.
-export const PUSH_MINUTES = 15;
-export const readPushMinutes = (home = os.homedir()) => {
-  const stored = read(home).pushMinutes;
-  return validMinutes(stored) ? stored : PUSH_MINUTES;
-};
-// Throws {status: 400} for a value that isn't one.
-export const setPushMinutes = (value, home = os.homedir()) => setMinutes('pushMinutes', 'push-minutes', value, home);
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
 // Hub settings' Priority: whether builders (board/agents.mjs launchAgent) and test suites (board/test-runs.mjs nodeTests,

@@ -2476,7 +2476,7 @@ test("the board's version depends on its data alone: a minute later with nothing
 });
 
 // docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
-test('a board pushes nothing when it goes idle, however long past the Push after N minutes it stays idle', async () => {
+test('a board pushes nothing when it goes idle, however long it stays idle', async () => {
   const dir = fs.realpathSync(tempDir('board-idle-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2493,7 +2493,6 @@ test('a board pushes nothing when it goes idle, however long past the Push after
       mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-04T10:00:00Z') });
       const wave = ${JSON.stringify(path.join(at, 'data', 'items.json'))};
       const pushes = () => (fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)) : []);
-      fs.writeFileSync(${JSON.stringify(path.join(dir, '.claude', 'kickflip', 'settings.json'))}, JSON.stringify({ pushMinutes: 30 }));
       const { startServer } = await import(${JSON.stringify(server)});
       const board = await startServer({ site: ${JSON.stringify(at)}, signedIn: () => true });
       // Writes a file and has the server hear it, then waits for every check that started.
@@ -2511,60 +2510,6 @@ test('a board pushes nothing when it goes idle, however long past the Push after
     `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
     const out = JSON.parse(stdout.trim().split('\n').at(-1));
     assert.deepEqual(out, { pushes: [], idleFile: false });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
-// When a card counts as stalled is domain.test.mjs's (stalledStep); this checks the server's wiring.
-test('a card waiting on the orchestrator the Push after N minutes set pushes "<ref> stalled for N minutes" once, opening it, and none while the board\'s not-listening push covers it', async () => {
-  const dir = fs.realpathSync(tempDir('board-stalled-'));
-  const at = path.join(dir, 'site');
-  fs.mkdirSync(path.join(at, 'data'), { recursive: true });
-  fs.writeFileSync(path.join(at, 'board.json'), JSON.stringify({ title: 'Stalled board', items: 'data/items.json', slug: 'i' }));
-  const t0 = '2026-12-05T10:00:00.000Z';
-  const staged = (id) => ({ id, title: `Staged ${id}`, phase: 'staging', staged_at: t0 });
-  fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [staged('S1')] }));
-  fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ pushMinutes: 30 }));
-  fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
-  const calls = path.join(dir, 'push-calls.jsonl');
-  const deaf = path.join(dir, '.claude', 'kickflip', 'deaf-state.json');
-  const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
-  try {
-    const stdout = await nodeOut(['--input-type=module', '-e', `
-      import fs from 'node:fs';
-      import { mock } from 'node:test';
-      mock.timers.enable({ apis: ['Date'], now: Date.parse(${JSON.stringify(t0)}) + 60000 });
-      const wave = ${JSON.stringify(path.join(at, 'data', 'items.json'))};
-      const state = ${JSON.stringify(path.join(at, 'data', 'stalled-pushes.json'))};
-      const pushes = () => (fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)) : []);
-      const { startServer } = await import(${JSON.stringify(server)});
-      const board = await startServer({ site: ${JSON.stringify(at)}, signedIn: () => true });
-      const write = async (items) => { fs.writeFileSync(wave, JSON.stringify({ items })); board.changed(wave); await board.settled(); };
-      const staged = (id) => ({ id, title: 'Staged ' + id, phase: 'staging', staged_at: ${JSON.stringify(t0)} });
-      await board.settled();
-      if (fs.readFileSync(state, 'utf8').trim() !== '{}') throw new Error('the first check recorded no state');
-      mock.timers.tick(15 * 60000);
-      await write([staged('S1')]);
-      if (pushes().some((c) => c.join(' ').includes('stalled'))) throw new Error('pushed before the minutes set');
-      mock.timers.tick(15 * 60000);
-      await write([staged('S1'), { id: 'X0', title: 'Another' }]);
-      await write([staged('S1'), { id: 'X1', title: 'Other' }]);
-      const first = pushes().length;
-      fs.mkdirSync(${JSON.stringify(path.dirname(deaf))}, { recursive: true });
-      fs.writeFileSync(${JSON.stringify(deaf)}, JSON.stringify({ site: { at: ${JSON.stringify(t0)}, since: ${JSON.stringify(t0)} } }));
-      await write([staged('S1'), staged('S2')]);
-      const covered = pushes().length;
-      await write([{ ...staged('S1'), phase: 'ready' }, staged('S2')]);
-      console.log(JSON.stringify({ pushes: pushes(), first, covered, state: JSON.parse(fs.readFileSync(state, 'utf8')) }));
-      process.exit(0);
-    `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
-    const out = JSON.parse(stdout.trim().split('\n').at(-1));
-    const stalled = out.pushes.filter((c) => String(flag(c, 'tag')).startsWith('stalled-'));
-    assert.deepEqual(stalled.map((c) => [flag(c, 'kind'), flag(c, 'title'), flag(c, 'body'), flag(c, 'url'), flag(c, 'tag'), c.includes('--now')]),
-      [['reminder', 'S1 stalled for 30 minutes', 'Staged S1', '/site/#selectedCard=i%2FS1&reply', 'stalled-i/S1', true]], 'once, by the card\'s ref, and none for S2 while the board is deaf');
-    assert.equal(out.covered, out.first, 'the deaf board pushed nothing more');
-    assert.deepEqual(out.state, { 'i/S2': '2026-12-05T10:00:00.000Z' }, 'S1 left once its wait ended; S2 is recorded unpushed');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

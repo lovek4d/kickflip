@@ -585,7 +585,7 @@ test("a question's prototype request still waiting 30 minutes on with no prototy
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-test('a card that comes to wait on the orchestrator wakes the session, again every 15 minutes until picked up and hourly after, and pushes the owner it stalled once, across a restart', async (t) => {
+test('a card that comes to wait on the orchestrator wakes the session, again every 15 minutes until picked up and hourly after, and pushes the owner nothing, across a restart', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'orchestrator-waits', Date.parse('2026-10-30T10:00:00Z'));
   const eventsFile = path.join(dataDir, 'events.jsonl');
   const waitsFile = path.join(dataDir, 'orchestrator-waits.json');
@@ -627,20 +627,20 @@ test('a card that comes to wait on the orchestrator wakes the session, again eve
   clock.advance(14);
   await board.minute();
   assert.equal(wakes().length, 1, 'not yet 15 minutes since the wake');
-  assert.deepEqual(pushes().map((c) => [flag(c, 'title'), flag(c, 'tag')]), [['A1 stalled for 15 minutes', 'stalled-t/A1']], 'the wait is past 15 minutes old');
+  assert.equal(pushes().length, 0, 'the wait is past 15 minutes old, and no push');
   clock.advance(1);
   await board.minute();
   assert.equal(wakes().length, 2, 'woken again 15 minutes on');
   assert.deepEqual(wakes()[1], { opened: [], again: [again] });
   clock.advance(11);
   await board.minute();
-  assert.equal(pushes().length, 1, 'the stalled push goes once');
+  assert.equal(pushes().length, 0, 'still no push at 30 minutes');
   assert.equal(wakes().length, 2, 'nothing wakes at 30 minutes');
   await board.stop();
   await board.start();
   await board.minute();
   assert.equal(wakes().length, 2, 'no wake after a restart before its time');
-  assert.equal(pushes().length, 1, 'no second push after a restart');
+  assert.equal(pushes().length, 0, 'no push after a restart');
   clock.advance(4);
   await board.minute();
   assert.equal(wakes().length, 3, 'the restart kept the last wake: woken 15 minutes after it');
@@ -701,7 +701,7 @@ test('once a day is over the board names the waits that sat over 15 minutes unpi
 });
 
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md
-test('an event no task holds stays on the orchestrator list past its wake, wakes again 15 minutes on, pushes once when stalled, and leaves once its command records it', async (t) => {
+test('an event no task holds stays on the orchestrator list past its wake, wakes again 15 minutes on, pushes nothing, and leaves once its command records it', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'event-waits', Date.parse('2026-11-15T10:00:00Z'));
   const eventsFile = path.join(dataDir, 'events.jsonl');
   const waitsFile = path.join(dataDir, 'orchestrator-waits.json');
@@ -719,7 +719,6 @@ test('an event no task holds stays on the orchestrator list past its wake, wakes
   Object.assign(process.env, { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
   const wakes = () => eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
   const pushes = () => lines(calls);
-  const flag = (call, name) => call[call.indexOf(`--${name}`) + 1];
   const ids = new Set(['p1', 'r1', 'a1', 's1']);
   const waits = () => JSON.parse(fs.readFileSync(waitsFile, 'utf8')).waits.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind, w.ref, w.picked]);
   const append = (e) => fs.appendFileSync(eventsFile, JSON.stringify({ ts: iso(clock.at), ...e }) + '\n');
@@ -739,12 +738,11 @@ test('an event no task holds stays on the orchestrator list past its wake, wakes
   assert.equal(wakes().length, woken + 1);
   assert.deepEqual(wakes().at(-1).again.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind]), [['p1', 'pr-review'], ['r1', 'review-failed'], ['a1', 'arch-review'], ['s1', 'slack-question']], 'a re-wake repeats each');
   assert.match(wakes().at(-1).again[0].next, /review post 12/);
-  const tags = () => pushes().map((c) => flag(c, 'tag')).sort();
-  const once = ['stalled-a1', 'stalled-p1', 'stalled-r1', 'stalled-s1'];
-  assert.deepEqual(tags(), once, 'each stalled 15 minutes on');
+  // docs/adr/2026-12-17-2340-no-push-fires-on-time-passing-alone.md
+  assert.deepEqual(pushes(), [], 'no push 15 minutes on');
   clock.advance(15);
   await board.minute();
-  assert.deepEqual(tags(), once, 'no second push 30 minutes on');
+  assert.deepEqual(pushes(), [], 'nor 30 minutes on');
   // review post and review record write reviews.json; the audit task closes with no findings; slack answer appends
   // slack-handled.
   put(reviewsFile, JSON.stringify({ 12: { number: 12, head: 'aaa', state: 'posted', text: 'Fine', at: iso(clock.at + 1000) }, 13: { ...held[13], state: 'posted', at: iso(clock.at + 1000) } }));

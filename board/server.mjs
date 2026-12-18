@@ -280,10 +280,8 @@
 //                                each still waiting 15 minutes on from its last wake, or an hour once picked up
 //                                (domain.mjs waitsStep), and each wait that clears, or opens picked up, appends
 //                                waits-history {opened, cleared}, and the first check of a new day appends long-waits
-//                                {day, waits} naming the last day's waits 15 minutes or more unpicked; a wait open N
-//                                minutes (Hub settings' Push after N minutes) pushes "<ref> stalled for N minutes"
-//                                once a card or wait, tagged stalled-<key> (stalled-pushes.mjs), checked on every board
-//                                change and each minute
+//                                {day, waits} naming the last day's waits 15 minutes or more unpicked, checked on
+//                                every board change and each minute
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
 //                                type in content-type → data/uploads/<ms>-<safe name>, returning the
 //                                upload {name, url, path, type, size}: url is relative to the site
@@ -392,7 +390,6 @@ import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
 import { hubText } from './hub-lines.mjs';
 import { withdraw } from '../hub/push.mjs';
-import { pushStalled } from './stalled-pushes.mjs';
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
@@ -1766,8 +1763,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // again with a new kind or since; again each one still waiting past its re-wake time (domain.mjs waitsStep), so
   // reading the event lines alone misses no wait. It appends at most one record-only waits-history {opened, cleared}
   // too: the waits that joined already picked up, and each that left, with when it was picked up and cleared, which
-  // board.mjs waits history audits. The re-wake is the orchestrator's reminder; a card stalled on it pushes the owner
-  // (stalled-pushes.mjs). Each owner's-last-word wait that ends appends a line to
+  // board.mjs waits history audits. The re-wake is the orchestrator's reminder. Each owner's-last-word wait that ends appends a line to
   // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one file per local day (shared/retention.mjs). Checked on every board change and each minute; a check asked for while one runs runs again after it.
   let checkingWaits = null;
   let waitsAgain = false;
@@ -1822,7 +1818,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (step.added.length || step.again.length) await appendEvent('orchestrator-waits', { opened: waking, again: step.again });
     const quiet = step.opened.filter((w) => w.picked);
     if (quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: quiet, cleared: step.cleared });
-    await pushStalled(current, { data, home, route, now: now(), items: built.items, send: sendOwnPush });
   }
 
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md

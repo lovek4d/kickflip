@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readPushMinutes, setPushMinutes } from './hub-settings.mjs';
+import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 import { lockWaits } from '../hub/locks.mjs';
@@ -91,16 +91,6 @@ test("Board defaults read their built-ins until settings.json says otherwise, Au
   assert.equal(readBoardDefaults(h).pull_issues, 'assigned');
   assert.equal(await setBoardDefault('linear_mirror', 'on', h), true);
   assert.equal(readBoardDefaults(h).linear_mirror, true);
-});
-
-// docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
-test('Push after N minutes reads 15 until set, and saves 5 to 240 in steps of 5 as pushMinutes', async () => {
-  const h = home();
-  fs.mkdirSync(path.dirname(settingsFile(h)), { recursive: true });
-  assert.equal(readPushMinutes(h), 15);
-  for (const value of ['0', '7', '245', '1.5', 'x']) await assert.rejects(setPushMinutes(value, h), { status: 400, message: 'push-minutes takes 5 to 240 minutes, in steps of 5' });
-  assert.equal(await setPushMinutes('30', h), 30);
-  assert.deepEqual([read(h).pushMinutes, readPushMinutes(h)], [30, 30]);
 });
 
 test('a pause-at and a hub rules edit made at once both survive, in this process and across processes', async () => {

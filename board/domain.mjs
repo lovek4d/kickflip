@@ -2914,27 +2914,6 @@ export const spanWords = (ms) => {
 };
 
 // The audit of the waits the event log records is waits-audit.mjs's.
-// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md,
-// docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
-// docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
-// One check of what has stalled on the orchestrator, for state, data/stalled-pushes.json {<key>: owed} (null before
-// the first check), and waits, all orchestrator waits: a key (a card, or a wait with none) is stalled while one of its
-// waits other than limbo has been owed (owedSince) minutes, Hub settings' Push after N minutes; a wait in another's
-// hands counts for nothing. A key that turns stalled pushes once, from its longest-owed such wait, unless covered (the
-// hub's not-listening push covers the board), when it is recorded unpushed; it closes once none of its waits has been
-// owed that long. The first check records what is stalled without pushing.
-// → {state, push: [wait], close: [key]}
-export function stalledStep(state, waits, now, { minutes, covered = false }) {
-  const stalled = new Map();
-  const owed = waits.filter((w) => w.kind !== 'limbo' && owedSince(w) !== null && now - Date.parse(owedSince(w)) >= minutes * 60000);
-  for (const w of owed.sort((a, b) => owedSince(a).localeCompare(owedSince(b)))) {
-    if (!stalled.has(w.key)) stalled.set(w.key, w);
-  }
-  const was = state || {};
-  const next = Object.fromEntries([...stalled].map(([key, w]) => [key, was[key] ?? owedSince(w)]));
-  const push = state && !covered ? [...stalled.values()].filter((w) => !(w.key in state)) : [];
-  return { state: next, push, close: Object.keys(was).filter((key) => !stalled.has(key)) };
-}
 // [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
 // the sources a message reaches a board from outside it, each by the name the board's words give it and the place a
 // reply to one posts.

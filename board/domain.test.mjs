@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, stalledStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { landStep } from './land-step.mjs';
 import { prototypeWaits } from './prototype-waits.mjs';
 import { fixesDue } from './ci-fix.mjs';
@@ -2869,43 +2869,21 @@ test("a block holds a card's calls and checking waits as it holds staging, and a
   assert.deepEqual(waits({}, { agents: handed, events: [grill], working: { g1: '2026-11-04T09:30:00Z' } }).find((w) => w[0] === 'calls'), ['calls', at, null]);
 });
 
-// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
-test("stalledStep pushes each card once its wait has been open 15 minutes, one per card, closes it when no wait of the card is that old, and skips it while the deaf push covers the board", () => {
-  const t0 = Date.parse('2026-12-05T10:00:00Z');
-  const at = (m) => new Date(t0 + m * 60000);
-  const wait = (key, kind, m) => ({ key, ref: key === 'w/A1' ? '#624' : 'T-2', title: `Card ${key}`, kind, since: at(m).toISOString() });
-  const step = (state, waits, m, covered = false, minutes = 15) => stalledStep(state, waits, at(m), { covered, minutes });
-  const brief = (r) => ({ state: r.state, push: r.push.map((w) => [w.key, w.ref, w.since]), close: r.close });
-  assert.deepEqual(brief(step(null, [wait('w/A1', 'calls', 0)], 20)), { state: { 'w/A1': at(0).toISOString() }, push: [], close: [] }, 'the first check records without pushing');
-  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 14)), { state: {}, push: [], close: [] }, 'under 15 minutes');
-  const one = step({}, [wait('w/A1', 'calls', 0), wait('w/A1', 'reply', 5)], 15);
-  assert.deepEqual(brief(one), { state: { 'w/A1': at(0).toISOString() }, push: [['w/A1', '#624', at(0).toISOString()]], close: [] }, 'one push per card, from its oldest wait');
-  assert.deepEqual(brief(step(one.state, [wait('w/A1', 'reply', 5), wait('w/B2', 'staging', 1)], 30)),
-    { state: { 'w/A1': at(0).toISOString(), 'w/B2': at(1).toISOString() }, push: [['w/B2', 'T-2', at(1).toISOString()]], close: [] }, 'another card pushes beside it; the first sounds no more while a wait of it stays old');
-  assert.deepEqual(brief(step(one.state, [wait('w/A1', 'reply', 25)], 30)), { state: {}, push: [], close: ['w/A1'] }, 'closed once no wait of the card is 15 minutes old');
-  assert.deepEqual(brief(step({}, [wait('w/A1', 'limbo', 0)], 60)), { state: {}, push: [], close: [] }, 'a limbo wait is backlog');
-  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 20, true)), { state: { 'w/A1': at(0).toISOString() }, push: [], close: [] }, 'skipped, never pushed later, while the deaf push covers the board');
-  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 29, false, 30)), { state: {}, push: [], close: [] }, 'under the minutes set');
-  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 30, false, 30)), { state: { 'w/A1': at(0).toISOString() }, push: [['w/A1', '#624', at(0).toISOString()]], close: [] }, 'at the minutes set');
-  assert.deepEqual(brief(step(one.state, [wait('w/A1', 'calls', 0)], 20, false, 30)), { state: {}, push: [], close: ['w/A1'] }, 'raising the minutes closes a push no longer that old');
-});
-
 // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
 const owedT0 = Date.parse('2026-12-08T00:00:00Z');
 const owedAt = (m) => new Date(owedT0 + m * 60000).toISOString();
 const owedBoard = (items, { agents = {}, threads = {}, landers = {}, now = 0 } = {}) => buildBoard({ now: owedT0 + now * 60000, owner: {}, events: [], threads, working: {}, landers,
   files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] });
-// The stalled pushes at minute m for the waits the server builds from the board at that minute.
-const stalledAt = (items, m, more = {}) => stalledStep({}, orchestratorWaits(owedBoard(items, { ...more, now: m })), new Date(owedT0 + m * 60000), { minutes: 15 })
-  .push.map((w) => [w.key, w.kind, owedSince(w)]);
+// The waits the server builds from the board that are owed the orchestrator.
+const owedWaits = (items, more = {}) => orchestratorWaits(owedBoard(items, more)).filter((w) => owedSince(w) !== null).map((w) => [w.key, w.kind, owedSince(w)]);
 
 // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block holds no Todo wait, so none is owed from its end.
 test("a blocked task's staging wait is owed from its staging, while blocked and after its blocker's close", () => {
   const staged = { id: 'A1', title: 'Staged', lane: 'todo', phase: 'staging', staged_at: owedAt(-90), deps: ['B1'] };
   const blocked = [staged, { id: 'B1', title: 'Blocker', lane: 'progress', phase: 'ready' }];
-  assert.deepEqual(stalledAt(blocked, 1), [['w/A1', 'staging', owedAt(-90)]], 'its block holds no staging judgment');
+  assert.deepEqual(owedWaits(blocked, { now: 1 }),[['w/A1', 'staging', owedAt(-90)]], 'its block holds no staging judgment');
   const closed = [{ ...staged, unblocked_at: owedAt(0.1) }, { id: 'B1', title: 'Blocker', lane: 'done', phase: 'merged', closed_at: owedAt(0) }];
-  assert.deepEqual(stalledAt(closed, 1), [['w/A1', 'staging', owedAt(-90)]], 'nor restarts it at its end');
+  assert.deepEqual(owedWaits(closed, { now: 1 }),[['w/A1', 'staging', owedAt(-90)]], 'nor restarts it at its end');
 });
 
 test("a checking wait owes nothing while its land is the lander's or the board's, and a faulted land is owed", () => {
@@ -2916,10 +2894,10 @@ test("a checking wait owes nothing while its land is the lander's or the board's
   const waits = (landers) => orchestratorWaits(owedBoard(items, { agents, landers })).map((w) => [w.kind, owedSince(w)]);
   assert.deepEqual(waits({ 'w/A1': entry }), [['checking', null]], 'a lander running the land suite');
   assert.deepEqual(waits({}), [['checking', null]], 'the board launching one');
-  assert.deepEqual(stalledAt(items, 0, { agents, landers: { 'w/A1': entry } }), [], 'forty minutes landing is no stall');
+  assert.deepEqual(owedWaits(items, { agents, landers: { 'w/A1': entry } }), [], 'forty minutes landing is owed to no one');
   assert.deepEqual(waits({ 'w/A1': { ...entry, alive: false, relaunched: 1 } }), [['stale', owedAt(-40)]], 'a faulted land hands it back');
   const handed = { A1: { main: { kind: 'claude', started: owedAt(-90), done: owedAt(-40), handed_back: owedAt(-40) } } };
-  assert.deepEqual(stalledAt(items, 0, { agents: handed }), [['w/A1', 'checking', owedAt(-40)]], 'an unverified hand-back is the orchestrator\'s to check');
+  assert.deepEqual(owedWaits(items, { agents: handed }),[['w/A1', 'checking', owedAt(-40)]], 'an unverified hand-back is the orchestrator\'s to check');
 });
 
 test('a paused build owes nothing but the words waiting on a reply, and is owed again from when it resumed', () => {
@@ -2929,13 +2907,11 @@ test('a paused build owes nothing but the words waiting on a reply, and is owed 
   const paused = { A1: { main: { kind: 'claude', started: owedAt(-90), pause } } };
   const owed = (agents, lines) => orchestratorWaits(owedBoard(items, { agents, threads: { 'w/A1': lines } })).map((w) => [w.kind, owedSince(w)]);
   assert.deepEqual(owed(paused, [ask]), [['ask', null]], "a paused build's ask waits on the pause");
-  assert.deepEqual(stalledAt(items, 0, { agents: paused, threads: { 'w/A1': [ask] } }), []);
+  assert.deepEqual(owedWaits(items, { agents: paused, threads: { 'w/A1': [ask] } }), []);
   const resumed = { ts: owedAt(-5), who: 'claude', kind: 'hub', line: 'resumed', text: 'Resumed: the usage pause lifted' };
   const running = { A1: { main: { kind: 'claude', started: owedAt(-90) } } };
   assert.deepEqual(owed(running, [ask, resumed]), [['ask', owedAt(-5)]], 'owed from the resume');
   assert.deepEqual(owed(running, [resumed]), [['stale', owedAt(-5)]], 'a build silent since before its pause, too');
-  assert.deepEqual(stalledAt(items, 0, { agents: running, threads: { 'w/A1': [ask, resumed] } }), [], 'no push the moment the pause lifts');
-  assert.deepEqual(stalledAt(items, 10, { agents: running, threads: { 'w/A1': [ask, resumed] } }), [['w/A1', 'ask', owedAt(-5)]]);
 });
 
 test('the timings of a wait read it through owedSince: its tone, its re-wakes and the again line', () => {

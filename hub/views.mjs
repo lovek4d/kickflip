@@ -6,7 +6,7 @@ import { clock, holdLine } from './schedule.mjs';
 import { CHOICES as DURATIONS, FOREVER, durationEnd, endOf } from './duration.mjs';
 import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
-import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES, PUSH_MINUTES } from '../shared/hub-settings.mjs';
+import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { PR_EMOJI, SIGN_OFF_DEFAULT, slackFailureRate, slackNextTry } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
@@ -135,7 +135,7 @@ const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off
 // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): its picker is the snooze picker's.
 // slackEmoji is prEmojiView's input, the emoji picks Hub › Slack's rows draw from as it opens.
-export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, slackEmoji = { picks: {}, signOff: SIGN_OFF_DEFAULT, line: '' }, pausedUntil = null, overnight = [], reminders = { boards: [], timed: [] }, pushMinutes = PUSH_MINUTES }) {
+export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, slackEmoji = { picks: {}, signOff: SIGN_OFF_DEFAULT, line: '' }, pausedUntil = null, overnight = [], reminders = { boards: [], timed: [] } }) {
   const s = st.settings;
   const n = s.notifications;
   const until = snoozedUntil(n, now);
@@ -153,7 +153,6 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
     },
     snooze: n.on && !until ? { choices: durationChoices(now, SNOOZE_FOREVER) } : null,
     weekends: { on: n.weekends_off, sub: 'Pushes wait over Saturday and Sunday until Monday. Urgent ones still go.' },
-    pushAfter: { minutes: pushMinutes, sub: 'How long a task waits on its orchestrator before it pushes.' },
     nightly: nightlyView(s, now, overnight),
     reminders: remindersView(reminders, now),
     rules,

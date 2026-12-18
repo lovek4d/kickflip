@@ -171,11 +171,23 @@ test("the drop-idle-notification hub migration removes the stored idleNotificati
   const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
   const m = MIGRATIONS.find((x) => x.id === 'drop-idle-notification');
   assert.equal(m.scope, 'hub');
-  write(settings, { idleNotification: false, pushMinutes: 30 });
+  write(settings, { idleNotification: false, testMinutes: 20 });
   assert.deepEqual(await m.run({}), ['settings.json: dropped idleNotification']);
-  assert.deepEqual(read(settings), { pushMinutes: 30 });
+  assert.deepEqual(read(settings), { testMinutes: 20 });
   assert.deepEqual(await m.run({}), []);
-  assert.deepEqual(read(settings), { pushMinutes: 30 });
+  assert.deepEqual(read(settings), { testMinutes: 20 });
+});
+
+// docs/adr/2026-12-17-2340-no-push-fires-on-time-passing-alone.md
+test("the drop-push-minutes hub migration removes the stored pushMinutes and leaves the other settings", async () => {
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  const m = MIGRATIONS.find((x) => x.id === 'drop-push-minutes');
+  assert.equal(m.scope, 'hub');
+  write(settings, { pushMinutes: 30, testMinutes: 20 });
+  assert.deepEqual(await m.run({}), ['settings.json: dropped pushMinutes']);
+  assert.deepEqual(read(settings), { testMinutes: 20 });
+  assert.deepEqual(await m.run({}), []);
+  assert.deepEqual(read(settings), { testMinutes: 20 });
 });
 
 test('kickflip migrations prints each migration with the ledgers that lack it, and nothing while there are none', async () => {

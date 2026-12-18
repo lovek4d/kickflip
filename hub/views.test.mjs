@@ -142,11 +142,10 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   let checked = null;
   let pausedUntil = null;
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
-  let pushMinutes = 15;
   const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
   let picks = {};
   const slackEmoji = () => ({ picks, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' });
-  const data = (notifications = ON) => ({ ...settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders, pushMinutes }), reviewers: [] });
+  const data = (notifications = ON) => ({ ...settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders }), reviewers: [] });
   let confirmed = false;
   let live;
   let subscribed = false;
@@ -193,10 +192,6 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
       if (url === '/_hub/settings/reminders') {
         const [id, key] = [opts.body.get('id'), opts.body.get('key')];
         reminders = { boards: reminders.boards.map((b) => ({ ...b, rows: b.rows.filter((r) => r.key !== key) })).filter((b) => b.rows.length), timed: reminders.timed.filter((r) => r.id !== id) };
-        return { ok: true, json: async () => data() };
-      }
-      if (url === '/_hub/settings/push-minutes') {
-        pushMinutes = Number(opts.body.get('value'));
         return { ok: true, json: async () => data() };
       }
       if (url === '/_hub/settings/slack-retry') {
@@ -255,13 +250,8 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
     submitter: button && { name: button.getAttribute('name'), value: button.value }, preventDefault() {} });
   // docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md: Notifications has no idle row.
   assert.equal(root.querySelector('form[action="/_hub/settings/idle-notification"]'), null);
-  assert.ok(!/idle/i.test(root.querySelector('form[action="/_hub/settings/push-minutes"]').closest('.block').textContent));
-  const minutesForm = () => root.querySelector('form[action="/_hub/settings/push-minutes"]');
-  const minutesBlock = () => [minutesForm().closest('.block').querySelector('.title').textContent, minutesForm().querySelector('output').textContent, minutesForm().querySelectorAll('button').map((b) => b.getAttribute('value'))];
-  assert.deepEqual(minutesBlock(), ['Push after 15 minutes', '15', ['10', '20']]);
-  await submitForm(minutesForm(), minutesForm().querySelectorAll('button')[1]);
-  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/push-minutes', 'value=20']);
-  assert.deepEqual(minutesBlock(), ['Push after 20 minutes', '20', ['15', '25']]);
+  // docs/adr/2026-12-17-2340-no-push-fires-on-time-passing-alone.md: nor a Push after N minutes row.
+  assert.equal(root.querySelector('form[action="/_hub/settings/push-minutes"]'), null);
   // docs/adr/2026-12-05-1732-the-alerts-switches-and-silent-pushes-are-gone.md
   assert.deepEqual([root.querySelector('[data-alerts-open]'), root.querySelector('#alertsSheet')], [null, null]);
   // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md

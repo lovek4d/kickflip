@@ -90,8 +90,6 @@
 //                     (303 to ?refused=snooze). Custom posts a UTC ISO date-time; durationEnd refuses an end not
 //                     after now or more than 30 days on.
 //   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Notifications › Reminders (its Cancel)
-//   /_hub/settings/push-minutes POST value=5..240 in steps of 5, Notifications › Push after N minutes (hub-settings.mjs
-//                     setPushMinutes) → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/settings/keep-awake POST keep_awake=on (anything else, or nothing, is off) → /_hub/api/settings's JSON, or
 //                     409 {error} off macOS (awake.mjs)
 //   /_hub/settings/auto-update POST auto_update=on (anything else, or nothing, is off) → /_hub/api/settings's JSON; stored as autoUpdate: false
@@ -252,7 +250,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications, deliver } from './push.mjs';
-import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults, readPushMinutes, setPushMinutes } from '../shared/hub-settings.mjs';
+import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
 import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
@@ -1339,7 +1337,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
-    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), pushMinutes: readPushMinutes() }), closed: closedBoards(), reviewers: reviewersView().reviewers };
+    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
   };
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
@@ -1635,13 +1633,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         return json ? sendJSON(400, { error: SNOOZE_REFUSED }) : redirect(res, '/_hub/?refused=snooze#notifications');
       }
       if (r.dropped) log(`notifications off: dropped ${r.dropped} queued push${r.dropped === 1 ? '' : 'es'}`);
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
-    }
-    if (p === '/_hub/settings/push-minutes' && req.method === 'POST') {
-      try { await setPushMinutes(new URLSearchParams(await readBody(req)).get('value')); } catch (e) {
-        if (e.status !== 400) throw e;
-        return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
-      }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
     }
     if (p === '/_hub/settings/reminders' && req.method === 'POST') {
