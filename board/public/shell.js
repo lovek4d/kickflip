@@ -206,7 +206,8 @@ window.AppShell = (function () {
     }
 
     // current: {view, route, root, v}, the router's view shown, its root element and its mounted {B, mount, unmount}.
-    function show(view) {
+    // popped: the browser's Back or forward opened it.
+    function show(view, { popped = false } = {}) {
       const modal = view.kind === 'settings';
       if (modal) view = { kind: 'board', route: view.route, hash: '' };
       removeSettings();
@@ -224,7 +225,7 @@ window.AppShell = (function () {
       const siteRoot = hub ? '/_hub' : '/' + encodeURIComponent(route);
       let v;
       if (board) {
-        v = BoardView.create(root, siteRoot, { signal: signalFor(route), streaming, pause: () => data?.sites?.find((s) => s.route === route)?.pause || data?.pause, away: () => data?.away });
+        v = BoardView.create(root, siteRoot, { signal: signalFor(route), streaming, popped, pause: () => data?.sites?.find((s) => s.route === route)?.pause || data?.pause, away: () => data?.away });
       } else {
         v = page.create(root, siteRoot, { view, siteTitle, boards, open: openHere, toggleSidebar: sidebar.toggle, keydown: sidebar.keydown, pointerdown: sidebar.pointerdown,
           reload: () => go(AppRouter.viewOf(location.href, { boards: boards() }), location.href, 'reload'), closeSidebar: sidebar.close,
@@ -319,7 +320,7 @@ window.AppShell = (function () {
       const finish = () => {
         if (how === 'push') router.push(href);
         if (how === 'replace') router.replace(href);
-        if (!stays) show(view);
+        if (!stays) show(view, { popped: how === 'pop' });
         else {
           current.view = view;
           if (how !== 'pop') dispatchEvent(new HashChangeEvent('hashchange'));

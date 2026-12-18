@@ -163,7 +163,8 @@ BoardView.part((B) => {
     return { y: scrollNow(), box: selector ? { selector, selection: [field.selectionStart, field.selectionEnd, field.selectionDirection], top: field.scrollTop } : null };
   });
   // The sheets open as the board unmounts, in stack order: a part registers its sheet with keepSheet(name, sheet, save,
-  // reopen), save() → what it shows or null, reopen(that) opens it again; restorePlace reopens each in the same order.
+  // reopen), save() → what it shows or null, reopen(that) opens it again, or leaves it shut when its subject has left the
+  // board; restorePlace reopens each in the same order. Every sheet registers; the lightbox isn't one.
   const sheetParts = new Map();
   B.keepSheet = (name, sheet, save, reopen) => sheetParts.set(name, { sheet, save, reopen });
   B.keep(() => {
@@ -172,7 +173,7 @@ BoardView.part((B) => {
     const parts = [...sheetParts].filter(([, p]) => open.includes(p.sheet)).sort(([, a], [, b]) => open.indexOf(a.sheet) - open.indexOf(b.sheet));
     return { sheets: parts.flatMap(([name, p]) => { const state = p.save(); return state ? [{ name, state }] : []; }) };
   });
-  // Only the first call restores, and none when the URL names a card (linked). A phone's keyboard would open for the
+  // Only the first call restores, and none when a fresh link names a card (linked). A phone's keyboard would open for the
   // focus, so only a mouse or trackpad gets the box back (sidebar.js DESKTOP).
   function restorePlace({ linked = false } = {}) {
     const p = place;

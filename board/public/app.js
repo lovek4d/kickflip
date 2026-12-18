@@ -9,6 +9,9 @@
 // opts, from the app shell (shell.js):
 //   signal(fn) → off   calls fn on each change signal for this board, from the hub's one stream
 //   streaming() → bool true while that stream is open, when the page's down-check rests
+//   popped             whether the browser's Back or forward opened this view
+// A board's view state, whatever the owner set on it, is kept through B.keep and read back from B.place
+// ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
 // A board view's B.drafts is its composer drafts (drafts.js), made as it mounts.
 // Load this after ui-*.js, attach.js, drafts.js and toasts.js, and before the app-*.js files.
 window.BoardView = (function () {
@@ -128,6 +131,8 @@ window.BoardView = (function () {
   function create(root, siteRoot, opts = {}) {
     const { B, start: begin, stop } = base(root, siteRoot);
     const { store } = B;
+    const place = places.get(B.route) || null;
+    places.delete(B.route);
     // board is the last /api/board; fresh the
     // header's time, ui-header.js nextFresh's {at, sig}.
     const state = {
@@ -136,8 +141,8 @@ window.BoardView = (function () {
       openItems: new Set(store.get('openItems', [])),
       // Each card's lane as last drawn, to see which cards moved.
       laneOf: new Map(),
-      // The cards open when the page loaded: Done hides those past their cap until the owner opens one this visit.
-      restored: new Set(store.get('openItems', [])),
+      // The cards open when the page loaded: Done hides those past their cap until the owner opens one in this page.
+      restored: new Set(place ? place.restored : store.get('openItems', [])),
       threadCache: new Map(),
       // Each card's notes by key, which the board's sync keeps (app-reader.js takeNotes, fillNotes).
       notesCache: new Map(),
@@ -145,22 +150,25 @@ window.BoardView = (function () {
       mainPull: { open: false },
       // The Done cards Show more paged in from the archive past the board's own (app-lanes.js), and how many older ones
       // the archive holds past them, null before the first page; linked: those a link fetched by key (app.js focusCard).
-      archived: { cards: [], left: null, linked: [] },
+      archived: place?.archived || { cards: [], left: null, linked: [] },
       // While the search has words: the archive's Done cards matching them, fetched as the owner types (app-lanes.js
-      // findArchived), and how many more matches the archive holds past them. key is the words they answer.
-      found: { key: '', cards: [], left: 0 },
+      // findArchived), and how many more matches the archive holds past them. key is the words they answer, and pending
+      // says their first page hasn't come.
+      found: place?.found || { key: '', cards: [], left: 0, pending: false },
     };
     const signal = opts.signal ? (fn) => { if (B.alive()) B.own(opts.signal(fn)); } : null;
     // B.keep(fn): a part adds fn() → {…} to what the board keeps as it unmounts, read before any part's unmount step.
     const keepers = [];
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
-    const place = places.get(B.route) || null;
-    places.delete(B.route);
-    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, away: opts.away, place, keep });
+    // returning: Back or forward brought the owner to a board this page kept, so its address opens no card (readFragment).
+    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, away: opts.away, place, keep, returning: Boolean(place && opts.popped) });
 
     function mount() {
       if (B.alive()) return;
       begin();
+      // Copies, as a fetch the left board still has out fills its own.
+      keep(() => ({ restored: [...state.restored], found: { ...state.found, cards: [...state.found.cards] },
+        archived: { ...state.archived, cards: [...state.archived.cards], linked: [...state.archived.linked] } }));
       B.drafts = BoardDrafts.create(B);
       // The questions' unsent picks and notes (ui-questions.js questionDrafts) save as a box loses focus and as the page hides.
       const { questionDrafts } = BoardUI;
@@ -306,7 +314,8 @@ window.BoardView = (function () {
       if (pending?.review) B.openReview(pending.review);
       else if (pending) focusCard(pending.key, pending);
     }
-    // A board this page left goes back to where the owner left it once it first renders, unless its URL names a card.
+    // A board this page left goes back to where the owner left it once it first renders, unless a fresh link, not Back,
+    // names a card ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
     const returnToPlace = () => B.restorePlace({ linked: Boolean(pending) });
     // Every way to a card goes here: a link, a push, a pick in the pane or the search, and the address on load. Opens
     // card key, moved or not, and lands the page on it (app-core.js land), the address naming it; reply lands in its
@@ -639,7 +648,7 @@ window.BoardView = (function () {
       state.laneOf = new Map();
       if (signalMissed) { signalMissed = false; signalled(); } else loadBoard();
     });
-    readFragment();
+    if (!B.returning) readFragment();
     B.readCopy().then(paintCopy).catch((e) => console.error(e)).then(() => { if (B.alive()) loadBoard(); });
     B.signal?.(signalled);
     // The board's change signal reloads it; the page's down-check does too while the stream is down

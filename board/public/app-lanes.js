@@ -14,11 +14,11 @@ BoardView.part((B) => {
   ];
   const cardsHtml = (cards) => cards.map((it) => B.card(it)).join('');
   // docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md
-  // A capped lane shows STEP cards, and each Show more tap adds STEP more, kept in memory per lane. A card the owner opened
-  // this visit stays shown past the cap; one open from before a reload does not (state.restored), and when Show more reaches one past the first STEP it comes in collapsed. Show more says how many are left (docs/adr/2026-10-29-1639-lists-never-cut-silently.md).
+  // A capped lane shows STEP cards, and each Show more tap adds STEP more, kept in memory per lane and over a switch to
+  // another board and back. A card the owner opened in this page stays shown past the cap; one open from before a reload does not (state.restored), and when Show more reaches one past the first STEP it comes in collapsed. Show more says how many are left (docs/adr/2026-10-29-1639-lists-never-cut-silently.md).
   // older is how many cards wait past `cards` in the archive; the tap that would show past `cards` fetches them first.
   const STEP = 10;
-  const moreTaps = new Map();
+  const moreTaps = new Map(B.place?.lanes.moreTaps);
   function shownCount(laneId, cards) {
     const lastOpen = cards.findLastIndex((it) => state.openItems.has(it.key) && !state.restored.has(it.key));
     return Math.max(STEP * (1 + (moreTaps.get(laneId) || 0)), lastOpen + 1);
@@ -112,6 +112,7 @@ BoardView.part((B) => {
     clearTimeout(finding);
     const key = words.join(' ');
     found.key = key;
+    found.pending = Boolean(key);
     if (!key) { found.cards = []; found.left = 0; return; }
     finding = setTimeout(async () => {
       try {
@@ -119,6 +120,7 @@ BoardView.part((B) => {
         if (found.key !== key || !B.alive()) return;
         found.cards = page.cards;
         found.left = page.left;
+        found.pending = false;
         B.render();
       } catch { /* the next keystroke or a Show more tap fetches again */ }
     }, 250);
@@ -135,8 +137,9 @@ BoardView.part((B) => {
   const FOLDS = new Proxy({}, { get: (_, id) => ({ store: `foldOpen:${String(id)}` }) });
 
   // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md: the Auto Review lane leads the lanes. The PRs
-  // the owner has open are kept in memory, as cards are.
-  const openReviews = new Set();
+  // the owner has open are kept in memory, over a switch to another board and back too.
+  const openReviews = new Set(B.place?.lanes.openReviews);
+  B.keep(() => ({ lanes: { moreTaps: [...moreTaps], openReviews: [...openReviews] } }));
   const reviewsHtml = (d, words) => BoardUI.reviewLane(d.reviews, { words,
     open: { lane: store.get('lanes', {}).reviews, earlier: store.get(FOLDS['reviews-earlier'].store, false), cards: openReviews } });
   // Opens PR number's review and its lane or fold, for a push's #review=<number>.

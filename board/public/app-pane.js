@@ -26,13 +26,14 @@ BoardView.part((B) => {
   // by when its build started, so a row holds its place while it builds; each reads its phase, its block or its fault.
   // Every one is listed, and the whole pane scrolls. Done: the last LANDED_SHOWN cards that reached Done today on this device's clock, newest first: landed (green),
   // merged (purple) or closed without landing (grey), a Show more row opening that many more in place and
-  // Show less folding back once open (landedShown, the pane's own, not saved), a Done card's sortAt being when it closed (domain.mjs
+  // Show less folding back once open (landedShown, kept until a reload), a Done card's sortAt being when it closed (domain.mjs
   // buildBoard) and its commit what it landed. A building or done row selects its card. Building
   // and Done show the whole board, whatever the filter hides: they are its activity. Each block with nothing to
   // show keeps its heading and one grey line. Rows are keyed by card (ui.js setHTML), so one that stays is untouched;
   // one new since the last paint washes orange in Building and green in Done for WASH_MS.
   const LANDED_SHOWN = 5;
-  let landedShown = LANDED_SHOWN;
+  let landedShown = B.place?.landedShown || LANDED_SHOWN;
+  B.keep(() => ({ landedShown }));
   const WASH_MS = 1600;
   const RANK = ['danger', 'notice', 'info', 'success', 'merged', 'quiet'];
   const highest = (tones) => tones.reduce((top, t) => (RANK.indexOf(t) < RANK.indexOf(top) ? t : top), 'quiet');

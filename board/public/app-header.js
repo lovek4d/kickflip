@@ -75,11 +75,14 @@ BoardView.part((B) => {
   B.on(B.root, 'click', (ev) => {
     if (!ev.target.closest('[data-hub-links]')) return;
     ev.preventDefault();
-    if (!state.board || linksSheet.open) return;
+    if (state.board && !linksSheet.open) openLinks();
+  });
+  function openLinks() {
     $('#linksList').innerHTML = linksList(state.board.links);
     linksSheet.classList.remove('closing');
     BoardUI.openSheet(linksSheet);
-  });
+  }
+  B.keepSheet('links', linksSheet, () => true, openLinks);
   B.on($('#linksClose'), 'click', closeLinks);
   B.on(linksSheet, 'click', (ev) => { if (BoardUI.onBackdrop(ev, linksSheet)) closeLinks(); });
   B.atUnmount(BoardUI.swipeToDismiss(linksSheet));
@@ -196,11 +199,7 @@ BoardView.part((B) => {
     }
     if (!hit('[data-waits], [data-join-open], #settingsLink, [data-arch-sheet], [data-pause-open], [data-pause-resume]')) return;
     showMenu(false);
-    if (hit('[data-join-open]')) {
-      joinSheet.classList.remove('closing');
-      BoardUI.openSheet(joinSheet);
-      renderJoin();
-    }
+    if (hit('[data-join-open]')) openJoin();
     if (hit('[data-pause-open]')) openPause();
     if (hit('[data-pause-resume]')) sendPause('off', 'Resumed. New work starts again.');
   });
@@ -213,6 +212,13 @@ BoardView.part((B) => {
   });
   B.atUnmount(BoardUI.swipeToDismiss(pauseSheet));
   B.on(pauseSheet, 'cancel', (ev) => { ev.preventDefault(); closePause(); });
+  B.keepSheet('pause', pauseSheet, () => true, openPause);
+  function openJoin() {
+    joinSheet.classList.remove('closing');
+    BoardUI.openSheet(joinSheet);
+    renderJoin();
+  }
+  B.keepSheet('join', joinSheet, () => true, openJoin);
   const closeJoin = () => BoardUI.closeSheet(joinSheet, B.later);
   B.on($('#joinClose'), 'click', closeJoin);
   B.on(joinSheet, 'click', (ev) => {

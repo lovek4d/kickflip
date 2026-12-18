@@ -49,6 +49,8 @@ globalThis.BoardNewTask = (function () {
       BoardUI.closeSheet(sheet, B.later);
     }
     B.on($('#compose'), 'click', openSheet);
+    // A board keeps it open over a switch (app-core.js keepSheet); the hub page keeps none.
+    B.keepSheet?.('new-task', sheet, () => true, openSheet);
     // n pressed twice opens the sheet, as the + button's tooltip says, unless a field has focus or the sheet is already open. With
     // nothing focused the key goes to <body>, outside the view, so this listens on the document, and a framed page's
     // own document is given to the same handler (view-frame.js). A key switch mode used (sidebar.js) comes

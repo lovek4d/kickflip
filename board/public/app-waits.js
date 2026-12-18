@@ -18,10 +18,14 @@ BoardView.part((B) => {
   }
 
   B.on($('#boardMenu'), 'click', (ev) => {
-    if (!ev.target.closest('[data-waits]') || ev.target.closest('[aria-disabled="true"]') || sheet.open) return;
+    if (ev.target.closest('[data-waits]') && !ev.target.closest('[aria-disabled="true"]') && !sheet.open) open();
+  });
+  // With nothing waiting, renderWaits closes it again.
+  function open() {
     BoardUI.openSheet(sheet);
     renderWaits(state.board);
-  });
+  }
+  B.keepSheet('waits', sheet, () => true, open);
   B.tick(() => { if (!document.hidden && state.board) renderWaits(state.board); }, 2);
   B.atUnmount(BoardUI.swipeToDismiss(sheet));
   B.on(sheet, 'click', (ev) => {

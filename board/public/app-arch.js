@@ -49,12 +49,14 @@ BoardView.part((B) => {
     finally { starting = false; if (state.board) renderArch(state.board); }
   }
 
-  B.on($('#boardMenu'), 'click', (ev) => {
+  function open() {
     const a = state.board?.arch;
-    if (!ev.target.closest('[data-arch-sheet]') || !a || sheet.open) return;
+    if (!a || sheet.open) return;
     $('#archBody').innerHTML = body(a);
     BoardUI.openSheet(sheet, { centred: true });
-  });
+  }
+  B.on($('#boardMenu'), 'click', (ev) => { if (ev.target.closest('[data-arch-sheet]')) open(); });
+  B.keepSheet('arch', sheet, () => true, open);
   B.atUnmount(BoardUI.swipeToDismiss(sheet));
   B.on(sheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, sheet) || ev.target.closest('#archClose')) { sheet.close(); return; }

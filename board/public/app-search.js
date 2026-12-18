@@ -3,21 +3,32 @@
 // the New strip, Auto Review and every lane keep only the tasks holding every word (ui-cards.js searchWords and
 // cardMatches; app-lanes.js, app-asks.js), and Done also fetches the archive's matches (app-lanes.js findArchived). Enter opens the top match on a desktop; on a phone the keyboard's Search key,
 // or a drag on the page, hides the keyboard and keeps the filter. Esc or the × clears the search and closes the bar. The
-// words live in memory only, so a reload ends the search. The card chain filter, a card menu's Linked, lives here too
+// words live in memory only, so a reload ends the search and a switch to another board and back keeps it. The card chain filter, a card menu's Linked, lives here too
 // (below). Needs app-core.js, and app.js's render and focusCard.
 BoardView.part((B) => {
   const { $, state } = B;
   const bar = $('#searchBar');
   const field = $('#searchField');
   const opener = $('#searchOpen');
-  let words = [];
+  // What narrows the board, kept over a switch to another board and back: the search as typed and its open bar, and the
+  // chain and the tag below.
+  const kept = B.place?.search;
+  field.value = kept?.typed || '';
+  const typedWords = () => BoardUI.searchWords(field.value);
+  let words = typedWords();
+  if (kept?.open) showBar();
+  if (state.found.pending) B.findArchived(words);
+  B.keep(() => ({ search: { open: !bar.hidden, typed: field.value, linked, tagged } }));
   const searchWords = () => words;
   const draw = () => { if (state.board) B.render(); };
   const desktop = () => matchMedia('(min-width: 900px)').matches;
 
-  function openSearch() {
+  function showBar() {
     bar.hidden = false;
     opener.setAttribute('aria-expanded', 'true');
+  }
+  function openSearch() {
+    showBar();
     field.focus({ preventScroll: true });
   }
   function endSearch() {
@@ -32,7 +43,7 @@ BoardView.part((B) => {
   }
   B.on(B.root, 'input', (ev) => {
     if (ev.target !== field) return;
-    const next = BoardUI.searchWords(field.value);
+    const next = typedWords();
     if (next.join(' ') === words.join(' ')) return;
     words = next;
     B.findArchived(words);
@@ -128,7 +139,7 @@ BoardView.part((B) => {
   // (ui-cards.js linkedKeys) over every card the page holds: the board's, Done's archive pages and the search's archive
   // matches. Choosing again on any card re-roots it there. The banner's × or Esc (once the search bar is closed) ends
   // it. Like the words, it lives in memory only.
-  let linked = null;
+  let linked = kept?.linked || null;
   const linkedTo = () => linked;
   function linkedKeys() {
     if (!linked) return null;
@@ -152,7 +163,7 @@ BoardView.part((B) => {
   // and it stacks with the chain, the filter and the search, all intersecting. The banner's × or Esc (once the search
   // bar is closed and no chain is on) ends it. Like the words, it lives in memory only.
   // Its key is the card the tag was opened from, whose thread takes the banner's Archive or Restore line.
-  let tagged = null;
+  let tagged = kept?.tagged || null;
   const taggedName = () => tagged?.name ?? null;
   const taggedKey = () => tagged.key;
   const tagArchived = (name) => (state.board.archivedTags || []).some((t) => t.toLowerCase() === name.toLowerCase());

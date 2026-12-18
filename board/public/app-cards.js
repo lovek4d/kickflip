@@ -58,6 +58,9 @@ BoardView.part((B) => {
   B.on(B.root, 'click', (ev) => {
     if (!ev.target.closest('[data-main-log]') || !state.board?.main || mainSheet.open) return;
     ev.preventDefault();
+    openMainLog();
+  });
+  function openMainLog() {
     mainReason();
     if (!postingMain) followMainAfter = null;
     mainState = state.board.main.state;
@@ -65,7 +68,9 @@ BoardView.part((B) => {
     BoardUI.openSheet(mainSheet);
     shownLog = null;
     renderMainLog(state.board.main);
-  });
+  }
+  // Main up again since the board was left has no failure to show.
+  B.keepSheet('main-log', mainSheet, () => true, () => { if (['failed', 'running'].includes(state.board.main?.state)) openMainLog(); });
   B.on($('#mainLogClose'), 'click', closeMainLog);
   B.on(mainSheet, 'click', (ev) => { if (BoardUI.onBackdrop(ev, mainSheet)) closeMainLog(); });
   B.atUnmount(BoardUI.swipeToDismiss(mainSheet));
@@ -135,8 +140,8 @@ BoardView.part((B) => {
   // A chip or Custom sends card-hold {key, hold: true, for}, the event the owner's block keeps from when it was a hold.
   const holdSheet = $('#holdSheet');
   let holdPicking = null;
-  // Whether the open sheet came from the thread box, whose text the Block sends.
-  let holdFromBox = false;
+  // What the sheet blocks: the card's key, and whether it came from the thread box, whose text the Block sends.
+  let holding = null;
   const localInput = (d) => {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -147,7 +152,7 @@ BoardView.part((B) => {
     BoardUI.closeSheet(holdSheet, B.later);
   }
   function openHold(it, fromBox) {
-    holdFromBox = fromBox;
+    holding = { key: it.key, fromBox };
     $('#holdTitle').textContent = `Block ${it.ref}`;
     $('#holdLede').textContent = `${it.lane === 'todo' ? 'It won’t start' : 'Claude stops work on it'} until then. Forever blocks it until you unblock it.`;
     const now = Date.now();
@@ -160,12 +165,17 @@ BoardView.part((B) => {
     BoardUI.openSheet(holdSheet);
     $('#holdTitle').focus({ preventScroll: true });
   }
+  // A card blocked, closed or gone since the board was left has nothing to block.
+  B.keepSheet('hold', holdSheet, () => holding, ({ key, fromBox }) => {
+    const it = cardOf(key);
+    if (it?.holdable && !it.ownerBlock) openHold(it, fromBox);
+  });
   // A Block, from the reply box or the action row, shows its line in the thread at once
   // (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md,
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md).
   function hold(key, choice) {
     const tap = { kind: 'card-hold', fields: { hold: true, for: choice } };
-    const fromBox = holdFromBox;
+    const { fromBox } = holding;
     closeHold();
     if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
   }

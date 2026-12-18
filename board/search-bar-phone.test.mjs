@@ -24,7 +24,7 @@ const fixture = (kb) => `<!doctype html><html><head><link rel="stylesheet" href=
   const vv = new EventTarget(); vv.height = innerHeight; vv.offsetTop = 0;
   Object.defineProperty(window, 'visualViewport', { value: vv });
   window.BoardUI = { searchWords: (v) => v.split(' ').filter(Boolean) };
-  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
+  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: { found: {} }, keep() {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
 </script><script src="${pub}app-search.js"></script>
 <script>{
   scrollTo(0, document.documentElement.scrollHeight);
@@ -69,7 +69,7 @@ test('a touch tap on the × ends the search and no click reaches the + or a card
   window.clicks = [];
   document.addEventListener('click', (ev) => { if (!ev.target.closest('[data-search-clear]')) clicks.push(ev.target.className || ev.target.tagName); }, true);
   window.BoardUI = { searchWords: (v) => v.split(' ').filter(Boolean) };
-  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
+  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: { found: {} }, keep() {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
 </script><script src="${pub}app-search.js"></script></body></html>`);
   const tab = await openTab(chrome.port);
   try {

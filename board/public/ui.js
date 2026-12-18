@@ -248,11 +248,13 @@
   // under el it was, so a card that moves lanes keeps its open thread. A textarea keeps what was typed in it, and an
   // element matching opts.keep stays as it is, for markup another part paints. The focused field keeps its focus when
   // its card moves (focusSafe). setHTML skips an unchanged rebuild, and reopens each <details> the reader left open,
-  // matched by its owning [data-key] and summary text (a card itself by its key alone, its summary text changing as it ages). Open state is tracked page-wide, so content filled in after a
-  // parent rebuild reopens too.
+  // matched by its board ([data-site]), its owning [data-key] and summary text (a card itself by its key alone, its
+  // summary text changing as it ages). Open state is tracked page-wide, so content filled in after a parent rebuild
+  // reopens too. A lane ([data-lane]) stays out: its markup says whether it is open, from the board's own store.
   const lastHtml = new WeakMap();
   const openDetails = new Set();
-  const detailsKey = (d) => d.matches('[data-key]') ? d.dataset.key : `${(d.closest('[data-key]') || {}).dataset?.key || ''}|${(d.querySelector(':scope > summary')?.textContent || '').trim()}`;
+  const siteOf = (d) => d.closest('[data-site]')?.dataset.site || '';
+  const detailsKey = (d) => `${siteOf(d)}|${d.matches('[data-key]') ? d.dataset.key : `${(d.closest('[data-key]') || {}).dataset?.key || ''}|${(d.querySelector(':scope > summary')?.textContent || '').trim()}`}`;
   globalThis.document?.addEventListener('toggle', (ev) => {
     if (ev.target.tagName !== 'DETAILS') return;
     if (ev.target.open) openDetails.add(detailsKey(ev.target)); else openDetails.delete(detailsKey(ev.target));
@@ -361,7 +363,7 @@
     }
     lastHtml.set(el, html);
     fitClamps(el);
-    if (openDetails.size) for (const d of el.querySelectorAll('details:not([open])')) if (openDetails.has(detailsKey(d))) d.open = true;
+    if (openDetails.size) for (const d of el.querySelectorAll('details:not([open]):not([data-lane])')) if (openDetails.has(detailsKey(d))) d.open = true;
     for (const w of waits) { const b = waitingButton(w); if (b && !b.classList.contains(w.mark)) markWaiting(b, w); }
     return true;
   }

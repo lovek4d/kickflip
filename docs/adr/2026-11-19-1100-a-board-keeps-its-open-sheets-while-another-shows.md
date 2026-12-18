@@ -6,7 +6,8 @@ stack (ui.js `layers`) holds live `<dialog>` elements and touches neither the UR
 
 Each sheet's part registers with `B.keepSheet(name, sheet, save, reopen)` (app-core.js). As the board unmounts, every
 open sheet saves what it shows, in stack order; `restorePlace` reopens them in that order after the first render and
-before the scroll goes back, and skips them when the URL names a card.
+before the scroll goes back, and skips them when a fresh link names a card. Every other sheet of the board's registers
+too ([A board's view state lives in its place](2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
 
 - Questions sheet: its topic and whether it followed the opened card. A topic with no open question left is not
   reopened.

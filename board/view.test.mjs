@@ -7443,6 +7443,252 @@ test("switching to another board through the sidebar and back returns to the pag
   assert.deepEqual(shown(), ['/shop/', 0, null]);
 });
 
+// docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md
+// Two boards in the shell, shop and other, each drawn from boards[route]: to(route) switches through the sidebar,
+// link(href) follows a fresh link, back() is the browser's Back; $ finds in the board on screen.
+/** @param {any} opts */
+async function twoBoards({ shop, other = boardOf([workCard('O1')]), path = '/shop/', stored = [], done = () => ({ cards: [], left: 0 }), width = 390 }) {
+  const boards = { shop, other };
+  const asked = [];
+  const answer = (u) => {
+    const board = boards[u.pathname.split('/')[1]];
+    if (u.pathname.endsWith('/api/board')) return board;
+    if (u.pathname.endsWith('/api/done')) { asked.push(u.search); return done(u.searchParams); }
+    if (u.pathname.endsWith('/api/notes')) return { notes: {} };
+    if (u.pathname.endsWith('/api/settings')) return { pause_choices: [{ value: '1h', label: '1h', ms: 3_600_000 }] };
+    return [];
+  };
+  const fetch = async (url) => ({ ok: true, status: 200, json: async () => structuredClone(answer(new URL(url, 'https://mac.ts.net/'))) });
+  /** @type {any} */
+  const opts = { fetch, storage: memoryStorage(stored), realBoards: true, width };
+  /** @type {any} */
+  const shell = await shellPage(path, opts);
+  const { win, doc, page, tap } = shell;
+  win.scrollTo = (x, y) => { win.scrollY = y; };
+  const confirms = [];
+  win.BoardDialogs.confirm = async (text) => { confirms.push(text); return false; };
+  const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+  await settle();
+  const root = () => doc.querySelector('.view-board');
+  const $ = (sel) => root().querySelector(sel);
+  const click = async (sel) => { page.fire(root(), 'click', { target: typeof sel === 'string' ? $(sel) : sel }); await settle(); };
+  // A fold opening or shutting by the owner's hand: the page-wide listener hears it as the board's own does.
+  const toggle = async (el, open) => {
+    el.open = open;
+    page.fire(doc, 'toggle', { target: el });
+    page.fire(root(), 'toggle', { target: el });
+    await settle();
+  };
+  const to = async (route) => { tap(doc.querySelector(`.sb-row[href="/${route}/"]`)); await settle(); };
+  const link = async (href) => { win.AppShell.open(href); await settle(); };
+  const back = async () => { win.history.back(); await settle(); };
+  const away = async () => { await to('other'); await to('shop'); };
+  const type = async (text) => { $('#searchField').value = text; page.fire(root(), 'input', { target: $('#searchField') }); await settle(); };
+  const keys = () => root().querySelectorAll('#lanes details.item').map((el) => el.dataset.key);
+  const laneOpen = (id) => $(`details.lane[data-lane="${id}"]`).hasAttribute('open');
+  return { ...shell, boards, asked, confirms, settle, root, $, click, toggle, to, link, back, away, type, keys, laneOpen };
+}
+const doneCard = (n) => workCard(`D${n}`, { lane: 'done', sortAt: new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60_000).toISOString() });
+
+test("a board left and returned to keeps its search, the words and the archive's matches, with the bar open, and the other board has none", async () => {
+  const old = { ...doneCard(200), title: 'Old header work' };
+  const s = await twoBoards({ shop: { ...boardOf([workCard('A1', { title: 'Fix the header' }), workCard('A2')]), doneArchived: 1 }, done: () => ({ cards: [old], left: 0 }) });
+  await s.click('#searchOpen');
+  await s.type('header');
+  s.page.runTimers(250);
+  await s.settle();
+  assert.deepEqual(s.keys(), ['w/A1', 'w/D200']);
+  await s.to('other');
+  assert.deepEqual([s.$('#searchBar').hidden, s.$('#searchField').value, s.keys()], [true, '', ['w/O1']]);
+  await s.to('shop');
+  assert.deepEqual([s.$('#searchBar').hidden, s.$('#searchOpen').getAttribute('aria-expanded'), s.$('#searchField').value], [false, 'true', 'header']);
+  assert.deepEqual(s.keys(), ['w/A1', 'w/D200']);
+  assert.equal(s.asked.length, 1, 'the matches came back with the board, not from a new fetch');
+});
+
+test('a search left before its archive matches came asks for them on the return', async () => {
+  const old = { ...doneCard(200), title: 'Old header work' };
+  const s = await twoBoards({ shop: { ...boardOf([workCard('A1', { title: 'Fix the header' })]), doneArchived: 1 }, done: () => ({ cards: [old], left: 0 }) });
+  await s.click('#searchOpen');
+  await s.type('header');
+  await s.away();
+  s.page.runTimers(250);
+  await s.settle();
+  assert.deepEqual(s.keys(), ['w/A1', 'w/D200']);
+});
+
+test("a board left and returned to keeps its tag's banner and its Linked chain", async () => {
+  const s = await twoBoards({ shop: boardOf([workCard('A1', { tags: ['ios'] }), workCard('A2', { related: [{ key: 'w/A1', ref: 'A1', lane: 'todo' }] }), workCard('A3')]) });
+  await s.click('[data-tag-filter="ios"]');
+  assert.deepEqual([s.$('#tagBanner').hidden, s.keys()], [false, ['w/A1']]);
+  await s.away();
+  assert.deepEqual([s.$('#tagBanner').hidden, s.keys()], [false, ['w/A1']]);
+  await s.click('[data-tag-end]');
+  await s.click('button[data-card-menu="w/A2"]');
+  await s.click('#cardMenu button[data-linked]');
+  const chain = [s.$('#linkedBanner').textContent.trim(), s.keys()];
+  assert.match(chain[0], /Linked to A2/);
+  await s.away();
+  assert.deepEqual([s.$('#linkedBanner').textContent.trim(), s.keys(), s.$('#tagBanner').hidden], [...chain, true]);
+});
+
+test("a lane shut on one board stays shut after a visit to a board whose lane reads the same, and after its count goes back to one it was open at", async () => {
+  const s = await twoBoards({ shop: boardOf([workCard('A1')]) });
+  const todo = () => s.$('details.lane[data-lane="todo"]');
+  await s.toggle(todo(), true);
+  await s.toggle(todo(), false);
+  await s.to('other');
+  await s.toggle(todo(), true);
+  await s.to('shop');
+  assert.equal(s.laneOpen('todo'), false);
+
+  await s.toggle(todo(), true);
+  s.boards.shop = boardOf([workCard('A1'), workCard('A2')]);
+  await s.away();
+  await s.toggle(todo(), false);
+  s.boards.shop = boardOf([workCard('A1')]);
+  await s.away();
+  assert.equal(s.laneOpen('todo'), false);
+});
+
+test("a fold in one board's card is its own: the same task key and words open on another board leave it shut", async () => {
+  const s = await twoBoards({ shop: boardOf([workCard('A1')]) });
+  const fold = () => s.$('#promptStrip details');
+  const draw = () => s.win.BoardUI.setHTML(s.$('#promptStrip'), '<div data-key="w/A1"><details><summary>Output</summary></details></div>');
+  draw();
+  await s.toggle(fold(), true);
+  await s.to('other');
+  draw();
+  assert.equal(Boolean(fold().open), false);
+  await s.to('shop');
+  draw();
+  assert.equal(Boolean(fold().open), true, "the board's own fold is open again");
+});
+
+test("a Done card the owner opened past the first ten stays shown over a switch, and so do Show more's rows", async () => {
+  const s = await twoBoards({ shop: boardOf(Array.from({ length: 15 }, (_, n) => doneCard(n))) });
+  // With no Show more tap, Done reaches down to a card past the cap that a link opened in this page.
+  await s.link('/shop/#selectedCard=w%2FD13');
+  await s.toggle(s.$('details.item[data-key="w/D13"]'), true);
+  const opened = Array.from({ length: 14 }, (_, n) => `w/D${n}`);
+  assert.deepEqual(s.keys(), opened);
+  await s.away();
+  assert.deepEqual(s.keys(), opened);
+  await s.click('[data-lane-more]');
+  assert.equal(s.keys().length, 15);
+  await s.away();
+  assert.equal(s.keys().length, 15, "Show more's tap is kept");
+});
+
+test("the archive pages Done's Show more loaded are kept over a switch, with nothing fetched again", async () => {
+  const s = await twoBoards({ shop: { ...boardOf(Array.from({ length: 10 }, (_, n) => doneCard(n))), doneArchived: 30 },
+    done: () => ({ cards: Array.from({ length: 30 }, (_, n) => doneCard(100 + n)), left: 0 }) });
+  await s.click('[data-lane-more]');
+  assert.deepEqual([s.keys().length, s.asked.length], [20, 1]);
+  await s.away();
+  assert.deepEqual([s.keys().length, s.asked.length], [20, 1]);
+  assert.equal(s.$('[data-lane-more]').textContent, 'Show more · 20 older tasks');
+});
+
+test("Back to a board whose address names a card returns to its scroll and sheets, and asks nothing when the filter hides that card; a fresh link still lands on its card", async () => {
+  const s = await twoBoards({ shop: boardOf([workCard('R1', { phase: 'ready', ready: true }), workCard('H1', { phase: 'grilling' })]) });
+  await s.link('/shop/#selectedCard=w%2FH1');
+  s.page.fire(s.$('#compose'), 'click', { target: s.$('#compose') });
+  await s.click('[data-pane-show="ready"]');
+  assert.deepEqual(s.keys(), ['w/R1']);
+  s.win.scrollY = 900;
+  await s.link('/other/');
+  assert.equal(s.win.scrollY, 0);
+  await s.back();
+  assert.deepEqual([s.win.location.pathname, s.win.location.hash, s.win.scrollY], ['/shop/', '#selectedCard=w%2FH1', 900]);
+  assert.deepEqual([s.confirms, s.keys()], [[], ['w/R1']]);
+  assert.equal(s.$('#sheet').open, true);
+
+  await s.link('/other/');
+  await s.link('/shop/#selectedCard=w%2FH1');
+  assert.deepEqual(s.confirms, ['This task is not currently visible, reset filters?'], 'a fresh link to the hidden card asks');
+  await s.link('/other/');
+  await s.link('/shop/#selectedCard=w%2FR1');
+  assert.deepEqual([s.win.scrollY, s.$('details.item[data-key="w/R1"]').hasAttribute('open')], [0, true], 'a fresh link lands on its card');
+});
+
+test('each sheet open as the board is left is open again on the return, over the same card, and one whose subject is gone stays shut', async () => {
+  const main = { kind: 'web', state: 'failed', log: ['stopped'], slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' };
+  const shop = { ...boardOf([workCard('A1', { holdable: true })]), main, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }], links: [], arch: { repo: 'org/shop', last: null, waits: null },
+    orchestratorWaits: [{ key: 'w/A1', ref: 'A1', what: 'reply', kind: 'reply', since: new Date(NOW - 60_000).toISOString(), at: new Date(NOW - 60_000).toISOString() }] };
+  const s = await twoBoards({ shop, stored: [['site:shop:openItems', JSON.stringify(['w/A1'])]] });
+  const button = (attrs) => { const b = s.doc.createElement('button'); for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v); return b; };
+  // A button the board draws only in some states, put where it draws it.
+  const press = async (host, attrs, on = host) => { const b = host.appendChild(button(attrs)); s.page.fire(on, 'click', { target: b }); await s.settle(); b.remove(); };
+  const menu = () => s.$('#boardMenu');
+  const cases = {
+    '#sheet': () => s.page.fire(s.$('#compose'), 'click', { target: s.$('#compose') }),
+    '#holdSheet': () => press(s.$('details.item[data-key="w/A1"]'), { 'data-confirm': 'hold', 'data-key': 'w/A1' }, s.root()),
+    '#pauseSheet': () => press(menu(), { 'data-pause-open': '' }),
+    '#joinSheet': () => press(menu(), { 'data-join-open': '' }),
+    '#mainLogSheet': () => press(s.$('#tryMain'), { 'data-main-log': '' }, s.root()),
+    '#linksSheet': () => press(s.$('#lanes'), { 'data-hub-links': '' }, s.root()),
+    '#archSheet': () => press(menu(), { 'data-arch-sheet': '' }),
+    '#waitsSheet': () => press(menu(), { 'data-waits': '' }),
+  };
+  for (const [id, open] of Object.entries(cases)) {
+    await open();
+    await s.settle();
+    assert.equal(s.$(id).open, true, `${id} opens`);
+    const words = s.$(id).textContent;
+    await s.to('other');
+    assert.equal(s.$(id).open, false, `${id} is the other board's own, shut`);
+    await s.to('shop');
+    assert.equal(s.$(id).open, true, `${id} is open again`);
+    assert.equal(s.$(id).textContent, words, `${id} shows what it showed`);
+    s.$(id).close();
+    await s.away();
+    assert.equal(s.$(id).open, false, `${id}, shut, stays shut`);
+  }
+  await cases['#mainLogSheet']();
+  await s.to('other');
+  s.boards.shop = { ...shop, main: { ...main, state: 'ready', log: undefined } };
+  await s.to('shop');
+  assert.equal(s.$('#mainLogSheet').open, false, 'main is up again');
+  await cases['#holdSheet']();
+  assert.equal(s.$('#holdSheet').open, true);
+  await s.to('other');
+  s.boards.shop = boardOf([]);
+  await s.to('shop');
+  assert.equal(s.$('#holdSheet').open, false, 'the card has left the board');
+});
+
+test("a Block sheet opened from the thread box still sends the box's text after a switch away and back", async () => {
+  const shop = { ...boardOf([workCard('P1', { lane: 'progress', holdable: true })]), holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }] };
+  const s = await twoBoards({ shop, stored: [['site:shop:openItems', JSON.stringify(['w/P1'])], ['site:shop:lanes', JSON.stringify({ progress: true })]] });
+  const box = () => s.$('form[data-reply="w/P1"] textarea');
+  box().value = 'pausing';
+  s.page.fire(s.root(), 'input', { target: box() });
+  s.page.fire(s.root(), 'submit', { target: s.$('form[data-reply="w/P1"]'), submitter: s.$('form[data-reply="w/P1"] [data-confirm="hold"]') });
+  await s.settle();
+  // The board's server keeps the draft (drafts.js) and answers with it.
+  s.boards.shop = { ...shop, drafts: { 'item:w/P1': { text: 'pausing', files: [], at: new Date(NOW).toISOString() } } };
+  await s.away();
+  assert.deepEqual([s.$('#holdSheet').open, box().value], [true, 'pausing']);
+  s.page.fire(s.$('#holdSheet'), 'click', { target: s.$('#holdSheet [data-hold-for]') });
+  await s.settle();
+  assert.equal(box().value, '', 'the Block took the text with it');
+});
+
+test("the right pane's Done today rows and an open Auto Review PR are kept over a switch", async () => {
+  const shop = glanceBoard();
+  for (let i = 0; i < 8; i++) shop.items.push(workCard(`L${i}`, { lane: 'done', sortAt: minsAgo(100 + i), phase: 'closed', commit: { sha: 'abc1234', url: null } }));
+  /** @type {any} */ (shop).reviews = { shown: true, at: minsAgo(5), repo: 'o/r', waiting: 0, earlier: [],
+    cards: [{ number: 12, title: 'Deps bump', author: 'quinn', url: 'https://github.com/o/r/pull/12', asked: false, touches: [], state: 'posted', at: minsAgo(5), text: null, reviewUrl: null }] };
+  const s = await twoBoards({ shop, width: 1280 });
+  await s.click('#glance-show-more');
+  const landed = () => s.root().querySelectorAll('#boardPane .glance-landed > .landed').length;
+  assert.equal(landed(), 10);
+  await s.toggle(s.$('[data-review="12"]'), true);
+  await s.away();
+  assert.deepEqual([landed(), s.$('[data-review="12"]').hasAttribute('open')], [10, true]);
+});
+
 test('a stored link to the old Polling page opens Hub with Overnight work, and modal links and dismissal preserve history', async () => {
   const requests = [];
   const settings = { on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
