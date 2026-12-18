@@ -405,7 +405,7 @@ import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, 
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { mergeCard } from './merge-card.mjs';
-import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
@@ -1505,18 +1505,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
 
-  // docs/adr/2026-11-14-1700-a-ready-task-unpulled-a-day-re-stages-when-main-has-moved.md
-  // Each minute, a ready card unpulled for a day goes back to staging when the base branch has moved since its ready.
-  async function checkReadyExpiry() {
-    try {
-      const { repo, base } = builderRepo(here);
-      const main = git(repo, 'rev-parse', base);
-      if (main.ok && (await restageStaleReady(here, main.out, now())).length) dataVersion++;
-    } catch (err) {
-      console.error('Ready expiry check failed:', err.message);
-    }
-  }
-
   // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
   // The Auto jobs, run on every board change and once at start: the landers, rebase runs and resumes on cards already
   // holding their slot, triage, then the pull, then a review. The pull fills every free implementer slot with Todo's
@@ -1937,7 +1925,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
     track(checkPickUps());
     track(checkSchedules().catch((err) => console.error('Schedule check failed:', err.message)));
-    track(checkReadyExpiry());
     // A pause standing, or a usage pause or Pause board or hub starting, runs the pause pass (checkPauses).
     const gate = readUsageGate({ dir: here });
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.

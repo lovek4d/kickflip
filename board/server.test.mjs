@@ -1161,7 +1161,7 @@ test("a Cancel on a staged or ready Todo card moves it back to discussing with i
   const cancelled = () => logged().map((l) => JSON.parse(l)).filter((e) => e.kind === 'card-cancel');
   await putWave(JSON.stringify({ items: [
     { id: 'CA1', title: 'One', lane: 'todo', phase: 'staging', staged_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
-    { id: 'CA2', title: 'Two', lane: 'todo', phase: 'ready', ready_at: '2026-11-01T00:00:00.000Z', ready_main: 'abc', lane_at: '2026-11-01T00:00:00.000Z' },
+    { id: 'CA2', title: 'Two', lane: 'todo', phase: 'ready', ready_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
     { id: 'CA3', title: 'Three', lane: 'todo', phase: 'discussing', lane_at: '2026-11-01T00:00:00.000Z' },
   ] }));
   for (const id of ['CA1', 'CA2']) {
@@ -1170,7 +1170,7 @@ test("a Cancel on a staged or ready Todo card moves it back to discussing with i
     const card = out.board.items.find((i) => i.id === id);
     assert.deepEqual([card.lane, card.phase], ['todo', 'discussing']);
     const stored = JSON.parse(fs.readFileSync(wave, 'utf8')).items.find((i) => i.id === id);
-    assert.deepEqual([stored.phase, stored.staged_at, stored.ready_at, stored.ready_main], ['discussing', undefined, undefined, undefined]);
+    assert.deepEqual([stored.phase, stored.staged_at, stored.ready_at], ['discussing', undefined, undefined]);
     const thread = fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(thread.some((m) => m.text === 'Cancelled Implement'));
     assert.ok(cancelled().some((e) => e.data.key === `t/${id}`));

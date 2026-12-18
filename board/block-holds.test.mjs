@@ -116,13 +116,13 @@ test('a blocked staged card goes ready, by a task, a condition or the owner, and
 test('blocking a ready card keeps it ready, by a task, a condition, or the owner’s Block, and the pull skips it', async (t) => {
   asHome(t);
   notes();
-  const ready = { phase: 'ready', ready_at: new Date().toISOString(), ready_main: 'abc' };
+  const ready = { phase: 'ready', ready_at: new Date().toISOString() };
   for (const flags of [['--blocked-by', 'B1'], ['--blocked-until', 'the API ships']]) {
     items(ready);
     fs.rmSync(site('orch', 'data', 'threads'), { recursive: true, force: true });
     const r = await onOrch('item', 'set', 'w/A1', ...flags);
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual([itemOf().phase, itemOf().ready_at, itemOf().ready_main, itemOf().staged_at], ['ready', ready.ready_at, 'abc', undefined], flags[0]);
+    assert.deepEqual([itemOf().phase, itemOf().ready_at, itemOf().staged_at], ['ready', ready.ready_at, undefined], flags[0]);
     const thread = fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? threadOf() : [];
     assert.equal(thread.some((l) => l.command === 'staged'), false, flags[0]);
     assert.deepEqual(await pullableOn(), [], flags[0]);
@@ -136,7 +136,7 @@ test('blocking a ready card keeps it ready, by a task, a condition, or the owner
 test('a task filed to block a ready card keeps it ready, and its blocker landing hands it to the pull with no wait', async (t) => {
   asHome(t);
   notes();
-  items({ phase: 'ready', ready_at: new Date().toISOString(), ready_main: 'abc' }, { lane: 'done' });
+  items({ phase: 'ready', ready_at: new Date().toISOString() }, { lane: 'done' });
   const r = await onOrch('item', 'add', 'w/C1', '--title', 'feat: blocker', '--phase', 'grilling', '--notes', 'Do it first.', '--relate', 'A1', '--blocks', 'A1');
   assert.equal(r.code, 0, r.err);
   assert.deepEqual([itemOf().phase, itemOf().deps], ['ready', ['C1']]);

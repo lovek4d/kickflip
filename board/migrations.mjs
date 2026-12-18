@@ -25,7 +25,21 @@ export const MIGRATIONS = [
   { id: 'drop-idle-notification', scope: 'hub', run: () => dropHubSetting('idleNotification') },
   { id: 'drop-push-minutes', scope: 'hub', run: () => dropHubSetting('pushMinutes') },
   { id: 'hub-reviewers', scope: 'board', run: ({ site }) => reviewersToHub(site) },
+  { id: 'drop-ready-main', scope: 'board', run: ({ site }) => dropReadyMain(site) },
 ];
+
+// docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
+// No expiry reads a ready task's ready_main any more, so it goes from every item file. → a line per file changed
+async function dropReadyMain(site) {
+  const lines = [];
+  for (const { file } of await itemSources(site)) {
+    const had = (await readPlain(file).catch(() => ({ items: [] }))).items?.some((it) => 'ready_main' in it);
+    if (!had) continue;
+    await editJSON(file, (itemFile) => { for (const it of itemFile.items) delete it.ready_main; }, { told: false });
+    lines.push(`${path.basename(file)}: dropped ready_main`);
+  }
+  return lines;
+}
 
 // [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
 // board.json's own reviewers and its item files' copies, [{name, slack_user, dm, github}], join the hub's reviewer list

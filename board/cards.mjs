@@ -43,7 +43,7 @@ import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, 
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
-import { setDeps, announceBlockers, moveWaiters } from './blockers.mjs';
+import { setDeps, announceBlockers, moveWaiters, nearby } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
@@ -1085,7 +1085,6 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     delete item.staged_at;
     delete item.unfiled;
     delete item.filed_held;
-    delete item.ready_main;
     if (phase === 'ready') item.ready_at = new Date().toISOString(); else delete item.ready_at;
     if (phase === 'staging') item.staged_at = new Date().toISOString();
     if (triaged) item.triaged = { at: new Date().toISOString(), phase };
@@ -1222,7 +1221,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   }
   if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
   if (done && !split) await closeSplitTicket(site, item, { ...options, repo });
-  return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...resolved] };
+  return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...(closes ? await nearby(site, key) : []), ...resolved] };
 }
 
 // --size and --model, which builder pick reads while the hub's Claude model is Auto: a small card gets Sonnet, and a
@@ -1489,7 +1488,6 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     await appendCommand(site, key, { who: 'love', command: 'cancelled' });
     delete item.staged_at;
     delete item.ready_at;
-    delete item.ready_main;
     item.phase = 'discussing';
     item.waits_on_owner = ownerMark(item, 'implement');
     await writeJSON(source.file, itemFile);

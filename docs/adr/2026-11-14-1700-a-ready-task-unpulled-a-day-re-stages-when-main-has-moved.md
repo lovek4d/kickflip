@@ -1,5 +1,7 @@
 # A ready task unpulled for a day re-stages when main has moved since its ready
 
+Superseded by [a ready task stays ready until it is pulled](2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md): the expiry is gone.
+
 A ready card's notes were checked against main when it was readied. One that sits unpulled (held, blocked, or with no free slot) can go stale if main moves meanwhile.
 
 - A Todo card readied records `ready_at` (`item set --phase ready`) and, within a minute, `ready_main`, the base branch's commit then (the server's `checkReadyExpiry`, `restageStaleReady` in `board/store.mjs`). A card ready before the record is stamped on first sight.

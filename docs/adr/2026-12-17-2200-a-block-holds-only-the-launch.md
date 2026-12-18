@@ -34,7 +34,5 @@ keeping its holds past Todo.
 The combined `item set --blocked-by X --phase ready`, which the ready refusal threw before its write so the block was
 never stored (GitHub issue #1690), now stores both.
 
-## Not done
-
-- A ready card unpulled a day while main moves still goes back to staging, blocked or not
-  ([a ready task unpulled a day re-stages when main has moved](2026-11-14-1700-a-ready-task-unpulled-a-day-re-stages-when-main-has-moved.md)).
+- **No expiry.** A ready card stays ready through a block of any length, until the pull takes it
+  ([a ready task stays ready until it is pulled](2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md)).

@@ -6,7 +6,18 @@ import { COMMANDS } from './domain.mjs';
 import { outside } from './deps.mjs';
 import { BoardError } from './checks.mjs';
 import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { builtCards } from './snapshot.mjs';
 import { appendCommand, appendStatus, blockEnded, cardName, depKey, loadItem, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
+
+// docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
+// → a "related ready: <key>" line for each open Todo task, ready or staged, that key relates to, blocks or is blocked
+// by: their briefs may need what key's close changed, which the orchestrator updates. From the stored relations.
+export async function nearby(site, key) {
+  const cards = await builtCards(site);
+  const card = cards.get(key);
+  const near = new Set([...card.related.map((c) => c.key), ...card.blocks.map((c) => c.key), ...card.blockers.filter((b) => !b.url).map((b) => b.key)]);
+  return [...near].filter((k) => cards.get(k)?.lane === 'todo' && !cards.get(k).finished && ['ready', 'staging'].includes(cards.get(k).storedPhase)).sort().map((k) => `related ready: ${k}`);
+}
 
 // A dep as the board names it: a card by its full key, an outside blocker as typed.
 const nameOf = (slug, dep) => (outside(dep) ? dep : depKey(slug, dep));

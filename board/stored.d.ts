@@ -41,7 +41,6 @@ export interface Item {
   sorted_at?: string;
   staged_at?: string;
   ready_at?: string;
-  ready_main?: string;
   ready_first?: string;
   round_at?: string;
   closed_at?: string;

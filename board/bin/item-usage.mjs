@@ -89,6 +89,8 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     has no answer yet; the owner's Done resolves it too.
     A close prints "unblocked: <file>/<id>" and appends card-unblocked {key} once per unblocking,
     including tasks the owner blocked: start each task nothing blocks next
+    A close also prints "related ready: <file>/<id>" for each open ready or staged task it relates to, blocks or is
+    blocked by: a ready task never expires, so update its notes with item notes where what landed changes them
   item add <file>[/<id>] --title <t> [--ticket <id> | --new-ticket]
       a new task, unstarted; never hand-edit the item file to add one. Refuses an id the file has. A task with no
       ticket unless --ticket links one or --new-ticket makes one from the title and notes
