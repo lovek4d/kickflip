@@ -19,6 +19,7 @@ import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, checkInputs, flagsOf, intoParts, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
 import { PR_COMMANDS } from './pr-commands.mjs';
+import { SLACK_COMMANDS } from './slack-commands.mjs';
 export { BOOLEAN, UsageError } from './command-flags.mjs';
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 
@@ -45,7 +46,7 @@ const TO_OWNER = {
 // text leaves the board, and the flags that hold it: they refuse a task key, naming the ticket, PR or commit to cite
 // (store.refuseCites). review post's file, a builder's --body-file and a reply into Slack are checked where they're read.
 const OUTSIDE = {
-  'pr comment': ['body'], 'pr reply': ['body'], 'slack answer': ['text'], 'slack say': ['text'],
+  'pr comment': ['body'], 'pr reply': ['body'], 'slack answer': ['text'], 'slack say': ['text'], 'slack post': ['text'],
   'builder done': ['title'], 'builder verified': ['title'],
 };
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
@@ -95,6 +96,7 @@ function refuseNotesFile(f, instead) {
 const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, visualCheck())];
 export const COMMANDS = {
   ...PR_COMMANDS,
+  ...SLACK_COMMANDS,
   'pr body': [['pr'], ['file', 'force'], async (site, [pr], f) => (await import('./pr-body.mjs')).replacePRBody(site, pr, f)],
   reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', 'keep', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
     if (f['no-reply']) {
@@ -269,14 +271,6 @@ export const COMMANDS = {
     const fields = { 'self-dm': 'self_dm', user: 'owner_slack_user', domain: 'slack_domain', timezone: 'timezone' };
     try { return { lines: [JSON.stringify(await setSlack(Object.fromEntries(Object.entries(f).map(([k, v]) => [fields[k], v]))))] }; }
     catch (e) { throw new BoardError(e.message); }
-  }],
-  'slack thread': [['eventId'], [], async (site, [id]) => (await slackStore()).slackThread(needSite(site, 'slack thread'), id)],
-  'slack answer': [['eventId'], ['text'], async (site, [id], f) => (await slackStore()).slackAnswer(needSite(site, 'slack answer'), id, f.text)],
-  'slack skip': [['eventId'], [], async (site, [id]) => (await slackStore()).slackSkip(needSite(site, 'slack skip'), id)],
-  'slack say': [['reviewer'], ['text'], async (site, [name], f) => (await slackStore()).slackSay(needSite(site, 'slack say'), name, f.text)],
-  'slack link': [['pr'], ['to'], async (site, [pr], f) => {
-    if (f.to === undefined) throw new UsageError('slack link needs --to <reviewer>');
-    return (await slackStore()).slackLink(needSite(site, 'slack link'), pr, f.to);
   }],
   'slack owed': [[], [], async () => {
     const { slackOwed, sendShape } = await import('../hub/slack-out.mjs');

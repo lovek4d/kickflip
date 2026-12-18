@@ -14,6 +14,7 @@ import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { dayFile, dayFiles } from '../shared/retention.mjs';
 import { currentRoute } from '../hub/routes.mjs';
 import { fail } from './checks.mjs';
+import { withSlackThreads } from './slack-threads.mjs';
 
 export const sitesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'sites');
 export const wavesDir = () => path.join(os.homedir(), '.claude', 'waves');
@@ -206,7 +207,7 @@ export const readWaitsRecords = (site) => readDays(waitsLog(site));
 // [[kind, data, id?]] → their ids, every line in one append at `at` to its log's day file, which tells the board as each
 // write does.
 export async function appendEvents(site, list, at = new Date()) {
-  const lines = list.map(([kind, data, id = eventId(at)]) => ({ id, ts: at.toISOString(), kind, data }));
+  const lines = list.map(([kind, data, id = eventId(at)]) => ({ id, ts: at.toISOString(), kind, data: withSlackThreads(kind, data) }));
   await fs.mkdir(path.join(site, 'data'), { recursive: true });
   for (const base of [eventsLog(site), waitsLog(site)]) {
     const mine = lines.filter((e) => WAITS_KINDS.includes(e.kind) === (base === waitsLog(site)));

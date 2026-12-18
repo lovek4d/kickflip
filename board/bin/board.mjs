@@ -244,7 +244,10 @@ ${ITEM_USAGE}
       posting nothing; given a send's id from slack owed, drops that send so it never posts
   slack say <reviewer> --text <t>   queues the words, signed off, at most 250 characters, for the hub's next Slack
       call: in the reviewer's day thread for today once it is open, else their DM; only on the owner's explicit ask
-  slack link <pr> --to <reviewer>   queues the PR's message, the one PR layout (ticket, title linking the PR, +N/-M ·
+  slack post <task> <thread permalink> --text <t>   queues the words, signed off, at most 250 characters, for the hub to
+      post into that Slack thread; only a thread the owner linked in their own words on the task counts, or the one it
+      was filed from, else it refuses naming the thread. The task gets a line, linking the post, once Slack has it
+  slack link <pr> --to <reviewer>  queues the PR's message, the one PR layout (ticket, title linking the PR, +N/-M ·
       K files · risk, age), the same way, and records it as the PR's link so the board sends no second; <pr> is
       owner/repo#n, a PR URL or a number in the board's repo, --to the reviewer's name or Slack user
   slack task <eventId> <file> --title <t> (--notes <md> | --notes-from <draft.md>)

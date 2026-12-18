@@ -2,7 +2,8 @@
 // ~/.claude/kickflip/slack-queue.json {sends: [{id, at, what, channel, thread_ts?, text} | {id, at, what, react:
 // {channel, ts, name}}]}: the Slack sends each posted once by the hub's next Slack call: the router's answers, intake's
 // received reaction, and an orchestrator's slack answer, slack say and slack link (whose link: {site, pr, reviewer}
-// names the PR link it records once posted). A send leaves the queue once posted or given up (slack-out.mjs).
+// names the PR link it records once posted) and slack post (whose post: {site, key} names the task whose line it
+// records once posted). A send leaves the queue once posted or given up (slack-out.mjs).
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';

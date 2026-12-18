@@ -418,7 +418,7 @@ export const recordSlackStatus = (site, due) => editJSON(slackThreadsFile(site),
 });
 // What the orchestrator posts in a day thread: its words, at most WORDS_LIMIT characters; the hub signs them off.
 const WORDS_LIMIT = 250;
-function orchestratorWords(words) {
+export function orchestratorWords(words) {
   const body = text(words, '--text');
   if (body.length > WORDS_LIMIT) fail(`--text runs to ${body.length} characters, past the orchestrator's ${WORDS_LIMIT}: keep it brief`);
   return body;

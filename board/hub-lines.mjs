@@ -197,6 +197,8 @@ export const HUB_LINES = {
   // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
   // a post that failed before went (outside-posts.mjs recordPost).
   'post-cleared': { tone: 'green', mark: DONE, text: (post) => `Posted ${post.what} to ${placeOf(post)} after it failed`, longest: POST },
+  // A queued post of `slack post` the hub has posted into the Slack thread the owner linked (slack-post.mjs slackPosted).
+  'slack-posted': { tone: 'blue', mark: 'ask-link', text: () => 'Posted to its Slack thread' },
   'pr-comment-answered': { tone: 'green', mark: DONE, text: ({ who }) => `Answered the PR comment from ${String(who).slice(0, WHO_ROOM)}`, longest: { who: 'x'.repeat(WHO_ROOM) } },
   // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
   // a fixed comment's end, linking the "🛹 <verb> in <commit>" line posted on it; and the fixed line asking an approver

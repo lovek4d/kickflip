@@ -319,6 +319,11 @@ export const TOOLS = {
     properties: { reviewer: TEXT('the reviewer\'s name'), text: TEXT('the words, 250 characters at most') },
     required: ['reviewer', 'text'],
   }),
+  slack_post: tool('slack post', "Queues words, signed off, for a Slack thread the owner linked on the task (or the one it was filed from); posts through the hub, never the Slack connector. Its task line comes once Slack has it.", {
+    args: ['task', 'thread'],
+    properties: { task: TEXT('the task, <file>/<id>'), thread: TEXT("the thread's Slack permalink, or a link to a reply in it"), text: TEXT('the words, 250 characters at most') },
+    required: ['task', 'thread', 'text'],
+  }),
   slack_link: tool('slack link', "Queues a PR's link message for a reviewer and records it as the PR's link, so the board sends no second.", {
     args: ['pr'],
     properties: { pr: TEXT("the PR: owner/repo#<n>, its URL or a number in the board's repo"), to: TEXT('the reviewer\'s name or Slack user') },

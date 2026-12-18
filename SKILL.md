@@ -51,7 +51,8 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
 - Edit a PR's description only with `pr body`.
 - A behaviour change after approval gets one `pr rereview <key>` and the merge waits; trivial commits take `--after-approval`.
-- A Slack task runs to its answer without the owner: answer, review or investigate to the reply to its kickflip message; only Implement waits.
-- A reply posted to Slack draws only on its own task: examples come from it or stay generic, and it names no other task, PR or person's work.
+- A Slack task runs to its answer without the owner: answer, review or investigate to the reply; only Implement waits.
+- Post into an owner-linked Slack thread with `slack post`, never the connector.
+- A Slack reply draws only on its own task and names no other task, PR or person's work.
 - Approve or request changes only on PRs the owner names, with Approve PRs on; a comment review goes through `review post`; a raw `gh pr review` body ends with the signature and `<!-- claude-bridge -->`; the reply names each PR.
 - Sonnet for lookups and screenshot passes, Opus for reviews and the final check; `--size small` for a small change.

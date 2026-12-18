@@ -19,6 +19,7 @@ import { replySends, statusSends } from './slack-intake.mjs';
 import { reviewSends } from './review-send.mjs';
 import { recordQueuedLink } from '../board/slack-store.mjs';
 import { recommendDropped, recommendPosted } from '../board/recommend.mjs';
+import { slackPosted, slackPostDropped } from '../board/slack-post.mjs';
 
 // A send as slackOwed hands it out: its record forgets its failures, and its fail counts one when the call reached Slack
 // (counts) and gives the send up once it is out of tries. → fail: whether this failure gave it up
@@ -45,13 +46,16 @@ export async function slackOwed({ boards = listBoards(), now = new Date(), liste
     record: async (posted) => {
       if (q.link) await recordQueuedLink(q.link, posted);
       if (q.recommend) await recommendPosted(q.recommend, posted);
+      if (q.post) await slackPosted(q.post, posted);
       await dropQueued(q.id);
     },
-    // Out of the queue, it is owed no longer, so nothing remembers it; a recommended reply reads not sent.
+    // Out of the queue, it is owed no longer, so nothing remembers it; a recommended reply reads not sent, and the task
+    // says a slack post was given up.
     drop: async (why) => {
       await dropQueued(q.id);
       await forgetFailures(q.id);
       if (q.recommend) await recommendDropped(q.recommend, why);
+      if (q.post) await slackPostDropped(q.post, why);
     },
   }));
   const tasks = [];
@@ -67,7 +71,7 @@ export async function slackOwed({ boards = listBoards(), now = new Date(), liste
 }
 
 // A send as `slack owed` prints it: no record, fail or drop, and none of what its record reads.
-export const sendShape = ({ record: _, fail: __, drop: ______, error: ___, at: ____, link: _____, recommend: _______, ...send }) => send;
+export const sendShape = ({ record: _, fail: __, drop: ______, error: ___, at: ____, link: _____, recommend: _______, post: ________, ...send }) => send;
 
 // `kickflip slack skip <send id>`: gives up one of slackOwed's sends by hand. → the send's what, or an error when
 // nothing owed has that id
