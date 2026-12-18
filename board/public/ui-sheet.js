@@ -208,11 +208,12 @@
     const top = layers.at(-1)?.sheet;
     if (top && top !== was) top.dispatchEvent(new Event('sheet-return'));
   }
-  // The sheet and its pages out of the stack.
+  // The sheet and its pages out of the stack, with any sheet the page swapped away meanwhile (a view's swap removes its
+  // sheets while the one closing over them plays out): restack can't show a sheet that is no longer in the page.
   function leaveLayer(sheet) {
     if (!layers.some((l) => l.sheet === sheet)) return;
     const was = layers.at(-1).sheet;
-    for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet === sheet) unstack(at);
+    for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet === sheet || layers[at].sheet.isConnected === false) unstack(at);
     restack();
     returnTo(was);
   }

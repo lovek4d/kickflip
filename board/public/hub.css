@@ -121,6 +121,10 @@
   .hub-view main.has-top { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: calc(40px + var(--app-bottom, 0px) + env(safe-area-inset-bottom)); }
 }
 
+/* Until the saved copy or the live answer draws the status rows, the settings below start under the screen: they would
+   otherwise show at the top and drop thousands of pixels when the rows arrive, and a page no taller than the screen lets
+   iOS put the board's old scroll back for a frame after a board closes. */
+.hub-view .hub-status:empty { min-height: 100dvh; }
 .hub-view .hub-settings { margin-top: 24px; }
 .hub-view .hub-setting { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; font: inherit; text-align: left; color: var(--text); cursor: pointer; border: 1px solid var(--line); border-radius: 12px; margin: 10px 0; background: var(--panel); }
 .hub-view a.hub-setting { text-decoration: none; }

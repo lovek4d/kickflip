@@ -180,6 +180,24 @@ test('a sheet shut by its own close() leaves the stack; one under another closin
   noHistory();
 });
 
+test('a sheet the page swapped away leaves the stack with the sheet closing over it, and is never shown again', async () => {
+  await fresh();
+  const settings = sheetEl('settings'), shut = sheetEl('close');
+  const showModal = settings.showModal;
+  settings.showModal = () => { if (!settings.isConnected) throw new Error('InvalidStateError'); showModal(); };
+  settings.isConnected = true;
+  openSheet(settings);
+  openOver(settings, shut);
+  settings.isConnected = false;
+  settings.open = false;
+  showing.splice(showing.indexOf(settings), 1);
+  closeSheet(shut);
+  assert.equal(isTopSheet(settings), false, 'the removed sheet left the stack');
+  timers[0].fn();
+  await tick();
+  noHistory();
+});
+
 test('a sheet opened again while under another moves to the top; the ones above it stay open beneath', async () => {
   await fresh();
   const reader = sheetEl('reader'), questions = sheetEl('questions');
