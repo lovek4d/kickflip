@@ -23,14 +23,14 @@
     for (const a of ev.target.getAnimations()) if (a.animationName === ev.animationName) a.startTime = 0;
   }
   // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
-  // How long a live status has been going: "(now)" under a minute, or for a host clock ahead of this device's, then
-  // "(3m)", "(1h 5m)", "(2h)", "(1d 2h)", and nothing with no start. Only withCount calls it
+  // How long a live status has been going: "(3m)", "(1h 5m)", "(2h)", "(1d 2h)", and nothing under a minute (or for a
+  // host clock ahead of this device's) or with no start. Only withCount calls it
   // (board/live-status.test.mjs). It lives here since this file is on every page that draws a status, and in the hub's
   // vm context.
   const liveFor = (since, now = Date.now()) => {
     if (!since) return '';
     const m = Math.floor((now - new Date(since).getTime()) / 60000);
-    if (m < 1) return '(now)';
+    if (m < 1) return '';
     if (m < 60) return `(${m}m)`;
     const h = Math.floor(m / 60);
     if (h < 24) return `(${h}h${m % 60 ? ` ${m % 60}m` : ''})`;

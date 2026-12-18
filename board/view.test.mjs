@@ -2800,7 +2800,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     await tick();
     assert.deepEqual(posted.at(-1), ['/_hub/new-board', 'POST', { name: 'Backend audit', github: 'owner/project', branch: 'release/next', purpose: 'Review changes', tickets: wide ? { source: 'none' } : { source: 'github' } }, 'application/json']);
     assert.equal(doc.getElementById('newBoardSheet'), null);
-    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\) \(now\)/);
+    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\)$/);
     assert.equal(aside.querySelector('a[href="/backend-audit/"]'), null);
     assert.equal(aside.classList.contains('open'), !wide);
     const failed = { route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, branch: 'release/next', tickets: { source: 'linear', team: 'ENG' }, askedAt: new Date(NOW).toISOString(), failed: true, error: 'claude --bg failed (1): Not logged in' };
@@ -2829,7 +2829,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     await tick();
     assert.equal(doc.getElementById('failedStartSheet'), null);
     assert.equal(failedRow(), null);
-    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\) \(now\)/, 'a retry starts on cloning');
+    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\)$/, 'a retry starts on cloning');
     data = { ...data, starting: [failed] };
     win.Sidebar.mount({ data });
     failedSheet = openFailed();
@@ -2921,7 +2921,7 @@ test('New opens on Board, and its Course posts a name, what to learn and an opti
   assert.deepEqual(posted.at(-1), ['/_hub/new-course', 'POST', { name: 'Rust ownership', learn: 'Borrowing, from scratch', github: 'honojs/hono' }, 'application/json']);
   assert.equal(doc.getElementById('newBoardSheet'), null);
   const pages = aside.querySelector('.sb-pages');
-  assert.match(pages.textContent, /Learn.*Rust ownership.*writing lesson 1 \(now\)/s);
+  assert.match(pages.textContent, /Learn.*Rust ownership.*writing lesson 1$/s);
   sidebar.close();
 });
 
@@ -3585,7 +3585,7 @@ test("a starting board's duration counts on in place each half-minute without a 
   const sidebar = win.Sidebar.mount({ data: { sites: [], starting } });
   const caption = () => aside.querySelector('[data-starting="audit"] .sb-step');
   const shown = caption();
-  assert.equal(shown.textContent, 'cloning (20%) (now)');
+  assert.equal(shown.textContent, 'cloning (20%)');
   clock = asked + 65_000;
   for (const t of ticks.filter((x) => x.ms === 30_000)) t.fn();
   assert.equal(caption(), shown, 'the count sets the text in place');
@@ -9257,7 +9257,7 @@ test("a set sent from the sheet shows at once in its card's thread as one messag
   s.page.fire(s.sheet(), 'submit', { target: s.sheet().querySelector('form') });
   await s.settle();
   assert.deepEqual([s.sent.filter(([kind]) => kind === 'owner-answers').length, answerLines().length], [2, 1], "sent again, and the board's line takes the page's place");
-  assert.match(answerLines()[0].querySelector('.msg-foot').textContent, /waiting… \(now\)$/);
+  assert.match(answerLines()[0].querySelector('.msg-foot').textContent, /waiting…$/);
   s.view.unmount();
 });
 
@@ -9286,7 +9286,7 @@ test("a request sent from the sheet shows at once in its card's thread in the bo
   await s.settle();
   assert.equal(body('Prototype requested'), 'Question 2 · Question qb?\n→ B. No\n→ on a phone', 'the same words once the board has it');
   assert.equal(line('Prototype requested').dataset.event, 'e-p', "the board's line");
-  assert.match(line('Prototype requested').querySelector('.msg-foot').textContent, /Prototype requested·waiting… \(now\)$/);
+  assert.match(line('Prototype requested').querySelector('.msg-foot').textContent, /Prototype requested·waiting…$/);
 
   gate.down = true;
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
@@ -10505,7 +10505,7 @@ test("a New board opens as an ordinary board with no start banner, and a board s
   assert.equal(doc.querySelector('#startBanner'), null);
   assert.equal(doc.querySelector('.start-banner'), null);
   const row = doc.querySelector('#sidebar [data-starting="cafe"]');
-  assert.match(row.textContent, /Cafe\s*cloning \(30%\) \(now\)/);
+  assert.match(row.textContent, /Cafe\s*cloning \(30%\)$/);
   assert.equal(row.querySelector('a'), null);
 });
 

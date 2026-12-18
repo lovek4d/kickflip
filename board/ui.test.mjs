@@ -419,8 +419,8 @@ test("pending boards have muted non-link rows, a failed start keeps its name wit
     { route: 'broken', title: 'Broken', failed: true, error: 'claude --bg failed (1): <Not signed in>' },
   ] };
   const html = ui.sidebar(data, { switching: true });
-  assert.match(html, /<div class="sb-row sb-starting" data-starting="new">.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?cloning \(12%\) \(now\)/);
-  assert.match(html, /data-starting="cloning">.*?Cloning board.*?cloning \(0%\) \(now\)<\/span>/);
+  assert.match(html, /<div class="sb-row sb-starting" data-starting="new">.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?cloning \(12%\)<\/span>/);
+  assert.match(html, /data-starting="cloning">.*?Cloning board.*?cloning \(0%\)<\/span>/);
   for (const [route, title] of [['old', 'Old board'], ['broken', 'Broken']]) {
     const row = new RegExp(`<button type="button" class="sb-row sb-starting sb-failed" data-starting="${route}" data-failed-start="${route}" aria-haspopup="dialog">.*?</button>`).exec(html)?.[0];
     assert.match(row, new RegExp(`<span class="sb-title">${title}</span><span class="sb-sub">failed to start</span></span></button>$`));
@@ -452,14 +452,14 @@ test("a starting course's row ends the Pages group, above the Boards label, oran
   const html = ui.sidebar(data, { now: NOW });
   const pages = /<section class="sb-pages"[^>]*>(.*?)<\/section>/.exec(html)[1];
   const boards = /<section class="sb-boards"[^>]*>(.*?)<\/section>/.exec(html)[1];
-  assert.equal(text(pages), 'Pages Learn Rust ownership writing lesson 1 (now) Bread /teach failed');
+  assert.equal(text(pages), 'Pages Learn Rust ownership writing lesson 1 Bread /teach failed');
   assert.match(pages, /<div class="sb-row sb-starting sb-course" data-starting="rust"><span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*><path d="M2 5h6/);
-  assert.match(pages, /class="it it-orange" data-since="[^"]+" data-word="writing lesson 1"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"><\/span><\/span>writing lesson 1 \(now\)/);
+  assert.match(pages, /class="it it-orange" data-since="[^"]+" data-word="writing lesson 1"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"><\/span><\/span>writing lesson 1<\/span>/);
   assert.doesNotMatch(pages, /sb-steps/, 'a course has one step and no bars');
   assert.match(pages, /data-failed-start="bread"/);
   assert.match(text(boards), /^Boards Shop Shop 2 .*New$/);
   assert.equal(text(ui.sidebar({ sites: [], starting: [data.starting[0]] }, { now: NOW })).includes('Pages Rust ownership'), true, 'a course alone shows the Pages label');
-  assert.equal(text(ui.sidebar({ sites: [], starting: [{ ...data.starting[0], activity: 'Searching the web' }] }, { now: NOW })).includes('Searching the web (now)'), true);
+  assert.equal(text(ui.sidebar({ sites: [], starting: [{ ...data.starting[0], activity: 'Searching the web' }] }, { now: NOW })).includes('Searching the web (now)'), false);
 });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
@@ -474,9 +474,9 @@ test("a starting board's row is its clone alone: the download arrow, a title tha
   const shape = (percent, caption) => new RegExp(`^<div class="sb-row sb-starting" data-starting="audit">${arrow}<span class="sb-text"><span class="sb-title">Backend audit</span>`
     + `<span class="sb-steps"><span class="phase-bars" role="img" aria-label="cloning, ${percent}%" title="cloning, ${percent}%"><i class="fill" style="--p:${percent}%"></i></span></span>`
     + `<span class="sb-sub sb-step"><span data-since="[^"]+" data-word="[^"]+">${caption.replace(/[()]/g, '\\$&')}</span></span></span></div>$`);
-  assert.match(row({ step: 'cloning', stepAt: at(7.9), percent: 42 }), shape(42, 'cloning (42%) (now)'));
+  assert.match(row({ step: 'cloning', stepAt: at(7.9), percent: 42 }), shape(42, 'cloning (42%)'));
   assert.match(row({ step: 'cloning', stepAt: at(125) }), shape(0, 'cloning (0%) (2m)'));
-  assert.match(row({ step: 'cloning', stepAt: new Date(now + 4000).toISOString(), percent: 5 }), /cloning \(5%\) \(now\)/, "a host clock ahead of this device's reads now");
+  assert.match(row({ step: 'cloning', stepAt: new Date(now + 4000).toISOString(), percent: 5 }), /cloning \(5%\)<\/span>/, "a host clock ahead of this device's shows no duration");
   assert.equal(text(ui.startCaption({ step: 'cloning', percent: 90, stepAt: at(60) }, now)), 'cloning (90%) (1m)');
   assert.equal(ui.startBanner, undefined, 'no banner over a board page');
   assert.equal(ui.START_STEPS, undefined);
@@ -1510,12 +1510,12 @@ test('the working line reads thinking, in one shared class on the card and in th
 test('thinking… counts up from when the message was marked: now under a minute, then minutes, then hours and minutes', () => {
   const marked = (min) => new Date(NOW - min * 60000).toISOString();
   const foot = (since) => text(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'working', since }]).match(/<span class="thinking"[^>]*>.*?thinking…[^<]*<\/span>/s)[0]);
-  assert.equal(foot(marked(0.5)), 'thinking… (now)');
+  assert.equal(foot(marked(0.5)), 'thinking…');
   assert.equal(foot(marked(3)), 'thinking… (3m)');
   assert.equal(foot(marked(65)), 'thinking… (1h 5m)');
   assert.equal(foot(marked(120)), 'thinking… (2h)');
-  assert.deepEqual([0, 59, 60].map((s) => ui.liveFor(marked(s / 60), NOW)), ['(now)', '(now)', '(1m)']);
-  assert.equal(ui.liveFor(marked(-0.5), NOW), '(now)', "a host clock ahead of this device's");
+  assert.deepEqual([0, 59, 60].map((s) => ui.liveFor(marked(s / 60), NOW)), ['', '', '(1m)']);
+  assert.equal(ui.liveFor(marked(-0.5), NOW), '', "a host clock ahead of this device's");
   assert.equal(ui.liveFor(null, NOW), '', 'a status with no start');
   assert.equal(ui.liveFor(marked(26 * 60), NOW), '(1d 2h)');
   assert.equal(ui.liveFor(marked(48 * 60), NOW), '(2d)');
@@ -4108,7 +4108,7 @@ test("the Hub row's status opens host load at any load: the load now and over it
   assert.match(sheet, /<button type="button" class="ls-stop" data-stop="4127" aria-label="Hold to stop node --test board\/server\.test\.mjs \(pid 4127\)"><span class="hold-fill" aria-hidden="true"><\/span><span>Stop<\/span><\/button>/);
   assert.match(text(sheet), /node --test hub\/hub\.test\.mjs T-171 build \(12m\) 96%/);
   assert.match(text(sheet), /Hub Orchestrator orchestrator \(9h\) 3%/);
-  assert.match(text(sheet), /mds_stores \(now\) 18%/);
+  assert.match(text(sheet), /mds_stores 18%/);
   assert.deepEqual([...sheet.matchAll(/data-stop="(\d+)"/g)].map((m) => m[1]), ['4127', '5530'], 'Stop on orphans alone');
   assert.doesNotMatch(sheet, /ls-confirm|Hold Stop/, 'no confirm row and no helper line');
   assert.equal([...sheet.matchAll(/<p class="ls-refused" role="alert" hidden><\/p>/g)].length, 2, 'a refusal shows in its orphan row');
@@ -4270,10 +4270,10 @@ test("a starting course's row shows its session's last activity, a grey stalled 
   const at = (seconds) => new Date(now - seconds * 1000).toISOString();
   const base = { route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt: at(42), failed: false };
   const row = (s) => /<div class="sb-row sb-starting sb-course" data-starting="shop">.*?<\/div>(?=<\/div><\/section>)/.exec(ui.sidebar({ sites: [], starting: [{ ...base, ...s }] }, { now }))[0];
-  const caption = (colour, words, since, age) => `<span class="sb-sub sb-step${colour === 'grey' ? ' sb-stalled' : ''}"><span class="it it-${colour}" data-since="${since}" data-word="${words}"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"></span></span>${words} ${age}</span></span>`;
-  assert.equal(text(ui.startCaption({ ...base, activity: 'loading the kickflip skill' }, now)), 'loading the kickflip skill (now)');
+  const caption = (colour, words, since, age) => `<span class="sb-sub sb-step${colour === 'grey' ? ' sb-stalled' : ''}"><span class="it it-${colour}" data-since="${since}" data-word="${words}"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"></span></span>${[words, age].filter(Boolean).join(' ')}</span></span>`;
+  assert.equal(text(ui.startCaption({ ...base, activity: 'loading the kickflip skill' }, now)), 'loading the kickflip skill');
   assert.equal(text(ui.startCaption({ ...base, activity: 'x', stalled: true, quietSince: at(200) }, now)), 'stalled (3m)');
-  assert.ok(row({ activity: 'Searching the web' }).endsWith(`${caption('orange', 'Searching the web', at(42), '(now)')}</span></div>`));
+  assert.ok(row({ activity: 'Searching the web' }).endsWith(`${caption('orange', 'Searching the web', at(42), '')}</span></div>`));
 
   const stalled = row({ activity: 'Searching the web', stalled: true, quietSince: at(180) });
   assert.ok(stalled.endsWith(`${caption('grey', 'stalled', at(180), '(3m)')}</span></div>`));

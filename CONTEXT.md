@@ -630,7 +630,7 @@ A session's following of a Linear ticket or a team's project, or a GitHub repo o
 _Avoid_: watch, ticket follow
 
 **Live status**:
-The one current line in a card's header: the builder's newest progress as "Building · <detail>", or "starting", "thinking…", a land step's words, a refusal or a planner's running grill, replaced as it changes and never kept. It ends with how long it has run, "(5m)", or "(now)" under a minute, as every live line on the board and the hub does ([every live status ends with its duration](docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md)). Its history is the **status log**.
+The one current line in a card's header: the builder's newest progress as "Building · <detail>", or "starting", "thinking…", a land step's words, a refusal or a planner's running grill, replaced as it changes and never kept. It ends with how long it has run, "(5m)", and none under a minute, as every live line on the board and the hub does ([every live status ends with its duration](docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md)). Its history is the **status log**.
 _Avoid_: status line, progress line
 
 **Topic**:
