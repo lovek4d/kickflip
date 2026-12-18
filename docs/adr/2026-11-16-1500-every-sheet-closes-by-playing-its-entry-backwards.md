@@ -10,3 +10,7 @@ Asking the reader for the notes it already shows, or the questions sheet for its
 no new history entry, no Loading… flash, no replayed slide-in.
 
 A back-button close (popstate) stays instant, as the page has already moved on.
+
+One exception, a trial: at phone width the New task sheet (`#sheet`) opens in place with no `sheet-in`, in case the slide under
+its focused text box leaves the caret off the text (WebKit 328498 is the suspect, not proven). Its backdrop still fades in and
+it still closes by sliding down. Remove the rule (`#sheet[open]:not(.closing)` in sidebar.css) if the trial doesn't help.

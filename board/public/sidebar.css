@@ -348,3 +348,5 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
    (stale) after the word, in the one .sb-status line with the chips first, as on a fresh row. */
 .sidebar .sb-status.stale .lc { --tone: var(--muted); }
 .sidebar .stale-word { flex: none; color: var(--muted); font-size: 11px; }
+/* New task opens in place on a phone: its text box takes focus as the sheet opens, and a slide under it can leave the caret behind. */
+@media (max-width: 699px) { #sheet[open]:not(.closing) { animation: none; } }
