@@ -251,8 +251,8 @@ if (args.length === 7 && args[0] === 'pr' && args[1] === 'view' && /^\\d+$/.test
   console.log(JSON.stringify({ body: own.body ?? '' }));
   process.exit(0);
 }
-// gh pr edit <n> --repo <repo> --body <body>: a finish or pr body replacing an open PR's body.
-if (args.length === 7 && args[0] === 'pr' && args[1] === 'edit' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && args[5] === '--body') process.exit(0);
+// gh pr edit <n> --repo <repo> [--title <title>] [--body <body>]: a finish or pr body replacing an open PR's title or body.
+if ([7, 9].includes(args.length) && args[0] === 'pr' && args[1] === 'edit' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && ['--title --body', '--title', '--body'].includes(args.filter((a, n) => n > 4 && n % 2).join(' '))) process.exit(0);
 // gh pr list --repo <repo> --head <branch> --state open --json number --jq '.[0].number': the first of writeOpen's
 // open PRs for repo from that branch, whatever its base; no fixture lists none.
 if (args[0] === 'pr' && args[1] === 'list' && args.includes('--repo') && args.includes('--head')) {

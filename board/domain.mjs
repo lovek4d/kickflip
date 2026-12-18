@@ -31,7 +31,7 @@ import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
-import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, byLatestRun, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { LAND_WORDS, landStep } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -163,10 +163,9 @@ export function landLeftAt(item, agents) {
   const unverified = agents.some((a) => (a?.calls ?? []).some((c) => !a.verified || String(c.at) > String(a.verified.at)));
   return open || unverified ? null : newest.done;
 }
-// A helper's record never stands for the card's build, however late it started; an open one does, as a resumed one
-// keeps its start ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)).
-const newestBuild = (agents) => agents.filter((a) => a?.started && builds(a) && a.kind !== BUILDER_KIND.install && a.kind !== HELPER)
-  .sort((a, b) => Number(!a.done) - Number(!b.done) || String(a.started).localeCompare(String(b.started))).at(-1);
+// A helper's record never stands for the card's build, however late it ran
+// ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)).
+const newestBuild = (agents) => agents.filter((a) => a?.started && builds(a) && a.kind !== BUILDER_KIND.install && a.kind !== HELPER).sort(byLatestRun).at(-1);
 
 // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md
 // A GitHub latest review's state as a review chip reads it; a dismissed or pending one is none.

@@ -97,6 +97,7 @@ function landUpstreamMerge(dir, repo, base, branch, { commit }) {
 async function prepareLand({ path: dir, branch, repo, base, commit, title, site }, { say = console.log, runTests = repoRun({ site, base, say }), report, found = () => {}, bumped = false } = {}) {
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
   onBase(repo, base);
+  if (!git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok) fail(`no branch ${branch} in ${repo} to land`);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
   if (Number(git(repo, 'rev-list', '--count', `${base}..${branch}`).out) === 0) {
     const tip = git(repo, 'rev-parse', branch).out;

@@ -47,6 +47,11 @@ export const builds = (agent) => !plans(agent);
 // docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md
 // Whether a build agent's record places its card: not a read-only helper, as pullOf's running counts it.
 export const movesCard = (agent) => builds(agent) && !(agent.kind === HELPER && !agent.writes);
+// [The build that closed last is the card's newest](../docs/adr/2026-12-17-2320-the-build-that-closed-last-is-the-cards-newest.md)
+// Sorts a card's run records oldest first: an open one last, else the one that closed last, since a resumed run keeps
+// the start it had and one that started after it may have closed long before. Equal closes go by their start.
+export const byLatestRun = (a, b) => Number(!a.done) - Number(!b.done)
+  || String(a.done || '').localeCompare(String(b.done || '')) || String(a.started).localeCompare(String(b.started));
 // A planner's word, never a builder phase: its card reads it before the planner's first line and leads each line with
 // it (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md). A running visual agent's card
 // reads generating visual.

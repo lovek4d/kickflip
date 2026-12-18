@@ -377,8 +377,8 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   // (docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md).
   const opens = github && !open;
   const named = given ?? (opens ? await cardTitleOf(site, key) : undefined);
-  const title = opens ? withTicket(named, (await commitRefs(site, key)).ticket) : named;
-  const fault = opens && subjectFault(title);
+  const title = github && named !== undefined ? withTicket(named, (await commitRefs(site, key)).ticket) : named;
+  const fault = github && title !== undefined && subjectFault(title);
   if (fault) fail(`${given === undefined ? "the task's title" : '--title'} "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
   const body = github ? await keptPRBody(site, key) : null;
   if (github) await refuseCites(site, [title, opens ? body ?? text : body]);
@@ -405,11 +405,12 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
     await endFixRun(site, key);
     const set = await setItem(site, key, { pr: open });
     await appendMessage(site, key, { text });
-    if (!body) return { said: `pushed ${branch} to PR #${open}`, lines: set.lines };
-    const edited = ghSync(['pr', 'edit', String(open), '--repo', github, '--body', body], { cwd: dir });
-    if (edited.status !== 0) return { said: `pushed ${branch} to PR #${open}, but its body wasn't replaced: ${(edited.stderr || `gh exited ${edited.status}`).trim().split('\n')[0]}`, lines: set.lines };
-    await dropPRBody(site, key);
-    return { said: `pushed ${branch} to PR #${open} and replaced its body`, lines: set.lines };
+    const replaced = [title && 'title', body && 'body'].filter(Boolean).join(' and ');
+    if (!replaced) return { said: `pushed ${branch} to PR #${open}`, lines: set.lines };
+    const edited = ghSync(['pr', 'edit', String(open), '--repo', github, ...(title ? ['--title', title] : []), ...(body ? ['--body', body] : [])], { cwd: dir });
+    if (edited.status !== 0) return { said: `pushed ${branch} to PR #${open}, but its ${replaced} wasn't replaced: ${(edited.stderr || `gh exited ${edited.status}`).trim().split('\n')[0]}`, lines: set.lines };
+    if (body) await dropPRBody(site, key);
+    return { said: `pushed ${branch} to PR #${open} and replaced its ${replaced}`, lines: set.lines };
   }
   if (!github) {
     const set = await setItem(site, key, { pushed: branch });

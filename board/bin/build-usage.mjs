@@ -69,7 +69,8 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       error}; fix it with item set --check. land takes it too
     [--title "<type>(<scope>): <summary>"]   the draft PR's title on a GitHub board, else the subject of the one
       commit land squashes the branch into, a Conventional subject of at most 100 characters (else the branch's first
-      commit subject); refused in any other shape before anything is pushed or squashed. builder verified takes it too
+      commit subject); refused in any other shape before anything is pushed or squashed. On a task whose PR is open it
+      replaces that PR's title; without it the title stays. builder verified takes it too
     [--body-file <path>]   the draft PR's body on a GitHub board, markdown with no length cap, apart from --text, the
       thread's line; the board keeps it until a finish puts it on the task's PR, so a hand-back's verify opens the PR
       with it. On a task whose PR is open it replaces that PR's body (gh pr edit); without it a new PR's body is
@@ -180,6 +181,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       landing. With --site, --text <what was checked> is required, and once it lands the task closes Done with that
       text; it refuses first what that close would. With --site it is builder done's finish: the push
       after a land, and on a GitHub or plain-remote board the branch push (and draft PR) instead of the fast-forward.
+      --dir is the folder of an item file off the board; naming the task's own worktree is the same as leaving it out.
       --owner-step <t>, as builder done takes it, keeps the landed task in In Review on that step until the owner's
       Done, or until its --check passes.
   merge <file>/<id> [--after-approval "<why trivial>"] [--confirmed "<owner's words>"]

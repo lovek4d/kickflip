@@ -45,7 +45,7 @@ import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { besideAgent, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, handedBackAt, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
-import { beside, PLANNER_PHASE, RESEARCH, builds, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { beside, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, VISUAL } from './agent-kinds.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
@@ -1008,9 +1008,9 @@ export async function noteLoggedOut(site, key) {
 async function newestBuild(site, key) {
   const { source } = await loadItem(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)))).filter((r) => r?.started);
-  const newest = records.filter(builds).sort((a, b) => String(b.started).localeCompare(String(a.started)))[0];
-  if (!newest && records.some((r) => !r.done)) fail(`${key} has an open run but no build to keep a status line's run`);
-  return newest ?? {};
+  const build = records.filter(builds).sort(byLatestRun).at(-1);
+  if (!build && records.some((r) => !r.done)) fail(`${key} has an open run but no build to keep a status line's run`);
+  return build ?? {};
 }
 
 // docs/adr/2026-11-13-2030-a-test-run-reports-live-lines-the-thread-does-not-show.md
@@ -1682,15 +1682,18 @@ export async function recordedWorktree(site, key, { dir } = {}) {
   const agents = path.dirname(await builderFile(site, key, dir));
   const files = await builderFiles(path.dirname(agents), id);
   const records = (await Promise.all(files.map((f) => readRecord(f)))).filter((r) => r?.worktree?.path && r.kind !== HELPER);
-  return records.sort((a, b) => String(b.started).localeCompare(String(a.started)))[0]?.worktree ?? null;
+  return records.sort(byLatestRun).at(-1)?.worktree ?? null;
 }
+
+// Whether dir is the card's recorded worktree.
+export const keepsTree = async (site, key, dir) => (await recordedWorktree(site, key))?.path === path.resolve(dir);
 
 // The card's newest session worth resuming, {id, worktree: the path its record keeps}: the newest builder record with
 // both, a past lander's or resumed session's included, so a second land continues the newest one. Null when none has.
 export async function recordedSession(site, key) {
   const { source } = await loadItem(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)))).filter((r) => sessionIdOf(r?.session) && r.worktree?.path && r.kind !== HELPER);
-  const newest = records.sort((a, b) => String(b.started).localeCompare(String(a.started)))[0];
+  const newest = records.sort(byLatestRun).at(-1);
   return newest ? { id: sessionIdOf(newest.session), worktree: newest.worktree.path, log: newest.session.log ?? null } : null;
 }
 
@@ -1920,13 +1923,13 @@ export async function landable(site) {
       if (!handedBackAt(records) && !(landLeftAt(item, records) && await isLanding(site, key))) continue;
       const verified = records.map((r) => r.verified?.at).filter(Boolean).sort().at(-1);
       if (!verified || records.some((r) => unverifiedCalls(r).length)) continue;
-      const builds = records.filter((r) => r.kind !== HELPER).sort((a, b) => String(b.started).localeCompare(String(a.started)));
-      const newest = builds.find((r) => r.worktree?.path);
+      const builds = records.filter((r) => r.kind !== HELPER).sort(byLatestRun);
+      const newest = builds.findLast((r) => r.worktree?.path);
       const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
         : records.some((r) => r.rerun) ? { step: 'resuming' }
         : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' }
         : runningLand(await cardName(site, key)) ? { step: 'running' } : null;
-      const built = newest ?? builds[0];
+      const built = newest ?? builds.at(-1);
       out.push({ key, verified, kind: providerOf(built?.kind), model: built?.model, skip, unpushed: newest ? await unpushedOf(site, key, newest.worktree) : null });
     }
   }

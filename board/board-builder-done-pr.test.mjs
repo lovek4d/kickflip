@@ -186,8 +186,9 @@ test('a finish on a card with no PR recorded moves it to the open PR GitHub alre
   writeOpen(ghDir, 'owner/project', [{ number: 7, headRefName: 'me/orch/a1', isCrossRepository: false }]);
   const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--title', 'feat(board): the work');
   assert.equal(r.code, 0, r.err);
-  assert.ok(r.out.includes('\nA1: pushed me/orch/a1 to PR #7\n'), r.out);
+  assert.ok(r.out.includes('\nA1: pushed me/orch/a1 to PR #7 and replaced its title\n'), r.out);
   assert.equal(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'create').length, 0);
+  assert.deepEqual(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'edit'), [['pr', 'edit', '7', '--repo', 'owner/project', '--title', 'feat(board): the work']]);
   assert.equal(git(origin, 'rev-parse', 'me/orch/a1'), git(worktree(), 'rev-parse', 'HEAD'));
   assert.deepEqual([itemOf().prs, itemOf().lane], [[{ number: 7 }], 'review']);
 });

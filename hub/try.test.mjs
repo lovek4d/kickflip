@@ -118,7 +118,7 @@ test('worktree resolution keeps traversal, boundary, symlink and repo checks, an
   fs.symlinkSync(outside, path.join(worktree, 'escape'));
   write(file, { worktree: { repo, path: path.join(worktree, 'escape') } });
   assert.equal(await installWorktree(board, 'w/A1', manifest), '');
-  write(file, { started: '2026-01-01', worktree: { repo, path: '/old' } });
+  write(file, { started: '2026-01-01', done: '2026-01-02', worktree: { repo, path: '/old' } });
   write(path.join(site, 'data/agents/A1@build.json'), { started: '2026-02-01', done: '2026-02-02', worktree: { repo, path: alias } });
   assert.equal(await installWorktree(board, 'w/A1', manifest), worktree);
   fs.unlinkSync(file);
