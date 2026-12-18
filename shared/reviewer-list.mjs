@@ -34,6 +34,10 @@ export function pickedReviewers(cfg, list = readReviewerList()) {
   return list.filter((r) => picks.has(r.id)).map(({ id, name, slack_user, github, dm = '' }) => ({ id, name, slack_user, dm, github }));
 }
 
+// The entry word names: its id, its name ignoring case, its Slack member or its GitHub login. None is refused.
+export const reviewerNamed = (list, word) => list.find((r) => r.id === word || sameName(r.name, word) || (word && (r.slack_user === word || r.github.toLowerCase() === word.toLowerCase())))
+  || fail(`the hub's reviewers have no "${word}"; they are ${list.map((r) => r.name).join(', ') || 'none yet: add them in Hub settings › Reviewers'}`);
+
 // An entry's fields, trimmed and checked, and its name against the others'.
 function checked(fields, others) {
   const entry = {};

@@ -1,12 +1,13 @@
 // [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
 // Hub settings › Reviewers' routes (hub.mjs serves them; the pane is board/public/hub-reviewers.js), over the hub's
 // reviewer list (shared/reviewer-list.mjs):
-//   /_hub/api/reviewers            GET → {reviewers: [{id, name, slack_user, github, boards: [title]}]}, boards being
-//                                  the boards that pick each, a closed one's title followed by " (closed)"
+//   /_hub/api/reviewers            GET → {reviewers: [{id, name, slack_user, github, boards: [title], cards: ["<board
+//                                  title>: <card title>"]}]}, boards being the boards that pick each, a closed one's
+//                                  title followed by " (closed)", and cards those they are an extra reviewer on
 //   /_hub/settings/reviewers       POST {add: {name, slack_user, github}} adds one; {edit: {id, name, slack_user,
 //                                  github}} changes one in place; {remove: id, confirmed?} removes one, and with it
-//                                  from every board's picks. → GET's answer, or 400 {error}; removing one a board
-//                                  picks without confirmed → 409 {error, boards}
+//                                  from every board's picks and every card. → GET's answer, or 400 {error}; removing
+//                                  one on a board or a card without confirmed → 409 {error, boards, cards}
 //   /_hub/settings/reviewer-search POST {name} → {members: [{id, name, handle?}]} from Claude's Slack connector, or
 //                                  {members: [], unreachable: why}, or 502 {error} when the call fails
 //   /_hub/settings/reviewer-search-github POST {name} → {people: [{login, nearby}]}: the org members and board repos'
@@ -15,28 +16,35 @@
 import fs from 'node:fs';
 import { collaborators, githubUser, orgMembers, searchGithubUsers } from './pr-report.mjs';
 import path from 'node:path';
-import { listBoards, readManifest } from './boards.mjs';
+import { boardFiles, listBoards, readManifest } from './boards.mjs';
 import { closedBoards } from './close-board.mjs';
 import { slackPeople, SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { addReviewer, editReviewer, readReviewerList, removeReviewer } from '../shared/reviewer-list.mjs';
 import { writeReviewerPicks } from '../board/settings.mjs';
 import { renameReviewer } from '../board/slack-store.mjs';
+import { dropFromCards } from '../board/card-reviewers.mjs';
 import { BoardError } from '../board/checks.mjs';
 
-// Every board, closed ones too, with its picks: [{dir, title, picks}].
+// Every board, closed ones too, with its picks and its cards that carry extra reviewers: [{dir, title, picks, cards: [item]}].
 function everyBoard(manifest = readManifest()) {
   const picksOf = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')).reviewer_picks || []; } catch { return []; } };
   return [...listBoards(manifest).map((b) => ({ dir: b.dir, title: b.title })), ...closedBoards(manifest).map((b) => ({ dir: b.dir, title: `${b.title} (closed)` }))]
-    .map((b) => ({ ...b, picks: picksOf(b.dir) }));
+    .map((b) => ({ ...b, picks: picksOf(b.dir), cards: boardFiles(b.dir).flatMap(({ itemFile }) => itemFile.items.filter((it) => it?.extra_reviewers)) }));
 }
+// Where reviewer id reviews: the titles of the boards that pick them, and each card they are an extra on, after its board's.
+const placesOf = (boards, id) => ({
+  boards: boards.filter((b) => b.picks.includes(id)).map((b) => b.title),
+  cards: boards.flatMap((b) => b.cards.filter((it) => it.extra_reviewers.includes(id)).map((it) => `${b.title}: ${it.title}`)),
+});
 
 export function reviewersView(boards = everyBoard()) {
-  return { reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, boards: boards.filter((b) => b.picks.includes(id)).map((b) => b.title) })) };
+  return { reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, ...placesOf(boards, id) })) };
 }
 
 // One change of the list, as the POST body above names it. A GitHub login typed or changed is confirmed by
 // exists(login) → its own spelling, or null for no such user (pr-report.mjs githubUser), and saved in that spelling.
-// → GET's answer, or {status, error, boards?} refused
+// → GET's answer, or {status, error, boards?, cards?} refused
+/** @returns {Promise<{reviewers?: any[], status?: number, error?: string, boards?: string[], cards?: string[]}>} */
 export async function changeReviewers(body, boards = everyBoard(), exists = githubUser) {
   try {
     const change = body.add || body.edit;
@@ -49,15 +57,19 @@ export async function changeReviewers(body, boards = everyBoard(), exists = gith
     if (body.add) await addReviewer(body.add);
     else if (body.edit) {
       const { entry, before } = await editReviewer(body.edit.id, body.edit);
-      if (entry.name !== before.name) for (const b of boards.filter((b) => b.picks.includes(entry.id))) await renameReviewer(b.dir, before.name, entry.name);
+      if (entry.name !== before.name) for (const b of boards.filter((b) => b.picks.includes(entry.id) || b.cards.some((it) => it.extra_reviewers.includes(entry.id)))) await renameReviewer(b.dir, before.name, entry.name);
     } else if (typeof body.remove === 'string') {
-      const picking = boards.filter((b) => b.picks.includes(body.remove));
-      if (picking.length && body.confirmed !== true) {
-        const entry = readReviewerList().find((r) => r.id === body.remove);
-        return { status: 409, error: `${entry?.name} is a reviewer on ${picking.map((b) => b.title).join(', ')}: confirm to remove them from ${picking.length === 1 ? 'it' : 'those boards'} too.`, boards: picking.map((b) => b.title) };
+      const places = placesOf(boards, body.remove);
+      const named = [...places.boards, ...places.cards];
+      const entry = readReviewerList().find((r) => r.id === body.remove);
+      if (named.length && body.confirmed !== true) {
+        return { status: 409, error: `${entry?.name} is a reviewer on ${named.join(', ')}: confirm to remove them from ${named.length === 1 ? 'it' : places.cards.length ? 'each of those' : 'those boards'} too.`, ...places };
       }
       await removeReviewer(body.remove);
-      for (const b of picking) await writeReviewerPicks(b.dir, (picks) => picks.filter((id) => id !== body.remove));
+      for (const b of boards) {
+        if (b.picks.includes(body.remove)) await writeReviewerPicks(b.dir, (picks) => picks.filter((id) => id !== body.remove));
+        if (b.cards.some((it) => it.extra_reviewers.includes(body.remove))) await dropFromCards(b.dir, entry);
+      }
     } else return { status: 400, error: 'Send add, edit or remove.' };
   } catch (e) {
     if (e instanceof BoardError) return { status: 400, error: e.message };

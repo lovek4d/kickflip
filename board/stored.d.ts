@@ -31,6 +31,8 @@ export interface Item {
   deps?: string[];
   related?: string[];
   tags?: string[];
+  /** the hub's reviewers added to this card, by id (card-reviewers.mjs) */
+  extra_reviewers?: string[];
   prs?: unknown[];
   ticket?: string;
   ticket_created?: boolean;

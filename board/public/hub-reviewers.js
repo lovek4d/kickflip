@@ -1,14 +1,14 @@
 // HubReviewers: Hub settings › Reviewers, the hub's reviewer list that every board's Board settings ticks from
 // ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
 // A row per person, from the settings data's reviewers (hub/reviewer-routes.mjs reviewersView): their name, Slack
-// person and GitHub login, and the boards that pick them, with Edit and Remove. Below, Add reviewer. One form is open
+// person and GitHub login, the boards that pick them and the tasks they were added to, with Edit and Remove. Below, Add reviewer. One form is open
 // at a time, Add reviewer's or an edited row's in its place, each with a name, a Slack person and a GitHub login, which
 // Add or Save sends once it has a name and either of the others. The Slack person is found by name: Search asks Claude's
 // Slack connector (POST /_hub/settings/reviewer-search) and a tap on a result picks them; "Type the member ID
 // instead", or a connector that can't be reached, shows a member ID field instead. The GitHub login is typed or found:
 // Search GitHub (POST /_hub/settings/reviewer-search-github) lists the people near the boards, then all of GitHub, and the
 // hub confirms a typed login exists when the form saves. Each
-// change posts to /_hub/settings/reviewers; Remove of someone a board picks first confirms, naming those boards. An
+// change posts to /_hub/settings/reviewers; Remove of someone on a board or a task first confirms, naming each. An
 // open form marks [data-dirty], so the modal asks before closing then.
 (function () {
   // The page's other scripts: ui-hub.js's HubUI and dialogs.js's BoardDialogs.
@@ -74,7 +74,7 @@
       <div class="rv-end">${form.id === 'new' ? '' : '<button type="button" class="btn quiet" data-cancel>Cancel</button>'}<button type="submit" class="btn" data-go${ready() && !busy ? '' : ' disabled'}>${form.id === 'new' ? 'Add reviewer' : 'Save'}</button></div></form>`;
 
     const rowHtml = (r) => (form.id === r.id ? `<div class="block">${formHtml()}</div>` : `<div class="row"><span class="body"><span class="text"><span class="title">${esc(r.name)}</span><span class="sub">${esc(slackWords(r))}</span><span class="sub">${esc(gitWords(r))}</span>`
-      + `<span class="sub">${r.boards.length ? `Picked by ${esc(r.boards.join(', '))}` : 'No board picks them yet'}</span></span></span>`
+      + `<span class="sub">${r.boards.length ? `Picked by ${esc(r.boards.join(', '))}` : 'No board picks them yet'}</span>${r.cards.length ? `<span class="sub">Added to ${esc(r.cards.join(', '))}</span>` : ''}</span></span>`
       + `<button type="button" class="btn quiet" data-edit="${esc(r.id)}"${form.id === 'new' ? '' : ' disabled'}>Edit</button><button type="button" class="btn quiet danger" data-remove="${esc(r.id)}" aria-label="Remove ${esc(r.name)}"${busy ? ' disabled' : ''}>Remove</button></div>`);
 
     function paint() {
@@ -192,11 +192,16 @@
       const gone = at('[data-remove]');
       if (gone) {
         const r = list.find((x) => x.id === gone.dataset.remove);
-        if (r.boards.length) {
-          const words = `Remove ${r.name} from this hub’s reviewers?\n\n${r.boards.length === 1 ? 'This board picks them and drops them too' : 'These boards pick them and drop them too'}:\n${r.boards.join('\n')}\n\n${r.boards.length === 1 ? 'That board stops' : 'Those boards stop'} sending them PR links and the digest.`;
-          if (!(await page.BoardDialogs.confirm(words, { ok: 'Remove' })) || destroyed) return;
+        const places = [...r.boards, ...r.cards];
+        if (places.length) {
+          const one = r.boards.length === 1;
+          const parts = [`Remove ${r.name} from this hub’s reviewers?`];
+          if (r.boards.length) parts.push(`${one ? 'This board picks them and drops them too' : 'These boards pick them and drop them too'}:\n${r.boards.join('\n')}`);
+          if (r.cards.length) parts.push(`${r.cards.length === 1 ? 'They were added to this task, which drops them too' : 'They were added to these tasks, which drop them too'}:\n${r.cards.join('\n')}`);
+          parts.push(r.cards.length ? 'They stop getting PR links and the digest from each.' : `${one ? 'That board stops' : 'Those boards stop'} sending them PR links and the digest.`);
+          if (!(await page.BoardDialogs.confirm(parts.join('\n\n'), { ok: 'Remove' })) || destroyed) return;
         }
-        return change({ remove: r.id, confirmed: r.boards.length > 0 }, r.boards.length ? `Removed ${r.name} from the hub and ${r.boards.join(', ')}.` : `Removed ${r.name}.`);
+        return change({ remove: r.id, confirmed: places.length > 0 }, places.length ? `Removed ${r.name} from the hub and ${places.join(', ')}.` : `Removed ${r.name}.`);
       }
     }
     root.addEventListener('input', onInput);

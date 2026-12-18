@@ -6,8 +6,8 @@
 // A board: {route, dir, port, title, kind: 'waves' | 'file', files: [{slug, itemFile}], prs: [{file, id, pr, repo, since}],
 // depPRs: the PRs its open cards are blocked by (depPRsOf),
 // githubLogin: board.json github_login or null, reviewers: [name] of its picked reviewers with a Slack member,
-// reviewerLogins: {login: name} of those with a GitHub login (shared/reviewer-list.mjs pickedReviewers), owner, watch,
-// filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
+// reviewerLogins: {login: name} of its picks (shared/reviewer-list.mjs pickedReviewers) and its unfinished cards' extras
+// (board/review.mjs reviewersOn) with a GitHub login, owner, watch, filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
 // monitor.json opt-in; a card showing a PR is the opt-in.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,11 +21,11 @@ import { overnightOn } from './overnight.mjs';
 import { SLOWEST_CHECK_MINUTES } from './schedule.mjs';
 import { liveSessions, ps, sessionRecords } from './live.mjs';
 import { withFileLock } from './locks.mjs';
-import { pickedReviewers } from '../shared/reviewer-list.mjs';
+import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { dropSessionPrompts, readPrompts, savePrompts, withPromptsLock } from './prompts.mjs';
 import { storedPath, relinkCellarNode, nodeBin } from '../bin/install.mjs';
 import { hubService } from '../shared/service.mjs';
-import { prLinks } from '../board/review.mjs';
+import { prLinks, reviewersOn } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
@@ -144,6 +144,8 @@ export const isBoardSite = (s) => Array.isArray(s?.cmd) && s.cmd.some((a) => BOA
 // (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md).
 export const buildsLocally = (s) => s.local === true || !(s.github || s.remote);
 
+const kindOf = (cfg) => (typeof cfg.items === 'string' && cfg.items !== 'waves' ? 'file' : 'waves');
+
 // The item files a board shows, keyed as board/files.mjs itemSources keys them: a file board's slug is board.json `slug`,
 // else the file's basename, so a github-change names the same <file>/<id> the board's cards use.
 function filesOf(dir, cfg, kind) {
@@ -154,6 +156,12 @@ function filesOf(dir, cfg, kind) {
   let slugs = [];
   try { slugs = fs.readdirSync(wavesDir(), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch {}
   return slugs.map((slug) => ({ slug, itemFile: readJSON(path.join(wavesDir(), slug, 'wave.json'), null) })).filter((w) => isItemFile(w.itemFile));
+}
+
+// The item files of the board at dir, a closed one's too, as filesOf reads them.
+export function boardFiles(dir) {
+  const cfg = readJSON(path.join(dir, 'board.json'), {});
+  return filesOf(dir, cfg, kindOf(cfg));
 }
 
 // [{slug, itemFile}] → every PR on each unfinished card that the card has not recorded merged, in the card's order:
@@ -182,10 +190,12 @@ const pullSinceOf = (cfg) => (typeof cfg.pull_issues_since === 'string' && Date.
 function boardOf(route, s, defaults = readBoardDefaults()) {
   const cfg = readJSON(path.join(s.dir, 'board.json'), {});
   const auto = (k) => (boardDefaultValue(k, cfg[k]) ? cfg[k] : defaults[k]);
-  const kind = typeof cfg.items === 'string' && cfg.items !== 'waves' ? 'file' : 'waves';
+  const kind = kindOf(cfg);
   const files = filesOf(s.dir, cfg, kind);
   const github = s.github;
-  const picked = pickedReviewers(cfg);
+  const list = readReviewerList();
+  const picked = pickedReviewers(cfg, list);
+  const onCards = { extra_reviewers: files.flatMap(({ itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done').flatMap((it) => it.extra_reviewers || [])) };
   return {
     route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), auto_build: auto('auto_build'), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
     // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md (tickets/issue-pull.mjs)
@@ -193,7 +203,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
     linearMirror: auto('linear_mirror'),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
-    tickets: cfg.tickets, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(picked), owner: s.owner || null, watch: boardWatch(s), filter: s.filter || null,
+    tickets: cfg.tickets, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(reviewersOn(onCards, picked, list).reviewers), owner: s.owner || null, watch: boardWatch(s), filter: s.filter || null,
   };
 }
 
@@ -517,6 +527,7 @@ function wakesLink(board, settings, wakeState, wakeOn) {
 
 function slackLink(board, state) {
   const record = readJSON(path.join(board.dir, 'data', 'pr-slack.json'), {});
+  const list = readReviewerList();
   const missing = [];
   let inReview = 0;
   for (const p of board.prs) {
@@ -524,7 +535,9 @@ function slackLink(board, state) {
     if (s?.state !== 'OPEN' || s.isDraft) continue;
     inReview++;
     const links = prLinks(record, [{ repo: p.repo, number: p.pr }]);
-    const lacking = board.reviewers.filter((n) => !Object.hasOwn(links, n));
+    const card = board.files.find((f) => f.slug === p.file).itemFile.items.find((it) => it?.id === p.id);
+    const extras = reviewersOn(card, [], list).reviewers.filter((r) => r.slack_user).map((r) => r.name);
+    const lacking = [...new Set([...board.reviewers, ...extras])].filter((n) => !Object.hasOwn(links, n));
     if (lacking.length) missing.push(`#${p.pr} has no link for ${lacking.join(', ')}`);
   }
   if (missing.length) return { link: 'slack', ok: false, detail: `${missing.join('; ')}.` };

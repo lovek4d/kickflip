@@ -177,9 +177,9 @@
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
 //                                a bump moves the card's queued lands first, an unbump back in ask order (land-queue.mjs
 //                                moveQueuedLand), and each writes the owner's line, "Bumped to top of lane" or "Unbumped".
-//                                card-tag {key, tag, on} is a pick or × in the Tags row, which puts the tag on the card or takes it off
-//                                in its item file with the owner's Tagged or Untagged line and records no event; one
-//                                that changes nothing or names no valid tag → 400 {error} (cards.mjs tagItem).
+//                                card-tag {key, tag, on} and card-reviewer {key, reviewer: id, on} are a pick or × in the
+//                                Tags or Reviewers row, put on the card or taken off with the owner's line and no
+//                                event; one that changes nothing → 400 {error}.
 //                                card-bell {key, on} is a card's Notify me (on) or its lit bell's tap, which sets a
 //                                bell as the task's reminder or takes off the reminder it has, with the owner's Bell on
 //                                or Bell off line and no event; one that changes nothing → 400 {error} (cards.mjs bellItem).

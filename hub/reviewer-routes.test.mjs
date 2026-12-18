@@ -32,7 +32,7 @@ beforeEach(() => {
 
 test('add needs a name and a Slack member or a GitHub login, and a name no other reviewer has', async () => {
   const added = await changeReviewers({ add: { name: ' Ann ', slack_user: 'U1', github: '' } });
-  assert.deepEqual(added.reviewers.map(({ id, ...r }) => r), [{ name: 'Ann', slack_user: 'U1', github: '', boards: [] }]);
+  assert.deepEqual(added.reviewers.map(({ id, ...r }) => r), [{ name: 'Ann', slack_user: 'U1', github: '', boards: [], cards: [] }]);
   assert.deepEqual((await changeReviewers({ add: { name: 'Bob', github: 'bob-gh' } })).reviewers.map((r) => r.name), ['Ann', 'Bob']);
   for (const [add, error] of [
     [{ name: 'Cy' }, 'Cy needs a Slack member ID or a GitHub login'],
@@ -51,7 +51,7 @@ test('removing a reviewer no board picks needs no confirm; one boards pick asks,
   write(path.join(site('old'), 'board.json'), { title: 'Old', items: 'data/items.json', reviewer_picks: [ann] });
   assert.deepEqual(named('Ann').boards, ['Orch', 'Old (closed)']);
 
-  assert.deepEqual(await changeReviewers({ remove: ann }), { status: 409, boards: ['Orch', 'Old (closed)'],
+  assert.deepEqual(await changeReviewers({ remove: ann }), { status: 409, boards: ['Orch', 'Old (closed)'], cards: [],
     error: 'Ann is a reviewer on Orch, Old (closed): confirm to remove them from those boards too.' });
   assert.deepEqual([picks('orch'), picks('old')], [[ann, bob], [ann]]);
   const removed = await changeReviewers({ remove: ann, confirmed: true });
@@ -62,6 +62,29 @@ test('removing a reviewer no board picks needs no confirm; one boards pick asks,
   assert.deepEqual((await changeReviewers({ remove: cy })).reviewers.map((r) => r.name), ['Bob']);
 });
 
+// [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
+test('removing a reviewer added to cards asks, naming each, then clears them from every card with a line; a rename reaches their Slack records', async () => {
+  const ann = (await changeReviewers({ add: { name: 'Ann', slack_user: 'U1' } })).reviewers[0].id;
+  const bob = (await changeReviewers({ add: { name: 'Bob', slack_user: 'U2' } })).reviewers[1].id;
+  const items = (route) => path.join(site(route), 'data', 'items.json');
+  write(items('shop'), { items: [{ id: 'S1', title: 'Sell it', extra_reviewers: [ann, bob] }, { id: 'S2', title: 'Ship it' }] });
+  write(items('old'), { items: [{ id: 'O1', title: 'Old one', extra_reviewers: [ann] }] });
+  const cards = ['Shop: Sell it', 'Old (closed): Old one'];
+  assert.deepEqual([named('Ann').boards, named('Ann').cards], [[], cards]);
+
+  write(path.join(site('shop'), 'data', 'pr-slack.json'), { 'o/r#7': { links: { Ann: { ts: '1.1' } }, replies: [] } });
+  await changeReviewers({ edit: { id: ann, name: 'Ann Lee', slack_user: 'U1' } });
+  assert.deepEqual(Object.keys(read(path.join(site('shop'), 'data', 'pr-slack.json'))['o/r#7'].links), ['Ann Lee']);
+
+  assert.deepEqual(await changeReviewers({ remove: ann }), { status: 409, boards: [], cards,
+    error: 'Ann Lee is a reviewer on Shop: Sell it, Old (closed): Old one: confirm to remove them from each of those too.' });
+  assert.deepEqual(read(items('shop')).items[0].extra_reviewers, [ann, bob]);
+  assert.deepEqual((await changeReviewers({ remove: ann, confirmed: true })).reviewers.map((r) => [r.name, r.cards]), [['Bob', ['Shop: Sell it']]]);
+  assert.deepEqual([read(items('shop')).items[0].extra_reviewers, 'extra_reviewers' in read(items('old')).items[0]], [[bob], false]);
+  const line = JSON.parse(fs.readFileSync(path.join(site('shop'), 'data', 'threads', 'items__S1.jsonl'), 'utf8').trim());
+  assert.deepEqual([line.who, line.text], ['love', 'Removed reviewer Ann Lee']);
+});
+
 test('an edit in place carries to every board that picks the reviewer, its Slack records moving to the new name', async () => {
   const { reviewers } = await changeReviewers({ add: { name: 'Ann', slack_user: 'U1', github: 'ann' } });
   const ann = reviewers[0].id;
@@ -70,7 +93,7 @@ test('an edit in place carries to every board that picks the reviewer, its Slack
   write(path.join(site('orch'), 'data', 'review-digests.json'), { digests: [{ date: '2026-11-02', reviewer: 'Ann', channel: 'D1', ts: '2.1', replies: [] }] });
 
   const edited = await changeReviewers({ edit: { id: ann, name: 'Ann Lee', slack_user: 'U7', github: 'ann-lee' } });
-  assert.deepEqual(edited.reviewers, [{ id: ann, name: 'Ann Lee', slack_user: 'U7', github: 'ann-lee', boards: ['Orch'] }]);
+  assert.deepEqual(edited.reviewers, [{ id: ann, name: 'Ann Lee', slack_user: 'U7', github: 'ann-lee', boards: ['Orch'], cards: [] }]);
   const cfg = read(path.join(site('orch'), 'board.json'));
   assert.deepEqual(pickedReviewers(cfg), [{ id: ann, name: 'Ann Lee', slack_user: 'U7', dm: '', github: 'ann-lee' }]);
   const prSlack = read(path.join(site('orch'), 'data', 'pr-slack.json'))['o/r#7'];
@@ -94,7 +117,7 @@ test("the Slack name search answers the connector's members, and a picked member
   assert.deepEqual(found, { members: [{ id: 'U5', name: 'Grace Hopper', handle: 'grace' }] });
   const [grace] = found.members;
   const added = await changeReviewers({ add: { name: grace.name, slack_user: grace.id, github: '' } });
-  assert.deepEqual(added.reviewers.map(({ id, ...r }) => r), [{ name: 'Grace Hopper', slack_user: 'U5', github: '', boards: [] }]);
+  assert.deepEqual(added.reviewers.map(({ id, ...r }) => r), [{ name: 'Grace Hopper', slack_user: 'U5', github: '', boards: [], cards: [] }]);
 
   process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { members: [], unreachable: 'refused' } });
   assert.deepEqual(await searchSlack('grace'), { members: [], unreachable: 'Slack connector refused' });

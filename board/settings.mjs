@@ -14,7 +14,7 @@ import { readPermissions } from './permissions.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
-import { pickedReviewers, readReviewerList, sameName } from '../shared/reviewer-list.mjs';
+import { pickedReviewers, readReviewerList, reviewerNamed } from '../shared/reviewer-list.mjs';
 // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
 // cards.mjs loads when a setting reads the cards, so reading the settings stays out of the store's import cycle.
 const cards = () => import('./cards.mjs');
@@ -63,10 +63,8 @@ export const writeReviewerPicks = (site, change) => writeBoardJSON(site, (cfg) =
 // The CLI's `reviewers set|add|remove`: names on the hub's reviewer list, each its name ignoring case, its Slack member
 // or its GitHub login, which replace, join or leave the board's picks. → {lines}
 export async function pickReviewers(site, how, names) {
-  const idsOf = (list) => names.map((n) => (list.find((r) => sameName(r.name, n) || r.slack_user === n || r.github.toLowerCase() === n.toLowerCase())
-    || fail(`the hub's reviewers have no "${n}"; they are ${list.map((r) => r.name).join(', ') || 'none yet: add them in Hub settings › Reviewers'}`)).id);
   const { after } = await writeReviewerPicks(site, (picks, list) => {
-    const ids = idsOf(list);
+    const ids = names.map((n) => reviewerNamed(list, n).id);
     return how === 'set' ? ids : how === 'add' ? [...picks, ...ids] : picks.filter((id) => !ids.includes(id));
   });
   return { lines: [`reviewers: ${after.map((r) => r.name).join(', ') || 'none'}`] };

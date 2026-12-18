@@ -22,7 +22,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
   return { ...patchSince(now.sync, now.board, held.sync.n, map(threads.to), notesOf(to, notes.to)), since: from.version, version: to.version };
 }
 
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
+const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'settings-scripts.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
@@ -5493,6 +5493,42 @@ test("an open card's Tags row sits above its Related to: its × asks first, then
   b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="perf"]') });
   await b.settle();
   assert.deepEqual(sentNoIds(b), [['card-tag', { key: 'w/T1', tag: 'perf', on: false }]]);
+});
+
+// [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
+test("a card's menu offers Add reviewer, which opens the card on its Reviewers row's search; a hit adds that person, and an extra's × asks first, then removes them", async () => {
+  const extra = { reviewers: ['Ann', 'Zoe'], extraReviewers: [{ id: 'rzoe', name: 'Zoe' }] };
+  const cards = [workCard('T1', { bumpable: false, ...extra }), workCard('T2', { bumpable: false, reviewers: [], extraReviewers: null }), workCard('D1', { lane: 'done', bumpable: false, ...extra })];
+  const reviewers = [{ id: 'rann', name: 'Ann', github: 'ann', picked: true }, { id: 'rbob', name: 'Bob', github: 'bobby', picked: false }, { id: 'rzoe', name: 'Zoe', github: 'zoe', picked: false }];
+  const b = boardOnDom({ open: ['w/T2', 'w/D1'], board: { ...boardOf(cards), reviewers }, threads: {}, confirm: true });
+  await b.settle();
+  const card = (key) => b.root.querySelector(`details.item[data-key="${key}"]`);
+  const menu = () => b.root.querySelector('#cardMenu');
+  const more = (key) => b.page.fire(b.root, 'click', { target: card(key).querySelector('button[data-card-menu]') });
+  const labels = (key) => card(key).querySelectorAll('.detail dt').map((dt) => dt.textContent);
+  assert.equal(labels('w/T2').includes('Reviewers'), false, 'a board that opens no PRs has no Reviewers row');
+  assert.equal(labels('w/D1').includes('Reviewers'), false, 'nor has a Done card');
+  more('w/T2');
+  assert.equal(menu().querySelector('button[data-card-reviewers]'), null);
+  more('w/T1');
+  b.page.fire(b.root, 'click', { target: menu().querySelector('button[data-card-reviewers="w/T1"]') });
+  await b.settle();
+  const field = () => card('w/T1').querySelector('[data-add-field="reviewers"]');
+  assert.deepEqual([card('w/T1').open, Boolean(field()), menu().hidden], [true, true, true]);
+  assert.deepEqual(labels('w/T1').slice(0, 3), ['Tags', 'Reviewers', 'Related to']);
+  const picks = () => [...card('w/T1').querySelectorAll('[data-add-pick]')].map((h) => h.dataset.addPick);
+  assert.deepEqual(picks(), ['rbob'], "neither the board's pick nor the card's extra is offered");
+  field().value = 'bobby';
+  b.page.fire(b.root, 'input', { target: field() });
+  assert.deepEqual(picks(), ['rbob'], 'a GitHub login finds them');
+  b.page.fire(b.root, 'click', { target: card('w/T1').querySelector('[data-add-pick="rbob"]') });
+  await b.settle();
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-reviewer', { key: 'w/T1', reviewer: 'rbob', name: 'Bob', on: true }]);
+  const removes = () => card('w/T1').querySelectorAll('button[data-add-row="reviewers"]').map((x) => x.dataset.chipRemove);
+  assert.equal(removes().includes('rann'), false, "the board's own pick has no ×");
+  b.page.fire(b.root, 'click', { target: card('w/T1').querySelector('button[data-chip-remove="rzoe"]') });
+  await b.settle();
+  assert.deepEqual([b.confirms.at(-1), sentNoIds(b).at(-1)], ['Remove the reviewer Zoe from T1?', ['card-reviewer', { key: 'w/T1', reviewer: 'rzoe', name: 'Zoe', on: false }]]);
 });
 
 // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md

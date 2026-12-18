@@ -162,6 +162,8 @@ export const TOOLS = {
       unrelate: TEXT('takes tasks off its Related to'),
       tag: TEXT('tags to put on it, "<tag>,<tag>"'),
       untag: TEXT('tags to take off it'),
+      reviewer: TEXT('on the owner\'s word, people of the hub\'s reviewer list to add to its PRs, "<name>,<name>"'),
+      unreviewer: TEXT('added reviewers to take off it'),
       install: TEXT('a device build\'s install URL for its Install button'),
       'install-sha': TEXT('the head the install was built from'),
       'install-label': TEXT('the install button\'s label'),

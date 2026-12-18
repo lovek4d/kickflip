@@ -455,11 +455,13 @@ button.attach:disabled { opacity: .35; }
 .line1 .tag-chip { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: -3px; margin-right: 3px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--text); }
 .line1 .tag-chip.archived { color: var(--muted); opacity: .6; }
 [data-tag-filter] { cursor: pointer; }
-/* The open card's Tags and Related to rows (ui-cards.js searchAddChip): each chip whole with its ×, then a dashed add
-   chip, or, while the row's search is open, its field; all are 28px, so a row is 32px with chips or without
+.grid .add-chip.picked { padding-right: 10px; }
+/* The open card's chip rows (ui-cards.js searchAddChip): each chip whole, then a dashed add chip or its
+   search's field; all are 28px, so a row is 32px with chips or without
    (docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md). */
 .grid .add-chip, .grid .add-open, .grid .add-field { box-sizing: border-box; min-height: 28px; margin: 2px 0; border-radius: 999px; font: inherit; font-size: 13px; vertical-align: middle; }
-.grid .add-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 1px 0 10px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+.grid .add-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 1px 0 10px; border: 1px solid var(--line); border-radius: 14px; overflow-wrap: anywhere; }
+.grid .add-chip > span { min-width: 0; padding: 3px 0; }
 .grid .add-chip button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .grid .add-chip a.card-link { color: var(--text); text-decoration: none; }
 .grid .add-open { display: inline-flex; align-items: center; padding: 0 10px; border: 1px dashed var(--muted); background: none; color: var(--muted); cursor: pointer; }
@@ -480,11 +482,10 @@ button.attach:disabled { opacity: .35; }
 .grid .add-count { flex: none; color: var(--muted); font-size: 12.5px; }
 .grid .add-name { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 /* docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: the Blocked by row's outside refs and its
-   condition wrap whole on a phone, the condition with a smaller radius as it grows to more lines; its search's checking
+   condition wrap whole on a phone; its search's checking
    row is disabled with a spinner, a hit's words under its name, and a refusal red. */
 .grid .add-chip.outside a.card-link { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-.grid .add-chip.cond { padding: 3px 1px 3px 10px; border-radius: 14px; text-align: left; }
-.grid .add-chip.cond > span { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.grid .add-chip.cond > span { line-height: 1.35; }
 .grid .add-chip.cond .word { color: var(--muted); }
 .grid .add-sub { display: block; margin-top: 1px; color: var(--muted); font-size: 12.5px; }
 .grid .add-hit:disabled { cursor: default; color: var(--muted); }

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { miniDom } from './mini-dom.mjs';
 
-const ANN = { id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann', boards: ['Orch', 'Shop'] };
-const BOB = { id: 'rbob', name: 'Bob', slack_user: '', github: 'bob', boards: [] };
+const ANN = { id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann', boards: ['Orch', 'Shop'], cards: [] };
+const BOB = { id: 'rbob', name: 'Bob', slack_user: '', github: 'bob', boards: [], cards: [] };
 
 // Hub settings › Reviewers (board/public/hub-reviewers.js) over a page with no browser. answer(url, body) stands in
 // for the hub's routes; confirm answers BoardDialogs.confirm, each message it was asked kept in asked.
@@ -56,7 +56,7 @@ test('each reviewer shows their Slack person, GitHub login and the boards that p
 });
 
 test('Add searches Slack by name, a tapped member fills the entry, and Add sends it once it has a name and a person', async () => {
-  const grace = { id: 'rgrace', name: 'Grace Hopper', slack_user: 'U5', github: '', boards: [] };
+  const grace = { id: 'rgrace', name: 'Grace Hopper', slack_user: 'U5', github: '', boards: [], cards: [] };
   const p = page({ answer: (url, body) => (url.endsWith('/reviewer-search')
     ? { members: [{ id: 'U5', name: 'Grace Hopper', handle: 'grace' }, { id: 'U6', name: 'Grace Lee' }] }
     : { reviewers: [ANN, BOB, { ...grace, ...body.add, id: 'rgrace', boards: [] }] }) });
@@ -78,7 +78,7 @@ test('Add searches Slack by name, a tapped member fills the entry, and Add sends
 
 test("a search that finds no one says so, and one the connector can't reach falls back to a typed member ID", async () => {
   let reply = { members: [] };
-  const p = page({ answer: (url, body) => (url.endsWith('/reviewer-search') ? reply : { reviewers: [ANN, BOB, { id: 'rcy', ...body.add, boards: [] }] }) });
+  const p = page({ answer: (url, body) => (url.endsWith('/reviewer-search') ? reply : { reviewers: [ANN, BOB, { id: 'rcy', ...body.add, boards: [], cards: [] }] }) });
   await p.type('name', 'Cy');
   await p.tap('[data-find]');
   assert.deepEqual(p.posts.at(-1), ['/_hub/settings/reviewer-search', { name: 'Cy' }], 'with no search typed, the name is searched');
@@ -132,6 +132,15 @@ test('Edit changes a reviewer in place: their row turns into the form, and Save 
   assert.deepEqual(p.posts.at(-1), ['/_hub/settings/reviewers', { edit: { id: 'rann', name: 'Ann Lee', slack_user: 'U1', github: 'ann-lee' } }]);
   assert.match(p.root.textContent, /Ann Lee[^]*Slack U1[^]*GitHub ann-lee[^]*Picked by Orch, Shop/);
   assert.equal(p.root.hasAttribute('data-dirty'), false);
+});
+
+// [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
+test('Remove of someone added to tasks asks first, naming each task', async () => {
+  const p = page({ reviewers: [{ ...BOB, cards: ['Orch: One', 'Shop: Two'] }], answer: () => ({ reviewers: [] }) });
+  assert.match(p.root.textContent, /Added to Orch: One, Shop: Two/);
+  await p.tap('[data-remove="rbob"]');
+  assert.deepEqual(p.asked, ['Remove Bob from this hub’s reviewers?\n\nThey were added to these tasks, which drop them too:\nOrch: One\nShop: Two\n\nThey stop getting PR links and the digest from each.']);
+  assert.deepEqual(p.posts.at(-1), ['/_hub/settings/reviewers', { remove: 'rbob', confirmed: true }]);
 });
 
 test('Remove of someone no board picks sends at once; of someone boards pick asks first, naming them', async () => {

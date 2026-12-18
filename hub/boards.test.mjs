@@ -194,6 +194,19 @@ test('linksOf names each hub link that reaches a board and each that does not', 
   fs.rmSync(path.join(orch.dir, 'data', 'pr-slack.json'));
 });
 
+// [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
+test("an unfinished card's extra reviewers join its board's login map, and its PR alone lacks their link", () => {
+  write(site('extra', 'board.json'), { items: 'data/items.json' });
+  write(site('extra', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'E1', prs: [{ number: 722 }], extra_reviewers: ['rann', 'rcy'] }, { id: 'E2', prs: [{ number: 11 }] },
+    { id: 'E3', lane: 'done', extra_reviewers: ['rbea'] }] });
+  const [extra] = listBoards({ sites: { extra: { dir: site('extra'), port: 1, cmd: boardCmd('extra') } } });
+  assert.deepEqual([extra.reviewers, extra.reviewerLogins], [[], { ann: 'Ann', cy: 'Cy' }]);
+  const open = { at: 'T', state: 'OPEN', isDraft: false };
+  const github = { prs: { 'o/r#722': open, 'o/r#11': open }, lastCheck: { at: 'T', boards: ['extra'] } };
+  const slack = linksOf(extra, { github, settings: { nightly: '02:00' }, wakes: {}, listen: 'listening', faults: {} }).find((l) => l.link === 'slack');
+  assert.deepEqual([slack.ok, slack.detail], [false, '#722 has no link for Ann.']);
+});
+
 test('a broken link reads settling until it has stayed broken past its grace period, then broken', () => {
   const orch = listBoards().find((b) => b.route === 'orch');
   const settings = { nightly: '02:00' };

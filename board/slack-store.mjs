@@ -9,8 +9,8 @@ import { ticketBadge } from '../tickets/tickets.mjs';
 import { boardConfig, editJSON, itemSources, readEvents, readJSON } from './files.mjs';
 import { prSize } from '../hub/pr-report.mjs';
 import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
-import { reviewTime } from './review.mjs';
-import { pickedReviewers, sameName } from '../shared/reviewer-list.mjs';
+import { reviewersOn, reviewTime } from './review.mjs';
+import { pickedReviewers, readReviewerList, sameName } from '../shared/reviewer-list.mjs';
 import { readiness } from '../hub/readiness.mjs';
 import { readSlack, slackDay, slackMarkdown } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
@@ -21,8 +21,13 @@ import { builtBoard, builtCards } from './snapshot.mjs';
 import { boardRepoOf, boardTarget, settingsOf, storedTickets } from './settings.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
-// The board's picked reviewers with a Slack member: the ones its PR links, digests and day threads go to.
-const slackReviewers = (cfg) => pickedReviewers(cfg).filter((r) => r.slack_user);
+// The reviewers with a Slack member, the ones PR links, digests and day threads go to: (item) → the board's picks and
+// that card's extras (review.mjs reviewersOn).
+function slackReviewers(cfg) {
+  const list = readReviewerList();
+  const picked = pickedReviewers(cfg, list);
+  return (item) => reviewersOn(item, picked, list).reviewers.filter((r) => r.slack_user);
+}
 
 // docs/adr/2026-11-07-0300-slack-sends-hang-off-prs-and-go-out-from-the-hub-tick.md,
 // docs/adr/2026-11-11-1600-review-posts-go-into-one-day-thread-per-board.md,
@@ -148,11 +153,11 @@ export async function reviewDue(site, options) {
   const built = await builtCards(site);
   // Each PR's first card with its ticket, and the reviewers of every card holding it.
   const cards = new Map();
-  const people = slackReviewers(cfg);
-  const githubOf = new Map(people.map((r) => [r.name, r.github]));
+  const reviewersOf = slackReviewers(cfg);
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, {});
     for (const item of itemFile.items || []) {
+      const people = reviewersOf(item);
       const ticket = ticketOfCard(cfg, item, boardRepoOf(site, itemFile));
       for (const p of cardPRs(item, boardRepoOf(site, itemFile))) {
         const pr = prKeyOf(p);
@@ -174,9 +179,10 @@ export async function reviewDue(site, options) {
     const card = cards.get(pr);
     if (!gh || !card) continue;
     const follow = (name, message, reply) => {
-      if (!message.ts || !card.people.some((r) => r.name === name)) return;
+      const person = card.people.find((r) => r.name === name);
+      if (!message.ts || !person) return;
       const at = { pr, reviewer: name, ...(reply === undefined ? {} : { reply }), channel: message.channel || rec.links[name].channel, ts: message.ts };
-      const kind = prKind(gh, githubOf.get(name));
+      const kind = prKind(gh, person.github);
       if (kind && !reactionsOf(message).some((r) => r.kind === kind)) reactions.push({ ...at, kind });
     };
     for (const [name, link] of Object.entries(rec.links)) follow(name, link);
@@ -204,28 +210,35 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
   const cfg = await boardConfig(site);
   const cache = await readJSON(githubStateFile(), {});
   const record = await readPRSlack(site);
-  const people = slackReviewers(cfg);
-  const reviewers = new Map(people.map((r) => [r.name, { name: r.name, slack_user: r.slack_user, dm: r.dm, items: [] }]));
+  const reviewersOf = slackReviewers(cfg);
+  const reviewers = new Map();
+  const digestFor = (r) => {
+    if (!reviewers.has(r.name)) reviewers.set(r.name, { name: r.name, slack_user: r.slack_user, dm: r.dm, items: [] });
+    return reviewers.get(r.name);
+  };
+  // The board's picks come first, then the extras of its cards, whose digests hold only those cards' PRs.
+  reviewersOf({}).forEach(digestFor);
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, {});
     for (const item of itemFile.items || []) {
       if (item.lane === 'done') continue;
       const key = `${source.slug}/${item.id}`;
       const prs = cardPRs(item, boardRepoOf(site, itemFile));
+      const people = reviewersOf(item);
       // When the card went into review, as the In review lane's time line reads it (domain.mjs reviewSince): its first link sent to any reviewer.
       const sentAt = prs.flatMap((p) => Object.values(record[prKeyOf(p)]?.links || {})).map((l) => reviewTime(l.ts)).filter(Boolean).sort()[0];
       const since = item.review_since || sentAt || item.merge_ready?.at || item.pushed?.at || item.created || '';
       for (const p of prs) {
         const pr = prKeyOf(p);
         const gh = routeRecord(cache.prs, pr);
-        for (const r of people) if (linkOwed(gh, record, pr, r.name)) reviewers.get(r.name).linked = true;
+        for (const r of people) if (linkOwed(gh, record, pr, r.name)) digestFor(r).linked = true;
         if (gh?.state !== 'OPEN' || gh.isDraft) continue;
         for (const r of people) {
           if (!waitsOn(gh, r.github)) continue;
           const ts = record[pr]?.links?.[r.name]?.ts || null;
           const age = ts ? (now.getTime() - Number(ts) * 1000) / 86400000 : null;
           const old = age > 2 ? Math.floor(age) : null;
-          reviewers.get(r.name).items.push({ since, key, pr, title: item.title, url: prURL(p), sent_ts: ts, ...(old ? { days_old: old } : {}),
+          digestFor(r).items.push({ since, key, pr, title: item.title, url: prURL(p), sent_ts: ts, ...(old ? { days_old: old } : {}),
             message: prLink(pr, gh, item, { ticket: ticketOfCard(cfg, item, boardRepoOf(site, itemFile)), old }) });
         }
       }
@@ -463,9 +476,17 @@ export async function slackAnswer(site, eventId, words) {
   return { lines: [`queued the answer for ${q.reviewer}'s day thread; the hub posts it within a minute`] };
 }
 
-// The board's reviewer on Slack called name or whose Slack user is name, a leading @ ignored.
-async function reviewerNamed(site, name) {
-  const reviewers = slackReviewers(await boardConfig(site));
+// The reviewer on Slack called name or whose Slack user is name, a leading @ ignored: one the board picks, or an extra on
+// one of its cards, only those holding the PR pr when given.
+async function reviewerNamed(site, name, pr) {
+  const extra_reviewers = [];
+  for (const source of await itemSources(site)) {
+    const itemFile = await readJSON(source.file, {});
+    for (const item of itemFile.items || []) {
+      if (!pr || cardPRs(item, boardRepoOf(site, itemFile)).some((p) => prKeyOf(p) === pr)) extra_reviewers.push(...(item.extra_reviewers || []));
+    }
+  }
+  const reviewers = slackReviewers(await boardConfig(site))({ extra_reviewers });
   const wanted = String(name).replace(/^@/, '');
   return reviewers.find((r) => sameName(r.name, wanted) || r.slack_user === wanted)
     || fail(`no reviewer "${name}" on this board; its reviewers are ${reviewers.map((r) => r.name).join(', ') || 'none'}`);
@@ -498,7 +519,7 @@ export async function slackLink(site, pr, to, { now = new Date(), readPR = prSiz
   const ref = parsePRRef(String(pr).replace(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/, '$1#$2')) || fail(`"${pr}" is no PR: give owner/repo#n, a PR URL or a number in the board's repo`);
   const repo = ref.repo || boardRepoOf(site, {}) || fail(`"${pr}" names no repo and this board has none: give owner/repo#n`);
   const key = prKeyOf({ repo, number: ref.number });
-  const reviewer = await reviewerNamed(site, to);
+  const reviewer = await reviewerNamed(site, to, key);
   if (held((await readPRSlack(site))[key]?.links?.[reviewer.name])) fail(`already sent ${key} to ${reviewer.name}`);
   const cfg = await boardConfig(site);
   let card = {};

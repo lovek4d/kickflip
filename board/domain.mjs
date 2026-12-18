@@ -15,7 +15,8 @@ import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import fs from 'node:fs';
 import { ticketBadge, ticketIn } from '../tickets/tickets.mjs';
-import { prLinks, reviewTime } from './review.mjs';
+import { prLinks, reviewersOn, reviewTime } from './review.mjs';
+import { ROW_TAPS } from './row-taps.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
@@ -234,7 +235,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines while a land waits its turn or a lander takes it over, which leave the card merging.
 const STILL_MERGING = ['lander-handoff', 'land-waiting', 'test-waiting'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, boardReviewers, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landUnpushed, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landUnpushed, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
@@ -280,7 +281,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const replyAt = reopenAt ? said.filter((m) => String(m.ts) > doneAt && (m.state === 'waiting' || m.state === 'working')).map((m) => String(m.ts)).sort()[0] || null : null;
   const ownerPending = Boolean(replyAt);
   const key = `${slug}/${it.id}`;
-  const reviewers = boardReviewers;
   const sentAt = Object.fromEntries(Object.entries(prLinks(prSlack, prs)).map(([name, link]) => [name, reviewTime(link.ts)]));
   const inReviewSince = Object.values(sentAt).filter(Boolean).sort()[0] || null;
   const lastTs = [...thread.map((m) => m.ts), ...events.map((e) => e.ts)].sort().pop() || null;
@@ -425,7 +425,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     ticket: ticketOf(tickets, it.ticket, { repo }),
     ticketSource: tickets?.source || null,
     pr: views[least] || null, prs: views,
-    reviewers: reviewers.map((r) => r.name), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
+    reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
     threadCount: thread.length + events.length, lastTs, othersAt,
     grilling: planningOf('grill', events, agents, askedAt), prototyping: planningOf('prototype', events, agents, askedAt), researching: planningOf(RESEARCH, events, agents, askedAt),
@@ -1142,6 +1142,8 @@ export const COMMANDS = {
   'script-ran': 'Ran the script', 'script-declined': 'Declined the script',
   // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag put on or taken off, its line naming the tag.
   tagged: 'Tagged', untagged: 'Untagged',
+  // An extra reviewer put on or taken off (card-reviewers.mjs), its line naming them.
+  'reviewer-added': 'Added reviewer', 'reviewer-removed': 'Removed reviewer',
   // docs/adr/2026-12-02-0800-a-tag-archive-tap-records-its-send-id-in-the-thread-of-the-card-it-came-from.md
   'tag-archived': 'Archived tag', 'tag-restored': 'Restored tag',
   // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell set or taken off.
@@ -1159,7 +1161,7 @@ export const COMMAND_TONES = {
   discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
   created: 'blue', 'created-from': 'blue', 'blocked-by': 'blue', unblocks: 'blue',
   bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
-  tagged: 'grey', untagged: 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
+  tagged: 'grey', untagged: 'grey', 'reviewer-added': 'grey', 'reviewer-removed': 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
   'blocker-removed': 'blue', 'blocks-removed': 'blue', 'blocked-until': 'blue', 'until-cleared': 'blue', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
 };
 // A tap that asks for a planner, and the brief it owes.
@@ -1556,7 +1558,7 @@ export function buildBoard(snapshot) {
         said: msgs.filter((m) => m.who === 'love' && !(m.via === 'slack' && m.by) && (m.kind === 'item-message' || m.kind === 'owner-answer')),
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
-        prSlack: snapshot.prSlack || {}, boardReviewers: snapshot.reviewers || [], now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
+        prSlack: snapshot.prSlack || {}, ...reviewersOn(it, snapshot.reviewers, snapshot.hubReviewers), now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
         mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landUnpushed: snapshot.landUnpushed || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       }));
       const card = items[items.length - 1];
@@ -2298,7 +2300,7 @@ export const DONE_KEPT = 100;
 // ui-snapshot.js updateSign, and the pane glance's Landed rows (app-pane.js), which read commit and sortAt.
 // No page file reads `agents`, and the rest are set on a Done card only to be sent.
 export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'pr', 'prs', 'commit',
-  'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ownerNext', 'ask', 'action', 'builder', 'working', 'waitsOn',
+  'review', 'reviewers', 'extraReviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ownerNext', 'ask', 'action', 'builder', 'working', 'waitsOn',
   'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'condition', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
 export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f in it).map((f) => [f, it[f]]));
 
@@ -2364,7 +2366,7 @@ const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-
 // The requests from a question that no round of questions follows, so the tap itself settles the question.
 const SETTLING_REQUESTS = ['visual-request', 'review-request'];
 // The event kinds tapPlan decides.
-export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'card-unbump', 'card-tag', 'card-relate', 'card-block', 'card-bell', 'tag-archive', ...Object.keys(REQUEST_BRIEFS)]);
+export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
 
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
 // What the owner's tap of kind, with its event's data body, does to card (the built card its key names, or undefined
@@ -2436,24 +2438,7 @@ export function tapPlan(card, kind, body) {
   if (kind === 'card-build') return [{ do: 'build' }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
   if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand', first: kind === 'card-bump' }, { do: 'line', command: kind === 'card-bump' ? 'bumped' : 'unbumped' }];
-  // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag's pick or × (card-tag {key, tag, on}) is written to the
-  // item file with its line, a Done card's too, and wakes no session.
-  if (kind === 'card-tag') {
-    const tag = String(body.tag || '');
-    return [{ do: 'record', nothing: `${card?.ref || key} ${body.on ? 'already carries' : 'doesn’t carry'} the tag ${tag}, so nothing changed.`, stops: false }];
-  }
-  // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell (card-bell {key, on}) is
-  // written to the item file with the owner's line, and wakes no session.
-  if (kind === 'card-bell') {
-    return [{ do: 'record', nothing: `${card?.ref || key} ${body.on ? 'already has its bell or is done' : 'has no bell or reminder'}, so nothing changed.`, stops: false }];
-  }
-  // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: a link's pick or × in the open
-  // card's Related to row (card-relate {key, other, on}) is written to the item files with a line in both threads, and
-  // wakes no session.
-  if (kind === 'card-relate') {
-    const other = String(body.other || '');
-    return [{ do: 'record', nothing: `${card?.ref || key} ${body.on ? 'is already related to' : 'isn’t related to'} ${other.slice(other.indexOf('/') + 1)}, so nothing changed.`, stops: false }];
-  }
+  if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](card?.ref || key, body), stops: false }];
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
   // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the
   // owner's line; only a condition put on records an event, which wakes the orchestrator once to check it.
@@ -2466,12 +2451,6 @@ export function tapPlan(card, kind, body) {
     const dep = String(body.dep || '').trim();
     const named = outside(dep) ? dep : dep.slice(dep.indexOf('/') + 1);
     return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
-  }
-  // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md: an Archive or Restore on the tag banner
-  // (tag-archive {key, tag, on}, on archiving) is written to the board's data/tags.json, wakes no session.
-  if (kind === 'tag-archive') {
-    const tag = String(body.tag || '');
-    return [{ do: 'record', nothing: `The tag ${tag} is already ${body.on ? 'archived' : 'restored'}, so nothing changed.`, stops: false }];
   }
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
   // brief, and ends an Implement or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).

@@ -106,6 +106,8 @@
     // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag's pick or × (card-tag) disables nothing; its card
     // draws with the tag put on or taken off at once.
     const picks = new Map();
+    // An extra reviewer's pick or × (card-reviewer) draws the same way.
+    const reviewing = new Map();
     // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: a link's pick or × (card-relate)
     // disables nothing either; both cards draw with the link made or gone at once, as a link shows on both.
     const relinks = new Map();
@@ -123,6 +125,7 @@
       const key = m.key ?? m.fields?.key;
       if (m.failed && key) failed.add(key);
       if (m.kind === 'card-tag' && !m.failed) picks.set(key, [...(picks.get(key) || []), m.fields]);
+      if (m.kind === 'card-reviewer' && !m.failed) reviewing.set(key, [...(reviewing.get(key) || []), m.fields]);
       if (m.kind === 'card-bell' && !m.failed) bells.set(key, m.fields.on ? 'every-stage' : null);
       if (m.kind === 'card-block' && !m.failed) reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
       if (m.kind === 'card-relate' && !m.failed) {
@@ -133,11 +136,12 @@
       if (!act) continue;
       sending.set(key, [...new Set([...(sending.get(key) || []), act])]);
     }
-    if (!sending.size && !picks.size && !relinks.size && !reblocks.size && !bells.size && !failed.size) return items;
+    if (!sending.size && !picks.size && !reviewing.size && !relinks.size && !reblocks.size && !bells.size && !failed.size) return items;
     const { BUTTON, resolvedByOf } = globalThis.BoardUI;
     const resolves = { finish: BUTTON.done, build: BUTTON.implement, merge: BUTTON.merge };
     const same = (a, b) => a.toLowerCase() === b.toLowerCase();
     const picked = (tags, { tag, on }) => (on ? (tags.some((t) => same(t, tag)) ? tags : [...tags, tag]) : tags.filter((t) => !same(t, tag)));
+    const reviewed = (extras, { reviewer, name, on }) => [...extras.filter((r) => r.id !== reviewer), ...(on ? [{ id: reviewer, name }] : [])];
     const byKey = new Map(items.map((i) => [i.key, i]));
     const linked = (related, { other, on }) => {
       const kept = related.filter((l) => l.key !== other);
@@ -162,7 +166,10 @@
       const tags = picks.get(it.key)?.reduce(picked, it.tags || []);
       const related = relinks.get(it.key)?.reduce(linked, it.related || []);
       const blocked = reblocks.get(it.key)?.reduce(reblocked, { blockers: it.blockers || [], condition: it.condition ?? null });
-      const drawn = { ...(tags ? { tags } : {}), ...(related ? { related } : {}), ...blocked, ...(bells.has(it.key) ? { remindWhen: bells.get(it.key) } : {}) };
+      const extraReviewers = reviewing.get(it.key)?.reduce(reviewed, it.extraReviewers);
+      // An extra taken off leaves the card's reviewers too, as one put on has no PR face to draw until the board answers.
+      const reviewers = extraReviewers && it.reviewers.filter((n) => !it.extraReviewers.some((r) => r.name === n) || extraReviewers.some((r) => r.name === n));
+      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...(bells.has(it.key) ? { remindWhen: bells.get(it.key) } : {}) };
       if (!acts) return Object.keys(drawn).length ? { ...it, ...drawn } : it;
       const clears = acts.some((act) => resolves[act] === resolvedByOf(it.action));
       return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null, resolved: it.action } : {}) };

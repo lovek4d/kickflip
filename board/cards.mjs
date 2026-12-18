@@ -29,6 +29,7 @@ import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
 export { retryTicketMove } from './task-ticket.mjs';
 import { dropPR } from './card-pr.mjs';
+import { reviewItem } from './card-reviewers.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
@@ -1446,9 +1447,8 @@ export function archiveTag(site, name, archived) {
 }
 
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),
-// a tag's pick or × (card-tag {key, tag, on}, tagItem), a link's pick or × (card-relate {key, other, on}, relateItem), a
-// blocker's or a condition's (card-block {key, dep or until, on}, blockItem) or a bell (card-bell {key, on}, bellItem),
-// recorded in the item file as the board server takes it, with a thread line; a Done closes the card and unblocks blocked cards as any close does
+// or a row's pick or × (row-taps.mjs, and card-block {key, dep or until, on}), recorded in the item file with a thread
+// line; a Done closes the card as any close does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
 // blocking the card ends its block (blockEnded), unless blockEnds is false: the owner's Implement, whose build is what the
 // block held. A Reopen reopens the card's ticket too, ctx its calls. → the item set result, or null when there is nothing
@@ -1462,6 +1462,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     return changed;
   }
   if (kind === 'card-tag') return tagItem(site, key, { [data.on ? 'tag' : 'untag']: [String(data.tag ?? '')], who: 'love', sendId: data.sendId });
+  if (kind === 'card-reviewer') return reviewItem(site, key, { [data.on ? 'reviewer' : 'unreviewer']: String(data.reviewer ?? ''), who: 'love', sendId: data.sendId });
   if (kind === 'card-bell') return bellItem(site, key, Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-relate') return relateItem(site, key, String(data.other ?? ''), Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-block') return blockItem(site, key, { dep: data.dep, until: data.until, on: Boolean(data.on), sendId: data.sendId });

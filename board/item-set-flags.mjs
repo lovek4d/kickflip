@@ -25,6 +25,8 @@ export const ITEM_SET_SAYS = {
   unrelate: (f) => `unrelated from ${f.unrelate.split(',').join(', ')}`,
   tag: (f) => `tagged ${f.tag.split(',').map((t) => t.trim()).join(', ')}`,
   untag: (f) => `untagged ${f.untag.split(',').map((t) => t.trim()).join(', ')}`,
+  reviewer: (f) => `reviewer ${f.reviewer.split(',').map((r) => r.trim()).join(', ')} added`,
+  unreviewer: (f) => `reviewer ${f.unreviewer.split(',').map((r) => r.trim()).join(', ')} removed`,
   install: () => 'install published',
   'install-sha': null, 'install-label': null,
   'clear-install': () => 'install cleared',
@@ -40,7 +42,7 @@ export const ITEM_SET_SAYS = {
   ref: null,
   working: (f) => (f.working.trim() ? `working: ${f.working.trim()}` : 'working cleared'),
 };
-export const ITEM_SET_FLAGS = ['done', 'status', 'clear-status', 'next', 'clear-next', '...pr', 'unpr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on', 'working', '...ref'];
+export const ITEM_SET_FLAGS = ['done', 'status', 'clear-status', 'next', 'clear-next', '...pr', 'unpr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'reviewer', 'unreviewer', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on', 'working', '...ref'];
 const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((flag) => !(flag in ITEM_SET_SAYS));
 if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
 

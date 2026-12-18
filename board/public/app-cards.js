@@ -3,7 +3,7 @@
 // app-core.js and app-threads.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, mergeButton, installButton, tryButton, tryWords, prName, BUTTON, LINK_ARROW } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, mergeButton, installButton, tryButton, tryWords, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -219,8 +219,9 @@ BoardView.part((B) => {
     // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md: each link row is comma-separated text links that open their cards, oldest first.
     for (const [label, list] of [['Parent', it.parent ? [it.parent] : []], ['Children', it.children], ['Related to', it.related], ['Blocked by', it.blockers], ['Blocks', it.blocks]]) {
       // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: the Tags row, always shown for its + Add tag, sits
-      // above Related to.
+      // above Related to, and the Reviewers row under it on an unfinished card of a board that opens PRs.
       if (label === 'Related to') rows.push(['Tags', BoardUI.tagRow(it, searchOn('tags', it))]);
+      if (label === 'Related to' && takesReviewers(it)) rows.push(['Reviewers', reviewerRow(it, searchOn('reviewers', it))]);
       // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: Related to, always shown for
       // its + Add link, draws its links as chips, as Tags does.
       if (label === 'Related to') rows.push([label, BoardUI.relatedRow(it, searchOn('related', it))]);
@@ -545,10 +546,11 @@ BoardView.part((B) => {
   // An open card's + Add tag or + Add link turns into a search field in its row (ui-cards.js searchAddChip), the hits under
   // it narrowed as the field changes; a hit's tap, or Enter for the first, picks it and closes the field, which Esc, its ×
   // or a tap anywhere else closes too. A chip's × asks to confirm, then takes it off. ADD_ROWS is what each row's hits,
-  // picks and ×s are: a tag is a card-tag {key, tag, on}, a link a card-relate {key, other, on}, a blocker or a
+  // picks and ×s are: a tag is a card-tag {key, tag, on}, a reviewer a card-reviewer {key, reviewer: id, name, on}, a link a card-relate {key, other, on}, a blocker or a
   // condition a card-block {key, dep or until, on}, each through the card's outbox, drawn at once (ui-snapshot.js
   // tapped). An archived tag's hit opens its banner, where Restore is.
   const drawnItems = () => BoardUI.tapped(state.board.items, store.get('outbox', []));
+  const extraOn = (key, id) => menuCard(key).extraReviewers.find((r) => r.id === id);
   const ADD_ROWS = {
     tags: {
       hits: (it, typed) => BoardUI.tagHits(it, BoardUI.boardTags(drawnItems(), state.board.archivedTags), typed),
@@ -558,6 +560,12 @@ BoardView.part((B) => {
       },
       asks: (key, tag) => `Remove the tag ${tag} from ${menuCard(key).ref}?`,
       remove: (key, tag) => B.enqueue(key, { kind: 'card-tag', fields: { tag, on: false } }),
+    },
+    reviewers: {
+      hits: (it, typed) => reviewerHits(it, state.board.reviewers, typed),
+      pick: (key, id) => B.enqueue(key, { kind: 'card-reviewer', fields: { reviewer: id, name: state.board.reviewers.find((r) => r.id === id).name, on: true } }),
+      asks: (key, id) => `Remove the reviewer ${extraOn(key, id).name} from ${menuCard(key).ref}?`,
+      remove: (key, id) => B.enqueue(key, { kind: 'card-reviewer', fields: { reviewer: id, name: extraOn(key, id).name, on: false } }),
     },
     related: {
       hits: (it, typed) => BoardUI.linkHits(it, drawnItems(), typed),
@@ -630,6 +638,14 @@ BoardView.part((B) => {
     const remove = ev.target.closest('button[data-chip-remove]');
     if (remove) removeChip(remove.dataset.addRow, remove.dataset.key, remove.dataset.chipRemove);
     if (add) { openSearch(add.dataset.addOpen, add.dataset.key); return; }
+    // The "…" menu's Add reviewer opens the card on its Reviewers row's search.
+    const reviewers = ev.target.closest('button[data-card-reviewers]')?.dataset.cardReviewers;
+    if (reviewers) {
+      B.focusCard(reviewers);
+      B.saveFragment({ selectedCard: reviewers });
+      openSearch('reviewers', reviewers);
+      return;
+    }
     if (!addSearch) return;
     const pick = ev.target.closest('[data-add-pick]:not([disabled])');
     if (pick) pickHit(pick.dataset.addPick);

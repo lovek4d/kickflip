@@ -6,7 +6,8 @@ import { blockWordsOf } from './domain.mjs';
 import { mergeAnywayOf, mergeBlockers } from './merge-wait.mjs';
 import { fetchPR, reportOf } from '../hub/pr-report.mjs';
 import { allLanded, cardPRs, hasPR, prNames } from '../shared/card-prs.mjs';
-import { pickedReviewers } from '../shared/reviewer-list.mjs';
+import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
+import { reviewersOn } from './review.mjs';
 import { boardConfig } from './files.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { ownerQuote } from './questions.mjs';
@@ -60,7 +61,8 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
   }
   const open = prs.map((p, i) => ({ ...p, ...fetched[i] })).filter(({ view }) => view.state === 'OPEN');
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a card no reviewer is on merges with no approval.
-  const needsApproval = pickedReviewers(await boardConfig(site)).length > 0;
+  const list = readReviewerList();
+  const needsApproval = reviewersOn(item, pickedReviewers(await boardConfig(site), list), list).reviewers.length > 0;
   // Every reason in order, and those of them left to the owner's judgment.
   const reasons = [], judged = [];
   const owners = (reason, cli) => { reasons.push(tapped ? reason : `${reason}: ${cli}`); judged.push(reason); };

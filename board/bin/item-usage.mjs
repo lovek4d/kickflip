@@ -71,6 +71,9 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     [--unrelate <id>,<file>/<id>]   takes tasks off its Related to, on both tasks; neither goes with --related
     [--tag <tag>,<tag>] [--untag <tag>,<tag>]   puts tags on it and takes them off, each a line in its thread; a tag
       is board-only free text, 48 characters at most, the same tag whatever its case
+    [--reviewer <name>,<name>] [--unreviewer <name>,<name>]   adds people of the hub's reviewer list to this task
+      beside the board's own reviewers and takes them off, by name, Slack member ID or GitHub login, each a line in its
+      thread; they get this task's PRs alone, their links and digest. It messages people, so only on the owner's word
     [--install <url> [--install-sha <sha>] [--install-label <text>] | --clear-install]
       a device build the owner installs from the task's Install button, stamped built_at now: itms-services://?action=
       download-manifest&url=https://…/manifest.plist for iOS, an https:// .apk URL for Android. --install-sha is the

@@ -17,7 +17,7 @@ import { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { readTopic } from './topic.mjs';
 import { itemNotes } from './questions.mjs';
 import { opensPRs, settingsOf } from './settings.mjs';
-import { pickedReviewers } from '../shared/reviewer-list.mjs';
+import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { boardAt, githubStateFile } from '../hub/boards.mjs';
 import { limitedUntil } from '../shared/gh.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -198,7 +198,8 @@ async function withArchived(site, entries) {
 
 // The item files, their threads and the board's settings: what buildBoard needs for the cards alone. A board that
 // opens no PRs has no reviewers on its cards; its picks stay in board.json
-// (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). The others' are its picks from the hub's reviewer list.
+// (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). The others' are its picks from the hub's reviewer list,
+// and hubReviewers that list, which a card's extras name (review.mjs reviewersOn), null on a board that opens none.
 async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, files) {
   const data = dataOf(site);
   files ??= await liveFiles(site);
@@ -208,7 +209,8 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
     threadLines[`${slug}/${it.id}`] = await readThreadLog(threadFile(site, `${slug}/${it.id}`));
   })));
   const settings = settingsOf(cfg);
-  return { github, remote, branch, reviewers: opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? pickedReviewers(cfg) : [], fromWaves: cfg.items === 'waves',
+  const hubReviewers = opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? readReviewerList() : null;
+  return { github, remote, branch, reviewers: hubReviewers ? pickedReviewers(cfg, hubReviewers) : [], hubReviewers, fromWaves: cfg.items === 'waves',
     autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, autoBuild: settings.auto_build, tickets: settings.tickets, files, threads: threadLines,
     working: await readWorking(site), delivered: await readDelivered(site), actedOn: await readActedOn(site), topic: await readTopic(site), autoReview: settings.auto_review,
     incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };

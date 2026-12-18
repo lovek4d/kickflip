@@ -69,7 +69,7 @@
     return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
   };
   // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me
-  // (bellItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).
+  // (bellItem), Add reviewer (reviewersItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).
   const LINK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
   // While the board is narrowed to this card's chain (narrowed is app-search.js linkedTo), the item reads on and its
   // tap ends the narrowing, as Unbump undoes Bump.
@@ -77,14 +77,20 @@
     const on = narrowed?.key === key;
     return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-linked="${esc(key)}"${on ? ' data-on' : ''}>${LINK}<span>Linked</span></button>`;
   };
+  // [A card adds extra reviewers from the hub's list](../../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md):
+  // an unfinished card of a board that opens PRs (it.extraReviewers isn't null) takes extra reviewers, and Add reviewer
+  // opens its Reviewers row's search (app-cards.js).
+  const takesReviewers = (it) => Boolean(it.extraReviewers) && it.lane !== 'done';
+  const PERSON = iconText('person', 'current', '');
+  const reviewersItem = (key) => `<button type="button" role="menuitem" data-card-reviewers="${esc(key)}">${PERSON}<span>Add reviewer</span></button>`;
   function cardMenu(it, narrowed = null) {
     const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt), it.sending?.includes('bump')) : '';
-    return bump + bellItem(it) + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
+    return bump + bellItem(it) + (takesReviewers(it) ? reviewersItem(it.key) : '') + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
   }
   function cardActions(it) {
     const buttons = ownerNext(it) + bellButton(it) + bumpButton(it) + (cardMenu(it) ? moreButton(it) : '');
     return `<div class="ask-actions">${buttons}</div>`;
   }
 
-  Object.assign(globalThis.BoardUI, { linkedKeys, hasLinks, cardMenu, cardActions, cardBumpItem, LINK });
+  Object.assign(globalThis.BoardUI, { linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK });
 })();

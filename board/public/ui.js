@@ -173,6 +173,7 @@
     'Ran the script': shape('play'), 'Declined the script': shape('x'),
     'Recommended reply cleared': shape('check'), 'Dismissed the recommended reply': shape('x'),
     Tagged: shape('tag'), Untagged: shape('tag'), 'Archived tag': shape('tag'), 'Restored tag': shape('tag'),
+    'Added reviewer': shape('person'), 'Removed reviewer': shape('person'),
     Reminder: shape('bell'), 'Bell on': shape('bell'), 'Bell off': shape('bell'),
     Reply: shape('reply'),
     Implement: shape('code'),

@@ -3646,6 +3646,16 @@ test("a tag pick in the outbox draws on its card at once, put on or taken off, u
   assert.equal(drawn[0].sending, undefined, 'a tag pick disables no button');
 });
 
+// [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
+test("an extra reviewer's pick or × in the outbox draws on its card at once, disabling nothing; a failed one leaves the card as the board has it", () => {
+  const zoe = { id: 'rzoe', name: 'Zoe' };
+  const items = [{ key: 'w/A1', reviewers: ['Ann', 'Zoe'], extraReviewers: [zoe] }, { key: 'w/B1', reviewers: [], extraReviewers: [] }, { key: 'w/C1', reviewers: [], extraReviewers: [] }];
+  const tap = (key, on, extra = {}) => ({ kind: 'card-reviewer', key, fields: { reviewer: 'rzoe', name: 'Zoe', on }, ...extra });
+  const drawn = ui.tapped(items, [tap('w/A1', false), tap('w/B1', true), tap('w/C1', true, { failed: true })]);
+  assert.deepEqual(plain(drawn.map((i) => [i.reviewers, i.extraReviewers])), [[['Ann'], []], [[], [zoe]], [[], []]]);
+  assert.equal(drawn[0].sending, undefined);
+});
+
 // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
 test("a card with a reminder draws a lit bell on its row before the \"…\", labelled with an orchestrator's one event, and its menu reads Stop notifying me", () => {
   const actions = (it) => workLines({ ...workCard, bumpable: false, ...it }).split('<div class="line1')[0];

@@ -162,17 +162,13 @@ export const COMMANDS = {
     const refs = refsWith(f, [f.text, f.title]);
     if (site && [f.phase, f.title, f.ticket, f['new-ticket']].some((v) => v !== undefined)) await store.refuseUnreadEdit(site, key);
     if (f.done) return (await import('./switch-close.mjs')).closeOnSwitch(site, key, f, options);
-    // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: --tag and --untag are the card's tags alone, set
-    // before the rest of the call's changes.
-    if (f.tag !== undefined || f.untag !== undefined) {
-      const changed = await store.tagItem(site, key, { tag: f.tag, untag: f.untag });
-      if (!changed) throw new BoardError(`${key} ${f.untag === undefined ? 'already carries every tag named' : f.tag === undefined ? 'carries none of the tags named' : 'keeps its tags as they are'}, so nothing changed`);
-      if (Object.keys(f).every((flag) => ['tag', 'untag', 'reply-on'].includes(flag))) return changed;
-    }
+    const { CHIP_FLAGS, setChips } = await import('./item-set-chips.mjs');
+    const changed = await setChips(site, key, f);
+    if (changed && Object.keys(f).every((flag) => [...CHIP_FLAGS, 'reply-on'].includes(flag))) return changed;
     // --working takes the card as the orchestrator's topic with its text (topic.mjs topicAfter).
     if (f.working !== undefined) {
       await store.cardTitleOf(needSite(site, 'item set --working'), key);
-      if (Object.keys(f).every((flag) => ['working', 'tag', 'untag'].includes(flag))) return null;
+      if (Object.keys(f).every((flag) => ['working', ...CHIP_FLAGS].includes(flag))) return null;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
