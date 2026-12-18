@@ -38,6 +38,8 @@ test('a Chrome started by a process in background priority runs at normal priori
   const dir = fs.realpathSync(tempDir('chrome-priority-'));
   const code = `import { execFileSync } from 'node:child_process';
     import { openTab, startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
+    // getpriority(PRIO_DARWIN_PROCESS, 0), by syscall number as background.mjs's LIFT does setpriority: 1 in background priority. A child inherits the flag.
+    const background = Number(execFileSync('/usr/bin/perl', ['-e', 'print syscall(100, 4, 0)'], { encoding: 'utf8' }));
     const chrome = await startChrome(${JSON.stringify(dir)});
     const tab = await openTab(chrome.port);
     await tab.cdp('Runtime.evaluate', { expression: '1' });
@@ -50,10 +52,11 @@ test('a Chrome started by a process in background priority runs at normal priori
     const others = chromes.filter((row) => !renderer(row)).map(pri);
     await tab.close();
     await chrome.stop();
-    console.log(JSON.stringify({ own, renderers, others }));`;
+    console.log(JSON.stringify({ own, background, renderers, others }));`;
   const [command, ...args] = backgroundArgv([process.execPath, '--input-type=module', '-e', code]);
-  const { own, renderers, others } = JSON.parse(execFileSync(command, args, { encoding: 'utf8' }));
-  assert.equal(own, 4, 'the starter is in background priority');
+  const { own, background, renderers, others } = JSON.parse(execFileSync(command, args, { encoding: 'utf8' }));
+  // The flag, not ps's pri: pri is the scheduler's current priority, which a momentary boost can raise above 4 under load.
+  assert.equal(background, 1, `the starter is in background priority (ps pri ${own})`);
   assert.ok(others.length > 0, 'Chrome runs against the profile');
   assert.deepEqual(others.filter((n) => n <= 4), [], `the browser and its helpers are out of background priority: ${others}`);
   // Chrome itself puts a spare or hidden renderer in background priority, so only the tab's has to be out of it.
