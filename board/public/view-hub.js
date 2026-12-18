@@ -40,7 +40,7 @@
     const site = (s) => {
       const busy = restarting.has(s.route);
       const lines = s.lines.length ? `<span class="links">${s.lines.map((l) => `<span><b>${esc(l.link)}</b> ${l.at ? `${esc(l.detail)} <span data-ago="${esc(l.at)}">${esc(BoardUI.ago(l.at))}</span>: ${esc(l.why)}` : esc(l.detail)}</span>`).join('')}</span>` : '';
-      const sub = busy ? RESTARTING : `<span class="st ${esc(s.tone)}">${esc(s.word)}</span>${lines}`;
+      const sub = busy ? RESTARTING : `${globalThis.BoardUI.counted(`st ${s.tone}`, s.word, s.since, '')}${lines}`;
       return (s.restart ? restartRow(s, sub, busy) : row({ icon: s.icon, title: esc(s.title), sub, trail: CHEVRON, href: s.href })) + rememberedHtml(s.remembered);
     };
     return groups.map((g) => `<h2 class="label">${esc(g.label)}</h2>\n<div class="group">${g.sites.map(site).join('')}</div>\n${g.label === 'Boards' ? routedHtml(routed, unsent, open) : ''}`).join('');

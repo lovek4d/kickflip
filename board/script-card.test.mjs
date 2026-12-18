@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
 const context = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-threads.js', 'ui-markdown.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-threads.js', 'ui-markdown.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const ui = context.BoardUI;
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]).replace(/\s+/g, ' ').trim();
@@ -23,8 +23,8 @@ test('a script offer shows where it runs and every line of the script, escaped, 
 });
 
 test('a script offer reads running with its live log, finished with its output folded, failed in red with its tail, declined or replaced, with no buttons', () => {
-  const running = offer({ state: 'running', log: 'script-s1.log' });
-  assert.match(text(running), /Running on mac… Live output/);
+  const running = offer({ state: 'running', since: new Date(Date.now() - 3 * 60000).toISOString(), log: 'script-s1.log' });
+  assert.match(text(running), /Running on mac… \(3m\) Live output/);
   assert.match(running, /href="log\.html\?file=script-s1\.log"/);
 
   const finished = offer({ state: 'finished', exit: 0, ms: 3100, output: 'one\ntwo\n', log: 'script-s1.log' });

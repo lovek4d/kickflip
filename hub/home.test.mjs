@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { siteStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, sidebarPause, heldSite } from './home.mjs';
+import { siteStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, sidebarPause, heldSite, listenSince } from './home.mjs';
 
 test('a failed needs read keeps the last good answer, still counted, and marks it stale only once it is 15 seconds old', () => {
   const good = { working: 1, count: 2, lanes: { review: 1, progress: 0, todo: 0 }, building: false };
@@ -24,6 +24,36 @@ test("a row's status line is data: its status, whether it is stale, and its chip
   assert.deepEqual(statusLine('up', needs, 'listening'), { status: { shape: 'pulse', colour: 'orange', word: 'working' }, stale: true, chips: [] });
   assert.equal(statusLine('up', { ...needs, stale: undefined }, 'listening').stale, false);
   assert.equal(statusLine('up', null, 'listening'), null, 'nothing to say');
+});
+
+// docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
+test('each status carries the start of what it says, from the site, its listening or its own work', () => {
+  const [site, heard, worked, built, red] = [1, 2, 3, 4, 5].map((m) => `2026-12-17T10:0${m}:00.000Z`);
+  const since = (s) => siteStatus({ state: 'up', since: site, heardSince: heard, workingSince: worked, buildingSince: built, ...s }).since;
+  assert.deepEqual(['down', 'starting', 'stopped'].map((state) => since({ state })), [site, site, site]);
+  assert.deepEqual(['logged-out', 'full', 'deaf', 'starting'].map((listen) => since({ listen })), [heard, heard, heard, heard]);
+  assert.equal(since({ mainRed: { branch: 'main', workflow: 'CI', failure: null, since: red } }), red);
+  assert.deepEqual([since({ working: 1 }), since({ building: true })], [worked, built]);
+  assert.deepEqual([since({ listen: 'asleep' }), since({ lessons: 2 })], [undefined, undefined], 'a calm state has no duration');
+  assert.equal(statusLine('down', null, undefined, undefined, undefined, { since: site }).status.since, site);
+});
+
+test("a board's listening dates from its logged-out episode or its outage record, a new board's start from when its session joined", () => {
+  const board = { owner: { since: 'joined' } };
+  assert.equal(listenSince('logged-out', board, { loggedOut: { since: 'episode' } }), 'episode');
+  assert.equal(listenSince('deaf', board, { wake: { down_since: 'down', deaf_since: 'deaf' } }), 'deaf');
+  assert.equal(listenSince('deaf', board, { wake: { down_since: 'down' } }), 'down');
+  assert.equal(listenSince('deaf', board, {}), null);
+  assert.equal(listenSince('starting', board, { wake: { started_at: 'woken' } }), 'woken');
+  assert.equal(listenSince('starting', board, {}), 'joined');
+  assert.equal(listenSince('listening', board, { wake: { down_since: 'down' } }), null);
+});
+
+test("a needs answer passes on when its work began, and drops a start that isn't a time", () => {
+  const at = '2026-12-17T10:00:00.000Z';
+  const read = readNeeds({ items: [], working: 1, building: true, workingSince: at, buildingSince: 'soon' });
+  assert.equal(read.workingSince, at);
+  assert.ok(!('buildingSince' in read));
 });
 
 test('the status word is the most urgent of down, not listening, starting, working, asleep and implementing, every word lowercase', () => {

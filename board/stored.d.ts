@@ -89,7 +89,7 @@ export interface Item {
   worktree?: { path: string; branch?: string; repo?: string };
   briefs?: ItemBrief[];
   gates?: Record<string, string>;
-  release?: { version: string; tag: string; pkg?: string; since: string; state?: string; url?: string; failure?: string };
+  release?: { version: string; tag: string; pkg?: string; since: string; state?: string; state_at?: string; url?: string; failure?: string };
   install?: { url: string; sha?: string; label?: string; built_at?: string };
   unfiled?: boolean;
   recommends?: { id: string; message: string; [field: string]: unknown }[];

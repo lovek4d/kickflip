@@ -75,7 +75,8 @@ export function readLogin({ platform = process.platform, home = os.homedir(), ru
 
 // logged-out-state.json {<route, 'headless' or 'login'>: {since}}: the open logged-out episodes (logged-out.mjs checkLoggedOut).
 export const loggedOutFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'logged-out-state.json');
-export const loggedOutRoutes = (file = loggedOutFile()) => new Set(Object.keys(readJSON(file, {})));
+export const loggedOutEpisodes = (file = loggedOutFile()) => readJSON(file, {});
+export const loggedOutRoutes = (file = loggedOutFile()) => new Set(Object.keys(loggedOutEpisodes(file)));
 
 // ~/.claude/kickflip/claude-login.json {expires_at, seen_at, warned?}: the login the hub last read, seen_at when it first
 // read that expiry (null for the first login it ever read), warned the expiry its day-ahead push went out for.

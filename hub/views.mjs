@@ -23,16 +23,17 @@ const CHECK_HINT = "checks every minute while you're here, every 5 when away";
 // One site's row on the hub page: a word for the site, then each of its board links that isn't passing. links is the
 // board's boards.mjs linksOf, or undefined for a site that isn't a board. A broken link reads amber degraded, since the
 // site still answers; red is for a site that is down (docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md).
+// since is when the word began: the process state's start, or the first of the faults standing on its links.
 export function siteHealth(r, links) {
   const down = { port: 'down · not answering', files: 'down · folder missing' }[r.serves] || 'down · restarting';
-  if (r.state !== 'up') return { tone: r.state === 'down' ? 'down' : 'wait', word: r.state === 'down' ? down : r.state, lines: [] };
+  if (r.state !== 'up') return { tone: r.state === 'down' ? 'down' : 'wait', word: r.state === 'down' ? down : r.state, since: r.since ?? null, lines: [] };
   if (!links) return { tone: 'ok', word: 'up', lines: [] };
   const off = links.filter((l) => !l.ok);
   const broken = off.filter((l) => l.state === 'broken');
   const events = links.find((l) => l.link === 'events');
   const heard = ['asleep', 'starting'].includes(events?.listen) ? events.listen : events?.ok ? 'listening' : 'not listening';
   const word = broken.length ? `degraded · ${heard}` : off.length ? `up · ${heard} · ${off.length} settling` : `up · ${heard} · every link passes`;
-  return { tone: off.length ? 'wait' : 'ok', word, lines: off.map((l) => ({ link: l.link, detail: `${l.state === 'broken' ? '' : 'settling: '}${l.detail}` })) };
+  return { tone: off.length ? 'wait' : 'ok', word, ...(off.length ? { since: (broken.length ? broken : off).map((l) => l.since).sort()[0] ?? null } : {}), lines: off.map((l) => ({ link: l.link, detail: `${l.state === 'broken' ? '' : 'settling: '}${l.detail}` })) };
 }
 
 // builder: the Claude model's word for who builds when Codex doesn't (BUILDER_WORDS).

@@ -1945,12 +1945,12 @@ test('the board snapshot reads try.json, main.json and the auto_build setting', 
   try {
     fs.writeFileSync(config, JSON.stringify({ title: 'T', items: 'data/items.json', slug: 't', auto_build: true }));
     await putWave(JSON.stringify({ items: [{ id: 'A1', title: 'One' }] }));
-    fs.writeFileSync(path.join(site, 'data/try.json'), JSON.stringify({ kind: 'app', main: { sha: 'abcdef123', branch: 'main', slug: 'o/r', at: '2026-11-01', script: true, state: 'ready' }, cards: { 't/A1': { head: 'abc123456', sha: 'abc1234', state: 'running', ahead: 1, script: true } } }));
+    fs.writeFileSync(path.join(site, 'data/try.json'), JSON.stringify({ kind: 'app', main: { sha: 'abcdef123', branch: 'main', slug: 'o/r', at: '2026-11-01', script: true, state: 'ready' }, cards: { 't/A1': { head: 'abc123456', sha: 'abc1234', state: 'running', since: '2026-11-01T00:00:00Z', ahead: 1, script: true } } }));
     fs.writeFileSync(path.join(site, 'data/main.json'), JSON.stringify({ install: { url: 'https://example.com/main.apk' } }));
     await heard(config, path.join(site, 'data/try.json'), path.join(site, 'data/main.json'));
     const served = await (await fetch(`${base}/api/board`)).json();
     assert.deepEqual([served.main.url, served.main.sha], ['https://example.com/main.apk', 'abcdef1']);
-    assert.deepEqual(served.items.find((i) => i.key === 't/A1').try, { kind: 'app', state: 'running', stale: false, url: null, port: null, sha: null, changes: true, script: true, killed: false, autoBuild: true, hostBusy: false });
+    assert.deepEqual(served.items.find((i) => i.key === 't/A1').try, { kind: 'app', state: 'running', since: '2026-11-01T00:00:00Z', stale: false, url: null, port: null, sha: null, changes: true, script: true, killed: false, autoBuild: true, hostBusy: false });
   } finally {
     fs.writeFileSync(config, previous);
     fs.rmSync(path.join(site, 'data/try.json'), { force: true });

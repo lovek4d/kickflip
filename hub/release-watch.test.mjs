@@ -71,7 +71,9 @@ test("the watch reads a release card's tag run and npm: publishing while the run
   assert.equal(board.item('R1').release.state, 'publishing', 'npm has yet to serve it');
   board.world.npm.push('0.19.1');
   await board.watch();
-  assert.deepEqual(board.item('R1').release, { ...release, state: 'published', url: 'https://github.com/o/r/actions/runs/5' });
+  const { state_at: publishedAt, ...published } = board.item('R1').release;
+  assert.deepEqual(published, { ...release, state: 'published', url: 'https://github.com/o/r/actions/runs/5' });
+  assert.ok(Date.parse(publishedAt) > Date.parse(release.since), 'the time of its change of state');
   assert.equal(board.item('R1').lane, 'done');
   assert.deepEqual(board.thread('r/R1').map((l) => [l.line, l.text, l.link]),
     [['release-published', 'Published 0.19.1 to npm', 'https://github.com/o/r/actions/runs/5']]);
@@ -89,11 +91,13 @@ test("a failed tag run marks the card red with the run's link and its first fail
   board.world.logs['44'] = LOG;
   assert.deepEqual(await board.watch(), []);
   const failure = "the digest's day opens at the nightly time (hub/slack.test.mjs:9)";
-  assert.deepEqual(board.item('F1').release, { ...release, state: 'failed', url, failure });
+  const { state_at: failedAt, ...failed } = board.item('F1').release;
+  assert.deepEqual(failed, { ...release, state: 'failed', url, failure });
   assert.deepEqual(board.thread('r/F1').map((l) => [l.line, l.text, l.link]), [['release-failed', `Release 0.19.0 failed: ${failure}`, url]]);
   assert.deepEqual(board.events().map((e) => [e.kind, e.data]), [['release-failed', { key: 'r/F1', version: '0.19.0', url, failure }]]);
   await board.watch();
   assert.equal(board.thread('r/F1').length, 1);
+  assert.equal(board.item('F1').release.state_at, failedAt, 'still failed, it counts from the same time');
   assert.equal(board.events().length, 1);
   assert.equal(board.world.calls.filter((c) => c.startsWith('gh run view')).length, 1, 'the log is read once per failed run');
   // A rerun in progress, then passing, with the version on npm.

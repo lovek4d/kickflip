@@ -146,9 +146,10 @@ export async function loggedOutCards(files, home = os.homedir()) {
 }
 
 // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
-// {<key>: {<run start>: {count, running, failed}}}: the subagents each run of the cards, among the files'
+// {<key>: {<run start>: {count, running, failed, since}}}: the subagents each run of the cards, among the files'
 // liveFiles', started in its own log (run-read.mjs ownLog, its run-log.mjs adapter's subagents), its logs under home: how many, how
-// many still run and how many failed unretried. A run that started none is left out. Only the server reads it, whose
+// many still run, how many failed unretried, and when the first still running started, null with none. A run that
+// started none is left out. Only the server reads it, whose
 // reads of a log carry on from where the last ended; a command's would read every log whole.
 export function subagentCounts(files, home = os.homedir()) {
   const logs = logsDir(home);
@@ -160,7 +161,8 @@ export function subagentCounts(files, home = os.homedir()) {
         const subs = log ? adapterOf(r.kind).subagents(path.join(logs, path.basename(log)), { over: Boolean(r.done) }) : [];
         if (!subs.length) continue;
         const count = (state) => subs.filter((s) => s.state === state).length;
-        (out[`${slug}/${id}`] ||= Object.create(null))[r.started] = { count: subs.length, running: count('running'), failed: count('failed') };
+        (out[`${slug}/${id}`] ||= Object.create(null))[r.started] = { count: subs.length, running: count('running'), failed: count('failed'),
+          since: subs.find((s) => s.state === 'running')?.at ?? null };
       }
     }
   }

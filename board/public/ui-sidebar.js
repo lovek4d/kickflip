@@ -1,11 +1,11 @@
 // The sidebar of every site (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md), drawn from the hub's
 // /_hub/sidebar.json. It needs only ui-page-header.js, loaded before it, for its head, which is the page header itself,
-// ui-progress-bar.js for a starting board's steps and ui-icon-text.js for every status's icon and word: the app shell runs
+// ui-progress-bar.js for a starting board's steps and every live status's duration, and ui-icon-text.js for every status's icon and word: the app shell runs
 // it through sidebar.js, and hub/hub.mjs renders the shell's first sidebar with all four in a vm context.
 // Its links are root-absolute, since every site and hub page sits beside this one on the hub. sidebar.css styles it.
 (function () {
   // ui.js replaces the BoardUI global when it loads after this, so the header renderer is held here.
-  const { header, progressBar, iconText } = globalThis.BoardUI || {};
+  const { header, progressBar, iconText, counted, withCount } = globalThis.BoardUI || {};
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const svg = (paths, size = 17) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const ICONS = {
@@ -23,10 +23,11 @@
   };
   const tile = (key, color) => `<span class="icon sm solid" style="--c:${color}" aria-hidden="true">${svg(ICONS[key])}</span>`;
   // A site row's status line from hub/home.mjs statusLine's data: the lane chips first, on their own line (sidebar.css .lcs),
-  // then its icon and word, and (stale) beside the word (a row with neither word nor chips has no line); a stale line reads flat grey with its pulse stilled.
-  const siteLine = ({ status, stale, chips }) => {
+  // then its icon and word with how long it has run, and (stale) beside the word (a row with neither word nor chips has
+  // no line); a stale line is the last answer kept, not a live one: flat grey with its pulse stilled and no duration.
+  const siteLine = ({ status, stale, chips }, now) => {
     const lanes = chips === null ? '' : `<span class="lcs">${chips.length ? chips.map((c) => `<span class="lc lc-${esc(c.lane)}">${esc(c.text)}</span>`).join('') : '<span>nothing open</span>'}</span>`;
-    const word = status ? iconText(stale ? 'dot' : status.shape, stale ? 'grey' : status.colour, status.word) : '';
+    const word = !status ? '' : stale ? iconText('dot', 'grey', status.word) : counted(`it it-${status.colour}`, status.word, status.since, iconText(status.shape, 'current', ''), now);
     if (!word && !lanes) return '';
     return `<span class="sb-status${stale ? ' stale' : ''}">${word}${word && stale ? '<span class="stale-word">(stale)</span>' : ''}${lanes}</span>`;
   };
@@ -181,7 +182,6 @@
   // then each group folded to its count and total CPU, each orphan with its pid and a Stop held to run (dialogs.js hold).
   // open: the keys of the groups shown open, none as the sheet opens. hours: the window the owner tapped to, one of
   // LOAD_WINDOWS, drawn as the longest the samples reach when they reach less.
-  const ageWords = (s) => (s >= 86400 ? `${Math.floor(s / 86400)}d` : s >= 3600 ? `${Math.floor(s / 3600)}h` : s >= 60 ? `${Math.floor(s / 60)}m` : `${s}s`);
   const tenth = (n) => Math.round(n * 10) / 10;
   const HOUR = 3600_000;
   const LOAD_WINDOWS = [1, 3, 6, 12, 24];
@@ -220,11 +220,6 @@
     return `<div><b class="ls-avg">${tenth(average)}</b><span> average</span></div><div class="ls-sparkbox">${loadLine(values, { mark, hours: shown, now })}`
       + `<span class="ls-axis"><button type="button" class="ls-window" data-window="${next}" aria-label="${what} over the last ${shown}hr; tap for the next window">${shown}hr ago</button><i>now</i></span></div>`;
   }
-  // The age of a process, worded from its start; the sheet's open page counts it on (recountAges).
-  const ageSpan = (startedAt, now) => `<span class="ls-age" data-started="${esc(startedAt)}">${ageWords(Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000)))}</span>`;
-  const recountAges = (root, now = Date.now()) => {
-    for (const el of root.querySelectorAll('[data-started]')) el.textContent = ageWords(Math.max(0, Math.floor((now - Date.parse(el.dataset.started)) / 1000)));
-  };
   const GB = 1024 ** 3;
   // The words under the memory graph: why memory holds the host busy, else its pressure (macOS) or its stalls (Linux).
   const memoryWhy = (m) => m.reason || (m.pressure ? `memory pressure ${m.pressure}` : m.stall == null ? null : `memory stalls ${m.stall}%`);
@@ -250,7 +245,7 @@
     const head = globalThis.BoardUI.sheetHead({ id: 'loadSheetTitle', title: 'Host load', close: 'data-load-close' });
     if (!data) return `<div class="sheet-body">${head}<p class="ls-note" role="status">Reading the host…</p></div>`;
     const load = loadTop(data, { hours, now });
-    const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${ageSpan(r.startedAt, now)}${r.owner ? ` · ${esc(r.owner)}` : ''}${orphan ? ` · pid ${r.pid}` : ''}</span></span>`
+    const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${counted('', [r.owner, orphan && `pid ${r.pid}`].filter(Boolean).join(' · '), r.startedAt, '', now)}</span></span>`
       + `<span class="ls-cpu${r.cpu >= 100 ? ' hot' : ''}">${Math.round(r.cpu)}%</span>`
       + (orphan ? `<button type="button" class="ls-stop" data-stop="${r.pid}" aria-label="Hold to stop ${esc(r.cmd)} (pid ${r.pid})"><span class="hold-fill" aria-hidden="true"></span><span>Stop</span></button></div><p class="ls-refused" role="alert" hidden></p>` : '</div>')
       + '</div>';
@@ -268,14 +263,13 @@
   // A New board is its clone (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md): its
   // starting row's step is always cloning, since s.stepAt, its bar one section filled to git's percent. A course
   // (s.course) clones its source repo or writes lesson 1 (step starting).
-  // The lower row: cloning with its percent, or a course's last session activity (else writing lesson 1), and its
-  // seconds; a course's stalled session's quiet minutes instead
-  // (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md). A host clock ahead of
-  // this device's counts from 0s.
-  function startCaption(s, now = Date.now()) {
-    if (s.stalled) return `stalled · ${Math.max(0, Math.floor((now - Date.parse(s.quietSince)) / 60_000))}m quiet`;
-    const seconds = Math.max(0, Math.floor((now - Date.parse(s.stepAt)) / 1000));
-    return `${s.step === 'cloning' ? `cloning (${s.percent || 0}%)` : s.activity || 'writing lesson 1'} · ${seconds}s`;
+  // The lower row: cloning with its percent, or a course's last session activity (else writing lesson 1), and how long its
+  // step has run; a course's stalled session by how long it has been quiet instead
+  // (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md).
+  function startCaption(s, now) {
+    const caption = (words, since) => (s.course ? counted(`it it-${s.stalled ? 'grey' : 'orange'}`, words, since, iconText('dot', 'current', ''), now) : counted('', words, since, '', now));
+    if (s.stalled) return caption('stalled', s.quietSince);
+    return caption(s.step === 'cloning' ? `cloning (${s.percent || 0}%)` : s.activity || 'writing lesson 1', s.stepAt);
   }
   // What follows a starting course's caption: the red block of the prompt its session waits on (hub/prompts.mjs shown),
   // answered in place (sidebar.js): Allow once, Always and Deny, as a joined board's strip has (ui-prompts.js
@@ -310,7 +304,7 @@
   // data: /_hub/sidebar.json. here: a site's route or a hub page's path without its leading slash. device: this device's push
   // subscription as sidebar.js finds it, 'on' | 'off' | 'blocked' | 'install' (iOS outside the Home Screen app), or
   // null while unknown or unsupported. switching: switch mode shows, each row with its key and the hint on the Boards label.
-  // update: null | 'ready' | 'reloading'.  // now: the time a starting board's seconds count to.
+  // update: null | 'ready' | 'reloading'. now: the time every live status counts to.
   // Whether the Hub row reads busy: the hub's pause.machine.busy (hub/home.mjs sidebarPause).
   const hubBusy = (data) => Boolean(data?.pause?.machine?.busy);
   // Why the host is busy, which the Hub row says while swapping holds work (shared/machine-gate.mjs causeWords).
@@ -336,7 +330,7 @@
     const busy = hubBusy(data);
     // A board under Pause board carries its own pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
     // The hub sends a held board's row already grey paused, a red fault keeping its word (hub/home.mjs heldSite).
-    const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.sub ? siteLine(s.sub) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
+    const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.sub ? siteLine(s.sub, now) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
       // A course whose session is down asks before it opens (sidebar.js resumeCourse).
       attrs: !s.board && s.listen === 'asleep' ? ` data-resume-course="${esc(s.route)}" data-title="${esc(s.title)}"` : '' });
     const boards = sites.filter((s) => s.board);
@@ -349,17 +343,17 @@
       + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub">${s.course ? '/teach failed' : 'failed to start'}</span></span></button>`;
     const courses = (data?.starting || []).filter((s) => s.course).map((s) => (s.failed ? failedRow(s)
       : `<div class="sb-row sb-starting sb-course" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.book, 20)}</span>`
-        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${iconText('dot', s.stalled ? 'grey' : 'orange', startCaption(s, now))}</span>${startExtra(s)}</span></div>`)).join('');
+        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${startCaption(s, now)}</span>${startExtra(s)}</span></div>`)).join('');
     const pending = (data?.starting || []).filter((s) => !s.course).map((s) => (s.failed
       ? failedRow(s)
       : `<div class="sb-row sb-starting" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.cloning, 20)}</span>`
-        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span>${startSteps(s)}<span class="sb-sub sb-step">${esc(startCaption(s, now))}</span></span></div>`)).join('');
+        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span>${startSteps(s)}<span class="sb-sub sb-step">${startCaption(s, now)}</span></span></div>`)).join('');
     const newBoard = `<button type="button" class="sb-row sb-new" data-new-board aria-haspopup="dialog">${plus}<span class="sb-text"><span class="sb-title">New</span></span></button>`;
     const turnOn = device === 'off' ? row({ href: '/_hub/#notifications', icon: tile('bell', 'var(--accent)'), title: 'Turn on notifications', sub: 'Off on this device', cls: 'sb-turnon' })
       : device === 'install' ? row({ href: '/_hub/#notifications', icon: tile('bell', 'var(--accent)'), title: 'Add Claude to your Home Screen', sub: 'Notifications come only to the Home Screen app', cls: 'sb-turnon' })
       : '';
     const usage = sidebarUsage(data?.usage, data?.pause?.week);
-    const hub = data?.hub?.tone === 'down' || data?.hub?.tone === 'wait' ? data.hub : paused ? { tone: 'paused', word: 'paused', detail: pauseUntilWords(data.pause.resets_at) } : busy ? { tone: 'wait', word: 'busy', detail: globalThis.BoardUI.liveFor(data.pause.machine.since, now), why: swappingWhy(data) } : data?.hub;
+    const hub = data?.hub?.tone === 'down' || data?.hub?.tone === 'wait' ? data.hub : paused ? { tone: 'paused', word: 'paused', detail: pauseUntilWords(data.pause.resets_at) } : busy ? { tone: 'wait', word: 'busy', why: swappingWhy(data), since: data.pause.machine.since } : data?.hub;
     const n = data?.notifications || {};
     const lower = (text) => String(text || '').replace(/^\w/, (c) => c.toLowerCase());
     // Notifications that can't reach the owner need them now: red (AGENTS.md).
@@ -371,7 +365,7 @@
     const subs = {
       // The status word, whatever it says, is a button that opens host load (loadSheet; sidebar.js), as the footer's version is a
       // button beside its link; the detail beside it is plain text, and a tap there or on the rest of the row opens the hub page.
-      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc([hub.word, hub.detail].filter(Boolean).join(' '))}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button>${hub.detail ? `<span>${esc(hub.detail)}</span>` : ''}${hub.why ? `<span>${esc(hub.why)}</span>` : ''}</span>` : '')
+      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc([withCount(hub.word, hub.since, now), hub.detail].filter(Boolean).join(' '))}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button>${hub.detail ? `<span>${esc(hub.detail)}</span>` : ''}${hub.since ? counted('', hub.why, hub.since, '', now) : ''}</span>` : '')
         + (notify ? `<span class="sb-status">${notify}</span>` : ''),
     };
     const selected = here.startsWith('_hub') ? '/_hub' : `/${here.replace(/\/$/, '')}`;
@@ -389,5 +383,5 @@
       + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, failedStart, loadSheet, loadTop, loadWindows, recountAges, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, failedStart, loadSheet, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
 })();

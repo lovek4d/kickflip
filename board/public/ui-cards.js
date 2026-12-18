@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, withCount, counted, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -320,7 +320,7 @@
   // is silent keeps its words and colour (domain.mjs builderOf; docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md).
   // One the orchestrator stopped reads the stop's words and how long ago it stopped
   // (docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md).
-  const builderLine = (b) => withCount(b.words, b.stopped ? b.silentSince : b.at);
+  const builderLine = (b, dot) => counted('', b.words, b.stopped ? b.silentSince : b.at, dot);
   // Five bars at the end of an In Progress card's time row: reached phases filled, a running one marked. The phases are
   // store.mjs PHASES (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md,
   // docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md).
@@ -362,34 +362,32 @@
   // A run's status line takes its card's lane colour (style.css): grey in Todo, the phase-bar orange in In Progress, blue in
   // In Review (docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md). A Done card's line keeps the plain orange.
   const tone = (it) => (['todo', 'progress', 'review'].includes(it.lane) ? ` in-${it.lane}` : '');
-  const DOT = globalThis.BoardUI.WORKING_DOT;
   // The wait a card shows (domain.mjs shownWait): its first, but for a PR comment's.
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
   // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working… <what> (workingWord), while it is the
   // orchestrator's topic (working, workingSince), grey in the background, and waiting for orchestrator otherwise.
   function orchestratorStatus(it) {
-    if (it.working) return `<div class="line3 sub agent">${counted(it.background ? 'thinking background' : 'thinking', it.workingWord ? esc(it.workingWord) : 'thinking…', it.workingSince)}</div>`;
-    return `<div class="line3 sub agent${tone(it)} waiting-gray">${esc(withCount('waiting for orchestrator', shownWait(it).since))}</div>`;
+    if (it.working) return `<div class="line3 sub agent">${counted(it.background ? 'thinking background' : 'thinking', it.workingWord || 'thinking…', it.workingSince)}</div>`;
+    return `<div class="line3 sub agent${tone(it)} waiting-gray">${counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
   }
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
   // A verified card's land step (landStep) in its words: a fault or a gone worktree in red, a hold, a block or
   // an open question in grey, a lander starting or running in its lane's colour with the dot.
   function landStatus(it) {
-    const { step, words } = it.land;
-    if (step === 'fault' || step === 'worktree-gone') return `<div class="line3 sub refused">${escText(words)}</div>`;
-    if (step === 'held' || step === 'blocked' || step === 'asking') return `<div class="line3 sub agent waiting-gray">${escText(words)}</div>`;
-    return `<div class="line3 sub agent${tone(it)}">${DOT}${escText(words)}</div>`;
+    const { step, words, since } = it.land;
+    if (step === 'fault' || step === 'worktree-gone') return `<div class="line3 sub refused">${counted('', words, since, '')}</div>`;
+    if (step === 'held' || step === 'blocked' || step === 'asking') return `<div class="line3 sub agent waiting-gray">${counted('', words, since, '')}</div>`;
+    return `<div class="line3 sub agent${tone(it)}">${counted('', words, since)}</div>`;
   }
   // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
   // A stale build's status line and bars keep their lane colour: stale shows only as the footer word. One the
   // orchestrator stopped has no dot.
   function builderStatus(it) {
     // A failed land (domain.mjs builderOf landingOf) reads red until the builder's next line.
-    if (it.builder.loggedOut || it.builder.failed) return `<div class="line3 sub refused">${esc(builderLine(it.builder))}</div>`;
+    if (it.builder.loggedOut || it.builder.failed) return `<div class="line3 sub refused">${builderLine(it.builder, '')}</div>`;
     const classes = `line3 sub agent${it.builder.planner ? ' planner' : ''}${tone(it)}`;
-    if (it.builder.stopped) return `<div class="${classes}">${esc(builderLine(it.builder))}</div>`;
-    return `<div class="${classes}">${DOT}${esc(builderLine(it.builder))}</div>`;
+    return `<div class="${classes}">${builderLine(it.builder, it.builder.stopped ? '' : undefined)}</div>`;
   }
   // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
   // A build only the busy host holds (domain.mjs busyHolds) reads its hold as the live status line, in orange, counting
@@ -497,13 +495,11 @@
   }
   // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md: an ask reads a grey "waiting…" (below), its
   // dot still, until the orchestrator picks it up (the watcher's or the PostToolUse hook's working mark), then
-  // "thinking…", the owner's word, while the orchestrator triages it. Another board's question reads a grey
-  // "waiting…" until then.
-  const PICKUP_WAIT = `<span class="pickup-wait">waiting…</span>`;
-  const THINKING = `<span class="new-thinking">${DOT}thinking…</span>`;
-  const thinking = (since) => (since ? counted('new-thinking', 'thinking…', since) : THINKING);
-  // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: a New task waiting for
-  // pick-up reads a grey "waiting…", its dot still, counting up from when it was asked through the shared duration.
+  // "thinking…", the owner's word, while the orchestrator triages it.
+  const thinking = (since) => counted('new-thinking', 'thinking…', since);
+  // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: what waits for pick-up, a
+  // New task, another board's question or a routed row, reads a grey "waiting…", its dot still, counting up from when
+  // it was asked.
   const pickupWait = (askedAt, word = 'waiting…') => counted('pickup-wait', word, askedAt, '');
   // A handed ask's source line links the card it came from
   // (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md). On a New board whose
@@ -535,7 +531,7 @@
     if (e.question) {
       const q = e.question;
       const away = /^https:/.test(q.from.link) ? ' target="_blank" rel="noopener"' : '';
-      const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : PICKUP_WAIT].join(' · ');
+      const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : pickupWait(e.sent)].join(' · ');
       return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.
@@ -576,7 +572,7 @@
   }
   function unplacedEntry(r) {
     const a = r.answer;
-    const state = a ? 'Answered by Haiku' : r.answerError ? `<span class="routed-fault">Haiku couldn't answer: ${esc(r.answerError)}</span>` : `<span class="routed-trying">${DOT}Haiku is answering…</span>`;
+    const state = a ? 'Answered by Haiku' : r.answerError ? `<span class="routed-fault">Haiku couldn't answer: ${esc(r.answerError)}</span>` : counted('routed-trying', 'Haiku is answering…', r.at);
     const reply = a ? `<div class="routed-reply"><div class="routed-reply-from">Router · Haiku</div><p>${esc(a.text)}</p></div>` : '';
     const slack = !a ? '' : a.slack ? (r.link ? `<a class="routed-slack" href="${esc(r.link)}" target="_blank" rel="noopener">Answer also posted in its Slack thread</a>` : '<span class="routed-slack">Answer also posted in its Slack thread</span>')
       : a.slackError ? `<div class="routed-fault">Couldn't post the answer in its Slack thread: ${esc(a.slackError)}</div>` : '';
@@ -590,8 +586,8 @@
     const to = r.moved || r.to;
     const words = r.moved ? 'Moved to' : r.placed ? 'Placed on' : to?.into ? 'Added to' : 'Routed to';
     const quiet = r.waiting || r.trying;
-    const line = r.waiting ? PICKUP_WAIT
-      : r.trying ? `<span class="routed-trying">${DOT}Trying /${esc(to.route)}…</span>`
+    const line = r.waiting ? pickupWait(r.at)
+      : r.trying ? counted('routed-trying', `Trying /${to.route}…`, r.at)
       : `<a class="new-link" href="${esc(to.href)}" ${dismissRow(r.id)}>${words} <b>/${esc(to.route)}${to.ref ? ` ${esc(to.ref)}` : ''}</b>${to.title ? ` · ${esc(to.title)}` : ''}</a>`;
     const why = r.waiting ? '' : r.moved ? ` — was routed to /${r.to.route}: ${r.reason}` : ` — ${r.reason}`;
     const passedLines = r.trying ? (r.passed || []).map((p) => `<div class="routed-pass"><b>/${esc(p.route)}</b> passed: ${esc(p.reason)}</div>`).join('') : '';
@@ -604,7 +600,7 @@
   function askedEntry(r) {
     const { from, to, answered } = r.asked;
     const mark = answered ? ` ${dismissRow(r.id)}` : '';
-    const state = !answered ? 'queued' : answered.href ? `<a class="new-link" href="${esc(answered.href)}"${mark}>Answered</a>` : 'Answered';
+    const state = !answered ? counted('', 'queued', r.at, '') : answered.href ? `<a class="new-link" href="${esc(answered.href)}"${mark}>Answered</a>` : 'Answered';
     return `<div class="new-entry" data-new="${esc(r.id)}">${answered ? rowActions(r.id) : ''}${newMsg(r.text)}<div class="new-line sub${answered ? ' new-done' : ''}">${newTime(r.at)} · <a class="new-link" href="${esc(to.href)}"${mark}>Asked <b>/${esc(to.route)}</b></a> · ${state}</div>`
       + `<div class="new-line sub new-why">${esc(`/${from.route}${from.ref ? ` ${from.ref}` : ''} · board ask`)}</div></div>`;
   }
@@ -633,11 +629,10 @@
   // card's line, publishing while the hub watches its tag run, published, or its failure, the run linked.
   function releaseLine(r) {
     if (!r) return '';
-    const run = (words) => (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${escText(words)} ${LINK_ARROW}</a>` : escText(words));
-    if (r.state === 'failed') return `<div class="line3 sub refused release">${run(`release v${r.version} failed${r.failure ? `: ${r.failure}` : ''}`)}</div>`;
-    if (r.state === 'published') return `<div class="line3 sub release-published">${run(`published ${r.version}`)}</div>`;
-    if (r.state === 'untagged') return `<div class="line3 sub agent release">${DOT}${run(`waits on tag v${r.version}`)}</div>`;
-    return `<div class="line3 sub agent release">${DOT}${run(`publishing v${r.version}`)}</div>`;
+    const run = (words) => (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${words} ${LINK_ARROW}</a>` : words);
+    if (r.state === 'failed') return `<div class="line3 sub refused release">${run(counted('', `release v${r.version} failed${r.failure ? `: ${r.failure}` : ''}`, r.since, ''))}</div>`;
+    if (r.state === 'published') return `<div class="line3 sub release-published">${run(esc(`published ${r.version}`))}</div>`;
+    return `<div class="line3 sub agent release">${run(counted('', `${r.state === 'untagged' ? 'waits on tag' : 'publishing'} v${r.version}`, r.since))}</div>`;
   }
 
   const RISK_TONES = { low: 'ready', medium: 'notice', high: 'danger' };
@@ -652,12 +647,12 @@
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating, planning prototype
     // or planning visual while the orchestrator writes the brief, generating visual while a visual agent draws, in blue.
     const status = it.busyHold ? busyStatus(it.busyHold)
-      : it.planning && !it.builder ?`<div class="line3 sub agent planner">${DOT}${esc(it.planning)}</div>`
+      : it.planning && !it.builder ? `<div class="line3 sub agent planner">${counted('', it.planning, it.planningSince)}</div>`
       : it.land ? landStatus(it)
-      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${escText(it.rebaseFailed)}</div>` : ''}${orchestratorStatus(it)}`
+      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${counted('', it.rebaseFailed, it.rebaseFailedAt, '')}</div>` : ''}${orchestratorStatus(it)}`
       : it.builder ? builderStatus(it)
-      : it.refusal ? `<div class="line3 sub refused">${escText(it.refusal)}</div>`
-      : it.landStopped ? `<div class="line3 sub">${escText(withCount(it.landStopped.words, it.landStopped.at))}</div>`
+      : it.refusal ? `<div class="line3 sub refused">${counted('', it.refusal, it.refusedAt, '')}</div>`
+      : it.landStopped ? `<div class="line3 sub">${counted('', it.landStopped.words, it.landStopped.at, '')}</div>`
       : it.working ? orchestratorStatus(it)
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${escText(nextWords(it))}</div>` : '';
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row under the status
@@ -690,11 +685,15 @@
     return `<div class="rv-detail">${failure}${text}${links}${acts}</div>`;
   }
   const reviewChipsOf = (c) => [badge('quiet', `from ${esc(c.author)}`), ...c.touches.map((t) => badge(c.state === 'needs' ? 'danger' : 'quiet', `touches ${esc(t.ref)}`)), c.asked ? badge('normal', 'asked you') : ''].join(' ');
-  const reviewWhen = (c) => `${c.state === 'reviewing' ? 'started ' : ''}${ago(c.at)}`;
+  const reviewStatus = (c) => {
+    const cls = `rv-word s-${c.state}`;
+    if (c.state === 'posted') return `<span class="${cls}">${REVIEW_WORDS.posted}</span> · ${esc(ago(c.at))}`;
+    return counted(cls, REVIEW_WORDS[c.state], c.at, c.state === 'reviewing' ? undefined : '');
+  };
   function reviewCard(c, open, words) {
     return `<details class="rv-card" data-review="${c.number}"${open ? ' open' : ''}><summary><span class="status ${REVIEW_DOTS[c.state]}"></span><div class="title-wrap">
       <div class="line1 title">${badge('normal', `PR #${c.number}`)} ${marked(c.title, words)}</div>
-      <div class="line3 sub${c.state === 'reviewing' ? ' agent' : ''}">${c.state === 'reviewing' ? DOT : ''}<span class="rv-word s-${c.state}">${REVIEW_WORDS[c.state]}</span> · ${esc(reviewWhen(c))}</div>
+      <div class="line3 sub${c.state === 'reviewing' ? ' agent' : ''}">${reviewStatus(c)}</div>
       <div class="line2 meta">${reviewChipsOf(c)}</div></div></summary>${reviewDetail(c)}</details>`;
   }
   const reviewLine = (c, open, words) => `<details class="rv-line" data-review="${c.number}"${open ? ' open' : ''}><summary><div class="title">${badge('normal', `PR #${c.number}`)} ${marked(c.title, words)}</div>

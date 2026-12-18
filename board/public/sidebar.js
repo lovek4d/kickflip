@@ -16,9 +16,10 @@
 // → {setHere(route), setData(data), setUpdate(state), checkDevice(), close(), toggle(), keydown(e), pointerdown()}, toggle doing what the
 // logo does, checkDevice reading this device's push subscription again, and keydown and pointerdown taking a framed
 // page's events (view-frame.js), as the document's own
-// A starting board's row (docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md): its seconds
-// tick in place each second, and its running bar beats on every pulse's one clock (ui-progress-bar.js onePulse). When
-// the board joins, its row fades in, and a repaint during the fade carries it on from where it was.
+// A starting board's row (docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md): its running
+// bar beats on every pulse's one clock (ui-progress-bar.js onePulse). When the board joins, its row fades in, and a
+// repaint during the fade carries it on from where it was. Every row's live status counts on in place each half-minute
+// (ui-progress-bar.js recount).
 (function () {
   const DATA_KEY = 'hub:sidebar';
   // app.html reads it before the first paint, so a collapsed rail never shows for a moment.
@@ -51,7 +52,7 @@
     const aside = document.getElementById('sidebar');
     const scrim = document.getElementById('sidebarScrim');
     // ui.js replaces the BoardUI global when it loads after this, so the renderers are held here.
-    const { sidebar, failedStart, loadSheet, startCaption, updateRow, othersWaiting, switchKeys, shortcuts } = globalThis.BoardUI || {};
+    const { sidebar, failedStart, loadSheet, recount, updateRow, othersWaiting, switchKeys, shortcuts } = globalThis.BoardUI || {};
     const none = { setHere() {}, setData() {}, setUpdate() {}, checkDevice() {}, close() {}, toggle() {}, keydown() {}, pointerdown() {} };
     if (!aside || !sidebar) return none;
     if (!data) { try { data = JSON.parse(read(DATA_KEY) || 'null'); } catch { data = null; } }
@@ -85,18 +86,10 @@
     // switching: {opened, started, timer} while switch mode shows, opened when it opened the drawer, started on performance.now().
     let switching = null;
     let painted = false;
-    // joined: when each board that was starting joined, by route, through its fade. ticker: the seconds' interval while
-    // a start runs.
+    // joined: when each board that was starting joined, by route, through its fade.
     const joined = new Map();
-    let ticker = null;
     const startsRunning = () => (data?.starting || []).filter((s) => !s.failed);
-    function tickSteps() {
-      for (const s of startsRunning()) {
-        const caption = aside.querySelector(`[data-starting="${s.route}"] .sb-step`);
-        if (caption) caption.textContent = startCaption(s);
-      }
-    }
-    function paintStarts() {
+    function paintJoined() {
       const now = Date.now();
       for (const [route, at] of joined) {
         const row = now - at < JOIN_MS && aside.querySelector(`a.sb-row[href="/${encodeURIComponent(route)}/"]`);
@@ -104,9 +97,6 @@
         row.classList.add('sb-joined');
         row.style.animationDelay = `-${now - at}ms`;
       }
-      const running = startsRunning().length > 0;
-      if (running && !ticker) ticker = setInterval(tickSteps, 1000); // poll: start-steps
-      if (!running && ticker) { clearInterval(ticker); ticker = null; }
     }
     // The logo's one dot (ui-sidebar.js hubDot) as a class on <html>, which sidebar.css draws; a board page toggles
     // link-offline on <html> and calls BoardUI.repaintLogoDot when it can't reach the host.
@@ -137,7 +127,7 @@
       updateHTML = row;
       const list = aside.querySelector('.sb-scroll');
       if (list) list.scrollTop = top ?? list.scrollHeight;
-      paintStarts();
+      paintJoined();
       painted = true;
       logoCount();
     }
@@ -224,7 +214,7 @@
       const route = link.dataset.resumeCourse;
       const href = link.getAttribute('href');
       if (!(await BoardDialogs.confirm(`${link.dataset.title}: its session is down. Resume it for the next lesson?`))) return;
-      setData({ ...data, sites: data.sites.map((s) => (s.route === route ? { ...s, listen: 'starting', sub: { stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting' } } } : s)) });
+      setData({ ...data, sites: data.sites.map((s) => (s.route === route ? { ...s, listen: 'starting', sub: { stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting', since: new Date().toISOString() } } } : s)) });
       const response = await fetch('/_hub/resume-course', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
       if (!response.ok) await BoardDialogs.notice((await response.json().catch(() => ({}))).error || 'The course could not be resumed.');
       else aside.querySelector(`a.sb-row[href="${CSS.escape(href)}"]`)?.click();
@@ -272,8 +262,8 @@
     }
     // Host load (ui-sidebar.js loadSheet; docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
     // docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it reads /_hub/machine.json as it opens, every group shut,
-    // and again after a Stop, keeping the groups open that were. Every TOP_MS, the page timer's beat, it reads again and
-    // redraws its top alone (ui-sidebar.js loadTop), so a hold or a refusal in the rows stays put. A fold opens or
+    // and again after a Stop, keeping the groups open that were. Every TOP_MS, the page timer's beat, it reads again,
+    // redraws its top alone (ui-sidebar.js loadTop) and counts the rows' ages on, so a hold or a refusal in the rows stays put. A fold opens or
     // shuts its group; the window's label redraws the top at the window it names. Stop is held (dialogs.js hold): held, it waits
     // (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row, and the re-read drops the stopped row; let go
     // sooner, it toasts "Hold to stop".
@@ -282,7 +272,7 @@
       const TOP_MS = 15000;
       const el = BoardUI.makeSheet({
         id: 'loadSheet', labelledBy: 'loadSheetTitle', html: loadSheet(null), centred: true,
-        closed: () => { offHold(); toasts?.destroy(); clearInterval(ticker); clearInterval(topTicker); },
+        closed: () => { offHold(); toasts?.destroy(); clearInterval(topTicker); },
       });
       let data = null;
       let hours = 1;
@@ -348,8 +338,7 @@
           drawTop();
         }
       });
-      const ticker = setInterval(() => BoardUI.recountAges(el), 1000); // poll: load-sheet-ages
-      const topTicker = setInterval(() => read({ top: true }), TOP_MS); // poll: load-sheet-top
+      const topTicker = setInterval(() => { recount(el); read({ top: true }); }, TOP_MS); // poll: load-sheet-top
       read();
     }
     // A failed start's sheet (docs/adr/2026-11-02-2006-a-failed-start-retries-from-its-sheet.md). Dismiss deletes its Starting
@@ -491,6 +480,7 @@
     const checkDevice = () => deviceState().then((d) => { device = d; paint(); });
     paint();
     checkDevice();
+    setInterval(() => { if (!document.hidden) recount(aside); }, 30_000); // poll: sidebar-counts
     // Coming back to a page from the back-forward cache shows the drawer as it was left.
     addEventListener('pageshow', (e) => { if (e.persisted) close(); });
 

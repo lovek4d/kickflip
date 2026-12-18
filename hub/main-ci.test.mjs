@@ -79,7 +79,7 @@ test("a failed run on a board repo's main reddens each of its boards' rows namin
   });
 
   const sites = sidebarSites([{ route: 'app', title: 'App', state: 'up' }, { route: 'other', title: 'Other', state: 'up' }], new Map(), new Set(['app', 'other']), new Map(), new Map(), new Map(), mainRedRoutes());
-  assert.deepEqual(sites[0].sub.status, { shape: 'dot', colour: 'red', word: `main failed test: ${red.failure}` });
+  assert.deepEqual(sites[0].sub.status, { shape: 'dot', colour: 'red', word: `main failed test: ${red.failure}`, since: red.since });
   assert.equal(sites[1].sub, null, 'a board on another repo stays calm');
   assert.equal(heldSite(sites[0], true, null).sub.status.colour, 'red', "a pause never hides it (AGENTS.md's colour order)");
 

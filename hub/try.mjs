@@ -508,11 +508,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
     const { state } = stateOf(board);
     const previous = entryOf(state, key);
-    // since: when the base serve's run started, so a viewer tells a new run from the one it framed. step: the base serve's
-    // start step, running since stepAt, and steps each finished one's ms, for the prototype page's landing
+    // since: when the run started, which its line counts from; a new one tells a viewer the base serve ran anew. step:
+    // its start step, running since stepAt, and steps each finished one's ms, for the prototype page's landing
     // (docs/adr/2026-11-14-1446-a-prototype-pages-landing-shows-its-sites-start-steps.md).
-    const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', ...(isCard(key) ? { at: stamp(), head: sha } : {}),
-      ...(key === BASE_KEY ? { since: stamp(), step: 'building', stepAt: stamp(), steps: [] } : {}) };
+    const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(isCard(key) ? { at: stamp(), head: sha } : {}),
+      ...(key === BASE_KEY ? { step: 'building', stepAt: stamp(), steps: [] } : {}) };
     delete entry.port;
     delete entry.https;
     delete entry.killed;

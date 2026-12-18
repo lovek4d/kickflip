@@ -39,9 +39,9 @@
   // with its duration in its own tone.
   // A PR comment's row names who wrote it and its first words, with a link to it, so it opens nothing itself.
   function waitsList(rows, items, now = Date.now()) {
-    const { esc, liveFor } = BoardUI;
+    const { esc, counted } = BoardUI;
     const cards = new Set(items.map((i) => i.key));
-    const stepOf = (w) => `<span class="waits-step it-${w.tone}">${esc([WAIT_WORDS[w.kind], liveFor(w.since, now)].filter(Boolean).join(' '))}</span>`;
+    const stepOf = (w) => counted(`waits-step it-${w.tone}`, WAIT_WORDS[w.kind], w.since, '', now);
     return `<ul class="waits-list">${rows.map((w) => {
       const comment = w.kind === 'pr-comment';
       const title = comment ? `<strong>${esc(w.who)}</strong>: “${esc(w.words)}” <a href="${esc(w.url)}" target="_blank" rel="noopener">Open comment ↗</a>` : esc(w.title);

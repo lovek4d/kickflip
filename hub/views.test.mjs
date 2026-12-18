@@ -19,10 +19,12 @@ const notify = (s, n) => ({ ...s, notifications: { ...ON, ...n } });
 const status = (now, s, count = 0) => ({ settings: s, hold: hold(now, s), count, nextFlushAt: count ? flushAt(now, s) : null });
 const plain = (v) => JSON.parse(JSON.stringify(v));
 // The hub views wait on ui.js waitOn and draw its BUSY; board/view.test.mjs tests how a waiting control looks.
-// The sheets' header is the board's own (ui-sheet.js sheetHead).
-const SHEET = vm.createContext({ BoardUI: {} });
-vm.runInContext(fs.readFileSync(new URL('../board/public/ui-sheet.js', import.meta.url), 'utf8'), SHEET);
-const BOARD_UI = { sheetHead: SHEET.BoardUI.sheetHead, header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', heldAt: () => async () => false };
+// The sheets' header is the board's own (ui-sheet.js sheetHead), and so is how a live status is drawn
+// (ui-progress-bar.js counted).
+const SHARED = vm.createContext({ BoardUI: {} });
+for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), SHARED);
+const { sheetHead, counted, withCount } = SHARED.BoardUI;
+const BOARD_UI = { sheetHead, counted, withCount, header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', heldAt: () => async () => false };
 // The hub page's outbox (view-hub.js) keeps its tasks in the page's store, their files in attach.js boxes.
 const memoryStore = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
 const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {} });
@@ -535,13 +537,17 @@ test("the hub page lists Boards and Pages apart with each site's health and link
   assert.deepEqual([v.rules, v.host, v.total, v.empty], ['2 rules','mac.ts.net', 3, false]);
   const none = hubView({ now, st: status(now, DEFAULTS), sidebar: { ...sidebar, sites: [] }, rows: [] });
   assert.deepEqual([none.groups, none.empty, none.rules], [[], true, 'None yet']);
-  assert.deepEqual(plain(siteHealth({ state: 'stopped' })), { tone: 'wait', word: 'stopped', lines: [] });
+  assert.deepEqual(plain(siteHealth({ state: 'stopped' })), { tone: 'wait', word: 'stopped', since: null, lines: [] });
   assert.deepEqual(plain(siteHealth({ state: 'up' }, [ok('github'), { ...ok('events'), listen: 'asleep' }])), { tone: 'ok', word: 'up · asleep · every link passes', lines: [] });
-  const fetchFails = { link: 'repo-fetch', ok: false, state: 'broken', detail: "git can't reach origin" };
+  const since = '2026-10-14T09:00:00.000Z';
+  assert.equal(siteHealth({ state: 'down', since }).since, since);
+  const later = { link: 'github', ok: false, state: 'broken', detail: 'no answer', since: '2026-10-14T09:30:00.000Z' };
+  const fetchFails = { link: 'repo-fetch', ok: false, state: 'broken', detail: "git can't reach origin", since };
+  assert.equal(siteHealth({ state: 'up' }, [later, fetchFails, ok('events')]).since, since, 'from the first fault standing');
   assert.deepEqual(plain(siteHealth({ state: 'up' }, [ok('github'), fetchFails, ok('events')])),
-    { tone: 'wait', word: 'degraded · listening', lines: [{ link: 'repo-fetch', detail: "git can't reach origin" }] });
+    { tone: 'wait', word: 'degraded · listening', since, lines: [{ link: 'repo-fetch', detail: "git can't reach origin" }] });
   assert.deepEqual(plain(siteHealth({ state: 'up' }, [ok('github'), { ...fetchFails, state: 'settling' }, ok('events')])),
-    { tone: 'wait', word: 'up · listening · 1 settling', lines: [{ link: 'repo-fetch', detail: "settling: git can't reach origin" }] });
+    { tone: 'wait', word: 'up · listening · 1 settling', since, lines: [{ link: 'repo-fetch', detail: "settling: git can't reach origin" }] });
 });
 
 test("a device that loses its push subscription tells the hub, which forgets it; one that has it is remembered", async () => {

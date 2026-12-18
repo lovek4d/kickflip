@@ -35,9 +35,9 @@ test("one row per card, for its oldest wait the orchestrator owes now, naming th
 
 test('a freshly triaged card reads one row, and a card with two waits reads one', () => {
   const triaged = waitsRows([wait('T-458', 'investigate', 0)]);
-  assert.equal(text(waitsList(triaged, [{ key: 'b/T-458' }])), 'T-458 Task T-458 investigate the task');
+  assert.equal(text(waitsList(triaged, [{ key: 'b/T-458' }])), 'T-458 Task T-458 investigate the task (now)');
   const two = waitsRows([wait('T-458', 'investigate', 1), wait('T-458', 'answer', 0)]);
-  assert.equal(text(waitsList(two, [{ key: 'b/T-458' }])), "T-458 Task T-458 act on the owner's answer");
+  assert.equal(text(waitsList(two, [{ key: 'b/T-458' }])), "T-458 Task T-458 act on the owner's answer (now)");
   assert.equal(text(waitsList(waitsRows([wait('T-1', 'answer', 9), wait('T-1', 'reply', 3)]), [{ key: 'b/T-1' }])), "T-1 Task T-1 act on the owner's answer (9m) act on the owner's reply (3m)");
 });
 
@@ -61,12 +61,12 @@ test("the list keeps the rows' order, each its ref, title, and step in plain wor
     triage('ev-1', 0),
   ];
   const html = waitsList(rows, [{ key: 'b/T-9' }, { key: 'b/T-2' }]);
-  assert.equal(text(html), "T-9 Sidebar <remembers> folds verify the builder's calls (34m) T-2 Task T-2 sort the new task (4m) 2026-11-13 Overnight triage 2026-11-13 run the overnight triage");
+  assert.equal(text(html), "T-9 Sidebar <remembers> folds verify the builder's calls (34m) T-2 Task T-2 sort the new task (4m) 2026-11-13 Overnight triage 2026-11-13 run the overnight triage (now)");
   assert.deepEqual(html.match(/<li[^>]*>/g), ['<li class="waits-row">', '<li class="waits-row">', '<li class="waits-row">']);
   assert.match(html, /<button type="button" class="waits-open" data-wait-open="b\/T-9">/);
   assert.equal((html.match(/data-wait-open=/g) || []).length, 2, 'the triage has no card to open');
-  assert.match(html, /<span class="waits-step it-red">verify the builder&#39;s calls \(34m\)<\/span>/);
-  assert.match(html, /<span class="waits-step it-grey">sort the new task \(4m\)<\/span>/);
+  assert.match(html, /<span class="waits-step it-red"[^>]*>verify the builder&#39;s calls \(34m\)<\/span>/);
+  assert.match(html, /<span class="waits-step it-grey"[^>]*>sort the new task \(4m\)<\/span>/);
   assert.doesNotMatch(html, /it-dot/);
 });
 

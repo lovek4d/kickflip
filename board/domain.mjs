@@ -59,7 +59,7 @@ export const SCRIPT_EVENTS = Object.freeze({ run: 'script-run', result: 'script-
 const SCRIPT_VALUES = Object.values(SCRIPT_EVENTS);
 // An offer's state from its events and the newest offer on its card (live): finished or failed once its result is in,
 // declined, running from the Run tap, waiting while it is the card's newest offer, else replaced by a newer one.
-// → {state, exit?, output?, timedOut?, log?, ms?}
+// → {state, since?, exit?, output?, timedOut?, log?, ms?}
 export function scriptStateOf(offer, events, live) {
   const mine = events.filter((e) => e.data?.id === offer.id);
   const result = mine.find((e) => e.kind === SCRIPT_EVENTS.result);
@@ -68,7 +68,8 @@ export function scriptStateOf(offer, events, live) {
     return { state: exit === 0 ? 'finished' : 'failed', exit, output: output ?? '', timedOut: Boolean(timedOut), died: Boolean(died), log: log ?? null, ms: ms ?? null };
   }
   if (mine.some((e) => e.kind === SCRIPT_EVENTS.decline)) return { state: 'declined' };
-  if (mine.some((e) => e.kind === SCRIPT_EVENTS.run)) return { state: 'running', log: scriptLogName(offer.id) };
+  const ran = mine.find((e) => e.kind === SCRIPT_EVENTS.run);
+  if (ran) return { state: 'running', since: ran.ts, log: scriptLogName(offer.id) };
   return { state: offer.id === live ? 'waiting' : 'replaced' };
 }
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
@@ -304,7 +305,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release
   // holds its card in In Review, publishing or failed, then published waiting on the owner's Done.
   const release = it.release && !tappedDone && landed && lane === 'done'
-    ? { state: it.release.state, version: it.release.version, url: it.release.url || null, failure: it.release.failure || null } : null;
+    ? { state: it.release.state, version: it.release.version, url: it.release.url || null, failure: it.release.failure || null, since: it.release.state_at ?? it.release.since } : null;
   if (stepWaits || release) lane = 'review';
   // A release card waits on its publish, its status line saying how it goes, with no PR or merge to wait on.
   let waitsOn = release ? null : waitsOnOf(lane, pr, builder, Boolean(checkingAt) && lane !== 'done', pushed, skipDraft, { held: mergeReady, needsApproval: reviewers.length > 0 });
@@ -352,6 +353,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // refusal (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !isHoldReason(newest.detail) ? newest.text : null;
+  const refusedAt = refusal ? newest.ts : null;
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
@@ -365,20 +367,20 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const rebasedNext = !rebasing && lastRebase?.to && lastRebase.to === pr?.headRefOid
     ? `Rebased onto ${lastRebase.base || base}, pushed${pr.mergeable === 'MERGEABLE' ? ' · PR is clean again' : ''}` : null;
   // A rebase run that handed back: its newest judgment call says why (headless.mjs rebaseBrief).
-  const rebaseFailed = rebasing && waitsOn === 'checking'
-    ? agents.flatMap((a) => a.calls).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1)?.text ?? null : null;
+  const rebaseCall = rebasing && waitsOn === 'checking' ? agents.flatMap((a) => a.calls).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1) : null;
   // A reviewer's owed brief is the orchestrator's wait alone: the card's status line stays what its work says.
-  const briefing = BRIEF_KINDS.find((k) => k !== REVIEWER && (it.briefs || []).some((b) => b.kind === k && !b.brief)) ?? null;
+  const owed = BRIEF_KINDS.filter((k) => k !== REVIEWER).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
+  const briefing = owed?.kind ?? null;
+  const drawing = agents.find((a) => a.kind === VISUAL && a.started && !a.done);
   // A checked card with nothing left to verify waits to land: its land step (landStep), read from the server's lander
   // for it (landers {<key>: {...entry, alive, limited}}), what holds a launch of its kind (landHeld {<kind>: words}, a
-  // bumped card's from landHeld.bumped) and
-  // what runs.mjs landable skips it for (landSkips {<key>: skip}), as runs.mjs launchLanders reads them; landUnpushed
-  // {<key>: {base, error}} names a land that stopped before origin had it.
+  // bumped card's from landHeld.bumped) and what runs.mjs landable skips it for (landSkips {<key>: skip}); landUnpushed
+  // {<key>: {base, error}} names a land that stopped before origin had it. waitedAt: its newest hold line, else its check.
   const verifiedAt = agents.map((a) => a.verified?.at).filter(Boolean).map(String).sort().at(-1) ?? null;
   const lander = routeRecord(landers, key);
   // The step itself is taken once the board knows what blocks the card (buildBoard landOf).
   const landFrom = waitsOn === 'checking' && verifiedAt && !unverifiedOf(agents)
-    ? { verified: verifiedAt, entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, unpushed: routeRecord(landUnpushed, key) ?? null, held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null } : null;
+    ? { verified: verifiedAt, waitedAt: [verifiedAt, ...thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts))].sort().at(-1), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, unpushed: routeRecord(landUnpushed, key) ?? null, held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null } : null;
   return {
     land: null,
     landFrom,
@@ -404,12 +406,12 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
-    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
+    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
     // excused, and nextInfo when only they fail: ci-fix.mjs redOf.
     nextInfo: Boolean(red?.info) && !(idle && ownerPending),
     redCI: idle && red && !ownerPending ? { pr: prs[least].number, head: pr.headRefOid || null, branch: pr.headRefName || null, failing: [...(pr.failing || [])].sort(), excused: red.excused } : null,
-    rebaseFailed,
+    rebaseFailed: rebaseCall?.text ?? null, rebaseFailedAt: rebaseCall?.at ?? null,
     commit: lane === 'done' && it.landed_sha ? { sha: it.landed_sha.slice(0, 7), url: repo ? `https://github.com/${repo}/commit/${it.landed_sha}` : null } : null,
     branch: it.branch || pr?.headRefName || pushed?.branch || null, pushed: lane === 'done' || stepWaits ? null : pushed,
     mergeReady: lane === 'review' ? mergeReady : null,
@@ -431,7 +433,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // waiting to launch, the kind whose brief the orchestrator owes (briefing), and the card's blue status word for them:
     // the brief's while it is owed, else generating visual while a visual agent draws.
     briefs: it.briefs || [], briefing,
-    planning: briefing ? BRIEF_WORD[briefing] : agents.some((a) => a.kind === VISUAL && a.started && !a.done) ? PLANNER_WORD[VISUAL] : null,
+    planning: owed ? BRIEF_WORD[briefing] : drawing ? PLANNER_WORD[VISUAL] : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the running reviewer's grey row, what it
     // reviews (diff or plan) and since when.
     reviewer: reviewerOf(agents),
@@ -442,7 +444,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     queuedComments: prComments(it).length,
     // The recommended replies waiting on the owner, oldest first; a sent one waits no more (recommend.mjs).
     recommends: (it.recommends || []).filter((r) => !r.sent),
-    waitFacts: waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: closeBound(doneAt, lastReopened), now }),
+    waitFacts: waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed: closeBound(doneAt, lastReopened), now }),
   };
 }
 
@@ -572,8 +574,8 @@ function ownerWaitOf(it) {
 // auto-merge is off, and always on a verified branch held for it), or, ahead of all of them, stalled (a card the
 // orchestrator stalled, cleared by a message in its thread), then script (an offered script waiting on the owner's Run
 // or Decline in its thread). respond, a recommended reply waiting on the owner's answer at its source, comes after
-// every other owner action and before open items, so the card's own taps stay first. The owner's block only stops the automatic pull, so a blocked card has actions
-// like any other (docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md).
+// every other owner action and before open items, so the card's own taps stay first. A blocked card has actions like any
+// other (docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md).
 function actionOf(it, questionById, autoMerge) {
   const thread = `#selectedCard=${encodeURIComponent(it.key)}`;
   // An offered script waits on the owner even on a Done card: a script posted after the merge still needs its Run or Decline.
@@ -684,11 +686,11 @@ export const PROTOTYPE_AGAIN = 'Prototype again';
 
 // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
 // A card only the owner can move on goes to In Review, apart from a Todo card waiting on its questions, which stays in
-// Todo (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md). One Claude still works on, or one already
-// waiting on the reviewers, keeps its lane; either way it carries its action. A card that waits on the owner's Done
-// from its state goes to In Review with its close action (docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md).
-// A card whose only open questions are its builder's deferred asks waits on the owner from where it is, with Open
-// questions and no Action needed (docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md).
+// Todo (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md). One Claude still works on, or one
+// waiting on the reviewers, keeps its lane with its action. A card that waits on the owner's Done from its state goes to
+// In Review with its close action (docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md). A card whose only open
+// questions are its builder's deferred asks stays where it is, with Open questions and no Action needed
+// (docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md).
 // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: a blocked card's Merge shows disabled,
 // mergeBlocked its tooltip naming what blocks it, with no Action needed.
 const MERGE_BLOCKED_NEXT = 'Merges once unblocked';
@@ -724,10 +726,13 @@ export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
 // The words of a land step on the card's status line, as the held and skip lines on its thread read them.
 export const landWordsOf = (step) => LAND_WORDS[step.step].card(step);
 // The card's land step from its landStep inputs (workItem landFrom) and what blocks it; the card's status line reads
-// the step's words (public/ui-cards.js). An unpushed land reads as a fault until its lander runs.
+// the step's words (public/ui-cards.js) from since, the lander's launch or hand-back, else the wait's start. An
+// unpushed land reads as a fault until its lander runs.
 function landOf(it) {
   if (!it.landFrom) return null;
-  const step = landStep({ ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) });
+  const { entry, waitedAt } = it.landFrom;
+  const next = landStep({ ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) });
+  const step = { ...next, since: (['running', 'fault'].includes(next.step) && entry?.at) || waitedAt };
   if (it.landFrom.unpushed && step.step !== 'running') {
     const unpushed = { ...it.landFrom.unpushed, then: step };
     return { ...step, step: 'fault', unpushed, words: LAND_WORDS.unpushed.card({ unpushed }) };
@@ -836,12 +841,10 @@ export function worktreeOf(records = {}) {
 }
 
 // An install builder takes precedence so another running agent cannot hide the install's build state. A phased line
-// ("Testing: <detail>") reads "Testing · <detail>" on the card; a line with no phase, from builder done's note or from
-// before phases, reads as written (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md). Before the
-// first line a build's progress is null, which the card reads as starting, whoever opened the record
-// (docs/adr/2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark.md). While a build runs, its line wins over a running
-// planner's; with only planners running the line is theirs, marked planner
-// (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md).
+// ("Testing: <detail>") reads "Testing · <detail>" on the card; a line with no phase reads as written
+// (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md). Before the first line a build's
+// progress is null, which the card reads as starting. While a build runs, its line wins over a running planner's; with
+// only planners running the line is theirs (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md).
 // The phase the card's latest build reached: its newest phased line since that build started, kept after the build ends,
 // never a planner's (docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md).
 function reachedPhaseOf(agents, lines = []) {
@@ -856,8 +859,7 @@ const stepOf = (phase) => (phase === 'testing' ? 'building' : phase);
 // A run's silence is the time since its newest progress line or movement in its worktree's Claude transcript (moved
 // {<worktree path>: ms}, snapshot.mjs readSnapshot); a run with no readable transcript has its progress lines alone. alive is
 // whether the card's headless process lives (snapshot.mjs readSnapshot alive), null when the board tracks none for it, or
-// 'held' while the board holds its launch for a usage pause: held, never stale, since the board launches it once the
-// pause lifts (runs.mjs reviveHeadless), so it is no wait on the orchestrator.
+// 'held' while the board holds its launch for a usage pause, which is never stale.
 // A live one is never stale; a gone one is stale at once; an untracked one is stale after BUILDER_STALE_AFTER of silence
 // (docs/adr/2026-11-13-2030-stale-is-a-footer-word-after-15-minutes.md).
 // A run the orchestrator stopped (a record's stopped {run, at}, written since that record last started) reads stopped
@@ -1027,8 +1029,8 @@ const actedBy = (q, ts) => resolvedSince(q, ts) && q.resolved !== ANSWERED;
 // question reads requested until a question naming it in round_of (a prototype's) or the grill's next questions on its
 // card (a grill-more's) resolve it
 // (docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md,
-// docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md). answerEvents are owner-answer events and
-// requestEvents prototype-request and grill-more events, oldest first; questions.mjs reads their states to close a card's questions.
+// docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md). answerEvents and requestEvents (those two
+// kinds) come oldest first.
 // reask is the owner's newest reask-request for a resolved question while it is newer than `resolved_at`: question add
 // with reask_of resolves the question again once the session asks it again.
 export function ownerQuestion(q, answerEvents, requestEvents = [], reaskEvents = []) {
@@ -1106,9 +1108,7 @@ function ownerTopics(topics, questions, closed = new Set()) {
   }).filter((t) => t.questions.length);
 }
 
-// An item's thread: Claude's and GitHub's lines, the owner's messages and
-// buttons from the board, and their answers to the item's questions,
-// oldest first. working maps the event ids marked working in data/working.json (bin/wait-events.mjs writes them).
+// An item's thread: Claude's and GitHub's lines, the owner's messages, taps and answers, oldest first. working maps the event ids marked working in data/working.json (bin/wait-events.mjs writes them).
 // Each owner message has a state: replied (Claude replied to its event), answered (a Claude line, or the reply to
 // the thread's ask, came after it), working (marked, neither yet) or waiting. An item-message still working or
 // waiting can be deleted or edited, and shows its latest ask-edited text (docs/adr/2026-10-29-1639-a-pending-ask-can-be-deleted-or-bumped.md)
@@ -1594,13 +1594,13 @@ export function buildBoard(snapshot) {
     const head = run.head || it.pr?.headRefOid;
     const sha = web ? run.sha : it.install?.sha;
     const state = it.builder?.kind === BUILDER_KIND.install ? 'running' : run.state || (kind === 'app' && it.install ? 'ready' : null);
-    it.try = { kind, state, stale: Boolean(sha && head && !String(head).toLowerCase().startsWith(String(sha).toLowerCase())),
+    it.try = { kind, state, since: run.since || null, stale: Boolean(sha && head && !String(head).toLowerCase().startsWith(String(sha).toLowerCase())),
       url: web ? null : it.install?.url || null, port: web && state === 'ready' ? run.https || null : null,
       sha: sha || null, changes: run.ahead > 0, script: run.script === true, killed: run.killed === true, autoBuild, hostBusy: Boolean(snapshot.hostBusy) };
   }
   const run = tries.main;
   const main = run?.script && run.sha ? { slug: run.slug, branch: run.branch || 'main', sha: run.sha.slice(0, 7), at: run.at,
-    kind, state: run.state || null, url: web ? null : snapshot.main?.install?.url || null,
+    kind, state: run.state || null, since: run.since || null, url: web ? null : snapshot.main?.install?.url || null,
     // A web Main rebuilding, or whose new build failed, keeps its old server on the port: serving is that server's commit
     // (hub/try.mjs launchMain).
     port: web ? (run.state === 'ready' ? run.https : run.serving?.https) || null : null,
@@ -1950,11 +1950,13 @@ function needsSummary(needs) {
 
 // The GET /_claude/needs body for a built board (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md).
 export function needsAnswer(b) {
-  const count = (...lanes) => b.items.filter((i) => lanes.includes(i.lane)).length;
+  const count = (lane) => b.items.filter((i) => i.lane === lane).length;
+  const first = (times) => times.filter(Boolean).map(String).sort()[0] ?? null;
+  const open = b.items.flatMap((i) => i.agents || []).filter((a) => !a.done);
   return {
-    items: b.needs.map(({ kind, text, url }) => ({ kind, text, url })), working: b.working, summary: b.needsSummary,
+    items: b.needs.map(({ kind, text, url }) => ({ kind, text, url })), working: b.working, workingSince: first((b.workingOn || []).map((w) => w.since)), summary: b.needsSummary,
     lanes: { review: count('review'), progress: count('progress'), todo: count('todo') },
-    building: b.items.some((i) => (i.agents || []).some((a) => !a.done)),
+    building: open.length > 0, buildingSince: first(open.map((a) => a.started)),
   };
 }
 
@@ -2069,15 +2071,16 @@ export const bumpIn = (items) => {
 };
 
 // For built items in board order and cap the slots the board may fill, read from the lanes alone
-// (docs/adr/2026-12-10-1652-a-pull-reads-only-the-lanes.md): each open card In Progress takes one slot until it lands, whatever runs on it, building, in Orchestrator
-// review, landing, waiting on the owner, paused or stalled, and however many agents, unless a task blocks it
-// or an open owner question waits on (docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md,
+// (docs/adr/2026-12-10-1652-a-pull-reads-only-the-lanes.md): each open card In Progress takes one slot until it lands,
+// whatever runs on it, unless a task blocks it or an open owner question waits on it
+// (docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md,
 // docs/adr/2026-11-16-0400-a-card-waiting-on-the-owners-answer-takes-no-slot.md). A card in any other lane takes none.
-// pullable lists the cards ready to build, in board order, so bumped first and the
-// rest oldest first by creation (docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md, docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-03-1631-the-idle-pull-takes-ready-cards-first.md).
+// pullable lists the cards ready to build, bumped first and the rest oldest first by creation
+// (docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md, docs/adr/2026-11-03-1631-the-idle-pull-takes-ready-cards-first.md).
 // held counts the cards In Progress, and free is the slots left, the cap less held.
-// queue lists the pullable cards the triage doesn't hold, the order the hub's turns take this board's cards in (build-turns.mjs), and pulls the ones that fit the free slots, the bumped ones first (byBump), then the ones blocking a card In Progress (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md,
-// docs/adr/2026-11-05-0802-todo-has-no-queue.md). helpers lists every requested helper, {key, name}: a card's helpers
+// queue lists the pullable cards the triage doesn't hold, the order the hub's turns take them in (build-turns.mjs), and
+// pulls the ones that fit the free slots, bumped first (byBump), then the ones blocking a card In Progress
+// (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md). helpers lists every requested helper, {key, name}: a card's helpers
 // run on its slot. hold lists the cards an unanswered overnight triage names, which the pull leaves. retitle lists the
 // cards ready to build whose title isn't a Conventional subject, which are left out of pullable until retitled. idle
 // says no implementer agent is running and no card waits in Orchestrator review
@@ -2547,7 +2550,7 @@ export function bellStep(items, actions, seen) {
 }
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
-// Every wait an open work card has on the orchestrator, in this order, so one never hides another
+// Every wait an open work card has on the orchestrator, in this order
 // (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md): an open builder ask; an owner answer not acted on;
 // a staged card's judgment (staging); unless the owner owes it an answer, a hand-back with judgment calls not verified (calls) or a checked card with none left
 // (checking); a builder silent past the stale limit, or stopped (stale); a review past seven days, from when it crossed
@@ -2861,15 +2864,14 @@ export function waitTone(wait, now) {
 }
 // One check of the cards idle on the orchestrator, for the stored list (data/orchestrator-waits.json) and the current
 // waits (orchestratorWaits) at now: each entry carries bumped, its last wake. A wait joins the list when
-// its key, kind and since are new, and wakes the session then unless it is already picked up. After that it wakes again
-// once REWAKE_AFTER passes since its last wake, and once picked up,
-// once PICKED_REWAKE_AFTER (DAILY_REWAKE_AFTER for a daily wait) passes since the later of its pickup and its last wake.
-// A wait in another's hands (owedSince null) wakes nothing again, and once owed counts from no earlier than then.
-// Each entry carries tone, restamped on every check, so the stored list changes when a wait crosses a threshold.
-// All the reminders share one clock: while the last one (lastAgain, an ISO time or null) is under REWAKE_AFTER old, due
-// waits stay due and wake nothing, and the next reminder carries every wait due by then. An unread request
-// (REQUEST_KINDS, not picked) keeps its own: it wakes REQUEST_REWAKE_AFTER after its last wake whatever the shared clock
-// says, and its wake leaves that clock where it was.
+// its key, kind and since are new, and wakes the session then unless it is already picked up. It wakes again REWAKE_AFTER
+// after its last wake, or once picked up, PICKED_REWAKE_AFTER (DAILY_REWAKE_AFTER for a daily wait) after the later of
+// its pickup and its last wake. A wait in another's hands (owedSince null) wakes nothing again, and once owed counts
+// from no earlier than then. Each entry carries tone, restamped on every check, so the stored list changes when a wait
+// crosses a threshold. All the reminders share one clock: while the last one (lastAgain, an ISO time or null) is under
+// REWAKE_AFTER old, due waits wake nothing, and the next reminder carries every wait due by then. An unread request
+// (REQUEST_KINDS, not picked) keeps its own: it wakes REQUEST_REWAKE_AFTER after its last wake, and leaves the shared
+// clock where it was.
 // added names each card a joining wait not picked up wakes the session for; opened is each wait that joined, and
 // cleared each stored one gone, with when it was picked up and the check's time
 // (docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md).

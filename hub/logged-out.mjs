@@ -14,7 +14,7 @@ import { loginFailedAt } from './session-activity.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 
 export { loggedOutText } from './login-error.mjs';
-export { loggedOutRoutes } from './claude-login.mjs';
+export { loggedOutEpisodes, loggedOutRoutes } from './claude-login.mjs';
 const HEADLESS_RECENT_MS = 10 * 60_000;
 const WARN_AHEAD_MS = 24 * 3_600_000;
 

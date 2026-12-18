@@ -170,6 +170,12 @@ test("a verified card's status line and its wait on the orchestrator print its l
     const card = board.items[0];
     return { land: card.land?.step, words: card.land?.words, waits: orchestratorWaits(board).map((w) => [w.kind, w.next]) };
   };
+  // Its line counts from the lander's launch, or from the check for a land with no lander of its own.
+  const launched = '2026-11-14T04:00:00Z';
+  const since = (more) => built(more).items[0].land.since;
+  assert.equal(since({}), v);
+  assert.equal(since({ landers: { 'w/A1': { verified: v, at: launched, pid: 7, alive: true } } }), launched);
+  assert.equal(since({ landSkips: { 'w/A1': { step: 'running' } } }), v);
   assert.deepEqual(read({}), { land: 'launch', words: 'Lander starting', waits: [['checking', 'The board launches a lander within a minute to land the verified build']] });
   const dead = { 'w/A1': { verified: v, pid: 7, alive: false, limited: false } };
   assert.deepEqual(read({ landers: dead, landHeld: { claude: 'host busy' } }),
@@ -812,12 +818,12 @@ test("the board session's pending prompts lead Needs you, each a Prompt line car
 test('the needs answer counts open cards by lane and says when a builder works on one', () => {
   const quiet = needsAnswer(board());
   assert.deepEqual(quiet, {
-    items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], working: 0, summary: '1 draft waiting on Ready',
-    lanes: { review: 1, progress: 0, todo: 1 }, building: false,
+    items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], working: 0, workingSince: null, summary: '1 draft waiting on Ready',
+    lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null,
   });
   const started = { label: 'Opus builder', started: '2026-10-23T10:00:00Z' };
   const fixing = needsAnswer(board({ pr: { ...greenDraft, isDraft: false }, agents: { A1: { main: started } } }));
-  assert.deepEqual([fixing.lanes, fixing.building], [{ review: 0, progress: 1, todo: 1 }, true]);
+  assert.deepEqual([fixing.lanes, fixing.building, fixing.buildingSince], [{ review: 0, progress: 1, todo: 1 }, true, started.started]);
   const finished = needsAnswer(board({ agents: { A1: { main: { ...started, done: '2026-10-23T10:30:00Z' } } } }));
   assert.equal(finished.building, false);
   assert.deepEqual(needsAnswer(board({ pr: { ...greenDraft, state: 'MERGED' } })).lanes, { review: 0, progress: 0, todo: 1 });
@@ -2013,14 +2019,14 @@ test('try state maps web and app badges using current worktree heads, keeps lane
     const result = buildBoard({ ...snapshot, try: { kind, cards: { 'w/INT-41': current } } });
     const item = result.items[0];
     assert.equal(item.lane, 'review');
-    assert.deepEqual(item.try, { kind, state: 'ready', stale: false, sha: 'abcdef1', changes: true, script: true, killed: false, autoBuild: false, hostBusy: false, url: kind === 'web' ? null : 'https://m/app.apk', port: kind === 'web' ? 8501 : null });
+    assert.deepEqual(item.try, { kind, state: 'ready', since: null, stale: false, sha: 'abcdef1', changes: true, script: true, killed: false, autoBuild: false, hostBusy: false, url: kind === 'web' ? null : 'https://m/app.apk', port: kind === 'web' ? 8501 : null });
     assert.equal(buildBoard({ ...snapshot, autoBuild: true, try: { kind, cards: { 'w/INT-41': current } } }).items[0].try.autoBuild, true);
     assert.equal(buildBoard({ ...snapshot, hostBusy: true, try: { kind, cards: { 'w/INT-41': current } } }).items[0].try.hostBusy, true);
     assert.equal(buildBoard({ ...snapshot, try: { kind, cards: { 'w/INT-41': { sha: 'abcdef1', head: 'abcdef123', ahead: 2, script: true, killed: true } } } }).items[0].try.killed, true);
     assert.equal(item.install.url, 'https://m/app.apk');
-    const stale = buildBoard({ ...snapshot, try: { kind, cards: { 'w/INT-41': { ...current, head: 'fedcba1', state: 'running' } } } }).items[0];
+    const stale = buildBoard({ ...snapshot, try: { kind, cards: { 'w/INT-41': { ...current, head: 'fedcba1', state: 'running', since: '2026-11-01T00:00:00Z' } } } }).items[0];
     assert.equal(stale.try.stale, true);
-    assert.equal(stale.try.state, 'running');
+    assert.deepEqual([stale.try.state, stale.try.since], ['running', '2026-11-01T00:00:00Z']);
     assert.equal(stale.try.url, kind === 'web' ? null : 'https://m/app.apk');
     assert.equal(stale.try.port, null);
     const done = buildBoard({ ...snapshot, prs: { 'o/r#7': { state: 'MERGED' } }, try: { kind, cards: { 'w/INT-41': current } } }).items[0];
@@ -2033,7 +2039,7 @@ test('main maps the recorded branch, commit time and short sha to its web or pub
   const run = { slug: 'o/r', branch: 'develop', sha: 'abcdef123456', at: '2026-11-01T00:00:00Z', script: true, state: 'ready', https: 8501 };
   for (const kind of ['web', 'app']) {
     const snapshot = { files: [], route: 'orch', try: { kind, main: run }, main: { install: { url: 'https://m/main.apk' } } };
-    assert.deepEqual(buildBoard(snapshot).main, { slug: run.slug, branch: 'develop', sha: 'abcdef1', at: run.at, kind, state: 'ready', url: kind === 'web' ? null : 'https://m/main.apk', port: kind === 'web' ? 8501 : null, serving: null, pull: null, script: '.kickflip/build', log: null });
+    assert.deepEqual(buildBoard(snapshot).main, { slug: run.slug, branch: 'develop', sha: 'abcdef1', at: run.at, kind, state: 'ready', since: null, url: kind === 'web' ? null : 'https://m/main.apk', port: kind === 'web' ? 8501 : null, serving: null, pull: null, script: '.kickflip/build', log: null });
     assert.equal(buildBoard({ ...snapshot, try: { kind, main: { ...run, target: 'ios' } } }).main.script, '.kickflip/build-ios');
     // docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
     assert.equal(buildBoard({ ...snapshot, try: { kind, main: { ...run, target: 'ios', saved: 1763390000000 } } }).main.script, 'scripts/build-ios in kickflip');
@@ -2669,10 +2675,11 @@ test("a landed release card waits in In Review while it publishes, asks for the 
   const close = (ts) => ({ id: 'c' + ts, ts, kind: 'card-done', data: { key: 'w/A1' }, reply: null });
   const card = (release, { events = [], lane = 'done' } = {}) => board({ pr: null, events, item: { lane, lane_at: '2026-11-17T19:00:00Z', closed_at: '2026-11-17T19:00:00Z', release: { version: '0.19.1', tag: 'v0.19.1', since: '2026-11-17T19:00:00Z', ...release } } }).items.find((i) => i.key === 'w/A1');
   const look = (c) => [c.lane, c.waitsOn, c.next, c.action?.kind ?? null, c.finished, c.release];
-  assert.deepEqual(look(card({ state: 'publishing' })), ['review', null, null, null, false, { state: 'publishing', version: '0.19.1', url: null, failure: null }]);
+  assert.deepEqual(look(card({ state: 'publishing' })), ['review', null, null, null, false, { state: 'publishing', version: '0.19.1', url: null, failure: null, since: '2026-11-17T19:00:00Z' }]);
+  assert.equal(card({ state: 'failed', state_at: '2026-11-17T19:20:00Z' }).release.since, '2026-11-17T19:20:00Z', 'from when it reached the state it is in');
   const url = 'https://github.com/o/r/actions/runs/5';
-  assert.deepEqual(look(card({ state: 'published', url })), ['review', 'owner', 'Tap Done', 'close', false, { state: 'published', version: '0.19.1', url, failure: null }]);
-  assert.deepEqual(look(card({ state: 'failed', url, failure: 'a test (a.test.mjs:9)' })), ['review', null, null, null, false, { state: 'failed', version: '0.19.1', url, failure: 'a test (a.test.mjs:9)' }]);
+  assert.deepEqual(look(card({ state: 'published', url })), ['review', 'owner', 'Tap Done', 'close', false, { state: 'published', version: '0.19.1', url, failure: null, since: '2026-11-17T19:00:00Z' }]);
+  assert.deepEqual(look(card({ state: 'failed', url, failure: 'a test (a.test.mjs:9)' })), ['review', null, null, null, false, { state: 'failed', version: '0.19.1', url, failure: 'a test (a.test.mjs:9)', since: '2026-11-17T19:00:00Z' }]);
   assert.equal(card({ state: 'publishing' }).laneSince, '2026-11-17T19:00:00Z');
   // The owner's Done closes it at once, whatever its state.
   for (const state of ['publishing', 'published', 'failed']) assert.deepEqual(look(card({ state }, { events: [close('2026-11-17T20:00:00Z')] })), ['done', null, null, null, true, null], state);

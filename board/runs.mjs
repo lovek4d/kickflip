@@ -25,8 +25,8 @@
 // The run-state files, in data/:
 // - headless-builders.json {<key>: {kind, model, pid, log, relaunched, handedBack?}}: each headless builder launched, pid
 //   null while a hold or a refused claim keeps its launch (docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md).
-// - landers.json {<key>: {verified, pid, log, relaunched, handedBack?, limited?}}: the lander of each verification
-//   (docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md).
+// - landers.json {<key>: {verified, at, pid, log, relaunched, handedBack?, limited?}}: the lander of each verification, at
+//   its launch or hand-back (docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md).
 // - rebases.json {<key>: {conflict, pid, log?, relaunched?, handedBack?, limited?}}: the rebase run of each conflict
 //   (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
 // - queued-planners.json {<key>#<kind>: {kind, kept?, until?}}: the planners a hold, the usage limit or a refused claim
@@ -492,9 +492,8 @@ async function launchBriefed(site, due, io, pass) {
 // stale one. A lander whose process has gone while its own record is still open stopped partway (no open record of
 // the card has a live session, as one resumed beside it would): its card is handed back again (relaunchLander) and takes its step in this pass. A lander the orchestrator stopped (stopped) is
 // neither sent back nor relaunched. A dead lander whose card has no lander open and isn't handed back (landed, archived,
-// or built again) has its entry dropped; relaunchLander would restore an archived card from the archive. A lander is
-// only ever due on a card waiting on the orchestrator's check (handed back, or left in Landing: domain.mjs landLeftAt),
-// so with none waiting and none sent back, landable's read of the wave files is skipped. Bumped cards' landers go first; each runs on its card's own slot
+// or built again) has its entry dropped. A lander is only due on a card waiting on the orchestrator's check (handed
+// back, or left in Landing: domain.mjs landLeftAt), so with none waiting or sent back, landable isn't read. Bumped cards' landers go first; each runs on its card's own slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // The land steps that wait on something: a hold or a skip, which write the card's held line.
 const LAND_WAITS = ['held', 'blocked', 'resuming', 'asking', 'worktree-gone'];
@@ -528,24 +527,25 @@ async function launchLanders(site, items, stopped, io, pass) {
   for (const c of byBump(due, (d) => bump(d.key))) {
     const step = landStep({ verified: c.verified, entry: sent[c.key], alive: sent[c.key]?.alive, limited: sent[c.key]?.limited, skip: landSkipOf(cards.get(c.key), c.skip), held: launchHeldWords(gate, c.kind ?? 'claude', Boolean(bump(c.key))) });
     const inputs = { verified: c.verified, before: kept[c.key] ?? null };
+    const at = new Date().toISOString();
     if (step.step === 'held') pass.held = true;
     if (LAND_WAITS.includes(step.step)) await appendHold(site, c.key, 'held', { words: landWordsOf(step) });
     if (step.step === 'fault' && !kept[c.key].handedBack) {
       io.log({ call: 'lander', key: c.key, result: 'handed back', reason: 'Its lander was relaunched and exited again without landing.', inputs });
       await appendStatus(site, c.key, 'exited-twice', { run: 'lander' });
-      kept[c.key] = { ...kept[c.key], handedBack: true };
+      kept[c.key] = { ...kept[c.key], at, handedBack: true };
     }
     if (step.step !== 'launch') continue;
     const entry = { call: 'lander', key: c.key, reason: step.relaunched ? 'Its lander exited without landing, the first time.' : 'Its build was verified and waits to land.', inputs };
     try {
       const launched = await landByBuilder(site, c, { fresh: step.fresh, launch: io.launch });
       if (!launched) { pass.refused = true; io.log({ ...entry, result: 'claimed elsewhere' }); continue; }
-      kept[c.key] = { verified: c.verified, pid: launched.pid, log: launched.log, relaunched: step.relaunched };
+      kept[c.key] = { verified: c.verified, at, pid: launched.pid, log: launched.log, relaunched: step.relaunched };
       io.log({ ...entry, result: launched.resumed ? 'resumed its builder' : 'launched' });
       await trackLaunch(site, c.key, null);
     } catch (e) {
       io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-      kept[c.key] = { verified: c.verified, pid: null, relaunched: step.relaunched };
+      kept[c.key] = { verified: c.verified, at, pid: null, relaunched: step.relaunched };
       await appendStatus(site, c.key, 'lander-failed', { error: e.message });
     }
   }

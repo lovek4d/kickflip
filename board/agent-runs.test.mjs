@@ -277,7 +277,7 @@ test("readRun gives a run's subagents beside its activity, one with no end stopp
   assert.deepEqual((await readRun(site('orch'), 'w/A1', at(4))).subagents.map((s) => s.state), ['done', 'stopped']);
 });
 
-test("subagentCounts tallies each Claude run's subagents by card and run start: how many, how many run and how many failed", () => {
+test("subagentCounts tallies each Claude run's subagents by card and run start: how many, how many run and since when, and how many failed", () => {
   const sys = (subtype, e) => JSON.stringify({ type: 'system', subtype, ...e });
   const start = (id, description) => sys('task_started', { task_id: `t-${id}`, tool_use_id: id, description, task_type: 'local_agent', written_at: at(5) });
   const end = (id, status) => sys('task_notification', { task_id: `t-${id}`, tool_use_id: id, status, usage: { total_tokens: 1, tool_uses: 1, duration_ms: 1 }, written_at: at(6) });
@@ -293,8 +293,8 @@ test("subagentCounts tallies each Claude run's subagents by card and run start: 
     main: { kind: 'claude', started: at(8), session: { log: plain } },
   } };
   assert.deepEqual(JSON.parse(JSON.stringify(subagentCounts([{ slug: 'w', agents }], home))), { 'w/A1': {
-    [at(2)]: { count: 3, running: 1, failed: 1 },
-    [at(4)]: { count: 2, running: 0, failed: 0 },
+    [at(2)]: { count: 3, running: 1, failed: 1, since: at(5) },
+    [at(4)]: { count: 2, running: 0, failed: 0, since: null },
   } }, "a done run's unended subagent stopped with it, and a run with none is left out");
 });
 

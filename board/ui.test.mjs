@@ -28,8 +28,10 @@ const ago = (hours) => new Date(NOW - hours * 3600000).toISOString();
 const beforeComposer = (chunk) => chunk.split('<div class="composer"')[0];
 const options = (html) => html.split(/<label class="opt"[^>]*>/).slice(1).map(beforeComposer);
 const plain = (v) => JSON.parse(JSON.stringify(v));
-// A sidebar row's grey paused dot and word (ui-icon-text.js iconText).
-const PAUSED = /<span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">paused<\/span>/g;
+// A sidebar row's grey paused dot and word: the Hub row's (ui-icon-text.js iconText) or a board's (ui-progress-bar.js counted).
+const PAUSED = /<span class="it it-grey">(?:<span class="it it-current">)?<span class="it-i it-dot" aria-hidden="true"><\/span>(?:<\/span>|<span class="it-w">)paused<\/span>/g;
+// What a message marked ts waits on, counted from then.
+const waitingSince = (ts) => ui.counted('', 'waiting…', ts, '');
 
 const openPR = { number: 7, url: 'https://github.com/o/repo/pull/7', state: 'OPEN', isDraft: false, status: 'open', checks: { state: 'pass' } };
 
@@ -417,8 +419,8 @@ test("pending boards have muted non-link rows, a failed start keeps its name wit
     { route: 'broken', title: 'Broken', failed: true, error: 'claude --bg failed (1): <Not signed in>' },
   ] };
   const html = ui.sidebar(data, { switching: true });
-  assert.match(html, /<div class="sb-row sb-starting" data-starting="new">.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?cloning \(12%\) · 0s/);
-  assert.match(html, /data-starting="cloning">.*?Cloning board.*?cloning \(0%\) · 0s<\/span>/);
+  assert.match(html, /<div class="sb-row sb-starting" data-starting="new">.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?cloning \(12%\) \(now\)/);
+  assert.match(html, /data-starting="cloning">.*?Cloning board.*?cloning \(0%\) \(now\)<\/span>/);
   for (const [route, title] of [['old', 'Old board'], ['broken', 'Broken']]) {
     const row = new RegExp(`<button type="button" class="sb-row sb-starting sb-failed" data-starting="${route}" data-failed-start="${route}" aria-haspopup="dialog">.*?</button>`).exec(html)?.[0];
     assert.match(row, new RegExp(`<span class="sb-title">${title}</span><span class="sb-sub">failed to start</span></span></button>$`));
@@ -450,18 +452,18 @@ test("a starting course's row ends the Pages group, above the Boards label, oran
   const html = ui.sidebar(data, { now: NOW });
   const pages = /<section class="sb-pages"[^>]*>(.*?)<\/section>/.exec(html)[1];
   const boards = /<section class="sb-boards"[^>]*>(.*?)<\/section>/.exec(html)[1];
-  assert.equal(text(pages), 'Pages Learn Rust ownership writing lesson 1 · 42s Bread /teach failed');
+  assert.equal(text(pages), 'Pages Learn Rust ownership writing lesson 1 (now) Bread /teach failed');
   assert.match(pages, /<div class="sb-row sb-starting sb-course" data-starting="rust"><span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*><path d="M2 5h6/);
-  assert.match(pages, /class="it it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">writing lesson 1 · 42s/);
+  assert.match(pages, /class="it it-orange" data-since="[^"]+" data-word="writing lesson 1"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"><\/span><\/span>writing lesson 1 \(now\)/);
   assert.doesNotMatch(pages, /sb-steps/, 'a course has one step and no bars');
   assert.match(pages, /data-failed-start="bread"/);
   assert.match(text(boards), /^Boards Shop Shop 2 .*New$/);
   assert.equal(text(ui.sidebar({ sites: [], starting: [data.starting[0]] }, { now: NOW })).includes('Pages Rust ownership'), true, 'a course alone shows the Pages label');
-  assert.equal(text(ui.sidebar({ sites: [], starting: [{ ...data.starting[0], activity: 'Searching the web' }] }, { now: NOW })).includes('Searching the web · 42s'), true);
+  assert.equal(text(ui.sidebar({ sites: [], starting: [{ ...data.starting[0], activity: 'Searching the web' }] }, { now: NOW })).includes('Searching the web (now)'), true);
 });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test("a starting board's row is its clone alone: the download arrow, a title that is no link, one bar section filled to git's percent, and its seconds", () => {
+test("a starting board's row is its clone alone: the download arrow, a title that is no link, one bar section filled to git's percent, and how long it has cloned", () => {
   const now = Date.parse('2026-11-04T19:00:00.000Z');
   const at = (seconds) => new Date(now - seconds * 1000).toISOString();
   const row = (s) => {
@@ -471,11 +473,11 @@ test("a starting board's row is its clone alone: the download arrow, a title tha
   const arrow = '<span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg></span>';
   const shape = (percent, caption) => new RegExp(`^<div class="sb-row sb-starting" data-starting="audit">${arrow}<span class="sb-text"><span class="sb-title">Backend audit</span>`
     + `<span class="sb-steps"><span class="phase-bars" role="img" aria-label="cloning, ${percent}%" title="cloning, ${percent}%"><i class="fill" style="--p:${percent}%"></i></span></span>`
-    + `<span class="sb-sub sb-step">${caption.replace(/[()]/g, '\\$&')}</span></span></div>$`);
-  assert.match(row({ step: 'cloning', stepAt: at(7.9), percent: 42 }), shape(42, 'cloning (42%) · 7s'));
-  assert.match(row({ step: 'cloning', stepAt: at(0) }), shape(0, 'cloning (0%) · 0s'));
-  assert.match(row({ step: 'cloning', stepAt: new Date(now + 4000).toISOString(), percent: 5 }), /cloning \(5%\) · 0s/, "a host clock ahead of this device's counts from 0s");
-  assert.equal(ui.startCaption({ step: 'cloning', percent: 90, stepAt: at(3) }, now), 'cloning (90%) · 3s');
+    + `<span class="sb-sub sb-step"><span data-since="[^"]+" data-word="[^"]+">${caption.replace(/[()]/g, '\\$&')}</span></span></span></div>$`);
+  assert.match(row({ step: 'cloning', stepAt: at(7.9), percent: 42 }), shape(42, 'cloning (42%) (now)'));
+  assert.match(row({ step: 'cloning', stepAt: at(125) }), shape(0, 'cloning (0%) (2m)'));
+  assert.match(row({ step: 'cloning', stepAt: new Date(now + 4000).toISOString(), percent: 5 }), /cloning \(5%\) \(now\)/, "a host clock ahead of this device's reads now");
+  assert.equal(text(ui.startCaption({ step: 'cloning', percent: 90, stepAt: at(60) }, now)), 'cloning (90%) (1m)');
   assert.equal(ui.startBanner, undefined, 'no banner over a board page');
   assert.equal(ui.START_STEPS, undefined);
   const html = ui.sidebar({ sites: [], starting: [{ route: 'bad', title: 'Bad', failed: true }] });
@@ -846,7 +848,7 @@ test("an external session's message is styled apart from the owner's and the orc
   const msg = { ts: ago(1), who: 'external', by: 'External session · checkout fix', via: 'ask', kind: 'ask', text: 'Retry checkout', eventId: 'a1' };
   const html = ui.threadMessages([{ ...msg, state: 'waiting' }]);
   assert.match(html, /<div class="msg other"[^>]*>\s*<div class="who">External session · checkout fix<\/div>/);
-  assert.match(html, /<span>waiting…<\/span>/, 'it waits on pick-up as an ask does');
+  assert.ok(html.includes(waitingSince(msg.ts)), 'it waits on pick-up as an ask does');
   assert.doesNotMatch(html, /msg love|msg claude|>You</);
 });
 
@@ -873,7 +875,7 @@ test("every sender's message is its name alone, the body, then a footer with its
   assert.match(draw({ who: 'Ann', via: 'linear' }), footer('Ann', '<span>·</span><span>Linear</span>'));
   // Without a sender it is the owner's own @kickflip: blue, You.
   assert.match(draw({ who: 'love', via: 'slack', link: 'https://acme.slack.com/x', eventId: 'e3' }), /<div class="msg love"[^>]*>\s*<div class="who">You<\/div>/);
-  assert.match(draw({ who: 'love', via: 'site', kind: 'item-message', eventId: 'e1', reply: null, state: 'waiting' }), footer('You', '<span>·</span><span>waiting…</span>'));
+  assert.match(draw({ who: 'love', via: 'site', kind: 'item-message', eventId: 'e1', reply: null, state: 'waiting' }), footer('You', `<span>·</span>${waitingSince(at).replace(/[()]/g, '\\$&')}`));
   assert.doesNotMatch(draw({ who: 'claude' }), /waiting/);
   assert.doesNotMatch(draw({ who: 'claude' }), /Orchestrator ·/);
 });
@@ -882,7 +884,7 @@ test("every sender's message is its name alone, the body, then a footer with its
 test("a Slack message reads waiting or thinking until its reply, which shows in the thread labelled Slack and who it answered", () => {
   const at = ago(2);
   const slack = { ts: at, who: 'love', via: 'slack', by: 'Pete', link: 'https://acme.slack.com/x', eventId: 'e2', kind: 'item-message', text: 'can you look at PR 7' };
-  assert.match(ui.threadMessages([{ ...slack, state: 'waiting' }]), /<span>waiting…<\/span>/);
+  assert.ok(ui.threadMessages([{ ...slack, state: 'waiting' }]).includes(waitingSince(at)));
   assert.match(ui.threadMessages([{ ...slack, state: 'working', since: at }]), /thinking/);
   const replied = ui.threadMessages([{ ...slack, state: 'replied', reply: { at: ago(1), md: 'Posted the review.' } }]);
   const reply = replied.slice(replied.indexOf('reply-msg'));
@@ -922,7 +924,7 @@ test('a thread names who wrote each message and where', () => {
     { ts: ago(2), who: 'Jamie', via: 'github', text: 'Looks good' },
     { ts: ago(1), who: 'love', via: 'site', text: 'Ship it', eventId: 'e1', reply: null },
   ]);
-  assert.match(text(html), /^Jamie Looks good \S.* · GitHub You Ship it \S.* · waiting…$/);
+  assert.match(text(html), /^Jamie Looks good \S.* · GitHub You Ship it \S.* · waiting… \(1h\)$/);
   assert.equal(text(ui.threadMessages([])), 'No messages here yet.');
 });
 
@@ -1504,14 +1506,17 @@ test('the working line reads thinking, in one shared class on the card and in th
   assert.match(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'working' }]), /<div class="reply muted small msg-foot"><span>[^<]+<\/span><span>·<\/span><span class="thinking">/);
 });
 
-test('thinking… counts up from when the message was marked: bare under a minute, then minutes, then hours and minutes', () => {
+// docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
+test('thinking… counts up from when the message was marked: now under a minute, then minutes, then hours and minutes', () => {
   const marked = (min) => new Date(NOW - min * 60000).toISOString();
   const foot = (since) => text(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'working', since }]).match(/<span class="thinking"[^>]*>.*?thinking…[^<]*<\/span>/s)[0]);
-  assert.equal(foot(marked(0.5)), 'thinking…');
+  assert.equal(foot(marked(0.5)), 'thinking… (now)');
   assert.equal(foot(marked(3)), 'thinking… (3m)');
   assert.equal(foot(marked(65)), 'thinking… (1h 5m)');
   assert.equal(foot(marked(120)), 'thinking… (2h)');
-  assert.equal(ui.liveFor(marked(0.5), NOW), '');
+  assert.deepEqual([0, 59, 60].map((s) => ui.liveFor(marked(s / 60), NOW)), ['(now)', '(now)', '(1m)']);
+  assert.equal(ui.liveFor(marked(-0.5), NOW), '(now)', "a host clock ahead of this device's");
+  assert.equal(ui.liveFor(null, NOW), '', 'a status with no start');
   assert.equal(ui.liveFor(marked(26 * 60), NOW), '(1d 2h)');
   assert.equal(ui.liveFor(marked(48 * 60), NOW), '(2d)');
   assert.match(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'x', eventId: 'e1', reply: null, state: 'working', since: marked(3) }]), new RegExp(`<span class="thinking" data-since="${ui.esc(marked(3))}" data-word="thinking…">`));});
@@ -1597,8 +1602,8 @@ test("an owner's message reads its time first in the footer, then sending… or 
   const mine = (extra) => ({ ts: sent, who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'waiting', ...extra });
   const queued = (extra) => ({ ts: sent, who: 'love', kind: 'item-message', text: 'Fix it', files: [], sendId: 's1', state: 'sending', ...extra });
   assert.equal(foot(ui.threadMessages([queued()])), `<span>${at}</span>${dot}<span>sending…</span>`);
-  assert.equal(foot(ui.threadMessages([mine()])), `<span>${at}</span>${dot}<span>waiting…</span>`);
-  assert.equal(foot(ui.threadMessages([mine({ state: 'working' })])), `<span>${at}</span>${dot}${ui.workingLine}`);
+  assert.equal(foot(ui.threadMessages([mine()])), `<span>${at}</span>${dot}${waitingSince(sent)}`);
+  assert.equal(foot(ui.threadMessages([mine({ state: 'working', since: ago(1) })])), `<span>${at}</span>${dot}${ui.counted('thinking', 'thinking…', ago(1))}`);
   // A message the orchestrator answered keeps its time in the footer, alone.
   assert.equal(foot(ui.threadMessages([mine({ state: 'answered' })])), `<span>${at}</span>`);
   // The time moved to the footer, so the owner's name stands alone.
@@ -1626,8 +1631,8 @@ test("a bare tap's line reads its words and time, then sending…, waiting… or
   assert.equal(ui.threadMessages([queued()]).match(/try-spin/g).length, 1);
   assert.match(ui.threadMessages([queued({ mark: 'Marked done', text: 'Marked done' })]), /try-spin/);
   for (const state of ['held', 'failed', 'waiting', 'answered']) assert.doesNotMatch(ui.threadMessages([queued({ state })]), /try-spin/);
-  assert.equal(words(ui.threadMessages([board()])), `Prototype requested · ${at} · waiting…`);
-  assert.ok(ui.threadMessages([board({ state: 'working' })]).includes(`· ${ui.esc(at)} · ${ui.workingLine}`));
+  assert.equal(words(ui.threadMessages([board()])), `Prototype requested · ${at} · waiting… (3h)`);
+  assert.ok(ui.threadMessages([board({ state: 'working', since: ago(1) })]).includes(`· ${ui.esc(at)} · ${ui.counted('thinking', 'thinking…', ago(1))}`));
   assert.equal(words(ui.threadMessages([board({ state: 'answered' })])), `Prototype requested · ${at}`);
   // A Block, Unblock, Done, Reopen or bare Implement's line is the board's own, which no session picks up.
   assert.equal(words(ui.threadMessages([{ ts: sent, who: 'love', kind: 'command', command: 'hold', request: true, mark: 'Blocked', text: 'Blocked until 3:00 PM' }])), `Blocked until 3:00 PM · ${at}`);
@@ -1644,14 +1649,14 @@ test("a bare tap's line reads its words and time, then sending…, waiting… or
 
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 test('a stale builder has no badge and no nudge: its status line and bars keep their colour, and only the footer reads stale', () => {
-  const builder = { progress: 'Running tests', words: 'Running tests', phase: 'building', at: null, stale: true };
+  const builder = { progress: 'Running tests', words: 'Running tests', phase: 'building', at: ago(1), stale: true };
   const html = workLines({ ...workCard, lane: 'progress', stale: true, builder });
-  assert.match(html, /<div class="line3 sub agent in-progress"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>Running tests<\/div>/);
+  assert.match(html, /<div class="line3 sub agent in-progress"><span data-since="[^"]+" data-word="Running tests"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>Running tests \(1h\)<\/span><\/div>/);
   assert.doesNotMatch(html, /<button[^>]*line3|data-confirm="nudge"|Stalled|tone-danger|phase-bars dim/);
   assert.match(html, /<span class="card-stale">stale<\/span>/);
   // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a builder whose process is gone
   // reads stopped at once, in its lane colour.
-  assert.match(workLines({ ...workCard, lane: 'progress', builder: { ...builder, alive: false, words: 'stopped · Running tests' } }), /<div class="line3 sub agent in-progress"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>stopped · Running tests<\/div>/);
+  assert.match(workLines({ ...workCard, lane: 'progress', builder: { ...builder, alive: false, words: 'stopped · Running tests' } }), /<div class="line3 sub agent in-progress"><span data-since="[^"]+" data-word="[^"]+"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>stopped · Running tests \(1h\)<\/span><\/div>/);
   for (const next of [{ ...builder, stale: false }, null]) assert.doesNotMatch(workLines({ ...workCard, builder: next }), /stale/);
   assert.doesNotMatch(workLines({ ...workCard, lane: 'done', builder }), /class="[^"]*\bstale\b/);
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
@@ -1665,7 +1670,7 @@ test('a stale builder has no badge and no nudge: its status line and bars keep t
 test("a card whose build a busy host holds reads it as its live status line, in orange with the live lines' age, and its phase word stays", () => {
   const busyHold = { words: "Held: this Mac is busy (memory). Starts when it's normal.", since: ago(14 / 60) };
   const ready = workLines({ ...workCard, lane: 'todo', phase: 'ready', builder: null, next: 'Land it', busyHold });
-  assert.match(ready, /<div class="line3 sub agent"><span class="busy-hold" data-since="[^"]+" data-word="Held: this Mac is busy \(memory\)\. Starts when it's normal\.">Held: this Mac is busy \(memory\)\. Starts when it's normal\. \(14m\)<\/span><\/div>/);
+  assert.match(ready, /<div class="line3 sub agent"><span class="busy-hold" data-since="[^"]+" data-word="Held: this Mac is busy \(memory\)\. Starts when it&#39;s normal\.">Held: this Mac is busy \(memory\)\. Starts when it&#39;s normal\. \(14m\)<\/span><\/div>/);
   assert.match(ready, /card-phase[^>]*>ready</);
   assert.doesNotMatch(ready, /Next: /);
   // It takes the builder's line and its dot, which nothing runs behind yet.
@@ -1703,16 +1708,16 @@ test('a card the orchestrator stalled reads red stalled rightmost on the row und
 test("a run the orchestrator stopped reads the stop's words as its status, plain, with no dot, and a stopped Merge land reads them in In Review", () => {
   const builder = { progress: 'Running tests', words: 'build stopped by orchestrator', at: ago(1), stale: true, alive: false, silentSince: ago(0.05), stopped: 'build stopped by orchestrator' };
   const html = workLines({ ...workCard, lane: 'progress', builder });
-  assert.match(html, /<div class="line3 sub agent in-progress">build stopped by orchestrator \(\d+m\)<\/div>/);
+  assert.match(html, /<div class="line3 sub agent in-progress"><span data-since="[^"]+" data-word="[^"]+">build stopped by orchestrator \(\d+m\)<\/span><\/div>/);
   assert.doesNotMatch(html, /it-pulse|Running tests/);
   const review = workLines({ ...workCard, lane: 'review', builder: null, next: 'Verified: tap Merge to land it on main', landStopped: { words: 'land stopped by orchestrator', at: ago(0.05) } });
-  assert.match(review, /<div class="line3 sub">land stopped by orchestrator \(\d+m\)<\/div>/);
+  assert.match(review, /<div class="line3 sub"><span data-since="[^"]+" data-word="[^"]+">land stopped by orchestrator \(\d+m\)<\/span><\/div>/);
 });
 
 test("a refused Implement's reason takes the card's status line, in place of its next step", () => {
   const reason = "Couldn't start implementing: it's blocked. Unblock it, then tap Implement.";
-  const html = workLines({ ...workCard, lane: 'todo', builder: null, next: 'Grill the notes', refusal: reason });
-  assert.match(html, /<div class="line3 sub refused">Couldn&#39;t start implementing: it&#39;s blocked\. Unblock it, then tap Implement\.<\/div>/);
+  const html = workLines({ ...workCard, lane: 'todo', builder: null, next: 'Grill the notes', refusal: reason, refusedAt: ago(1) });
+  assert.match(html, /<div class="line3 sub refused"><span data-since="[^"]+" data-word="[^"]+">Couldn&#39;t start implementing: it&#39;s blocked\. Unblock it, then tap Implement\. \(1h\)<\/span><\/div>/);
   assert.doesNotMatch(html, /Next: /);
 });
 
@@ -1791,7 +1796,7 @@ test('every In Progress card shows its four phase bars: empty before a phase, fi
   }
   assert.match(workLines(card, { unread: 1 }), /<\/time><span class="sep"> · <\/span><span class="phase-bars dim"[^>]*>.*<\/span><\/div><div class="line6 sub card-alert"><span class="card-unread">1 new message<\/span><\/div>/);
   const drawn = workLines({ ...card, builder: building }, { unread: 2 });
-  assert.match(drawn, /<div class="line3 sub agent in-progress"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>Building · the limiter<\/div>/);
+  assert.match(drawn, /<div class="line3 sub agent in-progress"><span><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>Building · the limiter<\/span><\/div>/);
   assert.equal(drawn.match(/phase-bars/g).length, 1);
 });
 
@@ -1801,17 +1806,17 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
   const planner = { progress: 'Prototyping · the takes', words: 'Prototyping · the takes', kind: 'prototype', phase: null, at: null, planner: true };
   for (const [lane, tone] of [['todo', 'in-todo'], ['progress', 'in-progress']]) {
     const html = workLines({ ...workCard, lane, laneSince: '2020-01-01T10:00:00.000Z', builder: planner });
-    assert.match(html, new RegExp(`<div class="line3 sub agent planner ${tone}"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Prototyping · the takes</div>`));
+    assert.match(html, new RegExp(`<div class="line3 sub agent planner ${tone}"><span><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Prototyping · the takes</span></div>`));
     assert.doesNotMatch(html, /Building/);
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md: a Todo card's grill or prototype reads as its phase word instead.
   for (const kind of ['prototype', 'grill']) assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', builder: { ...planner, kind } }), /phase-bars/);
   assert.doesNotMatch(workLines({ ...workCard, lane: 'progress', laneSince: '2020-01-01T10:00:00.000Z', builder: planner }), /phase-bars/, 'no dashes in In Progress');
-  const line = (it) => /<div class="line3 sub agent planner in-todo">.*?<\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
+  const line = (it) => /<div class="line3 sub agent planner in-todo">.*?<\/span><\/span>([^<]*)<\/span><\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-  const blue = (it) => /<div class="line3 sub agent planner"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
+  const blue = (it) => /<div class="line3 sub agent planner"><span[^>]*><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/span><\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   for (const word of ['preheating', 'planning prototype', 'planning visual', 'generating visual']) {
-    assert.equal(blue({ planning: word, waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), word, 'before the wait on the orchestrator');
+    assert.equal(blue({ planning: word, planningSince: ago(1), waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), `${word} (1h)`, 'before the wait on the orchestrator');
   }
   assert.equal(blue({ grilling: true }), undefined, 'a request alone reads no word');
   assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', grilling: true }), /preheating/);
@@ -1823,7 +1828,7 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 test("a card idle on the orchestrator reads waiting for orchestrator with how long in its lane's colour, picked up in an earlier turn or not", () => {
   const minutes = (n) => new Date(NOW - n * 60000).toISOString();
-  const status = (it) => /<div class="line3 sub agent ([\w -]+)">(.*?)<\/div>/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.slice(1);
+  const status = (it) => /<div class="line3 sub agent ([\w -]+)"><span data-since="[^"]+" data-word="[^"]+">(.*?)<\/span><\/div>/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.slice(1);
   const waiting = { kind: 'calls', since: minutes(14), picked: null, next: 'x' };
   assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [waiting] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
   // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a pickup no turn holds
@@ -1842,8 +1847,8 @@ test("a card idle on the orchestrator reads waiting for orchestrator with how lo
     ['in-progress', '<span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Building · x (2m)']);
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: a rebase run's hand-back, In
   // Review, reads its own failure line above the wait.
-  const failed = workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', lane: 'review', waitsOn: 'checking', waits: [waiting], rebaseFailed: 'Rebase failed in 2 files · <both sides>' });
-  assert.match(failed, /<div class="line3 sub">Rebase failed in 2 files · &lt;both sides&gt;<\/div><div class="line3 sub agent in-review waiting-gray">waiting for orchestrator \(14m\)<\/div>/);
+  const failed = workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', lane: 'review', waitsOn: 'checking', waits: [waiting], rebaseFailed: 'Rebase failed in 2 files · <both sides>', rebaseFailedAt: minutes(14) });
+  assert.match(failed, /<div class="line3 sub"><span data-since="[^"]+" data-word="[^"]+">Rebase failed in 2 files · &lt;both sides&gt; \(14m\)<\/span><\/div><div class="line3 sub agent in-review waiting-gray"><span data-since="[^"]+" data-word="[^"]+">waiting for orchestrator \(14m\)<\/span><\/div>/);
 });
 
 // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md
@@ -1854,9 +1859,9 @@ test("a card waiting on the orchestrator reads thinking, counting from its picku
   assert.match(html({ waits: [reply], working: true, workingSince: minutes(3) }),
     /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking… \(3m\)<\/span><\/div>/);
   // Not handed over yet: waiting for orchestrator, grey.
-  assert.match(html({ waits: [{ ...reply, picked: null }] }), /waiting-gray">waiting for orchestrator \(14m\)/);
+  assert.match(html({ waits: [{ ...reply, picked: null }] }), /waiting-gray"><span [^>]+>waiting for orchestrator \(14m\)/);
   // Picked up in an earlier turn, the wait still open: waiting for orchestrator, never orchestrator review.
-  assert.match(html({ waits: [reply] }), /waiting-gray">waiting for orchestrator \(14m\)/);
+  assert.match(html({ waits: [reply] }), /waiting-gray"><span [^>]+>waiting for orchestrator \(14m\)/);
   assert.doesNotMatch(html({ waits: [reply] }), /orchestrator review/i);
   // A card with no wait reads thinking with its count too.
   assert.match(html({ working: true, workingSince: minutes(3) }), /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…">.*thinking… \(3m\)/);
@@ -1874,12 +1879,13 @@ test("a run's line, dot and bar take its card's lane colour: grey in Todo, orang
 
 test("a builder line shows the progress and its age, not who is building", () => {
   const at = new Date(NOW - 4 * 60000).toISOString();
-  assert.equal(ui.builderLine({ words: 'Testing · the limiter', at }), 'Testing · the limiter (4m)');
-  assert.equal(ui.builderLine({ words: 'starting', at }), 'starting (4m)');
-  assert.equal(ui.builderLine({ words: 'starting', at: null }), 'starting');
-  assert.equal(ui.builderLine({ words: 'stopped', at, alive: false }), 'stopped (4m)');
-  assert.equal(ui.builderLine({ words: 'build stopped by orchestrator', at, silentSince: new Date(NOW - 2 * 60000).toISOString(), stopped: 'build stopped by orchestrator' }), 'build stopped by orchestrator (2m)');
-  assert.equal(ui.builderLine({ words: 'Making changes', at: null }), 'Making changes');
+  const line = (b) => text(ui.builderLine(b));
+  assert.equal(line({ words: 'Testing · the limiter', at }), 'Testing · the limiter (4m)');
+  assert.equal(line({ words: 'starting', at }), 'starting (4m)');
+  assert.equal(line({ words: 'starting', at: null }), 'starting');
+  assert.equal(line({ words: 'stopped', at, alive: false }), 'stopped (4m)');
+  assert.equal(line({ words: 'build stopped by orchestrator', at, silentSince: new Date(NOW - 2 * 60000).toISOString(), stopped: 'build stopped by orchestrator' }), 'build stopped by orchestrator (2m)');
+  assert.equal(line({ words: 'Making changes', at: null }), 'Making changes');
 });
 
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md
@@ -2019,7 +2025,7 @@ test("the hub's New strip draws an incoming ask: who asked whom, queued or answe
   assert.match(html, /<span class="lane-name">New<\/span><span class="count">3<\/span>/);
   assert.match(html, /<div class="new-msg md"><p>why &lt;X&gt;\?<\/p><\/div>/);
   const firsts = [...html.matchAll(/<div class="new-line sub[^"]*">(<span class="new-time">.*?)<\/div>/g)].map((m) => text(m[1]));
-  assert.deepEqual(firsts.map((f) => f.slice(ui.time(at).length + 3)), ['Asked /shop · queued', 'Asked /shop · Answered', 'Asked /shop · Answered']);
+  assert.deepEqual(firsts.map((f) => f.slice(ui.time(at).length + 3)), ['Asked /shop · queued (3h)', 'Asked /shop · Answered', 'Asked /shop · Answered']);
   assert.deepEqual([...html.matchAll(/class="new-link" href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [m[1], text(m[2])]), [
     ['/shop/#selectedCard=ask%3Aa1', 'Asked /shop'], ['/shop/#selectedCard=ask%3Aa2', 'Asked /shop'], ['/other/#selectedCard=items%2FT-9', 'Answered'], ['/shop/#selectedCard=ask%3Aa3', 'Asked /shop']]);
   const whys = [...html.matchAll(/<div class="new-line sub new-why">(.*?)<\/div>/g)].map((m) => text(m[1]));
@@ -2115,11 +2121,11 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.deepEqual(lines(workLines({ ...internal, waitsOn: 'checking', working: true, next: 'Verify it' })), ['INT-3 Five', 'thinking…']);
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a verified card reads its land step, over
   // the orchestrator's wait: a hold in grey, a fault in red.
-  const landing = (step, words) => workLines({ ...internal, lane: 'progress', waitsOn: 'checking', land: { step, words }, waits: [{ kind: 'checking', since: ago(5), picked: ago(4), next: 'x' }] });
-  assert.deepEqual(lines(landing('held', 'Landing held: host busy')).slice(0, 2), ['INT-3 Five', 'Landing held: host busy']);
-  assert.match(landing('held', 'Landing held: host busy'), /class="line3 sub agent waiting-gray">Landing held/);
-  assert.match(landing('fault', 'Lander exited twice without landing'), /class="line3 sub refused">Lander exited twice/);
-  assert.match(landing('running', 'Lander running'), /class="line3 sub agent in-progress"><span class="it it-current"><span class="it-i it-pulse"[^>]*><\/span><\/span>Lander running/);
+  const landing = (step, words) => workLines({ ...internal, lane: 'progress', waitsOn: 'checking', land: { step, words, since: ago(2) }, waits: [{ kind: 'checking', since: ago(5), picked: ago(4), next: 'x' }] });
+  assert.deepEqual(lines(landing('held', 'Landing held: host busy')).slice(0, 2), ['INT-3 Five', 'Landing held: host busy (2h)']);
+  assert.match(landing('held', 'Landing held: host busy'), /class="line3 sub agent waiting-gray"><span [^>]+>Landing held/);
+  assert.match(landing('fault', 'Lander exited twice without landing'), /class="line3 sub refused"><span [^>]+>Lander exited twice without landing \(2h\)/);
+  assert.match(landing('running', 'Lander running'), /class="line3 sub agent in-progress"><span [^>]+><span class="it it-current"><span class="it-i it-pulse"[^>]*><\/span><\/span>Lander running \(2h\)/);
   const followup = { ...workCard, key: 'w/ENG-7', id: 'ENG-7', ref: 'ENG-7', ticket: { id: 'ENG-7', url: 'u', source: 'linear' }, pr: null, prs: [], reviewers: [], next: null, lane: 'todo', deps: [], blockedBy: [] };
   assert.deepEqual(lines(workLines(followup)), ['ENG-7 Five']);
   assert.doesNotMatch(workLines(followup), /follow-up/);
@@ -2345,10 +2351,10 @@ test('main is a slim branch bar with a ready link, running status or failed log 
 });
 
 test('while main re-serves or after its new build failed, the bar names the old server’s commit and keeps Visit to it, with Updating… or Update failed left of Visit', () => {
-  const main = { kind: 'web', slug: 'owner/repo', branch: 'main', sha: '58818ab', at: ago(1), state: 'running', url: null, port: 8500, serving: { sha: '54837cd', at: ago(9) } };
+  const main = { kind: 'web', slug: 'owner/repo', branch: 'main', sha: '58818ab', at: ago(1), state: 'running', since: ago(0.1), url: null, port: 8500, serving: { sha: '54837cd', at: ago(9) } };
   const rebuilding = ui.mainBar(main);
   assert.match(rebuilding, /@<a [^>]*><code>54837cd<\/code><\/a> <span class="muted">9h<\/span>/);
-  assert.match(rebuilding, /<div class="meta"><span[^>]*role="status"[^>]*><span class="try-spin"[^>]*><\/span>Updating…<\/span><a[^>]*href="https:\/\/mac\.ts\.net:8500\/"[^>]*>Visit .*<\/a><\/div><\/div>$/);
+  assert.match(rebuilding, /<div class="meta"><span[^>]*role="status"[^>]*><span [^>]+><span class="try-spin"[^>]*><\/span>Updating… \(6m\)<\/span><\/span><a[^>]*href="https:\/\/mac\.ts\.net:8500\/"[^>]*>Visit .*<\/a><\/div><\/div>$/);
   assert.ok(text(rebuilding).indexOf('Updating…') < text(rebuilding).indexOf('Visit'));
   const failed = ui.mainBar({ ...main, state: 'failed' });
   assert.match(failed, /@<a [^>]*><code>54837cd<\/code><\/a>/);
@@ -2407,7 +2413,7 @@ test('a long status line draws clamped at 4 lines with its toggle, and a short o
 
 test('a message edited before thread edits went says so beside its author, as a moved one does', () => {
   const html = ui.threadMessages([{ ts: ago(1), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it well', edited: true, eventId: 'e1', reply: null, state: 'waiting' }]);
-  assert.match(text(html), /^You Fix it well \S.* · Edited · waiting…$/);
+  assert.match(text(html), /^You Fix it well \S.* · Edited · waiting… \(1h\)$/);
   const moved = ui.threadMessages([{ ts: ago(1), who: 'love', via: 'ask', kind: 'ask', text: 'Swipe the gallery', moved: true, eventId: 'a1', reply: null, state: 'answered' }]);
   assert.match(text(moved), /^You Swipe the gallery \S.* · Moved$/);
 });
@@ -2444,7 +2450,7 @@ test('a builder status line, and an agent starting or finishing, reads as one li
     { ts: ago(1), who: 'love', via: 'site', kind: 'prototype-request', request: true, text: 'Prototype requested', eventId: 'p1', state: 'waiting', files: [] },
     { ts: ago(3), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'orange', by: 'Dana Reyes' },
   ]);
-  assert.match(requests, new RegExp(`<div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Grill requested']}</span>Grill requested <span class="muted">· [^<]+ · <span>waiting…</span></span></div><div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested'].replace(/[.*+?()[\]]/g, '\\$&')}</span>Prototype requested <span class="muted">`));
+  assert.match(requests, new RegExp(`<div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Grill requested']}</span>Grill requested <span class="muted">· [^<]+ · <span [^>]+>waiting… \\(2h\\)</span></span></div><div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested'].replace(/[.*+?()[\]]/g, '\\$&')}</span>Prototype requested <span class="muted">`));
   assert.ok(requests.includes(`<div class="msg status-line request tone-orange"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Marked as staged']}</span>Marked as staged <span class="muted">· Dana Reyes · `));
   assert.doesNotMatch(requests, /class="who"|data-event/);
   assert.match(requests, /Marked as staged <span class="muted">· Dana Reyes · [^<]+<\/span><\/div>/);
@@ -2456,7 +2462,7 @@ test("a request with text, a question's prototype request and an answer are the 
   // The footer after its time, each · as |.
   const foot = (html) => /<div class="reply muted small msg-foot"><span>[^<]+<\/span>(.*?)<\/div>/s.exec(html)?.[1].replaceAll('<span>·</span>', '|');
   const status = (words) => `<span class="foot-status"><span class="mark" aria-hidden="true">${ui.MARK_ICONS[words]}</span>${words}</span>`;
-  const waiting = '|<span>waiting…</span>';
+  const waiting = `|${waitingSince(ago(1))}`;
   assert.equal(foot(ui.threadMessages([msg()])), `|${status('Prototype requested')}${waiting}`);
   assert.match(ui.threadMessages([msg()]), /<div class="body md"><p>Phone width first<\/p><\/div>/);
   assert.equal(foot(ui.threadMessages([msg({ state: 'answered' })])), `|${status('Prototype requested')}`);
@@ -2534,7 +2540,7 @@ test("a builder's judgment calls show collapsed under its lines, with their post
   assert.ok(html.includes(ui.MARK_ICONS['judgment calls']));
   assert.doesNotMatch(html, /<details[^>]* open/);
   assert.match(text(html), /^Claude Opus builder's judgment calls · 2 · \S.* · not verified yet Kept <the> old name Question: every agent\?$/);
-  assert.match(text(ui.threadMessages([{ ...open, state: 'waiting' }])), /· 2 · \S.* · waiting… Kept/);
+  assert.match(text(ui.threadMessages([{ ...open, state: 'waiting' }])), /· 2 · \S.* · waiting… \(1h\) Kept/);
   const picked = ui.threadMessages([{ ...open, state: 'working', since: new Date(NOW - 3 * 60000).toISOString() }]);
   assert.match(picked, /<span class="thinking" data-since="[^"]+" data-word="thinking…"><span class="it it-current">/);
   assert.match(text(picked), /· thinking… \(3m\) Kept/);
@@ -3144,7 +3150,7 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const faulty = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'dot', colour: 'red', word: 'not listening' }, stale: false, chips } }];
   const down = ui.sidebar({ pause, sites: faulty, hub: { tone: 'down', word: '1 site down', detail: '0 of 1 site up' } });
   assert.equal([...down.matchAll(PAUSED)].length, 0);
-  assert.match(down, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">not listening</);
+  assert.match(down, /it-red"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"><\/span><\/span>not listening</);
   assert.match(down, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">1 site down/);
   const staleDown = ui.sidebar({ pause, sites: [{ ...faulty[0], sub: { ...faulty[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.match(staleDown, /it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">not listening<\/span><\/span><span class="stale-word">/, 'a stale fault keeps its word, grey');
@@ -3209,7 +3215,7 @@ test('Pause hub reads paused on the Hub row and every board with Resume on its b
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
 test('a busy host reads busy on the Hub row and the logo dot, not on a board or the header, a pause first, and Health has a Machine row', () => {
   const machine = { state: 'busy', busy: true, reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
-  const working = { status: { shape: 'pulse', colour: 'orange', word: 'working' }, stale: false, chips: [{ lane: 'todo', text: '3 todo' }] };
+  const working = { status: { shape: 'pulse', colour: 'orange', word: 'working', since: ago(5 / 60) }, stale: false, chips: [{ lane: 'todo', text: '3 todo' }] };
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'p', title: 'P', board: false, icon: '', sub: null }];
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.equal([...busy.matchAll(/it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">busy/g)].length, 1, 'the Hub row alone');
@@ -3219,8 +3225,8 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   assert.doesNotMatch(ui.sidebar({ pause: { state: 'normal', machine: fresh }, sites, hub: { tone: 'ok', word: 'healthy', detail: '' } }), />busy</, 'busy under a minute reads as not busy');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine: fresh }, hub: { tone: 'ok' } }), '');
   assert.match(ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } }), /it-green"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">healthy<\/span><\/span><\/button><\/span>/, 'healthy reads alone');
-  assert.match(text(busy), /working 3 todo/, 'a board keeps its own status');
-  assert.match(busy, /<span class="it it-orange"><span class="it-i it-pulse" aria-hidden="true"><\/span><span class="it-w">working/, 'its working dot pulses');
+  assert.match(text(busy), /working \(5m\) 3 todo/, 'a board keeps its own status');
+  assert.match(busy, /<span class="it it-orange" data-since="[^"]+" data-word="working"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>working/, 'its working dot pulses');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine }, hub: { tone: 'ok' } }), 'busy');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine }, hub: { tone: 'down' } }), 'down', 'a broken hub reads red before busy');
   assert.equal(ui.hubDot({ pause: { paused: true, machine: { ...machine, busy: false } }, hub: { tone: 'ok' } }), 'paused', 'a pause shows grey, not busy');
@@ -3231,13 +3237,13 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   assert.equal([...both.matchAll(PAUSED)].length, 2);
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal', reason: null } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(calm, />busy</);
-  assert.match(calm, />working</);
+  assert.match(calm, />working \(5m\)</);
   assert.equal(text(ui.statusLine(ago(0), { pause: { state: 'normal', machine } })), 'now', 'the header keeps reading the age');
   assert.doesNotMatch(ui.statusLine(ago(0), { pause: { state: 'normal', machine } }), /hold|busy/, 'and does not change colour');
   assert.equal(ui.statusLine(null, { pause: { state: 'normal', machine } }), '');
   assert.equal(text(ui.statusLine(ago(0), { pause: { state: 'normal', machine: { state: 'normal', reason: null } } })), 'now');
   const row = context.HubUI.machineRow(machine);
-  assert.equal(text(row), 'Machine busy · memory pressure critical');
+  assert.equal(text(row), 'Machine busy · memory pressure critical (42m)');
   assert.match(row, /<span class="st wait">busy<\/span>/);
   assert.equal(text(context.HubUI.machineRow({ state: 'normal', reason: null })), 'Machine normal');
   assert.match(context.HubUI.machineRow({ state: 'normal', reason: null }), /<span class="st ok">normal<\/span>/);
@@ -3285,11 +3291,11 @@ test('the Auto Review lane shows each PR with its author, cards and state, opens
   const html = ui.reviewLane(reviews, { open: { cards: new Set([437]) } });
   assert.match(text(html), /^Auto Review 3 1 needs you/);
   const cards = html.split('<details class="rv-card"').slice(1);
-  assert.deepEqual(cards.map((h) => /class="rv-word s-\w+">([^<]+)</.exec(h)[1]), ['needs you', 'reviewing', 'posted']);
-  assert.match(text(cards[0]), /PR #437 PR 437 needs you · .* from Quinn touches #47 Draft, not posted\. Clashes with #47 \. PR #437 on GitHub Post it Skip$/);
+  assert.deepEqual(cards.map((h) => /class="rv-word s-\w+"[^>]*>(?:<span class="it .*?<\/span><\/span>)?([^<]+)</.exec(h)[1]), ['needs you (6m)', 'reviewing (6m)', 'posted']);
+  assert.match(text(cards[0]), /PR #437 PR 437 needs you \(6m\) from Quinn touches #47 Draft, not posted\. Clashes with #47 \. PR #437 on GitHub Post it Skip$/);
   assert.match(cards[0], /data-review="437" open/);
   assert.match(cards[0], /<strong>#47<\/strong>/);
-  assert.match(text(cards[1]), /reviewing · started .* asked you Nothing posted yet/);
+  assert.match(text(cards[1]), /reviewing \(6m\) .*asked you Nothing posted yet/);
   assert.doesNotMatch(cards[1], /data-review-answer/);
   assert.match(cards[2], /href="https:\/\/github\.com\/o\/r\/pull\/431#pullrequestreview-1"/);
   assert.match(text(html), /Posted earlier 1 PR #421 PR 421 Quinn · posted .* · closed/);
@@ -3683,18 +3689,18 @@ test("a card waiting on its owner step reads its code check under the Next, or t
 // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md
 test("a release card reads publishing in orange, published in green with Done as a check icon, or its failure in red, each linking the run", () => {
   const url = 'https://github.com/o/r/actions/runs/5';
-  const card = (release, more = {}) => workLines({ ...workCard, lane: 'review', waitsOn: null, next: null, bumpable: true, release: { version: '0.19.1', url, failure: null, ...release }, ...more });
+  const card = (release, more = {}) => workLines({ ...workCard, lane: 'review', waitsOn: null, next: null, bumpable: true, release: { version: '0.19.1', url, failure: null, since: ago(1), ...release }, ...more });
   const publishing = card({ state: 'publishing', url: null });
-  assert.deepEqual(lines(publishing).slice(0, 2), ['ENG-1 Five', 'publishing v0.19.1']);
-  assert.match(publishing, /<div class="line3 sub agent release"><span[^]*?publishing v0\.19\.1<\/div>/);
-  assert.match(card({ state: 'publishing' }), new RegExp(`<a href="${url}" target="_blank" rel="noopener">publishing v0\\.19\\.1 `));
+  assert.deepEqual(lines(publishing).slice(0, 2), ['ENG-1 Five', 'publishing v0.19.1 (1h)']);
+  assert.match(publishing, /<div class="line3 sub agent release"><span[^]*?publishing v0\.19\.1 \(1h\)<\/span><\/div>/);
+  assert.match(card({ state: 'publishing' }), new RegExp(`<a href="${url}" target="_blank" rel="noopener"><span [^>]+><span class="it [^]*?publishing v0\\.19\\.1 \\(1h\\)</span> `));
   const published = card({ state: 'published' }, { waitsOn: 'owner', next: 'Tap Done', action: { kind: 'close', url: '#selectedCard=w%2FB5&reply', label: 'Tap Done' }, bumpable: false });
   assert.deepEqual(lines(published).slice(0, 3), ['ENG-1 Five', 'Next: Tap Done', 'published 0.19.1']);
   assert.match(published, /<div class="line3 sub release-published"><a href=/);
   assert.match(published, /class="ghost icon owner-done" data-confirm="finish" data-key="w\/B5" aria-label="Done" title="Done: published 0\.19\.1"/);
   const failed = card({ state: 'failed', failure: 'a <test> (a.test.mjs:9)' });
-  assert.deepEqual(lines(failed).slice(0, 2), ['ENG-1 Five', 'release v0.19.1 failed: a <test> (a.test.mjs:9)']);
-  assert.match(failed, /<div class="line3 sub refused release"><a href=[^>]+>release v0\.19\.1 failed: a &lt;test&gt;/);
+  assert.deepEqual(lines(failed).slice(0, 2), ['ENG-1 Five', 'release v0.19.1 failed: a <test> (a.test.mjs:9) (1h)']);
+  assert.match(failed, /<div class="line3 sub refused release"><a href=[^>]+><span [^>]+>release v0\.19\.1 failed: a &lt;test&gt;/);
   assert.doesNotMatch(failed, /owner-done/);
   assert.doesNotMatch(workLines(workCard), /release/);
 });
@@ -4052,7 +4058,7 @@ test("only written messages count toward a thread's newest 3: command lines and 
 test('the busy Hub row says why while swapping holds work, and only then', () => {
   const row = (reason) => ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, reason, since: new Date(NOW - 42 * 60_000).toISOString() } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
   const reason = 'swapping 420 MB/min, memory pressure warn (largest process: fseventsd, 12 GB)';
-  assert.match(row(reason), /<\/button><span>\(42m\)<\/span><span>swapping 420 MB\/min, memory pressure warn \(largest process: fseventsd, 12 GB\)<\/span><\/span>/);
+  assert.match(row(reason), /<\/button><span [^>]+>swapping 420 MB\/min, memory pressure warn \(largest process: fseventsd, 12 GB\) \(42m\)<\/span><\/span>/);
   assert.doesNotMatch(row('load high'), /load high/);
   assert.doesNotMatch(row('memory pressure critical'), /memory pressure critical/);
 });
@@ -4098,11 +4104,11 @@ test("the Hub row's status opens host load at any load: the load now and over it
   const reread = ui.loadSheet(data, { now: NOW, open: new Set(['orphan', 'other']) });
   assert.equal([...reread.matchAll(/<div class="ls-inner"( hidden)?>/g)].map((m) => Boolean(m[1])).join(), 'false,true,true,false');
   assert.match(reread, /data-fold="orphan" aria-expanded="true"/);
-  assert.match(text(sheet), /node --test board\/server\.test\.mjs 5d · no board or session · pid 4127 212% Stop node board\/server\.mjs --port 4431 3d · no board or session · pid 5530 38% Stop /, 'an orphan names its pid, with no confirm row');
+  assert.match(text(sheet), /node --test board\/server\.test\.mjs no board or session · pid 4127 \(5d\) 212% Stop node board\/server\.mjs --port 4431 no board or session · pid 5530 \(3d\) 38% Stop /, 'an orphan names its pid, with no confirm row');
   assert.match(sheet, /<button type="button" class="ls-stop" data-stop="4127" aria-label="Hold to stop node --test board\/server\.test\.mjs \(pid 4127\)"><span class="hold-fill" aria-hidden="true"><\/span><span>Stop<\/span><\/button>/);
-  assert.match(text(sheet), /node --test hub\/hub\.test\.mjs 12m · T-171 build 96%/);
-  assert.match(text(sheet), /Hub Orchestrator 9h · orchestrator 3%/);
-  assert.match(text(sheet), /mds_stores 40s 18%/);
+  assert.match(text(sheet), /node --test hub\/hub\.test\.mjs T-171 build \(12m\) 96%/);
+  assert.match(text(sheet), /Hub Orchestrator orchestrator \(9h\) 3%/);
+  assert.match(text(sheet), /mds_stores \(now\) 18%/);
   assert.deepEqual([...sheet.matchAll(/data-stop="(\d+)"/g)].map((m) => m[1]), ['4127', '5530'], 'Stop on orphans alone');
   assert.doesNotMatch(sheet, /ls-confirm|Hold Stop/, 'no confirm row and no helper line');
   assert.equal([...sheet.matchAll(/<p class="ls-refused" role="alert" hidden><\/p>/g)].length, 2, 'a refusal shows in its orphan row');
@@ -4118,10 +4124,10 @@ test("the Hub row's status opens host load at any load: the load now and over it
   assert.match(text(ui.loadSheet({ ...data, groups: null })), /ps gave no answer in time, as happens on a busy host\. Try again in a moment\.$/);
   assert.match(text(ui.loadSheet({ ...data, samples: [] })), /58 now, 10 cores No samples yet/);
   // The ages are words of each row's start, which the page counts on after the sheet drew.
-  assert.match(sheet, new RegExp(`<span class="ls-age" data-started="${since(720)}">12m</span>`));
-  const el = { dataset: { started: since(720) }, textContent: '12m' };
-  ui.recountAges({ querySelectorAll: () => [el] }, NOW + 5 * 60_000);
-  assert.equal(el.textContent, '17m', 'a later page tick words it again');
+  assert.ok(sheet.includes(`<span data-since="${since(720)}" data-word="T-171 build">T-171 build (12m)</span>`));
+  const el = { dataset: { since: since(720), word: 'T-171 build' }, firstElementChild: null, textContent: '', replaceChildren(...kids) { this.textContent = kids.join(''); } };
+  ui.recount({ querySelectorAll: () => [el] }, NOW + 5 * 60_000);
+  assert.equal(el.textContent, 'T-171 build (17m)', 'a later page tick words it again');
 });
 
 test('the load window is its axis label: a tap goes 1hr, 3hr, 6hr, 12hr, 24hr ago and back, stopping at the first window the samples do not fill', () => {
@@ -4226,7 +4232,7 @@ test("the footer draws the server's words as sent, comparing none of the card's 
   assert.match(lines(ui.workLines({ ...card, footer })).at(-1), /^.* · stale · blocked by #61 ?, waiting · paused · usage pause$/);
   assert.equal(lines(ui.workLines({ ...card, footer: [] })).at(-1), ui.cardTime(laneSince));
   const at = new Date(NOW - 4 * 60000).toISOString();
-  assert.equal(ui.builderLine({ words: 'stopped · Running tests', alive: true, progress: null, at }), 'stopped · Running tests (4m)');
+  assert.equal(text(ui.builderLine({ words: 'stopped · Running tests', alive: true, progress: null, at })), 'stopped · Running tests (4m)');
 });
 
 // docs/adr/2026-11-16-1500-new-groups-the-orchestrators-asks-under-a-collapsed-orchestrator-section.md
@@ -4264,13 +4270,13 @@ test("a starting course's row shows its session's last activity, a grey stalled 
   const at = (seconds) => new Date(now - seconds * 1000).toISOString();
   const base = { route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt: at(42), failed: false };
   const row = (s) => /<div class="sb-row sb-starting sb-course" data-starting="shop">.*?<\/div>(?=<\/div><\/section>)/.exec(ui.sidebar({ sites: [], starting: [{ ...base, ...s }] }, { now }))[0];
-  const caption = (colour, words) => `<span class="sb-sub sb-step${colour === 'grey' ? ' sb-stalled' : ''}"><span class="it it-${colour}"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${words}</span></span></span>`;
-  assert.equal(ui.startCaption({ ...base, activity: 'loading the kickflip skill' }, now), 'loading the kickflip skill · 42s');
-  assert.equal(ui.startCaption({ ...base, activity: 'x', stalled: true, quietSince: at(200) }, now), 'stalled · 3m quiet');
-  assert.ok(row({ activity: 'Searching the web' }).endsWith(`${caption('orange', 'Searching the web · 42s')}</span></div>`));
+  const caption = (colour, words, since, age) => `<span class="sb-sub sb-step${colour === 'grey' ? ' sb-stalled' : ''}"><span class="it it-${colour}" data-since="${since}" data-word="${words}"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"></span></span>${words} ${age}</span></span>`;
+  assert.equal(text(ui.startCaption({ ...base, activity: 'loading the kickflip skill' }, now)), 'loading the kickflip skill (now)');
+  assert.equal(text(ui.startCaption({ ...base, activity: 'x', stalled: true, quietSince: at(200) }, now)), 'stalled (3m)');
+  assert.ok(row({ activity: 'Searching the web' }).endsWith(`${caption('orange', 'Searching the web', at(42), '(now)')}</span></div>`));
 
   const stalled = row({ activity: 'Searching the web', stalled: true, quietSince: at(180) });
-  assert.ok(stalled.endsWith(`${caption('grey', 'stalled · 3m quiet')}</span></div>`));
+  assert.ok(stalled.endsWith(`${caption('grey', 'stalled', at(180), '(3m)')}</span></div>`));
   assert.doesNotMatch(stalled, /Retry|data-start-retry/, 'a course has no branch, so nothing runs it again');
 
   const asking = row({ activity: 'running kickflip doctor', prompt: { id: 'p1', tool: 'Bash', action: 'run kickflip doctor --fix', detail: 'kickflip doctor --fix <x>', questions: null } });

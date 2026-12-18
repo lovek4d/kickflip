@@ -112,7 +112,7 @@ export function miniDom(Target, document) {
     remove() { this.parentNode?.removeChild(this); }
     before(n) { this.parentNode.insertBefore(n, this); }
     replaceWith(n) { const p = this.parentNode; p.insertBefore(n, this); p.removeChild(this); }
-    replaceChildren() { for (const c of [...this.childNodes]) this.removeChild(c); }
+    replaceChildren(...nodes) { for (const c of [...this.childNodes]) this.removeChild(c); this.append(...nodes); }
     querySelectorAll(sel) {
       const list = parse(sel);
       const out = [];

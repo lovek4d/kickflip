@@ -1,7 +1,7 @@
 // A card's thread: the orchestrator's lines (who claude, named Orchestrator), the board's status lines, its builders'
 // asks, the owner's messages and their replies. Needs ui.js, ui-links.js, ui-enums.js and ui-markdown.js.
 (function () {
-  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, thinkingLine, linkText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW } = globalThis.BoardUI;
+  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW } = globalThis.BoardUI;
   const VIA = { slack: ' · Slack', github: ' · GitHub', linear: ' · Linear' };
   // A reply the hub copied from a task's Slack thread, or a Linear comment naming kickflip (domain.mjs slackOf), written
   // by someone other than the owner: its own grey tint, headed "<name> · via Slack" or "<name> · via Linear".
@@ -35,9 +35,9 @@
   const PICK_UP = {
     sending: () => '<span>sending…</span>',
     held: () => '<span class="held">waiting for the host</span>',
-    waiting: () => '<span>waiting…</span>',
+    waiting: (m) => counted('', 'waiting…', m.ts, ''),
     // Grey while the orchestrator's topic is in the background (domain.mjs topicReading).
-    working: (m) => (m.background ? counted('thinking background', 'thinking…', m.since) : thinkingLine(m.since)),
+    working: (m) => counted(m.background ? 'thinking background' : 'thinking', 'thinking…', m.since),
     failed: (m) => `<span class="not-sent">not sent</span>${sendAgain(m.sendId, 'Dismiss, its text back in the box')}`,
   };
   const sendAgain = (sendId, dismiss) => `<span class="send-again"><button type="button" class="ghost icon" data-resend="${esc(sendId)}" aria-label="Retry" title="Retry">${RETRY}</button><button type="button" class="ghost icon" data-unsend="${esc(sendId)}" aria-label="Dismiss" title="${esc(dismiss)}">${DISMISS}</button></span>`;
@@ -145,7 +145,7 @@
   const SCRIPT_TAIL = {
     waiting: (s) => `<div class="script-actions"><button type="button" class="script-run resolves" data-script-run="${esc(s.id)}" data-sha="${esc(s.sha)}"><span class="hold-fill" aria-hidden="true"></span>Hold to run</button><button type="button" data-script-decline="${esc(s.id)}">Decline</button></div>
       <div class="small muted script-note">Nothing runs until you hold Run.</div>`,
-    running: (s) => `<div class="script-status work">${WORKING_DOT}Running on ${esc(s.host)}… ${logLink(s.log, 'Live output')}</div>`,
+    running: (s) => `<div class="script-status work">${counted('', `Running on ${s.host}…`, s.since)} ${logLink(s.log, 'Live output')}</div>`,
     finished: (s) => `<div class="script-status ok">✓ Finished · exit 0${seconds(s.ms)}</div>${s.output ? `<details class="script-fold"><summary>Output · ${linesOf(s.output).length} lines</summary><pre class="script-pre">${esc(s.output)}</pre></details>` : ''}${logLink(s.log, 'Full output')}`,
     failed: (s) => `<div class="script-status bad">✕ Failed · ${s.died ? 'its runner died' : `exit ${esc(s.exit)}`}${seconds(s.ms)}${s.timedOut ? ' · stopped at its time limit' : ''}</div>${s.output ? `<pre class="script-pre script-out">${esc(linesOf(s.output).slice(-TAIL_LINES).join('\n'))}</pre>` : ''}${logLink(s.log, 'Full output')}`,
     declined: () => '<div class="script-status mute">Declined · nothing ran</div>',
@@ -237,9 +237,11 @@
     const state = failed ? 'failed' : ended ? 'finished' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
     const first = lines[0];
     const newest = lines.at(-1);
-    // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), else null.
+    // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), since when
+    // the first still running started, else null.
     const subagents = lines.filter((f) => f.subagents).map((f) => f.subagents)
-      .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed }), null);
+      .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed,
+        since: [sum?.since, s.since].filter(Boolean).sort()[0] }), null);
     const section = first.section ?? null;
     return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end, subagents,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
@@ -273,7 +275,7 @@
     const run = m.folded;
     const kids = run.subagents;
     const kidsRun = Boolean(kids?.running) && run.state !== 'running';
-    const word = kids?.failed && run.state !== 'failed' ? 'subagent failed' : kidsRun ? 'running'
+    const word = kids?.failed && run.state !== 'failed' ? 'subagent failed' : kidsRun ? counted('run-count', 'running', kids.since, '')
       : run.state === 'running' ? counted('run-count', 'running', m.ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
     const fault = run.fault || Boolean(kids?.failed);
     const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;

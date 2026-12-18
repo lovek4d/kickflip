@@ -2181,7 +2181,7 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   const logo = el();
   const html = el();
   const wide = { matches: true, addEventListener() {} };
-  const win = { localStorage, setTimeout: () => 0, clearTimeout() {}, addEventListener() {}, navigator: { userAgent: 'Mac' }, URL,
+  const win = { localStorage, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, addEventListener() {}, navigator: { userAgent: 'Mac' }, URL,
     matchMedia: (q) => (q === '(min-width: 900px)' ? wide : { matches: false }),
     fetch: () => new Promise(() => {}),
     document: { documentElement: html, hidden: false, getElementById: (id) => ({ sidebar: aside, sidebarScrim: scrim })[id] || null,
@@ -2800,7 +2800,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     await tick();
     assert.deepEqual(posted.at(-1), ['/_hub/new-board', 'POST', { name: 'Backend audit', github: 'owner/project', branch: 'release/next', purpose: 'Review changes', tickets: wide ? { source: 'none' } : { source: 'github' } }, 'application/json']);
     assert.equal(doc.getElementById('newBoardSheet'), null);
-    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\) · 0s/);
+    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\) \(now\)/);
     assert.equal(aside.querySelector('a[href="/backend-audit/"]'), null);
     assert.equal(aside.classList.contains('open'), !wide);
     const failed = { route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, branch: 'release/next', tickets: { source: 'linear', team: 'ENG' }, askedAt: new Date(NOW).toISOString(), failed: true, error: 'claude --bg failed (1): Not logged in' };
@@ -2829,7 +2829,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     await tick();
     assert.equal(doc.getElementById('failedStartSheet'), null);
     assert.equal(failedRow(), null);
-    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\) · 0s/, 'a retry starts on cloning');
+    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\) \(now\)/, 'a retry starts on cloning');
     data = { ...data, starting: [failed] };
     win.Sidebar.mount({ data });
     failedSheet = openFailed();
@@ -2921,7 +2921,7 @@ test('New opens on Board, and its Course posts a name, what to learn and an opti
   assert.deepEqual(posted.at(-1), ['/_hub/new-course', 'POST', { name: 'Rust ownership', learn: 'Borrowing, from scratch', github: 'honojs/hono' }, 'application/json']);
   assert.equal(doc.getElementById('newBoardSheet'), null);
   const pages = aside.querySelector('.sb-pages');
-  assert.match(pages.textContent, /Learn.*Rust ownership.*writing lesson 1 · \d+s/s);
+  assert.match(pages.textContent, /Learn.*Rust ownership.*writing lesson 1 \(now\)/s);
   sidebar.close();
 });
 
@@ -3570,7 +3570,8 @@ test("Board Settings' repo row reads Local only, lands don't push, for a board w
 });
 
 // docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md
-test("a starting board's seconds tick in place each second without a repaint, and at join its row turns into the board's row, which fades in", () => {
+// docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
+test("a starting board's duration counts on in place each half-minute without a repaint, and at join its row turns into the board's row, which fades in", () => {
   const page = repoPage();
   const { win, doc } = page;
   const aside = doc.getElementById('sidebar');
@@ -3584,21 +3585,17 @@ test("a starting board's seconds tick in place each second without a repaint, an
   const sidebar = win.Sidebar.mount({ data: { sites: [], starting } });
   const caption = () => aside.querySelector('[data-starting="audit"] .sb-step');
   const shown = caption();
-  assert.equal(shown.textContent, 'cloning (20%) · 3s');
-  const tick = ticks.find((t) => t.ms === 1000);
-  clock = asked + 5000;
-  tick.fn();
-  assert.equal(caption(), shown, 'the tick sets the text in place');
-  assert.equal(shown.textContent, 'cloning (20%) · 5s');
-  clock = asked + 6100;
-  sidebar.setData({ sites: [], starting });
-  assert.equal(page.left().intervals, 1);
+  assert.equal(shown.textContent, 'cloning (20%) (now)');
+  clock = asked + 65_000;
+  for (const t of ticks.filter((x) => x.ms === 30_000)) t.fn();
+  assert.equal(caption(), shown, 'the count sets the text in place');
+  assert.equal(shown.textContent, 'cloning (20%) (1m)');
+  assert.equal(ticks.some((t) => t.ms === 1000), false, 'no row ticks each second');
   clock = asked + 9000;
   sidebar.setData({ sites: [{ route: 'audit', title: 'Backend audit', board: true, icon: '<span class="icon"></span>' }], starting: [] });
   assert.equal(aside.querySelector('[data-starting="audit"]'), null);
   const joined = aside.querySelector('a.sb-row[href="/audit/"]');
   assert.equal(joined.classList.contains('sb-joined'), true);
-  assert.equal(page.left().intervals, 0, 'no starting row, no tick');
   clock = asked + 10000;
   sidebar.setData({ sites: [{ route: 'audit', title: 'Backend audit', board: true, icon: '<span class="icon"></span>' }], starting: [] });
   const again = aside.querySelector('a.sb-row[href="/audit/"]');
@@ -3860,7 +3857,7 @@ test("an idle open board asks the host nothing while the change stream is open: 
   const board = { ...boardOf([workCard('T1')]), version: 'v1', checks: { requested: { state: 'pending', at: '2026-10-30T10:00:00.000Z' } } };
   const b = boardOnDom({ board, threads: {}, streaming: stream });
   await b.settle();
-  // The 30 s count-up (ui.js recount) reads the page's elements.
+  // The 30 s count-up (ui-progress-bar.js recount) reads the page's elements.
   b.page.win.document.querySelectorAll = () => [];
   const asked = b.gets.length;
   assert.equal(b.page.left().watches, 0, 'no asks watch');
@@ -4462,7 +4459,8 @@ test("a tap on a thumbnail opens the image full size over the board, ‹ and ›
 const OUTBOX = 'site:board-a:outbox';
 const footOf = (el) => el.querySelector('.msg-foot').textContent.replace(/^[^·]*· ?/, '');
 // A thread's lines as read: a status line's words and what follows its time, a message's body and its footer after the time.
-const dotted = (text) => text.split('·').map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean);
+// A live state's age counts on the real clock, so it is left out (board/live-status.test.mjs tests it).
+const dotted = (text) => text.split('·').map((part) => part.replace(/\s+/g, ' ').trim().replace(/^waiting… \((?:now|[\ddhm ]+)\)$/, 'waiting…')).filter(Boolean);
 function threadLines(b, key) {
   // An empty thread's "No messages here yet." note is no line.
   return b.root.querySelectorAll(`[data-thread="${key}"] .msgs > *`).filter((el) => !el.matches('.muted')).map((el) => {
@@ -4492,7 +4490,7 @@ test("Reply clears the box and shows the message at once as sending…, its butt
   b.server.threads['w/T1'] = [mine(1, 'First')];
   sends.answer();
   await b.settle();
-  assert.equal(footOf(b.root.querySelector('.msg[data-event="e1"]')), 'waiting…');
+  assert.match(footOf(b.root.querySelector('.msg[data-event="e1"]')), /^waiting… \(.+\)$/);
   assert.deepEqual([queued(), posted().map(([, text]) => text)], [[['Second', 'sending…']], ['First', 'Second']]);
   const secondId = b.sent[1][1].sendId;
   assert.notEqual(secondId, first[1].sendId);
@@ -5680,7 +5678,7 @@ test("a bump or unbump goes through the card's outbox: its menu item is disabled
 });
 
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md
-const newAsk = (id, at, state = 'waiting', text = `Task ${id}`) => ({ ...askCard(id, 'todo'), isNew: true, created: at, sortAt: at, ask: { eventId: id, state, text, canEdit: true } });
+const newAsk = (id, at, state = 'waiting', text = `Task ${id}`) => ({ ...askCard(id, 'todo'), isNew: true, created: at, sortAt: at, ask: { eventId: id, askedAt: at, since: at, state, text, canEdit: true } });
 test("a sent ask sits in the New strip above the lanes, never in Todo, reading waiting… then thinking…; once ingested it links to its ticket or the card it was added to, with Dismiss in place of Edit and Delete, until it is dismissed or that card is read", async () => {
   const waiting = newAsk('a1', '2026-10-30T09:00:00.000Z', 'waiting', 'Fix the header\nIt jumps on scroll');
   const working = newAsk('a2', '2026-10-30T09:10:00.000Z', 'working', 'Dark mode');
@@ -5702,7 +5700,7 @@ test("a sent ask sits in the New strip above the lanes, never in Todo, reading w
   assert.deepEqual([strip().querySelector('summary .lane-name').textContent, strip().querySelector('summary .count').textContent], ['New', '4']);
   assert.deepEqual(entries().map((el) => el.dataset.new), ['a3', 'a1', 'a2', 'a4']);
   assert.deepEqual(entries().map((el) => el.querySelector('.new-msg').innerHTML), ['<p>Rate limits per API key</p>', '<p>Fix the header<br>It jumps on scroll</p>', '<p>Dark mode</p>', '<p>Also the footer<br>and the nav</p>']);
-  assert.deepEqual(entries().map((el) => el.querySelector('.new-line').textContent.trim().replace(/^.*?\d{1,2}:\d{2}\s?[AP]M · /i, '')), ['Ticket created: T-7', 'waiting…', 'thinking…', 'Added to T-2']);
+  assert.deepEqual(entries().map((el) => el.querySelector('.new-line').textContent.trim().replace(/^.*?\d{1,2}:\d{2}\s?[AP]M · /i, '').replace(/… \(\d.*\)$/, '… (age)')), ['Ticket created: T-7', 'waiting… (age)', 'thinking… (age)', 'Added to T-2']);
   assert.equal(entry('a1').querySelector('.new-line .pickup-wait').dataset.word, 'waiting…', 'grey, no dot, counting up in place');
   assert.equal(b.root.querySelector('#lanes [data-key="w/a1"], #lanes [data-key="w/a2"]'), null);
   assert.deepEqual(b.root.querySelectorAll('.lane[data-lane="todo"] details.item').map((el) => el.dataset.key), ['w/T-7', 'w/T-8', 'w/T-2']);
@@ -9223,7 +9221,7 @@ test("a set sent from the sheet shows at once in its card's thread as one messag
   s.page.fire(s.sheet(), 'submit', { target: s.sheet().querySelector('form') });
   await s.settle();
   assert.deepEqual([s.sent.filter(([kind]) => kind === 'owner-answers').length, answerLines().length], [2, 1], "sent again, and the board's line takes the page's place");
-  assert.match(answerLines()[0].querySelector('.msg-foot').textContent, /waiting…$/);
+  assert.match(answerLines()[0].querySelector('.msg-foot').textContent, /waiting… \(now\)$/);
   s.view.unmount();
 });
 
@@ -9252,7 +9250,7 @@ test("a request sent from the sheet shows at once in its card's thread in the bo
   await s.settle();
   assert.equal(body('Prototype requested'), 'Question 2 · Question qb?\n→ B. No\n→ on a phone', 'the same words once the board has it');
   assert.equal(line('Prototype requested').dataset.event, 'e-p', "the board's line");
-  assert.match(line('Prototype requested').querySelector('.msg-foot').textContent, /Prototype requested·waiting…$/);
+  assert.match(line('Prototype requested').querySelector('.msg-foot').textContent, /Prototype requested·waiting… \(now\)$/);
 
   gate.down = true;
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
@@ -10414,7 +10412,7 @@ test("a starting course's row answers its session's prompt in place, each tap wa
 
   data = { ...data, starting: [{ ...data.starting[0], prompt: undefined, stalled: true, quietSince: new Date(NOW - 200_000).toISOString() }] };
   win.Sidebar.mount({ data });
-  assert.match(aside.querySelector('[data-starting="shop"]').textContent, /stalled · 3m quiet\s*$/);
+  assert.match(aside.querySelector('[data-starting="shop"]').textContent, /stalled \(3m\)\s*$/);
   assert.equal(aside.querySelector('[data-start-retry]'), null, 'a stalled course has no Retry');
 });
 
@@ -10471,7 +10469,7 @@ test("a New board opens as an ordinary board with no start banner, and a board s
   assert.equal(doc.querySelector('#startBanner'), null);
   assert.equal(doc.querySelector('.start-banner'), null);
   const row = doc.querySelector('#sidebar [data-starting="cafe"]');
-  assert.match(row.textContent, /Cafe\s*cloning \(30%\) · \d+s/);
+  assert.match(row.textContent, /Cafe\s*cloning \(30%\) \(now\)/);
   assert.equal(row.querySelector('a'), null);
 });
 
@@ -11481,8 +11479,8 @@ test("a task link always lands: a ticketed card in any lane or past Done's Show 
   const done = Array.from({ length: 15 }, (_, i) => workCard(`D${i}`, { lane: 'done', sortAt: `2026-10-${String(29 - i).padStart(2, '0')}T00:00:00.000Z` }));
   const ticketed = workCard('T-1', { ref: '#12', repo: 'o/r', ticket: { id: '#12', url: 'https://github.com/o/r/issues/12' } });
   const filed = { ...newAsk('a1', '2026-10-30T09:00:00.000Z'), ref: '#13', ticket: { id: '#13', url: 'https://github.com/o/r/issues/13' } };
-  filed.ask = { ...filed.ask, asked: { by: 'orchestrator', route: 'board-a' } };
-  const b = boardOnDom({ board: boardOf([ticketed, workCard('R1', { lane: 'review' }), workCard('P1', { lane: 'progress' }), ...done, filed, newAsk('a2', '2026-10-30T09:10:00.000Z')]), threads: {}, width: 1280 });
+  const asked = { ...filed, ask: { ...filed.ask, asked: { by: 'orchestrator', route: 'board-a' } } };
+  const b = boardOnDom({ board: boardOf([ticketed, workCard('R1', { lane: 'review' }), workCard('P1', { lane: 'progress' }), ...done, asked, newAsk('a2', '2026-10-30T09:10:00.000Z')]), threads: {}, width: 1280 });
   await b.settle();
   const scrolled = [];
   b.root.constructor.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.dataset.new ? `new:${this.dataset.new}` : this.dataset.key); };

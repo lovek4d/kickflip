@@ -9,8 +9,7 @@
 //   /_hub/stream      the shell's one event stream: `change {route}` for each board's change signal and `sidebar` with
 //                     /_hub/sidebar.json's data when it changes (stream.mjs)
 //   /_hub/, /_hub/settings, /_hub/settings/polling
-//                     the hub page (each path; the last, the old Polling page, opens Overnight work), a view of the shell;
-//                     any GET of them gets the shell
+//                     the hub page, a view of the shell (the last, the old Polling page, opens Overnight work)
 //   /_hub/api/hub, /_hub/api/settings
 //                     those views' data and words (views.mjs), including integration readiness rows on /_hub/api/hub
 //   /_hub/sidebar.json what the sidebar shows (board/public/ui-sidebar.js): {code, version, total, start,
@@ -22,8 +21,7 @@
 //                     usage: {claude, codex}, each null when hidden, else {at, five_hour, seven_day}; windows are
 //                     null without a reading, else {used_percentage, resets_at, state: live|reset|stale} (usage.mjs).
 //                     Reset windows read 0%; stale means older than that window. Codex scans cache for 60 seconds.
-//                     /_hub/api/hub carries the same usage field.
-//                     Both carry pause: {pause_at, state: normal|paused|going, window, used, resets_at,
+//                     /_hub/api/hub carries usage too. Both carry pause: {pause_at, state: normal|paused|going, window, used, resets_at,
 //                     codex: {past, window, used, resets_at}} (../shared/usage-gate.mjs).
 //                     /_hub/ JSON answers carry X-Hub-Code, the running hub's code hash.
 //   /_hub/api/linear, /_hub/linear/projects  New board's and External tickets' Linear teams and projects (linear-routes.mjs)
@@ -45,8 +43,8 @@
 //                     (new-board.mjs)
 //   /_hub/new-course POST {name, learn, github | remote | folder?} → {route}: a course's Starting row, then its /teach session starts without holding
 //                     the response (new-course.mjs); Dismiss is New board's DELETE
-//   /_hub/resume-course POST {route} from the confirm on a course's row whose session is down: resumes that session in the
-//                     course's folder for the next lesson, or starts a fresh /teach there; its row reads starting till it runs
+//   /_hub/resume-course POST {route} resumes a course's session that is down, or starts a fresh /teach in its folder; its
+//                     row reads starting till it runs
 //   /_hub/close-board/<route> GET the board's title, hub flag, open PRs and running builder records
 //   /_hub/close-board POST {route, name} stops the session, closes builder records and keeps the site under `closed`
 //   /_hub/reopen-board POST {route} restores that entry; the start flow starts its orchestrator when a wait needs one
@@ -62,9 +60,8 @@
 //                     orchestrator when a wait needs one → {route, title}, or {error} (restart-board.mjs)
 //   /_hub/check-update POST from the version in the hub page's footer: runs upgrade.mjs check() now and answers its result
 //                     ({state: clone | same | pulling | failed, latest?, error?, commit?})
-//   /_hub/restart-hub POST from the hub page's Restart hub: answers {restarting, command} (the hub service's restart
-//                     command, for a restart by hand), then restarts the hub through close() (restartSelf); 409 while
-//                     one is out
+//   /_hub/restart-hub POST answers {restarting, command} (the hub service's restart command, for a restart by hand), then
+//                     restarts the hub through close() (restartSelf); 409 while one is out
 //   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's busy word opens: {load, cores, busy,
 //                     memory, samples, groups} (machine-load.mjs machineLoad); /_hub/machine/stop POST {pid} (application/json)
 //                     ends a process that still looks orphaned and its children → {stopped}, 409 {error} for any other,
@@ -99,7 +96,7 @@
 //                     409 {error} off macOS (awake.mjs)
 //   /_hub/settings/auto-update POST auto_update=on (anything else, or nothing, is off) → /_hub/api/settings's JSON; stored as autoUpdate: false
 //   /_hub/settings/hub-pause POST pause=<usage-gate.mjs pauseEnd choice | off> → Pause hub, then /_hub/api/settings's
-//                     JSON, or 400 {error} for an end not after now or more than 30 days on
+//                     JSON, or 400 {error} for an end past or over 30 days on
 //                     (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md)
 //   /_hub/settings/codex POST value=auto|always|off → /_hub/api/hub's JSON, or 400 {error}, or 409 {error} with the
 //                     fix while Codex isn't installed or logged in, checked afresh
@@ -213,9 +210,9 @@
 // one poll never overlaps another, and coming back from away runs one at once
 // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). At the nightly
 // time it wakes each board (github.mjs sendWakes) and runs its tests on main (nightly-suite.mjs), each job unless off
-// in Overnight work (overnight.mjs). Every feature that serves boards takes them from boards.mjs listBoards, the one board registry
+// in Overnight work (overnight.mjs). Boards come from boards.mjs listBoards alone
 // (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). The host's service manager keeps the
-// hub itself running (../shared/service.mjs, `kickflip init`).
+// hub running (../shared/service.mjs).
 // After each poll it records when each board's hub links first failed (boards.mjs recordLinkFaults). As it starts it
 // records the hash of its own code (boards.mjs recordHubCode), so the hub can tell when the
 // files changed under it (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md), and
@@ -224,10 +221,8 @@
 // Every 15 seconds it runs the one start flow (sessions.mjs checkSessions;
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md): a board none listens on gets an
 // orchestrator once a wait needs one, a deaf session is stopped first, an orchestrator idle past its prompt cache is
-// stopped, and one that doesn't come back pushes once; restarts of a deaf session are logged to auto-restarts.jsonl
-// (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md), as is the
-// reconcile of a board server up but not answering.
-// Every 15 seconds it drops pending prompts whose hook has gone (prompts.mjs expired).
+// stopped, and one that doesn't come back pushes once; restarts of a deaf session and of a board server up but not
+// answering are logged to auto-restarts.jsonl. It also drops pending prompts whose hook has gone (prompts.mjs expired).
 // It runs caffeinate -s while Keep awake is on; one a stopped hub left, the next takes over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
 // It keeps machine-state.json, a load and memory sample a minute over 24 hours, and holds new builds and landers while the Mac is busy
@@ -277,11 +272,11 @@ import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sen
 import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
-import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, heldSite, sidebarPause } from './home.mjs';
+import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, heldSite, listenSince, sidebarPause } from './home.mjs';
 import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mjs';
 import { logStartPrompt, startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld, restartLines } from './auto-restarts.mjs';
-import { checkLoggedOut, loggedOutRoutes } from './logged-out.mjs';
+import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
 import { mainRedRoutes } from './main-ci.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
 import { folderInfo, folderSuggestions, readableFolder, recentSources } from './folders.mjs';
@@ -475,7 +470,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // How a site is served: 'cmd', a server the hub runs; 'port', one it only forwards to; 'files', its dir served by the hub.
   const servesOf = (s) => (runs(s) ? 'cmd' : s?.port ? 'port' : 'files');
   // What the probes read of each 'port' site (answering.mjs): down only after several misses in a row.
-  const answering = createAnswering();
+  const answering = createAnswering({ clock });
 
   function pidFile(route) { return path.join(RUN, route + '.pid'); }
 
@@ -527,10 +522,14 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (!(await probe(site.port))) return true;
     }
     const p = procs.get(route) || { restarts: 0 };
-    Object.assign(p, { child: null, key: keyOf(site), state: 'crashed', exitCode: null, nextStart: clock() + backoff(p.restarts++) });
-    procs.set(route, p);
+    notStarted(route, site, p);
     log(`${route} not started: port ${site.port} is held by ${holder ? `pid ${holder.pid} (${holder.command})` : 'a process the hub can’t name'}`);
     return false;
+  }
+
+  // A failed start keeps the time the site went down.
+  function notStarted(route, site, p) {
+    procs.set(route, Object.assign(p, { child: null, key: keyOf(site), state: 'crashed', since: p.state === 'crashed' ? p.since : clock(), exitCode: null, nextStart: clock() + backoff(p.restarts++) }));
   }
 
   function start(route, site) {
@@ -547,8 +546,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     } catch (e) {
       fs.writeSync(out, `hub could not start it: ${e.message}\n`);
       fs.closeSync(out);
-      Object.assign(p, { child: null, key: keyOf(site), state: 'crashed', exitCode: null, nextStart: clock() + backoff(p.restarts++) });
-      procs.set(route, p);
+      notStarted(route, site, p);
       return;
     }
     fs.closeSync(out);
@@ -565,7 +563,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const ranLong = clock() - p.since > 60_000;
       if (ranLong) p.restarts = 0;
       if (!p.stopping) p.restart = { why: `crashed (${code ?? sig})`, crashed: true };
-      Object.assign(p, { child: null, pid: child.pid, state: p.stopping ? 'stopped' : 'crashed', exitCode: code ?? sig, nextStart: p.stopping ? 0 : clock() + backoff(p.restarts++), why: p.stopping ? p.why : undefined });
+      Object.assign(p, { child: null, pid: child.pid, state: p.stopping ? 'stopped' : 'crashed', since: clock(), exitCode: code ?? sig, nextStart: p.stopping ? 0 : clock() + backoff(p.restarts++), why: p.stopping ? p.why : undefined });
       p.stopping = false;
       log(`${route} exited (${code ?? sig})`);
       // A new server starts once the old one's group is gone and its port free (a start earlier would lose the port).
@@ -1096,11 +1094,12 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const state = serves === 'files' ? (isFolder(s.dir) ? 'up' : 'down')
         : serves === 'port' ? answering.state(route)
           : p.child ? (p.up ? 'up' : 'starting') : (p.state === 'crashed' ? 'down' : (p.state || 'starting'));
+      const since = state === 'up' ? null : serves === 'port' ? answering.since(route) : p.since;
       // A course page's lesson count (new-course.mjs), which its sidebar row reads.
       const lessons = serves === 'files' ? courseLessons(s.dir) : null;
       return {
         route, title: s.title || route, description: s.description || '', icon: s.icon || null, color: s.color || null, port: s.port ?? null, serves, state,
-        exitCode: p.exitCode ?? null, owner: s.owner || null, restart: restartable(s), changedAt: changedAt(route, s) || null, created: s.created || null,
+        since: since ? new Date(since).toISOString() : null, exitCode: p.exitCode ?? null, owner: s.owner || null, restart: restartable(s), changedAt: changedAt(route, s) || null, created: s.created || null,
         ...(lessons === null ? {} : { lessons }),
         log: path.join(LOGS, route + '.log'),
       };
@@ -1143,22 +1142,24 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const badgeTotal = (waiting) => [...waiting.values()].reduce((n, w) => n + (w?.count || 0), 0) + pendingFor(null).length;
 
   // ---------- sidebar ----------
-  // Routes of courses whose session the owner asked to resume (/_hub/resume-course) and that isn't running yet.
-  const courseResumes = new Set();
+  // When the owner asked to resume each course's session that isn't running yet, by route.
+  const courseResumes = new Map();
   // Each board's listenState (boards.mjs), read on every call since a session's watcher starts and exits underneath, and
-  // its linksOf, cached as long as the sites' needs, since every open page asks for the sidebar. A board's links are built
-  // again when its listen state differs from the one they were built with, since the events link follows it.
-  // → {links: Map of route to linksOf, listens: Map of route to listenState}
+  // its linksOf, cached as long as the sites' needs or until its listen state, which the events link follows, changes.
+  // → {links, listens, heardSince}, each route's linksOf, listenState and home.mjs listenSince
   const linksCache = new Map(); // route → {at, listen, links}
   function boardLinks(boards) {
     const links = new Map();
     const listens = new Map();
+    const heardSince = new Map();
     const ctx = { running: liveSessions(), wakes: readJSON(resumeStateFile(), {}) };
-    const loggedOut = loggedOutRoutes();
+    const episodes = loggedOutEpisodes();
     for (const b of boards) {
       try {
-        const listen = loggedOut.has(b.route) ? 'logged-out' : listenState(b, ctx);
+        const loggedOut = routeRecord(episodes, b.route);
+        const listen = loggedOut ? 'logged-out' : listenState(b, ctx);
         listens.set(b.route, listen);
+        heardSince.set(b.route, listenSince(listen, b, { wake: routeRecord(ctx.wakes, b.route), loggedOut }));
         let c = linksCache.get(b.route);
         if (!c || c.listen !== listen || clock() - c.at >= NEEDS_TTL) {
           c = { at: clock(), listen, links: linksOf(b, { listen }) };
@@ -1167,7 +1168,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         links.set(b.route, c.links);
       } catch (e) { log(`links of ${b.route} failed:`, e.message); links.set(b.route, []); }
     }
-    return { links, listens, running: ctx.running };
+    return { links, listens, heardSince, running: ctx.running };
   }
 
   // What /_hub/sidebar.json serves, with each board's links, the hub's code hashes and the status rows behind it for the
@@ -1178,7 +1179,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const waiting = await waitingCounts(rows, { fresh });
     const manifest = loadManifest();
     const boards = listBoards(manifest);
-    const { links, listens, running } = boardLinks(boards);
+    const { links, listens, heardSince, running } = boardLinks(boards);
     const code = hubCodeState();
     const contexts = new Map(boards.map((b) => [b.route, contextReading(b.owner?.session)]).filter(([, reading]) => reading));
     const store = readPrompts();
@@ -1192,8 +1193,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (r.lessons === undefined) continue;
       if (r.owner?.session && running?.has(r.owner.session)) courseResumes.delete(r.route);
       else courses.set(r.route, courseResumes.has(r.route) ? 'starting' : 'asleep');
+      heardSince.set(r.route, courseResumes.get(r.route));
     }
-    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, mainRedRoutes())
+    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, mainRedRoutes(), heardSince)
       .map((s) => heldSite(s, gate.state === 'paused', pausedBoards.get(s.route) ?? null));
     const settings = readSettings();
     const held = hold(now, settings);
@@ -1523,7 +1525,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (!isJSON(req.headers)) return send(403, 'text/plain; charset=utf-8', 'Send route as application/json.');
       let route;
       try { ({ route } = await readJSONBody(req)); } catch { return send(400, 'text/plain; charset=utf-8', 'Send route as JSON.'); }
-      courseResumes.add(route);
+      courseResumes.set(route, new Date(clock()).toISOString());
       stream.refresh();
       try {
         const r = await resumeCourse(route, { manifest: loadManifest() });

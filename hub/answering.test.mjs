@@ -37,6 +37,18 @@ test('a site reads starting until it is probed, and while its first misses are f
   assert.equal(a.state('s'), 'starting');
 });
 
+test('each state dates from the probe that began it, so more of the same answer never moves it', () => {
+  let now = 1000;
+  const a = createAnswering({ clock: () => now });
+  const probe = (at, ok) => { now = at; a.record('s', ok); return a.since('s'); };
+  assert.equal(a.since('s'), null, 'never probed');
+  assert.equal(probe(1000, false), 1000, 'starting from its first probe');
+  assert.equal(probe(2000, true), 2000);
+  assert.equal(probe(3000, true), 2000);
+  assert.deepEqual([4000, 5000, 6000, 7000].map((at) => probe(at, false)), [2000, 2000, 6000, 6000], 'down from the miss that made it down');
+  assert.equal(probe(8000, true), 8000);
+});
+
 test('a forgotten site reads starting again', () => {
   const a = createAnswering();
   a.record('s', true);

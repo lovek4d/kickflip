@@ -22,18 +22,34 @@
     if (!PULSES.has(ev.animationName)) return;
     for (const a of ev.target.getAnimations()) if (a.animationName === ev.animationName) a.startTime = 0;
   }
-  // How long a live status has been going, in brackets after its word: "(3m)", "(1h 5m)", "(2h)", "(1d 2h)", and nothing
-  // under a minute or with no start. Every live status line draws its duration through this; a time of day isn't a
-  // duration. It lives here since this file is on every page that draws a status, and in the hub's vm context.
+  // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
+  // How long a live status has been going: "(now)" under a minute, or for a host clock ahead of this device's, then
+  // "(3m)", "(1h 5m)", "(2h)", "(1d 2h)", and nothing with no start. Only withCount calls it
+  // (board/live-status.test.mjs). It lives here since this file is on every page that draws a status, and in the hub's
+  // vm context.
   const liveFor = (since, now = Date.now()) => {
-    const m = since ? Math.floor((now - new Date(since).getTime()) / 60000) : 0;
-    if (m < 1) return '';
+    if (!since) return '';
+    const m = Math.floor((now - new Date(since).getTime()) / 60000);
+    if (m < 1) return '(now)';
     if (m < 60) return `(${m}m)`;
     const h = Math.floor(m / 60);
     if (h < 24) return `(${h}h${m % 60 ? ` ${m % 60}m` : ''})`;
     return `(${Math.floor(h / 24)}d${h % 24 ? ` ${h % 24}h` : ''})`;
   };
-  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor });
+  // The one way a live status line ends with its age: its words and the time it started, as "working… (5m)".
+  const withCount = (words, since, now) => [words, liveFor(since, now)].filter(Boolean).join(' ');
+  // A live status line as an element that keeps its own count: it holds the time it counts from (data-since) and its
+  // words (data-word), plain text that is escaped here, and recount words it again each half-minute, so a redraw is no
+  // part of the count. dot: the icon before the words, the working dot unless the caller names another or ''.
+  const counted = (cls, words, since, dot = globalThis.BoardUI.iconText('pulse', 'current', ''), now = undefined) => `<span${cls ? ` class="${cls}"` : ''}`
+    + `${since ? ` data-since="${esc(since)}" data-word="${esc(words)}"` : ''}>${dot}${esc(withCount(words, since, now))}</span>`;
+  const recount = (root, now = Date.now()) => {
+    for (const el of root.querySelectorAll('[data-since][data-word]')) {
+      const dot = el.firstElementChild;
+      el.replaceChildren(...(dot ? [dot] : []), withCount(el.dataset.word, el.dataset.since, now));
+    }
+  };
+  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, recount });
   // hub/hub.mjs runs this with no document, only to render the sidebar.
   globalThis.document?.addEventListener('animationstart', onePulse);
 })();

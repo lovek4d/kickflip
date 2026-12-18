@@ -275,6 +275,8 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
    follows it in the line; a .mark is an icon alone with none (style.css). */
 .it-current { --it: currentColor; font-weight: inherit; vertical-align: 1px; }
 .it:where(:not(:has(.it-w))) { margin-right: 5px; }
+/* A counted status (ui-progress-bar.js counted) holds its icon beside its words, where the box's own gap spaces them. */
+.it .it, .it:has(> .it) { margin-right: 0; }
 .it-dot::before, .it-pulse::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--it); }
 @keyframes sb-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: no-preference) {

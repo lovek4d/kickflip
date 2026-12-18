@@ -188,22 +188,8 @@
   // A working dot beats on every pulse's one clock; an agent's dot is still. Both take their line's colour.
   const WORKING_DOT = globalThis.BoardUI.iconText('pulse', 'current', '');
   const AGENT_DOT = globalThis.BoardUI.iconText('dot', 'current', '');
-  const workingLine = `<span class="thinking">${WORKING_DOT}thinking…</span>`;
-  // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
-  // The count after a working word is liveFor (ui-icon-text.js). Each element drawn with it holds the time it counts
-  // from (data-since) and its word (data-word), and app-header.js repaints their text each half-minute, so a repaint
-  // of the board is no part of the count.
-  const withCount = (word, since, now) => [word, globalThis.BoardUI.liveFor(since, now)].filter(Boolean).join(' ');
-  const counted = (cls, word, since, dot = WORKING_DOT) => `<span class="${cls}" data-since="${esc(since)}" data-word="${word}">${dot}${withCount(word, since)}</span>`;
-  const recount = (root, now = Date.now()) => {
-    for (const el of root.querySelectorAll('[data-since][data-word]')) {
-      const dot = el.firstElementChild;
-      el.replaceChildren(...(dot ? [dot] : []), withCount(el.dataset.word, el.dataset.since, now));
-    }
-  };
   // Every paused status, whatever its place, is this one class (style.css .paused); the server says what is held.
   const PAUSED = '<span class="paused">paused</span>';
-  const thinkingLine = (since) => (since ? counted('thinking', 'thinking…', since) : workingLine);
   // html is markup the caller has escaped; href, title and attrs values are escaped here.
   const BADGE_TONES = Object.freeze(['quiet', 'normal', 'notice', 'danger', 'ready', 'merged']);
   function badge(tone, html, { href, title, button = false, attrs = {} } = {}) {
@@ -585,6 +571,6 @@
     ...globalThis.BoardUI,
     LINK_ARROW, aloneHref, escText,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
-    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, workingLine, thinkingLine, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
+    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };
 })();

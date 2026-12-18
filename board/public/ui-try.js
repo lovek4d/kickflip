@@ -1,7 +1,7 @@
 // A task's try run on the board page: its Serve or Build button, its Visit or Install badge with running, failed and
 // stale states, and main's bar with its pull. Needs ui.js and ui-enums.js; load it before ui-cards.js.
 (function () {
-  const { esc, lasted, badge, BUILDER_KIND, LINK_ARROW } = globalThis.BoardUI;
+  const { esc, lasted, counted, badge, BUILDER_KIND, LINK_ARROW } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   const serveWords = { go: 'Serve', going: 'serving…', failed: 'serve failed',
     autoSub: 'The hub serves each task after each push, and main after each merge.',
@@ -23,13 +23,13 @@
     if (it.lane === 'done') return null;
     const t = it.try || (it.install ? { kind: 'app', state: 'ready', stale: it.install.older, sha: it.install.sha, url: it.install.url } : null);
     const run = t ? { ...t, url: tryURL(t) } : null;
-    return it.builder?.kind === BUILDER_KIND.install ? { ...run, kind: run?.kind || 'app', state: 'running' } : run;
+    return it.builder?.kind === BUILDER_KIND.install ? { ...run, kind: run?.kind || 'app', state: 'running', since: it.builder.at } : run;
   }
   function installState(it) {
     const t = tryOf(it);
     if (!t) return null;
     const words = tryWords(t.kind);
-    if (t.state === 'running') return { tone: 'notice', html: spinner + esc(words.going), attrs: { role: 'status' } };
+    if (t.state === 'running') return { tone: 'notice', html: counted('', words.going, t.since, spinner), attrs: { role: 'status' } };
     if (t.state === 'failed') return { tone: 'danger', html: `${esc(words.failed)} ${LINK_ARROW}`, href: `#selectedCard=${encodeURIComponent(it.key)}`,
       title: 'The build script stopped with an error. Tap for its log in the task’s thread.', attrs: { 'data-try-log': it.key } };
     if (t.state !== 'ready' || !t.url) return null;
@@ -85,7 +85,7 @@
     const words = tryWords(main.kind);
     const url = tryURL(main);
     const old = main.serving;
-    const status = main.state === 'running' ? badge('notice', `${spinner}Updating…`, { attrs: { role: 'status' } })
+    const status = main.state === 'running' ? badge('notice', counted('', 'Updating…', main.since, spinner), { attrs: { role: 'status' } })
       : main.state === 'failed' ? badge('danger', 'Update failed', { button: true, attrs: { type: 'button', 'data-main-log': '', 'aria-haspopup': 'dialog' }, title: 'Read main’s build log and retry this tip.' }) : '';
     const visit = (main.state === 'ready' || old) && url ? badge('ready', `${words.done} ${LINK_ARROW}`, { href: url, attrs: main.kind === 'web' ? EXTERNAL : {} }) : '';
     const shown = old || main;

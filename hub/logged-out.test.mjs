@@ -7,7 +7,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('logged-out-'));
 process.env.HOME = home;
-const { loggedOutText, checkLoggedOut, loggedOutRoutes } = await import('./logged-out.mjs');
+const { loggedOutText, checkLoggedOut, loggedOutRoutes, loggedOutEpisodes } = await import('./logged-out.mjs');
 const { siteStatus } = await import('./home.mjs');
 
 const NOW = new Date('2026-11-14T12:00:00Z');
@@ -35,6 +35,7 @@ test('a hub pane at the login prompt pushes once and holds until the pane clears
   assert.equal(a.sent[0][1].kind, 'fault');
   assert.equal((await run(pane('Please run /login'))).sent.length, 0);
   assert.deepEqual([...loggedOutRoutes(stateFile)], ['orch']);
+  assert.equal(loggedOutEpisodes(stateFile).orch.since, NOW.toISOString(), 'its status line counts from here');
   const c = await run(pane('❯ working'));
   assert.deepEqual(c.loggedOut, []);
   assert.deepEqual([...loggedOutRoutes(stateFile)], []);
