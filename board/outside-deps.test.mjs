@@ -105,7 +105,7 @@ test('a PR dep is read on GitHub: an unknown one is refused, an open one blocks,
   assert.equal(auditItem().unblocked_at, undefined, 'a/b#3 still blocks it');
   assert.equal(await endOutsideDep(site('audit'), 'audit/A1', 'o/r#12', 'merged'), false, 'recorded once');
   await endOutsideDep(site('audit'), 'audit/A1', 'a/b#3', 'closed');
-  assert.deepEqual(auditThread().map((l) => l.text), ['Unblocked: a/b#3 closed without merging']);
+  assert.deepEqual(auditThread().map((l) => l.text), ['Blocked by o/r#12', 'Blocked by a/b#3', 'Unblocked: a/b#3 closed without merging']);
   assert.equal(auditItem().unblock_check, 'a/b#3');
 
   write(auditFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', prs: [{ number: 7 }], deps: ['o/r#12'] }] });

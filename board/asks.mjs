@@ -21,7 +21,9 @@ import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from '.
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
-import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { setDeps } from './blockers.mjs';
+import { dropCard } from './drop-card.mjs';
+import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
@@ -177,7 +179,7 @@ async function askLinks(site, item, slug, links = {}) {
     if (gates) item.gates = { ...gates };
   }
   if (links.related?.length) item.related = links.related;
-  if (links.deps?.length) item.deps = links.deps.map((k) => (parseKey(k).file === slug ? parseKey(k).id : k));
+  if (links.deps?.length) setDeps(item, slug, { list: links.deps.map((k) => (parseKey(k).file === slug ? parseKey(k).id : k)), ended: {} });
 }
 // Once its card is written: the tasks it blocks gain it as a dep, and each link posts its line in both threads, but
 // for a Related to line on another card, held while the card is New. An orchestrator's ask reads Filed on the card it
@@ -286,20 +288,6 @@ export const retitleAskCard = (site, eventId) => ticketWrite(site, async () => {
   return card.key;
 });
 
-// Takes card out of its item file with its notes and thread file, keeping the task number it had as the file's
-// last_task, so nextTaskId never issues it again. → the thread lines it had.
-async function dropCard(site, { source, itemFile, item, key }) {
-  itemFile.items = itemFile.items.filter((i) => i !== item);
-  const n = Number(/^T-([1-9]\d*)$/.exec(item.id)?.[1] || 0);
-  if (n > (Number(itemFile.last_task) || 0)) itemFile.last_task = n;
-  await writeJSON(source.file, itemFile);
-  if (item.plan) await remove(path.join(source.dir, item.plan));
-  const thread = threadFile(site, key);
-  const lines = await readLog(thread);
-  await remove(thread);
-  return lines;
-}
-
 // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
 // Whether card's build has started: it left Todo, has a PR, or an implementer's builder record ever opened on it (a
 // planner's is no build).
@@ -397,7 +385,7 @@ export async function relateAsk(site, eventId, key, summary, refs) {
   if (card && card.key === key) fail(`ask "${eventId}" is ${key} already`);
   if (card && !stillNew(card.item)) fail(`ask "${eventId}" became ${card.key}, which is sorted; to fold that task's notes into ${key}, use item notes ${key} --from ${card.key}, then close it`);
   if (card) {
-    const moved = await ticketWrite(site, () => dropCard(site, card));
+    const moved = await ticketWrite(site, () => dropCard(site, card, key));
     const askThread = threadFile(site, `ask:${eventId}`);
     // Each moved line keeps the actor it was written with, or none.
     for (const line of moved) await appendLine(askThread, line);
@@ -535,7 +523,7 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
   for (const key of state?.items || []) {
     const { source, itemFile, item } = await loadItem(site, key);
-    await ticketWrite(site, () => dropCard(site, { source, itemFile, item, key }));
+    await ticketWrite(site, () => dropCard(site, { source, item, key }));
   }
   return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`moved to ${link}`, ...(state?.items || []).map((k) => `dropped: ${k}`)] };
 }
@@ -583,7 +571,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
   }
   for (const key of state?.items || []) {
     const { source, itemFile, item } = await loadItem(site, key);
-    await ticketWrite(site, () => dropCard(site, { source, itemFile, item, key }));
+    await ticketWrite(site, () => dropCard(site, { source, item, key }));
   }
   return { file: path.join(site, 'data', 'events.jsonl'), lines: [...lines, ...(state?.items || []).map((k) => `dropped: ${k}`)] };
 }

@@ -35,7 +35,7 @@ test('a blocked card In Review stays there, and merge refuses it naming what blo
   write(waveFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], phase: 'ready', lane: 'review' }, { id: 'ENG-1', title: 'Later' }] });
   writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }));
   assert.equal((await onOrch('item', 'set', 'w/A1', '--blocked-by', 'ENG-1')).code, 0);
-  assert.deepEqual([itemOf().prs, fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl'))], [[{ number: 7 }], false], 'In Review, nothing is sent back');
+  assert.deepEqual([itemOf().prs, itemOf().lane], [[{ number: 7 }], 'review'], 'In Review, nothing is sent back');
   const merge = await boardWith(['--site', 'orch', 'merge', 'w/A1'], env);
   assert.deepEqual([merge.code, merge.err], [1, 'Not merged: blocked by ENG-1.\n']);
   assert.deepEqual(calls(dir), []);

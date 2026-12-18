@@ -1,0 +1,88 @@
+// docs/adr/2026-12-18-0800-one-function-writes-a-cards-blockers-and-their-lines.md
+// The one writer of a card's deps, its Blocked by (setDeps), and the one writer of the lines a change of them leaves
+// (announceBlockers): item set --blocked-by, the owner's pick, item add, a split's close and a New card dropped
+// (rewireWaiters) all come through here, and board/blocker-lines.test.mjs fails any other write to item.deps.
+import { COMMANDS } from './domain.mjs';
+import { outside } from './deps.mjs';
+import { BoardError } from './checks.mjs';
+import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { appendCommand, appendStatus, blockEnded, cardName, depKey, loadItem, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
+
+// A dep as the board names it: a card by its full key, an outside blocker as typed.
+const nameOf = (slug, dep) => (outside(dep) ? dep : depKey(slug, dep));
+
+// Sets item's deps (and the ended ones) to {list, ended}, item of file slug, which the caller writes. → what the change
+// is: {added, removed}, each blocker by name.
+export function setDeps(item, slug, { list, ended }) {
+  const was = (item.deps || []).map((d) => nameOf(slug, d));
+  if (list.length) item.deps = list; else delete item.deps;
+  if (Object.keys(ended).length) item.deps_ended = ended; else delete item.deps_ended;
+  const now = list.map((d) => nameOf(slug, d));
+  return { added: now.filter((d) => !was.includes(d)), removed: was.filter((d) => !now.includes(d)) };
+}
+
+// The lines of a change setDeps made to card key: a Blocked by or Removed blocker line on key for each blocker, and, for
+// a card on a board, an Unblocks or No longer blocks line on it. by is the owner's tap ({who, sendId}), which signs
+// key's own lines; except are cards that are going, which take no line.
+export async function announceBlockers(site, key, { added, removed }, { by = /** @type {{ who?: string, sendId?: string }} */ ({}), except = /** @type {string[]} */ ([]) } = {}) {
+  if (!site) return;
+  for (const [command, other, deps] of [['blocker-removed', 'blocks-removed', removed], ['blocked-by', 'unblocks', added]]) {
+    for (const dep of deps) {
+      if (outside(dep)) {
+        await appendCommand(site, key, { command, text: `${COMMANDS[command]} ${dep}`, ...by });
+        continue;
+      }
+      await appendCommand(site, key, { command, card: dep, ...by });
+      if (!except.includes(dep)) await appendCommand(site, dep, { command: other, card: key, who: by.who });
+    }
+  }
+}
+
+// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
+// Each waiter of the split card key (cards.mjs splitPlan) trades its dep on key for the split's entries, each card entry
+// by bare id in the waiter's own item file, and gets a line in its thread.
+export async function moveWaiters(site, key, { entries, words, waiters }) {
+  for (const w of waiters) {
+    const { source, itemFile, item } = await loadItem(site, w);
+    const slug = parseKey(w).file;
+    const moved = entries.map((d) => (parseKey(d).file === slug ? parseKey(d).id : d));
+    setDeps(item, slug, { list: [...new Set([...item.deps.filter((d) => depKey(slug, d) !== key), ...moved])], ended: item.deps_ended || {} });
+    await writeJSON(source.file, itemFile);
+  }
+  const card = await cardName(site, key);
+  for (const w of waiters) await appendStatus(site, w, 'split-moved', { card, to: words });
+}
+
+// Card gone, a New card that is about to leave its item file, is no blocker any more: each open card waiting on it
+// swaps it for the card into it was folded into, or, with no such card, loses it, and either way gets its lines, and
+// its Unblocked line and card-unblocked once nothing else blocks it. Run before the card is dropped, while the board
+// still reads it as a blocker.
+export async function rewireWaiters(site, gone, into) {
+  const open = await openKeys(site);
+  for (const s of await itemSources(site)) {
+    for (const waiting of (await readJSON(s.file, null))?.items || []) {
+      const key = `${s.slug}/${waiting.id}`;
+      if (!open.has(key) || !(waiting.deps || []).some((d) => !outside(d) && depKey(s.slug, d) === gone)) continue;
+      const to = into && (await joinsWaiter(site, key, into)) ? into : null;
+      const was = (await shownCard(site, key)).blocked;
+      const { source, itemFile, item } = await loadItem(site, key);
+      const stored = to && (parseKey(to).file === s.slug ? parseKey(to).id : to);
+      const list = [...new Set(item.deps.flatMap((d) => (!outside(d) && depKey(s.slug, d) === gone ? (stored ? [stored] : []) : [d])))];
+      const change = setDeps(item, s.slug, { list, ended: item.deps_ended || {} });
+      await writeJSON(source.file, itemFile);
+      await announceBlockers(site, key, change, { except: [gone] });
+      const now = await shownCard(site, key);
+      if (was && !now.blocked && !now.finished) {
+        const { line } = await appendStatus(site, key, 'unblocked', { lifted: 'no task blocks it now' });
+        await blockEnded(site, key, line.ts);
+      }
+    }
+  }
+}
+
+// Whether card into can block waiter: it is not the waiter, and does not wait on it, directly or through others.
+async function joinsWaiter(site, waiter, into) {
+  if (into === waiter) return false;
+  try { await refuseCircles(site, waiter, [into]); } catch (e) { if (e instanceof BoardError) return false; throw e; }
+  return true;
+}

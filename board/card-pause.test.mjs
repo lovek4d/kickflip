@@ -40,7 +40,7 @@ test("blocking a card In Progress asks its builder to pause: the card stays In P
   const rec = record();
   assert.equal(rec.done, undefined);
   assert.deepEqual([rec.pause.cause, rec.pause.words, rec.pause.paused], ['blocked', 'blocked by ENG-1', undefined]);
-  assert.deepEqual(texts(), ['Blocked by ENG-1: its builder pauses at its next stopping point and it stays In Progress']);
+  assert.deepEqual(texts(), ['Blocked by', 'Blocked by ENG-1: its builder pauses at its next stopping point and it stays In Progress']);
 });
 
 test("a session's own builder is paused the same way, not refused", async () => {
