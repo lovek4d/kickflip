@@ -160,6 +160,9 @@ const AGENTS = {
   },
 };
 
+// The Codex binary and launch arguments, which the hub's sandbox check (hub/readiness.mjs) runs a scratch git add with.
+export const codexLaunch = { bin: AGENTS.codex.bin, args: AGENTS.codex.args };
+
 // How long a launch waits for the agent to name its session before going on without it, so a pull never stalls on an
 // agent that stays silent (docs/adr/2026-11-13-2234-a-limit-a-person-sees-stays-and-its-test-passes-the-runner.md).
 const SESSION_WAIT_MS = 15_000;

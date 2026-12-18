@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readinessReader, readinessRows } from './readiness.mjs';
+import { readinessReader, readinessRows, codexWithSandbox } from './readiness.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const CLI = { kind: 'cli', cli: 'tailscale' };
@@ -149,6 +149,26 @@ test("while GitHub's limit holds gh's account, the GitHub row reads rate limited
   fs.writeFileSync(gate, JSON.stringify({ primary: { graphql: new Date(now - 1000).toISOString() } }));
   assert.equal((await r.rows())[0].ready, true, 'the row is ready again once the limit resets');
   assert.equal(logins, 1, 'gh is asked only when the cache runs out, the gate on every read');
+});
+
+test('the Codex row runs the sandbox check once per version, skipped while the setting is off', async () => {
+  const usable = () => ({ usable: true });
+  let probes = 0;
+  const fault = { version: 'codex-cli 0.178.0', path: '/g/index.lock', words: "codex-cli 0.178.0's sandbox refused git add: it can't write /g/index.lock." };
+  const check = (share, answer) => codexWithSandbox(usable, { share: () => share, version: async () => 'v1', probe: async () => { probes++; return answer; } });
+  const refused = check('auto', fault);
+  const value = await refused();
+  assert.deepEqual([value.usable, value.words], [false, fault.words]);
+  const [row] = readinessRows({ codex: value });
+  assert.deepEqual([row.ready, row.missing, row.fix.text], [false, fault.words, 'Update Codex or roll it back, then check again']);
+  await refused();
+  assert.equal(probes, 1);
+  await refused({ fresh: true });
+  assert.equal(probes, 2);
+  assert.deepEqual(await check('always', null)(), { usable: true });
+  assert.equal(probes, 3);
+  assert.deepEqual(await check('off', fault)(), { usable: true });
+  assert.equal(probes, 3);
 });
 
 test('Tailscale is checked against the port the hub listens on, not the env', async () => {

@@ -5,6 +5,8 @@ import { githubLogin } from './pr-report.mjs';
 import { clock } from './schedule.mjs';
 import { gateFile, limitedUntil } from '../shared/gh.mjs';
 import { codexStatusReader } from '../shared/codex.mjs';
+import { codexSandboxFault, codexVersion } from '../shared/codex-sandbox.mjs';
+import { readCodexShare } from '../shared/hub-settings.mjs';
 import { linearStatus } from '../tickets/linear.mjs';
 import { slackFailureRate, slackNextTry, slackState } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
@@ -39,7 +41,7 @@ export function readinessRows(checks, { now = Date.now(), platform = process.pla
         : value ? { ready: true, detail: `gh logged in as ${value}` }
         : { ready: false, missing: "gh isn't logged in on the host", fix: { command: 'gh auth login' } };
       case 'codex': return value.usable ? { ready: true, detail: 'Installed and logged in' }
-        : { ready: false, missing: value.words, fix: { command: value.fix } };
+        : { ready: false, missing: value.words, fix: value.fix ? { command: value.fix } : { text: value.fixText } };
       case 'linear': return !value.set ? { ready: false, missing: 'No Linear key set', keyButton: 'Add key' }
         : value.refused ? { ready: false, refused: true, missing: 'Linear refused the key', keyButton: 'Configure' }
         : { ready: true, detail: `Key set · ${value.workspace} workspace`, keyButton: 'Configure' };
@@ -101,4 +103,24 @@ export function readinessReader({ home = os.homedir(), env = process.env, now = 
   return { rows, waiting, listenOn };
 }
 export const readCodex = codexStatusReader();
-export const readiness = readinessReader({ probes: { codex: readCodex } });
+
+// The Codex row's check: status, and while Codex is usable and the hub's Codex setting isn't off, one sandboxed git add
+// (shared/codex-sandbox.mjs) whose fault shows on the Codex row for the owner to see. It changes who builds nothing: the pick reads codexStatus. The verdict is kept per
+// Codex version; fresh looks again. A fault reads as {usable: false, reason: 'sandbox', words, fixText}.
+export function codexWithSandbox(status, { share = (value) => readCodexShare(value), version = codexVersion, probe = codexSandboxFault } = {}) {
+  const verdicts = new Map();
+  return async ({ fresh = false } = {}) => {
+    const now = status({ fresh });
+    if (!now.usable || share(now) === 'off') return now;
+    // Loaded here: board/agents.mjs imports the hub's boards, which import this file.
+    const { codexLaunch } = await import('../board/agents.mjs');
+    const bin = codexLaunch.bin();
+    const key = await version(bin);
+    if (fresh || !verdicts.has(key)) {
+      const fault = await probe({ bin, launchArgs: codexLaunch.args });
+      verdicts.set(key, fault && { usable: false, reason: 'sandbox', words: fault.words, fix: null, fixText: 'Update Codex or roll it back, then check again' });
+    }
+    return verdicts.get(key) ?? now;
+  };
+}
+export const readiness = readinessReader({ probes: { codex: codexWithSandbox(readCodex) } });
