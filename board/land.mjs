@@ -8,6 +8,7 @@ import { checkRelease, landRelease } from './release.mjs';
 import { refuseNumberedAdr } from './adr-names.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { git } from './git.mjs';
+import { resetCeilings } from './ceilings.mjs';
 import { removeClosedWorktree, testedRef } from './worktree.mjs';
 import { failingOnBase, landTurn, passTests, repoRun } from './test-runs.mjs';
 import { holdingLandLock, holdingTestSlot } from './land-queue.mjs';
@@ -120,6 +121,7 @@ async function prepareLand({ path: dir, branch, repo, base, commit, title, site 
       if (!conflicted.length) fail(`rebasing ${branch} onto ${base} failed: ${rebased.err}`);
       fail(`rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and land again`);
     }
+    resetCeilings(dir, base);
     say(`rebased ${branch} onto ${base} (${short(repo, base)})`);
   }
 
