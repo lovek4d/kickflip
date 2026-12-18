@@ -68,9 +68,12 @@ export function reauth({ tmux = runTmux, check = () => {}, sleep = (ms) => new P
       end();
       const bin = claudeBin();
       const unset = Object.keys(process.env).filter(inherited).flatMap((k) => ['-u', k]);
-      const r = tmux(['new-session', '-d', '-s', LOGIN_SESSION, '-x', '1000', '-y', '50', '/usr/bin/env', ...unset,
-        `PATH=${path.isAbsolute(bin) ? `${path.dirname(bin)}:` : ''}${withKickflip(process.env.PATH)}`, bin, 'setup-token',
-        ';', 'set-option', '-t', `=${LOGIN_SESSION}`, 'remain-on-exit', 'on']);
+      // remain-on-exit is a window option, set on the session's shell window before respawn-pane runs claude in it, so
+      // a claude that exits at once leaves its pane to read.
+      const r = tmux(['new-session', '-d', '-s', LOGIN_SESSION, '-x', '1000', '-y', '50',
+        ';', 'set-option', '-w', '-t', target, 'remain-on-exit', 'on',
+        ';', 'respawn-pane', '-k', '-t', target, '/usr/bin/env', ...unset,
+        `PATH=${path.isAbsolute(bin) ? `${path.dirname(bin)}:` : ''}${withKickflip(process.env.PATH)}`, bin, 'setup-token']);
       if (r.status !== 0) return { error: `tmux couldn't start it (${r.status}): ${(r.stderr || r.stdout).trim().slice(0, 200)}` };
       const read = await until((x) => x.url, LINK_MS);
       if (read) return { url: read.url };

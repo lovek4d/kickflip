@@ -118,6 +118,8 @@ test('a Reauth shows the sign-in link, saves the token at 0600 with its record, 
   const started = calls.find((c) => c[0] === 'new-session');
   assert.deepEqual(started.slice(0, 4), ['new-session', '-d', '-s', LOGIN_SESSION]);
   assert.ok(started.includes('setup-token') && started.includes('remain-on-exit'));
+  assert.ok(started[started.indexOf('set-option') + 2] === '-t' && started[started.indexOf('set-option') + 3].endsWith(':'), 'a window option takes a target with its colon');
+  assert.ok(started.indexOf('set-option') < started.indexOf('respawn-pane') && started.indexOf('respawn-pane') < started.indexOf('setup-token'), 'remain-on-exit is set before claude runs');
   const out = await login.code(' abc#s1 ');
   assert.deepEqual(out, { login: { out: true, sub: 'logged out since 15 Dec 2026' }, restarting: true }, 'the episodes end at the session check, which reads the new expiry');
   assert.equal(fs.readFileSync(tokenFile(), 'utf8').trim(), TOKEN);
@@ -140,4 +142,26 @@ test('a failed Reauth keeps the earlier token and says why, from where setup-tok
   assert.equal(fs.readFileSync(tokenFile(), 'utf8').trim(), TOKEN);
   assert.equal(fs.readFileSync(tokenRecordFile(), 'utf8'), before);
   assert.deepEqual(checks, []);
+});
+
+function tmuxInstalled() { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } }
+
+// The real tmux, on a socket of its own, given a claude that exits at once: start() keeps the pane, so the error is
+// the pane's, not tmux's "no such window".
+test('start() against a real tmux starts claude and keeps the pane of one that exits at once', { skip: !tmuxInstalled() }, async () => {
+  const claude = path.join(home, 'fake-claude');
+  fs.writeFileSync(claude, '#!/bin/sh\necho "fake claude failed"\nexit 3\n', { mode: 0o755 });
+  const wrapper = path.join(home, 'tmux-on-test-socket');
+  fs.writeFileSync(wrapper, `#!/bin/sh\nexec tmux -L kickflip-login-test-${process.pid} "$@"\n`, { mode: 0o755 });
+  process.env.KICKFLIP_CLAUDE = claude;
+  process.env.KICKFLIP_TMUX = wrapper;
+  const { runTmux } = await import('./sessions.mjs');
+  try {
+    const out = await reauth({ tmux: runTmux, sleep: async () => {}, poll: 10 }).start();
+    assert.match(out.error, /^Pane is dead \(status 3/, 'tmux kept the exited pane; its last line is tmux\'s own');
+  } finally {
+    runTmux(['kill-server']);
+    delete process.env.KICKFLIP_CLAUDE;
+    delete process.env.KICKFLIP_TMUX;
+  }
 });
