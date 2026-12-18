@@ -1212,9 +1212,9 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .reader-sheet .ps-sheet button { display: flex; justify-content: space-between; gap: 12px; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); padding: 10px 2px; text-align: left; }
 .reader-sheet .ps-sheet button span + span { color: var(--muted); }
 /* The questions sheet (app-questions-sheet.js) draws its question cards in the reader sheet's frame: the cards scroll in
-   its body, 12px under the head and 12px over the footer, and Send sits in the footer, flush to the sheet's bottom edge
-   with a hairline above. The form holding body and footer draws no box, so the sheet's form rules don't reach them. The
-   footer pads the keyboard (--kb, dialogs.js fitSheet) and the safe area the bottom bar doesn't (--app-bottom). */
+   its body, 12px from the head and the footer, and Send sits in the footer, flush to the sheet's bottom edge with a
+   hairline above. The form draws no box, so the sheet's form rules don't reach them. The footer pads the keyboard
+   (--kb, dialogs.js fitSheet) and the safe area the bottom bar doesn't (--app-bottom). */
 .qs-form { display: contents; }
 .questions-sheet .reader-body { padding: 0; overflow-anchor: none; }
 /* The body lets the Resolved section stick: a scrolling box between them would hold it instead. */
@@ -1223,7 +1223,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
    across the sheet's width, stuck under the head while collapsed; its head the count and when the last answer was
    submitted, its rows each a question, that time in the corner and its pick and note under them. */
 .qs-resolved { margin: 0 -16px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.qs-resolved:not(.open) { position: sticky; top: 0; z-index: 3; }
+.qs-resolved:not(.open) { position: sticky; top: 0; z-index: 3; box-shadow: 0 -2px 0 var(--panel); }
 .qs-res-head, .qs-row { width: 100%; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: 13px; }
 .qs-res-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 2px; }
 .qs-res-head:disabled { cursor: default; color: var(--muted); }
