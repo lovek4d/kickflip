@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { copyOf } from './base-worktree.mjs';
 import { runRepo, githubFromOrigin, remoteFromInput, defaultBranch, validateBranch, repoName } from './repos.mjs';
 import { routeRecord } from './routes.mjs';
 import { storedPath } from '../bin/install.mjs';
@@ -32,12 +33,12 @@ export function folderPath(input, home = os.homedir()) {
   return dir;
 }
 
-// The route of the board, open, starting or closed, whose repo is dir, else null.
+// The route of the board, open, starting or closed, whose repo is dir, or whose base worktree came from it, else null.
 export function boardOnFolder(dir, manifest) {
   const same = (repo) => typeof repo === 'string' && storedPath(path.resolve(repo)) === storedPath(dir);
-  for (const [route, site] of Object.entries(manifest.sites || {})) if (same(site?.owner?.repo)) return route;
+  for (const [route, site] of Object.entries(manifest.sites || {})) if (site && same(copyOf(site))) return route;
   for (const [route, rec] of Object.entries(manifest.starting || {})) if (same(rec?.repo) && !routeRecord(manifest.sites, route)) return route;
-  for (const [route, rec] of Object.entries(manifest.closed || {})) if (same(rec?.site?.owner?.repo)) return route;
+  for (const [route, rec] of Object.entries(manifest.closed || {})) if (rec?.site && same(copyOf(rec.site))) return route;
   return null;
 }
 

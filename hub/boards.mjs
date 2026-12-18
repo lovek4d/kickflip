@@ -24,6 +24,7 @@ import { withFileLock } from './locks.mjs';
 import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { dropSessionPrompts, readPrompts, savePrompts, withPromptsLock } from './prompts.mjs';
 import { storedPath, relinkCellarNode, nodeBin } from '../bin/install.mjs';
+import { folderOf } from './base-worktree.mjs';
 import { hubService } from '../shared/service.mjs';
 import { prLinks, reviewersOn } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
@@ -203,7 +204,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
     linearMirror: auto('linear_mirror'),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
-    tickets: cfg.tickets, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(reviewersOn(onCards, picked, list).reviewers), owner: s.owner || null, watch: boardWatch(s), filter: s.filter || null,
+    tickets: cfg.tickets, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(reviewersOn(onCards, picked, list).reviewers), owner: s.owner || null, folder: folderOf(s), watch: boardWatch(s), filter: s.filter || null,
   };
 }
 

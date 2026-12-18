@@ -10,6 +10,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const home = fs.realpathSync(tempDir('close-board-'));
 process.env.HOME = home;
 const { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } = await import('./close-board.mjs');
+const { makeBase, newBase } = await import('./base-worktree.mjs');
 const { reposDir } = await import('../shared/repos.mjs');
 const { readManifest, saveJSON, listBoards, hubBoard } = await import('./boards.mjs');
 const { checkSessions, resumeSession, runSessionStop, stopSession } = await import('./sessions.mjs');
@@ -281,6 +282,81 @@ test('a delete removes the closed entry, the site folder, the builder and protot
   assert.equal(out.route, 'shop');
   assert.equal(readManifest().closed, undefined);
   assert.deepEqual([exists(dir), exists(tree), exists(base), exists(clone)], [false, false, false, false]);
+});
+
+// Two boards, Shop with a task worktree and Other, each on its own base worktree of the copy of repo, whose origin has
+// its main. → {site, tree, own: Shop's base, other: Other's, at: the commit both are on}
+async function baseBoards(repo) {
+  const { data, site } = fixture();
+  for (const route of ['shop', 'other']) fs.rmSync(web('bases', route), { recursive: true, force: true });
+  fs.rmSync(web('worktrees'), { recursive: true, force: true });
+  gitRepo(repo);
+  gitOut(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+  fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), '.claude\n');
+  const ref = 'refs/remotes/origin/main';
+  const own = await makeBase(newBase('shop', repo), { ref, settings: '{"permissions":{}}' });
+  const other = await makeBase(newBase('other', repo), { ref });
+  const tree = web('worktrees', 'shop', 'S2');
+  gitOut(repo, 'worktree', 'add', '--quiet', '-b', 'me/shop/s2', tree, 'origin/main');
+  write(path.join(data, 'agents', 'S2.json'), { label: 'Finished', started: '2026-10-29T00:00:00Z', done: '2026-10-30T00:00:00Z', worktree: { path: tree, branch: 'me/shop/s2', repo } });
+  const manifest = readManifest();
+  Object.assign(manifest.sites.shop, { remote: 'https://git.example.com/o/r.git', branch: 'main', base: own, owner: { repo: own.path } });
+  manifest.sites.other = { ...site, title: 'Other', dir: web('sites', 'other'), port: 49005, remote: 'https://git.example.com/o/r.git', branch: 'main', base: other, owner: { repo: other.path } };
+  saveJSON(web('manifest.json'), manifest);
+  return { site: manifest.sites.shop, tree, own, other, at: gitOut(repo, 'rev-parse', 'main') };
+}
+
+test("closing a board on a hub copy removes its base worktree, its tasks' worktrees and their branches, and no other board's; reopening makes its worktree again where it was", async () => {
+  const repo = path.join(reposDir(), 'o', 'closes');
+  const { site, tree, own, other, at } = await baseBoards(repo);
+  const out = await closeBoard('shop', 'The Shop', { live });
+  assert.deepEqual(out.kept, []);
+  assert.deepEqual([exists(own.path), exists(tree), exists(other.path), exists(repo)], [false, false, true, true]);
+  assert.deepEqual(branches(repo).sort(), ['kickflip/base/other', 'main']);
+  assert.deepEqual(closedBoards().map((b) => b.repo), [repo]);
+  gitOut(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--quiet', '--allow-empty', '-m', 'landed while closed');
+  gitOut(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+  await reopenBoard('shop');
+  assert.deepEqual(readManifest().sites.shop, site);
+  assert.deepEqual([gitOut(own.path, 'rev-parse', 'HEAD'), gitOut(own.path, 'symbolic-ref', '--short', 'HEAD')], [at, own.branch]);
+  assert.equal(fs.readFileSync(path.join(own.path, '.claude', 'settings.local.json'), 'utf8'), '{"permissions":{}}');
+
+  await closeBoard('shop', 'The Shop', { live });
+  const closed = readManifest();
+  fs.renameSync(repo, `${repo}-away`);
+  await assert.rejects(reopenBoard('shop'), { status: 409, message: /^The board’s worktree couldn’t be made again: / });
+  assert.deepEqual(readManifest(), closed);
+});
+
+test('a close keeps a task worktree holding work and a base worktree holding a commit no push took, naming each, and a delete refuses until they go', async () => {
+  const repo = path.join(reposDir(), 'o', 'keeps');
+  const { tree, own } = await baseBoards(repo);
+  fs.writeFileSync(path.join(tree, 'wip.txt'), 'unsaved');
+  gitOut(own.path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--quiet', '--allow-empty', '-m', 'never pushed');
+  const { kept } = await closeBoard('shop', 'The Shop', { live });
+  assert.deepEqual(kept, [`${tree}: 1 changed file`, `${own.branch}: 1 commit not on origin`]);
+  assert.deepEqual([exists(tree), exists(own.path)], [true, true]);
+  await assert.rejects(deleteClosedBoard('shop'), (/** @type {any} */ e) => e.status === 409 && e.message.includes(tree) && e.message.includes(`${own.branch} has 1 commit not on origin`));
+  fs.rmSync(path.join(tree, 'wip.txt'));
+  gitOut(repo, 'update-ref', 'refs/remotes/origin/main', own.branch);
+  await deleteClosedBoard('shop');
+  assert.deepEqual([exists(tree), exists(own.path)], [false, false]);
+});
+
+test('a delete takes the shared copy only once no other board uses it', async () => {
+  const repo = path.join(reposDir(), 'o', 'shared-copy');
+  const { other } = await baseBoards(repo);
+  await closeBoard('shop', 'The Shop', { live });
+  assert.equal((await deleteClosedBoard('shop')).cloneRemoved, false);
+  assert.deepEqual([exists(repo), gitOut(other.path, 'status', '--porcelain')], [true, '']);
+  const manifest = readManifest();
+  delete manifest.sites.other.owner.session;
+  fs.mkdirSync(manifest.sites.other.dir, { recursive: true });
+  write(path.join(manifest.sites.other.dir, 'board.json'), { title: 'Other', slug: 'other', items: 'data/cards.json' });
+  saveJSON(web('manifest.json'), manifest);
+  await closeBoard('other', 'Other', { live });
+  assert.equal((await deleteClosedBoard('other')).cloneRemoved, true);
+  assert.deepEqual([exists(repo), exists(other.path)], [false, false]);
 });
 
 test("a delete keeps the folder of a board that worked in place in the clone home, as init --fork's Kickflip Hub checkout", async () => {

@@ -15,6 +15,9 @@ import { holdingLandLock, holdingTestSlot } from './land-queue.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
 const short = (repo, ref) => git(repo, 'rev-parse', '--short', ref).out;
+// Where a land of tree goes (worktree.mjs builderRepo's lands): the folder it fast-forwards and the branch checked out
+// there, onto, which is base itself but in a board's base worktree (hub/base-worktree.mjs). Messages name base.
+const landsIn = ({ repo, base, lands = { dir: repo, branch: base } }) => ({ repo: lands.dir, onto: lands.branch });
 
 // docs/adr/2026-11-11-2318-every-land-squashes-the-branch-into-one-commit.md
 // The commits branch adds since it left base made one commit in the worktree dir, its message squashMessage's (with
@@ -29,8 +32,8 @@ const short = (repo, ref) => git(repo, 'rev-parse', '--short', ref).out;
 // [A land squashes under a release commit, and a kept body holds only while its commits do](../docs/adr/2026-12-15-1434-a-land-squashes-under-a-release-commit-and-a-kept-body-holds-only-while-its-commits-do.md):
 // a branch holding a release commit ("chore(release): <version>", its newest one) squashes under that commit's message
 // in place of the first's.
-function squash(dir, repo, base, branch, { commit, title }) {
-  const from = git(repo, 'merge-base', base, branch).out;
+function squash(dir, repo, onto, branch, { base, commit, title }) {
+  const from = git(repo, 'merge-base', onto, branch).out;
   const commits = git(repo, 'rev-list', '--reverse', `${from}..${branch}`).out.split('\n');
   const messageOf = (c) => git(repo, 'log', '-1', '--format=%B', c).out;
   const release = commits.findLast((c) => releaseVersion(git(repo, 'log', '-1', '--format=%s', c).out));
@@ -62,20 +65,20 @@ function squash(dir, repo, base, branch, { commit, title }) {
 // branch's, with what base gained since the branch left it merged in (git merge-tree); a conflict there is refused, naming
 // the files. Its message is squashMessage's over the branch's own (first-parent) commits, titled upstream.title, the
 // task's. A branch already that merge commit is left as it is.
-function landUpstreamMerge(dir, repo, base, branch, { commit }) {
+function landUpstreamMerge(dir, repo, onto, branch, { base, commit }) {
   const { tag, title } = commit.upstream;
   const tagged = git(repo, 'rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`).out;
   if (!tagged) fail(`land: ${tag} isn't a tag in ${repo}; fetch it with git fetch upstream tag ${tag} and land again`);
   if (!git(repo, 'merge-base', '--is-ancestor', tagged, branch).ok) fail(`land: ${branch} hasn't merged ${tag}; run git merge ${tag} in ${dir} and land again`);
-  const from = git(repo, 'merge-base', base, branch).out;
+  const from = git(repo, 'merge-base', onto, branch).out;
   const own = git(repo, 'rev-list', '--first-parent', '--reverse', `${from}..${branch}`).out.split('\n').filter(Boolean);
   const message = squashMessage(own.map((c) => git(repo, 'log', '-1', '--format=%B', c).out), { refs: commit.refs, ticket: commit.ticket, title, body: commit.body });
   const fault = subjectFault(message.split('\n')[0]) || commit.cites(message);
   if (fault) fail(`land: the merge commit "${message.split('\n')[0]}" ${fault}; retitle the task and land again`);
   const head = git(repo, 'rev-parse', branch).out;
-  const baseCommit = git(repo, 'rev-parse', base).out;
+  const baseCommit = git(repo, 'rev-parse', onto).out;
   if (git(repo, 'log', '-1', '--format=%P', head).out === `${baseCommit} ${tagged}` && git(repo, 'log', '-1', '--format=%B', head).out === message) return;
-  const merged = git(repo, 'merge-tree', '--write-tree', '--name-only', '--no-messages', base, branch);
+  const merged = git(repo, 'merge-tree', '--write-tree', '--name-only', '--no-messages', onto, branch);
   if (!merged.ok) {
     const [, ...conflicted] = merged.out.split('\n').filter(Boolean);
     fail(`merging ${branch} with ${base} conflicts in ${conflicted.join(', ') || merged.err}; resolve it in ${dir} and land again`);
@@ -95,12 +98,14 @@ function landUpstreamMerge(dir, repo, base, branch, { commit }) {
 // fast-forwarded base to is answered as it is, for its land to finish
 // (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose release script the
 // check runs.
-async function prepareLand({ path: dir, branch, repo, base, commit, title, site }, { say = console.log, runTests = repoRun({ site, base, say }), report, found = () => {}, bumped = false } = {}) {
+async function prepareLand(tree, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, bumped = false } = {}) {
+  const { path: dir, branch, base, commit, title, site } = tree;
+  const { repo, onto } = landsIn(tree);
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
-  onBase(repo, base);
+  onBase(repo, onto);
   if (!git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok) fail(`no branch ${branch} in ${repo} to land`);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
-  if (Number(git(repo, 'rev-list', '--count', `${base}..${branch}`).out) === 0) {
+  if (Number(git(repo, 'rev-list', '--count', `${onto}..${branch}`).out) === 0) {
     const tip = git(repo, 'rev-parse', branch).out;
     if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out !== tip) nothingToLand(`${branch} has no commits beyond ${base}; nothing to land`);
     say(`${branch} is on ${base} already, tested; finishing its land`);
@@ -108,30 +113,30 @@ async function prepareLand({ path: dir, branch, repo, base, commit, title, site 
   }
   const fault = title !== undefined && subjectFault(title);
   if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
-  refuseNumberedAdr(git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=A', `${base}...${branch}`, '--', 'docs/adr').out.split('\n'));
-  if (commit?.upstream) landUpstreamMerge(dir, repo, base, branch, { commit });
-  else squash(dir, repo, base, branch, { commit, title });
+  refuseNumberedAdr(git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=A', `${onto}...${branch}`, '--', 'docs/adr').out.split('\n'));
+  if (commit?.upstream) landUpstreamMerge(dir, repo, onto, branch, { base, commit });
+  else squash(dir, repo, onto, branch, { base, commit, title });
 
-  if (!git(repo, 'merge-base', '--is-ancestor', base, branch).ok) {
+  if (!git(repo, 'merge-base', '--is-ancestor', onto, branch).ok) {
     registerMergeDrivers(dir);
-    const rebased = git(dir, 'rebase', '--quiet', base);
+    const rebased = git(dir, 'rebase', '--quiet', onto);
     if (!rebased.ok) {
       const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
       git(dir, 'rebase', '--abort');
       if (!conflicted.length) fail(`rebasing ${branch} onto ${base} failed: ${rebased.err}`);
       fail(`rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and land again`);
     }
-    resetCeilings(dir, base);
-    say(`rebased ${branch} onto ${base} (${short(repo, base)})`);
+    resetCeilings(dir, onto);
+    say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);
   }
 
   const head = git(repo, 'rev-parse', branch).out;
   // The commit base names now, the one the change sits on and is tested on: main's failures are rerun there, however
   // base moves while the tests run
   // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
-  const testedOn = git(repo, 'rev-parse', base).out;
+  const testedOn = git(repo, 'rev-parse', onto).out;
   checkRelease(repo, dir, head, site);
-  if (testedAsIs(repo, branch, head, base)) {
+  if (testedAsIs(repo, branch, head, onto)) {
     say(`${branch} was tested on ${base} as it is now; not testing it again`);
     return head;
   }
@@ -204,16 +209,18 @@ export async function land(tree, { hold = false, ...opts } = {}) {
 // worktree, branch and tested ref stay, so a land that stops before its card closes is finished by the card's next land
 // (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit}, landRelease's release
 // the commit it landed and whether this land fast-forwarded base, or false, changing nothing, when base moved past tested or the branch moved.
-function landPrepared({ branch, repo, base }, tested, { say = console.log, push = () => {} } = {}) {
-  onBase(repo, base);
+function landPrepared(tree, tested, { say = console.log, push = () => {} } = {}) {
+  const { branch, base } = tree;
+  const { repo, onto } = landsIn(tree);
+  onBase(repo, onto);
   if (git(repo, 'rev-parse', branch).out !== tested) return false;
   let fastForwarded = false;
-  if (!git(repo, 'merge-base', '--is-ancestor', tested, base).ok) {
-    if (!git(repo, 'merge-base', '--is-ancestor', base, tested).ok) return false;
+  if (!git(repo, 'merge-base', '--is-ancestor', tested, onto).ok) {
+    if (!git(repo, 'merge-base', '--is-ancestor', onto, tested).ok) return false;
     const merged = git(repo, 'merge', '--quiet', '--ff-only', tested);
     if (!merged.ok) fail(`could not fast-forward ${base} in ${repo}: ${merged.err}`);
     fastForwarded = true;
-    say(`${base} fast-forwarded to ${short(repo, base)} in ${repo}`);
+    say(`${base} fast-forwarded to ${short(repo, onto)} in ${repo}`);
   }
 
   // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md: the release is the commit as it landed.

@@ -33,6 +33,7 @@
     "!board/mini-dom.mjs",
     "!board/board-fixture.mjs",
     "!board/manual-clock.mjs",
+    "!hub/base-boards-fixture.mjs",
     "!hub/fake-device.mjs",
     "!hub/hub-fixture.mjs",
     "!hub/try-fixture.mjs",

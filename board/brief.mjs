@@ -4,13 +4,22 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { git } from './git.mjs';
 
 const DAY = 24 * 60 * 60_000;
 const clip = (s, n = 300) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
-// Claude Code's memory index for sessions in repo: <home>/.claude/projects/<repo's real path, each character but a
-// letter or digit a dash>/memory/MEMORY.md, as session-activity.mjs names a transcript's folder.
-export function memoryFile(repo, { home = os.homedir(), real = (p) => { try { return fs.realpathSync(p); } catch { return p; } } } = {}) {
+// The checkout whose .git dir shares, for a git worktree, else dir; each its real path.
+function mainCheckout(dir) {
+  const own = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  const main = own.ok && fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })?.isFile() ? path.dirname(own.out) : dir;
+  try { return fs.realpathSync(main); } catch { return main; }
+}
+
+// Claude Code's memory index for sessions in repo: <home>/.claude/projects/<its main checkout's real path, each
+// character but a letter or digit a dash>/memory/MEMORY.md, as session-activity.mjs names a transcript's folder. Claude
+// Code keeps one memory for a repo's checkout and all its worktrees, such as boards' base worktrees.
+export function memoryFile(repo, { home = os.homedir(), real = mainCheckout } = {}) {
   return path.join(home, '.claude', 'projects', real(repo).replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'MEMORY.md');
 }
 

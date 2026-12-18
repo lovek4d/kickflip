@@ -293,7 +293,9 @@ import { checkMachine, readMachine as readMac } from '../shared/machine-gate.mjs
 import { logHostLoad } from './host-load-log.mjs';
 import { machineLoad, stopOrphan, boardBuilders, claudeSessions } from './machine-load.mjs';
 import { readiness, readCodex } from './readiness.mjs';
-import { BuildError, startBuild, killBuild, stopTries, tryTick, initializeTries, fetchTryBranches, pullNow, pullMains, setTryLog } from './try.mjs';
+import { BuildError, startBuild, killBuild, stopTries, tryTick, initializeTries, pullNow, setTryLog } from './try.mjs';
+import { pollRepos } from './poll-repos.mjs';
+import { boardMover } from './move-boards.mjs';
 import { serveFiles } from './files.mjs';
 import { upgrader } from './upgrade.mjs';
 import { forkOf, upstreamMerger } from './upstream-merge.mjs';
@@ -800,20 +802,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try { result = await checkGitHub({ every: checkEvery({ present: false, remaining: polls.remaining }), manifest: loadManifest() }); }
       catch (e) { result = { at: startedAt.toISOString(), watched: 0, failed: [e.message], changes: [], events: [], checked: [], merged: [], linear: { moved: [], failed: [] }, rate: null }; }
       polls.remaining = result.rate?.remaining ?? null;
-      // docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md
-      if (result.merged.length) {
-        try { await fetchTryBranches({ manifest: loadManifest(), log, routes: result.merged }); }
-        catch (e) { log('merge fetch failed:', e.message); }
-        log(`merged on ${result.merged.join(', ')}: fetched and refreshing Main`);
-        tryTick({ manifest: tryManifest(), routes: result.merged }).catch((e) => log('merge refresh failed:', e.message));
-      }
-      try { await fetchTryBranches({ manifest: loadManifest(), log }); }
-      catch (e) { log('fetch failed:', e.message); }
-      // docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md
-      try {
-        const pulled = await pullMains({ manifest: loadManifest() });
-        if (pulled.length) tryTick({ manifest: tryManifest(), routes: pulled }).catch((e) => log('pull refresh failed:', e.message));
-      } catch (e) { log('pull failed:', e.message); }
+      await pollRepos({ merged: result.merged, manifest: loadManifest, tryManifest, log });
       // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
       try { result.failed.push(...(await checkIncoming({ manifest: loadManifest() })).failed); }
       catch (e) { result.failed.push(`incoming PRs: ${e.message}`); }
@@ -893,6 +882,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }).catch((e) => log('leftovers sweep failed:', e.message)).finally(() => { sweeping = null; });
     return track(sweeping);
   }
+
+  const mover = boardMover({ log });
+  const moveBoards = () => track(mover());
 
   const sessionCheck = { running: null };
   function runSessionCheck() {
@@ -2089,7 +2081,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   readiness.listenOn(PORT);
   log(`hub on http://127.0.0.1:${PORT}/ (manifest ${MANIFEST})`);
   reconcileLogged();
-  if (ticks) runSweep();
+  if (ticks) { runSweep(); moveBoards(); }
   // The hub's clock (shared/polls.mjs CLOCKS): each job runs every so many ticks of its clock, as its registry
   // entry says (docs/adr/2026-11-17-0330-every-poll-is-in-one-registry-and-the-hub-runs-on-two-clocks.md).
   let reminding = null;
@@ -2101,6 +2093,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     'self-restart': () => (codeRestarts ? track(selfRestart.check()).catch((e) => log('self-restart check failed:', e.message)) : null), // poll: self-restart
     'nightly-suite': runSuite, // poll: nightly-suite
     'leftovers-sweep': runSweep, // poll: leftovers-sweep
+    'move-boards': moveBoards, // poll: move-boards
     reminders: () => { if (!reminding) reminding = track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; })); }, // poll: reminders
     'slack-poll': () => track(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll
     'linear-comments': runLinearComments, // poll: linear-comments

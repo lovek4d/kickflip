@@ -939,7 +939,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       state.pull = { ...state.pull, running: true };
       persist(board);
       let pulled, error;
-      try { pulled = await (source.local ? pullBranch : resetBranch)(source.repo, branch, { run: originGitBy(exec) }); }
+      try { pulled = await (source.local ? pullBranch : resetBranch)(source.repo, branch, { run: originGitBy(exec), on: source.on }); }
       catch (e) { error = e.message; }
       if (pulled === null) delete state.pull;
       else state.pull = { at: stamp(), ...(error ? { error } : {}) };
@@ -1002,17 +1002,17 @@ const ORIGIN_TIMEOUT_MS = 10_000;
 const originGitBy = (run) => async (dir, ...args) => (await run('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: ORIGIN_TIMEOUT_MS, env: remoteGitEnv() })).stdout;
 const originGit = originGitBy(execFileAsync);
 
-// Makes branch in repo, a clone kickflip owns (repos.mjs), exactly origin's: fetched first with originGit, then checked
-// out forced onto it and cleaned, so a clone never diverges. Throws "can’t pull: <reason>" when the fetch or the reset fails.
-// → {from, to, commits}, from being the branch before the reset (origin's old tip when the clone had no branch yet)
-async function resetBranch(repo, branch, { run = originGit } = {}) {
+// Makes on, the branch repo has checked out, a clone's or a board's base worktree's (base-worktree.mjs), exactly
+// origin's branch: fetched, then checked out forced and cleaned. Throws "can’t pull: <reason>" when either fails.
+// → {from, to, commits}, from being on before the reset (origin's old tip when there was none yet)
+async function resetBranch(repo, branch, { run = originGit, on = branch } = {}) {
   const git = async (...args) => (await run(...args)).trim();
   const tip = (ref) => git(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).catch(() => '');
   const origin = `refs/remotes/origin/${branch}`;
-  const before = await tip(`refs/heads/${branch}`) || await tip(origin);
+  const before = await tip(`refs/heads/${on}`) || await tip(origin);
   try {
     await git(repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${origin}`);
-    await git(repo, 'checkout', '--quiet', '--force', '-B', branch, origin);
+    await git(repo, 'checkout', '--quiet', '--force', '-B', on, origin);
     await git(repo, 'clean', '--quiet', '-fd');
   } catch (e) { throw new Error(`can’t pull: ${e.killed ? `git fetch timed out after ${ORIGIN_TIMEOUT_MS / 1000} s` : gitReachFault(e.stderr, { repo }).error}`); }
   const to = await tip(origin);

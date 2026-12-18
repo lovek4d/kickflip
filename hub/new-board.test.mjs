@@ -44,18 +44,27 @@ const noEvents = () => {
 const live = () => new Map();
 const input = (name, github = 'owner/project', branch = 'main') => ({ name, github, branch, purpose: 'Routes requests' });
 const cloneCalls = [];
+// A git repo at dest with one empty commit on main.
+const madeRepo = async (dest) => {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const args of [['init', '--quiet', '-b', 'main'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '--allow-empty', '-m', 'first']]) {
+    const r = await runRepo('git', ['-C', dest, ...args]);
+    assert.equal(r.status, 0, r.stderr);
+  }
+};
+// The base record of the board at route, whose copy is clone, as New board stores it.
+const baseOf = (route, clone) => ({ path: path.join(home, '.claude', 'kickflip', 'bases', route), branch: `kickflip/base/${route}`, copy: clone });
 const repoRun = async (command, argv, options) => {
   assert.equal(command, 'git');
-  if (argv.includes('fetch')) return { status: 0, stdout: '', stderr: '' };
+  // Origin has every branch asked for, at the clone's one commit.
+  if (argv.includes('fetch')) return runRepo('git', ['-C', argv[argv.indexOf('-C') + 1], 'update-ref', argv.at(-1).split(':')[1], 'HEAD']);
   if (!argv.includes('clone')) return runRepo(command, argv);
   cloneCalls.push([command, argv]);
   assert.equal(options.env.GIT_TERMINAL_PROMPT, '0');
   const [url, dest] = argv.slice(-2);
   assert.deepEqual(argv, githubGitArgv(['clone', '--progress', url, dest]));
   for (const chunk of options.progressLines || []) options.onStderr(chunk);
-  fs.mkdirSync(dest, { recursive: true });
-  const init = await runRepo('git', ['-C', dest, 'init', '--quiet', '-b', 'main']);
-  assert.equal(init.status, 0, init.stderr);
+  await madeRepo(dest);
   const origin = await runRepo('git', ['-C', dest, 'remote', 'add', 'origin', url]);
   assert.equal(origin.status, 0, origin.stderr);
   return { status: 0, stdout: '', stderr: '' };
@@ -73,7 +82,7 @@ const claude = (answer) => {
   return { calls, run };
 };
 
-test('New board clones, then opens its board with no session, and the start flow starts its orchestrator in the clone, trusted, with the board branch independent of the clone', async () => {
+test('New board clones, then opens its board with no session, and the start flow starts its orchestrator in the board’s own worktree of the clone, both trusted, with the board branch independent of the clone', async () => {
   saveJSON(manifestFile, { sites });
   const { calls, run } = claude();
   let release;
@@ -96,9 +105,10 @@ test('New board clones, then opens its board with no session, and the start flow
   assert.deepEqual(startingBoards(readManifest()), []);
   const site = readManifest().sites['bob-s-audit'];
   const siteDir = path.join(home, '.claude', 'kickflip', 'sites', 'bob-s-audit');
+  const own = baseOf('bob-s-audit', repo);
   assert.deepEqual(site, { dir: siteDir, port: site.port, cmd: site.cmd, watch: ['data/events.jsonl'], title: "Bob's audit",
     description: 'Review $HOME changes', description_source: 'new-board', description_at: site.created, github: 'owner/new-project', branch: 'release/next',
-    owner: { repo }, created: site.created, updated: site.created });
+    base: own, owner: { repo: own.path }, created: site.created, updated: site.created });
   assert.ok(isBoardSite(site) && site.cmd.at(-1) === siteDir);
   assert.ok(site.created >= pending.asked_at);
   assert.ok(fs.existsSync(path.join(repo, '.git')));
@@ -109,25 +119,31 @@ test('New board clones, then opens its board with no session, and the start flow
 
   const started = await startOrchestrator('bob-s-audit', { run, live });
   assert.equal(started.fresh, true);
-  assert.deepEqual(config(), { numStartups: 7, projects: { '/elsewhere': { allowedTools: ['Bash'] }, [repo]: { allowedTools: ['Read'], hasTrustDialogAccepted: true } } });
+  assert.deepEqual(config(), { numStartups: 7, projects: { '/elsewhere': { allowedTools: ['Bash'] }, [repo]: { allowedTools: ['Read'], hasTrustDialogAccepted: true }, [own.path]: { hasTrustDialogAccepted: true } } });
   assert.equal(fs.statSync(claudeConfig).mode & 0o777, 0o640);
   assert.deepEqual(fs.readdirSync(process.env.CLAUDE_CONFIG_DIR), ['.claude.json']);
-  assert.deepEqual(calls, [{ cwd: repo, argv: ['--bg', ...mcpArgs('bob-s-audit', 'orchestrator'), '--name', "Bob's audit", '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus',
+  assert.deepEqual(calls, [{ cwd: own.path, argv: ['--bg', ...mcpArgs('bob-s-audit', 'orchestrator'), '--name', "Bob's audit", '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus',
     startArgv({ route: 'bob-s-audit', name: "Bob's audit", joined: true }).at(-1)] }], 'its description is on the board already, and the hub joined it');
   const owner = readManifest().sites['bob-s-audit'].owner;
-  assert.deepEqual(owner, { since: owner.since, label: "Bob's audit", repo, session: started.session });
+  assert.deepEqual(owner, { since: owner.since, label: "Bob's audit", repo: own.path, session: started.session });
   assert.ok(fs.existsSync(path.join(sessionsDir, `${started.session}.json`)));
   noEvents();
   await assert.rejects(dismissBoard(request.route), { status: 400 });
 });
 
-test('concurrent boards share one clone without switching its branch and need no hub session', async () => {
+test('concurrent boards share one clone, each in its own worktree on a branch of its own, and need no hub session', async () => {
   saveJSON(manifestFile, { sites: {} });
   const before = cloneCalls.length;
   const requests = await Promise.all(['main', 'develop'].map((branch, i) => requestBoard(input(`Shared ${i}`, 'Owner/shared', branch), { repos })));
   assert.deepEqual(await Promise.all(requests.map((r) => r.started)), [{}, {}]);
   assert.equal(cloneCalls.length - before, 1);
-  assert.deepEqual(['shared-0', 'shared-1'].map((r) => [readManifest().sites[r].branch, readManifest().sites[r].owner.repo]), [['main', path.join(base, 'owner/shared')], ['develop', path.join(base, 'owner/shared')]]);
+  const clone = path.join(base, 'owner/shared');
+  assert.deepEqual(['shared-0', 'shared-1'].map((r) => [readManifest().sites[r].branch, readManifest().sites[r].base]), [['main', baseOf('shared-0', clone)], ['develop', baseOf('shared-1', clone)]]);
+  for (const r of ['shared-0', 'shared-1']) {
+    const { base: own, owner } = readManifest().sites[r];
+    assert.equal(owner.repo, own.path);
+    assert.equal((await runRepo('git', ['-C', own.path, 'symbolic-ref', '--short', 'HEAD'])).stdout.trim(), own.branch);
+  }
   assert.notEqual(readManifest().sites['shared-0'].port, readManifest().sites['shared-1'].port, 'each board takes its own port');
   const another = await requestBoard(input('Shared again', 'owner/shared'), { repos });
   assert.deepEqual(await another.started, {});
@@ -225,7 +241,7 @@ test("a claude that fails to start a New board's orchestrator leaves its board o
     assert.match(error, line);
     assert.deepEqual([readManifest().starting, startingBoards(readManifest())], [undefined, []]);
     const site = readManifest().sites[route];
-    assert.deepEqual(site.owner, { repo: path.join(base, 'owner/project') });
+    assert.deepEqual(site.owner, { repo: baseOf(route).path });
     noEvents();
     await assert.rejects(dismissBoard(route), { status: 400 });
   }
@@ -257,7 +273,7 @@ test('Retry clones a failed clone again from its record and opens the board, and
   assert.deepEqual(opens, ['retry-me']);
   assert.equal(changes.at(-1), 'retry-me');
   const site = readManifest().sites['retry-me'];
-  assert.deepEqual([readManifest().starting, site.owner], [undefined, { repo }]);
+  assert.deepEqual([readManifest().starting, site.owner, site.base], [undefined, { repo: baseOf('retry-me').path }, baseOf('retry-me', repo)]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site.dir, 'board.json'), 'utf8')).tickets, tickets, 'the board has its tickets');
   await assert.rejects(retryBoard('retry-me', { live, repos }), { status: 400 }, 'an open board is no start');
 
@@ -277,7 +293,7 @@ test('Retry clones into the current clone home when the first attempt used anoth
   const again = await retryBoard('moved-home', { live, repos: moved });
   assert.equal(readManifest().starting['moved-home'].repo, repo);
   assert.deepEqual(await again.started, {});
-  assert.equal(readManifest().sites['moved-home'].owner.repo, repo);
+  assert.deepEqual(readManifest().sites['moved-home'].base, baseOf('moved-home', repo));
 });
 
 test("a clone Claude Code can't be told to trust starts no orchestrator, refusing with why, and its config is never made or replaced", async (t) => {
@@ -313,7 +329,7 @@ test("a clone Claude Code can't be told to trust starts no orchestrator, refusin
       assert.equal(configRenames, c.overwrites || 0);
     } else {
       assert.ok(outcome.session);
-      assert.deepEqual([config(), configRenames, calls.length], [{ theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true } } }, 2, 1]);
+      assert.deepEqual([config(), configRenames, calls.length], [{ theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true }, [baseOf(route).path]: { hasTrustDialogAccepted: true } } }, 3, 1]);
     }
     assert.deepEqual(fs.readdirSync(process.env.CLAUDE_CONFIG_DIR).filter((name) => name !== '.claude.json'), []);
   }
@@ -334,7 +350,7 @@ test("a session that joins before the hub records it keeps its since and gains i
     };
     await (await requestBoard(input(route), { repos })).started;
     assert.equal((await startOrchestrator(route, { run: joining, live })).session, id);
-    const repo = path.join(base, 'owner/project');
+    const repo = baseOf(route).path;
     assert.deepEqual(readManifest().sites[route].owner, own ? { session: id, since: joinedAt, label: route, repo } : { session: 'someone-else', since: joinedAt, label: '', repo });
   }
 });
@@ -519,7 +535,8 @@ test("a New board's orchestrator boots behind the open board, which reads starti
   assert.deepEqual([site.dir, site.port, site.cmd], [opened.dir, opened.port, opened.cmd], 'the join keeps the open site, so the hub keeps its server running');
   assert.deepEqual([site.owner.session, site.owner.label, site.owner.since], [session, 'Opened', opened.owner.since]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site.dir, 'board.json'), 'utf8')).tickets, { source: 'github' });
-  assert.deepEqual(boardRepo('opened'), { github: 'owner/project', branch: 'develop', repo: clone });
+  const own = baseOf('opened', clone);
+  assert.deepEqual(boardRepo('opened'), { github: 'owner/project', branch: 'develop', repo: own.path, copy: clone, on: own.branch });
   assert.deepEqual(items(), filed, 'the join files no onboarding again');
   fs.writeFileSync(path.join(site.dir, 'data', 'watcher.json'), JSON.stringify({ pid: 1, exited_at: '2026-01-01T00:00:00.000Z' }));
   assert.equal(states(new Map([[session, {}]])), 'deaf', 'a board whose watcher has run and stopped is not listening');
@@ -532,7 +549,7 @@ test('a New board on another git host reserves remote and no github, refuses Git
   const link = 'https://gitlab.com/acme/firmware.git';
   const clone = path.join(base, 'gitlab.com/acme/firmware');
   const ensured = [];
-  const service = { base, path: (repo) => repoPath(repo, base), cloned: () => false, ensure: async (repo, branch) => { ensured.push([repo, branch]); fs.mkdirSync(path.join(clone, '.git'), { recursive: true }); return clone; } };
+  const service = { base, path: (repo) => repoPath(repo, base), cloned: () => false, ensure: async (repo, branch) => { ensured.push([repo, branch]); await madeRepo(clone); await runRepo('git', ['-C', clone, 'update-ref', `refs/remotes/origin/${branch}`, 'HEAD']); return clone; } };
   const firmware = { name: 'Firmware', remote: link, branch: 'main', purpose: 'Firmware work' };
   await assert.rejects(requestBoard({ ...firmware, tickets: { source: 'github' } }, { repos: service }), { status: 400, message: /GitHub issues need a repo on GitHub/ });
   await assert.rejects(requestBoard({ ...firmware, github: 'acme/firmware' }, { repos: service }), { status: 400 });
@@ -542,7 +559,8 @@ test('a New board on another git host reserves remote and no github, refuses Git
   assert.deepEqual([pending.remote, pending.github, pending.repo], [link, undefined, clone]);
   assert.deepEqual(await request.started, {});
   assert.deepEqual(ensured, [[link, 'main']]);
-  assert.deepEqual(boardRepo('firmware'),{ github: '', remote: link, branch: 'main', repo: clone });
+  const own = baseOf('firmware', clone);
+  assert.deepEqual(boardRepo('firmware'), { github: '', remote: link, branch: 'main', repo: own.path, copy: clone, on: own.branch });
   const firm = listBoards().find((b) => b.route === 'firmware');
   assert.equal(firm.remote, link);
   const links = linksOf(firm, { github: {}, fetches: {}, settings: { nightly: '02:00' }, wakes: {}, devices: 0, listen: 'deaf', topics: {}, faults: {}, now: Date.now() });

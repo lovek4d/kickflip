@@ -129,7 +129,7 @@ test('an unlisted public repo lists branches and prepares a verified clone with 
     calls.push([command, argv]);
     if (command === 'gh') return { status: 1, stderr: 'not signed in' };
     if (argv[2] === 'ls-remote') return { status: 0, stdout: `ref: refs/heads/trunk\tHEAD\n${'a'.repeat(40)}\trefs/heads/release/next\n${'b'.repeat(40)}\trefs/heads/trunk\n${'c'.repeat(40)}\trefs/heads/bad..branch\n` };
-    if (argv.includes('clone')) { fs.mkdirSync(path.join(argv.at(-1), '.git'), { recursive: true }); return { status: 0 }; }
+    if (argv.includes('clone')) { git(init(argv.at(-1)), 'update-ref', 'refs/remotes/origin/trunk', 'main'); return { status: 0 }; }
     if (argv.includes('rev-parse')) return { status: 0, stdout: argv[1] };
     if (argv.includes('remote')) return { status: 0, stdout: 'https://github.com/outside/public.git' };
     if (argv.includes('fetch')) return { status: 0 };
@@ -141,7 +141,7 @@ test('an unlisted public repo lists branches and prepares a verified clone with 
   assert.equal(result.repo, path.join(base, 'outside/public'));
   const request = await requestBoard({ name: 'Unlisted public', github: 'outside/public', branch: 'trunk', purpose: 'Public work' }, { repos });
   assert.deepEqual(await request.started, {});
-  assert.equal(readManifest().sites['unlisted-public'].owner.repo, path.join(base, 'outside/public'));
+  assert.equal(readManifest().sites['unlisted-public'].base.copy, path.join(base, 'outside/public'));
   assert.equal(calls.filter(([command, argv]) => command === 'git' && argv.includes('clone')).length, 1);
   assert.equal(calls.some(([, argv]) => argv.includes('list')), false);
   assert.ok(calls.some(([, argv]) => argv.includes('+refs/heads/release/next:refs/remotes/origin/release/next')));

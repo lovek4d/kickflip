@@ -29,7 +29,8 @@ const list = (dir) => fs.readdir(dir).catch(() => []);
 
 // Each worktree path a board's builder records name → the records naming it, [{key, item, tree, base, started, live}]:
 // item the card as its item file or Done archive holds it, else null; base the branch its build came from, the card's
-// own PR base else the board's branch else main, as board/worktree.mjs builderRepo reads it; live while a run the board
+// own PR base else the board's branch else main, and lands the board's base worktree's record (base-worktree.mjs), if
+// any, as board/worktree.mjs builderRepo reads them; live while a run the board
 // launched for that record's agent lives.
 async function recordedTrees(manifest) {
   const found = new Map();
@@ -45,7 +46,7 @@ async function recordedTrees(manifest) {
         const key = `${source.slug}/${id}`;
         const item = items.find((it) => it?.id === id) ?? archived.get(key) ?? null;
         const at = path.resolve(record.worktree.path);
-        const use = { key, item, tree: record.worktree, base: item?.base || site.branch || 'main', started: record.started ?? '', live: launchLives(site.dir, key, agent) };
+        const use = { key, item, tree: record.worktree, base: item?.base || site.branch || 'main', lands: site.base, started: record.started ?? '', live: launchLives(site.dir, key, agent) };
         found.set(at, [...(found.get(at) ?? []), use]);
       }
     }
@@ -161,9 +162,9 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
       }
       const uses = trees.get(dir) ?? [];
       if (!uses.length || uses.some((u) => u.live || u.item?.lane !== 'done')) continue;
-      const { tree, base, item } = uses.reduce((a, b) => (b.started > a.started ? b : a));
+      const { tree, base, lands, item } = uses.reduce((a, b) => (b.started > a.started ? b : a));
       const closedAt = Math.max(...uses.map((u) => Date.parse(u.item.closed_at) || 0));
-      const why = await removeClosedWorktree(tree, { base, landed: storedPRs(item).some((p) => p.merged_at), force: now - closedAt >= KEEP });
+      const why = await removeClosedWorktree(tree, { base, lands, landed: storedPRs(item).some((p) => p.merged_at), force: now - closedAt >= KEEP });
       repos.add(tree.repo);
       if (!why) worktrees.push(dir);
     } catch (e) { failed.push(`${dir}: ${e.message}`); }

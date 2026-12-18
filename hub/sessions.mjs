@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
 import { cursorPast, unseen } from '../shared/retention.mjs';
-import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { deliver } from './push.mjs';
@@ -261,18 +261,19 @@ function refuseLive(rec, live) {
   if (l) throw new SessionError(`session ${rec.session} is live (${l.kind === 'bg' ? 'in the background' : 'in a terminal'}, pid ${l.pid}); it gets no second process`, 'live');
 }
 
-// A new background session for the route, in repo (else the recorded session's folder, else the cwd), whose first
+// A new background session for the route, in its board's base worktree (base-worktree.mjs), else in repo (else the recorded session's folder, else the cwd), whose first
 // prompt is `/kickflip board '<board name>'` plus prompt, or first in full, and dirs are more folders it may read. Refuses while the route's recorded session is live. Writes nothing to the
-// manifest. A folder that is a clone under clones (repos.mjs isClone), or any folder with trust (a folder the owner picked in New), is first marked trusted for Claude Code (trust.mjs).
+// manifest. A base worktree and the copy it came from, a folder that is a clone under clones (repos.mjs isClone), or any folder with trust (a folder the owner picked in New), is first marked trusted for Claude Code (trust.mjs).
 // → {route, session, confirmed, repo, name, argv, output}
 export async function startSession(route, { manifest = readManifest(), repo, prompt, first, dirs, joined, run = runClaude, live = liveSessions, clones = reposDir(), trust = false } = {}) {
   if (routeRecord(manifest.closed, route)) throw new SessionError(`/${route} is closed; use kickflip reopen ${route}`, 'none');
   const rec = sessionOf(manifest, route);
   refuseLive(rec, live);
-  const dir = path.resolve(repo || rec?.repo || process.cwd());
+  const base = routeRecord(manifest.sites, route)?.base;
+  const dir = path.resolve(base?.path || repo || rec?.repo || process.cwd());
   if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new SessionError(`no folder at ${dir}`, 'none');
-  if (trust || isClone(dir, clones)) {
-    try { trustFolder(dir); } catch (e) { throw new SessionError(`Couldn't trust this folder for Claude Code: ${e.message}`, 'failed'); }
+  if (base || trust || isClone(dir, clones)) {
+    try { for (const folder of base ? [base.copy, dir] : [dir]) trustFolder(folder); } catch (e) { throw new SessionError(`Couldn't trust this folder for Claude Code: ${e.message}`, 'failed'); }
   }
   const name = routeRecord(manifest?.sites, route)?.title || routeRecord(manifest?.starting, route)?.title || route;
   const argv = startArgv({ route, name, prompt, first, dirs, joined, hub: routeRecord(manifest?.sites, route)?.hub === true });
@@ -370,7 +371,7 @@ async function moveOwner(route, { from, to, mark = null, label, repo }) {
 // the start mark made its cursor unless its watcher took it first (claimStart), the join handshake, and poll(route), the
 // hub's GitHub poll, not waited on.
 async function freshBackground(route, site, rec, { live, run, mark, poll }) {
-  const repo = rec?.repo || site.owner?.repo;
+  const repo = site.base?.path || rec?.repo || site.owner?.repo;
   if (!repo) throw new SessionError(`/${route} has no folder recorded to start its orchestrator in`, 'none');
   refuseLive(rec, live);
   await withManifestLock(async () => {
@@ -407,7 +408,9 @@ export function startOrchestrator(route, {
     if (!site) throw new SessionError(`/${route} is not open`, 'none');
     const rec = sessionOf(manifest, route);
     if (deaf) await stopSession(rec, { live, stop });
-    const turn = rec?.repo ? lastTurn(rec.repo, rec.session) : null;
+    // A session from before its board moved to a base worktree can't resume there: claude finds it in its own folder.
+    const resumes = rec?.repo && (!site.base || samePath(rec.repo, site.base.path));
+    const turn = resumes ? lastTurn(rec.repo, rec.session) : null;
     if (turn != null && now - turn < CACHE_TTL) return { ...(await resume({ manifest, live, run, mark })), fresh: false };
     const r = await freshBackground(route, site, rec, { live, run, mark, poll });
     const state = Object.assign(Object.create(null), readJSON(freshStateFile(), {}));

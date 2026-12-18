@@ -145,7 +145,7 @@ test('a New board on a folder works there in place: no clone, trusted, a GitHub 
   join('shop', session, 4721);
   assert.deepEqual(boardRepo('shop'), { github: 'acme/shop', branch: 'trunk', repo: dir, local: true });
   const site = readManifest().sites.shop;
-  assert.deepEqual(builderRepo(site.dir), { repo: dir, base: 'trunk', remote: false }, 'builders branch from the folder’s own trunk, never origin’s');
+  assert.deepEqual(builderRepo(site.dir), { repo: dir, base: 'trunk', remote: false, lands: { dir, branch: 'trunk' } }, 'builders branch from the folder’s own trunk, never origin’s');
   assert.equal(listBoards().find((b) => b.route === 'shop').github, 'acme/shop');
   await assert.rejects(requestBoard({ name: 'Shop again', folder: '~/dev/shop', purpose: 'x' }, { repos }),{ status: 409, message: /Already \/shop’s repo/ });
 });

@@ -55,7 +55,7 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
       const source = boardRepo(board.route, manifest);
       if (!source.repo) throw new Error('it has no repo folder');
       const ref = mainRefOf(source);
-      const key = `${source.repo}\0${ref}`;
+      const key = `${source.copy ?? source.repo}\0${ref}`;
       if (ran.has(key)) {
         if (ran.get(key)) await appendEvent(board, 'suite-passed', { sha: ran.get(key), night });
         continue;

@@ -212,7 +212,7 @@ const CEILINGS = {
   'hub/hub-fixture.mjs': 4,
   'hub/hub-runs.mjs': 3,
   'hub/hub-runs.test.mjs': 2,
-  'hub/hub.mjs': 32,
+  'hub/hub.mjs': 31,
   'hub/icons.mjs': 1,
   'hub/leftovers.mjs': 2,
   'hub/leftovers.test.mjs': 3,

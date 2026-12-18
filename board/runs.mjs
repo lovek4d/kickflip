@@ -2042,7 +2042,7 @@ export async function removeCardWorktrees(site, key, fileDir, item, { landed, ow
       if (existsSync(tree.path)) kept.push('its build was still running');
       continue;
     }
-    const why = await removeClosedWorktree(tree, { base: builderRepo(site, { repo: tree.repo, id: item.id }).base, landed });
+    const why = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, id: item.id }), landed });
     if (why) kept.push(why);
   }
   return kept;

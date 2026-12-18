@@ -343,7 +343,7 @@ export const COMMANDS = {
     const dir = needSite(site, 'script set');
     const from = scriptHomeOf(dir, 'release');
     const file = writeScript(dir, name, readInput(f.file));
-    await followReleaseHome(boardAt(dir)?.owner?.repo, dir, from);
+    await followReleaseHome(boardAt(dir)?.folder, dir, from);
     return { lines: savedScriptLines(dir, name, file) };
   }],
   'builder start': [['file/id'], ['label', 'phase', 'progress', 'dir', 'agent', 'kind', 'model', 'eta', 'worktree', 'repo', 'dispatch'], (site, [key], { worktree, repo, dispatch, ...f }) => {
@@ -406,10 +406,10 @@ export const COMMANDS = {
       if (site) await store.checkClose(site, key, f.text, f['owner-step'], f.check);
       await store.checkCallsVerified(site, key, f);
       const recorded = await store.recordedWorktree(site, key, f);
-      const { repo, base } = worktrees.builderRepo(site, { repo: f.repo ?? recorded?.repo });
+      const { repo, ...on } = worktrees.builderRepo(site, { repo: f.repo ?? recorded?.repo });
       const report = site ? await store.testReport(site, key, { phase: 'landing' }) : undefined;
       const { id } = store.parseKey(key);
-      const tree = { path: worktrees.worktreePath(site, id), branch: id, ...recorded, repo: path.resolve(repo), base };
+      const tree = { path: worktrees.worktreePath(site, id), branch: id, ...recorded, repo: path.resolve(repo), ...on };
       await (await import('./land.mjs')).landInTurn({ ...tree, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
       if (site) await store.dropPRBody(site, key);
       const { lines } = site ? await store.setItem(site, key, { done: true, text: f.text, ownerStep: f['owner-step'], check: f.check }) : { lines: [] };

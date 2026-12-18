@@ -40,7 +40,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Every write goes through the command's MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`, never by hand.
 - Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner would want: `thread <key> --script <file> --text "<what and why>"`, never a command in prose.
 - Stop a board run with `builder stop` or `land stop`, never a raw kill.
-- Leave the shared clone's checkout where it is.
+- Switch no branch: yours or the shared copy's.
 - Only on the owner's word: board settings, `gh pr ready` (adding a missing reviewer with `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
 - The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `node $KF remind --at`. Push only faults and reminders the owner asked for.
 - A rules change gets one reply: what you will do differently.

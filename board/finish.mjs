@@ -105,8 +105,8 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   messageText(text);
   const id = key.split('/')[1];
   const recorded = await recordedWorktree(site, key);
-  const { repo, base, remote } = builderRepo(site, { repo: given ?? recorded?.repo, id });
-  const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base };
+  const { repo, base, remote, lands } = builderRepo(site, { repo: given ?? recorded?.repo, id });
+  const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base, lands: { ...lands, dir: path.resolve(lands.dir) } };
   const ref = await cardName(site, key);
   const settings = await readBoardSettings(site);
   const github = remote ? boardRepo(boardAt(site).route).github : null;
@@ -119,7 +119,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo, text, closing, ownerStep, check, onWait, onTurn, unread })), { merge });
+  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, unread })), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
   return finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge, title, resume, news });
@@ -235,17 +235,18 @@ async function waitOnMainFix(site, key, { files, log, base }) {
   return { said: `not landed: ${files.join(', ')} fail on ${base} too, so it is blocked by ${card}, main's fix, and lands once that is done`, lines };
 }
 
-// A shared clone's base brought up to origin's before a land into it, on a board on GitHub whose PRs are off: fetched,
-// then fast-forwarded while the clone has base checked out (land refuses any other branch, naming it).
-function syncBase(repo, base) {
+// The branch a land goes to (worktree.mjs builderRepo's lands) brought up to origin's base before the land, on a board on
+// GitHub whose PRs are off: fetched, then fast-forwarded while its folder has that branch checked out (land refuses any
+// other branch, naming it).
+function syncBase({ dir: repo, branch }, base) {
   const fetched = git(repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`);
   if (!fetched.ok) fail(`could not fetch ${base} from origin into ${repo}: ${fetched.err}`);
-  if (git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out !== base) return;
+  if (git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out !== branch) return;
   const moved = git(repo, 'merge', '--quiet', '--ff-only', `refs/remotes/origin/${base}`);
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-async function landCard(site, key, { tree, ref, base, remote, repo, text, closing, ownerStep, check, onWait, onTurn, unread }) {
+async function landCard(site, key, { tree, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, unread }) {
   const go = await allowed(site, 'merge') || Boolean((await heldMerge(site, key))?.tapped);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
   const blocked = go && blockWordsOf(await shownCard(site, key));
@@ -256,7 +257,7 @@ async function landCard(site, key, { tree, ref, base, remote, repo, text, closin
   // The branch was made from origin's base, which it tracks, and with pushMain off land deletes it before main reaches
   // origin.
   if (remote) {
-    syncBase(tree.repo, base);
+    syncBase(tree.lands, base);
     git(tree.repo, 'branch', '--unset-upstream', tree.branch);
   }
   if (go) await landingLine(site, key);
@@ -267,11 +268,11 @@ async function landCard(site, key, { tree, ref, base, remote, repo, text, closin
   const report = await testReport(site, key, { phase: 'landing' });
   const testWaits = waitLines(site, key, 'test-waiting');
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
-  const permissions = go ? await readPermissions(repo, site) : null;
-  const push = () => { if (permissions.pushMain) pushBase(repo, base); };
+  const permissions = go ? await readPermissions(tree.lands.dir, site) : null;
+  const push = () => { if (permissions.pushMain) pushBase(tree.lands, base); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await unread(); if (remote) syncBase(tree.repo, base); } });
+    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await unread(); if (remote) syncBase(tree.lands, base); } });
   } catch (e) {
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
@@ -296,7 +297,7 @@ async function landCard(site, key, { tree, ref, base, remote, repo, text, closin
   return {
     said: release ? `landed; waits until release ${release.version} is published`
       : ownerStep === undefined ? 'landed and done' : `landed; waits on the owner step "${ownerStep.trim()}"`,
-    lines: [...closed.lines, ...(permissions.pushMain ? await afterPush(site, key, repo, base, landed, permissions) : [])],
+    lines: [...closed.lines, ...(permissions.pushMain ? await afterPush(site, key, tree.lands.dir, base, landed, permissions) : [])],
   };
 }
 
@@ -333,8 +334,8 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
 
 // The land's push, under the land lock and before its card closes. One that fails refuses the finish with the branch
 // on base and the card open (pushFailed, git's reason), so the card's next finish pushes again.
-function pushBase(repo, base) {
-  const pushed = git(repo, 'push', '--quiet', 'origin', base);
+function pushBase({ dir, branch }, base) {
+  const pushed = git(dir, 'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${base}`);
   if (!pushed.ok) throw Object.assign(new BoardError(`${base} didn't reach origin: ${pushed.err}; its worktree is kept, and finishing again pushes ${base} without testing again`), { pushFailed: pushed.err });
 }
 

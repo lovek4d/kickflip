@@ -1176,7 +1176,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
             let read, cwd;
             try {
               read = await readScriptOffer(here, key, id);
-              if (kind === SCRIPT_EVENTS.run) cwd = builderRepo(here).repo;
+              if (kind === SCRIPT_EVENTS.run) cwd = builderRepo(here).lands.dir;
             } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
             if (read.state !== 'waiting' || scriptTaps.has(id)) return json(res, 400, { error: `That script is ${scriptTaps.has(id) ? 'running' : read.state}, so it takes no ${kind === SCRIPT_EVENTS.run ? 'Run' : 'Decline'}.` });
             if (kind === SCRIPT_EVENTS.run && body.sha !== read.offer.sha) return json(res, 409, { error: 'This script changed since the page drew it. Read it again before you run it.' });
@@ -1308,7 +1308,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const body = await readBody(req);
         try { return json(res, 200, await saveBoardDescription(here, body.description)); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
-      // Board Settings' Build target picker (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md).
+      // Settings' Build target picker (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md).
       if (p === '/api/build-targets' && req.method === 'GET') {
         const self = boardAt(here);
         if (!self) return json(res, 404, { error: 'This board isn’t in the hub’s manifest.' });

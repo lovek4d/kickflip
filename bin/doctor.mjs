@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isTryPort } from '../hub/try.mjs';
+import { folderOf } from '../hub/base-worktree.mjs';
 import { githubGitArgv, gitReachFault } from '../hub/repos.mjs';
 import { buildsLocally, isBoardSite } from '../hub/boards.mjs';
 import { tokenFile } from '../hub/claude-login.mjs';
@@ -37,8 +38,8 @@ function oldBoardClones({ home = os.homedir(), cloneRoot = runningClone() } = {}
   let manifest = {};
   try { manifest = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), 'utf8')); } catch {}
   const recorded = [
-    ...Object.entries(manifest.sites || {}).map(([route, site]) => [route, site?.owner?.repo]),
-    ...Object.entries(manifest.closed || {}).map(([route, entry]) => [route, entry?.site?.owner?.repo]),
+    ...[...Object.entries(manifest.sites || {}), ...Object.entries(manifest.closed || {}).map(([route, entry]) => [route, entry?.site])]
+      .flatMap(([route, site]) => [[route, site?.owner?.repo], [route, site?.base?.copy]]),
     ...Object.entries(manifest.starting || {}).map(([route, pending]) => [route, pending?.repo]),
   ].map(([route, repo]) => [route, repo && realPath(repo)]).filter(([, repo]) => repo);
   const marker = `${path.sep}.repos${path.sep}`;
@@ -236,7 +237,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   // uses it: GitHub clone above reaches a repo through gh's token, so it can pass while these fail.
   if (git) {
     for (const [route, site] of Object.entries(manifest.sites || {})) {
-      const repo = site?.owner?.repo;
+      const repo = folderOf(site ?? {});
       if (!isBoardSite(site) || buildsLocally(site) || !repo) continue;
       const reach = execute('git', ['-C', repo, 'ls-remote', '--exit-code', 'origin', 'HEAD'], { GIT_TERMINAL_PROMPT: '0' }, REPO_TIMEOUT);
       const { error, hint } = gitReachFault(reach.error, { github: site.github || '', repo });

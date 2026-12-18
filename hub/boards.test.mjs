@@ -374,7 +374,7 @@ test('closing a board through the hub requires JSON, same-origin access and its 
     assert.deepEqual([preview.title, preview.prs[0].pr, preview.builders.length], ['Close Me', 99, 1]);
     const response = await post('/_hub/close-board', body);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { route, filesKept: dir, buildersClosed: 1, next: '/_hub/' });
+    assert.deepEqual(await response.json(), { route, filesKept: dir, buildersClosed: 1, kept: [], next: '/_hub/' });
     assert.equal(read(file).sites[route], undefined);
     assert.deepEqual(read(file).closed[route].site, entry);
     const settings = await (await fetch(`${base}/_hub/api/settings`)).json();

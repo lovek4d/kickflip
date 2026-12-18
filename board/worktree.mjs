@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { BoardError } from './checks.mjs';
 import { opensPRs, settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from '../tickets/tickets.mjs';
-import { boardAt, readJSON, readManifest } from '../hub/boards.mjs';
+import { boardAt, readJSON, readManifest, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { storedPath } from '../bin/install.mjs';
@@ -182,16 +182,16 @@ const workWords = (commits, changed, words) => [...(commits ? [`${count(commits,
 export const testedRef = (branch) => `refs/kickflip/tested/${branch}`;
 
 // A closed card's worktree tree ({path, branch, repo}), removed with its branch and tested ref (land.mjs prepareLand) when it
-// holds no work its card's base lacks: no commits that neither the base here nor origin's holds (landed counts them as
-// landed, as a PR merged on GitHub has them) and no uncommitted changes. force removes it whatever it holds; --force takes the ignored files
+// holds no work its card's base lacks: no commits that neither the base here, the branch it lands on (builderRepo's
+// lands) nor origin's base holds (landed counts them as landed, as a PR merged on GitHub has them) and no uncommitted changes. force removes it whatever it holds; --force takes the ignored files
 // (node_modules and the like) with it. Every git call and file check is async, so the hub's sweep never holds its
 // event loop. → a promise of null once it is gone, or why it was kept: "1 commit never landed and 2 changed files".
-export async function removeClosedWorktree(tree, { base, landed = false, force = false }) {
+export async function removeClosedWorktree(tree, { base, lands = { branch: base }, landed = false, force = false }) {
   const { path: dir, branch, repo } = tree;
   if (!await fs.promises.stat(dir).then(() => true, () => false)) return null;
   if (!force) {
     const refs = [];
-    for (const ref of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) if ((await gitAsync(repo, 'rev-parse', '--verify', '--quiet', ref)).ok) refs.push(ref);
+    for (const ref of [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`]) if ((await gitAsync(repo, 'rev-parse', '--verify', '--quiet', ref)).ok) refs.push(ref);
     const commits = landed ? 0 : Number((await gitAsync(repo, 'rev-list', '--count', `refs/heads/${branch}`, '--not', ...refs)).out);
     const changed = (await gitAsync(dir, 'status', '--porcelain')).out.split('\n').filter(Boolean).length;
     const work = workWords(commits, changed, 'never landed');
@@ -212,18 +212,27 @@ export async function removeClosedWorktree(tree, { base, landed = false, force =
 // With no site, or a site that isn't a board, the running kickflip clone's main. repo stands in for the board's folder.
 // id names a card: on a board whose finish pushes (remote), the card's own base (item set --base) stands over the
 // board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md).
-// → {repo, base, remote}
+// lands is where a land goes: the folder it fast-forwards and the branch checked out there, which its push sends to base.
+// A board with a base worktree (hub/base-worktree.mjs) lands there, its repo being the copy that worktree came from;
+// any other lands in repo, on base.
+// → {repo, base, remote, lands: {dir, branch}}
 /** @param {any} site @param {{repo?: string, id?: string, manifest?: any}} [opts] */
 export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) {
   const board = site ? boardAt(site, manifest) : null;
-  if (!board) return { repo: repo ?? skillRepo(), base: 'main', remote: false };
+  if (!board) { const folder = repo ?? skillRepo(); return { repo: folder, base: 'main', remote: false, lands: { dir: folder, branch: 'main' } }; }
   const chosen = boardRepo(board.route, manifest);
-  const folder = repo ?? (chosen.repo || fail(`/${board.route} has no folder recorded for its session; rejoin it from its repo folder`));
+  const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded for its session; rejoin it from its repo folder`));
   const prs = opensPRs(chosen, settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen));
   const remote = !chosen.local || prs;
   const own = remote && id ? board.files.flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id)?.base : null;
-  return { repo: folder, base: own || chosen.branch || 'main', remote };
+  const base = own || chosen.branch || 'main';
+  const inBase = chosen.copy && samePath(folder, chosen.copy) && base === (chosen.branch || 'main');
+  return { repo: folder, base, remote, lands: inBase ? { dir: chosen.repo, branch: chosen.on } : { dir: folder, branch: base } };
 }
+
+// The base as an agent's git names it in a card's worktree, from builderRepo's answer: origin's on a board with a base
+// worktree, whose copy moves no branch of that name.
+export const baseRef = ({ base, lands }) => (lands.branch === base ? base : `origin/${base}`);
 
 // The worktree of card id on the board at site, from builderRepo. → as makeWorktree
 export const boardWorktree = (site, id, { repo, busy, reattach } = {}) => makeWorktree(id, { ...builderRepo(site, { repo, id }), site, busy, reattach, branch: branchName(site, id) });

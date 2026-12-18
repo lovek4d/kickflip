@@ -4,6 +4,7 @@ import { ticketSource } from '../tickets/tickets.mjs';
 import { boardFiles, freePort } from './board-site.mjs';
 import { isListening, listBoards, readManifest, withManifestLock, writeManifest } from './boards.mjs';
 import { ROUTE_RE, routeFromName, routeRecord, routeTaken } from './routes.mjs';
+import { makeBase, newBase, removeBase } from './base-worktree.mjs';
 import { repoService, validateGithub, validateBranch, validateRemote } from './repos.mjs';
 import { startHealth, startSignals } from './starting-boards.mjs';
 import { liveSessions } from './live.mjs';
@@ -72,9 +73,9 @@ async function recordError(route, error) {
 // Makes the route's board from its Starting record once its clone is ready, as `kickflip join` in a folder makes one:
 // the board's files in the sites folder (board-site.mjs boardFiles: board.json with the record's tickets, the item file
 // with the onboarding tasks in Todo) on a free port, with the record's repo, branch and description, and the folder its
-// orchestrator works in as its owner's repo. The Starting record goes in the same write, and the hub serves the board
-// from then on. → the site
-async function openBoard(route) {
+// orchestrator works in as its owner's repo: base's, its base worktree (base-worktree.mjs), or the folder it was started
+// on. The Starting record goes in the same write, and the hub serves the board from then on. → the site
+async function openBoard(route, base) {
   return withManifestLock(async () => {
     const m = readManifest();
     const pending = routeRecord(m.starting, route);
@@ -82,11 +83,12 @@ async function openBoard(route) {
     if (routeRecord(m.sites, route)) throw new Error(`/${route} became another board while it cloned.`);
     const dir = path.join(os.homedir(), '.claude', 'kickflip', 'sites', route);
     const now = new Date().toISOString();
-    const { title, purpose, repo, github, remote, folder, branch, tickets } = pending;
+    const { title, purpose, github, remote, folder, branch, tickets } = pending;
+    const repo = base?.path ?? pending.repo;
     const site = {
       dir, port: await freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', tickets, repo, ref: branch }), watch: ['data/events.jsonl'], title,
       ...(purpose ? { description: purpose, description_source: 'new-board', description_at: now } : {}),
-      ...(github ? { github } : remote ? { remote } : {}), ...(folder ? { local: true } : {}), branch, owner: { repo }, created: now, updated: now,
+      ...(github ? { github } : remote ? { remote } : {}), ...(folder ? { local: true } : {}), branch, ...(base ? { base } : {}), owner: { repo }, created: now, updated: now,
     };
     m.sites = { ...m.sites, [route]: site };
     delete m.starting[route];
@@ -123,15 +125,21 @@ export async function cloneFor(route, repo, branch, { repos, changed }) {
 }
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-// Prepares the clone, which a start on a folder has none of, and opens the board (openBoard), calling opened then, or
-// records the clone's error on its Starting row. The board's onboarding tasks wait on its orchestrator, which the hub's
+// Prepares the clone and the board's base worktree from it (base-worktree.mjs), which a start on a folder has none of,
+// and opens the board (openBoard), calling opened then, or records the error on its Starting row. The board's onboarding tasks wait on its orchestrator, which the hub's
 // start flow starts for them (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
 // → a promise that settles once the start's outcome is recorded, as {} or {error}, and never rejects.
 async function start(route, board, { repos, changed, opened }) {
+  let base;
   try {
-    if (!board.folder) await cloneFor(route, board.github || board.remote, board.branch, { repos, changed });
-    await openBoard(route);
+    if (!board.folder) {
+      const copy = await cloneFor(route, board.github || board.remote, board.branch, { repos, changed });
+      base = await makeBase(newBase(route, copy), { ref: `refs/remotes/origin/${board.branch}` });
+    }
+    await openBoard(route, base);
   } catch (e) {
+    // What a failed removal leaves, the route's next makeBase removes.
+    if (base) await removeBase(base).catch(() => {});
     const error = errorLine(e.message);
     try { await recordError(route, error); } catch (r) { return { error: errorLine(`could not record the start: ${r.message}`) }; }
     return { error };

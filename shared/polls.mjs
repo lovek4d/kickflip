@@ -102,6 +102,8 @@ export const POLLS = Object.freeze([
     ...on('quarter', 60), runs: 'Hub', where: 'hub/hub.mjs' },
   { id: 'leftovers-sweep', group: 'hub', name: 'Leftovers sweep', what: 'Removes the worktrees closed tasks left, 14 days after the close when they hold work that never landed, folders git no longer lists, and agent and failed-land logs older than 14 days; also as the hub starts.',
     ...on('quarter', DAY / CLOCKS.quarter), runs: 'Hub', where: 'hub/hub.mjs' },
+  { id: 'move-boards', group: 'hub', name: 'Board moves', what: 'Gives each board that still shares a repo copy’s own folder a worktree of its own, once none of its tasks is building, landing or on Try; also as the hub starts.',
+    ...on('quarter', 4), runs: 'Hub', where: 'hub/hub.mjs' },
 
   // Updates
   { id: 'npm-update', group: 'updates', name: 'npm update check', what: 'Checks npm for a new release and pulls it once you’ve been away 15 minutes. The auto update box turns the pull off.',

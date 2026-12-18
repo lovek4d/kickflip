@@ -9,22 +9,22 @@ import { parseKey, readThreadLog, threadFile } from './cards.mjs';
 // that was stopped. Null otherwise. landable.mjs reads it for each card waiting to land.
 export async function unpushedOf(site, key, tree) {
   if (!tree.repo || !tree.branch) return null;
-  const { base } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  if (!await unpushedLand(tree, base)) return null;
+  const { base, lands } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  if (!await unpushedLand(tree, base, lands.branch)) return null;
   // A settings file that can't be read grants no push; the finish refuses on it with the reason.
-  const permissions = await readPermissions(tree.repo, site).catch(() => ({ pushMain: false }));
+  const permissions = await readPermissions(lands.dir, site).catch(() => ({ pushMain: false }));
   if (!permissions.pushMain) return null;
   return { base, error: (await readThreadLog(threadFile(site, key))).findLast((m) => m.line === 'push-failed')?.detail ?? null };
 }
 
-// Whether a land fast-forwarded base to branch's tested commit and stopped before origin had it: the commit is on base
-// and not on origin's base as the repo last saw it, and the branch, when it is still there, has nothing past it.
-// → a promise of true or false
-async function unpushedLand({ repo, branch }, base) {
+// Whether a land fast-forwarded onto, the branch the board lands on for base (worktree.mjs builderRepo's lands), to
+// branch's tested commit and stopped before origin had it: the commit is on it and not on origin's base as the repo last
+// saw it, and the branch, when it is still there, has nothing past it. → a promise of true or false
+async function unpushedLand({ repo, branch }, base, onto) {
   const tested = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch));
   if (!tested.ok) return false;
   const tip = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
   if (tip.ok && tip.out !== tested.out) return false;
   const on = async (ref) => (await gitAsync(repo, 'merge-base', '--is-ancestor', tested.out, ref)).ok;
-  return await on(`refs/heads/${base}`) && !await on(`refs/remotes/origin/${base}`);
+  return await on(`refs/heads/${onto}`) && !await on(`refs/remotes/origin/${base}`);
 }

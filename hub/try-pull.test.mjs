@@ -234,6 +234,27 @@ test("a board's own clone is reset hard to origin's branch on every poll, and a 
   assert.equal(state().pull, undefined);
 });
 
+test('a pull moves only the base worktrees of the boards on one copy, and each board hears its own new commits', async () => {
+  const { makeBase, newBase } = await import('./base-worktree.mjs');
+  const push = originFor();
+  const events = pullEvents();
+  const copyAt = git(repo, 'rev-parse', 'main');
+  delete manifest.sites.orch.local;
+  const second = path.join(site, 'second');
+  write(path.join(second, 'board.json'), { items: 'data/items.json', slug: 's' });
+  write(path.join(second, 'data', 'items.json'), { items: [] });
+  manifest.sites.second = { ...manifest.sites.orch, dir: second, port: 2 };
+  for (const route of ['orch', 'second']) manifest.sites[route].base = await makeBase(newBase(route, repo), { ref: 'refs/heads/main' });
+  const at = (route) => git(manifest.sites[route].base.path, 'rev-parse', 'HEAD');
+  const first = push();
+  assert.deepEqual(await manager.pullMains({ manifest, routes: ['orch'] }), ['orch']);
+  assert.deepEqual([at('orch'), at('second'), git(repo, 'rev-parse', 'main')], [first, copyAt, copyAt]);
+  const tip = push('again');
+  assert.deepEqual(await manager.pullMains({ manifest }), ['orch', 'second']);
+  assert.deepEqual([at('orch'), at('second')], [tip, tip]);
+  assert.deepEqual(events.map(([route, , data]) => [route, data.from, data.to]), [['orch', copyAt, first], ['orch', first, tip], ['second', copyAt, tip]]);
+});
+
 test('the pull reads running while it fetches, which a restart clears', async () => {
   originFor();
   // The fetch holds until the test has read try.json.
