@@ -8,7 +8,9 @@ import { tempDir } from '../shared/temp-dir.mjs';
 // boards.mjs reads HOME as it loads, so it is set before the routes are imported.
 const home = tempDir('reviewer-routes-');
 process.env.HOME = home;
-const { changeReviewers, reviewersView, searchSlack } = await import('./reviewer-routes.mjs');
+const { changeReviewers: change, reviewersView, searchSlack, searchGitHub, nearbyLogins } = await import('./reviewer-routes.mjs');
+// Every typed login exists, in the spelling typed, unless a test says otherwise.
+const changeReviewers = (body, exists = async (login) => login) => change(body, undefined, exists);
 const { slackArgs, peoplePrompt, PEOPLE } = await import('./slack-connector.mjs');
 const { pickedReviewers } = await import('../shared/reviewer-list.mjs');
 
@@ -105,4 +107,37 @@ test("the connector's people call asks for the name and answers in the people sc
   const args = slackArgs(peoplePrompt('Grace'), PEOPLE);
   assert.match(args.join(' '), /"members"/);
   assert.ok(peoplePrompt('Grace "G" Hopper').includes(JSON.stringify('Grace "G" Hopper')));
+});
+
+test('GitHub search lists nearby people above GitHub search results, each login once', async () => {
+  const nearby = async (repos) => { assert.deepEqual(repos, ['o/r']); return ['grace-team', 'zed', 'Grace-Lee']; };
+  const search = async (name) => { assert.equal(name, 'grace'); return ['grace', 'GRACE-team', 'gracehopper']; };
+  assert.deepEqual(await searchGitHub(' grace ', { repos: ['o/r'], nearby, search }), { people: [
+    { login: 'grace-team', nearby: true }, { login: 'Grace-Lee', nearby: true },
+    { login: 'grace', nearby: false }, { login: 'gracehopper', nearby: false },
+  ] });
+  assert.deepEqual(await searchGitHub('  ', { repos: [], nearby, search }), { status: 400, error: 'Type a name to search for.' });
+});
+
+test('GitHub search keeps the nearby people when its own user search fails', async () => {
+  const found = await searchGitHub('ann', { repos: [], nearby: async () => ['ann'], search: async () => { throw new Error('rate limited'); } });
+  assert.deepEqual(found, { people: [{ login: 'ann', nearby: true }], error: 'GitHub search failed: rate limited' });
+});
+
+test("nearby people are each owner's members then every repo's collaborators, skipping what GitHub won't list", async () => {
+  const members = async (owner) => { if (owner === 'user') throw new Error('Not Found'); return ['Ann', 'bob']; };
+  const collabs = async (repo) => (repo === 'o/r' ? ['bob', 'cy'] : ['ANN', 'di']);
+  assert.deepEqual(await nearbyLogins(['o/r', 'user/x', 'o/s'], { members, collabs }), ['Ann', 'bob', 'cy', 'di']);
+});
+
+test('a typed GitHub login is confirmed before it is saved, and saved in its own spelling', async () => {
+  const exists = async (login) => (login === 'ghost' ? null : 'Ann');
+  assert.deepEqual(await changeReviewers({ add: { name: 'Ann', github: 'ghost' } }, exists), { status: 400, error: 'GitHub has no user ghost.' });
+  assert.deepEqual(reviewersView().reviewers, []);
+  const added = await changeReviewers({ add: { name: 'Ann', github: 'ann' } }, exists);
+  assert.equal(added.reviewers[0].github, 'Ann');
+  const [{ id }] = added.reviewers;
+  assert.deepEqual(await changeReviewers({ edit: { id, github: 'ghost' } }, exists), { status: 400, error: 'GitHub has no user ghost.' });
+  // An unchanged login is not asked about again.
+  assert.equal((await changeReviewers({ edit: { id, name: 'Ann Lee', github: 'Ann' } }, async () => assert.fail('asked'))).reviewers[0].name, 'Ann Lee');
 });

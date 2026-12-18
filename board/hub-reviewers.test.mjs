@@ -92,6 +92,20 @@ test("a search that finds no one says so, and one the connector can't reach fall
   assert.deepEqual(p.posts.at(-1), ['/_hub/settings/reviewers', { add: { name: 'Cy', slack_user: 'U7X', github: '' } }]);
 });
 
+test('Search GitHub lists nearby people before the rest of GitHub, and a tapped login fills the field', async () => {
+  const people = [{ login: 'ann-near', nearby: true }, { login: 'ann-far', nearby: false }];
+  const p = page({ answer: () => ({ people }) });
+  await p.type('name', 'Ann');
+  await p.tap('[data-find-github]');
+  assert.deepEqual(p.posts.at(-1), ['/_hub/settings/reviewer-search-github', { name: 'Ann' }], 'with no login typed, the name is searched');
+  const text = p.$('[data-github-results]').textContent;
+  assert.ok(text.indexOf('ann-near') < text.indexOf('ann-far'));
+  assert.ok(text.includes('Near your boards') && text.includes('On GitHub'));
+  await p.tap('[data-gh-pick="ann-far"]');
+  assert.equal(p.$('[data-field="github"]').value, 'ann-far');
+  assert.equal(p.$('[data-go]').disabled, false);
+});
+
 test('a GitHub login alone is enough to add, and a refused add keeps the form with the hub’s words', async () => {
   const p = page({ answer: () => ({ status: 400, error: "the hub's reviewers already have ann" }) });
   await p.type('name', 'ann');

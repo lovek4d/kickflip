@@ -5,7 +5,9 @@
 // at a time, Add reviewer's or an edited row's in its place, each with a name, a Slack person and a GitHub login, which
 // Add or Save sends once it has a name and either of the others. The Slack person is found by name: Search asks Claude's
 // Slack connector (POST /_hub/settings/reviewer-search) and a tap on a result picks them; "Type the member ID
-// instead", or a connector that can't be reached, shows a member ID field instead. The GitHub login is typed. Each
+// instead", or a connector that can't be reached, shows a member ID field instead. The GitHub login is typed or found:
+// Search GitHub (POST /_hub/settings/reviewer-search-github) lists the people near the boards, then all of GitHub, and the
+// hub confirms a typed login exists when the form saves. Each
 // change posts to /_hub/settings/reviewers; Remove of someone a board picks first confirms, naming those boards. An
 // open form marks [data-dirty], so the modal asks before closing then.
 (function () {
@@ -54,11 +56,21 @@
       return `<label>Search Slack by name<span class="rv-with-btn"><input data-field="query" value="${esc(s?.query ?? '')}" placeholder="Slack name" autocomplete="off"><button type="button" class="btn quiet" data-find${s?.state === 'waiting' ? ' disabled' : ''}>Search</button></span></label>
         <div data-results>${results}</div><p class="note"><button type="button" class="btn quiet" data-type-id>Type the member ID instead</button></p>`;
     }
+    // The GitHub search's answer: the nearby people first, then the rest of GitHub, each a tap that fills the login.
+    function githubResults() {
+      const g = form.gh;
+      if (!g) return '';
+      if (g.state === 'waiting') return `<div class="login-wait" role="status"><span class="login-spin" aria-hidden="true"></span><span>Searching GitHub for “${esc(g.query)}”…</span></div>`;
+      if (g.state === 'failed') return `<p class="note" role="status">${esc(g.error)}</p>`;
+      const row = (p) => `<button type="button" class="row" data-gh-pick="${esc(p.login)}"><span class="text"><span class="title">${esc(p.login)}</span><span class="sub">${p.nearby ? 'Near your boards' : 'On GitHub'}</span></span></button>`;
+      return `${g.error ? `<p class="note" role="status">${esc(g.error)}</p>` : ''}${g.people.length ? `<div class="group rv-results">${g.people.map(row).join('')}</div>` : `<p class="note" role="status">No one on GitHub matches “${esc(g.query)}”.</p>`}`;
+    }
     const formHtml = () => `<form class="rv-fields" data-form>
       <label>Name<input data-field="name" value="${esc(form.name)}" placeholder="Their name" autocomplete="off"></label>
       <div data-slack>${slackSlot()}</div>
-      <label>GitHub login<input data-field="github" value="${esc(form.github)}" placeholder="GitHub login" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <p class="note">Slack and GitHub are separate: fill in either or both.</p>
+      <label>GitHub login<span class="rv-with-btn"><input data-field="github" value="${esc(form.github)}" placeholder="GitHub login" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn quiet" data-find-github>Search GitHub</button></span></label>
+      <div data-github-results>${githubResults()}</div>
+      <p class="note">Slack and GitHub are separate: fill in either or both. Search GitHub lists people near your boards first, then all of GitHub; a login you type is checked when you save.</p>
       <div class="rv-end">${form.id === 'new' ? '' : '<button type="button" class="btn quiet" data-cancel>Cancel</button>'}<button type="submit" class="btn" data-go${ready() && !busy ? '' : ' disabled'}>${form.id === 'new' ? 'Add reviewer' : 'Save'}</button></div></form>`;
 
     const rowHtml = (r) => (form.id === r.id ? `<div class="block">${formHtml()}</div>` : `<div class="row"><span class="body"><span class="text"><span class="title">${esc(r.name)}</span><span class="sub">${esc(slackWords(r))}</span><span class="sub">${esc(gitWords(r))}</span>`
@@ -110,6 +122,20 @@
       paintSlack();
     }
 
+    // Searches GitHub for what is typed in the login field, else the name; the answer redraws its results alone.
+    async function findGithub() {
+      const query = form.github.trim() || form.name.trim();
+      const show = () => { const slot = root.querySelector('[data-github-results]'); if (slot) slot.innerHTML = githubResults(); };
+      if (!query) { form.gh = { query: '', state: 'failed', error: 'Type a name or login to search for.' }; return show(); }
+      form.gh = { query, state: 'waiting' };
+      show();
+      let answer;
+      try { answer = await post('/_hub/settings/reviewer-search-github', { name: query }); } catch { answer = { ok: false, out: { error: 'Could not search. Is the host awake?' } }; }
+      if (destroyed || form.gh?.query !== query) return;
+      form.gh = answer.ok ? { query, state: 'found', people: answer.out.people, error: answer.out.error } : { query, state: 'failed', error: answer.out.error || 'Could not search.' };
+      show();
+    }
+
     function onInput(e) {
       const key = e.target.dataset?.field;
       if (!key) return;
@@ -132,6 +158,19 @@
     async function onClick(e) {
       const at = (sel) => e.target.closest(sel);
       if (at('[data-find]')) return find();
+      if (at('[data-find-github]')) return findGithub();
+      const login = at('[data-gh-pick]');
+      if (login) {
+        form.github = login.dataset.ghPick;
+        form.gh = null;
+        const field = root.querySelector('[data-field="github"]');
+        if (field) field.value = form.github;
+        root.querySelector('[data-github-results]').innerHTML = '';
+        const go = root.querySelector('[data-go]');
+        if (go) go.disabled = !ready() || busy;
+        root.toggleAttribute('data-dirty', true);
+        return;
+      }
       const hit = at('[data-found]');
       if (hit) {
         form.slack_user = hit.dataset.found;

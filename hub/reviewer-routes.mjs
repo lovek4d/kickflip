@@ -9,7 +9,11 @@
 //                                  picks without confirmed → 409 {error, boards}
 //   /_hub/settings/reviewer-search POST {name} → {members: [{id, name, handle?}]} from Claude's Slack connector, or
 //                                  {members: [], unreachable: why}, or 502 {error} when the call fails
+//   /_hub/settings/reviewer-search-github POST {name} → {people: [{login, nearby}]}: the org members and board repos'
+//                                  collaborators matching it, then GitHub's user search; {people, error} when only
+//                                  that search failed. A GitHub login added or changed is confirmed to exist first (400)
 import fs from 'node:fs';
+import { collaborators, githubUser, orgMembers, searchGithubUsers } from './pr-report.mjs';
 import path from 'node:path';
 import { listBoards, readManifest } from './boards.mjs';
 import { closedBoards } from './close-board.mjs';
@@ -30,9 +34,18 @@ export function reviewersView(boards = everyBoard()) {
   return { reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, boards: boards.filter((b) => b.picks.includes(id)).map((b) => b.title) })) };
 }
 
-// One change of the list, as the POST body above names it. → GET's answer, or {status, error, boards?} refused
-export async function changeReviewers(body, boards = everyBoard()) {
+// One change of the list, as the POST body above names it. A GitHub login typed or changed is confirmed by
+// exists(login) → its own spelling, or null for no such user (pr-report.mjs githubUser), and saved in that spelling.
+// → GET's answer, or {status, error, boards?} refused
+export async function changeReviewers(body, boards = everyBoard(), exists = githubUser) {
   try {
+    const change = body.add || body.edit;
+    const typed = typeof change?.github === 'string' ? change.github.trim() : '';
+    if (typed && typed !== readReviewerList().find((r) => r.id === body.edit?.id)?.github) {
+      const login = await exists(typed);
+      if (!login) return { status: 400, error: `GitHub has no user ${typed}.` };
+      change.github = login;
+    }
     if (body.add) await addReviewer(body.add);
     else if (body.edit) {
       const { entry, before } = await editReviewer(body.edit.id, body.edit);
@@ -61,6 +74,34 @@ export async function searchSlack(name, search = slackPeople) {
   return found.unreachable ? { members: [], unreachable: SLACK_UNREACHABLE[found.unreachable] } : { members: found.members };
 }
 
+// The GitHub repos of every board, once each. → ['owner/repo']
+const boardRepos = (manifest = readManifest()) => [...new Set(listBoards(manifest).map((b) => b.github).filter(Boolean))];
+
+// The people near the boards: the members of each repo's owner (an organization; a user account has none) and every
+// repo's collaborators, a login once, in the order found. A repo or owner GitHub won't list adds no one.
+export async function nearbyLogins(repos, { members = orgMembers, collabs = collaborators } = {}) {
+  const found = [];
+  for (const owner of new Set(repos.map((r) => r.split('/')[0]))) found.push(...await members(owner).catch(() => []));
+  for (const repo of repos) found.push(...await collabs(repo).catch(() => []));
+  const seen = new Set();
+  return found.filter((login) => { const key = login.toLowerCase(); return !seen.has(key) && seen.add(key); });
+}
+
+// The GitHub logins for a typed name: the nearby people whose login holds a word of it, then GitHub's own user search
+// below them, nearby ones left out of it. → {people: [{login, nearby}], error?}: error when the search failed, the
+// nearby people still listed. nearby(repos) and search(name) are nearbyLogins and searchGithubUsers.
+export async function searchGitHub(name, { repos = boardRepos(), nearby = nearbyLogins, search = searchGithubUsers } = {}) {
+  if (typeof name !== 'string' || !name.trim()) return { status: 400, error: 'Type a name to search for.' };
+  const words = name.trim().toLowerCase().split(/\s+/);
+  const near = (await nearby(repos)).filter((login) => words.some((w) => login.toLowerCase().includes(w)));
+  const people = near.map((login) => ({ login, nearby: true }));
+  try {
+    const nearKeys = new Set(near.map((l) => l.toLowerCase()));
+    for (const login of await search(name.trim())) if (!nearKeys.has(login.toLowerCase())) people.push({ login, nearby: false });
+  } catch (e) { return { people, error: `GitHub search failed: ${e.message}` }; }
+  return { people };
+}
+
 // readJSONBody and log are the hub's. → handle(req, res, p, sendJSON): answers one of the routes above and returns
 // true, else false.
 export function reviewerRoutes({ readJSONBody, log }) {
@@ -73,6 +114,7 @@ export function reviewerRoutes({ readJSONBody, log }) {
       if (!out.error) log(`reviewers: ${body.add ? `added ${body.add.name}` : body.edit ? `changed ${body.edit.name}` : 'removed one'}`);
       answer(out);
     } else if (p === '/_hub/settings/reviewer-search' && req.method === 'POST') answer(await searchSlack((await readJSONBody(req, 4 * 1024)).name));
+    else if (p === '/_hub/settings/reviewer-search-github' && req.method === 'POST') answer(await searchGitHub((await readJSONBody(req, 4 * 1024)).name));
     else return false;
     return true;
   };

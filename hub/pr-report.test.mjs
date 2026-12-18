@@ -334,6 +334,15 @@ test("a repo's collaborators come as sorted logins, and a GitHub user is found b
   assert.equal(await githubUser('ghost'), null);
 });
 
+test("an organization's members and GitHub's user search come as logins", async () => {
+  const { orgMembers, searchGithubUsers } = await import('./pr-report.mjs');
+  const { writeOrgMembers, writeUserSearch } = await import('../shared/fake-gh.mjs');
+  writeOrgMembers(dir, 'o', [{ login: 'Ann' }, { login: 'bob' }, { login: 'cy' }]);
+  assert.deepEqual(await orgMembers('o'), ['Ann', 'bob', 'cy']);
+  writeUserSearch(dir, 'grace', [{ login: 'grace' }, { login: 'ghopper' }]);
+  assert.deepEqual(await searchGithubUsers('grace'), ['grace', 'ghopper']);
+});
+
 // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
 test("every comment is an event, the owner's with or without a codeword: none is set aside as a thread line only", () => {
   const at = '2026-10-23T11:00:00Z';

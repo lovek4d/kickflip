@@ -85,6 +85,18 @@ export async function collaborators(repo) {
   return (await gh(['api', '--paginate', '--slurp', `repos/${repo}/collaborators`])).flat().map((u) => u.login).sort((a, b) => a.localeCompare(b));
 }
 
+// The logins of an organization's members, as gh's active account sees them. Throws with gh's reason, as for a
+// user account, which has none.
+export async function orgMembers(org) {
+  return (await gh(['api', '--paginate', '--slurp', `orgs/${org}/members`])).flat().map((u) => u.login);
+}
+
+// GitHub's user search for name, matched on login and name, its best matches first. Throws with gh's reason.
+export async function searchGithubUsers(name, limit = 10) {
+  const q = encodeURIComponent(`${name} in:login in:name type:user`);
+  return ((await gh(['api', `search/users?q=${q}&per_page=${limit}`])).items || []).map((u) => u.login);
+}
+
 // A GitHub login's own spelling, or null when GitHub has no such user.
 export async function githubUser(login) {
   try { return (await gh(['api', `users/${encodeURIComponent(login)}`])).login; } catch { return null; }

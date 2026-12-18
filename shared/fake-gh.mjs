@@ -46,6 +46,10 @@ export const writePostFail = (dir, error) => (error ? write(dir, '', 'post-fail'
 export const writeGithubUser = (dir, login, value = { login }) => write(dir, 'github-users', login, value);
 // [{login}]: the collaborators of owner/repo.
 export const writeCollaborators = (dir, repo, value) => write(dir, 'collaborators', repo.replace('/', '__'), value);
+// [{login}]: the members of the organization org.
+export const writeOrgMembers = (dir, org, value) => write(dir, 'org-members', org, value);
+// [{login}]: the users gh api search/users answers for the name (the query's text before " in:"), as its items.
+export const writeUserSearch = (dir, name, items) => write(dir, 'user-search', name, { items });
 // {login: token}: the accounts gh auth token -u answers for.
 export const writeAccounts = (dir, value) => write(dir, '', 'accounts', value);
 const jsonl = (dir, name) => {
@@ -311,6 +315,14 @@ else if (args.length === 2 && args[0] === 'api' && /^users\\/[\\w-]+$/.test(args
 else if (args.length === 4 && args[0] === 'api' && args[1] === '--paginate' && args[2] === '--slurp' && /^repos\\/[^/]+\\/[^/]+\\/collaborators$/.test(args[3])) {
   file = path.join(dir, 'collaborators', args[3].split('/').slice(1, 3).join('__') + '.json');
   list = true;
+}
+else if (args.length === 4 && args[0] === 'api' && args[1] === '--paginate' && args[2] === '--slurp' && /^orgs\\/[^/]+\\/members$/.test(args[3])) {
+  file = path.join(dir, 'org-members', args[3].split('/')[1] + '.json');
+  list = true;
+}
+else if (args.length === 2 && args[0] === 'api' && args[1].startsWith('search/users?')) {
+  const q = new URLSearchParams(args[1].slice(args[1].indexOf('?') + 1)).get('q') || '';
+  file = path.join(dir, 'user-search', q.split(' in:')[0] + '.json');
 }
 else if (args.length === 4 && args[0] === 'api' && args[1] === '--paginate' && args[2] === '--slurp') {
   const match = /^repos\\/([^/]+\\/[^/]+)\\/(issues|pulls)\\/(\\d+)\\/(comments(?:\\?since=.+)?|reviews|files|commits)$/.exec(args[3]);
