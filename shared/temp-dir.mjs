@@ -10,6 +10,10 @@ import path from 'node:path';
 // (board/test-runs.mjs nodeTests; docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md).
 // board/temp-dirs.test.mjs fails a test source that makes a temp dir any other way.
 const made = [];
+// Only a test makes a dir here, so a process that does has no board of the live ones to share a port with: the hub's
+// freePort (hub/board-site.mjs) starts from this port, in a range no live board uses, and child processes inherit it
+// (docs/adr/2026-12-18-1500-a-board-refuses-an-event-meant-for-another-board.md).
+process.env.KICKFLIP_FIRST_SITE_PORT ||= '14600';
 // A dir that will not go is named with what is left in it, and the process exits 1.
 const removeMade = () => {
   for (const dir of made.splice(0)) {

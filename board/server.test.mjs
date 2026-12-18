@@ -2780,3 +2780,24 @@ test("the owner's own Done on a belled task ends its bell with no push and close
   await putWave(fs.readFileSync(itemsFile, 'utf8'));
   assert.deepEqual(device.received.map((m) => m.close), ['reminder-t/WD'], 'once');
 });
+
+// docs/adr/2026-12-18-1500-a-board-refuses-an-event-meant-for-another-board.md
+test('a board refuses an event meant for another board, takes its own and one that names no board', async () => {
+  const send = (headers, kind) => fetch(`${base}/_claude/events?board=0`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ kind, text: kind }) });
+  const kinds = () => eventLog(site).map((e) => e.kind);
+  const other = fs.mkdtempSync(path.join(home, 'other-'));
+  const named = (dir) => ({ 'x-kickflip-board': encodeURIComponent(dir) });
+  const refused = await send(named(other), 'foreign');
+  assert.equal(refused.status, 421);
+  assert.equal((await refused.json()).board, site, 'the refusal says which board it is');
+  const linked = path.join(home, 'site-link');
+  fs.symlinkSync(site, linked);
+  // A folder named with characters past 255, which a header can only carry encoded.
+  const unicode = path.join(home, '山田-link');
+  fs.symlinkSync(site, unicode);
+  assert.equal((await send(named(site), 'own')).status, 200);
+  assert.equal((await send(named(linked), 'via-link')).status, 200);
+  assert.equal((await send(named(unicode), 'unicode')).status, 200);
+  assert.equal((await send({}, 'unnamed')).status, 200);
+  assert.deepEqual(kinds().filter((k) => ['own', 'via-link', 'unicode', 'unnamed', 'foreign'].includes(k)), ['own', 'via-link', 'unicode', 'unnamed']);
+});

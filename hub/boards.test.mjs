@@ -165,6 +165,32 @@ test("an event for a board that is down is appended directly, and one a board to
   } finally { failing.closeAllConnections(); failing.close(); }
 });
 
+// docs/adr/2026-12-18-1500-a-board-refuses-an-event-meant-for-another-board.md
+test("an event for a board whose port another board's server holds lands in its own log, and the hub names the holder", async (t) => {
+  const { appendEvent } = await import('./boards.mjs');
+  // A folder named past 255, which a header carries only encoded.
+  const dir = fs.mkdtempSync(path.join(home, '山田-'));
+  const holderDir = fs.mkdtempSync(path.join(home, 'holder-'));
+  const seen = [];
+  const holder = http.createServer((req, res) => {
+    seen.push(decodeURIComponent(String(req.headers['x-kickflip-board'])));
+    req.resume();
+    res.writeHead(421, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Other board', board: holderDir }));
+  });
+  await new Promise((resolve) => holder.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const logged = [];
+  t.mock.method(console, 'error', (...a) => logged.push(a.join(' ')));
+  try {
+    const { port } = /** @type {import('node:net').AddressInfo} */ (holder.address());
+    const id = await appendEvent({ dir, port, route: 'mine' }, 'ping', { title: 'Mine' });
+    // fetch asks again once on a 421, which a board that wrote nothing answers the same.
+    assert.deepEqual([...new Set(seen)], [dir]);
+    assert.deepEqual(eventLog(dir).map((e) => [e.id, e.kind, e.data]), [[id, 'ping', { title: 'Mine' }]]);
+    assert.deepEqual(eventLog(holderDir), []);
+    assert.match(logged.join('\n'), new RegExp(`/mine's port ${port} is held by the board at ${holderDir}, so the ping event went to its own log`));
+  } finally { holder.closeAllConnections(); holder.close(); }
+});
+
 test('linksOf names each hub link that reaches a board and each that does not', () => {
   const orch = listBoards().find((b) => b.route === 'orch');
   const github = { lastCheck: { at: 'T', boards: ['orch'] }, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: false } } };

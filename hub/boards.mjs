@@ -239,9 +239,15 @@ export function boardAt(dir, manifest = readManifest()) {
   return found ? boardOf(...found) : null;
 }
 
+// What a board server answers an event sent for another board's folder (the x-kickflip-board header), writing nothing: the
+// port is held by a board that isn't the one the manifest gave it to
+// (docs/adr/2026-12-18-1500-a-board-refuses-an-event-meant-for-another-board.md).
+export const MISDIRECTED = 421;
+
 // One event on a board, through its server's own append path, so the line has the server's id scheme and wakes its
 // watcher; it asks for no board in the answer (?board=0), only the id. A board with no port, nothing listening on it, or a
-// port fetch won't connect to gets the same line appended directly, through the one append every process uses (files.mjs). A server that took the request may already have the line, so any other failure
+// port fetch won't connect to gets the same line appended directly, through the one append every process uses (files.mjs),
+// as does one whose port another board's server holds, which answers MISDIRECTED having written nothing. A server that took the request may already have the line, so any other failure
 // throws rather than write it twice: no answer within `timeout` (signal, which a test aborts with a TimeoutError to
 // stand for it), an answer that isn't ok, or a dropped connection
 // (docs/adr/2026-11-05-0820-a-hub-event-a-board-took-is-never-written-twice.md,
@@ -255,14 +261,15 @@ export async function appendEvent(board, kind, eventData, { timeout = 30000, sig
     let r;
     try {
       r = await fetch(`http://127.0.0.1:${board.port}/_claude/events?board=0`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, ...data }), signal,
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-kickflip-board': encodeURIComponent(board.dir) }, body: JSON.stringify({ kind, ...data }), signal,
       });
     } catch (e) {
       if (e.name === 'TimeoutError') throw new Error(`/${board.route} didn't answer within ${timeout / 1000} s, so it may already have the ${kind} event`);
       // Refused, or a port fetch won't connect to at all (such as 1): the request never reached a board.
       if (e.cause?.code !== 'ECONNREFUSED' && e.cause?.message !== 'bad port') throw new Error(`/${board.route} dropped the ${kind} event's request (${e.cause?.code || e.cause?.message || e.message}), so it may already have it`);
     }
-    if (r) {
+    if (r?.status === MISDIRECTED) console.error(`/${board.route}'s port ${board.port} is held by the board at ${(await r.json().catch(() => ({}))).board}, so the ${kind} event went to its own log`);
+    else if (r) {
       if (r.ok) return (await r.json()).id;
       const said = await r.json().then((b) => b.error, () => null);
       throw new Error(`/${board.route} answered ${r.status}${said ? ` (${said})` : ''}, so it may already have the ${kind} event`);

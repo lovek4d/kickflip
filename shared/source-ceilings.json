@@ -9,7 +9,7 @@
   "board/public/view-settings.js": 53811,
   "board/questions.mjs": 78067,
   "board/runs.mjs": 149056,
-  "board/server.mjs": 152500,
+  "board/server.mjs": 152456,
   "hub/hub.mjs": 146168,
   "hub/try.mjs": 69023
 }

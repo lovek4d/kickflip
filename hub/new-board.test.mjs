@@ -601,3 +601,12 @@ test("a started record's row goes once its session joins, and the record is sett
   assert.equal(readManifest().starting, undefined);
 });
 
+// docs/adr/2026-12-18-1500-a-board-refuses-an-event-meant-for-another-board.md
+test('a board made in a test home never gets a port from the live range, in this process or a child', async () => {
+  const { freePort } = await import('./board-site.mjs');
+  const port = await freePort({ sites: {} });
+  assert.ok(port >= 14600 && port < 15000, `port ${port}`);
+  const child = spawnSync(process.execPath, ['-e', "import('./hub/board-site.mjs').then((m) => m.freePort({})).then((p) => console.log(p))"], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: process.env, encoding: 'utf8' });
+  assert.ok(Number(child.stdout) >= 14600, child.stderr || child.stdout);
+});
+

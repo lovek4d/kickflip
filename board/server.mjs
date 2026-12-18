@@ -107,14 +107,14 @@
 //                                folder, or with no file its short notes text (questions.mjs readNotes); otherwise 404
 //                                {error}
 //   GET  /api/notes?all=1        {notes: {<key>: markdown}}: the notes the board's sync carries for every card on it that
-//                                has them, which a page loads after a whole board, since that carries none
+//                                has them, which a page loads after a whole board, which has none
 //                                (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md)
-//   GET  /plan.html?…            redirects to notes.html with the same query, since pushes and threads link it
+//   GET  /plan.html?…            redirects to notes.html with the same query: pushes and threads link it
 //   POST /_claude/events         {kind, ...data} → one line in the event log (files.mjs appendEvents); wakes Claude. → {id, board}: the
-//                                event's id and /api/board's answer as the tap left it, version included, so the page draws the tap from
-//                                the one round trip (docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md);
+//                                event's id and /api/board's answer as the tap left it, so the page draws from one round trip
+//                                (docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md);
 //                                with since: <n>, which isn't recorded, that board is a patch since n as ?since= gives;
-//                                ?board=0, as the hub posts, answers with no board, so the answer builds nothing after the line is written
+//                                ?board=0, as the hub posts, answers with no board; x-kickflip-board of another folder: 421
 //                                ask, item-message and owner-answer may carry files: [upload]
 //                                ask may carry request: 'prototype', 'grill', 'visual' or 'reviewer', the New task box's Prototype,
 //                                Grill, Visual or Review: its filed card owes that kind's brief, with the task's text and files.
@@ -413,7 +413,7 @@ import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, listenState, sessionBusy, linksOf } from '../hub/boards.mjs';
+import { boardAt, listenState, sessionBusy, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
 import { pendingFor, shown } from '../hub/prompts.mjs';
@@ -807,10 +807,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return { sync, board: latest, threads: latestThreads, notes: latestNotes };
   }
 
-  // → undefined for a POST /_claude/events?board=0, so its answer carries no board key. since is the change number the
-  // page holds: the answer is a patch of what changed after it (sync.mjs patchSince), or the whole board when there is
-  // none or the board can't answer from it. onHost, whether this request's browser runs on the hub's machine
-  // (on-host.mjs fromHost), rides beside the board.
+  // → undefined for a POST /_claude/events?board=0. since: the page's change number; a patch after it (sync.mjs
+  // patchSince), else the whole board. onHost (on-host.mjs fromHost) rides beside it.
   async function answerBoard(req, since) {
     if (new URL(req.url, 'http://site').searchParams.get('board') === '0') return undefined;
     const onHost = await fromHost(req);
@@ -1133,6 +1131,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         return;
       }
       if (p === '/_claude/events' && req.method === 'POST') {
+        const meant = decodeURIComponent(req.headers['x-kickflip-board'] || '');
+        if (meant && !samePath(meant, here)) return json(res, MISDIRECTED, { error: 'Other board', board: here });
         // Room for a Send carrying every ready answer's note.
         const body = await readBody(req, 512 * 1024);
         const kind = String(body.kind || 'message').slice(0, 64);

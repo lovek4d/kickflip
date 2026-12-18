@@ -29,16 +29,17 @@ function bindable(port) {
   });
 }
 
-// The first port from FIRST_SITE_PORT that no site, closed board or starting board's site of manifest m holds and
+// The first port from KICKFLIP_FIRST_SITE_PORT (a test's, shared/temp-dir.mjs), else FIRST_SITE_PORT, that no site, closed board or starting board's site of manifest m holds and
 // nothing answers on. Throws when none is free.
 export async function freePort(m) {
   const sites = [...Object.values(m.sites || {}), ...Object.values(m.closed || {}).map((c) => c.site), ...Object.values(m.starting || {}).map((s) => s.site)];
   const taken = new Set(sites.map((s) => s?.port));
-  for (let p = FIRST_SITE_PORT; p < FIRST_SITE_PORT + 400; p++) {
+  const first = Number(process.env.KICKFLIP_FIRST_SITE_PORT) || FIRST_SITE_PORT;
+  for (let p = first; p < first + 400; p++) {
     if (taken.has(p)) continue;
     if (!(await connects(p)) && (await bindable(p))) return p;
   }
-  throw new Error('no free port found from ' + FIRST_SITE_PORT);
+  throw new Error('no free port found from ' + first);
 }
 
 // The board template's files in dir: board.json with its title, its home stamp, this HOME unless it has one
