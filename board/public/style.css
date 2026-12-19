@@ -121,7 +121,7 @@ button.chip { border: 0; }
 .status.done, .status.asks { border-color: var(--color-quiet); background: var(--color-quiet); }
 
 .detail { padding: 4px 12px 14px 38px; }
-.grid { display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: 13px; margin: 6px 0 10px; }
+.grid { display: grid; grid-template-columns: 110px 1fr; align-items: baseline; gap: 4px 10px; font-size: 13px; margin: 6px 0 10px; }
 .grid dt { color: var(--muted); }
 .grid dd { margin: 0; min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
 /* A row of pills fills each line before it starts the next, so a wider thing at its end (an add search) can't pull a pill off the line above. */
@@ -458,7 +458,7 @@ button.attach:disabled { opacity: .35; }
 /* The open card's chip rows (ui-cards.js searchAddChip): each chip whole, then a dashed add chip or its
    search's field; all are 28px, so a row is 32px with chips or without
    (docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md). */
-.grid .add-chip, .grid .add-open, .grid .add-field { box-sizing: border-box; min-height: 28px; margin: 2px 0; border-radius: 999px; font: inherit; font-size: 13px; vertical-align: middle; }
+.grid .add-chip, .grid .add-open, .grid .add-field { box-sizing: border-box; min-height: 28px; margin: 2px 0; border-radius: 999px; font: inherit; font-size: 13px; }
 .grid .add-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 1px 0 10px; border: 1px solid var(--line); border-radius: 14px; overflow-wrap: anywhere; }
 .grid .add-chip > span { min-width: 0; padding: 3px 0; }
 .grid .add-chip button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font: inherit; cursor: pointer; }
