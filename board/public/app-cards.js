@@ -3,7 +3,7 @@
 // app-core.js and app-threads.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, mergeButton, installButton, tryButton, tryWords, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, installButton, tryButton, tryWords, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -228,7 +228,7 @@ BoardView.part((B) => {
       // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: Blocked by, always shown for its
       // + Add blocker, draws every blocker as a chip, a Done one with its done ring, and the condition, while the
       // footer's "blocked by" names only what still blocks.
-      else if (label === 'Blocked by') rows.push([label, BoardUI.blockedRow(it, searchOn('blocked', it))]);
+      else if (label === 'Blocked by') rows.push([label, BoardUI.blockedRow(it, searchOn('blocked', it), ctx)]);
       else if (list?.length) rows.push([label, list.map(cardLink).join(', ')]);
     }
     // The builder's risk (builder done --risk), its word coloured as its PR's Slack bar.
@@ -311,7 +311,7 @@ BoardView.part((B) => {
     // also among its thread actions (app-threads.js; docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md).
     const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', BoardUI.doneTone(it) ? 'resolves' : '') : '';
     // A Todo card's Implement is in its thread box (app-threads.js; docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md).
-    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${tryButton(it)}${questionsButton(it)}${mergeButton(it)}`)}</div>`;
+    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${tryButton(it)}${questionsButton(it)}${mergeButton(it, links(it.key))}`)}</div>`;
   }
 
   // A card with questions, or a Todo work card, has this button (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md),
@@ -334,7 +334,7 @@ BoardView.part((B) => {
     return `<details class="item${B.linkedTo()?.key === it.key ? ' linked-root' : ''}" data-key="${esc(it.key)}" ${state.openItems.has(it.key) ? 'open' : ''}>
           <summary class="work">
             <span class="status ${it.lane}"></span>
-            <div class="title-wrap">${workLines(it, { unread, words: B.searchWords() })}</div>
+            <div class="title-wrap">${workLines(it, { unread, words: B.searchWords(), links: links(it.key) })}</div>
           </summary>
           ${state.openItems.has(it.key) ? detail(it) : ''}
         </details>`;
@@ -568,18 +568,18 @@ BoardView.part((B) => {
       remove: (key, id) => B.enqueue(key, { kind: 'card-reviewer', fields: { reviewer: id, name: extraOn(key, id).name, on: false } }),
     },
     related: {
-      hits: (it, typed) => BoardUI.linkHits(it, drawnItems(), typed),
+      hits: (it, typed) => BoardUI.linkHits(it, drawnItems(), typed, links(it.key)),
       pick: (key, other) => B.enqueue(key, { kind: 'card-relate', fields: { other, on: true } }),
       asks: (key, other) => `Unlink ${menuCard(key).ref} and ${menuCard(other).ref}? Both cards drop the link.`,
       remove: (key, other) => B.enqueue(key, { kind: 'card-relate', fields: { other, on: false } }),
     },
     // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
     blocked: {
-      hits: (it, typed) => BoardUI.blockHits(it, drawnItems(), typed, checkedBlocker),
+      hits: (it, typed) => BoardUI.blockHits(it, drawnItems(), typed, checkedBlocker, links(it.key)),
       pick: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value.startsWith(BoardUI.UNTIL) ? { until: value.slice(BoardUI.UNTIL.length), on: true } : { dep: value, on: true } }),
       asks: (key, value) => {
         const it = menuCard(key);
-        return `${value === BoardUI.UNTIL ? `Clear “until ${it.condition}” on ${it.ref}?` : `Remove ${it.blockers.find((b) => b.key === value).ref} from what blocks ${it.ref}?`} If nothing else blocks it, a paused build resumes when a slot is free.`;
+        return `${value === BoardUI.UNTIL ? `Clear “until ${refWords(it.condition, links(key))}” on ${it.ref}?` : `Remove ${it.blockers.find((b) => b.key === value).ref} from what blocks ${it.ref}?`} If nothing else blocks it, a paused build resumes when a slot is free.`;
       },
       remove: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value === BoardUI.UNTIL ? { until: '', on: false } : { dep: value, on: false } }),
     },
@@ -712,7 +712,7 @@ BoardView.part((B) => {
     // box's text with its tap, once the confirm or the Block sheet's pick is through; a No leaves the text in the box.
     const fromBox = Boolean(b.closest('form[data-reply]'));
     if (it && act === 'hold') { openHold(it, fromBox); return; }
-    if (!it || (act !== 'cancel' && !(await B.confirm(CONFIRM[act](it, it.ref))))) return;
+    if (!it || (act !== 'cancel' && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key)))))) return;
     // The card stays where it is, open or closed, its button busy, until the board moves it
     // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md).
     // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.

@@ -14,7 +14,7 @@ BoardView.part((B) => {
     const rows = waitsRows(d.orchestratorWaits || []);
     if (!rows.length) { sheet.close(); return; }
     $('#waitsTitle').textContent = waitsTitle(rows.length);
-    setHTML($('#waitsBody'), waitsList(rows, d.items));
+    setHTML($('#waitsBody'), waitsList(rows, d.items, { links: B.links }));
   }
 
   B.on($('#boardMenu'), 'click', (ev) => {

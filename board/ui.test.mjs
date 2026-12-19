@@ -13,7 +13,7 @@ import { footerOf, threadOf } from './domain.mjs';
 const NOW = new Date(2026, 10, 13, 12).getTime();
 const PageDate = fixedDate(() => NOW);
 const context = vm.createContext({ Date: PageDate, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-review-lane.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -4135,7 +4135,7 @@ test("the Hub row's status opens host load at any load: the load now and over it
   assert.match(text(ui.loadSheet({ ...data, samples: [] })), /58 now, 10 cores No samples yet/);
   // The ages are words of each row's start, which the page counts on after the sheet drew.
   assert.ok(sheet.includes(`<span data-since="${since(720)}" data-word="T-171 build">T-171 build (12m)</span>`));
-  const el = { dataset: { since: since(720), word: 'T-171 build' }, firstElementChild: null, textContent: '', replaceChildren(...kids) { this.textContent = kids.join(''); } };
+  const el = { dataset: { since: since(720), word: 'T-171 build' }, childNodes: [], textContent: '', replaceChildren(...kids) { this.textContent = kids.join(''); } };
   ui.recount({ querySelectorAll: () => [el] }, NOW + 5 * 60_000);
   assert.equal(el.textContent, 'T-171 build (17m)', 'a later page tick words it again');
 });

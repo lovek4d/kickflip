@@ -38,6 +38,30 @@ test("item thread names each card by its ticket, a live one's and an archived on
   assert.match(one.out, /claude: Created ticket #7\n/);
 });
 
+// docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
+const archivedCard = (n) => ({ ...ARCHIVED, key: `audit/T-${n}`, item: { ...ARCHIVED.item, id: `T-${n}`, ticket: `#${n}9` } });
+const named = {
+  "a card's title": () => write(site('audit', 'data', 'items.json'), { title: 'Audit', items: [{ id: 'T-2', title: 'feat: as T-5 did', created: '2026-11-24T11:00:00Z', lane: 'todo' }] }),
+  "a card's condition": () => write(site('audit', 'data', 'items.json'), { title: 'Audit', items: [{ id: 'T-2', title: 'feat: two', created: '2026-11-24T11:00:00Z', lane: 'todo', blocked_until: 'T-5 ships' }] }),
+  "a thread line's words": () => thread('audit/T-2', { text: 'T-5 already did this' }),
+  "a question's context": () => ask({ context: 'T-5 did this' }),
+  "an option's label": () => ask({ options: [{ id: 'A', label: 'As T-5 did' }, { id: 'B', label: 'Go' }] }),
+  "an option's description": () => ask({ options: [{ id: 'A', label: 'Wait', detail: 'T-5 waited' }, { id: 'B', label: 'Go' }] }),
+  "a live card's resolved question": () => ask({ resolved: 'Answered by T-5' }),
+  "an ask's text, by its whole key": () => write(site('audit', 'data', 'events.jsonl'), JSON.stringify({ id: 'a1', ts: '2026-11-24T09:59:00Z', kind: 'ask', data: { text: 'Redo audit/T-5' } }) + '\n'),
+};
+const ask = (over) => write(site('audit', 'data', 'owner.json'), { topics: [], items: [{ id: 'q1', topic: 'item:audit/T-2', question: 'Which?', options: [{ id: 'A', label: 'Wait' }, { id: 'B', label: 'Go' }], asked_at: '2026-11-25T10:00:00Z', ...over }] });
+for (const [place, name] of Object.entries(named)) {
+  test(`the board sends an archived card's ticket when only ${place} names it`, async () => {
+    await ticketedBoard();
+    write(site('audit', 'data', 'done-archive.json'), { cards: [ARCHIVED, archivedCard(5), archivedCard(6)] });
+    name();
+    const { builtBoard } = await import('./snapshot.mjs');
+    const { offBoard } = await builtBoard(site('audit'));
+    assert.deepEqual([offBoard['audit/T-5'], offBoard['audit/T-6']], ['#59', undefined], 'the named one, and no other of the archive');
+  });
+}
+
 test("cardName reads an archived card by its ticket, and a key on neither the board nor the archive by its id", async () => {
   await ticketedBoard();
   const { cardName } = await import('./store.mjs');

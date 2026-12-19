@@ -1,7 +1,7 @@
 // A card's thread: the orchestrator's lines (who claude, named Orchestrator), the board's status lines, its builders'
 // asks, the owner's messages and their replies. Needs ui.js, ui-links.js, ui-enums.js and ui-markdown.js.
 (function () {
-  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW } = globalThis.BoardUI;
+  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, linkText, refText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW } = globalThis.BoardUI;
   const VIA = { slack: ' · Slack', github: ' · GitHub', linear: ' · Linear' };
   // A reply the hub copied from a task's Slack thread, or a Linear comment naming kickflip (domain.mjs slackOf), written
   // by someone other than the owner: its own grey tint, headed "<name> · via Slack" or "<name> · via Linear".
@@ -97,8 +97,8 @@
   // A request or board line's one tone, from its kind or command (hub-lines.mjs HUB_LINES, domain.mjs COMMAND_TONES); style.css
   // colours its icon, words and link from this class alone. Grey and a kind with no tone take the line's own colour.
   const tone = (m) => (m.tone && m.tone !== 'grey' ? ` tone-${m.tone}` : '');
-  // Every status line's shell: its classes, its mark and words (head), then " · " and its time, with `by` before the time
-  // and `after` behind it, so no kind can leave its time out
+  // Every status line's shell: its classes, its mark and words (head), then " · " and its time, with `by` (byOf's html)
+  // before the time and `after` behind it, so no kind can leave its time out
   // (docs/adr/2026-11-13-1959-every-status-line-shows-its-time-from-one-shell.md). A line with `rest` is a closed details
   // line whose summary is the shell's words and whose body is rest; `summary` is the summary's own attributes.
   // A line's words longer than STATUS_CLAMP_CHARS, such as a skipped PR comment it quotes, clamp at STATUS_CLAMP_LINES
@@ -106,7 +106,7 @@
   const STATUS_CLAMP_LINES = 4;
   const STATUS_CLAMP_CHARS = 160;
   const statusLine = (cls, head, ts, { by, after, rest, summary = '', sendId } = {}) => {
-    const words = `${head} <span class="muted">· ${by ? `${esc(by)} · ` : ''}${esc(time(ts))}${after ? ` · ${after}` : ''}</span>`;
+    const words = `${head} <span class="muted">· ${by ? `${by} · ` : ''}${esc(time(ts))}${after ? ` · ${after}` : ''}</span>`;
     const long = head.replace(/<[^>]*>/g, '').length > STATUS_CLAMP_CHARS;
     return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${long ? globalThis.BoardUI.clamped(words, STATUS_CLAMP_LINES) : words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
@@ -116,12 +116,12 @@
   // relayed from where it was written (via). A line inside a run's row reads none: the row names its run. A line older
   // than the actor field has none.
   const actedBy = (m) => (m.actedBy ? `by ${m.actedBy}` : '');
-  const byOf = (m, folded) => [m.by, !folded && actedBy(m)].filter(Boolean).join(' · ') || undefined;
+  const byOf = (m, links, folded) => linkText([m.by, !folded && actedBy(m)].filter(Boolean).join(' · '), links);
   // A fault line's detail as its fold's body, or none, and the line draws unfolded.
   const faultFold = (m) => (m.detail ? `<pre class="fault-error">${esc(m.detail)}</pre>` : undefined);
   // A ticket line (hub-lines.mjs ticket-*) stored before refs, its ticket id in its words: that id links to its issue,
   // the rest reads as text. A ticket line with stored refs draws through linkText like any other line.
-  const ticketLine = (m) => { const at = m.text.indexOf(m.ticket.id); return `${escText(m.text.slice(0, at))}${anyLink(m.ticket.url, m.ticket.id)}${escText(m.text.slice(at + m.ticket.id.length))}`; };
+  const ticketLine = (m, links) => { const at = m.text.indexOf(m.ticket.id); return `${linkText(m.text.slice(0, at), links)}${anyLink(m.ticket.url, m.ticket.id)}${linkText(m.text.slice(at + m.ticket.id.length), links)}`; };
   const linked = (link, text) => `<a href="${esc(link)}">${text}</a>`;
   // [Every outgoing post of a task goes through one seam](../../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
   // a reply that went outside, {source, at, link?} (outside-posts.mjs recordPost), reads "Posted to Slack · 08:21 ↗",
@@ -132,7 +132,7 @@
   };
   // A questions-added line's words, as written, open the card's questions sheet (app-questions-sheet.js) from its first
   // question. It is a button, so the router never follows its questions link.
-  const questionsLink = (m) => `<button type="button" class="link-text" data-questions="${esc(m.questions[0])}">${escText(m.text)}</button>`;
+  const questionsLink = (m, links) => `<button type="button" class="link-text" data-questions="${esc(m.questions[0])}">${refText(m.text, links)}</button>`;
 
   // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
   // A script offer under the orchestrator's message (domain.mjs threadOf's script): where it runs, the whole script, and
@@ -179,45 +179,45 @@
   const reviewerMessage = (m, links) => {
     const top = m.findings.slice(0, TOP_FINDINGS);
     const rest = m.findings.slice(TOP_FINDINGS);
-    return `<div class="msg reviewer"><div class="who">Reviewer</div><div class="body"><p>${escText(m.text)}</p>${top.length ? findingList(top, links) : ''}${rest.length ? `<details class="findings-more"><summary>Show all ${m.findings.length}</summary>${findingList(rest, links, TOP_FINDINGS + 1)}</details>` : ''}</div>${msgFooter(m, [])}</div>`;
+    return `<div class="msg reviewer"><div class="who">Reviewer</div><div class="body"><p>${linkText(m.text, links)}</p>${top.length ? findingList(top, links) : ''}${rest.length ? `<details class="findings-more"><summary>Show all ${m.findings.length}</summary>${findingList(rest, links, TOP_FINDINGS + 1)}</details>` : ''}</div>${msgFooter(m, [])}</div>`;
   };
   // A line naming a card (domain.mjs namedLine): its words, then the card's reference as it stands (ui-links.js cardRef).
-  const named = (m, links) => `${escText(m.words)} ${cardRef(m.card, links, { ref: m.ref })}${m.after ? escText(m.after) : ''}`;
+  const named = (m, links) => `${linkText(m.words, links)} ${cardRef(m.card, links, { ref: m.ref })}${linkText(m.after, links)}`;
   // A line with stored refs draws each {refN} in its words from them (ui-links.js storedRef).
   const line = (m, links, folded = false) => lineHtml(m, m.refs ? { ...links, stored: m.refs } : links, folded);
   const lineHtml = (m, links, folded) => (m.kind === 'reply'
     ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.outside === undefined ? [] : [m.reply.posted ? postedTag(m.reply.posted) : VIA[m.outside].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     // A run's row, whose first line may be any of its kinds (a resumed section's is the board's resume line).
-    : m.folded ? runRow(m)
+    : m.folded ? runRow(m, links)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
-    : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${escText(m.text)} →`), m.ts, { by: byOf(m, folded) })
+    : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
     // A request line's mark is its words' icon, or m.mark's for a line whose words vary; a Full person's names them.
-    : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, folded) })
+    : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
     // board's own lines (a Block's, a bare Implement's) have no state, as no session picks them up.
-    : m.request ? statusLine(`request${tone(m)}`, (m.state === 'sending' ? SENDING_MARK : statusMark(m.mark || m.text)) + escText(m.text), m.ts, { by: byOf(m, folded), after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
+    : m.request ? statusLine(`request${tone(m)}`, (m.state === 'sending' ? SENDING_MARK : statusMark(m.mark || m.text)) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault.
-    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + escText(m.text), m.ts, { by: byOf(m, folded), rest: faultFold(m) })
-    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? linked(m.link, escText(m.text)) : m.ticket && !m.refs ? ticketLine(m) : linkText(m.text, links)), m.ts, { by: byOf(m, folded) })
+    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), rest: faultFold(m) })
+    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m, links) : m.link ? linked(m.link, refText(m.text, links)) : m.ticket && !m.refs ? ticketLine(m, links) : linkText(m.text, links)), m.ts, { by: byOf(m, links, folded) })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
-    : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts, { by: byOf(m, folded) })
+    : m.kind === 'move' ? statusLine('request move', statusMark('move') + linkText(m.text, links), m.ts, { by: byOf(m, links, folded) })
     // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark, and
     // folds its detail, the whole call and reason.
-    : m.kind === 'status' && m.fault ? statusLine(`builder-status fault${m.detail ? ' fault-detail' : ''}`, statusMark('Fault') + linkText(m.text, links), m.ts, { by: byOf(m, folded), rest: faultFold(m) })
-    : m.kind === 'status' ? statusLine(`builder-status${m.planner ? ' planner' : ''}`, mark(folded ? '' : WORKING_DOT) + linkText(m.text, links), m.ts, { by: byOf(m, folded) })
+    : m.kind === 'status' && m.fault ? statusLine(`builder-status fault${m.detail ? ' fault-detail' : ''}`, statusMark('Fault') + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), rest: faultFold(m) })
+    : m.kind === 'status' ? statusLine(`builder-status${m.planner ? ' planner' : ''}`, mark(folded ? '' : WORKING_DOT) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded) })
     // A builder's judgment calls: their posted time, then whether the session verified them and when.
-    : m.kind === 'calls' ? statusLine('calls', `${statusMark('judgment calls')}${escText(m.text)}'s judgment calls · ${m.calls.length}`, m.ts, {
+    : m.kind === 'calls' ? statusLine('calls', `${statusMark('judgment calls')}${linkText(m.text, links)}'s judgment calls · ${m.calls.length}`, m.ts, {
       after: m.verified ? `verified ${esc(time(m.verified.at))}` : ['working', 'waiting'].includes(m.state) ? pickUp(m) : 'not verified yet',
       rest: `<ol>${m.calls.map((c) => `<li>${linkText(c, links)}</li>`).join('')}</ol>${m.verified?.note ? `<div class="small">Verified: ${linkText(m.verified.note, links)}</div>` : ''}`,
     })
     : m.kind === 'reviewer' ? reviewerMessage(m, links)
-    : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + escText(m.text), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
-        <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'external' ? esc(m.by) : m.who === 'love' ?(m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
+    : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + linkText(m.text, links), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
+        <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'external' ? linkText(m.by, links) : m.who === 'love' ?(m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? linkText(m.by, links) : 'Orchestrator') : esc(m.who)}</div>
         ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
-        ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), m.via && esc(actedBy(m)), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
+        ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), m.via && linkText(actedBy(m), links), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
 
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
@@ -271,7 +271,7 @@
   // reads "subagent failed" in red, and one still running after the run ended reads running in orange, over a planner's
   // blue too.
   // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section.
-  function runRow(m) {
+  function runRow(m, links) {
     const run = m.folded;
     const kids = run.subagents;
     const kidsRun = Boolean(kids?.running) && run.state !== 'running';
@@ -282,8 +282,8 @@
     const classes = ['run-row', run.state, fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
     const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
-    const resumed = run.section ? ` · resumed · ${escText(run.why)}` : '';
-    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${escText(run.agent)}${resumed} · ${count}<span class="run-state">${word}</span> · ${notes}`, run.lines.at(-1).ts);
+    const resumed = run.section ? ` · resumed · ${linkText(run.why, links)}` : '';
+    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${linkText(run.agent, links)}${resumed} · ${count}<span class="run-state">${word}</span> · ${notes}`, run.lines.at(-1).ts);
   }
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
@@ -296,7 +296,7 @@
   // or its end, with its tokens, tool uses, time and hand-back.
   // A lane tag's colour by its subagent's state; Main, stopped and retried are grey.
   const LANE_TONES = { running: 'notice', done: 'ready', failed: 'danger' };
-  function runActivity(steps, subagents, lane = 'all') {
+  function runActivity(steps, subagents, { lane = 'all', links = {} } = {}) {
     const lanes = new Map(subagents.map((s, i) => [s.lane, { n: `S${i + 1}`, state: s.state }]));
     const tag = (s) => {
       if (!lanes.size) return '';
@@ -305,13 +305,13 @@
     };
     const tokens = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
     const took = (ms) => `${Math.floor(ms / 60000)}m${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}s`;
-    const step = (s) => (s.start !== undefined ? `<p class="act-step act-sub">${tag(s)}started <b>${esc(s.start)}</b></p>`
-      : s.end !== undefined ? `<p class="act-step act-sub">${tag(s)}${s.end} · ${tokens(s.tokens)} tokens · ${s.tools} tool uses · ${took(s.ms)}</p>${s.text ? `<p class="act-step act-text">${esc(s.text)}</p>` : ''}`
-      : s.tool === undefined ? `<p class="act-step act-text">${tag(s)}${esc(s.text)}</p>`
+    const step = (s) => (s.start !== undefined ? `<p class="act-step act-sub">${tag(s)}started <b>${linkText(s.start, links)}</b></p>`
+      : s.end !== undefined ? `<p class="act-step act-sub">${tag(s)}${s.end} · ${tokens(s.tokens)} tokens · ${s.tools} tool uses · ${took(s.ms)}</p>${s.text ? `<p class="act-step act-text">${linkText(s.text, links)}</p>` : ''}`
+      : s.tool === undefined ? `<p class="act-step act-text">${tag(s)}${linkText(s.text, links)}</p>`
       : `<p class="act-step act-tool">${tag(s)}<b>${esc(s.tool)}</b>${s.arg ? ` <code>${esc(s.arg)}</code>` : ''}</p>`);
     const shown = steps.filter((s) => lane === 'all' || (s.lane ?? 'main') === lane);
     const chip = (key, label) => `<button type="button" class="chip" data-reader="lane" data-lane="${esc(key)}" aria-pressed="${lane === key}">${label}</button>`;
-    const chips = lanes.size ? `<div class="act-lanes">${chip('all', 'All')}${chip('main', 'Main')}${subagents.map((s) => chip(s.lane, `${lanes.get(s.lane).n} ${esc(s.description)}`)).join('')}</div>` : '';
+    const chips = lanes.size ? `<div class="act-lanes">${chip('all', 'All')}${chip('main', 'Main')}${subagents.map((s) => chip(s.lane, `${lanes.get(s.lane).n} ${refText(s.description, links)}`)).join('')}</div>` : '';
     return { chips, steps: shown.map(step).join(''), count: shown.length };
   }
   // Each run's row (runsOf) at its first line's place, as that line's folded; its other lines leave the thread.

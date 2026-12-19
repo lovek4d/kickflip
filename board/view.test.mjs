@@ -22,7 +22,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
   return { ...patchSince(now.sync, now.board, held.sync.n, map(threads.to), notesOf(to, notes.to)), since: from.version, version: to.version };
 }
 
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
+const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
@@ -10953,6 +10953,28 @@ test('the magnifier opens a search bar; typing narrows the New strip, Auto Revie
   assert.equal(b.root.querySelectorAll('#lanes .empty').length, 0, 'no match is just the 0 counts');
   await b.type('  ');
   assert.deepEqual(b.counts(), [['new', '1'], ['reviews', '1'], ['review', '1'], ['progress', '1'], ['todo', '1'], ['done', '2']], 'a blank search narrows nothing');
+  b.view.unmount();
+});
+
+// docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
+test('typing the number a title shows keeps the card and the PR and marks the number, and the old id it is stored with still finds them', async () => {
+  const board = searchBoard();
+  board.items.push(workCard('T-50', { ref: '#150', title: 'Named later', lane: 'todo' }), workCard('T-51', { ref: 'T-51', title: 'Wait for T-50 and T-9', lane: 'todo' }));
+  board.offBoard = { 'w/T-9': '#109' };
+  board.reviews.cards[0].title = 'Follows T-9';
+  const b = searchOnDom({ board });
+  await b.settle();
+  await b.press('/');
+  const title = (selector) => b.root.querySelector(`${selector} .title`).innerHTML;
+  await b.type('#150');
+  assert.deepEqual(b.shown(), ['w/T-50', 'w/T-51'], 'the card itself, and the one whose title shows its number');
+  assert.match(title('details.item[data-key="w/T-51"]'), /<mark>#150<\/mark>/);
+  await b.type('#109');
+  assert.deepEqual(b.shown(), ['PR 12', 'w/T-51']);
+  assert.match(title('details.item[data-key="w/T-51"]'), /<mark>#109<\/mark>/);
+  assert.match(title('details.rv-card'), /<mark>#109<\/mark>/);
+  await b.type('t-9');
+  assert.deepEqual(b.shown(), ['PR 12', 'w/T-51']);
   b.view.unmount();
 });
 

@@ -18,7 +18,7 @@
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc, markdown, linkContext, runActivity, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
+  const { esc, markdown, linkText, refWords, runActivity, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
@@ -198,14 +198,14 @@ BoardView.part((B) => {
     sheet.querySelector('.reader-ref').textContent = `${run.agent} ${view}`;
     const ended = run.state === 'running' ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
     if (view === 'activity') {
-      const activity = runView.activity && runActivity(runView.activity, runView.subagents, runView.lane);
+      const activity = runView.activity && runActivity(runView.activity, runView.subagents, { lane: runView.lane, links: B.links(runView.key) });
       const shown = !activity ? `<p class="muted reader-empty">${runView.gone ? 'Its activity log has expired: run logs are kept 7 days.' : 'This run keeps no activity log.'}</p>`
         : !activity.count ? '<p class="muted reader-empty">No steps yet.</p>'
         : `<div class="reader-activity">${activity.steps}</div>`;
       drawFlow(`${activity?.chips || ''}${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (activity?.count || 0) + (ended ? 1 : 0));
       return;
     }
-    const links = linkContext(state.board?.items || [], runView.key);
+    const links = B.links(runView.key);
     const md = runView.markdown;
     const first = flow.lines === null;
     const notes = md === null ? '<p class="muted reader-empty">Nothing in its notes yet.</p>'
@@ -232,7 +232,7 @@ BoardView.part((B) => {
   // note: the line over notes painted from their copy, else ''.
   function paintNotes(key, md, ref, note = '') {
     sheet.querySelector('.reader-ref').textContent = `${ref} notes`;
-    const links = linkContext(state.board?.items || [], key);
+    const links = B.links(key);
     const html = `<article class="plan reader-md">${markdown(md, links)}</article>`;
     const keys = BoardUI.ringKeys(html);
     drawn = { keys, lanes: BoardUI.ringLanes(keys, links), md, note };
@@ -245,7 +245,7 @@ BoardView.part((B) => {
   function paintNoNotes(card) {
     sheet.querySelector('.reader-ref').textContent = `${card.ref} notes`;
     drawn = { keys: [], lanes: '', md: '', note: '' };
-    drawFlow(`<h2>${esc(card.title)}</h2><p class="muted reader-empty">Nothing in its notes yet</p>`, 2);
+    drawFlow(`<h2>${linkText(card.title, B.links(card.key))}</h2><p class="muted reader-empty">Nothing in its notes yet</p>`, 2);
     drawFlowTools();
   }
   const cardWorks = (key) => BoardUI.runsOf(state.threadCache.get(key) || []).some((r) => r.state === 'running');
@@ -326,7 +326,7 @@ BoardView.part((B) => {
   // are.
   function refreshNotes() {
     if (!sheet.open || notesKey === null || !flow) return;
-    if (state.notesCache.has(notesKey) && BoardUI.ringLanes(drawn.keys, linkContext(state.board?.items || [], notesKey)) !== drawn.lanes) repaintNotes([notesKey]);
+    if (state.notesCache.has(notesKey) && BoardUI.ringLanes(drawn.keys, B.links(notesKey)) !== drawn.lanes) repaintNotes([notesKey]);
     flow.live = cardWorks(notesKey);
     drawFlowTools();
   }
@@ -349,7 +349,7 @@ BoardView.part((B) => {
     const card = cardOfPage(url);
     const rounds = card?.prototypes?.rounds;
     sheet.querySelector('#readerTitle').textContent = /\/visuals\//.test(url.pathname) ? 'visual' : 'prototype';
-    sheet.querySelector('.reader-ref').textContent = [card?.ref, title].filter(Boolean).join(' · ');
+    sheet.querySelector('.reader-ref').textContent = [card?.ref, refWords(title, B.links(card?.key))].filter(Boolean).join(' · ');
     tools.innerHTML = BoardUI.roundPill(rounds, page.q);
     sheet.querySelector('.ps-sheet')?.remove();
     if (page.rounds && rounds) body.insertAdjacentHTML('beforebegin', BoardUI.roundSheet({ ref: card.ref, rounds, qid: page.q }));

@@ -157,7 +157,7 @@ BoardView.part((B) => {
   // the owner has open are kept in memory, over a switch to another board and back too.
   const openReviews = new Set(B.place?.lanes.openReviews);
   B.keep(() => ({ lanes: { moreTaps: [...moreTaps], openReviews: [...openReviews] } }));
-  const reviewsHtml = (d, words) => BoardUI.reviewLane(d.reviews, { words,
+  const reviewsHtml = (d, words) => BoardUI.reviewLane(d.reviews, { words, links: B.links(),
     open: { lane: store.get('lanes', {}).reviews, earlier: store.get(FOLDS['reviews-earlier'].store, false), cards: openReviews } });
   // Opens PR number's review and its lane or fold, for a push's #review=<number>.
   function openReview(number) {
@@ -199,7 +199,7 @@ BoardView.part((B) => {
   const hiddenByFilter = (it) => BoardUI.filterHides(it, unchecked());
   // A card the filter, the search or a chain keeps off the board: not in the New strip, and matched by an unchecked
   // box, not holding every word searched for, or out of the chain.
-  const hiddenOnBoard = (it) => !it.isNew && (hiddenByFilter(it) || !BoardUI.cardMatches(it, B.searchWords())
+  const hiddenOnBoard = (it) => !it.isNew && (hiddenByFilter(it) || !BoardUI.cardMatches(it, B.searchWords(), B.links(it.key))
     || B.linkedKeys()?.has(it.key) === false || B.taggedHides(it));
   // Asks before opening a card the filters hide → true once the owner has reset the filter and ended the search and the
   // chain, so the card shows.
@@ -227,7 +227,7 @@ BoardView.part((B) => {
     // Items arrive in each lane's fixed order (domain.mjs laneOrder).
     const all = shown.filter((i) => !i.isNew && i.lane === laneId);
     const done = laneId === 'done';
-    const cards = (done ? doneCards(d, all) : all).filter((it) => !hiddenByFilter(it) && (!chain || chain.has(it.key)) && !B.taggedHides(it) && (!words.length || BoardUI.cardMatches(it, words)));
+    const cards = (done ? doneCards(d, all) : all).filter((it) => !hiddenByFilter(it) && (!chain || chain.has(it.key)) && !B.taggedHides(it) && (!words.length || BoardUI.cardMatches(it, words, B.links(it.key))));
     const total = done ? doneCount(d, all) : all.length;
     const narrowed = words.length > 0 || chain !== null || B.taggedName() !== null || unchecked().length > 0;
     return { cards, count: narrowed || (!done && cards.length < all.length) ? `${cards.length} of ${total}` : `${total}` };

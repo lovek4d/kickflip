@@ -138,7 +138,7 @@ const CEILINGS = {
   'board/public/shell.js': 33,
   'board/public/sidebar.js': 40,
   'board/public/slack-emoji.js': 3,
-  'board/public/ui-cards.js': 10,
+  'board/public/ui-cards.js': 6,
   'board/public/ui-header.js': 5,
   'board/public/ui-hub.js': 3,
   'board/public/ui-icon-text.js': 1,

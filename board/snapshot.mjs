@@ -217,17 +217,28 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
 }
 
 // docs/adr/2026-11-25-1616-a-key-reads-by-its-ref-live-or-archived.md
+// docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
 // The refs of the archived cards the board's texts name, {<key>: <ref>} (cards.mjs archivedRefs), for buildBoard's
-// cards map: a thread line's card, an ask's From line, a Parent, and a word of an open question on a card. The archive
-// is read only when one of those names a card off the item files.
+// cards map and the page's linkContext: a thread line's card, an ask's From line, a Parent, and each word naming a card
+// in any text of a card, its thread, a question that is open or on a live card, and an ask. The archive is read only
+// when one of those names a card off the item files.
 async function offBoardRefs(site, { files, threads, tickets }, events, owner) {
   const live = new Set(files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => `${slug}/${it.id}`)));
   const parents = files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => it.parent && (String(it.parent).includes('/') ? String(it.parent) : `${slug}/${it.parent}`)));
-  const asked = (owner.items || []).filter((q) => !q.resolved && String(q.topic).startsWith('item:'))
-    .flatMap((q) => cardWords(q.question, q.topic.slice(5, q.topic.indexOf('/'))).map((w) => w.key));
-  const named = [...Object.values(threads).flat().map((m) => m.card), ...events.map(askedCard), ...parents, ...asked];
+  const wordsIn = (value, file) => textsOf(value).flatMap((text) => cardWords(text, file).map((w) => w.key));
+  const fileOf = (key) => (key.startsWith('ask:') ? null : key.slice(0, key.indexOf('/')));
+  const cardOf = (q) => (String(q.topic).startsWith('item:') ? q.topic.slice(5) : null);
+  const texts = [
+    ...files.flatMap(({ slug, itemFile }) => wordsIn(itemFile.items, slug)),
+    ...Object.entries(threads).flatMap(([key, lines]) => wordsIn(lines, fileOf(key))),
+    ...(owner.items || []).filter((q) => !q.resolved || live.has(cardOf(q))).flatMap((q) => wordsIn(q, cardOf(q) && fileOf(cardOf(q)))),
+    ...events.flatMap((e) => wordsIn([e.data, e.replies], e.data?.key ? fileOf(e.data.key) : null)),
+  ];
+  const named = [...Object.values(threads).flat().map((m) => m.card), ...events.map(askedCard), ...parents, ...texts];
   return archivedRefs(site, [...new Set(named)].filter((k) => k && !live.has(k)), tickets);
 }
+// Every string a stored value holds, however deep.
+const textsOf = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsOf) : []);
 
 const NEEDS_REPLY = new Set(['ask', 'owner-answer', 'grill-more', 'visual-request', 'review-request', 'item-message', 'overnight-triage']);
 

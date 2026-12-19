@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -47,8 +47,8 @@
     const hay = fields.filter(Boolean).join('\n').toLowerCase();
     return words.every((w) => hay.includes(w));
   };
-  // A task matches on its title, key and ticket.
-  const cardMatches = (it, words) => matchesWords(words, [it.title, it.ref, it.id, it.ticket?.id]);
+  // A task matches on its title (ui-links.js searchText), key and ticket. links: what the title is drawn with.
+  const cardMatches = (it, words, links = {}) => !words.length || matchesWords(words, [searchText(it.title, links), it.ref, it.id, it.ticket?.id]);
   // The board filter's boxes, in the Show menu's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
   // The pane's chips use the same list and names. Each names the cards it matches, and a card may match several or none:
@@ -98,7 +98,8 @@
   // compact markdown, as its thread message draws, with the board search's marks on the rendered text. ui-markdown.js
   // loads after this file, so markdown is looked up when a row draws.
   // docs/adr/2026-11-30-1500-a-very-long-message-clamps-with-show-more.md: clamped at 8 lines.
-  const newMsg = (text, words = []) => globalThis.BoardUI.clamped(`<div class="new-msg md">${markHtml(globalThis.BoardUI.markdown(text, null, { breaks: true }), words)}</div>`, 8);
+  // links: ui-links.js linkContext, null on the hub page, whose rows name other boards' tasks.
+  const newMsg = (text, words = [], links = null) => globalThis.BoardUI.clamped(`<div class="new-msg md">${markHtml(globalThis.BoardUI.markdown(text, links, { breaks: true }), words)}</div>`, 8);
   const ticketChip = (it) => !it.ticket ? '' : !it.ticket.url ? badge('quiet', esc(it.ticket.id), { title: `${it.ticket.id} · not from this board’s ticket source` }) : badge('quiet', esc(it.ticket.id), { href: it.ticket.url, title: `${it.ticket.id}${it.ticket.source === 'github' ? ' on GitHub' : ' in Linear'}`, attrs: EXTERNAL });
   // docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md: a card with no ticket is a task, its
   // T-<n> on the quiet badge.
@@ -173,17 +174,16 @@
   const relatedRow = (it, search) => searchAddChip({ row: 'related', key: it.key, add: 'Add link', label: `Link ${it.ref} to a card`, search,
     chips: (it.related || []).map((l) => ({ value: l.key, html: globalThis.BoardUI.taskLink(l.key, l.ref, l.lane, { cls: 'card-link' }), remove: `Remove the link to ${l.ref}` })) });
   const LINK_HITS = 8;
+  const cardHit = (c, words, links) => `<span class="link-ref">${marked(c.ref, words)}${globalThis.BoardUI.laneRing(c.lane)}</span><span class="add-name">${markHtml(refText(c.title, links), words)}</span>`;
   // The Related to search's hits for the words typed: this board's work cards whose key, ticket or title has them
   // (cardMatches), leaving out the card itself and the cards it links, open ones first and then Done, at most LINK_HITS.
-  function linkHits(it, items, typed) {
+  function linkHits(it, items, typed, links = {}) {
     const words = searchWords(typed);
     if (!words.length) return { hits: [], note: 'Type a key or title.' };
-    const { laneRing } = globalThis.BoardUI;
     const linked = new Set([it.key, ...(it.related || []).map((l) => l.key)]);
-    const found = items.filter((c) => c.kind === 'work' && !linked.has(c.key) && cardMatches(c, words));
+    const found = items.filter((c) => c.kind === 'work' && !linked.has(c.key) && cardMatches(c, words, links));
     const hits = [...found.filter((c) => c.lane !== 'done'), ...found.filter((c) => c.lane === 'done')].slice(0, LINK_HITS).map((c) => ({
-      value: c.key, group: c.lane === 'done' ? 'Done' : 'Open', cls: c.lane === 'done' ? 'done' : '',
-      html: `<span class="link-ref">${marked(c.ref, words)}${laneRing(c.lane)}</span><span class="add-name">${marked(c.title, words)}</span>` }));
+      value: c.key, group: c.lane === 'done' ? 'Done' : 'Open', cls: c.lane === 'done' ? 'done' : '', html: cardHit(c, words, links) }));
     return { hits, note: hits.length ? '' : 'No card matches.' };
   }
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
@@ -192,9 +192,9 @@
   const UNTIL = 'until ';
   // The open card's Blocked by row: each dep as a chip, a card's opening it with its lane ring, another board's task or a
   // PR linking out and wrapping, then its condition (it.condition) as a chip that wraps, then + Add blocker.
-  const blockedRow = (it, search) => searchAddChip({ row: 'blocked', key: it.key, add: 'Add blocker', label: `Block ${it.ref} by`, search,
+  const blockedRow = (it, search, links = {}) => searchAddChip({ row: 'blocked', key: it.key, add: 'Add blocker', label: `Block ${it.ref} by`, search,
     chips: [...(it.blockers || []).map((l) => ({ value: l.key, cls: l.url ? 'outside' : '', html: globalThis.BoardUI.taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url }), remove: `Remove the blocker ${l.ref}` })),
-      ...(it.condition ? [{ value: UNTIL, cls: 'cond', html: `<span><span class="word">until</span> ${esc(it.condition)}</span>`, remove: 'Clear the condition' }] : [])] });
+      ...(it.condition ? [{ value: UNTIL, cls: 'cond', html: `<span><span class="word">until</span> ${linkText(it.condition, links)}</span>`, remove: 'Clear the condition' }] : [])] });
   // A PR or another board's task as typed, the forms board/deps.mjs reads: what the board is asked to check.
   const OUTSIDE_REF = /^(?:[\w-]+:[^/\s:#]+\/[^/\s:#]+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
   // One word with a # or a route's colon, not yet a ref: it offers no condition.
@@ -219,16 +219,14 @@
   // null while it is asked; then, for any other words, the condition, last. Enter takes the first task; a found outside
   // blocker only when no task matches; a condition only for two or more words that match no task and replace no
   // condition. A ref, whole or half typed, offers no condition.
-  function blockHits(it, items, typed, checked) {
+  function blockHits(it, items, typed, checked, links = {}) {
     const text = String(typed || '').trim().replace(/\s+/g, ' ');
     const words = searchWords(text);
     if (!words.length) return { hits: [], note: 'Type a task, #12, owner/repo#12, another board’s route:file/T-5, or what must happen first.' };
-    const { laneRing } = globalThis.BoardUI;
     const left = new Set([it.key, ...(it.blockers || []).map((b) => b.key), ...waitersOf(it.key, items)]);
-    const found = items.filter((c) => c.kind === 'work' && !left.has(c.key) && cardMatches(c, words));
+    const found = items.filter((c) => c.kind === 'work' && !left.has(c.key) && cardMatches(c, words, links));
     const hits = [...found.filter((c) => c.lane !== 'done'), ...found.filter((c) => c.lane === 'done')].slice(0, LINK_HITS).map((c) => ({
-      value: c.key, group: 'Tasks', cls: c.lane === 'done' ? 'done' : '',
-      html: `<span class="link-ref">${marked(c.ref, words)}${laneRing(c.lane)}</span><span class="add-name">${marked(c.title, words)}</span>` }));
+      value: c.key, group: 'Tasks', cls: c.lane === 'done' ? 'done' : '', html: cardHit(c, words, links) }));
     const ref = OUTSIDE_REF.test(text) ? text : /^\d+$/.test(text) ? `#${text}` : null;
     if (ref) {
       const group = 'Pull request or other board';
@@ -241,7 +239,7 @@
     if (halfRef(text)) return { hits, note: 'Finish it as #12, owner/repo#12 or route:file/T-5.' };
     const has = it.condition;
     hits.push({ value: `${UNTIL}${text}`, group: 'Condition',
-      html: `<span class="add-name">${has ? `Replace “until ${esc(has)}” with “until ${esc(text)}”<span class="add-sub">A task holds one condition. Tap to replace it.</span>` : `Blocked until “${esc(text)}”`}</span>` });
+      html: `<span class="add-name">${has ? `Replace “until ${refText(has, links)}” with “until ${esc(text)}”<span class="add-sub">A task holds one condition. Tap to replace it.</span>` : `Blocked until “${esc(text)}”`}</span>` });
     const phrase = words.length > 1;
     return { hits, hot: found.length || (phrase && !has) ? 0 : -1,
       note: !found.length && !phrase ? `No task matches “${esc(text)}”. Enter does nothing here: tap the row to block until that.` : '' };
@@ -280,13 +278,14 @@
   // for questions or a pick, which counts as one, else orange Action needed, a tap that blocks the workflow
   // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
   // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md).
-  function actionWords(it) {
+  function actionWords(it, links = {}) {
     if (!it.action) return '';
     const external = [ACTION_KIND.ready, ACTION_KIND.respond].includes(it.action.kind) ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
     const open = ASKS.has(it.action.kind);
     const count = it.action.kind === ACTION_KIND.pick ? 1 : it.questions?.open;
     const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
-    return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`${word}: ${it.action.label}`)}"${external}>${word}</a>`;
+    const label = refWords(it.action.label, links);
+    return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}"${external}>${word}</a>`;
   }
   // The card's open questions beside an owed action: the blue open items link to the first question, which the owed
   // action's Action needed no longer replaces (docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
@@ -299,19 +298,19 @@
   }
   // The server's blocked entry (domain.mjs footerOf): every dep linking to its card after the lead ("blocked by #53,
   // #54"), then its tail's words (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md).
-  function blockedWords(e) {
+  function blockedWords(e, links) {
     const refs = e.deps.map((d, i) => globalThis.BoardUI.taskLink(d.key, d.ref, d.lane, { cls: 'card-blocked', lead: i ? '' : e.lead, url: d.url }));
-    return refs.join('<span class="sep">, </span>') + (e.tail ? `<span class="card-blocked">${esc(e.tail)}</span>` : '');
+    return refs.join('<span class="sep">, </span>') + (e.tail ? `<span class="card-blocked">${linkText(e.tail, links)}</span>` : '');
   }
   // The open card's Merge (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): it confirms and
   // sends card-merge (app-cards.js), disabled with no spinner (ui.js SENDING) while it merges. Blocked, it is disabled,
   // its tooltip what blocks it (docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md). A steps
   // action offers it once the PRs could merge, and a refusal for the owner's judgment alone makes it Merge anyway
   // (docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md).
-  function mergeButton(it) {
-    if (it?.mergeBlocked) return `<button class="primary" disabled title="${esc(it.mergeBlocked)}">Merge</button>`;
+  function mergeButton(it, links = {}) {
+    if (it?.mergeBlocked) return `<button class="primary" disabled title="${esc(refWords(it.mergeBlocked, links))}">Merge</button>`;
     if (it?.action?.kind !== ACTION_KIND.merge && !it?.action?.merge && !it?.merging) return '';
-    const why = it.mergeAnyway ? ` title="${esc(`Not merged: ${it.mergeAnyway}`)}"` : '';
+    const why = it.mergeAnyway ? ` title="${esc(`Not merged: ${refWords(it.mergeAnyway, links)}`)}"` : '';
     // Merging keeps the colour the action gave, which is gone by then.
     return `<button class="${it.merging || BoardUI.resolvedByOf(it.action) === BUTTON.merge ? 'resolves' : 'primary'}" data-confirm="merge" data-key="${esc(it.key)}"${why}${it.merging ? BoardUI.SENDING : ''}>Merge${it.mergeAnyway ? ' anyway' : ''}</button>`;
   }
@@ -320,7 +319,7 @@
   // is silent keeps its words and colour (domain.mjs builderOf; docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md).
   // One the orchestrator stopped reads the stop's words and how long ago it stopped
   // (docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md).
-  const builderLine = (b, dot) => counted('', b.words, b.stopped ? b.silentSince : b.at, dot);
+  const builderLine = (b, links, dot) => countedText('', b.words, b.stopped ? b.silentSince : b.at, links, dot);
   // Five bars at the end of an In Progress card's time row: reached phases filled, a running one marked. The phases are
   // store.mjs PHASES (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md,
   // docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md).
@@ -367,32 +366,33 @@
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
   // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working… <what> (workingWord), while it is the
   // orchestrator's topic (working, workingSince), grey in the background, and waiting for orchestrator otherwise.
-  function orchestratorStatus(it) {
-    if (it.working) return `<div class="line3 sub agent">${counted(it.background ? 'thinking background' : 'thinking', it.workingWord || 'thinking…', it.workingSince)}</div>`;
+  function orchestratorStatus(it, links) {
+    if (it.working) return `<div class="line3 sub agent">${countedText(it.background ? 'thinking background' : 'thinking', it.workingWord || 'thinking…', it.workingSince, links)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
   }
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
   // A verified card's land step (landStep) in its words: a fault or a gone worktree in red, a hold, a block or
   // an open question in grey, a lander starting or running in its lane's colour with the dot.
-  function landStatus(it) {
+  function landStatus(it, links) {
     const { step, words, since } = it.land;
-    if (step === 'fault' || step === 'worktree-gone') return `<div class="line3 sub refused">${counted('', words, since, '')}</div>`;
-    if (step === 'held' || step === 'blocked' || step === 'asking') return `<div class="line3 sub agent waiting-gray">${counted('', words, since, '')}</div>`;
-    return `<div class="line3 sub agent${tone(it)}">${counted('', words, since)}</div>`;
+    const still = countedText('', words, since, links, '');
+    if (step === 'fault' || step === 'worktree-gone') return `<div class="line3 sub refused">${still}</div>`;
+    if (step === 'held' || step === 'blocked' || step === 'asking') return `<div class="line3 sub agent waiting-gray">${still}</div>`;
+    return `<div class="line3 sub agent${tone(it)}">${countedText('', words, since, links)}</div>`;
   }
   // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
   // A stale build's status line and bars keep their lane colour: stale shows only as the footer word. One the
   // orchestrator stopped has no dot.
-  function builderStatus(it) {
+  function builderStatus(it, links) {
     // A failed land (domain.mjs builderOf landingOf) reads red until the builder's next line.
-    if (it.builder.loggedOut || it.builder.failed) return `<div class="line3 sub refused">${builderLine(it.builder, '')}</div>`;
+    if (it.builder.loggedOut || it.builder.failed) return `<div class="line3 sub refused">${builderLine(it.builder, links, '')}</div>`;
     const classes = `line3 sub agent${it.builder.planner ? ' planner' : ''}${tone(it)}`;
-    return `<div class="${classes}">${builderLine(it.builder, it.builder.stopped ? '' : undefined)}</div>`;
+    return `<div class="${classes}">${builderLine(it.builder, links, it.builder.stopped ? '' : undefined)}</div>`;
   }
   // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
   // A build only the busy host holds (domain.mjs busyHolds) reads its hold as the live status line, in orange, counting
   // from when the hold began, with no dot since nothing runs.
-  const busyStatus = (hold) => `<div class="line3 sub agent">${counted('busy-hold', hold.words, hold.since, '')}</div>`;
+  const busyStatus = (hold, links) => `<div class="line3 sub agent">${countedText('busy-hold', hold.words, hold.since, links, '')}</div>`;
   const unreadCount = (othersAt, seenAt) => (seenAt ? (othersAt || []).filter((t) => String(t) > seenAt).length : 0);
   // When a block or a pause ends, as a card reads it: the time today, the weekday within six days, else the date
   // (docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md).
@@ -432,12 +432,12 @@
   // A paused build's word and cause, which stand in for the block that caused it: "pausing · blocked by #61" in
   // orange while its builder runs on to its stopping point, then "paused · blocked by #61" in grey.
   // A card's footer words, each drawn by its kind from the entry the server sends (domain.mjs footerOf).
-  const footerWord = (e) => ({
+  const footerWord = (e, links) => ({
     'owner-block': ownerBlockWords,
     blocked: blockedWords,
-    stale: (x) => `<span class="card-stale">${esc(x.words)}</span>`,
-    pause: (x) => `<span class="card-${x.paused ? 'paused' : 'pausing'}">${esc(x.words)}</span>`,
-  })[e.kind](e);
+    stale: (x) => `<span class="card-stale">${linkText(x.words, links)}</span>`,
+    pause: (x) => `<span class="card-${x.paused ? 'paused' : 'pausing'}">${linkText(x.words, links)}</span>`,
+  })[e.kind](e, links);
   // A card's last two rows. The footer: when the card came into its lane (domain.mjs laneSince), then its phase word
   // (phaseWord),
   // then the server's footer words (footerWord), then an In Progress card's phase bars
@@ -452,14 +452,14 @@
   // (docs/adr/2026-11-23-1600-a-thread-message-that-failed-to-send-flags-its-card-in-red.md).
   const NOT_SENT = '<span class="card-not-sent" data-not-sent title="A message of yours didn’t send. Tap to see it.">not sent</span>';
   const newWords = (n, word) => n && `${n} new ${word}${n === 1 ? '' : 's'}`;
-  function timeLine(it, unread, bars) {
+  function timeLine(it, unread, bars, links) {
     const iso = it.laneSince;
-    const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it), ...(it.footer || []).map(footerWord), bars].filter(Boolean);
+    const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it), ...(it.footer || []).map((e) => footerWord(e, links)), bars].filter(Boolean);
     const news = newWords(unread, 'message');
     // An owed action's Action needed drops to a line of its own under open items or new messages, else leads the row.
     const asks = it.action && ASKS.has(it.action.kind);
-    const open = asks ? actionWords(it) : besideOpenWords(it);
-    const owed = it.action && !asks ? actionWords(it) : '';
+    const open = asks ? actionWords(it, links) : besideOpenWords(it);
+    const owed = it.action && !asks ? actionWords(it, links) : '';
     const below = (open || news) && owed;
     const alert = [open || (!below && owed), news && `<span class="card-unread">${news}</span>`, it.notSent && NOT_SENT, it.stalled && '<span class="card-stalled">stalled</span>', it.plannerQueued && PAUSED].filter(Boolean);
     return [footer.length && `<div class="line6 sub card-time">${footer.join(SEP)}</div>`,
@@ -525,14 +525,14 @@
   // no delete. Its files still uploading or failed (e.uploads, attach.js's list under the box send:<send id>)
   // draw as upload tiles in a [data-uploads] box, whose X attach.js reads
   // (docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md).
-  function newEntry(e, words = []) {
+  function newEntry(e, words = [], links = null) {
     // Another board's question: who asked, linking the asking task, then waiting… or thinking… as an ask reads; no
     // delete, as the orchestrator answers it. A task on another of the owner's hubs opens in a tab of its own.
     if (e.question) {
       const q = e.question;
       const away = /^https:/.test(q.from.link) ? ' target="_blank" rel="noopener"' : '';
       const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : pickupWait(e.sent)].join(' · ');
-      return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
+      return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words, links)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.
     const deleting = e.deleting && globalThis.BoardUI.deletingLine(e.deleting);
@@ -540,7 +540,7 @@
       const files = globalThis.BoardUI.sentFiles(e.files, e.uploads);
       const trash = e.withdraw && !deleting ? `<div class="ask-actions">${withdrawButton(e.id)}</div>` : '';
       const status = e.status && `<span class="foot-status">${globalThis.BoardUI.statusMark(e.status)}${esc(e.status)}</span>`;
-      return `<div class="new-entry" data-new="${esc(e.id)}" data-send="${esc(e.id)}">${trash}${newMsg(e.text, words)}${files}<div class="new-line sub">${[newTime(e.sent), status, deleting || globalThis.BoardUI.pickUp(e.unsent)].filter(Boolean).join(' · ')}</div></div>`;
+      return `<div class="new-entry" data-new="${esc(e.id)}" data-send="${esc(e.id)}">${trash}${newMsg(e.text, words, links)}${files}<div class="new-line sub">${[newTime(e.sent), status, deleting || globalThis.BoardUI.pickUp(e.unsent)].filter(Boolean).join(' · ')}</div></div>`;
     }
     const done = e.made || e.into;
     const actions = done ? `<button type="button" class="ghost icon new-dismiss" ${readsAt(e)} aria-label="Dismiss" title="Dismiss">${globalThis.BoardUI.DISMISS}</button>`
@@ -548,7 +548,7 @@
     const line = e.made ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Ticket created: <b>${esc(e.made.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
       : e.into ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Added to <b>${esc(e.into.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
       : deleting || askLine(e.ask);
-    const body = `${newMsg(e.text, words)}${e.note ? `<blockquote class="quote new-note">${esc(e.note)}</blockquote>` : ''}${globalThis.BoardUI.attachments(e.files)}`;
+    const body = `${newMsg(e.text, words, links)}${e.note ? `<blockquote class="quote new-note">${linkText(e.note, links || {})}</blockquote>` : ''}${globalThis.BoardUI.attachments(e.files)}`;
     return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${actions}</div>${body}<div class="new-line sub">${[newTime(e.sent), e.by && `<span class="new-by">${esc(e.by)}</span>`, line].filter(Boolean).join(' · ')}</div></div>`;
   }
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
@@ -611,10 +611,10 @@
   // state (app-lanes.js), New's open by default and Orchestrator's closed. The count is the main list's. words: the board
   // search's (searchWords), which keep only the entries holding every word in their text or their card's key, title or
   // ticket, mark them, count each list as x of y and open a list that holds a match.
-  const newMatches = (e, words) => matchesWords(words, [e.text, e.ref, e.made?.ref, e.made?.title, e.made?.ticket?.id, e.into?.ref]);
-  const newStrip = (entries, { label = 'New', empty = '', open = {}, words = [] } = {}) => {
-    const draw = (e) => (e.routed ? routedEntry(e.routed) : newEntry(e, words));
-    const keep = (list) => (words.length ? list.filter((e) => newMatches(e, words)) : list);
+  const newMatches = (e, words, links) => matchesWords(words, [searchText(e.text, links), e.ref, e.made?.ref, searchText(e.made?.title, links), e.made?.ticket?.id, e.into?.ref]);
+  const newStrip = (entries, { label = 'New', empty = '', open = {}, words = [], links = null } = {}) => {
+    const draw = (e) => (e.routed ? routedEntry(e.routed) : newEntry(e, words, links));
+    const keep = (list) => (words.length ? list.filter((e) => newMatches(e, words, links ?? {})) : list);
     const count = (shown, all) => (words.length ? `${shown.length} of ${all.length}` : `${all.length}`);
     const opened = (shown, stored) => (words.length && shown.length ? true : stored);
     const main = entries.filter((e) => !e.asked);
@@ -627,10 +627,10 @@
 
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release
   // card's line, publishing while the hub watches its tag run, published, or its failure, the run linked.
-  function releaseLine(r) {
+  function releaseLine(r, links) {
     if (!r) return '';
     const run = (words) => (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${words} ${LINK_ARROW}</a>` : words);
-    if (r.state === 'failed') return `<div class="line3 sub refused release">${run(counted('', `release v${r.version} failed${r.failure ? `: ${r.failure}` : ''}`, r.since, ''))}</div>`;
+    if (r.state === 'failed') return `<div class="line3 sub refused release">${run(countedText('', `release v${r.version} failed${r.failure ? `: ${r.failure}` : ''}`, r.since, links, ''))}</div>`;
     if (r.state === 'published') return `<div class="line3 sub release-published">${run(esc(`published ${r.version}`))}</div>`;
     return `<div class="line3 sub agent release">${run(counted('', `${r.state === 'untagged' ? 'waits on tag' : 'publishing'} v${r.version}`, r.since))}</div>`;
   }
@@ -639,85 +639,36 @@
   // What the Next line reads: what the owner's action names (domain.mjs ownerNextOf) while the card carries one, which a
   // tap the page draws as done clears (ui-snapshot.js), else the card's Next.
   const nextWords = (it) => (it.action && it.ownerNext) || it.next;
-  // words: the board search's, marked in the title.
-  function workLines(it, { unread = 0, words = [] } = {}) {
+  // words: the board search's, marked in the title. links: ui-links.js linkContext.
+  function workLines(it, { unread = 0, words = [], links = {} } = {}) {
     const ids = it.ticket ? ticketChip(it) : taskChip(it);
     // A card shows its ticket, or Task when it has none.
     const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}${installChip(it)}`;
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating, planning prototype
     // or planning visual while the orchestrator writes the brief, generating visual while a visual agent draws, in blue.
-    const status = it.busyHold ? busyStatus(it.busyHold)
-      : it.planning && !it.builder ? `<div class="line3 sub agent planner">${counted('', it.planning, it.planningSince)}</div>`
-      : it.land ? landStatus(it)
-      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${counted('', it.rebaseFailed, it.rebaseFailedAt, '')}</div>` : ''}${orchestratorStatus(it)}`
-      : it.builder ? builderStatus(it)
-      : it.refusal ? `<div class="line3 sub refused">${counted('', it.refusal, it.refusedAt, '')}</div>`
-      : it.landStopped ? `<div class="line3 sub">${counted('', it.landStopped.words, it.landStopped.at, '')}</div>`
-      : it.working ? orchestratorStatus(it)
-      : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${escText(nextWords(it))}</div>` : '';
+    const status = it.busyHold ? busyStatus(it.busyHold, links)
+      : it.planning && !it.builder ? `<div class="line3 sub agent planner">${countedText('', it.planning, it.planningSince, links)}</div>`
+      : it.land ? landStatus(it, links)
+      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestratorStatus(it, links)}`
+      : it.builder ? builderStatus(it, links)
+      : it.refusal ? `<div class="line3 sub refused">${countedText('', it.refusal, it.refusedAt, links, '')}</div>`
+      : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
+      : it.working ? orchestratorStatus(it, links)
+      : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row under the status
     // line, whatever else the card shows: what it reviews and for how long.
-    const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${counted('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since)}</div>` : '';
+    const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${countedText('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since, links)}</div>` : '';
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     const ownerCheck = it.action?.check;
-    const check = !ownerCheck ? '' : ownerCheck.broken ? `<div class="line3 sub refused">${escText(`Check can't run: ${ownerCheck.broken}`)}</div>`
-      : `<div class="line3 sub check">${escText(`Checks: ${ownerCheck.words}`)}</div>`;
+    const check = !ownerCheck ? '' : ownerCheck.broken ? `<div class="line3 sub refused">${linkText(`Check can't run: ${ownerCheck.broken}`, links)}</div>`
+      : `<div class="line3 sub check">${linkText(`Checks: ${ownerCheck.words}`, links)}</div>`;
     const tags = tagChips(it);
-    return `${cardActions(it)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${marked(it.title, words)}</div>
-      ${status}${releaseLine(it.release)}${reviewer}${check}${eta}
+    return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
+      ${status}${releaseLine(it.release, links)}${reviewer}${check}${eta}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
-      ${timeLine(it, unread, progressBar(phaseStrip(it)))}`;
+      ${timeLine(it, unread, progressBar(phaseStrip(it)), links)}`;
   }
 
-  // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-  // The Auto Review lane, its needs you in the sidebar's needs-you red: one card per incoming PR (board/auto-review.mjs reviewsOf), needs you, then reviewing, then
-  // posted. A tap opens the review text and the PR's links, and a review held for the owner offers Post it and Skip,
-  // whose tap waits while the server records it (app-lanes.js). Older posted reviews are one line each under Posted earlier.
-  const REVIEW_WORDS = { needs: 'needs you', reviewing: 'reviewing', posted: 'posted' };
-  const REVIEW_DOTS = { needs: 'rv-needs', reviewing: 'progress', posted: 'done' };
-  function reviewDetail(c) {
-    const text = c.text ? `<div class="rv-review">${c.state === 'needs' ? '<p class="muted small">Draft, not posted.</p>' : ''}${BoardUI.markdown(c.text)}</div>`
-      : '<p class="muted small">Nothing posted yet. Right before posting, Claude reads the PR’s reviews again and adds only new points.</p>';
-    const links = `<div class="rv-links"><a href="${esc(c.url)}" target="_blank" rel="noopener">PR #${c.number} on GitHub ${LINK_ARROW}</a>${c.reviewUrl ? `<a href="${esc(c.reviewUrl)}" target="_blank" rel="noopener">The review on GitHub ${LINK_ARROW}</a>` : ''}</div>`;
-    const acts = c.state === 'needs' ? `<div class="rv-acts"><button type="button" data-review-answer="post" data-review="${c.number}">Post it</button><button type="button" class="ghost" data-review-answer="skip" data-review="${c.number}">Skip</button></div>` : '';
-    const failure = c.failure ? `<p class="rv-failure small">Couldn’t apply your answer: ${esc(c.failure)}</p>` : '';
-    return `<div class="rv-detail">${failure}${text}${links}${acts}</div>`;
-  }
-  const reviewChipsOf = (c) => [badge('quiet', `from ${esc(c.author)}`), ...c.touches.map((t) => badge(c.state === 'needs' ? 'danger' : 'quiet', `touches ${esc(t.ref)}`)), c.asked ? badge('normal', 'asked you') : ''].join(' ');
-  const reviewStatus = (c) => {
-    const cls = `rv-word s-${c.state}`;
-    if (c.state === 'posted') return `<span class="${cls}">${REVIEW_WORDS.posted}</span> · ${esc(ago(c.at))}`;
-    return counted(cls, REVIEW_WORDS[c.state], c.at, c.state === 'reviewing' ? undefined : '');
-  };
-  function reviewCard(c, open, words) {
-    return `<details class="rv-card" data-review="${c.number}"${open ? ' open' : ''}><summary><span class="status ${REVIEW_DOTS[c.state]}"></span><div class="title-wrap">
-      <div class="line1 title">${badge('normal', `PR #${c.number}`)} ${marked(c.title, words)}</div>
-      <div class="line3 sub${c.state === 'reviewing' ? ' agent' : ''}">${reviewStatus(c)}</div>
-      <div class="line2 meta">${reviewChipsOf(c)}</div></div></summary>${reviewDetail(c)}</details>`;
-  }
-  const reviewLine = (c, open, words) => `<details class="rv-line" data-review="${c.number}"${open ? ' open' : ''}><summary><div class="title">${badge('normal', `PR #${c.number}`)} ${marked(c.title, words)}</div>
-    <div class="sub">${esc([c.author, c.state === 'posted' ? `posted ${ago(c.at)}` : 'not posted', c.open ? '' : 'closed'].filter(Boolean).join(' · '))}</div></summary>${reviewDetail(c)}</details>`;
-  // reviews: the built board's reviews; open: {lane, earlier, cards: Set of open PR numbers}. words: the board search's,
-  // which keep the PRs holding every word in their title or number, count the lane and its fold as x of y, and open them
-  // while they hold a match.
-  const reviewMatches = (c, words) => matchesWords(words, [c.title, `PR #${c.number}`]);
-  function reviewLane(reviews, { open = {}, words = [] } = {}) {
-    if (!reviews?.shown) return '';
-    const keep = (list) => (words.length ? list.filter((c) => reviewMatches(c, words)) : list);
-    const count = (shown, all) => (words.length ? `${shown.length} of ${all.length}` : `${all.length}`);
-    const [cards, earlier] = [keep(reviews.cards), keep(reviews.earlier)];
-    const needs = reviews.cards.filter((c) => c.state === 'needs').length;
-    const shown = (n) => open.cards?.has(n);
-    const fold = earlier.length ? `<details class="fold" data-fold="reviews-earlier"${open.earlier || words.length ? ' open' : ''}><summary><span class="lane-name">Posted earlier</span><span class="count">${count(earlier, reviews.earlier)}</span></summary>
-      <div class="fold-list">${earlier.map((c) => reviewLine(c, shown(c.number), words)).join('')}</div></details>` : '';
-    const waiting = reviews.waiting ? `${reviews.waiting} incoming PR${reviews.waiting === 1 ? '' : 's'} wait${reviews.waiting === 1 ? 's' : ''} until the board is idle.`
-      : `No incoming PR touches this board’s work yet.${reviews.at ? ` Checked ${esc(reviews.repo)} ${ago(reviews.at)}.` : ''}`;
-    const list = cards.length ? cards.map((c) => reviewCard(c, shown(c.number), words)).join('') : words.length ? '' : `<div class="empty">${waiting}</div>`;
-    const lane = words.length && (cards.length || earlier.length) ? true : open.lane !== false;
-    return `<details class="lane" data-lane="reviews"${lane ? ' open' : ''}><summary><span class="lane-name">Auto Review</span><span class="count">${count(cards, reviews.cards)}</span>${needs ? `<span class="lane-github"><span class="rv-late">${needs} needs you</span></span>` : ''}</summary>
-      <div class="list">${list}${fold}</div></details>`;
-  }
-
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits });
+  Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, prChips, commitChip, prName, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits });
 })();

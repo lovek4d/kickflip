@@ -5,7 +5,7 @@
 // Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, seen, markSeen, markRead, plural, svg } = B;
-  const { esc } = BoardUI;
+  const { esc, refText } = BoardUI;
 
   const unseen = (list) => (list || []).filter((a) => seen[a.key] && a.at > seen[a.key]);
   // Newest first.
@@ -17,7 +17,7 @@ BoardView.part((B) => {
     el.hidden = !shown.length;
     if (!shown.length) { el.innerHTML = ''; return; }
     const head = `<strong>${plural(shown.length, 'answer')}</strong><span class="sep"> · </span>`;
-    const rows = shown.map((a, i) => `<button type="button" class="answer-open" data-answer="${esc(a.key)}">${i ? '' : head}<span class="text">${esc(a.text)}</span></button>`);
+    const rows = shown.map((a, i) => `<button type="button" class="answer-open" data-answer="${esc(a.key)}">${i ? '' : head}<span class="text">${refText(a.text, B.links(a.key))}</span></button>`);
     el.innerHTML = `<div class="answer-list">${rows.join('')}</div>
       <button type="button" class="ghost icon answer-dismiss" aria-label="Dismiss" title="Dismiss">${svg('<path d="M18 6 6 18M6 6l12 12"/>', 16)}</button>`;
   }

@@ -38,13 +38,19 @@
   // triage, another board's question) names its event and opens nothing. Each step the row owes, the oldest first, reads
   // with its duration in its own tone.
   // A PR comment's row names who wrote it and its first words, with a link to it, so it opens nothing itself.
-  function waitsList(rows, items, now = Date.now()) {
-    const { esc, counted } = BoardUI;
+  // links: a card's key => its ui-links.js linkContext.
+  /**
+   * @param {any[]} rows
+   * @param {any[]} items
+   * @param {{links?: (key: string) => any, now?: number}} [options]
+   */
+  function waitsList(rows, items, { links = () => ({}), now = Date.now() } = {}) {
+    const { esc, counted, linkText, refText } = BoardUI;
     const cards = new Set(items.map((i) => i.key));
     const stepOf = (w) => counted(`waits-step it-${w.tone}`, WAIT_WORDS[w.kind], w.since, '', now);
     return `<ul class="waits-list">${rows.map((w) => {
       const comment = w.kind === 'pr-comment';
-      const title = comment ? `<strong>${esc(w.who)}</strong>: “${esc(w.words)}” <a href="${esc(w.url)}" target="_blank" rel="noopener">Open comment ↗</a>` : esc(w.title);
+      const title = comment ? `<strong>${esc(w.who)}</strong>: “${linkText(w.words, links(w.key))}” <a href="${esc(w.url)}" target="_blank" rel="noopener">Open comment ↗</a>` : refText(w.title, links(w.key));
       const inner = `<span class="waits-ref">${esc(w.ref)}</span><span class="waits-main"><span class="waits-title">${title}</span>`
         + `<span class="waits-sub">${[w, ...(w.others || [])].map(stepOf).join('')}</span></span>`;
       return `<li class="waits-row">${cards.has(w.key) && !comment ? `<button type="button" class="waits-open" data-wait-open="${esc(w.key)}">${inner}</button>` : `<div class="waits-open">${inner}</div>`}</li>`;

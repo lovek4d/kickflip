@@ -29,7 +29,7 @@
 // The answer outbox entries in flight, by sendId, so none is sent twice at once.
 const answersInFlight = new Set();
 globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, online, unreachable, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved }) => {
-  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, ANSWER_OUTBOX, idsOf, answerBox } = BoardUI;
+  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox } = BoardUI;
   const body = sheet.querySelector('.reader-body');
   let topic = null;
   // The view's timer: a close still playing when the view goes is dropped with it.
@@ -113,7 +113,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     else if (q.state === 'open' && !settled.has(q.id)) copies.set(q.id, q);
     return questionCard(q, { n: numberOf(q), draft: getDraft(q.id), links, sending, settled: settled.has(q.id), fresh: fresh.has(q.id) });
   };
-  const linksOf = () => linkContext(board().items, keyOf(topic), { base: './' });
+  const linksOf = () => linkContext(board().items, keyOf(topic), { base: './', offBoard: board().offBoard });
 
   // The Resolved section: its head the count and when the last answer of its questions was submitted, off with none;
   // opened, a row for each, its question, that time and its pick and note, each opening its card below it.
@@ -127,7 +127,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     const row = (q) => {
       const a = BoardUI.lastSent(q);
       const shown = rowsOpen.has(q.id);
-      return `<button type="button" class="qs-row" data-qs-row="${esc(q.id)}" aria-expanded="${shown}"><span class="t">${numberOf(q)}. ${esc(q.question)}</span><span class="when">${submittedAt(q) ? esc(ago(submittedAt(q))) : ''}</span>${a ? `<span class="pick">→ ${esc([choiceLabel(q, a.choice), a.note].filter(Boolean).join(' · '))}</span>` : ''}</button>${shown ? `<div class="qs-full">${card(q, links)}</div>` : ''}`;
+      return `<button type="button" class="qs-row" data-qs-row="${esc(q.id)}" aria-expanded="${shown}"><span class="t">${numberOf(q)}. ${refText(q.question, links)}</span><span class="when">${submittedAt(q) ? esc(ago(submittedAt(q))) : ''}</span>${a ? `<span class="pick">→ ${refText([choiceLabel(q, a.choice), a.note].filter(Boolean).join(' · '), links)}</span>` : ''}</button>${shown ? `<div class="qs-full">${card(q, links)}</div>` : ''}`;
     };
     return `<div class="qs-resolved${open ? ' open' : ''}"><button type="button" class="qs-res-head" data-qs="resolved" aria-expanded="${open}"${count ? '' : ' disabled'}><span class="tri" aria-hidden="true">${open ? '▾' : '▸'}</span><b>Resolved (${count})</b><span class="when">${last ? `last ${esc(ago(last))}` : ''}</span></button>${open ? list.map(row).join('') : ''}</div>`;
   }
@@ -137,6 +137,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     if (!el) return;
     const before = el.offsetHeight;
     el.outerHTML = resolvedSection(linksOf());
+    noteRings();
     if (hold && body.scrollTop > 0) body.scrollTop += body.querySelector('.qs-resolved').offsetHeight - before;
   }
   // The topic's resolved questions, fetched while the sheet holds none or fewer than the board counts.
@@ -155,18 +156,22 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
 
   // The cards the sheet's rings name and their lanes then, so refresh knows when one has moved.
   let drawn = { keys: [], lanes: '' };
+  const head = sheet.querySelector('.reader-ref');
+  function noteRings() {
+    const keys = BoardUI.ringKeys(head.innerHTML + body.innerHTML);
+    drawn = { keys, lanes: BoardUI.ringLanes(keys, linksOf()) };
+  }
   function draw() {
     const d = board();
     const key = keyOf(topic);
     const it = key && d.items.find((i) => i.key === key);
-    sheet.querySelector('.reader-ref').textContent = it ? `${it.ref} · ${it.title}` : d.ownerTopics.find((t) => t.id === topic)?.title || '';
-    const links = linkContext(d.items, key, { base: './' });
+    const links = linksOf();
+    head.innerHTML = it ? `${esc(it.ref)} · ${refText(it.title, links)}` : refText(d.ownerTopics.find((t) => t.id === topic)?.title, links);
     const groups = batches();
     body.innerHTML = `<div class="view-questions qs-body" data-request-words="${BoardUI.requestShown(it) ? 'shown' : 'hidden'}">${resolvedSection(links)}
-      ${groups.map((g) => `${groups.length > 1 && g.line ? `<h3 class="qs-round">${esc(g.line.text)} <span class="muted">· ${esc(time(g.line.ts))}</span></h3>` : ''}${g.qs.map((q) => listedCard(q, links)).join('')}`).join('')}
+      ${groups.map((g) => `${groups.length > 1 && g.line ? `<h3 class="qs-round">${linkText(g.line.text, links)} <span class="muted">· ${esc(time(g.line.ts))}</span></h3>` : ''}${g.qs.map((q) => listedCard(q, links)).join('')}`).join('')}
     </div>`;
-    const keys = BoardUI.ringKeys(body.innerHTML);
-    drawn = { keys, lanes: BoardUI.ringLanes(keys, links) };
+    noteRings();
     BoardAttach.paintAll();
     updateBar();
   }

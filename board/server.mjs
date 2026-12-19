@@ -77,8 +77,8 @@
 //                                archive keeps back; doneArchived: how many Done cards data/done-archive.json holds
 //   GET  /api/done?before=<sortAt>|<key>&q=<words>
 //                                {cards, left}: the next 100 archived Done cards, slim, newest first, older than the
-//                                cursor (none: from the newest), and how many older ones are left after them, each
-//                                built from its archive entry as it pages in; key=<key>: that one card, or none
+//                                cursor (none: from the newest), and how many are left after them, each
+//                                built from its entry as it pages in; key=<key>: that one, or none
 //                                (docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md,
 //                                docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md)
 //   GET  /api/questions?topic=<id>
@@ -1072,7 +1072,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         return json(res, 200, { questions: built.owner.filter((q) => ids.has(q.id) && q.state === 'resolved') });
       }
       if (p === '/api/done') {
-        const { picked, left } = archivePage(await readArchive(here), url.searchParams);
+        const { picked, left } = archivePage(await readArchive(here), url.searchParams, await sharedBoard());
         return json(res, 200, { cards: await archivedCards(picked), left });
       }
       // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md

@@ -1,6 +1,6 @@
 // Owner questions, for the questions sheet (app-questions-sheet.js). Needs ui.js, draft-box.js and ui-links.js.
 (function () {
-  const { esc, escText, time, ago, replyBody, sentFiles, dropZone, requestRow, linkText, badge, opensHere, LINK_ARROW } = globalThis.BoardUI;
+  const { esc, escText, time, ago, replyBody, sentFiles, dropZone, requestRow, linkText, refText, refWords, badge, opensHere, LINK_ARROW } = globalThis.BoardUI;
   // ui-markdown.js loads after this file, so markdown is looked up when a question draws.
   const markdown = (src, links) => globalThis.BoardUI.markdown(src, links);
   // A short id such as A or C2 leads the label; a word id such as "inline" would repeat it.
@@ -8,7 +8,7 @@
   const choiceLabel = (q, id) => { const o = q.options.find((x) => x.id === id); return o ? `${q.multi ? '' : lead(o)}${o.label}` : id || ''; };
   // suggested: the orchestrator's blue line under a suggested option's label, as HTML.
   const option = (o, { type = 'radio', name, checked = false, numbered = true, locked = false, suggested = '', links = {} }) => `<label class="opt"><input type="${type}" name="${esc(name)}" value="${esc(o.id)}" ${checked ? 'checked' : ''}${locked ? ' disabled' : ''}>
-        <span><span class="lbl">${numbered ? escText(lead(o)) : ''}${escText(o.label)}</span>${o.recommended ? '<span class="rec">recommended</span>' : ''}${o.existing ? '<span class="exist">existing</span>' : ''}${suggested ? `<div class="suggested-why">Orchestrator choice: ${suggested}</div>` : ''}<div class="det">${o.detail ? markdown(o.detail, links) : ''}</div></span></label>`;
+        <span><span class="lbl">${numbered ? escText(lead(o)) : ''}${refText(o.label, links)}</span>${o.recommended ? '<span class="rec">recommended</span>' : ''}${o.existing ? '<span class="exist">existing</span>' : ''}${suggested ? `<div class="suggested-why">Orchestrator choice: ${suggested}</div>` : ''}<div class="det">${o.detail ? markdown(o.detail, links) : ''}</div></span></label>`;
   // docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md
   // A question's pick on this device: its unsent draft, else its last answer, else the option the overnight triage
   // suggested, pre-checked so the topic's Send sends it.
@@ -166,7 +166,7 @@
   const repliesOf = (a, links) => (a.replies?.length ? a.replies : a.reply ? [a.reply] : []).map((r) => `<div class="rep${r.md ? ' md' : ''}"><div class="muted small">Claude</div>${replyBody(r, links)}</div>`).join('');
   function answerHistory(q, links = {}) {
     if (!q.answers.length) return '';
-    const body = q.answers.map((a) => `<div class="ans"><div class="muted small">You · ${esc(time(a.ts))}</div>${escText(choiceLabel(q, a.choice))}${a.note ? `<div>${linkText(a.note, links)}</div>` : ''}${sentFiles(a.files, a.uploads)}</div>
+    const body = q.answers.map((a) => `<div class="ans"><div class="muted small">You · ${esc(time(a.ts))}</div>${linkText(choiceLabel(q, a.choice), links)}${a.note ? `<div>${linkText(a.note, links)}</div>` : ''}${sentFiles(a.files, a.uploads)}</div>
       ${repliesOf(a, links)}`).join('');
     const last = q.answers[q.answers.length - 1];
     return q.state === 'open' || !last.reply ? body : `<details><summary>Your answer and Claude's reply</summary>${body}</details>`;
@@ -192,22 +192,22 @@
   // rows: [[{text, tone?, to?}]], top to bottom. A box points at the boxes of the next row listed in `to`, else at all
   // of them; tone is a status colour's name.
   const TONES = ['quiet', 'info', 'notice', 'danger', 'success'];
-  function diagram(rows) {
-    const label = rows.map((row) => row.map((b) => b.text).join(', ')).join(' → ');
+  function diagram(rows, links) {
+    const label = refWords(rows.map((row) => row.map((b) => b.text).join(', ')).join(' → '), links);
     return `<div class="flow" role="img" aria-label="${esc(label)}">${rows.map((row, i) => {
       const edges = i ? rows[i - 1].flatMap((b, from) => (b.to || row.map((_, n) => n)).map((to) => [from, to])) : [];
       const into = new Set(edges.map(([, to]) => to));
       const conn = edges.length ? `<svg class="flow-conn" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges.map(([from, to]) =>
         `<line x1="${((from + 0.5) / rows[i - 1].length) * 100}" y1="0" x2="${((to + 0.5) / row.length) * 100}" y2="100"/>`).join('')}</svg>` : '';
       return `${conn}<div class="flow-row${row.length > 3 ? ' dense' : ''}" style="grid-template-columns:repeat(${row.length},minmax(0,1fr))">${row.map((b, n) =>
-        `<div class="flow-box${into.has(n) ? ' in' : ''}${TONES.includes(b.tone) ? ` tone-${b.tone}` : ''}">${esc(b.text)}</div>`).join('')}</div>`;
+        `<div class="flow-box${into.has(n) ? ' in' : ''}${TONES.includes(b.tone) ? ` tone-${b.tone}` : ''}">${refText(b.text, links)}</div>`).join('')}</div>`;
     }).join('')}</div>`;
   }
   const practice = (lines, links) => `<div class="practice"><b>In practice</b><ul>${lines.map((l) => `<li>${linkText(l, links)}</li>`).join('')}</ul></div>`;
 
   function takes(q, chosen, links, locked = false) {
     const name = 'c-' + q.id;
-    return `<div class="takes">${q.options.map((o) => `<article class="take" data-opt="${esc(o.id)}">${option(o, { name, checked: chosen === o.id, locked, suggested: suggestedLine(q, o, links), links })}${o.diagram ? diagram(o.diagram) + practice(o.practice || [], links) : ''}</article>`).join('')}</div>`;
+    return `<div class="takes">${q.options.map((o) => `<article class="take" data-opt="${esc(o.id)}">${option(o, { name, checked: chosen === o.id, locked, suggested: suggestedLine(q, o, links), links })}${o.diagram ? diagram(o.diagram, links) + practice(o.practice || [], links) : ''}</article>`).join('')}</div>`;
   }
   // A confirm says why it is asked; its View prototypes opens the viewer on its one take (?variant=).
   const confirmLine = (q) => q.confirm_of && q.state === 'open' ? `<div class="pr-rule">${RULE_ICON}A pick with a note gets a one-take confirm once Claude has updated the take.</div>` : '';
@@ -225,19 +225,19 @@
   // place of an answer's.
   // docs/adr/2026-12-08-0800-each-question-records-who-asked-it-and-who-resolved-it.md: who asked or resolved a question
   // (domain.mjs ownerQuestion's askedBy, resolvedBy), in small grey type; a question from before the fields shows nothing.
-  const byWords = (verb, who) => (who ? ` <span class="muted small">${verb} by ${esc(who)}</span>` : '');
+  const byWords = (verb, who, links) => (who ? ` <span class="muted small">${verb} by ${linkText(who, links)}</span>` : '');
   function resolvedCard(q, links, n, sending = null) {
     const request = q.state === 'requested' ? q.request : null;
     const last = lastSent(q);
     const sentLine = sending ? `<div class="sent-line sending">${sending.request ? `<span>${esc(sending.request.said)}</span><span>·</span>` : ''}<span>${esc(time(sending.ts))}</span><span>·</span>${globalThis.BoardUI.pickUp({ state: sending.failed ? 'failed' : sending.held ? 'held' : 'sending', sendId: sending.sendId })}</div>`
       : last ? '<div class="sent-line">Sent.</div>' : '';
     const resolution = request ? globalThis.BoardUI.requestBy('event', request.kind).words : q.resolved;
-    const outcome = resolution ? `${esc(resolution)}${/[.!?]$/.test(resolution) ? '' : '.'}` : '';
-    const acted = (q.resolved_at ? ` <span class="acted" title="${esc(time(q.resolved_at))}">acted on ${esc(ago(q.resolved_at))}</span>.` : '') + byWords('resolved', q.resolvedBy);
+    const outcome = resolution ? `${linkText(resolution, links)}${/[.!?]$/.test(resolution) ? '' : '.'}` : '';
+    const acted = (q.resolved_at ? ` <span class="acted" title="${esc(time(q.resolved_at))}">acted on ${esc(ago(q.resolved_at))}</span>.` : '') + byWords('resolved', q.resolvedBy, links);
     const said = last && (last.note || last.reply || last.files?.length || last.uploads) ? `<div class="ans"><div class="muted small">You · ${esc(time(last.ts))}</div>${last.note ? `<div>${linkText(last.note, links)}</div>` : ''}${sentFiles(last.files, last.uploads)}</div>
       ${repliesOf(last, links)}` : '';
     return `<section class="q resolved" id="${esc(q.id)}" data-q="${esc(q.id)}">
-      <div class="row" style="margin:0"><span class="muted small">${n ? n + '. ' : ''}${esc(q.source || '')}${byWords('asked', q.askedBy)}</span>${sending ? '' : badge('ready', '✓ Resolved')}</div>
+      <div class="row" style="margin:0"><span class="muted small">${n ? n + '. ' : ''}${linkText(q.source, links)}${byWords('asked', q.askedBy, links)}</span>${sending ? '' : badge('ready', '✓ Resolved')}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${sentLine}
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
@@ -261,7 +261,7 @@
     const chosen = choiceOf(q, draft);
     const stateBadge = settled ? badge('ready', '✓ Resolved') : badge('normal', 'open');
     return `<section class="q${q.urgent ? ' urgent' : ''}${settled ? ' resolved' : ''}${fresh ? ' q-new' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}"${settled ? ' inert' : ''}>
-      <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${n ? n + '. ' : ''}${esc(q.source || '')}${byWords('asked', q.askedBy)}</span>${stateBadge}</div>
+      <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${n ? n + '. ' : ''}${linkText(q.source, links)}${byWords('asked', q.askedBy, links)}</span>${stateBadge}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.confirm_of && isPrototype(q.url) ? withParam(q.url, 'variant', q.options[0].id) : q.url)}

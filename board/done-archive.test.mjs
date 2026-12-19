@@ -8,6 +8,7 @@ import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
 import { buildBoard, archivedOf, slimDone, DONE_KEPT } from './domain.mjs';
 import { archiveCards, readArchive, archiveReader, appendMessage, setItem } from './store.mjs';
+import { archivePage } from './done-archive.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const at = (n) => new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60000).toISOString();
@@ -122,6 +123,14 @@ test('the start-up passes share one read of the archive: a reader reads the file
     fs.rmSync(file);
     assert.equal(await cards(), first, 'the second ask is the first read, not another');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
+test('the archive is searched by the number a title shows, and by the old id it is stored with', () => {
+  const entries = [{ key: 't/D1', file: 't', closed_at: at(1), item: { id: 'D1', title: 'After O1 and D7' } }, { key: 't/D2', file: 't', closed_at: at(2), item: { id: 'D2', title: 'Other' } }];
+  const built = { items: [{ key: 't/O1', ref: '#101' }], offBoard: { 't/D7': '#107' } };
+  const found = (q) => archivePage(entries, new URLSearchParams({ q }), built).picked.map((a) => a.key);
+  assert.deepEqual(['#101', '#107 after', 'o1', '#102'].map(found), [['t/D1'], ['t/D1'], ['t/D1'], []]);
 });
 
 test('the server archives Done cards past the newest 100 as it starts, sends the rest slim, and pages the archive in 100 at a time', async (t) => {

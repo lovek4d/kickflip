@@ -256,8 +256,13 @@ BoardView.part((B) => {
     if (!seen[it.key]) markRead([[it.key, newestOf(it)]]);
   }
 
-  // The ui-links.js linkContext for text shown on item `key`'s card or thread.
-  const links = (key) => BoardUI.linkContext(state.board?.items || [], key);
+  // The ui-links.js linkContext for text shown on item `key`'s card or thread (none for no item). A landed board is
+  // never written to, so its contexts are kept until another takes its place.
+  let linked = {};
+  const links = (key = null) => {
+    if (!linked.of || linked.board !== state.board) linked = { board: state.board, of: BoardUI.linkContexts(state.board?.items, { offBoard: state.board?.offBoard }) };
+    return linked.of(key);
+  };
   const svg = (body, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
   const dialogs = globalThis.BoardDialogs;

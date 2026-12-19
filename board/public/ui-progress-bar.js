@@ -40,13 +40,14 @@
   const withCount = (words, since, now) => [words, liveFor(since, now)].filter(Boolean).join(' ');
   // A live status line as an element that keeps its own count: it holds the time it counts from (data-since) and its
   // words (data-word), plain text that is escaped here, and recount words it again each half-minute, so a redraw is no
-  // part of the count. dot: the icon before the words, the working dot unless the caller names another or ''.
+  // part of the count. dot: the HTML before the words, the working dot unless the caller names another or '', which a
+  // recount keeps; words naming a task go through ui-links.js countedText.
   const counted = (cls, words, since, dot = globalThis.BoardUI.iconText('pulse', 'current', ''), now = undefined) => `<span${cls ? ` class="${cls}"` : ''}`
     + `${since ? ` data-since="${esc(since)}" data-word="${esc(words)}"` : ''}>${dot}${esc(withCount(words, since, now))}</span>`;
   const recount = (root, now = Date.now()) => {
     for (const el of root.querySelectorAll('[data-since][data-word]')) {
-      const dot = el.firstElementChild;
-      el.replaceChildren(...(dot ? [dot] : []), withCount(el.dataset.word, el.dataset.since, now));
+      const nodes = [...el.childNodes];
+      el.replaceChildren(...nodes.slice(0, nodes.findLastIndex((n) => n.nodeType === 1) + 1), withCount(el.dataset.word, el.dataset.since, now));
     }
   };
   Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, recount });

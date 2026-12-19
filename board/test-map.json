@@ -68,6 +68,9 @@
     ],
     "board/questions-sheet-footer.test.mjs": [
       "shared/colors.css"
+    ],
+    "board/task-names-page.test.mjs": [
+      "shared/colors.css"
     ]
   }
 }

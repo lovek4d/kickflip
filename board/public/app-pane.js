@@ -7,7 +7,7 @@
 // Needs app-core.js and app-lanes.js.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc } = BoardUI;
+  const { esc, refText } = BoardUI;
 
   // The chips are the filter's boxes, in its order and with its names (ui-cards.js FILTER_BOXES), coloured by AGENTS.md's priority.
   // A chip glows in its tone while the board's filter shows only its box; a tap on it then clears the filter.
@@ -122,7 +122,7 @@ BoardView.part((B) => {
     const landedAll = items.filter(doneToday).sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)));
     const landed = landedAll.slice(0, landedShown);
     const fresh = washed([...building.map(({ it }) => `b:${it.key}`), ...landed.map((it) => `l:${it.key}`)]);
-    const row = (block, it, tone, word, cls = '', at = '') => `<button type="button" class="glance-row${cls}${fresh(`${block}:${it.key}`) ? ' fresh' : ''}" id="glance-${block}-${esc(it.key)}" data-glance-open="${esc(it.key)}">${mark(tone)}<span class="glance-text"><b>${esc(it.ref || '')}</b>${esc(it.title || '')}</span><span class="glance-end ${tone}">${esc(word)}${at ? ` <span data-ago="${esc(at)}">${esc(BoardUI.ago(at))}</span>` : ''}</span></button>`;
+    const row = (block, it, tone, word, cls = '', at = '') => `<button type="button" class="glance-row${cls}${fresh(`${block}:${it.key}`) ? ' fresh' : ''}" id="glance-${block}-${esc(it.key)}" data-glance-open="${esc(it.key)}">${mark(tone)}<span class="glance-text"><b>${esc(it.ref || '')}</b>${refText(it.title, B.links(it.key))}</span><span class="glance-end ${tone}">${esc(word)}${at ? ` <span data-ago="${esc(at)}">${esc(BoardUI.ago(at))}</span>` : ''}</span></button>`;
     const buildingRows = building.map(({ it, state: [tone, word] }) => row('b', it, tone, word)).join('');
     const moreRow = (id, words) => `<button type="button" class="glance-row glance-more" id="${id}" data-glance-landed="${id}"><span class="glance-text">${words}</span></button>`;
     const doneRows = landed.map((it) => {

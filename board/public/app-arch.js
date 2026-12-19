@@ -3,7 +3,7 @@
 // while a review runs. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc } = BoardUI;
+  const { esc, linkText } = BoardUI;
   const sheet = $('#archSheet');
   const day = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
   let starting = false;
@@ -14,7 +14,7 @@ BoardView.part((B) => {
       return `<p>Reviewing ${esc(a.repo)} since ${esc(BoardUI.time(last.at))}. The Repo review row reads Running until its findings are ready.</p>`
         + `<button type="button" class="arch-run" data-arch-open="${esc(last.key)}">Open ${esc(last.ref)}</button>`;
     }
-    const lastHtml = last ? `<div class="arch-last"><span>Last review: <b>${esc(last.title)}</b> · ${esc(day(last.at))}</span>`
+    const lastHtml = last ? `<div class="arch-last"><span>Last review: <b>${linkText(last.title, B.links(last.key))}</b> · ${esc(day(last.at))}</span>`
       + `<span class="muted">${B.plural(last.findings, 'finding')}, ${last.built} built · ${BoardUI.taskLink(last.key, last.ref, state.board.items.find((i) => i.key === last.key)?.lane, { attrs: ` data-arch-open="${esc(last.key)}"` })}</span></div>` : '';
     const waits = a.waits ? `<p class="arch-waits" role="status">${esc(a.waits)}</p>` : '';
     return `${lastHtml}${waits}<button type="button" class="primary arch-run" data-arch-run${starting ? BoardUI.BUSY : a.waits ? ' disabled' : ''}>Run a review of ${esc(a.repo)}</button>`

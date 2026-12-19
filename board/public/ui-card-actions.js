@@ -1,5 +1,5 @@
 // A card's top right and its "…" menu: the owner's next glyph, the lit bell, a bumped card's up arrow, the "…", and the
-// menu's items, with the links the menu's Linked narrows to. Needs ui.js and ui-enums.js; load it before ui-cards.js.
+// menu's items, with the links the menu's Linked narrows to. Needs ui.js, ui-links.js and ui-enums.js; load it before ui-cards.js.
 (function () {
   const { esc, iconText, ACTION_KIND, SENDING } = globalThis.BoardUI;
 
@@ -12,13 +12,13 @@
   const glyph = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
   const CHECK = glyph('<path d="M20 6 9 17l-5-5"/>');
   const IMPLEMENT = glyph('<path d="M8 5v14l11-7z"/>');
-  const ownerNext = (it) => {
+  const ownerNext = (it, links) => {
     const sending = (act) => (it.sending?.includes(act) ? SENDING : '');
     const button = (attrs, label, title, icon) => `<button type="button" class="ghost icon owner-done" ${attrs} aria-label="${label}" title="${esc(title)}">${icon}</button>`;
     // A tapped action the page cleared while its tap sends (ui-snapshot.js tapped) keeps its glyph, disabled.
     const action = it.action ?? it.resolved;
     if (action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Implement', 'Implement', IMPLEMENT);
-    if (action?.kind === ACTION_KIND.close) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', action.step ? `Done: ${action.step}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
+    if (action?.kind === ACTION_KIND.close) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', action.step ? `Done: ${globalThis.BoardUI.refWords(action.step, links)}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
     return '';
   };
 
@@ -87,8 +87,9 @@
     const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt), it.sending?.includes('bump')) : '';
     return bump + bellItem(it) + (takesReviewers(it) ? reviewersItem(it.key) : '') + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
   }
-  function cardActions(it) {
-    const buttons = ownerNext(it) + bellButton(it) + bumpButton(it) + (cardMenu(it) ? moreButton(it) : '');
+  // links: ui-links.js linkContext.
+  function cardActions(it, links) {
+    const buttons = ownerNext(it, links) + bellButton(it) + bumpButton(it) + (cardMenu(it) ? moreButton(it) : '');
     return `<div class="ask-actions">${buttons}</div>`;
   }
 

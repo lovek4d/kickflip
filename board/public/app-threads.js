@@ -2,7 +2,7 @@
 // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md). Needs app-core.js and ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, slashOf, doneButton, doneTone, waitOn, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, slashOf, doneButton, doneTone, waitOn, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -541,7 +541,7 @@ BoardView.part((B) => {
     const ask = tapped?.kind === 'ask-withdrawn' ? (retry ? 'Delete this task again?' : 'Dismiss the Delete? The task stays.')
       : tapped?.kind === 'ask' && !tapped.said ? (retry ? 'Send this task again?' : 'Dismiss this task? Its text and files go back in the New task box.')
       : words ? (retry ? `Send “${words}” again?` : `Dismiss “${words}”?`) : retry ? 'Send this message again?' : 'Dismiss this message? Its text goes back in the box.';
-    if (!(await B.confirm(ask)) || !B.alive()) return;
+    if (!(await B.confirm(refWords(ask, B.links()))) || !B.alive()) return;
     const m = outbox().find((o) => o.sendId === sendId);
     if (!m) return;
     // A New task's Retry first uploads again each of its files that failed, and sends once they are up.

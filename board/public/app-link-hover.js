@@ -24,7 +24,7 @@ BoardView.part((B) => {
   function show(a) {
     const title = (state.board?.items || []).find((i) => i.key === keyOf(a))?.title;
     if (!title || link !== a) return;
-    text.textContent = title;
+    text.textContent = globalThis.BoardUI.refWords(title, B.links(keyOf(a)));
     tip.removeAttribute('hidden');
     Popup.open(tip, a, { onClose: hide });
   }

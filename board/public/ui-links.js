@@ -16,27 +16,38 @@
   // item's, else the one repo every card is on, null across several) for a bare #n that is no card's ref and for a
   // stored ref to show short, `key` itself, and `base`, which a page other than the board sets to './' so a card link
   // opens the board. A ref shaped like a Linear id, such as INT-<n>, or a ticket #n links from anywhere; an item file's own short
-  // id, such as B1, links only from that file's cards, since another item file's plan reuses those names.
-  function linkContext(items = [], key = null, { base = '' } = {}) {
-    const file = key && !key.startsWith('ask:') ? key.slice(0, key.indexOf('/')) : null;
-    const byRef = new Map();
-    for (const i of items) {
-      for (const ref of new Set([i.ref, i.id])) {
-        if (!ref || (!LINEAR_ID.test(ref) && !ISSUE.test(ref) && i.file !== file)) continue;
-        byRef.set(ref, [...(byRef.get(ref) || []), i]);
-      }
-    }
-    const refs = Object.create(null);
-    for (const [ref, list] of byRef) {
-      const pick = list.length === 1 ? list[0] : list.find((i) => i.file === file);
-      if (pick) refs[ref] = pick.key;
-    }
+  // id, such as B1, links only from that file's cards, since another item file's plan reuses those names. offBoard:
+  // {key: ref}, the archived cards the board's texts name (snapshot.mjs offBoardRefs), each known by its id, with the
+  // done ring.
+  const linkContext = (items, key = null, options = {}) => linkContexts(items, options)(key);
+  // The contexts of one draw, key => its linkContext: what every card shares is worked out once.
+  function linkContexts(items = [], { base = '', offBoard = {} } = {}) {
     const lanes = Object.create(null);
     const current = Object.create(null);
-    for (const i of items) {
-      lanes[i.key] = i.lane;
-      current[i.key] = i.ref || i.id;
+    const byRef = new Map();
+    const add = (card, ...refs) => {
+      lanes[card.key] = card.lane;
+      current[card.key] = card.ref || card.id;
+      for (const ref of new Set(refs.filter(Boolean))) byRef.set(ref, [...(byRef.get(ref) || []), card]);
+    };
+    for (const i of items) add(i, i.ref, i.id);
+    for (const [key, ref] of Object.entries(offBoard)) {
+      const [file, id] = key.split('/');
+      if (!(key in current)) add({ key, file, ref, lane: 'done' }, id);
     }
+    const refsByFile = new Map();
+    const refsOf = (file) => {
+      if (!refsByFile.has(file)) {
+        const refs = Object.create(null);
+        for (const [ref, named] of byRef) {
+          const list = LINEAR_ID.test(ref) || ISSUE.test(ref) ? named : named.filter((i) => i.file === file);
+          const pick = list.length === 1 ? list[0] : list.find((i) => i.file === file);
+          if (pick) refs[ref] = pick.key;
+        }
+        refsByFile.set(file, refs);
+      }
+      return refsByFile.get(file);
+    };
     const teams = Object.create(null);
     const repos = Object.create(null);
     const tickets = Object.create(null);
@@ -48,12 +59,16 @@
       const prefix = LINEAR_ISSUE.exec(i.ticket?.url || '')?.[0];
       if (team && prefix && !teams[team]) teams[team] = prefix;
     }
-    const item = items.find((i) => i.key === key);
-    // A bare #n that is one of the item's own PRs links to that PR's repo, which can differ from the item's.
-    const prRepos = Object.fromEntries((item?.prs || []).filter((p) => p.repo).map((p) => [`#${p.number}`, p.repo]));
     const boardRepos = new Set(items.map((i) => i.repo).filter(Boolean));
-    const repo = item?.repo || (boardRepos.size === 1 ? [...boardRepos][0] : null);
-    return { refs, lanes, current, teams, repos, prRepos, tickets, repo, key, base };
+    const byKey = new Map(items.map((i) => [i.key, i]));
+    return (key) => {
+      const item = byKey.get(key);
+      // A bare #n that is one of the item's own PRs links to that PR's repo, which can differ from the item's.
+      const prRepos = Object.fromEntries((item?.prs || []).filter((p) => p.repo).map((p) => [`#${p.number}`, p.repo]));
+      const repo = item?.repo || (boardRepos.size === 1 ? [...boardRepos][0] : null);
+      const refs = refsOf(key && !key.startsWith('ask:') ? key.slice(0, key.indexOf('/')) : null);
+      return { refs, lanes, current, teams, repos, prRepos, tickets, repo, key, base };
+    };
   }
 
   const TOKEN = new RegExp([
@@ -61,7 +76,7 @@
     String.raw`(https?:\/\/[^\s<>"'\u0000-\u001f]+)`,
     String.raw`(?<![\w.\/-])(?:([A-Za-z0-9][\w.-]*)\/)?([A-Za-z0-9][\w.-]*)#(\d+)(?!\w)`,
     String.raw`(?<![\w&#\/])#(\d+)(?!\w)`,
-    String.raw`(?<![\w-])([A-Za-z]\w*(?:-\w+)*)`,
+    String.raw`(?<![\w-])([A-Za-z]\w*(?:-\w+)*)(?:\/([A-Za-z]\w*(?:-\w+)*))?`,
   ].join('|'), 'g');
   const out = (href, label) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`;
   // A link to a page on this hub opens in place; only another origin opens a new window.
@@ -70,14 +85,14 @@
   const count = (s, c) => s.split(c).length - 1;
 
   // Trailing punctuation ends a sentence, not the URL, unless it closes a bracket the URL opened.
-  function urlLink(raw) {
+  function urlParts(raw) {
     let url = raw;
     while (/[.,;:!?)\]]$/.test(url)) {
       const c = url.at(-1);
       if ((c === ')' && count(url, '(') >= count(url, ')')) || (c === ']' && count(url, '[') >= count(url, ']'))) break;
       url = url.slice(0, -1);
     }
-    return anyLink(url, url) + esc(raw.slice(url.length));
+    return [{ href: url, shown: url }, raw.slice(url.length)];
   }
 
   // The card row's lane ring (style.css .status), at the link's text size, after the id.
@@ -86,10 +101,10 @@
   // (docs/adr/2026-11-13-1120-every-task-reference-links-and-shows-its-lane-ring.md).
   // A dep outside the board (deps.mjs outsideLink: another board's task or a PR) carries its own url, and opens in a new tab.
   const taskLink = (key, ref, lane, { base = '', cls = '', lead = '', title = '', attrs = '', url = '' } = {}) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(url || `${base}#selectedCard=${encodeURIComponent(key)}`)}"${url ? ' target="_blank" rel="noopener"' : ''}${title ? ` title="${esc(title)}"` : ''}${attrs}>${esc(lead)}${esc(ref)}${laneRing(lane)}</a>`;
-  // The keys of the cards whose links html draws (taskLink's #selectedCard=<key>), and the lanes a context has for them in
-  // that order: what a surface compares to know a ring it drew has gone stale.
-  const ringKeys = (html) => [...new Set([...html.matchAll(/#selectedCard=([^"&]+)/g)].map((m) => decodeURIComponent(m[1])))];
-  const ringLanes = (keys, ctx) => JSON.stringify(keys.map((k) => record(ctx.lanes || {}, k)));
+  // The keys of the cards html names (taskLink's #selectedCard=<key>, refText's data-task), and the lane and ref a
+  // context has for each in that order: what a surface compares to know a name it drew has gone stale.
+  const ringKeys = (html) => [...new Set([...html.matchAll(/(?:#selectedCard=|data-task=")([^"&]+)/g)].map((m) => decodeURIComponent(m[1])))];
+  const ringLanes = (keys, ctx) => JSON.stringify(keys.map((k) => [record(ctx.lanes || {}, k), record(ctx.current || {}, k)]));
   // docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
   // A card named by key (a ref in text, a thread line naming a card): the ref the card has now (its ticket once it has
   // one, else its id), as a taskLink. A card off the board reads by ref, the one the server named it by (domain.mjs
@@ -99,18 +114,28 @@
     const shown = record(ctx.current || {}, key) || ref || key.slice(key.indexOf('/') + 1);
     return taskLink(key, shown, record(ctx.lanes || {}, key), { base: ctx.base || '', cls: className, title: was && was !== shown ? `was ${was}` : '' });
   };
-  const cardLink = (ref, ctx) => cardRef(record(ctx.refs, ref), ctx, { was: ref });
 
-  // The longest hyphen-prefix of a word that is a known ref or a Linear id, then the rest as text.
-  function wordLink(word, ctx) {
-    for (let w = word; w; w = w.includes('-') ? w.slice(0, w.lastIndexOf('-')) : '') {
-      const rest = escText(word.slice(w.length));
-      if (record(ctx.refs, w)) return cardLink(w, ctx) + rest;
+  // docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
+  // Text is read once, into parts, and drawn three ways (linkText, refText, refWords below). A part is a string, kept as
+  // written; {key, was} a card, or {key, shown} one named by a stored ref; or {href, shown} a page.
+  const cardPart = (ref, ctx) => ({ key: record(ctx.refs, ref), was: ref });
+
+  // The longest hyphen-prefix of a word that names a card or a Linear id, then the rest as text. file: the board file
+  // written before it, as in <file>/<id>.
+  const prefixes = (word) => word.split('-').map((_, n, all) => all.slice(0, all.length - n).join('-'));
+  function wordParts(word, ctx) {
+    for (const w of prefixes(word)) {
+      const rest = word.slice(w.length);
+      if (record(ctx.refs, w)) return [cardPart(w, ctx), rest];
       const team = LINEAR_ID.exec(w)?.[1];
       const prefix = team && team !== 'INT' && record(ctx.teams, team);
-      if (prefix) return out(prefix + w, w) + rest;
+      if (prefix) return [{ href: prefix + w, shown: w }, rest];
     }
-    return escText(word);
+    return [word];
+  }
+  function keyParts(file, word, ctx) {
+    const id = prefixes(word).find((w) => record(ctx.current, `${file}/${w}`));
+    return id ? [{ key: `${file}/${id}`, was: id }, word.slice(id.length)] : [...wordParts(file, ctx), '/', ...wordParts(word, ctx)];
   }
 
   // docs/adr/2026-12-08-0741-the-page-draws-stored-refs-short-on-the-boards-repo.md
@@ -126,32 +151,57 @@
     const prefix = linear && record(ctx.teams || {}, ref.project);
     const url = !linear ? `https://github.com/${ref.project}/${ref.type === 'pr' ? 'pull' : 'issues'}/${ref.id}` : prefix ? prefix + long : null;
     const key = record(ctx.tickets || {}, long);
-    if (key && key !== ctx.key) return taskLink(key, shown, record(ctx.lanes || {}, key), { base: ctx.base || '' });
-    return url ? out(url, shown) : escText(shown);
+    if (key && key !== ctx.key) return { key, shown };
+    return url ? { href: url, shown } : shown;
   }
 
   // A bare #n that reads as a hex colour stays text.
   const colour = (n) => n.startsWith('0') || n.length === 6 || n.length === 8;
 
-  // Plain text in, escaped HTML out, with each ref linked.
-  function linkText(text, ctx = {}) {
+  function partsOf(text, ctx) {
     const s = String(text ?? '');
-    let html = '';
+    const parts = [];
     let at = 0;
     for (const m of s.matchAll(TOKEN)) {
-      const [all, placed, url, owner, name, n, bare, word] = m;
-      html += escText(s.slice(at, m.index));
+      const [all, placed, url, owner, name, n, bare, word, id] = m;
+      parts.push(s.slice(at, m.index));
       at = m.index + all.length;
       const stored = placed && ctx.stored?.[placed - 1];
-      if (placed) html += stored ? storedRef(stored, ctx) : escText(all);
-      else if (url) html += urlLink(url);
+      if (placed) parts.push(stored ? storedRef(stored, ctx) : all);
+      else if (url) parts.push(...urlParts(url));
       else if (name) {
         const repo = owner ? `${owner}/${name}` : record(ctx.repos, name);
-        html += repo ? out(prUrl(repo, n), all) : escText(all);
-      } else if (bare) html += record(ctx.refs, all) ? cardLink(all, ctx) : record(ctx.prRepos, all) ? out(prUrl(ctx.prRepos[all], bare), all) : ctx.repo && !colour(bare) ? out(prUrl(ctx.repo, bare), all) : escText(all);
-      else html += wordLink(word, ctx);
+        parts.push(repo ? { href: prUrl(repo, n), shown: all } : all);
+      } else if (bare) {
+        const repo = record(ctx.prRepos, all) || (!colour(bare) && ctx.repo);
+        parts.push(record(ctx.refs, all) ? cardPart(all, ctx) : repo ? { href: prUrl(repo, bare), shown: all } : all);
+      } else parts.push(...(id ? keyParts(word, id, ctx) : wordParts(word, ctx)));
     }
-    return html + escText(s.slice(at));
+    return [...parts, s.slice(at)];
+  }
+  const shownOf = (part, ctx) => (typeof part === 'string' ? part : part.shown || record(ctx.current || {}, part.key) || part.was);
+  // Plain text in, escaped HTML out, with each ref linked.
+  const linkText = (text, ctx = {}) => partsOf(text, ctx).map((p) => (typeof p === 'string' ? escText(p)
+    : p.href ? anyLink(p.href, p.shown)
+    : p.shown ? taskLink(p.key, p.shown, record(ctx.lanes || {}, p.key), { base: ctx.base || '' })
+    : cardRef(p.key, ctx, { was: p.was }))).join('');
+  // The same for text inside a button or another link, which can't hold one: each card its current ref and lane ring in a
+  // span that carries its key, every other ref as text.
+  const refParts = (parts, ctx) => parts.map((p) => (p.key
+    ? `<span class="task-ref" data-task="${encodeURIComponent(p.key)}">${esc(shownOf(p, ctx))}${laneRing(record(ctx.lanes || {}, p.key))}</span>`
+    : escText(shownOf(p, ctx)))).join('');
+  const refText = (text, ctx = {}) => refParts(partsOf(text, ctx), ctx);
+  // The same as unescaped words, for a title, an aria label or textContent: each card its current ref.
+  const wordsOf = (parts, ctx) => parts.map((p) => shownOf(p, ctx)).join('');
+  const refWords = (text, ctx = {}) => wordsOf(partsOf(text, ctx), ctx);
+  // What the board search matches a text on: its words as shown, then as stored, so a card's old id still finds it.
+  const searchText = (text, ctx = {}) => `${refWords(text, ctx)}\n${text ?? ''}`;
+  // A live status line (ui-progress-bar.js counted) whose words may name cards: the words up to its last card are drawn
+  // once, and a recount rewords only what follows.
+  function countedText(cls, words, since, ctx = {}, dot = globalThis.BoardUI.iconText('pulse', 'current', '')) {
+    const parts = partsOf(words, ctx);
+    const named = parts.findLastIndex((p) => p.key) + 1;
+    return globalThis.BoardUI.counted(cls, wordsOf(parts.slice(named), ctx), since, dot + refParts(parts.slice(0, named), ctx));
   }
 
   const TAG = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/g;
@@ -210,5 +260,5 @@
     return res + (keep ? tail : linkRun(tail, ctx));
   }
 
-  Object.assign(globalThis.BoardUI, { linkContext, ringKeys, ringLanes, laneRing, taskLink, cardRef, linkText, linkHtml, mapText, opensHere, anyLink });
+  Object.assign(globalThis.BoardUI, { linkContext, linkContexts, ringKeys, ringLanes, laneRing, taskLink, cardRef, linkText, refText, refWords, searchText, countedText, linkHtml, mapText, opensHere, anyLink });
 })();

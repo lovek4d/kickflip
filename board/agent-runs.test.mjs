@@ -176,10 +176,10 @@ test("a run's Activity is one timeline: each step tagged Main or its subagent's 
   assert.match(all.steps, /<span class="chip act-lane tone-quiet">Main<\/span>/);
   assert.deepEqual([...all.chips.matchAll(/data-lane="([^"]*)" aria-pressed="(\w+)">([^<]*)</g)].map((m) => [m[1], m[2], plainText(m[3])]),
     [['all', 'true', 'All'], ['main', 'false', 'Main'], ['toolu_a', 'false', 'S1 State pass'], ['toolu_b', 'false', 'S2 Phone <pass>']]);
-  const one = ui.runActivity(steps, subagents, 'toolu_b');
+  const one = ui.runActivity(steps, subagents, { lane: 'toolu_b' });
   assert.deepEqual(dom(one.steps).map(([, t]) => t), ['S2 started Phone <pass>', 'S2 Looking at mods.'], 'a chip narrows it to its lane');
   assert.match(one.chips, /data-lane="toolu_b" aria-pressed="true"/);
-  assert.deepEqual(dom(ui.runActivity(steps, subagents, 'main').steps).map(([, t]) => t), ['Main Agent State pass']);
+  assert.deepEqual(dom(ui.runActivity(steps, subagents, { lane: 'main' }).steps).map(([, t]) => t), ['Main Agent State pass']);
   const plain = ui.runActivity([{ at: at(5), text: 'Building.' }], []);
   assert.deepEqual([plain.chips, plain.steps], ['', '<p class="act-step act-text">Building.</p>'], 'a run with no subagents reads as before');
 });
