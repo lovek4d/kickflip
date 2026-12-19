@@ -20,11 +20,11 @@ const url = 'https://acme.slack.com/archives/D2/p2000?thread_ts=1.1&cid=D2';
 test("a recommended reply is the orchestrator's private line whose footer sends it, then reads sending, sent or not sent with Retry", () => {
   const drawn = (recommend) => ui.threadMessages([{ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'Friday, once "the review" lands.', recommend: { id: 'r1', source: 'github', url, ...recommend } }]);
   const open = drawn({ state: 'open', by: 'Ann' });
-  // No Copy or Open message: the footer's last parts are the send and Don't send.
-  assert.match(text(open), /^Orchestrator Friday, once "the review" lands\. [^·]+ · Private · send external message · Don't send$/);
-  assert.match(open, /<button type="button" class="link-text" data-recommend-dismiss="r1">Don't send<\/button>/);
+  // No Copy or Open message: the footer's last parts are send ↗ and skip.
+  assert.match(text(open), /^Orchestrator Friday, once "the review" lands\. [^·]+ · Private · send · skip$/);
+  assert.match(open, /<button type="button" class="link-text" data-recommend-dismiss="r1">skip<\/button>/);
   assert.doesNotMatch(open, /Copy|Open message|data-copy-recommend/);
-  assert.match(open, /<button type="button" class="link-text" data-recommend-send="r1" data-to="GitHub" data-by="Ann" data-words="Friday, once &quot;the review&quot; lands\.">send external message <svg[^>]*class="link-arrow"/);
+  assert.match(open, /<button type="button" class="link-text send-tap" data-recommend-send="r1" data-to="GitHub" data-by="Ann" data-words="Friday, once &quot;the review&quot; lands\.">send <svg[^>]*class="link-arrow"/);
   assert.match(text(drawn({ state: 'sending' })), / · Private · sending…$/);
   assert.doesNotMatch(drawn({ state: 'sending' }), /data-recommend-dismiss/);
   const sent = drawn({ state: 'sent', sent: { at: '2026-12-08T10:07:00Z', url: 'https://github.com/o/r/pull/53#issuecomment-9' } });
@@ -33,7 +33,7 @@ test("a recommended reply is the orchestrator's private line whose footer sends 
   assert.doesNotMatch(text(sent), /Private/);
   assert.match(sent, /<a href="https:\/\/github\.com\/o\/r\/pull\/53#issuecomment-9" target="_blank" rel="noopener">Sent to GitHub <svg/);
   const failed = drawn({ state: 'failed' });
-  assert.match(text(failed), / · Private · not sent · Retry · Don't send$/);
+  assert.match(text(failed), / · Private · not sent · Retry · skip$/);
   assert.match(failed, /<button type="button" class="link-text" data-recommend-send="r1" data-retry="" data-to="GitHub" data-words="[^"]+">Retry<\/button>/);
   // One cleared, dismissed or replaced was never posted and sends no more.
   const gone = drawn({ state: 'gone' });

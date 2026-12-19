@@ -35,4 +35,12 @@ external message (e.g. gh reply). the footer should instead offer sending: '5:55
   reply is open, or after a failed send, the footer's last part is "Don't send", which posts `recommend-dismiss` with
   no confirm and waits until the board answers. It takes the place of the cross beside the card's Action needed, which
   is gone. A sending or sent reply offers no "Don't send".
+- **The footer's words are shorter, and send is orange.** The owner (12/18): "Send external message on external
+  message drafts should just show “send <up right arrow>” and it should be blue. “skip” for replacing don’t send". Then
+  (12/18): "Actually make it orange instead of blue, to align with action needed/next of reply". The open footer reads
+  "Private · send ↗ · skip", and after a failed send "Private · not sent · Retry · skip". "send ↗", its arrow too, takes
+  the `--color-notice` orange of Action needed and Next's Reply (`.link-text.send-tap`, `board/public/style.css`):
+  orange marks what the owner acts on now. "skip" and Retry keep the footer's grey. The taps, their confirm and their
+  events are unchanged; where this record says "Don't send" or "send external message" above, the footer now reads skip
+  and send ↗.
 - **Left out.** Editing the words before sending.

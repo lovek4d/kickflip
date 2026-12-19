@@ -637,7 +637,7 @@ BoardView.part((B) => {
     if (b.isConnected) b.parentElement.textContent = 'Private · sending…';
     try { await B.send('recommend-send', { key, id }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
   });
-  // Don't send turns the reply down, with no confirm. The button waits until the board answers.
+  // skip turns the reply down, with no confirm. The button waits until the board answers.
   B.on(B.root, 'click', (ev) => {
     const b = ev.target.closest('[data-thread] button[data-recommend-dismiss]');
     if (!b) return;

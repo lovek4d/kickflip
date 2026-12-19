@@ -87,8 +87,7 @@ button.chip { border: 0; }
 .status { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-quiet); display: inline-block; position: relative; }
 .status.progress { border-color: var(--color-notice); background: conic-gradient(var(--color-notice) 0 50%, transparent 50% 100%); }
 .status.review { border-color: var(--color-info); background: conic-gradient(var(--color-info) 0 75%, transparent 75% 100%); }
-.sub.agent { color: var(--color-notice); }
-.sub.next { color: var(--color-notice); }
+.sub.agent, .sub.next, .link-text.send-tap { color: var(--color-notice); }
 /* docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md */
 .card-owner-block, .card-blocked, .sub.next.info { color: var(--color-info); }
 /* docs/adr/2026-11-11-1200-every-lane-has-phases.md: a card's phase word, toned by who acts next (ui-cards.js PHASE_LOOK). */

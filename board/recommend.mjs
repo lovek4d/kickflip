@@ -3,7 +3,7 @@
 // owner's answer. It is stored on the task's item as one of its `recommends`, which the card reads as the owner's
 // Action needed, "Reply to <source> message", and written as the orchestrator's thread line carrying `recommend`, which
 // the page draws as private with its footer's send. It clears when the hub reads the owner's own later message at that
-// source (clearRecommends) or on the owner's Don't send (dismissRecommend).
+// source (clearRecommends) or on the owner's skip (dismissRecommend).
 // [The owner's confirmed tap sends a recommended reply](../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md):
 // the owner's Send posts it, as their own words, where the message was written (sendRecommend).
 import { appendCommand, appendThreadLine, loadItem, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
@@ -91,10 +91,10 @@ export async function clearRecommends(site, key, heard) {
 const stored = async (site, key, id) => ((await loadItem(site, key)).item.recommends || []).find((x) => x.id === id);
 const waiting = async (site, key, id) => (await stored(site, key, id)) || fail(`no recommended reply ${id} waits on ${key}`);
 
-// The owner's Don't send in the reply's footer: recommendation id needs no answer.
+// The owner's skip in the reply's footer: recommendation id needs no answer.
 export async function dismissRecommend(site, key, id, { sendId } = {}) {
   const r = await waiting(site, key, id);
-  if (r.sending) fail(`the recommended reply ${id} on ${key} is sending, so it takes no Don't send`);
+  if (r.sending) fail(`the recommended reply ${id} on ${key} is sending, so it takes no skip`);
   await takeOff(site, key, [r]);
   await appendCommand(site, key, { who: 'love', command: 'recommend-dismissed', text: `Dismissed ${respondLabel(r)}`, sendId });
 }

@@ -6474,7 +6474,7 @@ test("a script offer's Run sends only after a full hold, naming the script and i
 });
 
 // docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md
-test("an open recommended reply's Don't send turns it down with no confirm, waiting until the board answers", async () => {
+test("an open recommended reply's skip turns it down with no confirm, waiting until the board answers", async () => {
   const line = { ts: '2026-11-13T10:00:00Z', who: 'claude', text: 'Friday.', recommend: { id: 'r1', source: 'slack', url: 'https://acme.slack.com/archives/D2/p2000', state: 'open' } };
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/Z'], board: boardOf([workCard('Z', { lane: 'progress' })]), threads: { 'w/Z': [line] }, send: sends.send });

@@ -158,11 +158,11 @@
   // The orchestrator's recommended reply to a message (domain.mjs threadOf's recommend, with its state from
   // recommend-state.mjs) is private until the owner sends it: its footer's last part, by its state. Open's send and
   // failed's Retry carry what app-threads.js's confirm names and the words, which it sends unedited; both states offer
-  // Don't send, which turns the reply down.
-  const sendTap = (r, m, words, retry = false) => `<button type="button" class="link-text" data-recommend-send="${esc(r.id)}"${retry ? ' data-retry=""' : ''} data-to="${esc(VIA[r.source].slice(3))}"${r.by ? ` data-by="${esc(r.by)}"` : ''} data-words="${esc(m.text)}">${words}</button>`;
-  const dontSend = (r) => `<button type="button" class="link-text" data-recommend-dismiss="${esc(r.id)}">Don't send</button>`;
+  // skip, which turns the reply down. Open's send ↗ is orange (style.css .link-text.send-tap), Retry keeps the footer's colour.
+  const sendTap = (r, m, words, retry = false) => `<button type="button" class="link-text${retry ? '' : ' send-tap'}" data-recommend-send="${esc(r.id)}"${retry ? ' data-retry=""' : ''} data-to="${esc(VIA[r.source].slice(3))}"${r.by ? ` data-by="${esc(r.by)}"` : ''} data-words="${esc(m.text)}">${words}</button>`;
+  const dontSend = (r) => `<button type="button" class="link-text" data-recommend-dismiss="${esc(r.id)}">skip</button>`;
   const RECOMMEND_TAG = {
-    open: (r, m) => `Private · ${sendTap(r, m, `send external message ${LINK_ARROW}`)} · ${dontSend(r)}`,
+    open: (r, m) => `Private · ${sendTap(r, m, `send ${LINK_ARROW}`)} · ${dontSend(r)}`,
     sending: () => 'Private · sending…',
     sent: (r) => `<a href="${esc(r.sent.url)}" target="_blank" rel="noopener">Sent to ${esc(VIA[r.source].slice(3))} ${LINK_ARROW}</a>`,
     failed: (r, m) => `Private · not sent · ${sendTap(r, m, 'Retry', true)} · ${dontSend(r)}`,
