@@ -14,9 +14,10 @@ import { readUsageGate, pauseReason, heldFor } from '../shared/usage-gate.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
 import { ANSWERED, unlanded } from './domain.mjs';
 import { BoardError } from './checks.mjs';
-import { addItem, appendStatus, cardName, parseKey, setItem } from './cards.mjs';
-import { resolveQuestion, topicQuestions } from './questions.mjs';
-import { startBuilder } from './runs.mjs';
+import { addItem, appendStatus, cardName, loadItem, parseKey, setItem } from './cards.mjs';
+import { markWaiting, resolveQuestion, topicQuestions } from './questions.mjs';
+import { closeBuilders, startBuilder } from './runs.mjs';
+import { allowed } from './autonomous.mjs';
 import { boardConfig, editJSON, itemSources, readJSON, wavesDir, writeJSON } from './files.mjs';
 
 const recordsFile = (site) => path.join(site, 'data', 'arch-reviews.json');
@@ -102,7 +103,8 @@ export async function startReview(site, board, { now = new Date(), home = os.hom
 // `board.mjs arch file <key>`: each answered finding of the audit card becomes a card in its item file, titled with
 // the picked option's label, its detail, practice and the owner's note as notes, a Child of the audit card and blocked
 // by it, and its question resolved; a Skip pick resolves its question alone. A question with no answer yet stays.
-// Once none is left, the audit card closes as done. → {lines}
+// Once none is left, the audit card closes as done with the Close switch on (autonomous.mjs allowed), and otherwise waits
+// for the owner's Done, its run ended. → {lines}
 export async function fileFindings(site, key) {
   if (!(await readReviews(site)).some((r) => r.key === key)) fail(`${key} is not an architecture review's audit task`);
   const { file, id } = parseKey(key);
@@ -127,6 +129,18 @@ export async function fileFindings(site, key) {
   const left = (await topicQuestions(site, `item:${key}`)).asked.filter((x) => x.state !== 'resolved');
   if (left.length) return { lines: [...lines, `waiting: ${left.map((x) => x.id).join(', ')}`] };
   const filed = (await topicQuestions(site, `item:${key}`)).asked.filter((x) => /^Filed as /.test(x.resolved || '')).map((x) => x.resolved.slice(9, -1));
-  const closed = await setItem(site, key, { done: true, closing: ['findings-settled', { filed: filed.join(', ') }] });
-  return { lines: [...lines, ...closed.lines, `closed: ${await cardName(site, key)}`] };
+  const settled = { filed: filed.join(', ') };
+  const ref = await cardName(site, key);
+  if (await allowed(site, 'close')) {
+    const closed = await setItem(site, key, { done: true, closing: ['findings-settled', settled] });
+    return { lines: [...lines, ...closed.lines, `closed: ${ref}`] };
+  }
+  const { source, item } = await loadItem(site, key);
+  if (item.lane === 'done') return { lines };
+  if (item.waits_on_owner?.on !== 'close') {
+    await closeBuilders(source.dir, id, false);
+    await appendStatus(site, key, 'findings-settled', settled);
+    await markWaiting(site, key, 'close');
+  }
+  return { lines: [...lines, `${ref} waits for the owner's Done: Close is off in the board's Autonomous settings, so leave it to their tap`] };
 }

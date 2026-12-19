@@ -151,6 +151,8 @@ const dropUpload = async (f) => {
 };
 
 const readQueue = () => readJSON(ROUTE_QUEUE, { queue: [] }).queue;
+// The request waiting under id, which stays queued until its board has answered (file below), or undefined.
+export const queuedRequest = (id) => readQueue().find((q) => q.id === id);
 // The lock covers each change to the queue file, never a Haiku call, which outlasts its stale age.
 const changeQueue = (fn) => withFileLock(ROUTE_QUEUE, () => saveJSON(ROUTE_QUEUE, { queue: fn(readQueue()) }));
 

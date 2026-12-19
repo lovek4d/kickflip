@@ -72,6 +72,7 @@ import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement } from './questions.mjs';
+import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
 import { runsOf, settleRuns, trackRun } from './run-figures.mjs';
@@ -1062,15 +1063,15 @@ const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', 
 // A start's refusal by a hold, a pause or a busy host, which a Todo card's pull or Implement tap waits out (leaveReady).
 const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
 
-// A build marks an open card building first, refusing as item set --status building does
-// (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
+// A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
+// Every build start but the owner's tap asks that a Todo card read Ready (ready-gate.mjs).
 // dispatch marks the record open before its agent runs: 'tap' for the owner's Build tap, 'hub' for the board
 // server's pull or planner, 'session' for a session's --dispatch
 // (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md). A builder's own start takes that record up,
-// keeping its kind, Claude model and worktree, restarted at now, undispatched. A session's dispatch
+// keeping its kind, Claude model and worktree, undispatched. A session's dispatch
 // leaves a record the tap or the pull opened as it is; a session's start or dispatch on one a live headless builder took
-// up refuses (docs/adr/2026-12-10-0945-a-session-starts-no-builder-beside-the-hubs.md); a start under another agent name
-// refuses until main's tap-opened record is taken up (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md,
+// up refuses (docs/adr/2026-12-10-0945-a-session-starts-no-builder-beside-the-hubs.md); one under another agent name
+// until main's tap-opened record is taken up (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md,
 // docs/adr/2026-11-03-0513-the-session-opens-the-builder-record-when-it-dispatches-an-agent.md,
 // docs/adr/2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark.md).
 // A build's start clears the card's Next.
@@ -1123,6 +1124,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // or whose session it recorded since the record last started or closed), or a handed-back build. With none, nothing
   // was launched, and a start would show a build that isn't running.
   if (boardBuild && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key, agent))) fail(NO_LAUNCH(key));
+  if (site && !dir && dispatch !== 'tap' && !review) await refuseUnready(site, key, { agent, kind: given, writes: before?.writes });
   const pick = takeUp && asked === 'build' ? { kind: providerOf(takeUp.kind), model: takeUp.model, reason: { tap: "The owner's Build tap picked it.", hub: "The board's pull picked it." }[takeUp.dispatched] ?? "The session's dispatch picked it." } : build ? builderPick({ card: was ?? {} }) : null;
   if (pick && asked !== 'build' && asked !== pick.kind) fail(`--kind ${asked}: ${pick.kind} builds now. ${pick.reason} Pass --kind ${pick.kind}, or --kind build.`);
   const k = pick ? pick.kind : asked;
@@ -1174,7 +1176,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     } else wt = kept;
   } catch (e) {
     // A worktree that can't be made leaves the card unstarted, as it was.
-    if (marking) await restoreLane(site, key, was);
+    if (marking) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase']);
     throw e;
   }
   await keepPastRun(file, before);
@@ -1248,7 +1250,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     } catch (e) {
       // A hold that began since tapRefusals read the gate.
       if (e.hold && !leftTodo((await loadItem(site, key)).item)) return await leaveReady(site, key, e.message);
-      if (held) await restoreHold(site, key, held);
+      if (held) await restore(site, key, held);
       throw e;
     }
   } catch (e) {
@@ -1648,16 +1650,10 @@ export async function cutOffBuilds(site) {
   return out;
 }
 
-// A tapped build that failed to start puts back the hold the tap cleared.
-async function restoreHold(site, key, was) {
+// A build that failed to start puts back its card's lane, or the hold its tap cleared.
+async function restore(site, key, was, fields = Object.keys(was)) {
   const { source, itemFile, item } = await loadItem(site, key);
-  for (const field of Object.keys(was)) if (was[field] === undefined) delete item[field]; else item[field] = was[field];
-  await writeJSON(source.file, itemFile);
-}
-
-async function restoreLane(site, key, was) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  for (const field of ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase']) if (was[field] === undefined) delete item[field]; else item[field] = was[field];
+  for (const field of fields) if (was[field] === undefined) delete item[field]; else item[field] = was[field];
   await writeJSON(source.file, itemFile);
 }
 

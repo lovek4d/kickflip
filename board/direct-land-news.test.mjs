@@ -7,7 +7,7 @@ import { at, bin, home, read, write, git, commit, scratchRepo, boardWorktree as 
 test("words passed to a running builder while its direct land's tests run refuse the land before main moves, delivering them, and the next done lands", async () => {
   const repo = scratchRepo();
   launched('orch', 'w/A1');
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one' }] });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one', phase: 'ready' }] });
   const manifest = read(at('kickflip', 'manifest.json'));
   manifest.sites.orch.owner = { repo };
   write(at('kickflip', 'manifest.json'), manifest);

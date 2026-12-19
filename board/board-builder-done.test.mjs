@@ -13,7 +13,7 @@ import { boardWith, bin, home, at, site, write, read, run, board, wave, question
 // finishes it; done(id) finishes it again.
 function pushBoard() {
   const repo = scratchRepo();
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one' }, { id: 'A2', title: 'feat: two' }, { id: 'A3', title: 'feat: three' }] });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one', phase: 'ready' }, { id: 'A2', title: 'feat: two', phase: 'ready' }, { id: 'A3', title: 'feat: three', phase: 'ready' }] });
   const origin = path.join(home, 'origin.git');
   git(home, 'init', '--quiet', '--bare', origin);
   // docs/adr/2026-11-16-1930-test-repos-run-no-background-git-maintenance.md: a push otherwise starts one in origin.
@@ -304,7 +304,7 @@ test('builder verified on a handed-back build finishes the card in the same step
 // docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
 test("builder done with no calls on a build that changes the page hands back for the orchestrator's check, and builder verified lands it; a change off the page lands as before", async () => {
   const repo = scratchRepo();
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'fix: one' }, { id: 'A2', title: 'fix: two' }, { id: 'A3', title: 'fix: three' }] });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'fix: one', phase: 'ready' }, { id: 'A2', title: 'fix: two', phase: 'ready' }, { id: 'A3', title: 'fix: three', phase: 'ready' }] });
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   commit(worktree(), 'board/public/style.css', 'a { color: red; }\n', 'fix: red links\n\nRefs: A1');
   const main = git(repo, 'rev-parse', 'main');

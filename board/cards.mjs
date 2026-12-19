@@ -25,6 +25,7 @@ import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
+import { backInTodo } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
 export { retryTicketMove } from './task-ticket.mjs';
@@ -663,16 +664,17 @@ export async function checkAsk(site, eventId, name = '--from-ask') {
 }
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-// A card's stored lane (todo, progress, review, done), written only here, with lane_at; a move to Done writes closed_at
-// and a move out of it reopened_at, which the next move to Done clears; a move to Done drops the briefs it still owes.
-// docs/adr/2026-11-11-1200-every-lane-has-phases.md: the card's phase in the lane is written with it (setPhase), phase
-// when given, else what the move says: a card coming back to Todo from another lane is ready, as a build left it, one
-// staying in Todo keeps its phase, a build's start reads reading, a close merged when one of its PRs merged or it landed
-// (landed) and closed otherwise, and In Review's waits for the board's settle pass (domain.mjs movesOf). → the lane it
-// left, undefined for a card never placed.
+// A card's stored lane (todo, progress, review, done), written only here, with lane_at. A move to Done writes closed_at
+// and drops the briefs still owed; one out of it writes reopened_at, which the next close clears.
+// docs/adr/2026-11-11-1200-every-lane-has-phases.md: its phase is written with the lane (setPhase), the one given, else:
+// back in Todo the phase it left (todo_phase), staying there its own, a build's start reading, a close merged when a PR
+// of its merged or it landed (landed), else closed; In Review's waits for the settle pass (domain.mjs movesOf).
+// → the lane it left, undefined for a card never placed.
 export function placeIn(item, to, now = new Date().toISOString(), phase = movedPhase(item, to)) {
   if (!LANES[to]) throw new Error(`no lane "${to}"`);
   const from = item.lane;
+  if (to === 'todo') delete item.todo_phase;
+  else if (!leftTodo(item) && item.phase) item.todo_phase = item.phase;
   setPhase(item, to, phase);
   item.lane = to;
   item.lane_at = now;
@@ -681,7 +683,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   return from;
 }
 function movedPhase(item, to, landed = false) {
-  if (to === 'todo') return leftTodo(item) ? 'ready' : item.phase ?? null;
+  if (to === 'todo') return leftTodo(item) ? backInTodo(item) : item.phase ?? null;
   if (to === 'progress') return 'reading';
   if (to === 'done') return landed || storedPRs(item).some((p) => p.merged_at) ? 'merged' : 'closed';
   return null;
@@ -961,8 +963,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (relate !== undefined) item.related = [...new Set([...(item.related || []).map((r) => depKey(file, r)), ...relating])];
   const unrelating = unrelate === undefined ? [] : await relatedKeys(site, key, unrelate, '--unrelate');
   if (unrelate !== undefined) unlink = await unrelateCards(site, key, item, unrelating);
-  // The cards that get a line from this call: each it links or unlinks, and, as it leaves New, the ones its held
-  // Related to lines go to (postHeldLinks).
+  // The cards this call writes a line on: each it links or unlinks, and those postHeldLinks writes to.
   const relatedBefore = [...linked?.related || []];
   const relatedAfter = related !== undefined ? (item.related || []).map((r) => depKey(file, r)) : [...relatedBefore.filter((k) => !unrelating.includes(k)), ...relating];
   // The owner's tap (blockItem) writes its own line (tapLine, or by's lines for a blocker) where the orchestrator's reply
@@ -992,7 +993,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const unpicked = (start || phase === 'ready') && site ? await unpickedPrototype(site, key) : null;
   if (unpicked) fail(`${key} has no take picked: the owner's answer to ${unpicked.id} picks none${unpicked.note ? ` ("${clip(unpicked.note)}")` : ''}, so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked`);
   const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
-  const lastLine = done ?closingLine(site, key, merged, said, boardRepoOf(site, itemFile), closing) : null;
+  const lastLine = done ? closingLine(site, key, merged, said, boardRepoOf(site, itemFile), closing) : null;
   if (merged) item.prs = markedMerged(item, merged, boardRepoOf(site, itemFile));
   // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had
   // while it was open, as the owner's own Done does one left on it since.

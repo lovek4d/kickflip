@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { closeCard, at, site, write, read, lines, board, wave, launched } from './board-fixture.mjs';
+import { closeCard, at, site, write, read, lines, board, wave, launched, readied } from './board-fixture.mjs';
 import { moveCard } from './store.mjs';
 import { footerOf, buildBoard, movesOf, PHASES } from './domain.mjs';
 
@@ -37,6 +37,7 @@ test('item add and item set take --phase, store it as phase, and refuse --state 
 
 test("--phase sets only a Todo card's phase", async () => {
   assert.equal((await board('item', 'add', 'audit/B2', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: two', '--phase', 'grilling')).code, 0);
+  readied('audit/B2');
   launched('audit', 'audit/B2');
   assert.equal((await board('builder', 'start', 'audit/B2', '--site', 'audit', '--kind', 'claude')).code, 0);
   const r = await board('item', 'set', 'audit/B2', '--site', 'audit', '--phase', 'grilling');

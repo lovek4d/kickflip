@@ -16,7 +16,7 @@ test('only the board stages a card: item set and item add refuse --phase staging
   const refused = '--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split of a staged task; pass ready, discussing, grilling, prototyping or researching\n';
   assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'staging'), { code: 1, out: '', err: refused });
   assert.deepEqual(await board('item', 'add', 'w/B1', '--site', 'orch', '--relate', 'w/A1', '--title', 'B', '--phase', 'staging'), { code: 1, out: '', err: refused });
-  assert.equal(item().phase, undefined);
+  assert.equal(item().phase, 'ready', 'left as it was');
   assert.equal(item('B1'), undefined);
 });
 
@@ -92,7 +92,7 @@ test("item add and item set --from-ask refuse a Quick build ask, or one with an 
     assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--title', 'fix: q1', '--from-ask', 'eq', '--text', 'Filed.', '--phase', phase, '--size', 'small', '--notes', 'Fit it.'), { code: 1, out: '', err: refused('eq') });
     assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--from-ask', 'eb', '--text', 'Filed.', '--phase', phase, '--size', 'small'), { code: 1, out: '', err: refused('eb') });
   }
-  assert.deepEqual([item('Q1'), item().phase, item().from_ask], [undefined, undefined, undefined]);
+  assert.deepEqual([item('Q1'), item().phase, item().from_ask], [undefined, 'ready', undefined], 'nothing filed, the task left as it was');
 });
 
 // docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md

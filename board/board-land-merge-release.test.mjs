@@ -160,7 +160,7 @@ test("merge takes every PR on a card across repos in its order, refusing while a
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md
 test('land refuses a release task in a repo with no .kickflip/release, landing and tagging nothing', async () => {
   const repo = scratchRepo();
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'chore(release): A1' }] });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'chore(release): A1', phase: 'ready' }] });
   commit(repo, 'package.json', JSON.stringify({ name: 'x', version: '0.1.0' }) + '\n', 'chore(release): 0.1.0');
   const manifest = read(at('kickflip', 'manifest.json'));
   manifest.sites.orch.owner = { repo };
@@ -181,7 +181,7 @@ test('land refuses a release task in a repo with no .kickflip/release, landing a
 test("a repo's .kickflip/release replaces land's release: check before landing refuses it, and ship runs after main reaches origin while Run release script is on", async () => {
   const repo = scratchRepo();
   const ids = ['A1', 'A2', 'A3', 'A4'];
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: ids.map((id) => ({ id, title: `chore(release): ${id}` })) });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: ids.map((id) => ({ id, title: `chore(release): ${id}`, phase: 'ready' })) });
   const origin = path.join(home, 'origin.git');
   git(home, 'init', '--quiet', '--bare', origin);
   git(repo, 'remote', 'add', 'origin', origin);
@@ -268,7 +268,7 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
 test("a board checks a release with the repo's .kickflip/release until its site holds its own scripts/release, which then checks and ships it", async () => {
   const { writeScript } = await import('./build-script.mjs');
   const repo = scratchRepo();
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: ['A1', 'A2'].map((id) => ({ id, title: `chore(release): ${id}` })) });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: ['A1', 'A2'].map((id) => ({ id, title: `chore(release): ${id}`, phase: 'ready' })) });
   const origin = path.join(home, 'origin.git');
   git(home, 'init', '--quiet', '--bare', origin);
   git(repo, 'remote', 'add', 'origin', origin);
@@ -310,7 +310,7 @@ test("a board checks a release with the repo's .kickflip/release until its site 
 // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md
 test("a Merge tap's finish that joins a release card's land returns once that land records its landed commit, though the release holds the card in In Review, and lands nothing again", async (t) => {
   const repo = scratchRepo();
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'chore(release): A1' }] });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'chore(release): A1', phase: 'ready' }] });
   write(path.join(repo, '.kickflip', 'release'), '#!/bin/sh\necho "$1 ok"\n');
   fs.chmodSync(path.join(repo, '.kickflip', 'release'), 0o755);
   write(path.join(repo, 'package.json'), { name: 'x', private: true });

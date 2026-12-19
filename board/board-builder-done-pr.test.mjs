@@ -413,7 +413,7 @@ test("on Draft PR or Ready PR, a hub card branches from origin's main, and its f
   const ghDir = path.join(home, 'gh');
   const { origin, folder } = hubBoard();
   const titles = { A1: 'feat: one', A2: 'feat: two' };
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: titles.A1 }, { id: 'A2', title: titles.A2 }] });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: titles.A1, phase: 'ready' }, { id: 'A2', title: titles.A2, phase: 'ready' }] });
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
   const b = (...args) => boardWith(['--site', 'orch', ...args], env);
   for (const id of ['A1', 'A2']) launched('orch', `w/${id}`);

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, issueEdit, issueEditRun, issueEdits, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
-import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
+import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, readied, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
@@ -137,7 +137,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   const stateOf = (id) => world.teams[0].states.find((s) => s.id === world.issues[id].state).name;
   // builder start's move of the ticket reaches Linear through the global fetch, not the CLI's injected one.
   t.mock.method(globalThis, 'fetch', linear.fetch);
-  const start = (id) => { launched('audit', `audit/${id}`); return cli('builder', 'start', `audit/${id}`, '--kind', 'claude'); };
+  const start = (id) => { readied(`audit/${id}`); launched('audit', `audit/${id}`); return cli('builder', 'start', `audit/${id}`, '--kind', 'claude'); };
   const said = (line) => out.slice(-4).includes(line);
   const moves = [
     ['B2', null, 'ENG-101', 'In Progress', 'Moved ENG-101 to In Progress on Linear'], ['B2', ['--pr', '5'], 'ENG-101', 'In Review', 'Moved ENG-101 to In Review on Linear'],
@@ -254,6 +254,7 @@ test("a board still on Linear after Hub's key went refuses new tickets and links
     assert.equal(err.at(-1), noKey);
   }
   assert.equal(fs.readFileSync(waveFile, 'utf8'), before);
+  readied('audit/B2');
   launched('audit', 'audit/B2');
   for (const [run, said] of [[() => cli('builder', 'start', 'audit/B2', '--kind', 'claude'), "Couldn't move ENG-101 to In Progress on Linear: Hub has no Linear key"],
     [() => cli('item', 'set', 'audit/B2', '--pr', '9'), "Couldn't move ENG-101 to In Review on Linear: Hub has no Linear key"], [() => close('B2', 'Done.'), "Couldn't close ENG-101 on Linear: Hub has no Linear key"]]) {

@@ -535,7 +535,7 @@ export const TOOLS = {
       confirmed: TEXT('the owner\'s words, for a task with manual steps'),
     },
   }),
-  arch_file: tool('arch file', "Turns an architecture review audit task's answered findings into child tasks, resolving each question; closes the audit task once none waits. Prints a filed, skipped or waiting line each.", {
+  arch_file: tool('arch file', "Turns an architecture review audit task's answered findings into child tasks, resolving each question; once none waits, closes the audit task with the Close switch on, else leaves it for the owner's Done. Prints a filed, skipped or waiting line each.", {
     args: ['key'], properties: { key: KEY },
   }),
   remind: tool('remind', "A one-shot reminder the owner asked for in words: the board pushes once when the task is Done (done) or needs the owner (needs-you). cancel takes it off.", {

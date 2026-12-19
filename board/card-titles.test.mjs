@@ -59,7 +59,7 @@ test('item add, item set and item triage --title take a --ref, writing it in ful
 });
 
 test("builder start refuses a build of a card whose title isn't a Conventional subject, naming item set --title, and leaves it in Todo", async () => {
-  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'ask(board): why?' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', phase: 'ready' }, { id: 'A2', title: 'ask(board): why?', phase: 'ready' }] });
   assert.deepEqual(await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build'), { code: 1, out: '',
     err: `w/A1's title "One" ${shape}; retitle it with item set w/A1 --title "<type>(<scope>): <summary>" before it goes into In Progress\n` });
   assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A2', '--kind', 'build')).err, /^w\/A2's title "ask\(board\): why\?" is an ask, which is answered, not built; retitle it/);

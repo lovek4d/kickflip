@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, until } from '../shared/test-helpers.mjs';
-import { home, at, site, write, read, lines, run, runAsync, board, closeCard, wave, launched, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents } from './board-fixture.mjs';
+import { home, at, site, write, read, lines, run, runAsync, board, closeCard, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents } from './board-fixture.mjs';
 
 test('item add records creation on a card placed in Todo, and refuses a taken id, an unknown dep, or a --summary', async () => {
   const before = Date.now();
@@ -79,7 +79,7 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal(typeof arrived, 'string');
   assert.equal(typeof handed, 'string');
   assert.equal(typeof nextAt, 'string');
-  assert.deepEqual(edited, { id: 'A1', title: 'feat: one', lane: 'review', next: 'Run tests', prs: [{ number: 42 }] });
+  assert.deepEqual(edited, { id: 'A1', title: 'feat: one', lane: 'review', next: 'Run tests', prs: [{ number: 42 }], todo_phase: 'ready' });
   for (const [key, route, file] of [['w/A1', 'orch', at('waves', 'w', 'wave.json')], ['audit/A1', 'audit', site('audit', 'data', 'items.json')]]) {
     assert.equal((await board('item', 'set', key, '--site', route, '--blocked')).code, 0);
     assert.equal(read(file).items[0].held, true);
@@ -98,7 +98,7 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--clear-next')).code, 0);
   const { lane_at, closed_at, review_since: _r, handed_over_at: _o, held_at: _h, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
   assert.equal(closed_at, lane_at);
-  assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }] });
+  assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }], todo_phase: 'ready' });
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'audit', '--blocked')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--phase', 'shipped')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--pr', 'abc')).code, 1);
@@ -585,8 +585,8 @@ test('a write that would leave a built card In Progress with nothing building an
 test('item set refuses to start a blocked item, and finishing a dep prints, threads and emits each unblocking once', async () => {
   write(at('waves', 'd', 'wave.json'), { items: [
     { id: 'A1', title: 'feat: one', lane: 'progress' },
-    { id: 'A2', title: 'feat: two', deps: ['A1'] },
-    { id: 'A3', title: 'feat: three', deps: ['A1', 'A2'] },
+    { id: 'A2', title: 'feat: two', phase: 'ready', deps: ['A1'] },
+    { id: 'A3', title: 'feat: three', phase: 'ready', deps: ['A1', 'A2'] },
     { id: 'A4', title: 'feat: four', lane: 'done', deps: ['A1'] },
     { id: 'A5', title: 'feat: five', deps: ['d/A3'] },
   ] });
@@ -638,7 +638,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
 test('a hand-back unblocks nothing, and closing a handed-back card unblocks as usual', async () => {
   write(at('waves', 'd', 'wave.json'), { items: [
     { id: 'A1', title: 'feat: one', lane: 'progress' },
-    { id: 'A2', title: 'feat: two', deps: ['A1'] },
+    { id: 'A2', title: 'feat: two', phase: 'ready', deps: ['A1'] },
   ] });
   const unblocked = (r) => r.out.split('\n').filter((l) => l.startsWith('unblocked'));
   for (const id of ['A1', 'A2']) launched('orch', `d/${id}`);
@@ -660,8 +660,8 @@ test('a hand-back unblocks nothing, and closing a handed-back card unblocks as u
 test('an owner-blocked item stays blocked when its dep finishes, and never starts until --unblocked unblocks it', async () => {
   write(at('waves', 'd', 'wave.json'), { items: [
     { id: 'A1', title: 'feat: one', lane: 'progress' },
-    { id: 'A2', title: 'feat: two', deps: ['A1'] },
-    { id: 'A3', title: 'feat: three', held: true, deps: ['A1'] },
+    { id: 'A2', title: 'feat: two', phase: 'ready', deps: ['A1'] },
+    { id: 'A3', title: 'feat: three', phase: 'ready', held: true, deps: ['A1'] },
   ] });
   const start = (key) => { launched('orch', key); return board('builder', 'start', key, '--site', 'orch', '--kind', 'claude'); };
   const items = () => read(at('waves', 'd', 'wave.json')).items;
@@ -688,7 +688,7 @@ test('an owner-blocked item stays blocked when its dep finishes, and never start
 });
 
 test('--blocked-until takes a time, read as local time without an offset and stored as UTC, a block of its own and not the owner\'s; a past time is refused, any other words stay a condition, and "" clears it', async () => {
-  write(at('waves', 'd', 'wave.json'), { items: [{ id: 'A1', title: 'feat: one', lane: 'todo' }] });
+  write(at('waves', 'd', 'wave.json'), { items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] });
   const item = (id = 'A1') => read(at('waves', 'd', 'wave.json')).items.find((it) => it.id === id);
   const later = new Date(Date.now() + 2 * 86_400_000);
   const pad = (n) => String(n).padStart(2, '0');
@@ -736,13 +736,14 @@ test("a build's start takes a prototype pick's note as guidance, and refuses whi
   assert.equal(lane(), 'progress');
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit'), [], 'the start writes only its records');
 
-  // Back in Todo, unstarted, as a launch that failed leaves it.
+  // Back in Todo at Ready, unstarted, as a launch that failed leaves it.
   const back = read(at('waves', 'w', 'wave.json'));
   back.items[0].lane = 'todo';
   write(at('waves', 'w', 'wave.json'), back);
+  readied('w/A1');
   fs.rmSync(at('waves', 'w', 'agents', 'A1.json'));
   answer('q2', null, 'Neither: try a darker moon');
-  assert.deepEqual(await start(), { code: 1, out: '', err: 'w/A1 has no take picked: the owner\'s answer to q2 picks none ("Neither: try a darker moon"), so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked\n' });
+  assert.match((await start()).err, /^w\/A1 reads prototyping, not ready, so no build starts on it/);
   assert.equal(lane(), 'todo');
   assert.equal((await start('--confirmed', 'try a darker moon')).code, 2);
   answer('q2', 'B');
@@ -758,6 +759,7 @@ test('intake handoff is gone: the orchestrator sorts new tasks itself', async ()
 });
 
 test('item relate-ask folds an ask into an item with one summary line, ask unfold and item set --from-ask move it back out', async () => {
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one' }] });
   const r = await board('item', 'relate-ask', 'e1', 'w/A1', '--summary', 'Asked to keep the header spacing', '--site', 'orch');
   assert.equal(r.code, 0);
   assert.deepEqual(read(site('orch', 'data', 'ask-links.json')), { links: { e1: 'w/A1' } });
@@ -867,6 +869,7 @@ test('ask move drops the card an ask became when it has not started, and refuses
   await board('item', 'set', 'w/A1', '--from-ask', 'e2', '--phase', 'grilling', '--site', 'orch', '--text', 'Filed.');
   await board('item', 'add', 'w/A2', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'feat: two', '--site', 'orch');
   await board('item', 'set', 'w/A2', '--from-ask', 'e3', '--phase', 'grilling', '--site', 'orch', '--text', 'Building it.');
+  readied('w/A2');
   launched('orch', 'w/A2');
   const started = await board('builder', 'start', 'w/A2', '--site', 'orch', '--kind', 'claude');
   assert.equal(started.code, 0, started.err);
@@ -1055,7 +1058,7 @@ test('item set --done is refused as an unknown flag, and closes nothing', async 
 test('item set blocks a card until a condition with a reason, refuses its start while it holds, and clearing it threads and emits card-unblocked once', async () => {
   write(at('waves', 'd', 'wave.json'), { items: [
     { id: 'A1', title: 'feat: one', lane: 'progress' },
-    { id: 'A2', title: 'feat: two', phase: 'staging' },
+    { id: 'A2', title: 'feat: two', phase: 'ready' },
     { id: 'A3', title: 'feat: three', deps: ['A1'] },
   ] });
   const item = (id) => read(at('waves', 'd', 'wave.json')).items.find((i) => i.id === id);

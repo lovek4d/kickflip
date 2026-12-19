@@ -74,7 +74,7 @@ test("a land excused by main's own failing test lands and files main's fix once,
 
   // A second land excused by the same failure finds that ask open and files none.
   const wave = read(at('waves', 'w', 'wave.json'));
-  wave.items.push({ id: 'A2', title: 'feat: two' });
+  wave.items.push({ id: 'A2', title: 'feat: two', phase: 'ready' });
   write(at('waves', 'w', 'wave.json'), wave);
   assert.equal((await onOrch('builder', 'start', 'w/A2', '--worktree', '--repo', repo)).code, 0);
   commit(at('kickflip', 'worktrees', 'orch', 'A2'), 'shared/list.mjs', "// The bad names, again.\nexport const bad = ['old'];\n", 'feat: two\n\nRefs: A2');
@@ -88,7 +88,7 @@ test("a land excused by main's own failing test lands and files main's fix once,
 // Card id is built with a change that leaves main's failure as it is, and its land, excused by it, goes on.
 async function excused(repo, id) {
   const wave = read(at('waves', 'w', 'wave.json'));
-  wave.items.push({ id, title: `feat: ${id}` });
+  wave.items.push({ id, title: `feat: ${id}`, phase: 'ready' });
   write(at('waves', 'w', 'wave.json'), wave);
   assert.equal((await onOrch('builder', 'start', `w/${id}`, '--worktree', '--repo', repo)).code, 0);
   commit(at('kickflip', 'worktrees', 'orch', id), 'shared/list.mjs', `// The bad names, by ${id}.\nexport const bad = ['old'];\n`, `feat: ${id}\n\nRefs: ${id}`);

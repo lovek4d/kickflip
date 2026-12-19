@@ -34,7 +34,7 @@
 //                                preview-frame.js script (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md)
 //   GET  /...                    the site's public/, then this template's public/, then the
 //                                starter's, then ../shared for colors.css (directories serve index.html; in .html, each <!--header {…}-->
-//                                becomes public/ui-page-header.js's header({…}), then {{title}} board.json's title).
+//                                becomes ui-page-header.js's header({…}), then {{title}} board.json's title).
 //                                A page's relative .js and .css links gain ?v=<version>; a file asked for by its
 //                                current version caches for a year, anything else revalidates by ETag. Every
 //                                text response, the API's included, is gzipped when the request accepts it;
@@ -42,8 +42,7 @@
 //   GET  /api/board              the board's title (board.json's, as the page shows it), the hub's reviewer list
 //                                [{id, name, slack_user, github, picked}], picked for this board's picks, the Block sheet's
 //                                holdChoices [{value, label, ms}] (../hub/duration.mjs CHOICES, ms each one's length, null for Forever;
-//                                the page words when it ends), and lanes of those items, with
-//                                data/pr-slack.json's PR links,
+//                                the page words when it ends), and lanes of those items, with data/pr-slack.json's PR links,
 //                                data/owner.json and each PR as the hub's GitHub check last read it (github-state.json).
 //                                owner.json: {topics: [{id, title, summary}], items: [{id, topic,
 //                                question, context, url, options, urgent, asked_at, resolved, resolved_at, round, round_of, confirm_of}]};
@@ -98,14 +97,13 @@
 //                                data/threads/<w>__<id>.jsonl ({ts, who, text, link, via}; who is
 //                                claude, love or a reviewer's name; via github or slack) plus the page's own
 //                                events for that key, its from_ask ask and the asks folded into it (data/ask-links.json),
-//                                each with its own thread, and a line for
-//                                each builder record's start and finish, oldest first; hidden events are left out. key ask:<event id> is that ask's thread:
+//                                each with its own thread, and a line for each builder record's start and finish,
+//                                oldest first; hidden events are left out. key ask:<event id> is that ask's thread:
 //                                the ask, a link line for each work item made from it (from_ask) or related to it
 //                                (data/ask-links.json), then data/threads/ask__<event id>.jsonl and item-message
 //                                events whose key is ask:<event id>
 //   GET  /api/notes?item=w/id    {key, ref, title, markdown}: the item's notes file, only a .md inside its item file's
-//                                folder, or with no file its short notes text (questions.mjs readNotes); otherwise 404
-//                                {error}
+//                                folder, or with no file its short notes text (questions.mjs readNotes); otherwise 404 {error}
 //   GET  /api/notes?all=1        {notes: {<key>: markdown}}: the notes the board's sync carries for every card on it that
 //                                has them, which a page loads after a whole board, which has none
 //                                (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md)
@@ -119,11 +117,10 @@
 //                                ask may carry request: 'prototype', 'grill', 'visual' or 'reviewer', the New task box's Prototype,
 //                                Grill, Visual or Review: its filed card owes that kind's brief, with the task's text and files.
 //                                item-message may carry intent: 'reply' or 'build', a Todo card's Reply or Implement.
-//                                any kind may carry sendId, the page's id for a reply-box tap: one whose sendId the
-//                                board holds, as an event of any kind or a line in the card's thread (recordedSend), or
-//                                an owner-answers set whose answers' sendId it holds, answers 200 with the recorded
-//                                event's id (null for a thread line) and records nothing. So does an item-message or ask
-//                                with no sendId whose text, author and card match one recorded in the last 30 seconds.
+//                                any kind may carry sendId, the page's id for a reply-box tap: one the board holds
+//                                (recordedSend) answers 200 with the recorded event's id (null for a thread line) and
+//                                records nothing. So does an item-message or ask with no sendId whose text, author and
+//                                card match one recorded in the last 30 seconds.
 //                                Implement with no text or files on a Todo or ready card writes no line of its own
 //                                and stages the card for the orchestrator's review, with no event
 //                                (runs.mjs implementAsIs). One with text or files on a Todo card stages it
@@ -407,6 +404,7 @@ import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { mergeCard } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { implementOnRecord } from './implement-on-record.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
@@ -1120,6 +1118,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const kind = String(body.kind || 'message').slice(0, 64);
         delete body.kind;
         if (!owner && ownerKind(kind, body)) return refuse(req, res, 'signed-out');
+        // An Implement with no sign-in is dropped: the ask is a plain New task.
+        if (!owner && kind === 'ask' && body.quick && !(await implementOnRecord(body))) delete body.quick;
         // The version of the board the page holds, so the answer's board is a patch from it.
         const since = String(body.since || '');
         delete body.since;
@@ -1129,7 +1129,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // Any kind, a bare Implement's staged line and an answer set's events included
         // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
         const sendId = body.sendId ? String(body.sendId) : null;
-        // A second copy of a send arriving while the first is being recorded waits for it, then reads as recorded
+        // A second copy of a send waits while the first is being recorded, then reads as recorded
         // (docs/adr/2026-12-02-0700-one-send-applies-once-even-when-two-copies-arrive-together.md).
         const heldId = sendId ?? body.answers?.[0]?.sendId;
         while (heldId && sendsInFlight.has(heldId)) await sendsInFlight.get(heldId);

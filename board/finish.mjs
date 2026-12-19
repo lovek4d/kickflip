@@ -86,14 +86,16 @@ export async function testHandBack(site, key) {
 // (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). A verified build with nothing to land waits for the
 // owner's Done instead (waitUnlanded). news (builder done's own finish) refuses, delivering it, the news that reached
 // the build while the finish's tests ran, before main moves or the branch is pushed, as builder done's start refuses
-// what came before (runs.mjs refuseNews), so the build's records never close with it unread
+// what came before (runs.mjs refuseNews), so the build's records never close with it unread. dir is land's --dir, the
+// folder off the board whose builder records name the worktree to land and hold its judgment calls
 // ([A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)).
 // A land stores its process on the card as it starts and what became of it as it ends (land-moves.mjs): a refusal leaves
 // the land unpushed, being fixed, or verified again.
 // → {said: what became of the card, lines}
-/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, onWait?: any, onTurn?: any, merge?: boolean, title?: string, resume?: boolean, news?: boolean}} opts */
-export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge = false, title, resume = false, news = false }) {
+/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, dir?: string, onWait?: any, onTurn?: any, merge?: boolean, title?: string, resume?: boolean, news?: boolean}} opts */
+export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onWait, onTurn, merge = false, title, resume = false, news = false }) {
   const unread = async () => { if (news) await refuseNews(site, key); };
+  const callsVerified = () => checkCallsVerified(site, key, { dir });
   const refusable = (finish) => finish().catch(async (e) => {
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
     const why = e.message.split('\n')[0];
@@ -104,13 +106,13 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   });
   messageText(text);
   const id = key.split('/')[1];
-  const recorded = await recordedWorktree(site, key);
+  const recorded = await recordedWorktree(site, key, { dir });
   const { repo, base, remote, lands } = builderRepo(site, { repo: given ?? recorded?.repo, id });
   const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base, lands: { ...lands, dir: path.resolve(lands.dir) } };
   const ref = await cardName(site, key);
   const settings = await readBoardSettings(site);
   const github = remote ? boardRepo(boardAt(site).route).github : null;
-  if (remote && (!github || settings.prs)) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text), unread }));
+  if (remote && (!github || settings.prs)) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text), callsVerified, unread }));
   // [A second land of a task refuses while its first runs](../docs/adr/2026-12-10-1300-a-second-land-of-a-task-refuses-while-its-first-runs.md):
   // a finish asked for a card already landing refuses, naming that land, unless it is a Merge tap's
   // (docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md), which joins that land, then finishes what it
@@ -119,10 +121,10 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, unread })), { merge });
+  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, unread })), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
-  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge, title, resume, news });
+  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onWait, onTurn, merge, title, resume, news });
 }
 
 // A verified build whose branch has nothing to land: its builders close, its worktree stays, and the card waits In
@@ -246,13 +248,13 @@ function syncBase({ dir: repo, branch }, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-async function landCard(site, key, { tree, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, unread }) {
+async function landCard(site, key, { tree, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, unread }) {
   const go = await allowed(site, 'merge') || Boolean((await heldMerge(site, key))?.tapped);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
   const blocked = go && blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${ref} is blocked ${blocked}, so it can't land; it lands once nothing blocks it`);
   await checkClose(site, key, text, ownerStep, check);
-  await checkCallsVerified(site, key);
+  await callsVerified();
   await landTo(site, key, 'landing', { run: { pid: process.pid } });
   // The branch was made from origin's base, which it tracks, and with pushMain off land deletes it before main reaches
   // origin.
@@ -369,8 +371,8 @@ async function offerScript(site, key, { text, body }) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-async function sendForReview(site, key, { path: dir, branch, base, title: given, text, unread }) {
-  await checkCallsVerified(site, key);
+async function sendForReview(site, key, { path: dir, branch, base, title: given, text, callsVerified, unread }) {
+  await callsVerified();
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
   if (Number(git(dir, 'rev-list', '--count', `refs/remotes/origin/${base}..HEAD`).out) === 0) nothingToLand(`${branch} has no commits beyond ${base}; nothing to send for review`);

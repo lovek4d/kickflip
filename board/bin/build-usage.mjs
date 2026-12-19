@@ -18,7 +18,8 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       grill) so the record is open at launch and the task reads starting; the agent's own builder start takes it up.
       On a record the tap or pull opened it changes nothing, printing "already open"; it refuses as a start
       does. --agent <other name> refuses while the tap's main record is open and not taken
-      up. A build's start clears the task's Next. A build (--kind build, claude or codex) on a task not done and not
+      up. On a Todo task, every start but a planner's, a reviewer's or a read-only helper's refuses until the task reads
+      ready, which follows the owner's Implement or Reply, saying what to run instead. A build's start clears the task's Next. A build (--kind build, claude or codex) on a task not done and not
       In Progress moves it to In Progress first, refusing what item set's build start refuses; Prints "ref: <ref>",
       the task's label, which commits name in a "Refs: <ref>" trailer. Resolves the task's answered questions, noting
       "Acted on: builder started"
@@ -183,7 +184,9 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       landing. With --site, --text <what was checked> is required, and once it lands the task closes Done with that
       text; it refuses first what that close would. With --site it is builder done's finish: the push
       after a land, and on a GitHub or plain-remote board the branch push (and draft PR) instead of the fast-forward.
-      --dir is the folder of an item file off the board; naming the task's own worktree is the same as leaving it out.
+      --dir is the folder of an item file off the board, whose builder record names the worktree; naming the task's own
+      worktree is the same as leaving it out. With --site it lands and closes the task the same way, so with Auto-merge
+      off it waits for the owner's Merge.
       --owner-step <t>, as builder done takes it, keeps the landed task in In Review on that step until the owner's
       Done, or until its --check passes.
   merge <file>/<id> [--after-approval "<why trivial>"] [--confirmed "<owner's words>"]
@@ -199,7 +202,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       picked option's label, its detail, practice and the owner's note as notes, each a Child of the audit task and
       after it, its question resolved "Filed as <ref>."; a Skip pick resolves its question alone. Prints "filed: <ref>
       from <id>", "skipped: <id>", and "waiting: <ids>" while any are unanswered; once none is, it closes the audit
-      task as done
+      task as done with the board's Close switch on, and otherwise leaves it waiting for the owner's Done
   remind <file>/<id> --when done|needs-you   a one-shot reminder the owner asked for in words ("let me know when it
       lands", "tell me when it needs me"): stored on the task as remind_when, with a Reminder line in its thread,
       replacing one it has; refused on a task already done. The board server pushes it once, through a snooze and

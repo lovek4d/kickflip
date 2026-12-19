@@ -51,7 +51,7 @@ test("a branch holding a release commit lands under the release's subject and li
   fs.chmodSync(path.join(repo, '.kickflip', 'release'), 0o755);
   git(repo, 'add', '-A');
   git(repo, 'commit', '--quiet', '-m', 'build: release script');
-  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'chore(release): patch release' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'chore(release): patch release', phase: 'ready' }] });
   await handBack(repo, [['chore(release): 0.2.0', 'Patch release 0.2.0, in my own words.']]);
   rewrite(repo, [['fix(test): compare only the keys', 'The test fix.'], ['chore(release): 0.2.0', '- feat: earlier work\n- fix(test): compare only the keys']]);
   await verify();

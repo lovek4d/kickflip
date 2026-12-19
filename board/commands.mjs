@@ -388,21 +388,17 @@ export const COMMANDS = {
     if (!site && f.text !== undefined) throw new UsageError('--text closes the task, which needs --site');
     if (!site && f['owner-step'] !== undefined) throw new UsageError('--owner-step keeps a board task open, which needs --site');
     if (f.check !== undefined && f['owner-step'] === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
-    if (site && (!f.dir || await runs.keepsTree(site, key, f.dir))) return (await finish()).finishCard(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo });
-    const ref = site ? await store.cardName(site, key) : undefined;
-    return (await import('./land-marker.mjs')).landingAlone(ref ?? key, async () => {
-      if (site) await store.checkClose(site, key, f.text, f['owner-step'], f.check);
+    // --dir naming the task's own worktree is the same as leaving it out.
+    if (site) return (await finish()).finishCard(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo, dir: f.dir && await runs.keepsTree(site, key, f.dir) ? undefined : f.dir });
+    return (await import('./land-marker.mjs')).landingAlone(key, async () => {
       await store.checkCallsVerified(site, key, f);
       const recorded = await store.recordedWorktree(site, key, f);
       const { repo, ...on } = worktrees.builderRepo(site, { repo: f.repo ?? recorded?.repo });
-      const report = site ? await store.testReport(site, key, { phase: 'landing' }) : undefined;
       const { id } = store.parseKey(key);
       const tree = { path: worktrees.worktreePath(site, id), branch: id, ...recorded, repo: path.resolve(repo), ...on };
-      await (await import('./land.mjs')).landInTurn({ ...tree, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
-      if (site) await store.dropPRBody(site, key);
-      const { lines } = site ? await store.setItem(site, key, { done: true, text: f.text, ownerStep: f['owner-step'], check: f.check }) : { lines: [] };
+      await (await import('./land.mjs')).landInTurn({ ...tree, site });
       const kept = await worktrees.removeClosedWorktree(tree, tree);
-      return { lines: [...lines, ...(kept ? [`kept its worktree ${tree.path}: ${kept}`] : [`worktree removed: ${tree.path}`, `branch deleted: ${tree.branch}`])] };
+      return { lines: kept ? [`kept its worktree ${tree.path}: ${kept}`] : [`worktree removed: ${tree.path}`, `branch deleted: ${tree.branch}`] };
     });
   }],
   'builder stop': [['file/id'], [], (site, [key], f, { ps, grace }) => runs.stop(needSite(site, 'builder stop'), key, { kill: true, ps, grace })],

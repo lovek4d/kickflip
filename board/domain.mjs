@@ -21,7 +21,7 @@ import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import vm from 'node:vm';
-import { laneOf } from './lane-of.mjs';
+import { backInTodo, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
@@ -410,7 +410,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the running reviewer's grey row, what it
     // reviews (diff or plan) and since when.
     reviewer: reviewerOf(agents),
-    storedPhase: it.phase || null, phase: null, landing, landState,
+    storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing, landState,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
@@ -2289,17 +2289,15 @@ export function archivedOf(built, keep = DONE_KEPT) {
 
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md
 // A work card's phase in the lane the board shows it in (PHASES). Todo's is the stored one, new until set; a card whose
-// prototype answer picked no take prototypes again, and one stored in another lane reads ready, as its move back writes.
-// In Progress's is the step its build reached, the orchestrator's check being checking. In Review's is what the review
-// waits on: the draft, the reviewers, or the merge, a pushed branch's included; a card there
-// for another owner wait has none. Done's is how it closed, merged or closed, which a card not yet moved there reads from
-// its PRs.
+// prototype answer picked no take prototypes again, and one stored in another lane reads its todoPhase. In Progress's is
+// the step its build reached, the orchestrator's check being checking. In Review's is what the review waits on: the
+// draft, the reviewers, or the merge, a pushed branch's included; a card there for another owner wait has none. Done's
+// is how it closed, which a card not yet moved there reads from its PRs.
 const REVIEW_PHASE = { ready: 'draft', ci: 'draft', reviewers: 'reviewers', merge: 'merge' };
 function phaseOf(it) {
   if (it.lane === 'todo') {
     if (it.unpicked) return 'prototyping';
-    if (PHASES.todo.includes(it.storedPhase)) return it.storedPhase;
-    return it.storedLane && it.storedLane !== 'todo' ? 'ready' : 'new';
+    return PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
   }
   if (it.lane === 'progress') return it.waitsOn === 'checking' ? 'checking' : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
   if (it.lane === 'review') return it.waitsOn === 'owner' && it.pushed ? 'merge' : REVIEW_PHASE[it.waitsOn] ?? null;

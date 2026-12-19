@@ -29,8 +29,16 @@ export const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').
 // The launch claim the board takes when it launches the card's agent (headless.mjs launchLives), held by this test's
 // process, so a build's builder start on the board at route has a launch to take up.
 export const launched = (route, key, agent = 'main') => write(site(route, 'data', 'launches', encodeURIComponent(`${key}~${agent}`)), { owner: process.pid });
+// Puts the card on the wave w or the audit board at Ready, as the owner's Implement and the orchestrator's check leave it.
+export const readied = (key) => {
+  const [slug, id] = key.split('/');
+  const file = slug === 'audit' ? site('audit', 'data', 'items.json') : at('waves', slug, 'wave.json');
+  const stored = read(file);
+  stored.items.find((i) => i.id === id).phase = 'ready';
+  write(file, stored);
+};
 
-const pushStub = () => path.join(home, 'push-stub.mjs');
+const pushStub =() => path.join(home, 'push-stub.mjs');
 const cliEnv = (env) => {
   write(pushStub(), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(2)) + '\\n'); console.log(process.env.STUB_SAY || 'sent'); process.exit(Number(process.env.STUB_EXIT || 0));");
   const pushEnv = { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, pushStub(), 'push']), STUB_CALLS: path.join(home, 'push-calls.jsonl') };
@@ -90,7 +98,8 @@ export async function withDevice(fn) {
   try { await fn(b, device.received); } finally { await device.close(); }
 }
 
-export const wave = () => ({ title: 'W', items: [{ id: 'A1', title: 'feat: one', next: 'Old' }, { id: 'ENG-1', title: 'feat: later', created: '2026-10-22', parent: 'A1' }] });
+// Both cards are Ready, so a test starts a build on either (ready-gate.mjs).
+export const wave = () => ({ title: 'W', items: [{ id: 'A1', title: 'feat: one', next: 'Old', phase: 'ready' }, { id: 'ENG-1', title: 'feat: later', created: '2026-10-22', parent: 'A1', phase: 'ready' }] });
 export const question = (id, extra = {}) => ({ id, topic: 'item:w/A1', question: 'Keep it?', options: [{ id: 'A', label: 'Keep', recommended: true }, { id: 'B', label: 'Drop' }], ...extra });
 
 beforeEach(() => {

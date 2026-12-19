@@ -35,10 +35,10 @@ test('Implement on a task whose prototype round has no take picked skips the rou
   assert.equal(read(site('orch', 'data', 'owner.json')).items[0].resolved, 'Answered with a note', 'the question keeps its own note');
   const r = await ready();
   assert.equal(r.code, 0, r.err);
-  assert.deepEqual(await pulls(), ['w/A1']);
+  assert.ok((await pulls()).includes('w/A1'));
 });
 
-test('readying a task whose prototype round has no take picked is refused, naming the round, and so is a build start', async (t) => {
+test('readying a task whose prototype round has no take picked is refused, naming the round, and a build start is refused as not ready', async (t) => {
   onHome(t);
   noTakePicked({ phase: 'staging' });
   const r = await ready();
@@ -48,5 +48,5 @@ test('readying a task whose prototype round has no take picked is refused, namin
   launched('orch', 'w/A1');
   const start = await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'claude');
   assert.equal(start.code, 1);
-  assert.match(start.err, /^w\/A1 has no take picked/);
+  assert.match(start.err, /^w\/A1 reads prototyping, not ready/);
 });

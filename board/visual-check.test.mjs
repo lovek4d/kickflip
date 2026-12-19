@@ -54,6 +54,7 @@ const asHome = (t) => { const old = process.env.HOME; process.env.HOME = home; t
 
 test('--kind artifact, the old name, writes a visual brief', async (t) => {
   asHome(t);
+  assert.equal((await board('--site', 'orch', 'item', 'set', 'w/A1', '--phase', 'discussing')).code, 0);
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Draw the land queue as a flow.');
   const r = await board('--site', 'orch', 'item', 'brief', 'w/A1', '--kind', 'artifact', '--file', draft);

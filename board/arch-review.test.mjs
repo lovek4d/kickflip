@@ -101,8 +101,10 @@ test('Run makes the audit card, wakes the session, and while that review is open
   assert.equal((await b.arch()).last.built, 0);
 });
 
-test('arch file files each answered finding as a Child of the audit card that waits on it, resolves skips, and closes the audit once every finding is settled', async (t) => {
+test('arch file files each answered finding as a Child of the audit card that waits on it, resolves skips, and with the Close switch on closes the audit once every finding is settled', async (t) => {
   const b = await boardServer(t);
+  const boardFile = path.join(b.site, 'board.json');
+  fs.writeFileSync(boardFile, JSON.stringify({ ...readJSON(boardFile), auto_close: true }));
   assert.equal((await b.run()).status, 200);
   const option = (label, extra = {}) => ({ id: 'A', label, ...extra });
   const finding = (id, question, label, extra) => ({ id, topic: 'item:app/T-1', question, options: [option(label, extra), { id: 'skip', label: 'Skip' }] });
@@ -127,6 +129,31 @@ test('arch file files each answered finding as a Child of the audit card that wa
   const audit = itemFile().items.find((it) => it.id === 'T-1');
   assert.equal(audit.lane, 'done');
   assert.equal(JSON.parse(fs.readFileSync(path.join(b.site, 'data', 'threads', 'app__T-1.jsonl'), 'utf8').trim().split('\n').at(-1)).text, 'Every finding is settled: filed T-2, T-3');
+});
+
+test("with the Close switch off, arch file files the findings and leaves the audit open for the owner's Done, which closes it", async (t) => {
+  const b = await boardServer(t);
+  assert.equal((await b.run()).status, 200);
+  const ts = new Date().toISOString();
+  fs.writeFileSync(path.join(b.site, 'data', 'owner.json'), JSON.stringify({ items: [{ id: 'f1', topic: 'item:app/T-1', question: 'Split the store?', options: [{ id: 'A', label: 'Split the store' }, { id: 'skip', label: 'Skip' }], resolved: 'Answered', resolved_at: new Date(Date.parse(ts) + 1000).toISOString() }] }));
+  fs.appendFileSync(path.join(b.site, 'data', 'events.jsonl'), JSON.stringify({ id: 'answer-f1', ts, kind: 'owner-answer', data: { id: 'f1', choice: 'A', note: '' } }) + '\n');
+  const waits = "T-1 waits for the owner's Done: Close is off in the board's Autonomous settings, so leave it to their tap";
+  const said = await archFile(b);
+  assert.deepEqual([said[1], said.at(-1)], ['filed: T-2 from f1', waits]);
+  const card = async () => { await b.sees('data/items.json'); return (await (await fetch(`${b.base}/api/board`)).json()).items.find((i) => i.key === 'app/T-1'); };
+  let audit = await card();
+  assert.notEqual(audit.lane, 'done');
+  assert.equal(audit.action?.kind, 'close');
+  // The board's own pass over it changes nothing the owner is asked for.
+  audit = await card();
+  assert.deepEqual([audit.lane === 'done', audit.action?.kind], [false, 'close']);
+  // A second run asks once.
+  assert.equal((await archFile(b)).at(-1), waits);
+  const settled = () => fs.readFileSync(path.join(b.site, 'data', 'threads', 'app__T-1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.line === 'findings-settled');
+  assert.deepEqual(settled().map((m) => m.text), ['Every finding is settled: filed T-2']);
+  const tapped = await fetch(`${b.base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-done', key: 'app/T-1', version: audit.version }) });
+  assert.equal(tapped.status, 200, await tapped.text());
+  assert.equal((await card()).lane, 'done');
 });
 
 test('arch file files findings whose answers Send already resolved, and a second run files nothing new', async (t) => {

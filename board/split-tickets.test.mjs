@@ -97,7 +97,7 @@ test('--unpr takes a PR off a task, which goes back to Todo when nothing else ho
     { id: 'B1', title: 'feat(board): two', lane: 'review', lane_at: at, prs: [{ number: 5 }, { number: 6 }] },
   ]);
   await setItem(w.site, 't/A1', { unpr: '5' });
-  assert.deepEqual([w.read('A1').prs, w.read('A1').lane], [[], 'todo']);
+  assert.deepEqual([w.read('A1').prs, w.read('A1').lane, w.read('A1').phase], [[], 'todo', 'discussing'], 'a task never readied is back to its conversation');
   const moved = w.thread('A1').at(-1);
   assert.deepEqual([moved.text, moved.refs], ['Moved to Todo: PR {ref1} taken off', [{ type: 'pr', project: 'o/r', id: 5 }]]);
   await setItem(w.site, 't/B1', { unpr: '#5' });

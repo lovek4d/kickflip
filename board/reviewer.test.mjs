@@ -83,7 +83,7 @@ async function store() {
 }
 const inProgress = () => {
   const file = read(audit('data', 'items.json'));
-  write(audit('data', 'items.json'), { ...file, items: file.items.map((i) => (i.id === 'A1' ? { ...i, lane: 'progress', title: 'feat(board): one' } : i)) });
+  write(audit('data', 'items.json'), { ...file, items: file.items.map((i) => (i.id === 'A1' ? { ...i, lane: 'progress', phase: undefined, title: 'feat(board): one' } : i)) });
 };
 
 test('a Review tap on an In Progress card owes the reviewer brief and moves nothing; item brief --kind reviewer writes it there', async () => {

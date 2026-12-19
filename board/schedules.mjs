@@ -3,11 +3,11 @@
 // fired_at?, skipped?}: due_at is when it fires next, last the key of the task its last fire filed, and skipped
 // {at, key} the fire it last skipped because that task was not Done. The orchestrator adds one with `schedule add`;
 // Board Settings lists, edits and removes them; the board server's minute fires those due (fireSchedules).
-import { appendEvent } from '../hub/boards.mjs';
 import { fail, text, domId } from './checks.mjs';
 import { fileAsk } from './asks.mjs';
-import { askCardOf } from './cards.mjs';
-import { boardTarget, readBoardJSON, writeBoardJSON } from './settings.mjs';
+import { appendEvents, eventId } from './files.mjs';
+import { askIntent } from './requests.mjs';
+import { readBoardJSON, writeBoardJSON } from './settings.mjs';
 
 // The shortest `every`, so a schedule can't flood the board with tasks.
 const MIN_EVERY_MINUTES = 15;
@@ -93,7 +93,8 @@ export async function listSchedules(site) {
 // is on the board short of Done skips this fire and notes it; else it files its text as an Implement ask, which triage
 // stages, related to its last task when that is still on the board, and points at the new task. Either way its next
 // fire is one cadence on from now, so fires missed while the host slept or the board was paused come as one.
-// The caller holds it while the board is paused. → the lines it did.
+// The ask is written here, in the board server, and never posted to it, where only the owner's sign-in carries an
+// Implement (implement-on-record.mjs). The caller holds it while the board is paused. → the lines it did.
 export async function fireSchedules(site, items, now = new Date()) {
   const lines = [];
   for (const s of await readSchedules(site)) {
@@ -104,8 +105,10 @@ export async function fireSchedules(site, items, now = new Date()) {
       update.skipped = { at: now.toISOString(), key: s.last };
       lines.push(`schedule ${s.id}: skipped, ${s.last} is not Done`);
     } else {
-      const id = await appendEvent(boardTarget(site), 'ask', { text: s.text, quick: true, asked: { by: 'schedule', schedule: s.id }, ...(lastCard ? { links: { related: [s.last] } } : {}) });
-      const key = await fileAsk(site, id) || (await askCardOf(site, id)).key;
+      const id = eventId(now);
+      const data = askIntent({ text: s.text, quick: true, asked: { by: 'schedule', schedule: s.id }, ...(lastCard ? { links: { related: [s.last] } } : {}) });
+      const key = await fileAsk(site, id, { id, ts: now.toISOString(), kind: 'ask', data });
+      await appendEvents(site, [['ask', data, id]], now);
       Object.assign(update, { last: key, fired_at: now.toISOString(), skipped: undefined });
       lines.push(`schedule ${s.id}: filed ${key}`);
     }

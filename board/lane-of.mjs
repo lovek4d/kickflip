@@ -21,3 +21,9 @@ export function laneOf(item, pr, running, checking, pushed, reopened, skipDraft,
   if (!pr && !reopened && item.lane === 'review' && hasPR(item)) return 'review';
   return pr || busy ? 'progress' : 'todo';
 }
+
+// The phase a card stored past Todo takes when it comes back: the one it left Todo in (todo_phase, cards.mjs placeIn).
+// A card that left before that was kept reads ready when it was readied, else discussing, where the owner's Implement
+// is asked for.
+/** @param {{todo_phase?: string, ready_at?: string}} item */
+export const backInTodo = (item) => item.todo_phase ?? (item.ready_at ? 'ready' : 'discussing');

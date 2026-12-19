@@ -42,6 +42,9 @@ export interface Item {
   title: string;
   lane: string;
   phase?: string;
+  /** the Todo phase a card past Todo left, which it takes back when it returns (lane-of.mjs backInTodo) */
+  todo_phase?: string;
+  ready_at?: string;
   plan?: string;
   created?: string;
   lane_at?: string;

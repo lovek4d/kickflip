@@ -55,7 +55,7 @@ test('builder keeps one record per agent on an item, with its kind and an ETA it
     ['audit/A1', ['--site', 'audit'], site('audit', 'data', 'items.json')],
     ['audit/A1', ['--dir', site('audit', 'data')], site('audit', 'data', 'items.json')],
   ]) {
-    for (const fields of [{ lane: 'progress' }, { lane: 'todo', held: true }, { lane: 'review', prs: [{ number: 7 }] }, { lane: 'done', closed_at: '2026-10-23T10:00:00Z' }]) {
+    for (const fields of [{ lane: 'progress' }, { lane: 'todo', phase: 'ready', held: true }, { lane: 'review', prs: [{ number: 7 }] }, { lane: 'done', closed_at: '2026-10-23T10:00:00Z' }]) {
       const w = read(file);
       w.items[0] = { id: 'A1', title: 'One', next: 'Review', ...fields };
       write(file, w);
@@ -284,7 +284,7 @@ test('builder pick names the kind that builds now, builder start refuses the oth
   assert.equal(read(at('waves', 'w', 'agents', 'A1.json')).kind, 'claude');
   assert.equal(read(at('waves', 'w', 'agents', 'A1.json')).model, 'opus');
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, 'progress');
-  write(at('waves', 'w', 'wave.json'), { ...read(at('waves', 'w', 'wave.json')), items: [...read(at('waves', 'w', 'wave.json')).items, { id: 'A2', title: 'feat: two', deps: ['A1'] }] });
+  write(at('waves', 'w', 'wave.json'), { ...read(at('waves', 'w', 'wave.json')), items: [...read(at('waves', 'w', 'wave.json')).items, { id: 'A2', title: 'feat: two', phase: 'ready', deps: ['A1'] }] });
   const blocked = await noCodex('builder', 'start', 'w/A2', '--site', 'orch', '--kind', 'claude');
   assert.equal(blocked.code, 1);
   assert.match(blocked.err, /A1/);
@@ -746,7 +746,7 @@ test("a builder's start keeps the session id its launch recorded since the recor
 });
 
 test("builder start --dispatch opens the record before the agent launches, for build, prototype and grill, and the agent's own start takes it up", async () => {
-  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo' }, { id: 'A2', title: 'feat: two', lane: 'todo' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }, { id: 'A2', title: 'feat: two', lane: 'todo' }] });
   const dispatched = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'build', '--model', 'sonnet', '--label', 'Sonnet builder');
   assert.equal(dispatched.code, 0, dispatched.err);
   const open = read(at('waves', 'w', 'agents', 'A1.json'));
