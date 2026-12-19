@@ -10,6 +10,8 @@ arrived at the hub, newest first. A row source is a mapper in `hub/router.mjs ro
   where the answer landed as a message. A muted line names the asking board and card. An answered ask has no link
   when it was asked from no card.
 - Asks come from each board's own events file (`boardAsksOf`), so there is no second store.
+- The strip sits at the top of the page, below the banners and the "Needs you" prompts, as New does on a board, and is
+  not drawn while it holds no row: a row that arrives draws it, and dismissing the last one removes it.
 - Cross-hub asks (T-389) add their own mapper when they land.
 
 Rejected: a separate Asked section; it would repeat the strip's markup for a second list of the same shape.

@@ -233,7 +233,6 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 /* The hub's Routed section on the same strip: a row's muted second line (who, when, the router's reason) and the empty state. */
 .new-why { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .new-entry .new-why { margin-top: 2px; }
-.new-empty { font-size: 13px; color: var(--muted); }
 /* docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md: a routed row still trying
    boards reads orange, as work does, each pass a muted line; one no board took shows the passes, Haiku's answer in the
    blue reply block the owner reads, and the board picker. */

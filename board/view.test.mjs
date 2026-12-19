@@ -1488,7 +1488,7 @@ test("a copy of the Hub page's data saved while the page listed its sites paints
   await settle();
   const painted = root.querySelector('.hub-status');
   assert.match(painted.textContent, /healthy/);
-  assert.ok(painted.querySelector('section.new-strip'));
+  assert.equal(painted.querySelector('section.new-strip'), null, 'no New box while nothing is in it');
   assert.doesNotMatch(painted.textContent, /The <Shop>|Learn|every link passes|Always allow/);
   assert.equal(painted.querySelectorAll('.label').some((el) => ['Boards', 'Pages'].includes(el.textContent)), false);
   view.unmount();

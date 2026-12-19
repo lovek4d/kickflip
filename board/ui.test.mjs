@@ -1949,7 +1949,7 @@ test("the hub's Routed section is the New strip under its own head: each row lin
     { id: 'r2', at, text: 'rename it', via: 'slack', by: 'Sam', reason: 'nearest board', to: { route: 'shop', ref: null, title: null, href: '/shop/#selectedCard=ask%3Ae2' }, moved: { route: 'other', ref: 'T-9', title: 'Rename', href: '/other/#selectedCard=items%2FT-9' } },
     { id: 'r3', at, text: 'also this', via: 'slack', by: 'Sam', reason: 'same work', to: { route: 'shop', ref: 'T-5', title: 'Checkout 500s', href: '/shop/#selectedCard=items%2FT-5', into: true } },
   ];
-  const html = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'Routed', empty: 'Nothing routed yet.' });
+  const html = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'Routed' });
   assert.match(html, /<summary><span class="lane-name">Routed<\/span><span class="count">4<\/span><\/summary>/);
   assert.match(html, /<div class="new-msg md"><p>checkout &lt;500s&gt;<\/p><\/div>/);
   assert.deepEqual([...html.matchAll(/class="new-link" href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [m[1], text(m[2])]), [
@@ -1970,7 +1970,6 @@ test("the hub's Routed section is the New strip under its own head: each row lin
     assert.match(entry(id), new RegExp(`<button type="button" class="ghost icon new-dismiss" data-dismiss-row="${id}" aria-label="Dismiss"`));
     assert.match(entry(id), new RegExp(`<a class="new-link" href="[^"]+" data-dismiss-row="${id}">`), 'following the link dismisses too');
   }
-  assert.match(ui.newStrip([], { label: 'Routed', empty: 'Nothing routed yet.' }), /<span class="count">0<\/span>[^]*<div class="new-entry new-empty">Nothing routed yet\.<\/div>/);
 });
 
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
@@ -1987,7 +1986,7 @@ test("the hub's New strip: an ask still routing reads trying with each pass; one
     { id: 'u4', at, text: 'no answer', via: 'hub', by: 'love', reason: 'hub', unplaced: true, passed, answer: null, answerError: 'claude -p timed out', places, to: { route: 'hub-orchestrator', ref: null, title: null, href: '/x' } },
     { id: 'p1', at, text: 'placed', via: 'hub', by: 'love', reason: 'you put it here after no board took it', placed: true, passed, to: { route: 'kickflip-site', ref: 'T-7', title: 'placed', href: '/kickflip-site/#selectedCard=items%2FT-7' } },
   ];
-  const html = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'New', empty: '' });
+  const html = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'New' });
   const entry = (id) => html.split('<div class="new-entry"').find((e) => e.includes(`data-new="${id}"`));
   assert.match(text(entry('t1')), /Trying \/kickflip-site…/);
   assert.match(entry('t1'), /class="routed-trying"/, 'trying reads orange, as work does');
@@ -2016,7 +2015,7 @@ test("the hub's New strip draws an incoming ask: who asked whom, queued or answe
     { id: 'a2', at, text: 'and Y?', asked: { from: { route: 'other', title: 'Other' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa2' }, answered: { at, href: '/other/#selectedCard=items%2FT-9' } } },
     { id: 'a3', at, text: 'and Z?', asked: { from: { route: 'other', title: 'Other' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa3' }, answered: { at, href: null } } },
   ];
-  const html = ui.newStrip(asks.map((routed) => ({ id: routed.id, routed })), { label: 'New', empty: '' });
+  const html = ui.newStrip(asks.map((routed) => ({ id: routed.id, routed })), { label: 'New' });
   assert.match(html, /<span class="lane-name">New<\/span><span class="count">3<\/span>/);
   assert.match(html, /<div class="new-msg md"><p>why &lt;X&gt;\?<\/p><\/div>/);
   const firsts = [...html.matchAll(/<div class="new-line sub[^"]*">(<span class="new-time">.*?)<\/div>/g)].map((m) => text(m[1]));

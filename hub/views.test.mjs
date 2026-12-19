@@ -1259,7 +1259,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
 
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
 // docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md
-test("the hub page's New strip follows Integrations, with boards and without, drawn by the board's own New strip under a New head, with an empty state, and no site is listed", () => {
+test("the hub page's New strip sits at the top under the prompts waiting on the owner, drawn by the board's own New strip under a New head, absent while empty, and no site is listed", () => {
   const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
@@ -1269,8 +1269,8 @@ test("the hub page's New strip follows Integrations, with boards and without, dr
     navigator: {}, localStorage: { getItem: () => null },
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(), $: (s) => r.querySelector(s), alive: () => true, atUnmount() {}, on() {} }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
-    BoardUI: { ...BOARD_UI, newStrip: (entries, opts) => { strips.push({ entries, opts }); return `<i class="strip">${entries.length}</i>`; } },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
+    BoardUI: { ...BOARD_UI, promptItem: (p) => `<li>${p.id}</li>`, newStrip: (entries, opts) => { strips.push({ entries, opts }); return `<i class="strip">${entries.length}</i>`; } },
+    PromptAnswers: { wire: () => ({ shows: () => true, state: () => ({}) }) },
     HubKit: kit((opts) => { live = opts; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
@@ -1284,23 +1284,31 @@ test("the hub page's New strip follows Integrations, with boards and without, dr
     sidebar: { pause: CALM_GATE, sites: rows.map((r) => ({ route: r.route, board: r.route === 'alpha' })), hub: { tone: 'ok', word: 'healthy', detail: '' }, notifications: {}, total: 0 },
     code: { running: 'abc', onDisk: 'abc' } });
   assert.deepEqual(plain(view([row]).routed), [row]);
+  const section = () => root.querySelector('section.new-strip.routed');
+  // The page's top-level parts that the order cares about, in drawn order.
   const order = () => {
-    const section = root.querySelector('section.new-strip.routed');
-    assert.equal(section.getAttribute('aria-label'), 'New');
-    return section.parentNode.children.filter((el) => el.tagName === 'H2' || el === section).map((el) => (el === section ? 'New' : el.textContent)).slice(-3);
+    const parent = root.querySelector('.hub-status');
+    const needs = root.querySelector('section.waiting');
+    return parent.children.filter((el) => el === section() || el === needs || el.tagName === 'H2').map((el) => (el === section() ? 'New' : el === needs ? 'Needs you' : el.textContent));
   };
   const page = () => root.querySelector('.hub-status');
   live.paint({ ...view([row]), version: '1' });
-  assert.deepEqual(order(), ['Health', 'Integrations', 'New']);
+  assert.equal(section().getAttribute('aria-label'), 'New');
+  assert.deepEqual(order().slice(0, 2), ['New', 'Health'], 'New sits above Health and the usage cards');
   assert.doesNotMatch(page().textContent, /Alpha|No sites yet/);
   assert.equal(page().querySelector('a[href="/alpha/"]'), null);
   assert.deepEqual(plain(strips.at(-1).entries), [{ id: 'r1', routed: row }]);
   assert.equal(strips.at(-1).opts.label, 'New');
+  const waiting = { ...view([row]), prompts: [{ id: 'p1', session: 's', tool: 'Bash', at: now.toISOString() }], version: '1' };
+  live.paint(waiting);
+  assert.deepEqual(order().slice(0, 3), ['Needs you', 'New', 'Health'], 'the prompts waiting on the owner sit above New');
   live.paint({ ...view([], []), version: '1' });
-  assert.deepEqual(order(), ['Health', 'Integrations', 'New'], 'a hub with no sites shows it too');
+  assert.equal(section(), null, 'no New box while nothing is in it');
+  assert.deepEqual(order().filter((h) => h === 'New' || h === 'Health'), ['Health']);
   assert.match(page().textContent, /No sites yet/);
-  assert.deepEqual(strips.at(-1).entries.length, 0);
-  assert.match(strips.at(-1).opts.empty, /^Nothing new yet\./);
+  assert.doesNotMatch(page().textContent, /Nothing new yet/);
+  live.paint({ ...view([row]), version: '1' });
+  assert.ok(section(), 'a row that arrives makes the box appear');
 });
 
 // docs/adr/2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md
@@ -1336,7 +1344,8 @@ test("the hub page's New task box sends through the page's outbox: its row leads
   live.paint({ ...hubView({ now, st: status(now, DEFAULTS), routed: [],
     sidebar: { pause: CALM_GATE, sites: [{ route: 'alpha', board: true }], hub: { tone: 'ok', word: 'healthy', detail: '1 of 1 site up' }, notifications: {}, total: 0 },
     rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }], code: { running: 'abc', onDisk: 'abc' } }), version: '1' });
-  const rows = () => plain(strips.at(-1).filter((e) => e.unsent).map((e) => [e.text, e.unsent.state]));
+  // The box is not drawn while it is empty, so the last strip drawn is stale then.
+  const rows = () => (root.querySelector('section.new-strip.routed') ? plain(strips.at(-1).filter((e) => e.unsent).map((e) => [e.text, e.unsent.state])) : []);
 
   const early = wired.enqueue(undefined, { kind: 'ask', text: 'first' });
   await settle();
