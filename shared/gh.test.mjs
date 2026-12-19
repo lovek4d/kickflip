@@ -108,10 +108,10 @@ test("every kickflip runner of gh goes through the gate: the repo runner as a bo
   fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'gh-limit.json'), JSON.stringify({ [PRIMARY]: { core: reset }, octo: { graphql: reset } }));
   const before = spent();
-  assert.equal((await runRepo('gh', ['issue', 'close', '3', '--repo', 'o/r'], { account: 'octo' })).stderr, `GitHub rate limited for octo, ${words}`);
+  assert.equal((await runRepo('gh', ['issue', 'comment', '3', '--repo', 'o/r', '--body', 'Hi'], { account: 'octo' })).stderr, `GitHub rate limited for octo, ${words}`);
   assert.equal((await runRepo('gh', ['api', 'user'])).stderr, `GitHub rate limited, ${words}`);
   await assert.rejects(runCheck(parseCheck('gh o/r actions/permissions enabled=true'), { since: '2026-11-09T00:00:00Z' }), { message: `gh api failed: GitHub rate limited, ${words}` });
   assert.equal(runCommand('gh', ['auth', 'status']).error, `GitHub rate limited, ${words}`);
   assert.equal(spent(), before, 'no refused call ran gh');
-  assert.equal((await runRepo('gh', ['issue', 'close', '3', '--repo', 'o/r'])).status, 0, "gh's active account still closes the issue");
+  assert.equal((await runRepo('gh', ['issue', 'comment', '3', '--repo', 'o/r', '--body', 'Hi'])).status, 0, "gh's active account still comments on the issue");
 });

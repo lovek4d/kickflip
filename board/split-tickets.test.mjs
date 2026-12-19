@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { addItem, setItem } from './store.mjs';
 import { boardBranch } from './worktree.mjs';
+import { issueEditRun, issueEdits } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function world(t, items) {
@@ -32,13 +33,15 @@ function world(t, items) {
   let next = 10;
   const run = async (cmd, argv) => {
     gh.push(argv);
+    const edited = issueEditRun(argv);
+    if (edited) return edited;
     if (argv[0] === 'api') return { status: 0, stdout: 'me\n' };
     if (argv[1] === 'create') return { status: 0, stdout: `https://github.com/o/r/issues/${++next}\n` };
     if (argv[1] === 'view' && argv.includes('state,assignees')) return { status: 0, stdout: JSON.stringify({ state: 'OPEN', assignees: [{ login: 'me' }] }) };
     if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: Number(argv[2]), url: `https://github.com/o/r/issues/${argv[2]}`, title: 'An issue', body: '' }) };
     return { status: 0, stdout: '' };
   };
-  const closed = () => gh.filter((a) => a[1] === 'close').map((a) => a[2]);
+  const closed = () => issueEdits(gh).map(([, number]) => number);
   return { site, read, thread, branch, gh, run, closed };
 }
 const staged = () => ({ lane: 'todo', phase: 'staging', staged_at: new Date().toISOString(), plan: 'notes.md' });
@@ -56,9 +59,9 @@ test("a split's slices each get their own ticket, filed as part of the Parent's,
   for (const create of w.gh.filter((g) => g[1] === 'create')) assert.match(create[create.indexOf('--body') + 1], /^Part of #10\.\n\n/);
   assert.notEqual(w.branch(a.id), w.branch(b.id), 'each slice builds on a branch of its own');
   await setItem(w.site, one, { done: true, text: 'Landed.' }, { run: w.run });
-  assert.deepEqual(w.closed(), ['11'], "the Parent's ticket waits for its other slice");
+  assert.deepEqual(w.closed(), [11],"the Parent's ticket waits for its other slice");
   await setItem(w.site, two, { done: true, text: 'Landed.' }, { run: w.run });
-  assert.deepEqual(w.closed(), ['11', '12', '10'], "the last slice's close closes the Parent's ticket");
+  assert.deepEqual(w.closed(), [11, 12, 10], "the last slice's close closes the Parent's ticket");
   const line = w.thread('A1').at(-1);
   assert.deepEqual([line.text, line.refs.map((r) => r.id)], ['Closed {ref1} on GitHub', [10]]);
 });

@@ -385,7 +385,7 @@ test('only the tickets module reaches GitHub or Linear for a ticket, and board/ 
   const sources = fs.readdirSync(root, { recursive: true }).filter((f) => /\.mjs$/.test(f) && !/(^|\/)node_modules\//.test(f) && !/\.test\.mjs$/.test(f));
   const text = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const reaching = sources.filter((f) => !f.startsWith('tickets/') && !f.startsWith('shared/fake-'))
-    .filter((f) => /\['issue', '|\b(?:createIssue|moveIssue|assignIssue|commentIssue|issueWords|issueClosed|issueComments)\(|\.(?:issue|openIssues)\(/.test(text(f)));
+    .filter((f) => /\['issue', '|\b(?:createIssue|moveIssue|assignIssue|commentIssue|issueWords|issueClosed|issueComments|addAssigneesToAssignable|closeIssue|reopenIssue)\(|\.(?:issue|openIssues)\(/.test(text(f)));
   assert.deepEqual(reaching, []);
   const crossing = sources.filter((f) => /^(board|hub)\//.test(f))
     .flatMap((f) => [...text(f).matchAll(/from '\.\.\/(board|hub)\/([^']+)'/g)].filter((m) => /ticket|issue|linear/i.test(m[2])).map((m) => `${f} → ${m[1]}/${m[2]}`));

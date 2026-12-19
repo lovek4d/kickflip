@@ -289,14 +289,14 @@ export const FEED_COMMENTS = 50;
 export const FEED_EVENTS = 20;
 const COMMENT_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes { databaseId ${AUTHOR} createdAt body url }`;
 const ASSIGNEE = 'assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Organization { login } }';
-const EVENT_FIELDS = `timelineItems(last: ${FEED_EVENTS}, itemTypes: [RENAMED_TITLE_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { nodes { __typename`
+const EVENT_FIELDS = `timelineItems(last: ${FEED_EVENTS}, itemTypes: [RENAMED_TITLE_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { nodes { __typename ... on Node { id }`
   + ' ... on RenamedTitleEvent { createdAt actor { login } previousTitle currentTitle }'
   + ` ... on AssignedEvent { createdAt actor { login } ${ASSIGNEE} } ... on UnassignedEvent { createdAt actor { login } ${ASSIGNEE} }`
   + ' ... on ClosedEvent { createdAt actor { login } stateReason } ... on ReopenedEvent { createdAt actor { login } } } }';
 const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } body comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } ${EVENT_FIELDS} } }`;
 // A timeline event as the feed's change: {field: title | assignee | state, from, to, login: its actor's or null, at,
-// ours: false, as an event holds no text to carry the marker}, a state open, closed, or closed as the reason GitHub gives
-// when it isn't completed (closed as not planned).
+// ours: whether kickflip made it, by the event's noted id (our-posts.mjs)}, a state open, closed, or closed as the reason
+// GitHub gives when it isn't completed (closed as not planned).
 const changeOf = (e) => {
   const closed = e.stateReason && e.stateReason !== 'COMPLETED' ? `closed as ${e.stateReason.toLowerCase().replace(/_/g, ' ')}` : 'closed';
   const [field, from, to] = {
@@ -306,7 +306,7 @@ const changeOf = (e) => {
     ClosedEvent: ['state', 'open', closed],
     ReopenedEvent: ['state', 'closed', 'open'],
   }[e.__typename];
-  return { field, from: from ?? null, to: to ?? null, login: e.actor?.login ?? null, at: e.createdAt, ours: false };
+  return { field, from: from ?? null, to: to ?? null, login: e.actor?.login ?? null, at: e.createdAt, ours: isOurs({ place: 'github', id: e.id }) };
 };
 const repoAlias = (alias, repo, fields) => {
   const [owner, name] = repo.split('/');

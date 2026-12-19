@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ticketCli, site, write, read, lines } from './board-fixture.mjs';
+import { issueEdit, issueEditRun, issueEdits } from '../shared/fake-gh.mjs';
 
 test("a card's failed ticket close is kept and retried by the hub's poll until it goes through, saying nothing more while it fails", async (t) => {
   const { saveBoardSettings, ghAnswers, cli } = await ticketCli(t);
@@ -16,8 +17,8 @@ test("a card's failed ticket close is kept and retried by the hub's poll until i
   let down = true;
   const run = async (cmd, argv) => {
     calls.push(argv);
-    if (down && argv[1] === 'close') return { status: 1, stderr: 'TLS handshake timeout' };
-    return { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' };
+    if (down && issueEdit(argv)) return { status: 1, stderr: 'TLS handshake timeout' };
+    return issueEditRun(argv) ?? { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' };
   };
   const item = () => read(waveFile).items.find((it) => it.id === 'R1');
   const thread = () => lines(site('audit', 'data', 'threads', 'audit__R1.jsonl')).filter((m) => /^ticket-/.test(m.line ?? ''));
@@ -33,7 +34,7 @@ test("a card's failed ticket close is kept and retried by the hub's poll until i
   await runTicketRetries([board()], failed, { run });
   assert.equal(item().ticket_retry, undefined);
   assert.deepEqual(thread().map((m) => m.line), ['ticket-failed', 'ticket-closed']);
-  assert.equal(calls.filter((a) => a[1] === 'close').length, 3);
+  assert.equal(issueEdits(calls).length, 3);
   const before = calls.length;
   await runTicketRetries([board()], failed, { run });
   assert.equal(calls.length, before, 'a card with its move done is not tried again');
@@ -55,11 +56,11 @@ test("a close killed inside its ticket's close is Done, with the rest of the clo
   write(record, { kind: 'claude', started: '2026-11-01T10:00:00.000Z' });
   const item = () => read(waveFile).items.find((it) => it.id === 'R1');
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map((m) => m.line);
-  const answer = async (cmd, argv) => ({ status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' });
+  const answer = async (cmd, argv) => issueEditRun(argv) ?? { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' };
   // GitHub never answers the close, as for a process killed inside it.
   let closing;
   const reached = new Promise((resolve) => { closing = resolve; });
-  const hung = (cmd, argv) => (argv[1] === 'close' ? new Promise(() => closing()) : answer(cmd, argv));
+  const hung = (cmd, argv) => (issueEdit(argv) ? new Promise(() => closing()) : answer(cmd, argv));
   setItem(site('audit'), 'audit/R1', { done: true, force: true, text: 'Done.' }, { run: hung });
   await reached;
   assert.deepEqual([item().lane, item().ticket_retry, typeof read(record).done], ['done', 'done', 'string']);

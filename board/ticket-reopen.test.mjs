@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ticketCli, site, write, read, lines } from './board-fixture.mjs';
+import { issueEdit, issueEditRun, issueEdits } from '../shared/fake-gh.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
 const waveFile = () => site('audit', 'data', 'items.json');
@@ -20,12 +21,13 @@ async function githubCard(t, { assignee = 'love' } = {}) {
   const gh = { state: 'OPEN', assignee, down: false, calls: [] };
   const run = async (cmd, argv) => {
     gh.calls.push(argv);
+    const edit = issueEdit(argv)?.[0];
+    if (edit === 'reopen' && gh.down) return { status: 1, stderr: 'TLS handshake timeout' };
+    if (edit) gh.state = edit === 'reopen' ? 'OPEN' : 'CLOSED';
+    const edited = issueEditRun(argv);
+    if (edited) return edited;
     if (argv[0] === 'api') return { status: 0, stdout: 'love\n' };
-    if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ state: gh.state, assignees: [{ login: gh.assignee }] }) };
-    if (argv[1] === 'reopen' && gh.down) return { status: 1, stderr: 'TLS handshake timeout' };
-    if (argv[1] === 'reopen') gh.state = 'OPEN';
-    if (argv[1] === 'close') gh.state = 'CLOSED';
-    return { status: 0, stdout: '' };
+    return { status: 0, stdout: JSON.stringify({ state: gh.state, assignees: [{ login: gh.assignee }] }) };
   };
   const close = () => setItem(site('audit'), 'audit/R1', { done: true, force: true, text: 'Done.' }, { run });
   const reopen = () => recordOwnerTap(site('audit'), 'card-reopen', { key: 'audit/R1' }, { run });
@@ -45,7 +47,7 @@ test('a Reopen reopens the closed GitHub issue, and the next poll posts nothing'
   await close();
   assert.equal(gh.state, 'CLOSED');
   await reopen();
-  assert.deepEqual(gh.calls.find((a) => a[1] === 'reopen'), ['issue', 'reopen', '60', '--repo', 'o/r']);
+  assert.deepEqual(issueEdits(gh.calls), [['close', 60, 'COMPLETED'], ['reopen', 60]]);
   assert.deepEqual([item('R1').lane, item('R1').ticket_retry, gh.state], ['review', undefined, 'OPEN']);
   await poll();
   assert.deepEqual(thread('R1'), ['Closed o/r#60 on GitHub', 'Reopened o/r#60 on GitHub']);
@@ -71,12 +73,12 @@ test('a Reopen leaves an open issue alone, and one assigned to someone else clos
   await close();
   gh.state = 'OPEN';
   await reopen();
-  assert.equal(gh.calls.some((a) => a[1] === 'reopen'), false);
+  assert.equal(issueEdits(gh.calls).some(([edit]) => edit === 'reopen'), false);
   assert.deepEqual(thread('R1'), ['Closed o/r#60 on GitHub']);
   await close();
   Object.assign(gh, { state: 'CLOSED', assignee: 'someone' });
   await reopen();
-  assert.equal(gh.calls.some((a) => a[1] === 'reopen'), false);
+  assert.equal(issueEdits(gh.calls).some(([edit]) => edit === 'reopen'), false);
   assert.equal(thread('R1').at(-1), 'Left o/r#60 as it is on GitHub: assigned to someone else');
 });
 

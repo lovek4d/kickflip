@@ -26,11 +26,14 @@ test("a Slack message goes by the noted ts alone: the owner's own message signed
   assert.ok(!isOurs({ place: 'slack', id: '1.0', text: 'A digest.\n_- written by Claude Opus :skateboard:_', mine: true }));
 });
 
-test("a GitHub post is ours when it is the owner's and carries the marker; nothing is noted for GitHub", async () => {
+test("a GitHub post is ours when it is the owner's and carries the marker, an issue's event when its id is noted", async () => {
   assert.ok(isOurs({ place: 'github', text: `words\n\n${CLAUDE_MARK}`, mine: true }));
   assert.ok(!isOurs({ place: 'github', text: `words\n\n${CLAUDE_MARK}`, mine: false }));
   assert.ok(!isOurs({ place: 'github', text: 'words', mine: true }));
-  assert.throws(() => noteOurs('github', '12'), /noted on linear or slack, not github/);
+  await noteOurs('github', 'CE_1');
+  assert.ok(isOurs({ place: 'github', id: 'CE_1' }));
+  assert.ok(!isOurs({ place: 'github', id: 'CE_2' }));
+  assert.throws(() => noteOurs('jira', '12'), /noted on linear or slack or github, not jira/);
   assert.throws(() => isOurs({ place: 'jira', id: '1' }), /no record of our posts on jira/);
 });
 

@@ -3,7 +3,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fakeGh, writeUser, writeIssues, writeIssueFeed, writePostFail, calls } from '../shared/fake-gh.mjs';
+import { fakeGh, issueEditRun, writeUser, writeIssues, writeIssueFeed, writePostFail, calls } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 
@@ -16,6 +16,7 @@ after(() => { process.env.PATH = priorPath; });
 const { checkGitHub } = await import('../hub/github.mjs');
 const { signed } = await import('../hub/pr-report.mjs');
 const { commentAs, newsLine, NOT_THE_OWNER, readNews, showTicket, subscribe, subscriptionsOf, subscriptionWords, unsubscribe } = await import('./subscriptions.mjs');
+const { moveTicket, reopenTicket } = await import('./tickets.mjs');
 const { recommendReply } = await import('../board/recommend.mjs');
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
@@ -213,6 +214,62 @@ test("an issue kickflip opened reaches a follower marked as ours; the owner's ow
     'new ticket o/web#9 by owner: By hand https://github.com/o/web/issues/9',
   ]);
   await unsubscribe('s-made', { repo: 'o/web' });
+});
+
+// Issue 7 of o/web on GitHub, edited through the ticket layer, which reads it as view says; each event an edit makes, and
+// each of the owner's own, goes into the feed.
+function editedIssue(b) {
+  const issues = { 7: { state: 'OPEN', timeline: [] } };
+  const issue = issues[7];
+  const at = { repo: 'o/web', run: async (cmd, argv) => issueEditRun(argv, issues) ?? { status: 0, stdout: argv[0] === 'api' ? 'owner\n' : JSON.stringify(w.view()) } };
+  const w = {
+    issue,
+    view: () => ({ state: issue.state, assignees: issue.assigned ? [{ login: 'owner' }] : [] }),
+    byHand: (e) => { issue.timeline.push(e); if (e.__typename === 'ClosedEvent') issue.state = 'CLOSED'; },
+    move: (target) => moveTicket({ source: 'github' }, { ticket: '#7' }, target, at),
+    reopen: () => reopenTicket({ source: 'github' }, { ticket: '#7' }, at),
+    feed: () => { for (const e of issue.timeline.splice(0)) b.event('o/web', 7, e, 'owner'); },
+  };
+  return w;
+}
+const notedEvents = () => Object.keys(JSON.parse(fs.readFileSync(path.join(home, '.claude/kickflip/our-posts.json'), 'utf8')).github);
+
+for (const lagging of [false, true]) {
+  test(`an assign, close, reopen and close as not planned kickflip makes reach a follower as ours${lagging ? ", when GitHub's reply lacks the event too" : ''}; the owner's own close as theirs`, async () => {
+    const b = world();
+    const session = `s-edits-${lagging}`;
+    await subscribe(session, { repo: 'o/web' }, { github });
+    await b.poll();
+    const w = editedIssue(b);
+    w.issue.lagging = lagging;
+    const said = [await w.move('started'), await w.move('done'), await w.reopen(), await w.move('wontdo'), await w.reopen()];
+    assert.deepEqual(said.map((line) => line.kind), ['ticket-assigned', 'ticket-closed', 'ticket-reopened', 'ticket-closed', 'ticket-reopened']);
+    w.byHand({ __typename: 'ClosedEvent', id: `by-hand-${lagging}`, stateReason: 'COMPLETED' });
+    w.feed();
+    assert.deepEqual(await b.poll(), []);
+    const heard = readNews(session);
+    assert.deepEqual(heard.map((e) => [e.field, e.to, e.by, Boolean(e.ours)]), [
+      ['assignee', 'owner', 'owner', true], ['state', 'closed', 'owner', true], ['state', 'open', 'owner', true],
+      ['state', 'closed as not planned', 'owner', true], ['state', 'open', 'owner', true], ['state', 'closed', 'owner', false],
+    ]);
+    assert.deepEqual([newsLine(heard[1]), newsLine(heard.at(-1))], ['state of o/web#7 by kickflip: open → closed', 'state of o/web#7 by owner: open → closed']);
+    await unsubscribe(session, { repo: 'o/web' });
+  });
+}
+
+test("an edit that changes nothing notes nothing, so the owner's event it finds stays theirs", async () => {
+  const w = editedIssue(world());
+  w.byHand({ __typename: 'AssignedEvent', id: 'assigned-by-hand', assignee: { login: 'owner' } });
+  w.byHand({ __typename: 'ClosedEvent', id: 'closed-by-hand', stateReason: 'COMPLETED' });
+  w.issue.assigned = true;
+  const before = notedEvents();
+  // The ticket layer read the issue just before the owner's assign and close.
+  w.view = () => ({ state: 'OPEN', assignees: [] });
+  assert.equal((await w.move('started')).kind, 'ticket-assigned');
+  w.view = () => ({ state: 'OPEN', assignees: [{ login: 'owner' }] });
+  assert.equal((await w.move('done')).kind, 'ticket-closed');
+  assert.equal(w.issue.timeline.length, 2);
+  assert.deepEqual(notedEvents(), before);
 });
 
 test('a repo with more than a page of updates in one check is read page by page, and a later page GitHub fails holds the mark until it reads', async () => {

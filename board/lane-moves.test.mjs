@@ -9,6 +9,7 @@ import { stampEnv } from './actor.mjs';
 import { movesOf } from './domain.mjs';
 import * as store from './store.mjs';
 import { boardWith, commit, git, heldBoard, home, at, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, ticketCli, boardWorktree as worktree, write } from './board-fixture.mjs';
+import { issueEdits } from '../shared/fake-gh.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
 const setA1 = (fields) => { const w = read(waveFile()); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(waveFile(), w); };
@@ -49,7 +50,7 @@ test("item reopen reopens the task's ticket, as the owner's Reopen does", async 
   write(file, { ...read(file), repo: 'o/r', items: [{ id: 'R1', title: 'feat: one', lane: 'done', phase: 'closed', closed_at: ago(5), ticket: '#60' }] });
   ghAnswers.view = { state: 'CLOSED', assignees: [{ login: 'love' }] };
   assert.equal(await cli('item', 'reopen', 'audit/R1', '--text', 'one more look'), 0, err.join('\n'));
-  assert.deepEqual(gh.find((a) => a[1] === 'reopen'), ['issue', 'reopen', '60', '--repo', 'o/r']);
+  assert.deepEqual(issueEdits(gh), [['reopen', 60]]);
   assert.equal(item('R1').lane, 'review');
 });
 

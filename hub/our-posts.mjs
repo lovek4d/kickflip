@@ -6,10 +6,12 @@
 // Each post is noted where it goes out: by the Linear client, a comment and a created issue before it goes, and an edit
 // under its history entry's key once Linear answers; and by the Slack poll's recordSends, once the call answers with the
 // message's ts and before its record.
-// GitHub notes nothing: each post Claude writes there carries CLAUDE_MARK in its body, written as the owner.
+// GitHub's posts are not noted: each one Claude writes carries CLAUDE_MARK in its body, written as the owner. An issue's
+// assign, close or reopen has no body, so the GitHub ticket source (tickets/tickets.mjs) notes its timeline event's id
+// once GitHub answers.
 // ~/.claude/kickflip/our-posts.json {linear: {<a comment's id, an issue's id or an edit's key>: at}, slack: {<message
-// ts>: at}}, written under its lock by any process; an entry stays KEEP_DAYS, dropped by age rather than once read, since
-// several listeners read one post.
+// ts>: at}, github: {<a timeline event's id>: at}}, written under its lock by any process; an entry stays KEEP_DAYS,
+// dropped by age rather than once read, since several listeners read one post.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,7 +22,7 @@ import { keepBadBytes } from '../shared/keep-bad.mjs';
 // The hidden marker that ends every GitHub post Claude writes.
 export const CLAUDE_MARK = '<!-- claude-bridge -->';
 export const KEEP_DAYS = 30;
-const PLACES = ['linear', 'slack'];
+const PLACES = ['linear', 'slack', 'github'];
 const fileOf = () => path.join(os.homedir(), '.claude', 'kickflip', 'our-posts.json');
 function readJSON(file, fallback) {
   let text;
@@ -34,7 +36,7 @@ function saveJSON(file, value) {
   fs.renameSync(tmp, file);
 }
 
-// Notes id, a post on place (linear or slack), and drops each entry older than KEEP_DAYS.
+// Notes id, a post on place (one of PLACES), and drops each entry older than KEEP_DAYS.
 export function noteOurs(place, id, now = new Date()) {
   if (!PLACES.includes(place)) throw new Error(`our posts are noted on ${PLACES.join(' or ')}, not ${place}`);
   const horizon = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
@@ -48,10 +50,10 @@ export function noteOurs(place, id, now = new Date()) {
 
 // Whether a post read back on place is one of ours, for the function that reads the place. Linear and Slack go by the
 // noted id alone; the signature is words for people and decides nothing. GitHub goes by the owner's own post (mine)
-// carrying CLAUDE_MARK in its text.
+// carrying CLAUDE_MARK in its text, and an issue's timeline event by its noted id.
 /** @param {{ place: string, id?: string, text?: string, mine?: boolean }} post */
 export function isOurs({ place, id = undefined, text = '', mine = false }) {
-  if (place === 'github') return mine && String(text).includes(CLAUDE_MARK);
+  if (place === 'github' && mine && String(text).includes(CLAUDE_MARK)) return true;
   if (!PLACES.includes(place)) throw new Error(`no record of our posts on ${place}`);
   return id !== undefined && Object.hasOwn(readJSON(fileOf(), {})[place] || {}, id);
 }

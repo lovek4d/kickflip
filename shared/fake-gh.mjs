@@ -73,6 +73,44 @@ export const queried = (dir) => calls(dir).filter((a) => a[0] === 'api' && a[1] 
   .map((a) => [...a[3].matchAll(/repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ pullRequest\(number: (\d+)\)/g)].map(([, o, n, pr]) => `${o}/${n}#${pr}`));
 // [{args, token}]: each call with the GH_TOKEN it ran with, or null.
 export const tokens = (dir) => jsonl(dir, 'tokens.jsonl');
+// GitHub's answer to the two queries of an issue edit kickflip makes (tickets/tickets.mjs): the read of the issue before
+// it, and the mutation, which changes issues and adds its event to the issue's timeline unless it changed nothing.
+// issues: {<number>: {state, assigned, timeline: [event], lagging?: true for a mutation whose reply lacks its event}}.
+// → {data}, or null for any other query. The gh script holds its source, so it uses nothing outside itself.
+export function answerIssueEdit(query, issues) {
+  const type = /timelineItems\(last: 1, itemTypes: \[(\w+)\]\)/.exec(query)?.[1];
+  const typename = { ASSIGNED_EVENT: 'AssignedEvent', CLOSED_EVENT: 'ClosedEvent', REOPENED_EVENT: 'ReopenedEvent' }[type];
+  const read = /^query .* \{ issue\(number: (\d+)\) \{ id timelineItems/.exec(query);
+  const edit = /^mutation \{ edit: (\w+)\(input: \{\w+: "I_(\d+)"/.exec(query);
+  if (!typename || !(read || edit)) return null;
+  const number = read ? read[1] : edit[2];
+  const issue = issues[number] ||= { state: 'OPEN', timeline: [] };
+  const answer = () => ({ id: `I_${number}`, timelineItems: { nodes: issue.timeline.filter((e) => e.__typename === typename).slice(-1).map((e) => ({ id: e.id })) } });
+  if (read) return { data: { viewer: { id: 'U_me' }, repository: { issue: answer() } } };
+  const before = answer();
+  const changes = { addAssigneesToAssignable: !issue.assigned, closeIssue: issue.state !== 'CLOSED', reopenIssue: issue.state === 'CLOSED' }[edit[1]];
+  if (changes) {
+    if (typename === 'AssignedEvent') issue.assigned = true;
+    else issue.state = typename === 'ClosedEvent' ? 'CLOSED' : 'OPEN';
+    issue.timeline.push({
+      __typename: typename, id: `${typename}_${number}_${issue.timeline.length + 1}`,
+      ...(typename === 'AssignedEvent' ? { assignee: { login: 'owner' } } : {}),
+      ...(typename === 'ClosedEvent' ? { stateReason: /stateReason: (\w+)/.exec(query)?.[1] ?? 'COMPLETED' } : {}),
+    });
+  }
+  return { data: { edit: { issue: issue.lagging ? before : answer() } } };
+}
+// The issue edit a gh call makes, as [assign | close | reopen, number, a close's reason when it names one], else null.
+export function issueEdit(argv) {
+  const [, name, number, reason] = /^query=mutation \{ edit: (\w+)\(input: \{\w+: "I_(\d+)"(?:, stateReason: (\w+))?/.exec(argv[3] ?? '') ?? [];
+  return name ? [{ addAssigneesToAssignable: 'assign', closeIssue: 'close', reopenIssue: 'reopen' }[name], Number(number), ...(reason ? [reason] : [])] : null;
+}
+export const issueEdits = (argvs) => argvs.map(issueEdit).filter(Boolean);
+// What an injected gh runner answers to an issue edit's queries, over issues (answerIssueEdit), or null for another call.
+export function issueEditRun(argv, issues = {}) {
+  const answer = argv[1] === 'graphql' ? answerIssueEdit(argv[3].replace(/^query=/, ''), issues) : null;
+  return answer && { status: 0, stdout: JSON.stringify(answer) };
+}
 // A PR's gh pr view JSON: open, mergeable and awaiting review, with any field overridden by name.
 /** @param {{ head?: string, failing?: string[], pending?: number, [field: string]: any }} [view] */
 export function prView({ head = 'abc1234567', failing = [], pending = 0, ...over } = {}) {
@@ -128,7 +166,7 @@ if (args[0] === 'issue' && args.includes('--repo')) {
     const n = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').split('\\n').filter((l) => l.startsWith('["issue","create"')).length;
     console.log('https://github.com/' + repo + '/issues/' + n);
   } else if (args[1] === 'view') console.log(JSON.stringify(args[6] === 'state,assignees' ? { state: 'OPEN', assignees: [] } : { number: Number(args[2]), url: 'https://github.com/' + repo + '/issues/' + args[2], title: 'Issue ' + args[2], body: '' }));
-  else if (args[1] !== 'close' && args[1] !== 'edit' && args[1] !== 'comment') fail();
+  else if (args[1] !== 'comment') fail();
   process.exit(0);
 }
 if (args.length >= 6 && args[0] === 'pr' && args[1] === 'merge' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && args[5] === '--squash') {
@@ -192,6 +230,9 @@ if (openList) {
 // aliased PR from its pr, issue-comments, review-comments and reviews fixtures, the viewer from user.json and the rate
 // limit from rate.json. A PR without a fixture, or {fail: true}, comes back null with an error, as GitHub answers.
 if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] === '-f' && args[3].startsWith('query=')) {
+  // An issue edit's queries, each over an open issue with no events, as no call here remembers the one before.
+  const edited = (${answerIssueEdit})(args[3].slice('query='.length), {});
+  if (edited) { console.log(JSON.stringify(edited)); process.exit(0); }
   const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
   const rate = read(path.join(dir, 'rate.json'), { remaining: 4990, resetAt: '2026-10-23T12:00:00Z' });
   if (rate.fail) fail();

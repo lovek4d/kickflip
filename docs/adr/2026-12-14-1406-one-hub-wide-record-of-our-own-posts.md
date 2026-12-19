@@ -29,14 +29,19 @@ on a board's issue woke that board, and a board's comments reached a following s
   more read when it isn't there yet. The entry's id alone is not enough: Linear groups nearby changes into one entry, so
   the owner's own change just after ours can share it. With the field and value in the key, what they change reads as
   theirs.
-- **GitHub notes nothing.** Every post Claude writes there carries `CLAUDE_MARK`, so the owner's post carrying it is ours.
-  The marker moved into the module; `hub/pr-report.mjs` re-exports it. The owner's logins are the account the read runs as
-  and, in the hub's one check for every board, each board's own.
+- **GitHub's posts are not noted.** Every post Claude writes there carries `CLAUDE_MARK`, so the owner's post carrying it
+  is ours. The marker moved into the module; `hub/pr-report.mjs` re-exports it. The owner's logins are the account the
+  read runs as and, in the hub's one check for every board, each board's own.
+- **GitHub's issue edits are noted** (added 2026-12-18). An assign, close or reopen holds no text to carry the marker, so
+  the GitHub ticket source (`tickets/tickets.mjs`) notes its timeline event's id, which the issue feed reads back. `gh
+  issue` names no event, so the edit goes through GitHub's GraphQL mutations: one read of the issue's newest event of that
+  type, then the mutation, whose reply brings the newest again, or one more read when that doesn't show a new one. An
+  edit that changed nothing makes no event, so it notes none, rather than the older event, which may be the owner's.
 - **The sign-off decides nothing.** A Slack message goes by its noted ts alone; the sign-off stays on LLM-written posts
   as words for people ([our posts are told by their recorded ids, never by the signature](2026-12-16-1519-our-posts-are-told-by-their-recorded-ids-never-by-the-signature.md),
   which dropped the fallback this first kept).
-- **One file, hub-wide.** `~/.claude/kickflip/our-posts.json` `{linear: {id: at}, slack: {ts: at}}`, written under its
-  lock by any process. An entry is dropped after 30 days, not once read, since several listeners read one post.
+- **One file, hub-wide.** `~/.claude/kickflip/our-posts.json` `{linear: {id: at}, slack: {ts: at}, github: {event id: at}}`,
+  written under its lock by any process. An entry is dropped after 30 days, not once read, since several listeners read one post.
 
 This replaces the per-board list of
 [The poll passes over a ticket comment by the id the board records](2026-12-14-1040-the-poll-passes-over-a-ticket-comment-by-the-id-the-board-records.md),
@@ -48,5 +53,7 @@ Gaps that stay:
   the boards' stored timestamps; an @kickflip reply in such a thread files as an ask.
 - An edit to a Linear issue reads as the owner's when a poll reads it before it is noted, or when neither the edit's
   answer nor the second read shows its history entry.
-- An assign, close or reopen kickflip makes on a GitHub issue reads as the owner's: a timeline event holds no text to
-  carry the marker.
+- An edit to a GitHub issue reads as the owner's in the same two cases, and the owner's own edit of the same kind, made
+  between the first read and the mutation, reads as ours when ours then changes nothing.
+- A close GitHub makes from a landed commit's or a merged PR's "closes" words reads as the owner's: no call of ours makes
+  that event.

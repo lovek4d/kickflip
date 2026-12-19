@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
-import { fakeGh, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
+import { fakeGh, issueEdit, issueEditRun, issueEdits, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
 import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
@@ -16,9 +16,10 @@ function ticketClose({ out, err, linear, gh, ghAnswers }) {
   const run = async (cmd, argv) => {
     gh.push(argv);
     const repo = argv[argv.indexOf('--repo') + 1];
+    const edited = issueEditRun(argv);
+    if (edited) return edited;
     if (argv[0] === 'api') return { status: 0, stdout: `${ghAnswers.login}\n` };
     if (argv[1] === 'view' && argv.includes('state,assignees')) return { status: 0, stdout: JSON.stringify(ghAnswers.view) };
-    if (argv[1] === 'close' || argv[1] === 'edit') return { status: 0, stdout: '' };
     return { status: 0, stdout: `https://github.com/${repo}/issues/42\n` };
   };
   return async (id, text) => {
@@ -208,28 +209,29 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   assert.equal(await cli('item', 'add', 'audit/I9', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: nine', '--ticket', '#44'), 0);
   assert.equal(await start('I9'), 0);
   assert.equal(out.at(-1), 'Assigned o/r#44 to you on GitHub');
-  assert.deepEqual(calls(fake).filter((a) => a[0] === 'issue'), [['issue', 'view', '44', '--repo', 'o/r', '--json', 'state,assignees'], ['issue', 'edit', '44', '--repo', 'o/r', '--add-assignee', '@me']]);
+  assert.deepEqual(calls(fake).filter((a) => a[0] === 'issue'), [['issue', 'view', '44', '--repo', 'o/r', '--json', 'state,assignees']]);
+  assert.deepEqual(issueEdits(calls(fake)), [['assign', 44]]);
   assert.deepEqual(thread('I9'), [['ticket-assigned', 'Assigned o/r#44 to you on GitHub']]);
   process.env.PATH = oldPath;
   assert.equal(await close('F6', 'Done.'), 0);
   assert.equal(out.at(-1), 'Closed o/r#42 on GitHub');
-  assert.deepEqual(gh.at(-1), ['issue', 'close', '42', '--repo', 'o/r']);
+  assert.deepEqual(issueEdits(gh), [['close', 42, 'COMPLETED']]);
   assert.deepEqual(thread('F6'), [['ticket-closed', 'Closed o/r#42 on GitHub']]);
   // The line on the card it unblocked names the finished card by its ticket, not its id.
   assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__H8.jsonl')).map((m) => m.text).slice(-1), ['Unblocked: #42 closed without landing']);
   assert.equal(await close('G7', 'Merged.'), 0);
   assert.equal(out.at(-1), 'Left o/r#41 as it is on GitHub: assigned to someone else');
-  assert.equal(gh.some((argv) => argv[1] === 'close' && argv[2] === '41'), false);
+  assert.equal(issueEdits(gh).some(([, number]) => number === 41), false);
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'Love' }] };
   assert.equal(await close('G7', 'Done.'), 0);
   assert.equal(out.at(-1), 'Closed o/r#41 on GitHub');
-  assert.deepEqual(gh.at(-1), ['issue', 'close', '41', '--repo', 'o/r']);
+  assert.deepEqual(issueEdits(gh).at(-1), ['close', 41, 'COMPLETED']);
   // An unassigned issue whose task never started stays open, and its skipped close writes no line.
   ghAnswers.view = { state: 'OPEN', assignees: [] };
   assert.equal(await cli('item', 'add', 'audit/J10', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: ten', '--ticket', '#45'), 0);
   gh.length = 0;
   assert.equal(await close('J10', 'Done.'), 0);
-  assert.equal(gh.some((argv) => argv[1] === 'close' || argv[1] === 'edit'), false);
+  assert.deepEqual(issueEdits(gh), []);
   assert.deepEqual(thread('J10'), []);
 });
 
@@ -282,8 +284,9 @@ test("the hub board files its cards as issues in its entry's GitHub repo, as any
   const issues = tokens(dir).filter((c) => c.args[0] === 'issue').map(({ args, token }) => [args[1], args[args.indexOf('--repo') + 1], token]);
   // C3's link views #9, and its notes read #9's words; B2's close reads #1 first, as every move does, then closes it.
   assert.deepEqual(issues, [
-    ['create', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['close', 'someone/fork', 'token-lovek4d'],
+    ['create', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'],
   ]);
+  assert.deepEqual(tokens(dir).filter((c) => issueEdit(c.args)).map((c) => [...issueEdit(c.args), c.token]), [['close', 1, 'COMPLETED', 'token-lovek4d']]);
   const prs = tokens(dir).filter((c) => c.args[0] === 'pr');
   assert.deepEqual(prs.map((c) => c.args[4]), ['someone/fork']);
   assert.notEqual(prs[0].token, 'token-lovek4d');
@@ -307,7 +310,7 @@ test("a card with an owner step keeps its GitHub issue open when the session clo
   assert.equal((await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--new-ticket')).code, 0);
   const file = site('audit', 'data', 'items.json');
   write(file, { ...read(file), items: read(file).items.map((it) => ({ ...it, owner_step: 'Tag the first release' })) });
-  const closes = () => calls(dir).filter((a) => a[0] === 'issue' && a[1] === 'close').length;
+  const closes = () => issueEdits(calls(dir)).length;
   const session = await closeCard('audit', 'audit/B2', { text: 'Landed.', env });
   assert.equal(session.code, 0, session.err);
   assert.equal(closes(), 0);

@@ -5,6 +5,7 @@
 // code (linear.mjs, issue-pull.mjs, linear-comments.mjs); nothing outside it reaches GitHub or Linear for a ticket.
 import { runRepo, validateGithub } from '../hub/repos.mjs';
 import { signed } from '../hub/pr-report.mjs';
+import { noteOurs } from '../hub/our-posts.mjs';
 import { savedClient } from './linear.mjs';
 import { ticketRef } from '../shared/refs.mjs';
 
@@ -98,6 +99,7 @@ async function issueRunner(source, run) {
 //   there or past it, or the source has no state for target. A wontdo target closes the ticket as not planned (GitHub)
 //   or moves it to a canceled state (Linear);
 // - reopen(id, issue) opens a closed ticket → {state} it moved to (Linear), else {}.
+// An assign, move or reopen is noted as ours (hub/our-posts.mjs) by the event it made on the ticket.
 // targets: the targets the source has a state for. followsPRs: the hub's PR poll moves its tickets (followPRs).
 const PROVIDERS = {
   github: {
@@ -118,6 +120,23 @@ const PROVIDERS = {
         if (!match || match[1].toLowerCase() !== repo.toLowerCase() || (n && Number(match[2]) !== n) || !issueNumber(match[2])) refuse('Ticket must be an issue in the board’s repo.');
         return `#${match[2]}`;
       };
+      const graphql = async (query) => JSON.parse(await call(['api', 'graphql', '-f', `query=${query}`])).data;
+      const [owner, name] = repo.split('/').map((part) => JSON.stringify(part));
+      // Makes one edit of an issue through mutation(issue's node id, viewer's node id, fields), whose reply brings fields as
+      // issue, and notes the timeline event of type it made as ours: the issue's newest of that type once it isn't the one
+      // from before the edit, read from the reply, or once more when that doesn't show it. An edit that changed nothing
+      // makes no event and notes none; the edit itself stands whatever the second read does.
+      const edit = async (id, type, mutation) => {
+        const fields = `id timelineItems(last: 1, itemTypes: [${type}]) { nodes { ... on Node { id } } }`;
+        const read = () => graphql(`query { viewer { id } repository(owner: ${owner}, name: ${name}) { issue(number: ${id.slice(1)}) { ${fields} } } }`);
+        const newest = (issue) => issue?.timelineItems.nodes[0]?.id;
+        const { viewer, repository: { issue } } = await read();
+        const made = (after) => (newest(after) === newest(issue) ? undefined : newest(after));
+        const reply = await graphql(`mutation { edit: ${mutation(JSON.stringify(issue.id), JSON.stringify(viewer.id), fields)} }`);
+        const event = made(reply.edit.issue) ?? made((await read().catch(() => null))?.repository.issue);
+        if (event) await noteOurs('github', event);
+      };
+      const close = (id, reason) => edit(id, 'CLOSED_EVENT', (issue, me, fields) => `closeIssue(input: {issueId: ${issue}, stateReason: ${reason}}) { issue { ${fields} } }`);
       return {
         async link(id) {
           const n = issueNumber(id) || refuse('GitHub ticket must be an issue number such as #41.');
@@ -137,19 +156,19 @@ const PROVIDERS = {
           const login = (await call(['api', 'user', '--jq', '.login'])).trim().toLowerCase();
           return { open, assignee: assignees.some((a) => a.login?.toLowerCase() === login) ? 'mine' : 'other' };
         },
-        assign: (id) => call(['issue', 'edit', id.slice(1), '--repo', repo, '--add-assignee', '@me']),
+        assign: (id) => edit(id, 'ASSIGNED_EVENT', (issue, me, fields) => `addAssigneesToAssignable(input: {assignableId: ${issue}, assigneeIds: [${me}]}) { issue: assignable { ... on Issue { ${fields} } } }`),
         comment: (id, body) => call(['issue', 'comment', id.slice(1), '--repo', repo, '--body', signed(body)]),
         async move(id, issue, target) {
           if (target === 'wontdo') {
-            await call(['issue', 'close', id.slice(1), '--repo', repo, '--reason', 'not planned']);
+            await close(id, 'NOT_PLANNED');
             return { notPlanned: true };
           }
           if (target !== 'done') return null;
-          await call(['issue', 'close', id.slice(1), '--repo', repo]);
+          await close(id, 'COMPLETED');
           return {};
         },
         async reopen(id) {
-          await call(['issue', 'reopen', id.slice(1), '--repo', repo]);
+          await edit(id, 'REOPENED_EVENT', (issue, me, fields) => `reopenIssue(input: {issueId: ${issue}}) { issue { ${fields} } }`);
           return {};
         },
       };

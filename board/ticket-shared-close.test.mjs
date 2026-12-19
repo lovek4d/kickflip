@@ -4,11 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ticketCli, closeCard, site, at, write, read, lines } from './board-fixture.mjs';
+import { issueEditRun, issueEdits } from '../shared/fake-gh.mjs';
 
 test('a done card leaves a ticket another open card shares, and the last card to finish closes it', async (t) => {
   const { saveBoardSettings, out, gh, ghAnswers, cli } = await ticketCli(t);
   const close = async (id, text) => {
-    const run = async (cmd, argv) => { gh.push(argv); return { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' }; };
+    const run = async (cmd, argv) => { gh.push(argv); return issueEditRun(argv) ?? { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' }; };
     const r = await closeCard('audit', `audit/${id}`, { text, options: { run } });
     out.push(...r.out.split('\n').filter(Boolean));
     return r.code;
@@ -20,12 +21,12 @@ test('a done card leaves a ticket another open card shares, and the last card to
   assert.equal(await cli('item', 'add', 'audit/S1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: S1', '--ticket', '#50'), 0);
   // A link is refused while another open task holds the ticket, so S2 shares it as a card from before that did.
   write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'S2', title: 'feat: S2', lane: 'todo', phase: 'grilling', ticket: '#50' }] });
-  const closes = () => gh.filter((argv) => argv[1] === 'close');
+  const closes = () => issueEdits(gh);
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).filter((m) => /^ticket-/.test(m.line ?? ''));
   assert.equal(await close('S1', 'Done.'), 0);
   assert.deepEqual([closes().length, thread('S1').length], [0, 0]);
   assert.equal(await close('S2', 'Done.'), 0);
-  assert.deepEqual(closes(), [['issue', 'close', '50', '--repo', 'o/r']]);
+  assert.deepEqual(closes(), [['close', 50, 'COMPLETED']]);
   assert.equal(out.at(-1), 'Closed o/r#50 on GitHub');
 });
 
@@ -39,7 +40,7 @@ test('a card whose PR closed unmerged leaves its ticket open', async (t) => {
   assert.equal(await cli('item', 'add', 'audit/U1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: U1', '--ticket', '#51'), 0);
   await setItem(site('audit'), 'audit/U1', { merged: [], force: true, closing: ['prs-closed', { prs: '#9' }] }, { run: async (cmd, argv) => { gh.push(argv); return { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' }; } });
   assert.equal(read(waveFile).items.find((it) => it.id === 'U1').lane, 'done');
-  assert.equal(gh.some((argv) => argv[1] === 'close'), false);
+  assert.deepEqual(issueEdits(gh), []);
 });
 
 test("a Linear ticket two boards' cards share stays open when the first closes, and the last card on any board closes it", async (t) => {
