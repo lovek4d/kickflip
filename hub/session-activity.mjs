@@ -13,7 +13,7 @@ const ING = { run: 'running', read: 'reading', edit: 'editing', write: 'writing'
 
 // The session's transcript file: under its folder's name, else under any project folder, since Claude Code's naming of
 // a folder with other characters isn't pinned. → path | null
-function transcriptFile(folder, session, home) {
+export function transcriptFile(folder, session, home) {
   const projects = path.join(home, '.claude', 'projects');
   let real = folder;
   try { real = fs.realpathSync(folder); } catch {}

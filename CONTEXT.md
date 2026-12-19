@@ -653,6 +653,10 @@ _Avoid_: status line, progress feed
 One agent run's place in a **thread**: one line, "<agent> · <state> · notes · <time>", "N subagents" after the agent when it started any **Subagent**, its state running while it works, waiting once a planner's run ended and the orchestrator owes its output an answer (the `run` wait: a message, a command, published questions or the next agent's start answers it), failed when it died, else finished, coloured by the colour priority over the run and its subagents (a failed subagent reads "subagent failed" in red, one still running after the run ended reads running in orange); "notes" opens its **run notes** in the **reader sheet**, which hold the run's **status log** lines and a reviewer's findings under the agent's notes ([every agent run is one row with a notes log and waits on the orchestrator](docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md), [a run is one line and its notes open in the reader sheet](docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md)).
 _Avoid_: fold, section
 
+**Run figures**:
+What one agent run came to: its cost, tokens, working time, start, end and how it ended (finished, failed, stopped or crashed), kept for good on its record once its process is gone. An unknown cost is said to be unknown, never zero. The orchestrator is no run: its cost is an estimate by day. `kickflip board --site <route> figures` reports both ([every agent run keeps its figures for good](docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md)).
+_Avoid_: stats, metrics
+
 **Run notes**:
 The markdown log an agent keeps of its run (`builder notes <key> --file <notes.md>`), sent whole each time it grows and opened from its **run row** in the reader sheet, which reads it again while it shows. Not the task's notes.
 _Avoid_: run log, status log

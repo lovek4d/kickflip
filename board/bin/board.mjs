@@ -216,6 +216,10 @@ ${ITEM_USAGE}
       wait's open and clear, 30 days): per kind, its count and the median and longest wait to pickup and to clear, then each wait 15m
       or more unpicked, worst first, intake (a task stuck in New) first. --since keeps the waits from a date (local
       midnight) or ISO time, --kind one kind
+  figures [--since <date>] [--until <date>] [--by day|week] [--all] [--json]   prints what the board's ended agent
+      runs came to, by day or by week (from Monday): the count, cost, working time, tokens and how they ended, in all
+      and by role, and the orchestrator's own cost, an estimate from its tokens. The last 7 days, or with --by week the
+      last 4 weeks. --all takes every board and their total, with no --site needed; --json prints the same as JSON
   answer <askId> --text <t>   answers a question another board asked this one (its waits line names it), from what
       this board knows, links welcome: it ends the wait and its New strip entry, posts the answer on the asking task,
       and wakes that board; one asked from another hub before hubs stopped talking is answered here alone

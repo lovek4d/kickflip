@@ -68,6 +68,7 @@ export const POLLS = Object.freeze([
     steps: [
       { name: 'Missed writes', what: 'a change no one told the board of reloads its pages' },
       { name: 'Overdue prototype requests' },
+      { name: 'Run figures', what: 'keeps the cost, tokens, time and ending of each run whose process is gone, and what the orchestrator used' },
       { name: 'Revive a dead headless builder' },
       { name: 'Fail dead script runs' },
       { name: 'Launch lost builds' },

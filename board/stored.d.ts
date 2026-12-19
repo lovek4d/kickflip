@@ -229,6 +229,53 @@ export interface RunCall {
   text: string;
 }
 
+// Tokens by how they are billed.
+export interface Tokens {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
+// What one agent run came to, kept for good on its record once its process is gone (run-figures.mjs). null is unknown.
+export interface RunFigures {
+  /** the run's log by name, which names the run */
+  log: string;
+  /** builder, lander, rebase, fix ci, or a planner's or helper's kind */
+  role: string;
+  kind: string | null;
+  model: string | null;
+  started: string | null;
+  ended: string | null;
+  /** the time it worked, its waits on background tasks left out */
+  ms: number | null;
+  /** USD */
+  cost: number | null;
+  tokens: Tokens | null;
+  end: 'finished' | 'failed' | 'stopped' | 'crashed';
+  /** failed and crashed: what its log says of it */
+  why?: string;
+}
+
+// A launched run whose figures aren't kept yet, in data/open-runs.json by its log's name (run-figures.mjs trackRun):
+// its record, from the site's folder, and what that record said at the launch.
+export interface OpenRun {
+  file: string;
+  pid: number;
+  at: string;
+  role: string | null;
+  kind: string | null;
+  model: string | null;
+}
+
+// data/orchestrator-usage.json (orchestrator-usage.mjs): the calls of the board's orchestrator by local day, and how far
+// each of its sessions' transcripts is read. cost is an estimate in USD of the calls whose model has a price; unpriced
+// counts the others.
+export interface OrchestratorUsage {
+  days?: Record<string, { calls: number; cost: number; unpriced: number; tokens: Tokens }>;
+  sessions?: Record<string, { offset: number; last: string | null; at: string }>;
+}
+
 // An agent's run on a card, agents/<id>.json or agents/<id>@<agent>.json beside the item file (runs.mjs builderFile).
 export interface RunRecord {
   label: string;
@@ -261,6 +308,8 @@ export interface RunRecord {
   writes?: boolean;
   // A helper whose process ended without its done, closed by agent wait (helpers.mjs waitHelper).
   exited?: boolean;
+  // Each run the board launched on this record that has ended, oldest first: a resume or a restart adds one.
+  runs?: RunFigures[];
 }
 
 // runs.mjs closeRecord's flags. exited marks a helper whose process ended without its done (helpers.mjs waitHelper).

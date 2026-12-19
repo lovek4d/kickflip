@@ -28,12 +28,14 @@ const parse = (line) => { try { return JSON.parse(line); } catch { return null; 
 // docs/adr/2026-12-14-1700-every-claude-or-codex-branch-lives-in-the-agent-adapters.md
 // Each kind of agent's adapter, the half of the seam every board module may load (agents.mjs AGENTS is its launch):
 // the line that names its session, a line's steps and its subagents, whether a run resumes its session, the model it
-// takes (null for none), and whether a usage gate (usage-gate.mjs) pauses it, with the pause's words.
+// takes (null for none), whether its log ends in a result event (runFigures), and whether a usage gate (usage-gate.mjs)
+// pauses it, with the pause's words.
 const windowWord = (window) => (window === 'five_hour' ? '5-hour' : 'weekly');
 export const ADAPTERS = {
   claude: {
     resumes: true,
     model: 'opus',
+    results: true,
     // Claude's work pauses at the usage line, until the owner's Keep going covers the window.
     paused: (gate) => gate.state === 'paused',
     pauseWords: (gate) => `Work is paused: Claude's ${windowWord(gate.window)} usage is at ${Math.round(gate.used)}%. Resumes at ${gate.resets_at}. The owner can tap Keep going on the Hub page.`,
@@ -65,6 +67,7 @@ export const ADAPTERS = {
     // A Codex run starts anew each time, picks its own model, and pauses past its own usage line.
     resumes: false,
     model: null,
+    results: false,
     paused: (gate) => gate.codex.past,
     pauseWords: (gate) => `Codex is paused: its ${windowWord(gate.codex.window)} usage is at ${Math.round(gate.codex.used)}%, past the ${gate.pause_at}% line. Resumes at ${gate.codex.resets_at}.`,
     subagents: () => [],
@@ -175,11 +178,37 @@ const CRASH = /Trap instruction|SIG(?:SEGV|ABRT|ILL|BUS|TRAP|FPE)/;
 export function runFailure(file) {
   const text = readText(file);
   if (text === null) return NO_RESULT;
-  for (const line of text.split('\n').reverse()) {
-    const e = parse(line);
-    if (e?.type === 'result') return e.is_error ? String(e.result || e.subtype || NO_RESULT).split('\n')[0].slice(0, 200) : null;
-  }
+  return failureOf(text, text.split('\n').map(parse).findLast((e) => e?.type === 'result'));
+}
+const failureOf = (text, result) => {
+  if (result) return result.is_error ? String(result.result || result.subtype || NO_RESULT).split('\n')[0].slice(0, 200) : null;
   return CRASH.test(text) ? CRASHED : NO_RESULT;
+};
+
+// [Every agent run keeps its figures for good](../docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md)
+// What a run whose process is gone came to, read from its log: cost in USD, the sum of model_usage_since_last_result
+// over its result events (total_cost_usd is the session's running total, which a resume carries on), tokens by how they
+// were billed, and ms, the time it worked; each null when no result event gives it. ended is the log's last write, failure
+// runFailure's words, result whether the log holds a result event, and cwd the folder the run worked in. null for a log
+// that is gone.
+/** @param {string} file */
+export async function runFigures(file) {
+  let text;
+  let stat;
+  try { [text, stat] = await Promise.all([fsp.readFile(file, 'utf8'), fsp.stat(file)]); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  const events = text.split('\n').filter((l) => l.includes('"type":"result"') || l.includes('"subtype":"init"')).map(parse);
+  const results = events.filter((e) => e?.type === 'result');
+  const used = results.map((r) => r.model_usage_since_last_result);
+  const known = used.length > 0 && used.every(Boolean);
+  const models = known ? used.flatMap((u) => Object.values(u)) : [];
+  const sum = (list, field) => list.reduce((total, e) => total + (e[field] ?? 0), 0);
+  return {
+    cost: known && models.every((u) => typeof u.costUSD === 'number') ? sum(models, 'costUSD') : null,
+    tokens: known ? { input: sum(models, 'inputTokens'), output: sum(models, 'outputTokens'), cache_read: sum(models, 'cacheReadInputTokens'), cache_write: sum(models, 'cacheCreationInputTokens') } : null,
+    ms: results.length ? sum(results, 'duration_ms') : null,
+    ended: stat.mtime.toISOString(), failure: failureOf(text, results.at(-1)), result: results.length > 0,
+    cwd: events.find((e) => e?.type === 'system' && e.subtype === 'init')?.cwd ?? null,
+  };
 }
 
 // A Claude session's state from its run's log: context, the tokens its last top-level turn (not a sub-agent's) read,

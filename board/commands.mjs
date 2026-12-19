@@ -8,10 +8,9 @@ import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { followReleaseHome } from './permissions.mjs';
-import { waitsHistory, waitsHistoryLines } from './waits-audit.mjs';
 import { ownTests } from './affected.mjs';
 import { boardAt } from '../hub/boards.mjs';
-import { readEvents, readWaitsRecords, siteDir } from './files.mjs';
+import { readEvents, siteDir } from './files.mjs';
 import { BoardError } from './checks.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { readScript, savedScriptLines, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
@@ -21,6 +20,7 @@ import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
 import { PR_COMMANDS } from './pr-commands.mjs';
 import { SLACK_COMMANDS } from './slack-commands.mjs';
 import { LANE_COMMANDS } from './lane-commands.mjs';
+import { REPORT_COMMANDS } from './report-commands.mjs';
 export { BOOLEAN, UsageError } from './command-flags.mjs';
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 
@@ -30,7 +30,7 @@ export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 /** @type {typeof import('./store.mjs')} */ let store;
 /** @type {typeof import('./runs.mjs')} */ let runs;
 /** @type {typeof import('./worktree.mjs')} */ let worktrees;
-const NO_STORE = new Set(['waits', 'settings', 'slack', 'slack signature', 'script show']);
+const NO_STORE = new Set(['waits', ...Object.keys(REPORT_COMMANDS), 'settings', 'slack', 'slack signature', 'script show']);
 const slackStore = () => import('./slack-store.mjs');
 const schedules = () => import('./schedules.mjs');
 const finish = () => import('./finish.mjs');
@@ -99,6 +99,7 @@ export const COMMANDS = {
   ...PR_COMMANDS,
   ...SLACK_COMMANDS,
   ...LANE_COMMANDS,
+  ...REPORT_COMMANDS,
   'pr body': [['pr'], ['file', 'force'], async (site, [pr], f) => (await import('./pr-body.mjs')).replacePRBody(site, pr, f)],
   reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', 'keep', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
     if (f['no-reply']) {
@@ -250,16 +251,6 @@ export const COMMANDS = {
   }],
   // docs/adr/2026-12-04-1409-a-waits-next-step-can-be-read-again.md
   waits: [['...file/id?'], [], async (site, tasks) => (await eventLines()).waitsAgain(needSite(site, 'waits'), tasks)],
-  // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
-  'waits history': [[], ['since', 'kind'], async (site, _, f) => {
-    // A bare date is the host's local midnight.
-    const from = f.since === undefined ? null : Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(f.since) ? `${f.since}T00:00` : f.since);
-    if (Number.isNaN(from)) throw new UsageError(`waits history --since takes a date or an ISO time, not "${f.since}"`);
-    const dir = needSite(site, 'waits history');
-    const log = await readWaitsRecords(dir);
-    const open = (await store.readJSON(path.join(dir, 'data', 'orchestrator-waits.json'), {})).waits || [];
-    return { lines: waitsHistoryLines(waitsHistory(log, { from, kind: f.kind ?? null, open, now: new Date() })) };
-  }],
   answer: [['askId'], ['text'], (site, [id], f) => store.answerBoardAsk(needSite(site, 'answer'), id, f.text)],
   handoff: [['file/id|eventId'], ['to', 'note'], (site, [ref], f) => store.handoff(site, ref, { to: f.to, note: f.note })],
   'ticket file': [['file/id'], ['to', 'title', 'text', 'file'], (site, [key], f, options) => {

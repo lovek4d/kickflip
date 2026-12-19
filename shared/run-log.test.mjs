@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
-import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logName, logsDir, providerOf, readTail, runLimit, sessionId, subagentsOf } from './run-log.mjs';
+import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logName, logsDir, providerOf, readTail, runFigures, runLimit, sessionId, subagentsOf } from './run-log.mjs';
 
 const dir = tempDir('run-log-');
 const write = (name, lines) => { const file = path.join(dir, name); fs.writeFileSync(file, lines.join('\n') + '\n'); return file; };
@@ -25,6 +25,22 @@ test("a run's log name carries its role, card id and launch time, which launched
   assert.ok(Number.isNaN(launchedAt('hub-orchestrator.log')));
   assert.ok(AGENT_LOG.test(name));
   assert.ok(!AGENT_LOG.test('script-1.log'));
+});
+
+// docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md
+test("runFigures sums what each result used since the last, never the session's running total, and knows no cost without a result", async () => {
+  const used = (costUSD) => ({ 'claude-opus-5-5': { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 30, cacheCreationInputTokens: 40, costUSD } });
+  const result = (extra) => event({ type: 'result', duration_ms: 1000, total_cost_usd: 50, is_error: false, ...extra });
+  const start = event({ type: 'system', subtype: 'init', cwd: '/wt/A1' });
+  const figures = async (name, lines) => { const { ended, ...rest } = await runFigures(write(name, lines)); assert.ok(Date.parse(ended)); return rest; };
+  assert.deepEqual(await figures('sum.log', [start, result({ model_usage_since_last_result: used(1) }), result({ model_usage_since_last_result: { ...used(0.5), other: used(0.25)['claude-opus-5-5'] } })]),
+    { cost: 1.75, tokens: { input: 30, output: 60, cache_read: 90, cache_write: 120 }, ms: 2000, failure: null, result: true, cwd: '/wt/A1' });
+  const none = await figures('none.log', [start]);
+  assert.deepEqual([none.cost, none.tokens, none.ms, none.result], [null, null, null, false]);
+  // A result that says nothing of its usage leaves the run's cost unknown, not short.
+  const part = await figures('part.log', [start, result({ model_usage_since_last_result: used(1) }), result({ is_error: true, result: 'Broke' })]);
+  assert.deepEqual([part.cost, part.ms, part.failure], [null, 2000, 'Broke']);
+  assert.equal(await runFigures(path.join(dir, 'gone.log')), null);
 });
 
 test("each adapter names the session from its own line: Claude's init event, Codex's banner", () => {

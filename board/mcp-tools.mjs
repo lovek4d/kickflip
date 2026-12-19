@@ -268,6 +268,14 @@ export const TOOLS = {
     properties: { since: TEXT('a date (local midnight) or ISO time'), kind: TEXT('one wait kind') },
     read: true,
   }),
+  figures: tool('figures', "What the board's agent runs and its orchestrator came to, by day or week: how many runs, their cost, working time, tokens and how they ended, by role, and the orchestrator's cost as an estimate. The last 7 days by default, or the last 4 weeks by week.", {
+    properties: {
+      since: TEXT('the first day, YYYY-MM-DD'), until: TEXT('the last day, YYYY-MM-DD; today by default'),
+      by: { type: 'string', enum: ['day', 'week'], description: 'day by default; a week starts on Monday' },
+      all: FLAG('every board on this hub, and their total'), json: FLAG('the figures as JSON'),
+    },
+    read: true,
+  }),
   answer: tool('answer', "Answers a question another board asked this one (its waits line names it), from what this board knows: ends the wait, posts the answer on the asking task and wakes that board.", {
     args: ['ask'],
     properties: { ask: TEXT('the question\'s id'), text: TEXT('the answer, links welcome') },

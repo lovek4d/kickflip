@@ -408,7 +408,7 @@ import { mergeCard } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
-import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
+import { noteLoggedOut, dropPause, markPaused, requestPause, openRuns, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
@@ -1029,12 +1029,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const refuse = (status, words) => { throw Object.assign(new BoardError(words), { status }); };
     let agents = [], written;
     try {
-      if (stops) agents = await openAgents(here, key);
+      if (stops) agents = await openRuns(here, key);
       written = await recordOwnerTap(here, kind, body);
     } catch (e) { refuse(e instanceof BoardError ? 400 : 500, `Couldn’t write ${key} to its item file: ${e.message}`); }
     if (!written) refuse(400, nothing);
     if (!agents.length) return;
-    const open = await openAgents(here, key);
+    const open = await openRuns(here, key);
     agents = agents.filter((a) => !open.some((o) => o.pid === a.pid));
     if (agents.length) {
       stopAgents(agents);

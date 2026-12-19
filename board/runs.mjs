@@ -74,6 +74,8 @@ import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement } from './questions.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
+import { runsOf, settleRuns, trackRun } from './run-figures.mjs';
+import { readUsage } from './orchestrator-usage.mjs';
 import { boardTarget } from './settings.mjs';
 
 const fileOf = (site, name) => path.join(site, 'data', name);
@@ -437,6 +439,7 @@ export async function restartLander(site, key) {
 export async function closeGone(site, io) {
   io = ioOf(io);
   const logs = logsDir(io.home);
+  await settleRuns(site, io);
   const gone = await closeGonePlanners(site, {
     alive: (record) => agentMayRun({ pid: record.session.pid, at: record.session.at }),
     failure: (record) => runFailure(path.join(logs, record.session.log ?? '')),
@@ -933,15 +936,19 @@ async function restartStuckBuilds(site, built, io, { home, grace }) {
 
 // The minute's relaunches: a dead or held headless builder (reviveHeadless), then a card with nothing building it
 // (restartStuckBuilds). At boot, a build cut off before its launch instead of the first, and a stuck card is taken with no grace. read() → the
-// built board's items, read once, and only when a step needs them. Each step's failure is logged and leaves the next to run.
+// built board's items, read once, and only when a step needs them. It keeps ended runs' figures and the
+// orchestrator's usage. Each step's failure is logged and leaves the next to run.
 export async function revive(site, read, io, { boot = false } = {}) {
   io = ioOf(io);
   if (io.stopping?.()) return;
+  const step = (name, done) => done.catch((e) => console.error(`${name} failed:`, e.message));
+  await step('Run figures', settleRuns(site, io));
   let items = null;
   const built = async () => (items ??= await read());
-  if (boot) await launchCutOffBuilds(site, io).catch((e) => console.error('Cut-off launch check failed:', e.message));
-  else await reviveHeadless(site, built, io).catch((e) => console.error('Headless builder check failed:', e.message));
-  await restartStuckBuilds(site, built, io, { home: io.home, grace: boot ? 0 : STUCK_GRACE_MS }).catch((e) => console.error('Stuck build check failed:', e.message));
+  if (boot) await step('Cut-off launch check', launchCutOffBuilds(site, io));
+  else await step('Headless builder check', reviveHeadless(site, built, io));
+  await step('Stuck build check', restartStuckBuilds(site, built, io, { home: io.home, grace: boot ? 0 : STUCK_GRACE_MS }));
+  if (!boot) await step('Orchestrator usage', readUsage(site, io));
 }
 
 // ---- A run's record ----
@@ -1087,6 +1094,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const askedModel = model ?? (asked !== given ? given : undefined);
   // docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md: --kind build takes the pick's kind.
   const build = ['build', ...Object.keys(ADAPTERS)].includes(asked);
+  if (site) await settleRuns(site, { file });
   const before = await readRecord(file);
   const tapOpen = (record) => ['tap', 'hub'].includes(record?.dispatched) && !record.done;
   if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
@@ -1170,7 +1178,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     throw e;
   }
   await keepPastRun(file, before);
-  await writeJSON(file, wt ? { ...record, worktree: wt } : record);
+  await writeJSON(file, { ...record, ...(wt && { worktree: wt }), ...await runsOf(file) });
   if (boardBuild && label !== LANDER) await endLand(site, key);
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: any other main build, not the
   // rebase run nor the lander of its hand-back, ends the card's rebase run, so its push isn't counted as one.
@@ -1445,26 +1453,22 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
 // record, the main one unless agent names another, as session {id, pid, log: the log file's name, at}. The agent's own builder start keeps it (launchedSession).
 export async function recordSession(site, key, id, pid, agent = 'main', log = null) {
   const file = await builderFile(site, key, undefined, agent);
+  await settleRuns(site, { file });
   const record = await readRecord(file);
   // A launch over a finished run's record archives that run first, while the record still holds its own log.
   if (!launchedSession(record)) await keepPastRun(file, record);
-  await writeJSON(file, { ...record, session: { id, pid, log, at: new Date().toISOString() } });
-}
-
-// The card's open builder records, each as {pid, at}: the process the board server launched (null for an agent a
-// session started itself) and when its session was recorded. Read before a tap closes them.
-export async function openAgents(site, key) {
-  const { source } = await loadItem(site, key);
-  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
-  return records.filter((r) => r && r.started && !r.done).map((r) => ({ pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
+  const launched = { ...record, session: { id, pid, log, at: new Date().toISOString() } };
+  await writeJSON(file, launched);
+  await trackRun(site, file, launched);
 }
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// The card's open builder records, each {kind, pid, at} as openAgents reads them.
+// The card's open builder records, each as {kind, pid, at}: the process the board launched (null for an agent a
+// session started) and when its session was recorded.
 export async function openRuns(site, key) {
   const { source } = await loadItem(site, key);
-  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
-  return records.filter((r) => r && r.started && !r.done).map((r) => ({ kind: r.kind ?? null, pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
+  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map(readRecord));
+  return records.filter((r) => r?.started && !r.done).map((r) => ({ kind: r.kind ?? null, pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
 }
 // The orchestrator's stop of the card's run (build, land), on each open build record as stopped {run, at}: the card
 // reads the stop's words, and the server relaunches neither its builder nor its lander.

@@ -13,6 +13,7 @@ import { runningLand } from './land-marker.mjs';
 import { waitsToLand } from './land-records.mjs';
 import { moveLand } from './land-state.mjs';
 import { builderFiles } from './runs.mjs';
+import { fillInRuns } from './run-figures.mjs';
 import { builderRepo } from './worktree.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
@@ -34,6 +35,7 @@ export const MIGRATIONS = [
   { id: 'drop-ready-main', scope: 'board', run: ({ site }) => dropReadyMain(site) },
   { id: 'land-state', scope: 'board', run: ({ site }) => storeLands(site) },
   { id: 'main-fix-bases', scope: 'board', run: ({ site }) => baseMainFixes(site) },
+  { id: 'run-figures', scope: 'board', run: ({ site }) => fillInRuns(site) },
 ];
 
 // [A card holds one land state](../docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)

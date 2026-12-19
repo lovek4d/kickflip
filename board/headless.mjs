@@ -24,7 +24,7 @@ import { logName, logsDir, resumes, sessionId, sessionState } from '../shared/ru
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 
-// The agents launchBuilder started, of agents each {pid, at} as runs.mjs openAgents reads them, whose process still
+// The agents launchBuilder started, of agents each {pid, at} as runs.mjs openRuns reads them, whose process still
 // runs. Pids get reused, so a pid counts only while its process started within LAUNCH_WINDOW before the session was
 // recorded; with no answer from ps, none does.
 const LAUNCH_WINDOW = 60_000;
