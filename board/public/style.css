@@ -2,7 +2,7 @@
 html { -webkit-text-size-adjust: 100%; }
 /* clip, not hidden: hidden makes body a scroll container and breaks the sticky header. */
 body { overflow-x: clip; }
-/* app-core.js steady scrolls the board after a repaint; the browser's own scroll anchoring would correct the same shift a second time. */
+/* app-core.js steady scrolls the board after a repaint; the browser's scroll anchoring would correct the shift twice. */
 html:has(.view-board:not([hidden])) { overflow-anchor: none; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; }
@@ -308,7 +308,7 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .sheet::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); touch-action: none; }
 /* A phone sheet sits above the bottom bar, which already pads the safe area (--app-bottom). */
 .sheet form { padding: 10px 16px max(12px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
-/* Modals never scroll sideways: content wraps at the modal's width, and overflow-x hidden is only the last guard. */
+/* Modals never scroll sideways: content wraps at its width; overflow-x hidden is the last guard. */
 .sheet, .settings-modal { overflow-x: hidden; overflow-wrap: anywhere; }
 .settings-body { overflow-x: hidden; overflow-wrap: anywhere; }
 .sheet input, .sheet select, .sheet textarea, .settings-modal input, .settings-modal select, .settings-modal textarea { max-width: 100%; min-width: 0; }
@@ -332,7 +332,7 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .confirm-actions button { min-height: 40px; min-width: 88px; padding: 6px 16px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .sheet-head h2 { font-size: 15px; margin: 0; }
-.sheet textarea { resize: none; min-height: 96px; }
+.sheet textarea { resize: none; min-height: 96px; overscroll-behavior: contain; }
 .sheet[open] { animation: sheet-in .22s ease-out; }
 .sheet[open]::backdrop { animation: fade-in .22s ease-out; }
 .sheet.closing { animation: sheet-out .18s ease-in forwards; }
