@@ -51,9 +51,8 @@
   const cardMatches = (it, words, links = {}) => !words.length || matchesWords(words, [searchText(it.title, links), it.ref, it.id, it.ticket?.id]);
   // The board filter's boxes, in the Show menu's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
-  // The pane's chips use the same list and names. Each names the cards it matches, and a card may match several or none:
-  // Action needed a card with an owner action other than its questions, Open questions a card with open questions, Ready
-  // a Todo card by its phase, Blocked any blocked card. tone colours its chip.
+  // The pane's chips use the same list and names. A card may match several boxes or none: Action needed, an owner action
+  // other than its questions; Open questions; Ready, a Todo card by its phase; Blocked. tone colours its chip.
   const ASKS = new Set([ACTION_KIND.questions, ACTION_KIND.pick]);
   const hasOpenQuestions = (it) => ASKS.has(it.action?.kind) || (it.questions?.state !== 'resolved' && it.questions?.open > 0);
   const FILTER_BOXES = Object.freeze([
@@ -67,8 +66,8 @@
   const filterHides = (it, off) => off.length > 0 && !FILTER_BOXES.some((box) => !off.includes(box.id) && box.matches(it));
   // The ids to uncheck so the filter shows what the boxes ids name: every other box.
   const filterOnly = (ids) => FILTER_BOXES.map((box) => box.id).filter((id) => !ids.includes(id));
-  // How many of items each box matches, by id.
-  const filterCounts = (items) => Object.fromEntries(FILTER_BOXES.map((box) => [box.id, items.filter(box.matches).length]));
+  // How many of items each box matches, by id; a Done task counts in none.
+  const filterCounts = (items) => Object.fromEntries(FILTER_BOXES.map((box) => [box.id, items.filter((it) => it.lane !== 'done' && box.matches(it)).length]));
   // Whether off shows only the box id: every other box unchecked and it not.
   const filterShowsOnly = (off, id) => {
     const want = filterOnly([id]);

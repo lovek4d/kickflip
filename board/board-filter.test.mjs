@@ -60,6 +60,12 @@ test('the counts are each box matches across the cards', () => {
   assert.deepEqual({ ...filterCounts(CARDS) }, { ready: 2, action: 2, questions: 3, blocked: 1 });
 });
 
+test('a Done task adds to no count, yet the filter still shows it', () => {
+  const done = card('Z', { lane: 'done', phase: 'discussing', action: { kind: 'questions' }, questions: { state: 'open', open: 1 } });
+  assert.deepEqual({ ...filterCounts([...CARDS, done]) }, { ready: 2, action: 2, questions: 3, blocked: 1 });
+  assert.equal(filterHides(done, filterOnly(['questions'])), false);
+});
+
 // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row, the line under the board's
 // name and the banner read the filter in the same words.
 test('the filter reads All with no box unchecked, else the shown boxes by name in order, or nothing', () => {
