@@ -1110,7 +1110,7 @@ test("a Hold or Done whose item file couldn't be written is refused with why and
     for (const tap of [{ kind: 'card-hold', key: 't/HD1', hold: true }, { kind: 'card-done', key: 't/HD1' }]) {
       const [status, out] = await post(tap);
       assert.equal(status, 500, tap.kind);
-      assert.match(out.error, /^Couldn’t write t\/HD1 to its item file: EACCES/, tap.kind);
+      assert.match(out.error, /^Couldn’t write HD1 to its item file: EACCES/, tap.kind);
     }
   } finally { fs.chmodSync(folder, 0o755); }
   assert.equal(logged(), before);
@@ -1124,7 +1124,7 @@ test("a Hold or Done whose item file couldn't be written is refused with why and
   assert.deepEqual((({ lane, owner_step, prs }) => [lane, owner_step, prs[0].merged_at])(JSON.parse(fs.readFileSync(wave, 'utf8')).items[0]), ['done', undefined, landed.prs[0].merged_at]);
   await putWave(JSON.stringify({ items: [landed] }));
   const stepped = logged();
-  assert.deepEqual(await post({ kind: 'card-done', key: 't/HD1' }), [400, { error: 't/HD1 is already in Done, so its item file stays as it is.' }]);
+  assert.deepEqual(await post({ kind: 'card-done', key: 't/HD1' }), [400, { error: 'HD1 is already in Done, so its item file stays as it is.' }]);
   assert.equal(logged(), stepped);
   const [held] = await post({ kind: 'card-hold', key: 't/HD1', hold: true });
   assert.equal(held, 400);
@@ -1150,7 +1150,7 @@ test("a Reopen moves a Done card back to In Review with its line, records card-r
   assert.deepEqual(thread.map((m) => m.text), ['Reopened', 'Moved to In Review: you reopened it']);
   await board.settled();
   const before = logged().length;
-  for (const key of ['t/RO1', 't/RO2']) assert.deepEqual(await post({ kind: 'card-reopen', key }), [400, { error: `${key} isn’t in Done, so there is nothing to reopen.` }]);
+  for (const key of ['t/RO1', 't/RO2']) assert.deepEqual(await post({ kind: 'card-reopen', key }), [400, { error: `${key.slice(2)} isn’t in Done, so there is nothing to reopen.` }]);
   assert.equal(logged().length, before);
 });
 
@@ -1179,7 +1179,7 @@ test("a Cancel on a staged or ready Todo card moves it back to discussing with i
   }
   await board.settled();
   const before = cancelled().length;
-  assert.deepEqual(await post({ kind: 'card-cancel', key: 't/CA3' }), [400, { error: 't/CA3 isn’t staged or ready, so there is no Implement to cancel.' }]);
+  assert.deepEqual(await post({ kind: 'card-cancel', key: 't/CA3' }), [400, { error: 'CA3 isn’t staged or ready, so there is no Implement to cancel.' }]);
   assert.equal(cancelled().length, before);
 });
 

@@ -2357,8 +2357,10 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'ca
 //   {do: 'settle'}                   the question the request came from resolves, noted with it (questions.mjs settleRequested)
 //   {do: 'moveLand', first}          the card's queued lands move to the front, or back
 //   {do: 'line', command}            the owner's line for a tap that writes none of its own (COMMANDS[command]), with its sendId
-export function tapPlan(card, kind, body) {
+// cards: a Map of each card's key to {ref}, for the other task a tap names (keyRef).
+export function tapPlan(card, kind, body, cards = new Map()) {
   const key = String(body.key || '');
+  const ref = card?.ref || key;
   const bare = !String(body.text || '').trim() && !(Array.isArray(body.files) && body.files.length);
   // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: a tap drawn from a
   // version of the card it has moved from changes nothing; nor does a bare Implement on a staged or ready card, which
@@ -2370,7 +2372,7 @@ export function tapPlan(card, kind, body) {
     const had = HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane];
     const stale = body.version !== undefined && String(body.version) !== card.version && (!implement || had);
     if (stale || (kind === 'item-message' && bare && card.lane === 'todo' && ['staging', 'ready'].includes(card.storedPhase))) {
-      return { refuse: { status: 409, words: `${card.ref || key} is ${had ? `already ${had}` : `${card.storedPhase || 'new'} now`}, so nothing changed.` } };
+      return { refuse: { status: 409, words: `${ref} is ${had ? `already ${had}` : `${card.storedPhase || 'new'} now`}, so nothing changed.` } };
     }
   }
   const event = { do: 'event' };
@@ -2395,15 +2397,15 @@ export function tapPlan(card, kind, body) {
   // write is refused with why, recording nothing (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md).
   // A Block stops the card's agents, a landing build's included; a Done lets a landing finish; a held build runs on to
   // its stopping point (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md).
-  const inDone = `${key} is already in Done, so its item file stays as it is.`;
+  const inDone = `${ref} is already in Done, so its item file stays as it is.`;
   if (kind === 'card-hold') {
     return body.hold ? [{ do: 'record', nothing: inDone, stops: true }, event]
       : [{ do: 'record', nothing: inDone, stops: false }, { do: 'resume' }, event];
   }
   if (kind === 'card-done') return [{ do: 'record', nothing: inDone, stops: !card?.landing }, { do: 'clearOwnerWait' }, event];
   // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
-  if (kind === 'card-reopen') return [{ do: 'record', nothing: `${key} isn’t in Done, so there is nothing to reopen.`, stops: false }, event];
-  if (kind === 'card-cancel') return [{ do: 'record', nothing: `${key} isn’t staged or ready, so there is no Implement to cancel.`, stops: false }, event];
+  if (kind === 'card-reopen') return [{ do: 'record', nothing: `${ref} isn’t in Done, so there is nothing to reopen.`, stops: false }, event];
+  if (kind === 'card-cancel') return [{ do: 'record', nothing: `${ref} isn’t staged or ready, so there is no Implement to cancel.`, stops: false }, event];
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
   // a Merge records no event, so no session wakes.
   if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
@@ -2411,18 +2413,17 @@ export function tapPlan(card, kind, body) {
   if (kind === 'card-build') return [{ do: 'build' }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
   if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand', first: kind === 'card-bump' }, { do: 'line', command: kind === 'card-bump' ? 'bumped' : 'unbumped' }];
-  if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](card?.ref || key, body), stops: false }];
+  if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](ref, body, (other) => keyRef(other, cards)), stops: false }];
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
   // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the
   // owner's line; only a condition put on records an event, which wakes the orchestrator once to check it.
   if (kind === 'card-block') {
-    const ref = card?.ref || key;
     if (body.until !== undefined) {
       const record = { do: 'record', nothing: body.on ? `${ref} is already blocked until ${String(body.until).trim()}, so nothing changed.` : `${ref} has no condition to clear, so nothing changed.`, stops: false };
       return body.on ? [record, event] : [record];
     }
     const dep = String(body.dep || '').trim();
-    const named = outside(dep) ? dep : dep.slice(dep.indexOf('/') + 1);
+    const named = outside(dep) ? dep : keyRef(dep, cards);
     return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
   }
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
@@ -2434,7 +2435,7 @@ export function tapPlan(card, kind, body) {
   if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
   // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md: a typed /grill, /prototype, /visual
   // or /review on a staged card is refused as its buttons are disabled; only Cancel and the orchestrator's review move it.
-  if (card?.lane === 'todo' && card.storedPhase === 'staging') return { refuse: { status: 409, words: `${card.ref || key} is staged, so only your Cancel or my review moves it; nothing changed.` } };
+  if (card?.lane === 'todo' && card.storedPhase === 'staging') return { refuse: { status: 409, words: `${ref} is staged, so only your Cancel or my review moves it; nothing changed.` } };
   const ask = {
     ...(body.text ? { text: String(body.text) } : {}),
     ...(Array.isArray(body.files) && body.files.length ? { files: body.files } : {}),
@@ -2446,17 +2447,20 @@ export function tapPlan(card, kind, body) {
 // The push tag tied to a card's thread: ask-<event id> for ask:<event id>, item-<file>/<id> for a work item.
 export const pushTag = (key) => (key.startsWith('ask:') ? `ask-${key.slice(4)}` : `item-${key}`);
 
+// A Map of each key to {ref} for refsIn: the items' current refs, and offBoard's archived ones ({key: ref}).
+export const itemRefs = (items, offBoard = {}) => new Map([...Object.entries(offBoard).map(([key, ref]) => [key, { ref }]), ...items.map((it) => [it.key, { ref: it.ref }])]);
+
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
 // What waits on the owner in a built board, one entry per push tag: each card with an owner action (pushTag), each
 // Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>; questions, its open ones, oldest
 // first; url relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
 export function ownerActions(built) {
   // A question's words name cards by their refs, the archived ones its board's texts name included (refsIn).
-  const refs = new Map([...Object.entries(built.offBoard || {}).map(([key, ref]) => [key, { ref }]), ...built.items.map((it) => [it.key, { ref: it.ref }])]);
+  const refs = itemRefs(built.items, built.offBoard);
   const open = (topic, file = null) => built.owner.filter((q) => q.topic === topic && q.state === 'open').map(({ id, question }) => ({ id, question: refsIn(question, refs, file) }));
   const cards = built.items.filter((it) => it.action && !closedLane(it)).map((it) => {
     const questions = ASKING.has(it.action.kind) ? open(it.questions.topic, it.file) : [];
-    return { tag: pushTag(it.key), kind: it.action.kind, title: `${it.ref}: ${it.action.label}`, body: questions[0]?.question || it.title,
+    return { tag: pushTag(it.key), kind: it.action.kind, title: `${it.ref}: ${it.action.label}`, body: questions[0]?.question || refsIn(it.title, refs, it.file),
       url: questions.length ? it.action.url : `#selectedCard=${encodeURIComponent(it.key)}`, questions };
   });
   const topics = built.needs.filter((line) => line.topic).map((line) => {
@@ -2466,40 +2470,7 @@ export function ownerActions(built) {
   return [...cards, ...topics, ...reviewActions(built.reviews)];
 }
 
-// docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-// The owner's bell as a task's reminder (remind_when, cards.mjs bellItem).
-export const EVERY_STAGE = 'every-stage';
-// [The owner's Done ends a bell with no push](../docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md)
-// The belled tasks' pushes at a check, for the board's items, actions (ownerActions) and seen, each one's stage at
-// the last check ({<key>: {lane, action, questions}}). A new bell is recorded. At most one push a task a
-// check, the one asking most of the owner: Done ("landed" with a commit, else "is done", last; none, its key in
-// quiet, when the owner's own Done closed it); a new question; a new or changed action ("needs you"); a lane move.
-// Done and a move are unseen. A done task leaves seen.
-// → {pushes: [{key, title, body, url, last?, unseen?}], quiet: [key], seen}
-export function bellStep(items, actions, seen) {
-  const pushes = [];
-  const quiet = [];
-  const next = {};
-  for (const it of items.filter((i) => i.remindWhen === EVERY_STAGE)) {
-    const card = `#selectedCard=${encodeURIComponent(it.key)}`;
-    if (it.lane === 'done') {
-      if (it.ownerClosed) quiet.push(it.key);
-      else pushes.push({ key: it.key, title: `${it.ref} ${it.commit ? 'landed' : 'is done'}`, body: it.title, url: card, last: true, unseen: true });
-      continue;
-    }
-    const action = actions.find((a) => a.tag === pushTag(it.key));
-    const stage = { lane: it.lane, action: action?.kind ?? null, questions: (action?.questions || []).map((q) => q.id) };
-    next[it.key] = stage;
-    const was = seen[it.key];
-    if (!was) continue;
-    const asked = (action?.questions || []).filter((q) => !was.questions.includes(q.id)).at(-1);
-    const push = asked ? { title: `${it.ref} asked a question`, body: asked.question, url: action.url }
-      : action && action.kind !== was.action ? { title: `${it.ref} needs you`, body: `${action.title.slice(`${it.ref}: `.length)} · ${it.title}`, url: action.url }
-        : it.lane !== was.lane ? { title: `${it.ref} moved to ${LANES[it.lane]}`, body: it.title, url: card, unseen: true } : null;
-    if (push) pushes.push({ key: it.key, ...push });
-  }
-  return { pushes, quiet, seen: next };
-}
+export { EVERY_STAGE, bellStep } from './bell-step.mjs';
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // Every wait an open work card has on the orchestrator, in this order

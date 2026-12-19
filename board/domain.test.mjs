@@ -3660,7 +3660,7 @@ test('Todo sorts strictly by created: a backfilled old card sorts above a newer 
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
 const tapCard = (more = {}) => ({ key: 'w/A1', ref: '#1', kind: 'work', lane: 'todo', storedPhase: 'discussing', phase: 'discussing', version: 'todo/discussing', ...more });
 const EVENT = { do: 'event' };
-const IN_DONE = 'w/A1 is already in Done, so its item file stays as it is.';
+const IN_DONE = '#1 is already in Done, so its item file stays as it is.';
 
 test('tapPlan refuses a tap drawn from a version of the card it has moved from, and a bare Implement it has had, naming where it is', () => {
   const rows = [
@@ -3730,9 +3730,9 @@ test('tapPlan writes a Block, Unblock, Done, Reopen or Cancel before its event, 
     [tapCard({ lane: 'progress' }), 'card-hold', { hold: false }, [record(IN_DONE, false), { do: 'resume' }, EVENT]],
     [tapCard({ lane: 'progress' }), 'card-done', {}, [record(IN_DONE, true), { do: 'clearOwnerWait' }, EVENT]],
     [tapCard({ lane: 'progress', landing: true }), 'card-done', {}, [record(IN_DONE, false), { do: 'clearOwnerWait' }, EVENT]],
-    [undefined, 'card-done', {}, [record(IN_DONE, true), { do: 'clearOwnerWait' }, EVENT]],
-    [tapCard({ lane: 'done' }), 'card-reopen', {}, [record('w/A1 isn’t in Done, so there is nothing to reopen.', false), EVENT]],
-    [tapCard({ storedPhase: 'ready' }), 'card-cancel', {}, [record('w/A1 isn’t staged or ready, so there is no Implement to cancel.', false), EVENT]],
+    [undefined, 'card-done', {}, [record(IN_DONE.replace('#1', 'w/A1'), true), { do: 'clearOwnerWait' }, EVENT]],
+    [tapCard({ lane: 'done' }), 'card-reopen', {}, [record('#1 isn’t in Done, so there is nothing to reopen.', false), EVENT]],
+    [tapCard({ storedPhase: 'ready' }), 'card-cancel', {}, [record('#1 isn’t staged or ready, so there is no Implement to cancel.', false), EVENT]],
   ];
   for (const [card, kind, body, effects] of rows) assert.deepEqual(tapPlan(card, kind, { key: 'w/A1', ...body }), effects, `${kind} ${JSON.stringify(card ?? null)}`);
 });

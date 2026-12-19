@@ -380,7 +380,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { waitsHistory } from './waits-audit.mjs';
@@ -398,17 +398,18 @@ import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { askedBy, createRebuildStats } from './rebuild-stats.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
+import { recordTap } from './record-tap.mjs';
 import { RECOMMEND_TAPS } from './recommend.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { mergeCard } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
-import { noteLoggedOut, dropPause, markPaused, requestPause, openRuns, implementAsIs, clearStall } from './runs.mjs';
+import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
@@ -984,7 +985,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const server = http.createServer((req, res) => track(ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(`${req.method} ${req.url.split('?')[0]}`, () => answer(req, res))))));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
   // Runs a tap's effects (tap-say.mjs). → the tap's event id, a Build's, or null.
-  async function applyTap(effects, kind, body, sendId) {
+  async function applyTap(effects, kind, body, sendId, ref) {
     const key = String(body.key || '');
     let id = null;
     for (const effect of effects) {
@@ -995,7 +996,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(await implementAsIs(here, key, sendId));
       else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(await stageImplement(here, key, body));
       else if (effect.do === 'stage' && effect.as === 'reply') await stageReply(here, key);
-      else if (effect.do === 'record') await recordTap(key, kind, body, effect);
+      else if (effect.do === 'record') await recordTap(here, key, ref || key, kind, body, effect);
       else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
       else if (effect.do === 'merge' && effect.held) {
         await tapMerge(here, key);
@@ -1021,25 +1022,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
     dataVersion++;
     return id;
-  }
-  // The tap written to the card's item file; with stops, the agents the write closed are stopped, read before it closes
-  // them (a held build runs on to its stopping point, its record left open). One that couldn't be written, or had
-  // nothing to write, refuses with why.
-  async function recordTap(key, kind, body, { nothing, stops }) {
-    const refuse = (status, words) => { throw Object.assign(new BoardError(words), { status }); };
-    let agents = [], written;
-    try {
-      if (stops) agents = await openRuns(here, key);
-      written = await recordOwnerTap(here, kind, body);
-    } catch (e) { refuse(e instanceof BoardError ? 400 : 500, `Couldn’t write ${key} to its item file: ${e.message}`); }
-    if (!written) refuse(400, nothing);
-    if (!agents.length) return;
-    const open = await openRuns(here, key);
-    agents = agents.filter((a) => !open.some((o) => o.pid === a.pid));
-    if (agents.length) {
-      stopAgents(agents);
-      await appendStatus(here, key, 'builder-stopped');
-    }
   }
 
   // An MCP request for role's tools: 404 for no such role, 405 for anything but a POST (no server-sent stream), 202 for
@@ -1159,7 +1141,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
           // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
           if (COPY_TAPS.includes(kind)) { const copied = await copy(); if (copied) return json(res, 409, { error: copied }); }
-          const plan = TAP_KINDS.has(kind) ? tapPlanSaying((await sharedBoard()).items.find((i) => i.key === String(body.key || '')), kind, body) : null;
+          const tapped = TAP_KINDS.has(kind) ? (await sharedBoard()).items : [];
+          const tappedCard = tapped.find((i) => i.key === String(body.key || ''));
+          const plan = TAP_KINDS.has(kind) ? tapPlanSaying(tappedCard, kind, body, itemRefs(tapped)) : null;
           if (plan?.refuse) return json(res, plan.refuse.status, { error: plan.refuse.words });
           delete body.version;
           if (kind === 'card-hold' && body.hold && body.for !== undefined) {
@@ -1204,7 +1188,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
               && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || ''));
             if (repeat) return json(res, 200, { id: repeat.id, board: await answerBoard(req, since) });
           }
-          if (plan) return json(res, 200, { id: await applyTap(plan, kind, body, sendId), board: await answerBoard(req, since) });
+          if (plan) return json(res, 200, { id: await applyTap(plan, kind, body, sendId, tappedCard?.ref), board: await answerBoard(req, since) });
           if (kind === 'owner-answer') {
             const refused = await handedOver(here, [body]);
             if (refused) return json(res, 400, { error: refused });
@@ -1713,7 +1697,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const sent = it.remindWhen === 'done' || !done;
       await endReminder(here, it.key, sent ? 'sent' : 'dropped');
       if (!sent) { logCall({ call: 'push', key: it.key, reason: 'Its needs-you reminder ended: the task closed without needing the owner.', inputs: { when: it.remindWhen }, result: 'dropped' }); continue; }
-      const push = it.remindWhen === 'done' ? { title: `${it.ref} is done`, body: it.title, url: `#selectedCard=${encodeURIComponent(it.key)}` } : action;
+      const push = it.remindWhen === 'done' ? { title: `${it.ref} is done`, body: refsIn(it.title, itemRefs(items), it.file), url: `#selectedCard=${encodeURIComponent(it.key)}` } : action;
       await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${it.key}`, urgent: true, unseen: it.remindWhen === 'done' },
         { key: it.key, reason: it.remindWhen === 'done' ? 'The owner asked to know when it is done, and it is.' : 'The owner asked to know when it needs them, and it does.', inputs: { when: it.remindWhen } });
     }
