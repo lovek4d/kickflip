@@ -1926,22 +1926,17 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
 });
 
 // docs/adr/2026-12-02-2120-a-new-entrys-footer-is-grey-and-only-its-outcome-link-blue.md
-test("a New entry's footer is grey, the filer's name muted whether it's ingested or not, and only the outcome link blue", () => {
+test("a New entry's footer is grey, and only the outcome link blue", () => {
   const sent = ago(1);
-  const asked = { asked: true, by: 'Orchestrator' };
-  const waiting = { kind: 'work', id: 'T-4', key: 'w/T-4', ref: 'T-4', isNew: true, created: sent, ask: { eventId: 'a3', askedAt: sent, text: 'Wait', files: [], state: 'waiting', ...asked } };
-  const made = { kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', fromAsk: 'a1', created: sent, ingested: { at: ago(0.5), text: 'Fix it', ...asked } };
+  const waiting = { kind: 'work', id: 'T-4', key: 'w/T-4', ref: 'T-4', isNew: true, created: sent, ask: { eventId: 'a3', askedAt: sent, text: 'Wait', files: [], state: 'waiting' } };
+  const made = { kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', fromAsk: 'a1', created: sent, ingested: { at: ago(0.5), text: 'Fix it' } };
   const merge = { key: 'w/T-2', ref: 'T-2', at: ago(0.2), id: 'a2', askedAt: sent, message: 'Also this' };
   const entries = ui.newEntries({ items: [waiting, made], merges: [merge] }, {});
-  for (const e of entries.filter((x) => x.asked)) {
-    const html = ui.newStrip([e]);
-    assert.match(html, /<div class="new-line sub"><span class="new-time">[^<]+<\/span> · <span class="new-by">Orchestrator<\/span> · /, e.id);
-  }
   const html = ui.newStrip(entries);
   assert.doesNotMatch(html, /new-done/);
   assert.deepEqual([...html.matchAll(/<a class="new-link"[^>]*>(.*?)<\/a>/g)].map((m) => text(m[1])).sort(), ['Added to T-2', 'Ticket created: T-3']);
   const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-  assert.match(style, /\.new-entry \.new-time, \.new-entry \.new-by \{ color: var\(--muted\); font-weight: 400; \}/);
+  assert.match(style, /\.new-entry \.new-time \{ color: var\(--muted\); font-weight: 400; \}/);
   assert.match(style, /\.new-done, \.new-link \{ color: var\(--color-info\);/);
 });
 
@@ -2226,6 +2221,14 @@ test("a discussing card's time line reads discussing in grey on either turn", ()
   assert.deepEqual(lines(yours).slice(-2), [`${ui.cardTime(laneSince)} · discussing`, '1 new message']);
   assert.match(yours, /<span class="card-phase ph-quiet">discussing<\/span>/);
   assert.match(workLines({ ...card, turn: 'claude' }), /<span class="card-phase ph-quiet">discussing<\/span>/);
+});
+
+test("a Triaging card's time line reads triaging in grey, then who filed it", () => {
+  const laneSince = ago(2);
+  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, laneSince, phase: 'triaging', ask: { by: 'Nightly suite' } };
+  const html = workLines(card);
+  assert.ok(lines(html).includes(`${ui.cardTime(laneSince)} · triaging · From Nightly suite`), lines(html).join('\n'));
+  assert.match(html, /<span class="card-phase ph-quiet">triaging<\/span>/);
 });
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
@@ -4245,25 +4248,13 @@ test("the footer draws the server's words as sent, comparing none of the card's 
   assert.equal(text(ui.builderLine({ words: 'stopped · Running tests', alive: true, progress: null, at })), 'stopped · Running tests (4m)');
 });
 
-// docs/adr/2026-11-16-1500-new-groups-the-orchestrators-asks-under-a-collapsed-orchestrator-section.md
-test("New draws an ask the orchestrator filed under a collapsed Orchestrator sub-head, apart from the owner's, and counts only the main list", () => {
-  const card = (id, ask) => ({ kind: 'work', id, key: `w/${id}`, ref: id, isNew: true, created: ago(2), ask: { eventId: id, askedAt: ago(2), canEdit: true, text: `Ask ${id}`, files: [], state: 'waiting', ...ask } });
-  const strip = (items, open) => ui.newStrip(ui.newEntries({ items, merges: [] }, {}), { open });
-  const items = [card('T-1', {}), card('T-2', { asked: true }), card('T-3', { asked: true })];
-  const [main, group] = strip(items).split('<details class="new-orchestrator"');
-  assert.match(main, /<details class="lane new-lane" data-lane="new" open><summary><span class="lane-name">New<\/span><span class="count">1<\/span>/);
-  assert.match(main, /Ask T-1/);
-  assert.doesNotMatch(main, /Ask T-[23]/, "the orchestrator's asks leave the main list");
-  assert.match(group, /^ data-lane="new-orchestrator" ><summary><span class="lane-name">Orchestrator<\/span><span class="count">2<\/span>/, 'collapsed by default');
-  assert.match(group, /Ask T-2[^]*Ask T-3/);
-  assert.match(strip(items, { 'new-orchestrator': true }), /<details class="new-orchestrator" data-lane="new-orchestrator" open>/);
-  // Only orchestrator asks wait: New is its head and the collapsed sub-head, counting nothing, and says nothing empty.
-  const only = strip(items.slice(1));
-  assert.match(only, /<span class="count">0<\/span><\/summary><div class="list"><details class="new-orchestrator"/);
-  assert.doesNotMatch(only, /new-empty/);
-  // New collapses like a lane: its remembered state shuts it.
-  assert.match(strip(items, { new: false }), /<details class="lane new-lane" data-lane="new" >/);
-  assert.doesNotMatch(strip(items.slice(0, 1)), /new-orchestrator/);
+// [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
+test('New is one list, counting every entry, which its remembered state shuts', () => {
+  const card = (id) => ({ kind: 'work', id, key: `w/${id}`, ref: id, isNew: true, created: ago(2), ask: { eventId: id, askedAt: ago(2), canEdit: true, text: `Ask ${id}`, files: [], state: 'waiting' } });
+  const strip = (open) => ui.newStrip(ui.newEntries({ items: [card('T-1'), card('T-2')], merges: [] }, {}), { open });
+  assert.match(strip(), /<details class="lane new-lane" data-lane="new" open><summary><span class="lane-name">New<\/span><span class="count">2<\/span>/);
+  assert.equal(strip().match(/<details class="lane/g).length, 1);
+  assert.match(strip({ new: false }), /<details class="lane new-lane" data-lane="new" >/);
 });
 
 test("a New ask on a board whose orchestrator is starting reads waiting for the orchestrator and deletes, with no Edit", () => {

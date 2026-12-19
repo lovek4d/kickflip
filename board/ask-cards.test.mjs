@@ -36,14 +36,14 @@ test('a card an ask became reads New with its ask state until it is sorted, and 
   assert.deepEqual([Boolean(sorted.isNew), sorted.ask ?? null, sorted.unsorted], [false, null, false]);
 });
 
-test('an ask the orchestrator filed reads asked on its New ask, and an owner ask does not', async () => {
-  assert.equal(card(built()).ask.asked, undefined);
+test("a Triaging task names who filed it, and an owner's New one names nobody", async () => {
+  assert.deepEqual([card(built()).isNew, 'by' in card(built()).ask], [true, false]);
   const filed = buildBoard({
     now: Date.parse('2026-11-09T12:00:00Z'), threads: {}, askLinks: {}, working: {},
-    files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix', created: '2026-11-09T10:00:01Z', lane: 'todo', from_ask: 'a1' }] } }],
-    prs: {}, owner: {}, events: [{ ...ask, data: { ...ask.data, asked: { by: 'orchestrator' } } }],
+    files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix', created: '2026-11-09T10:00:01Z', lane: 'todo', phase: 'triaging', from_ask: 'a1' }] } }],
+    prs: {}, owner: {}, events: [{ ...ask, data: { ...ask.data, asked: { by: 'nightly' } } }],
   });
-  assert.equal(card(filed).ask.asked, true);
+  assert.deepEqual([card(filed).isNew, card(filed).phase, card(filed).ask.by], [false, 'triaging', 'Nightly suite']);
 });
 
 test('an answered card waits in In Review for the owner\'s Done, its close action, a reply holds it on the orchestrator, and the answer shows in the banner', async () => {

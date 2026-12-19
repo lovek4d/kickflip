@@ -44,6 +44,7 @@ const CARDS = {
   "an owner step's broken check": { action: { kind: 'owner-step', label: SAYS, url: 'https://x.test/', check: { broken: SAYS } } },
   'a pause': { footer: [{ kind: 'pause', paused: true, words: SAYS }] },
   'a pausing build': { footer: [{ kind: 'pause', paused: false, words: SAYS }] },
+  'who filed a Triaging task': { phase: 'triaging', ask: { by: SAYS } },
   'a stale word': { footer: [{ kind: 'stale', words: SAYS }] },
   'a block and its condition': { footer: [{ kind: 'blocked', lead: 'blocked by ', deps: [{ key: 'w/T-1', ref: '#101', lane: 'progress' }], tail: SAYS }] },
   'a host hold': { busyHold: { words: SAYS, since: AT } },
@@ -67,6 +68,11 @@ for (const [place, over] of Object.entries(CARDS)) {
     named(place, withoutTitle);
   });
 }
+
+test("a Triaging task another board handed over names that board's task as written, never this board's of the same id", () => {
+  const html = ui.workLines(card({ title: 'feat: two', phase: 'triaging', ask: { by: "/shop's orchestrator", from: { words: '/shop · T-1', link: '/shop/' } } }), { links });
+  assert.match(html, /<span class="card-from">From \/shop · T-1<\/span>/);
+});
 
 test("a card's name in its title, its status line and its footer ends with the lane ring, and a title holds no link", () => {
   const html = ui.workLines(card({ lane: 'progress', builder: { words: SAYS, at: AT, phase: 'building' } }), { links });

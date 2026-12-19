@@ -66,7 +66,7 @@ test('item add, item triage and builder resume take --ref with their words, and 
   const key = /added as (w\/\S+)/.exec(r.out)[1];
   const added = lines(site('orch', 'data', 'threads', `${key.replace('/', '__')}.jsonl`)).find((m) => m.refs);
   assert.deepEqual([added.text, added.refs[0].id], ['Follows {ref1}.', 1478]);
-  refused(await board('item', 'add', 'w', '--site', 'orch', '--ask', 'Redo #12'), /pass #12 as --ref/);
+  refused(await board('item', 'add', 'w', '--site', 'orch', '--by', 'builder', '--parent', 'A1', '--ask', 'Redo #12'), /pass #12 as --ref/);
   refused(await board('item', 'triage', 'w/A1', '--site', 'orch', '--title', 'feat: x', '--phase', 'grilling', '--summary', 'Like #12'), /pass #12 as --ref/);
   refused(await board('builder', 'resume', 'w/A1', '--site', 'orch', '--text', 'Rebase on #12'), /pass #12 as --ref/);
 });

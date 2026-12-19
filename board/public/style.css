@@ -628,19 +628,13 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .new-strip { margin-bottom: 14px; }
 .new-strip[hidden] { display: none; }
 .new-strip > .lane { margin-bottom: 0; }
-/* The Orchestrator sub-head at the bottom of New: small grey caps, closed until tapped. */
-.new-orchestrator > summary { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 12px; border-top: 1px solid var(--line);
-  list-style: none; cursor: pointer; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.new-orchestrator > summary::-webkit-details-marker { display: none; }
-.new-orchestrator > summary .count { font-weight: 400; }
-.new-orchestrator:first-child > summary { border-top: 0; }
 .new-entry { padding: 10px 12px; border-top: 1px solid var(--line); }
 .new-entry:first-child { border-top: 0; }
 .new-msg { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .new-entry .new-line { margin-top: 4px; }
 .new-entry .new-thinking { color: var(--color-info); font-size: 12px; font-weight: 600; }
 .new-done, .new-link { color: var(--color-info); font-size: 12px; font-weight: 600; text-decoration: none; }
-.new-entry .new-time, .new-entry .new-by { color: var(--muted); font-weight: 400; }
+.new-entry .new-time { color: var(--muted); font-weight: 400; }
 .new-entry .new-source { color: inherit; }
 .new-entry .new-note { margin: 4px 0 0; padding: 2px 0 2px 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The hub's Routed section on the same strip: a row's muted second line (who, when, the router's reason) and the empty state. */

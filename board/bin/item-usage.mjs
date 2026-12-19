@@ -112,21 +112,17 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     [--blocked-until "<condition>" | <time>]   blocks it as item set's
     [--blocked]   blocks it until unblocked, as item set's
     [--size small|large] [--model opus|sonnet]   as item set's
-    [--tag <name>]…   as item triage's: live tags only; not with --ask, whose task triage tags
-    On a board, --parent goes only with --ask: a task filed from another comes in as an ask, bar
-    a split of a staged task while stage-splits is on, which takes --parent <key> --split
-    --phase staging and no --relate: it files into Todo as staging, with a Marked as staged
-    line, for your judgment. Off, or for a Parent not staging, it is refused for the --ask form,
-    and --ask --split of a staged task is refused for this one while it is on
-  item add <file> --ask <request> [--parent <file>/<id> [--split]] [--relate <ids>] [--blocked-by <ids>] [--blocks
-    <ids>] [--by builder|planner] [--from <file>/<id>] [--request grill|prototype|visual|reviewer|research]
-      a task you file comes in as an ask through New, as the owner's do: an ask event, your plain-text request, filed
-      at once as a New T-<n> task in <file>, born with the links it carries; it waits in intake for your triage,
-      investigation and one reply. --request makes it owe that agent's brief, as the owner's New task does. Its thread
-      opens with a blue "Filed from T-<n>", the task --from names, else its --parent, else its first --relate; with
-      --by and a --parent, "From <ref>'s builder". Refuses --title, --notes, --phase and the rest triage decides.
-      Prints "<label> added as <key>: an ask in New". It names where it came from, --parent or --relate, and links
-      each task the request names, as --title's notes do; --blocked-by and --blocks only order it
+    [--tag <name>]…   as item triage's: live tags only
+    A task you file goes to Todo in the phase you give it; look first for one that covers it. A split takes
+    --parent <key> --split: --phase staging, with a Marked as staged line, for your judgment, while the Parent is
+    staged and stage-splits is on, else --phase discussing. The other form is refused
+  item add <file> --ask <request> --by builder|planner --parent <file>/<id> [--relate <ids>] [--blocked-by <ids>]
+    [--blocks <ids>] [--request grill|prototype|visual|reviewer|research]
+      a request the Parent's builder or planner made, in plain text: filed at once as a Triaging T-<n> task in
+      <file>'s Todo, born with the links it carries, which waits for your item triage. --request makes it owe that
+      agent's brief, as the owner's New task does. Its thread opens with "From <ref>'s builder". Refuses --title,
+      --notes, --phase and the rest triage decides. Prints "<label> added as <key>, Triaging". It links each task the
+      request names, as --title's notes do; --blocked-by and --blocks only order it
     [--parent <file>/<id>]   the task it came from: a split, a follow-up, something found while building it. Its
       Parent lists it in Children, and the threads read Created ticket and Created from, blue. A task from the + or
       New task has none
@@ -148,7 +144,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     id (GH-<n> for issue #n); pass an id only to import a task. Prints "<label> added as <key>": use the key in later commands
   item split <file>/<id> --into "<title>|<notes.md>" [--into …] [--chain]   files a split in one call: each
       --into slice as item add <file> --title … --notes-from … --parent <file>/<id> --split would, staged while the
-      split stages (Automatically stage split tickets on and the task staging), else as an ask in New, then closes the
+      split stages (Automatically stage split tickets on and the task staging), else discussing, then closes the
       task as Done, "Split into" those, each open task waiting on it moving to wait on them. --chain blocks each slice by the one before. Every notes file is
       read before any slice is filed. Prints "<file>/<id> split into <keys>"
   item implement <file>/<id> [--note "<the owner's words>"]
@@ -158,7 +154,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       only while the owner has Auto implement on (settings: auto_implement), stages any task you judge ready, and
       writes a line naming the switch; refused on a task with an open question, or whose Implement the owner cancelled
       with nothing written since. Both leave an implement-override record (audit <key>), are refused on a task already
-      staged, ready or past Todo, or still in New, and keep a blocked task's block; open questions don't refuse --note
+      staged, ready or past Todo, or still New or Triaging, and keep a blocked task's block; open questions don't refuse --note
   item reopen <file>/<id> --text "<why>"   takes a Done task back to In Review and reopens its ticket, as the owner's
       Reopen does, with the line "Moved to In Review: reopened, <why>". Further work is a new task. Refuses a task not
       in Done, and one whose every PR closed unmerged
@@ -182,7 +178,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       (Conventional),
     [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, researching, or
       visual, which reads discussing for the visual's brief) and the links as item set's and item add's, which sorts the New
-      task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
+      or Triaging task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
       reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Implement, from New
       task or on its New card) takes no --phase but staging: it lands staging with a Marked as staged line, the tap
       kept, and you judge it as any staged task Refuses a task already sorted, and an ask edited after you read it, as
@@ -190,7 +186,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     [--tag <name>]…   puts one of the board's live tags on it, a Tagged line in its thread: only where the tag
       obviously fits, as the intake wait lists them with cards that carry each; most tasks get none. Refuses a name
       that is no live tag, so it makes none
-    [--fold-into <file>/<id> [--text <t>]]   for a duplicate, in place of the rest: merges the New task into that one
+    [--fold-into <file>/<id> [--text <t>]]   for a duplicate, in place of the rest: merges the task into that one
       as item relate-ask does, the ask's thread naming it and its thread reading "Triaged: folded in <ref> "<title>";
       <text>"
   item relate-ask <eventId> <file>/<id> --summary <t>   folds an ask about an existing item into it: the New task the

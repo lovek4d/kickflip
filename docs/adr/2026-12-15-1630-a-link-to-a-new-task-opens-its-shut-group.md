@@ -1,5 +1,7 @@
 # A link to a New task opens its shut group, and a card link never ends silently
 
+Amended by [a task nobody asked for by hand arrives in Todo as Triaging](2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md): New has no Orchestrator group, so the link opens New alone.
+
 The owner: "clicking a ticket sometimes updates the url but doesn't actually scroll to the target, noticed on an instance where the external ticket id had been applied to a work item".
 
 A card's key never changes when a ticket is applied: the ticket becomes the card's ref, and links resolve the ref to the key the card has. The fault was elsewhere. A task the orchestrator files (often with its ticket made at once) reads New until it is sorted, and its row sits in the New strip's Orchestrator group, a `<details>` shut by default. `show` in app.js scrolled to that row inside the shut group, where it has no box, so the address changed and the page stayed. A New row the search filtered out ended the same way, and a card that drew nowhere returned with no word.

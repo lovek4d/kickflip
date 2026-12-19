@@ -10,8 +10,8 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh } from '../shared/gh.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, outsideOf, liveTags, nextLeft } from './domain.mjs';
-import { askedBy, authorOf, entriesOf } from './ask-from.mjs';
+import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { askedBy, authorOf, entriesOf, filedFromOf, sortedPhase } from './ask-from.mjs';
 import { PLANNER_PHASE, plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
@@ -688,7 +688,7 @@ function movedPhase(item, to, landed = false) {
   if (to === 'done') return landed || storedPRs(item).some((p) => p.merged_at) ? 'merged' : 'closed';
   return null;
 }
-// A card's phase in lane `to`, one of that lane's PHASES; null takes it off, which a new Todo card reads as new.
+// A card's phase in lane `to`, one of that lane's PHASES; null takes it off, which a person's new Todo card reads as new.
 function setPhase(item, to, phase) {
   if (phase !== null && !PHASES[to].includes(phase)) throw new Error(`no ${LANES[to]} phase "${phase}"`);
   if (phase === null) delete item.phase; else item.phase = phase;
@@ -910,8 +910,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (phase === 'ready' && !['staging', 'ready'].includes(item.phase)) fail(`${key} reads ${item.phase || 'new'}, not staging; ${NOT_STAGED}`);
   if (ask && item.from_ask && item.from_ask !== ask) fail(`${key} came from ask "${item.from_ask}", so ask "${ask}" can't be its from-ask; to fold it in: item relate-ask ${ask} ${key} --summary "<line>"`);
   // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md
-  if (ask && hold && phase !== undefined && !item.phase) fail('a task filed blocked is filed New and takes no --phase; drop --phase, or drop --blocked to file it in a phase');
-  if (ask && phase === undefined && !item.phase && !hold) fail(FROM_ASK_PHASE);
+  if (ask && hold && phase !== undefined && !sortedPhase(item.phase)) fail('a task filed blocked is filed New and takes no --phase; drop --phase, or drop --blocked to file it in a phase');
+  if (ask && phase === undefined && !sortedPhase(item.phase) && !hold) fail(FROM_ASK_PHASE);
   const wasFinished = shown.finished;
   if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't hold it again; only a reopen takes it back, and a Next set after that keeps it open`);
   if (split && wasFinished) fail(`${key} is already Done, so the tasks waiting on it were unblocked then; move them with item set <key> --blocked-by`);
@@ -1742,19 +1742,16 @@ export async function relatedKeys(site, key, value, flag) {
 export const UNSOURCED = 'a task you file names where it came from';
 // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: a split of a staged task, one the owner
 // approved, files straight into Todo as staging while the board's Automatically stage split tickets is on (autonomous.mjs
-// allowed); otherwise it comes in as an ask through New. parent is the split task's full key.
+// allowed); otherwise it files as a task of its own, discussing. parent is the split task's full key.
 export const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'stage-splits');
-const ASK_SPLIT = (slug, parent) => `item add ${slug} --ask "<its slice>" --parent ${parent} --split, which triage titles, notes and sorts`;
-async function refuseUnstagedSplit(site, slug, parent) {
+// A split of parent filed in the form the board doesn't take now: staged while its splits don't stage, or not while they do.
+async function refuseSplitForm(site, slug, parent, staged) {
+  const form = (phase) => `item add ${slug} --title "<its title>" --notes-from <its slice.md> --parent ${parent} --split --phase ${phase}`;
   const { phase } = (await loadItem(site, parent)).item;
-  if (phase !== 'staging') fail(`${parent} reads ${phase || 'new'}, not staging, so its split files as an ask: ${ASK_SPLIT(slug, parent)}`);
-  if (!(await allowed(site, 'stage-splits'))) fail(`Automatically stage split tickets is off on this board: ${ASK_SPLIT(slug, parent)}`);
+  if (await stagesSplits(site, parent)) { if (!staged) fail(`${parent} is staged and Automatically stage split tickets is on: file it staged, ${form('staging')}`); }
+  else if (staged) fail(`${phase === 'staging' ? 'Automatically stage split tickets is off on this board' : `${parent} reads ${phase || 'new'}, not staging`}: file its split discussing, ${form('discussing --text "<first message>"')}`);
 }
-// item add --ask --split of parent, refused while its split files staged.
-export async function refuseAskedSplit(site, slug, parent) {
-  if (await stagesSplits(site, parent)) fail(`${parent} is staged and Automatically stage split tickets is on: file it staged, item add ${slug} --title "<its title>" --notes-from <its slice.md> --parent ${parent} --split --phase staging`);
-}
-export const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
+const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
 async function copyGates(site, item) {
   const { gates } = (await loadItem(site, item.parent)).item;
@@ -1826,12 +1823,12 @@ export async function replyFirst(site, keys, replyOn) {
   return async () => { await appendMessage(site, waiting[0], { text: replyOn }); };
 }
 // A New card holds back the Related to line on each card it is related to (postAskLinks), as the owner can't open it
-// yet; once it leaves New, each of those cards without a standing line for it gets one: Filed for the card it was filed
-// from (domain.mjs filedFromOf), else Related to.
+// yet; once it is sorted, each of those cards without a standing line for it gets one: Filed for the card it was filed
+// from (ask-from.mjs filedFromOf), else Related to.
 async function postHeldLinks(site, key) {
   const { item } = await loadItem(site, key);
   const ask = item.from_ask && (await readEvents(site)).find((e) => e.id === item.from_ask && e.kind === 'ask');
-  const filed = ask?.data?.asked?.by === 'orchestrator' ? filedFromOf(ask.data.asked, ask.data.links) : undefined;
+  const filed = ask && filedFromOf(ask.data.asked, ask.data.links);
   for (const other of (await linksOf(site, key)).related) {
     const command = other === filed ? 'filed' : 'related';
     const last = (await readThreadLog(threadFile(site, other))).filter((m) => ['related', 'unrelated', 'filed'].includes(m.command) && m.card === key).at(-1);
@@ -2144,14 +2141,12 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   if (said !== undefined && fromAsk === undefined && phase !== 'discussing') fail('--text goes with --from-ask, or with --phase discussing');
   if (fromAsk !== undefined && said === undefined) fail('--from-ask needs --text "<first line>", the item\'s first thread line after the ask');
   if (ticket !== undefined && newTicket) fail('pass --ticket <id> to link a ticket or --new-ticket to make one, not both');
-  // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
   if (split && parent === undefined) fail(SPLIT_NEEDS_PARENT);
-  if (intake && site && parent !== undefined && !stagedSplit) fail(`a task filed from another comes in as an ask: item add ${slug} --ask "<the request>" --parent ${parent}${split ? ' --split' : ''}, which triage titles, notes and sorts`);
   // docs/adr/2026-12-04-2300-item-add-writes-the-lead-sections-and-names-the-source-task.md: a task of your own names the
   // task it came from; an ask's filing and an imported ticket, which are someone's own words, need not.
   const imported = ticket !== undefined || (id !== undefined && Boolean(ticketNamed(await boardSource(site), id)));
   const sourced = parent !== undefined || String(relate ?? '').split(',').some((r) => r.trim());
-  if (filed && fromAsk === undefined && !imported && !sourced) fail(`${UNSOURCED}: pass --parent <the task it came from> or --relate <the tasks it touches>. On a board --parent goes with --split --phase staging for a staged split, else with item add ${slug} --ask "<the request>"`);
+  if (filed && fromAsk === undefined && !imported && !sourced) fail(`${UNSOURCED}: pass --parent <the task it came from> or --relate <the tasks it touches>`);
   // docs/adr/2026-11-10-1100-item-add-files-an-ask-in-one-command.md: every refusal below comes before assignTicket, so it writes nothing.
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
@@ -2176,7 +2171,7 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   // An agent's card is titled Conventionally; the board's own (an architecture review's) waits for a retitle before its build.
   const item = { id, title: intake ? cardTitle(titled) : text(titled, '--title'), created, lane: 'todo', lane_at: created };
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');
-  if (stagedSplit) await refuseUnstagedSplit(site, slug, item.parent);
+  if (split && intake && site) await refuseSplitForm(site, slug, item.parent, stagedSplit);
   // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
   if (split) await copyGates(site, item);
   if (notes !== undefined && notesFrom !== undefined) fail('pass --notes or --notes-from, not both');

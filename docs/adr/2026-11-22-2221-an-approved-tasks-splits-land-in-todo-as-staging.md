@@ -1,5 +1,7 @@
 # An approved task's splits land in Todo as staging
 
+Amended by [a task nobody asked for by hand arrives in Todo as Triaging](2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md): a split that doesn't stage files as a discussing task, not an ask through New.
+
 Since #838 every task the orchestrator files from another, a split included, came in as an ask through New, which
 triage then sorted grilling ([a task the orchestrator files comes in as an ask through New](2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md)).
 A split of a task the owner had already approved was grilled again from New. The owner (T-545, decided 11/21) chose

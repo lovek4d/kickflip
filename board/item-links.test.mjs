@@ -13,7 +13,7 @@ const item = (id) => items().find((it) => it.id === id);
 const thread = (id) => (fs.existsSync(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) ? lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) : []);
 const named = (id, command, other) => thread(id).some((m) => m.command === command && m.card === other);
 const asks = () => eventLog(site('audit')).filter((e) => e.kind === 'ask');
-const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--ask', ...args);
+const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--by', 'builder', '--ask', ...args);
 const own = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--title', 'feat: mine', '--phase', 'grilling', ...args);
 const card = (id, extra = {}) => {
   const file = site('audit', 'data', 'items.json');
@@ -33,27 +33,28 @@ test('item add --ask takes the four links the card shows: --parent, --relate, --
   assert.ok(named(t.id, 'blocked-by', 'audit/T-2') && named(t.id, 'unblocks', 'audit/T-3'));
 });
 
-test('item add --ask --parent --split copies the Parent\'s gates; --split goes only with --parent', async () => {
+test('item add --parent --split copies the Parent\'s gates; --split goes only with --parent', async () => {
   card('G1', { gates: { prototype: 'no' } });
-  assert.equal((await ask('Split off the header', '--parent', 'G1', '--split', '--by', 'builder')).code, 0);
-  assert.deepEqual([born().parent, born().gates], ['audit/G1', { prototype: 'no' }]);
-  const lone = await ask('Split off the footer', '--relate', 'G1', '--split');
+  assert.equal((await own('--notes', 'Its header.', '--parent', 'G1', '--split')).code, 0);
+  assert.deepEqual([items().at(-1).parent, items().at(-1).gates], ['audit/G1', { prototype: 'no' }]);
+  const lone = await own('--notes', 'Its footer.', '--relate', 'G1', '--split');
   assert.notEqual(lone.code, 0);
   assert.match(lone.err, /--split copies the Parent's gates, so it goes with --parent <the task split>/);
 });
 
-test('a task the orchestrator files names where it came from: --ask and --title refuse one with no --parent or --relate', async () => {
+test('a task the orchestrator files names where it came from: one with no --parent or --relate is refused, and either files it in its phase', async () => {
   const before = items().length;
-  const r = await ask('Cache the board config');
-  assert.notEqual(r.code, 0);
-  assert.match(r.err, /a task you file names where it came from: pass --parent <the task it came from> or --relate <the tasks it touches>/);
   const direct = await own('--notes', 'Notes.');
   assert.notEqual(direct.code, 0);
   assert.match(direct.err, /a task you file names where it came from: pass --parent <the task it came from> or --relate <the tasks it touches>/);
   assert.deepEqual([asks().length, items().length], [0, before]);
   // --blocked-by and --blocks order it; they don't say where it came from.
-  assert.match((await ask('Cache it', '--blocked-by', 'A1')).err, /names where it came from/);
-  assert.equal((await own('--notes', 'Notes.', '--relate', 'A1')).code, 0);
+  assert.match((await own('--notes', 'Notes.', '--blocked-by', 'A1')).err, /names where it came from/);
+  for (const flag of ['--relate', '--parent']) {
+    assert.equal((await own('--notes', 'Notes.', flag, 'A1')).code, 0, flag);
+    assert.deepEqual([items().at(-1).phase, items().at(-1).from_ask], ['grilling', undefined], flag);
+  }
+  assert.equal(items().at(-1).parent, 'audit/A1');
 });
 
 test("the owner's own tasks need no link: an ask through New, its --from-ask filing, and an imported ticket", async () => {

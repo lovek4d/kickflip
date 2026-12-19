@@ -966,10 +966,10 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/auto-merge', 'value=on']);
   assert.deepEqual([selected('auto_merge'), desc('auto_merge')], ['on', 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.']);
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: on until the owner turns it off.
-  assert.deepEqual([selected('stage_splits'), desc('stage_splits')], ['on', 'When the orchestrator splits a task you approved, each split lands in Todo as staged, skipping New.']);
+  assert.deepEqual([selected('stage_splits'), desc('stage_splits')], ['on', 'When the orchestrator splits a task you approved, each split lands in Todo as staged.']);
   await submit('off', 'stage_splits');
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('stage_splits'), desc('stage_splits')],
-    ['/_hub/settings/stage-splits', 'value=off', 'off', 'Each split of a task you approved comes in as an ask through New, which the orchestrator sorts.']);
+    ['/_hub/settings/stage-splits', 'value=off', 'off', 'Each split of a task you approved lands in Todo as Discuss.']);
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: off until the owner turns it on.
   assert.deepEqual([selected('auto_implement'), desc('auto_implement')], ['off', 'A task is staged only on your Implement or your build words, and staged splits.']);
   await submit('on', 'auto_implement');

@@ -254,8 +254,8 @@ BoardView.part((B) => {
   // A lane or fold the search or a chain opened or shut keeps its own state: their toggles store nothing.
   B.on(B.root, 'toggle', (ev) => {
     const el = ev.target;
-    if ((B.searchWords().length || B.linkedTo() || B.taggedName() !== null) && el.matches?.('details.lane, details.new-orchestrator, details.fold')) return;
-    if (el.matches?.('details.lane, details.new-orchestrator')) {
+    if ((B.searchWords().length || B.linkedTo() || B.taggedName() !== null) && el.matches?.('details.lane, details.fold')) return;
+    if (el.matches?.('details.lane')) {
       const s = store.get('lanes', {}); s[el.dataset.lane] = el.open; store.set('lanes', s);
     } else if (el.matches?.('details.fold')) store.set(FOLDS[el.dataset.fold].store, el.open);
     else if (el.matches?.('details.rv-card, details.rv-line')) {

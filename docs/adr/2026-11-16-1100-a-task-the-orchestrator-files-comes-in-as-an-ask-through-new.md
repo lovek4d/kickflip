@@ -1,5 +1,7 @@
 # A task the orchestrator files comes in as an ask through New
 
+Superseded by [a task nobody asked for by hand arrives in Todo as Triaging](2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md): the orchestrator files a finished task into its phase, and `--ask` files only a builder's or planner's request.
+
 #838 (hub/T-465). The owner, on T-461: "a lot of the time these new tasks come in that are made as children of another task, and they're not fleshed out equivalently to a normal new task … I almost think I want to pipe this as a plain text ask from the orchestrator to itself through the new section … As long as we can make that support the task relations properly and elegantly". Asked how such a card should come in, they picked "As an ask through New, like yours". On T-474 they also asked why a filed card needed a second "Tap Implement" line.
 
 Before this, `item add --from|--parent|--split-of` made the card itself: born with the orchestrator's title, notes and one thread line, it skipped New and the intake, triage, investigate and reply path an owner ask gets, so its thread opened thin, with no verbatim ask and no "what I found, what the fix is" reply.

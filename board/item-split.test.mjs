@@ -44,11 +44,13 @@ test('item split files each slice staged under its Parent, chains them, and clos
   assert.deepEqual(w.read('W1').deps, [one.id, two.id], 'a task waiting on the Parent waits on its slices');
 });
 
-test('without --chain the slices wait on nothing; with stage-splits off they come in as asks', async (t) => {
+test('without --chain the slices wait on nothing; with stage-splits off they are Discuss tasks with their notes, and no ask is filed', async (t) => {
   const w = world(t, { board: { stage_splits: false } });
   const { keys } = await splitItem(w.site, 't/A1', { into: [{ title: 'feat(board): one', notesFrom: w.draft('a.md', 'One.') }, { title: 'feat(board): two', notesFrom: w.draft('b.md', 'Two.') }] });
   const cards = keys.map((k) => w.read(k.split('/')[1]));
-  assert.deepEqual(cards.map((c) => [c.phase, c.parent, c.deps]), [[undefined, 't/A1', undefined], [undefined, 't/A1', undefined]], 'each an ask in New under its Parent');
+  assert.deepEqual(cards.map((c) => [c.phase, c.parent, c.deps]), [['discussing', 't/A1', undefined], ['discussing', 't/A1', undefined]], 'each in Todo under its Parent');
+  assert.deepEqual(cards.map((c) => [c.from_ask, /One\.|Two\./.exec(fs.readFileSync(path.join(w.site, 'data', c.plan), 'utf8'))?.[0]]), [[undefined, 'One.'], [undefined, 'Two.']]);
+  assert.doesNotMatch(fs.readFileSync(path.join(w.site, 'data', 'events.jsonl'), 'utf8'), /"kind":"ask"/);
   assert.equal(w.read('A1').lane, 'done');
 });
 

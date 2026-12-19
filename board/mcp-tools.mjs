@@ -179,7 +179,7 @@ export const TOOLS = {
     },
     required: ['key'],
   }),
-  item_add: tool('item add', "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus relate or parent, it files at once; with ask, your request comes in as an ask in New for your triage, as the owner's do. Prints \"<label> added as <key>\": use that key. Its title and notes must link each task they name.", {
+  item_add: tool('item add', "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus relate or parent, it files at once in that phase. Look first for a task that covers it. ask, by and parent instead file a builder's or planner's request, Triaging until item_triage. Prints \"<label> added as <key>\": use that key. Its title and notes must link each task they name.", {
     args: ['key'],
     properties: {
       key: TEXT('the item file, <file>; <file>/<id> only to import a task'),
@@ -202,16 +202,15 @@ export const TOOLS = {
       model: TEXT('opus or sonnet'),
       tag: LIST('live tags to put on it, as item_triage; not with ask'),
       'from-ask': TEXT('the ask event it is filed from, with text and phase'),
-      ask: TEXT('your plain-text request, filed as an ask in New; refuses title, notes and phase'),
+      ask: TEXT('a request the builder or planner of parent made, in plain text; refuses title, notes and phase'),
       request: TEXT('with ask: grill, prototype, visual or reviewer, the agent whose brief it owes'),
-      by: TEXT('with ask: builder or planner, who asked'),
-      from: TEXT('with ask: the task it was filed from, <file>/<id>'),
+      by: TEXT('with ask, required: builder or planner, who asked'),
       'reply-on': TEXT('your reply to the owner, written first on a linked card that waits on one'),
       ref: REF,
     },
     required: ['key'],
   }),
-  item_split: tool('item split', 'Splits a task in one call: files each slice as a split of it (staged while the split stages, else an ask in New), then closes it as split into them. Prints "<file>/<id> split into <keys>".', {
+  item_split: tool('item split', 'Splits a task in one call: files each slice as a split of it (staged while the split stages, else discussing), then closes it as split into them. Prints "<file>/<id> split into <keys>".', {
     args: ['key'],
     properties: {
       key: KEY,
@@ -221,7 +220,7 @@ export const TOOLS = {
     },
     required: ['key', 'into'],
   }),
-  item_triage: tool('item triage', "The first move on a task in New, reading no code: one call sets its Conventional title, its phase and links, ending its intake wait; it posts nothing in the thread. A Quick build ask takes no phase and lands staging. fold-into, in place of the rest, merges a duplicate into another task.", {
+  item_triage: tool('item triage', "The first move on a task still New or Triaging, reading no code: one call sets its Conventional title, its phase and links, ending its intake wait; it posts nothing in the thread. A Quick build ask takes no phase and lands staging. fold-into, in place of the rest, merges a duplicate into another task.", {
     args: ['key'],
     properties: {
       key: KEY,
@@ -281,7 +280,7 @@ export const TOOLS = {
     properties: { ask: TEXT('the question\'s id'), text: TEXT('the answer, links welcome') },
     required: ['ask', 'text'],
   }),
-  handoff: tool('handoff', 'Hands work to another board: a New ask moves as ask_move does; any other task becomes a New task there linking back, and stays here as a pointer. Prints "handed to <link>".', {
+  handoff: tool('handoff', 'Hands work to another board: a New ask moves as ask_move does; any other task becomes a Triaging task there linking back, and stays here as a pointer. Prints "handed to <link>".', {
     args: ['key'],
     properties: {
       key: TEXT('the task, <file>/<id>, or an ask\'s event id'),

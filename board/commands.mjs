@@ -178,17 +178,17 @@ export const COMMANDS = {
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
   }],
-  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'blocked-until', 'notes-file', 'plan', 'ticket', 'new-ticket', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag', '...ref'], async (site, [key], f, options) => {
+  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'blocked-until', 'notes-file', 'plan', 'ticket', 'new-ticket', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'implement', '...tag', '...ref'], async (site, [key], f, options) => {
     refuseNotesFile(f, 'seed a new task\'s notes with item add --notes-from <draft.md>');
     await store.refuseUnborn(site, f.text);
-    // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
     if (f.ask !== undefined) {
-      const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'blocked', 'from-ask', 'text', 'implement', 'tag'].find((k) => f[k] !== undefined);
-      if (decided) throw new UsageError(`--ask files the orchestrator's request as an ask; triage titles, notes and sorts it, so drop --${decided}`);
+      if (!store.ASKERS.includes(f.by)) throw new UsageError('--ask takes --by builder|planner and --parent <its task>; file your own with --title, --notes and --phase');
+      const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'blocked', 'from-ask', 'text', 'implement', 'tag', 'split'].find((k) => f[k] !== undefined);
+      if (decided) throw new UsageError(`triage titles, notes and sorts a ${f.by}'s request, so drop --${decided}`);
       const refs = refsWith(f, [f.ask]);
       // An ask's words are an event's text, quoted into its task's notes: its placeholders are written as links, whose
       // /issues/ URLs the ask's placing of each issue it names reads (cards.mjs refuseUnplaced).
-      return store.askItem(needSite(site, 'item add --ask'), key, { text: fillRefs(f.ask, refs, refLink), request: f.request, parent: f.parent, split: f.split, relate: f.relate, deps: f['blocked-by'], before: f.blocks, from: f.from, by: f.by, replyOn: f['reply-on'] }, options);
+      return store.askItem(needSite(site, 'item add --ask'), key, { text: fillRefs(f.ask, refs, refLink), request: f.request, by: f.by, source: f.parent, relate: f.relate, deps: f['blocked-by'], before: f.blocks, replyOn: f['reply-on'] }, options);
     }
     if (f.by !== undefined) throw new UsageError('--by names who asked, with --ask');
     if (f.request !== undefined) throw new UsageError('--request names the agent an ask is for, with --ask');
@@ -484,7 +484,7 @@ const SAID = {
   'prototype rm': (site, [topic]) => `prototype ${topic} removed`,
   'item set': async (site, [key], f) => `${await card(site, key)}: ${itemChanges(f)}`,
   remind: async (site, [key], f, r) => `${await card(site, key)}: ${r.cancelled ? 'reminder cancelled' : `reminder set for when ${r.when === 'done' ? "it's done" : 'it needs you'}`}`,
-  'item add': async (site, _, f, { key }) => `${await card(site, key)} added as ${key}${f.ask !== undefined ? ': an ask in New; triage it as you do the owner\'s' : ''}`,
+  'item add': async (site, _, f, { key }) => `${await card(site, key)} added as ${key}${f.ask !== undefined ? ', Triaging: sort it with item triage' : ''}`,
   'item split': async (site, [key], f, { keys }) => `${key} split into ${keys.join(', ')}`,
   'item notes': async (site, [key], f, { file, heading }) => (f.section === 'triage' ? `${await card(site, key)}: added to its notes' Orchestrator triage in ${file}` : `${await card(site, key)}: notes section "${heading}" added to ${file}`),
   'item triage': async (site, [key], f) => (f['fold-into'] !== undefined ? `${key} folded into ${await card(site, f['fold-into'])}` : `${await card(site, key)}: triaged ${f.phase ?? 'staging'}`),
@@ -535,7 +535,7 @@ const ACTS = {
 };
 
 // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md
-// The cards a command writes to, which must be sorted: a card still in New takes nothing until item triage sorts it.
+// The cards a command writes to, which must be sorted: one still New or Triaging takes nothing until item triage.
 // A comment brought in (thread --who <name> --via) is its author's, which a New card may hold. The Quick pair also
 // sorts a New card: item notes, then item set --phase ready --from-ask <id>.
 const itemTopics = (questions) => [...new Set([questions].flat().map((q) => String(q.topic || '')).filter((t) => t.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];

@@ -1,13 +1,12 @@
 // item split: a whole split filed in one call, checked whole first.
 import { addItem, loadItem, parseKey, refuseUnborn, setItem, shownCard, stagesSplits } from './cards.mjs';
-import { askItem } from './ask-item.mjs';
 import { closeQuestions, refuseCardNotes, DRAFT_HINT } from './questions.mjs';
 import { fail } from './checks.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: item split files a whole split in one call, each
-// slice as item add would (staged while the Parent's split stages, else an ask through New), with --chain each blocked
-// by the one before, then closes the Parent into them, as a split close (setItem's splitInto). into: [{title, notesFrom}].
+// slice as item add would (staged while the Parent's split stages, else discussing), with --chain each blocked by the one
+// before, then closes the Parent into them, as a split close (setItem's splitInto). into: [{title, notesFrom}].
 // [A split refuses before it files anything](../docs/adr/2026-12-14-0145-a-split-refuses-before-it-files-anything.md).
 // refs, the --ref values, are one set the slices' notes place between them
 // (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md); each slice's notes get its
@@ -32,10 +31,9 @@ export async function splitItem(site, parent, { into, chain = false, refs = [] }
   // → the slice's key; with dry, every refusal of its filing and nothing written.
   const file = async ({ title, notes: draft }, { deps = undefined, dry = false }) => {
     const notes = fillRefs(draft, refs, refLink);
-    if (!staged) return (await askItem(site, slug, { text: `${title}\n\n${notes.trim()}`, parent, split: true, deps, dry }, options)).key;
-    // A name for a key no card has yet would name a sibling by the time its slice is filed; askItem refuses it itself.
+    // A name for a key no card has yet would name a sibling by the time its slice is filed.
     if (dry) await refuseUnborn(site, `${title}\n${notes}`);
-    return (await addItem(site, slug, { title, notes, parent, split: true, phase: 'staging', deps, intake: true, filed: true, dry }, options)).key;
+    return (await addItem(site, slug, { title, notes, parent, split: true, phase: staged ? 'staging' : 'discussing', deps, intake: true, filed: true, dry }, options)).key;
   };
   for (const slice of slices) await file(slice, { dry: true });
   const keys = [];

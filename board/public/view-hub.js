@@ -432,9 +432,9 @@ ${BoardNewTask.markup()}`,
       B.on(globalThis, 'pagehide', () => { if (pin) voidPin(pin, true); });
       B.atUnmount(BoardUI.swipeToDismiss(pinModal));
       B.atUnmount(() => { if (pinModal.open) pinModal.close(); stopPin(); });
-      // New and its Orchestrator sub-head remember their open state as a board's lanes do (app-lanes.js).
+      // New remembers its open state as a board's lanes do (app-lanes.js).
       B.on(main, 'toggle', (e) => {
-        if (!e.target.matches?.('details.lane, details.new-orchestrator')) return;
+        if (!e.target.matches?.('details.lane')) return;
         B.store.set('lanes', { ...B.store.get('lanes', {}), [e.target.dataset.lane]: e.target.open });
       }, true);
       B.on(main, 'click', (e) => {

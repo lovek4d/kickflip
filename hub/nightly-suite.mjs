@@ -1,7 +1,7 @@
 // docs/adr/2026-11-15-2300-the-nightly-full-suite-runs-every-boards-main-and-files-a-task-on-failure.md
 // The nightly full suite, an Overnight work job (overnight.mjs): once a night, in the night from the nightly time
 // (schedule.mjs nightAt), the hub runs every board's tests in full on its main (board-repo.mjs mainRefOf), one board at a time, each once
-// the host eases. A main that fails is filed on its board as an ask, a New task its orchestrator triages; a main that
+// the host eases. A main that fails is filed on its board as an ask, a Triaging task its orchestrator sorts; a main that
 // passes appends suite-passed {sha, night} to its board, for a board rule that acts on a passing night. Boards on one
 // repo and ref run it once, filing a failure on the first and telling each of them a pass. The night and the last run, {at, runs: [{route, ok, href?, error?}]},
 // are kept in ~/.claude/kickflip/suite-state.json, the night written as the run starts, so a restart never runs it twice.
@@ -21,7 +21,7 @@ export function suiteDue(now, s, state = {}) {
   return state.night === night ? null : night;
 }
 
-// The New task a failed run files: its first line is its title.
+// The task a failed run files: its first line is its title.
 function failureText(base, sha, tests) {
   const total = tests.pass + tests.fail;
   const what = tests.hung ? `it hung past ${tests.hung.after} in ${tests.hung.files.join(', ') || 'the test runner'}`

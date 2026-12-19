@@ -412,20 +412,22 @@
     return `<span class="card-owner-block" title="${esc(title)}">${esc(d ? `blocked until ${heldUntilWords(e.until)}` : 'blocked')}</span>`;
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
-  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey while a planner or machine waits
-  // (discussing, grilling, prototyping, researching), orange while it waits on the owner, green once it can go, purple once merged.
+  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey while it waits on the orchestrator's
+  // sort (triaging) or a planner or machine (discussing, grilling, prototyping, researching), orange while it waits on the owner, green once it can go, purple once merged.
   // In Progress shows its phase only as its progress bar, and In Review only draft: its reviewer chips and
   // Next line say what else it waits on. The word shows whether the card is blocked or not; those words follow it.
   const PHASE_LOOK = {
-    new: ['new', 'info'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
+    new: ['new', 'info'], triaging: ['triaging', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
     draft: ['draft', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };
-  function phaseWord(it) {
-    const look = PHASE_LOOK[it.phase];
-    if (it.kind !== 'work' || it.lane === 'progress' || !look) return '';
+  // A triaging card's word names who filed it: a task on this board by its number now, another board's as written.
+  function phaseWord({ kind, lane, phase, ask }, links) {
+    const look = PHASE_LOOK[phase];
+    if (kind !== 'work' || lane === 'progress' || !look) return '';
     const [word, tone] = look;
-    return `<span class="card-phase ph-${tone}">${word}</span>`;
+    const from = phase === 'triaging' && ask ? `${SEP}<span class="card-from">From ${ask.from ? esc(ask.from.words) : linkText(ask.by, links)}</span>` : '';
+    return `<span class="card-phase ph-${tone}">${word}</span>${from}`;
   }
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
   // A paused build's word and cause, which stand in for the block that caused it: "pausing · blocked by #61" in
@@ -453,7 +455,7 @@
   const newWords = (n, word) => n && `${n} new ${word}${n === 1 ? '' : 's'}`;
   function timeLine(it, unread, bars, links) {
     const iso = it.laneSince;
-    const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it), ...(it.footer || []).map((e) => footerWord(e, links)), bars].filter(Boolean);
+    const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it, links), ...(it.footer || []).map((e) => footerWord(e, links)), bars].filter(Boolean);
     const news = newWords(unread, 'message');
     // An owed action's Action needed drops to a line of its own under open items or new messages, else leads the row.
     const asks = it.action && ASKS.has(it.action.kind);
@@ -477,16 +479,16 @@
       + `<div class="dur-custom"><span class="btn quiet" aria-hidden="true">Custom</span><input type="datetime-local" data-hold-at="${esc(key)}" required aria-label="Custom block until a date and time"></div></div></div>`;
   }
   // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md
-  // The New strip above the lanes. Its entries: each ask the orchestrator has yet to ingest (a card still isNew, which
-  // no lane draws), and each one ingested since its card was last read, into a card of its own (the card's ingested) or
-  // added to another card (the board's merges). Oldest sent first. seen is each card's read mark (app-core.js).
+  // The New strip above the lanes. Its entries: each person's ask the orchestrator has yet to ingest (a card still isNew,
+  // which no lane draws), and each one ingested since its card was last read, into a card of its own (the card's
+  // ingested) or added to another card (the board's merges). Oldest sent first. seen is each card's read mark (app-core.js).
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: also each question another
   // board asked this one until its orchestrator answers it (the board's boardAsks, domain.mjs newBoardAsks).
   const unreadSince = (seen, key, at) => String(at) > String(seen[key] || '');
   function newEntries(d, seen) {
-    const asks = d.items.filter((it) => it.isNew).map((it) => ({ id: it.ask.eventId, key: it.key, ref: it.ref, sent: it.created, ask: it.ask, text: it.ask.text, note: it.ask.note, files: it.ask.files, asked: it.ask.asked, by: it.ask.by }));
+    const asks = d.items.filter((it) => it.isNew).map((it) => ({ id: it.ask.eventId, key: it.key, ref: it.ref, sent: it.created, ask: it.ask, text: it.ask.text, note: it.ask.note, files: it.ask.files }));
     const made = d.items.filter((it) => it.ingested && unreadSince(seen, it.key, it.ingested.at))
-      .map((it) => ({ id: it.fromAsk, key: it.key, sent: it.created, at: it.ingested.at, text: it.ingested.text, files: it.ingested.files, asked: it.ingested.asked, by: it.ingested.by, made: it, lane: it.lane }));
+      .map((it) => ({ id: it.fromAsk, key: it.key, sent: it.created, at: it.ingested.at, text: it.ingested.text, files: it.ingested.files, made: it, lane: it.lane }));
     const added = (d.merges || []).filter((m) => unreadSince(seen, m.key, m.at))
       .map((m) => ({ id: m.id, key: m.key, sent: m.askedAt, at: m.at, text: m.message, files: m.files, into: m, lane: d.items.find((it) => it.key === m.key)?.lane }));
     const questions = (d.boardAsks || []).map((q) => ({ id: q.id, sent: q.sent, text: q.text, question: q }));
@@ -548,7 +550,7 @@
       : e.into ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Added to <b>${esc(e.into.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
       : deleting || askLine(e.ask);
     const body = `${newMsg(e.text, words, links)}${e.note ? `<blockquote class="quote new-note">${linkText(e.note, links || {})}</blockquote>` : ''}${globalThis.BoardUI.attachments(e.files)}`;
-    return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${actions}</div>${body}<div class="new-line sub">${[newTime(e.sent), e.by && `<span class="new-by">${esc(e.by)}</span>`, line].filter(Boolean).join(' · ')}</div></div>`;
+    return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${actions}</div>${body}<div class="new-line sub">${[newTime(e.sent), line].filter(Boolean).join(' · ')}</div></div>`;
   }
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
   // A hub Routed row (hub/router.mjs routedRows), drawn as a New entry: a blue link to the card it
@@ -603,25 +605,18 @@
     return `<div class="new-entry" data-new="${esc(r.id)}">${answered ? rowActions(r.id) : ''}${newMsg(r.text)}<div class="new-line sub${answered ? ' new-done' : ''}">${newTime(r.at)} · <a class="new-link" href="${esc(to.href)}"${mark}>Asked <b>/${esc(to.route)}</b></a> · ${state}</div>`
       + `<div class="new-line sub new-why">${esc(`/${from.route}${from.ref ? ` ${from.ref}` : ''} · board ask`)}</div></div>`;
   }
-  // docs/adr/2026-11-16-1500-new-groups-the-orchestrators-asks-under-a-collapsed-orchestrator-section.md
   // entries: newEntries, or {id, routed} for the hub's New rows (routed requests and board asks). label heads it, New on a board; empty is what an empty strip says, which a board's never draws.
-  // New is a lane's <details> (data-lane new) and its entries the asked ones (an ask the orchestrator filed) leave sit
-  // under an Orchestrator sub-head, a <details> too (data-lane new-orchestrator), at the bottom. open: the lanes' remembered
-  // state (app-lanes.js), New's open by default and Orchestrator's closed. The count is the main list's. words: the board
-  // search's (searchWords), which keep only the entries holding every word in their text or their card's key, title or
-  // ticket, mark them, count each list as x of y and open a list that holds a match.
+  // New is a lane's <details> (data-lane new). open: the lanes' remembered state (app-lanes.js), New's open by default.
+  // words: the board search's (searchWords), which keep only the entries holding every word in their text or their card's
+  // key, title or ticket, mark them, count them as x of y and open New when it holds a match.
   const newMatches = (e, words, links) => matchesWords(words, [searchText(e.text, links), e.ref, e.made?.ref, searchText(e.made?.title, links), e.made?.ticket?.id, e.into?.ref]);
   const newStrip = (entries, { label = 'New', empty = '', open = {}, words = [], links = null } = {}) => {
     const draw = (e) => (e.routed ? routedEntry(e.routed) : newEntry(e, words, links));
-    const keep = (list) => (words.length ? list.filter((e) => newMatches(e, words, links ?? {})) : list);
-    const count = (shown, all) => (words.length ? `${shown.length} of ${all.length}` : `${all.length}`);
-    const opened = (shown, stored) => (words.length && shown.length ? true : stored);
-    const main = entries.filter((e) => !e.asked);
-    const orchestrator = entries.filter((e) => e.asked);
-    const [mainShown, orchestratorShown] = [keep(main), keep(orchestrator)];
-    const group = orchestrator.length ? `<details class="new-orchestrator" data-lane="new-orchestrator" ${opened(orchestratorShown, open['new-orchestrator']) ? 'open' : ''}><summary><span class="lane-name">Orchestrator</span><span class="count">${count(orchestratorShown, orchestrator)}</span></summary>${orchestratorShown.map(draw).join('')}</details>` : '';
-    const rows = mainShown.length ? mainShown.map(draw).join('') : orchestrator.length || words.length ? '' : `<div class="new-entry new-empty">${esc(empty)}</div>`;
-    return `<details class="lane new-lane" data-lane="new" ${opened(mainShown, open.new ?? true) ? 'open' : ''}><summary><span class="lane-name">${esc(label)}</span><span class="count">${count(mainShown, main)}</span></summary><div class="list">${rows}${group}</div></details>`;
+    const shown = words.length ? entries.filter((e) => newMatches(e, words, links ?? {})) : entries;
+    const count = words.length ? `${shown.length} of ${entries.length}` : `${entries.length}`;
+    const opened = (words.length && shown.length) || (open.new ?? true);
+    const rows = shown.length ? shown.map(draw).join('') : words.length ? '' : `<div class="new-entry new-empty">${esc(empty)}</div>`;
+    return `<details class="lane new-lane" data-lane="new" ${opened ? 'open' : ''}><summary><span class="lane-name">${esc(label)}</span><span class="count">${count}</span></summary><div class="list">${rows}</div></details>`;
   };
 
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release

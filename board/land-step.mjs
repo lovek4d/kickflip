@@ -36,7 +36,7 @@ export const LAND_WORDS = {
   resuming: { card: () => 'Builder resuming to fix its land', next: () => 'The board resumes its builder with what its land hit, or with your builder resume; its builder done lands it' },
   asking: { card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board launches a lander once it is answered' },
   'worktree-gone': { card: () => "Lander can't start: its worktree is gone", next: ({ key, stall }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${stall}` },
-  fault: { card: () => 'Lander exited twice without landing', next: ({ key, stall }) => `Its lander exited twice without landing: read its log, then file the fix with item add ${key.split('/')[0]} --ask "<the fix>" --parent ${key} --blocks ${key} (it blocks this task until the fix lands), board.mjs lander ${key} to try once more, or ${stall}` },
+  fault: { card: () => 'Lander exited twice without landing', next: ({ key, stall }) => `Its lander exited twice without landing: read its log, then file the fix with item add ${key.split('/')[0]} --title "<the fix>" --notes "<what its log says>" --parent ${key} --blocks ${key} --phase discussing --text "<first message>" (it blocks this task until the fix lands), board.mjs lander ${key} to try once more, or ${stall}` },
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a fault whose commit is on base and not on origin
   // (domain.mjs landOf). then is the land step it waits on.
   unpushed: {

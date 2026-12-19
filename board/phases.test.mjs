@@ -15,7 +15,7 @@ const moveLines = (id) => auditThread(id).filter((m) => m.kind === 'move').map((
 // builder's tests are part of building, and the land's run is part of landing.
 test("each lane's phases, in order: Todo's, the four build steps, In Review's and Done's", async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(PHASES)), {
-    todo: ['new', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready'],
+    todo: ['new', 'triaging', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready'],
     progress: ['reading', 'building', 'checking', 'landing'],
     review: ['draft', 'reviewers', 'merge'],
     done: ['merged', 'closed'],

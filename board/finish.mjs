@@ -200,7 +200,7 @@ async function mainFix(site, key, files, base, asking, { block = false } = {}) {
   const uncovered = files.filter((f) => !covered.has(f));
   let filed = null;
   if (uncovered.length) {
-    filed = (await askItem(site, parseKey(key).file, { text: asking(uncovered), relate: key, ...(block ? { before: key } : {}) })).key;
+    filed = (await askItem(site, parseKey(key).file, { text: asking(uncovered), by: 'land', source: key, ...(block ? { before: key } : {}) })).key;
     const { item } = await loadItem(site, filed);
     record[item.from_ask] = { base, files: uncovered };
   }

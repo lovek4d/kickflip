@@ -274,10 +274,11 @@ test('a PR is never an issue: a /pull/<n> URL and a #N the GitHub state knows as
 test('item add --ask refuses words naming an issue no linked task holds', async (t) => {
   const { cli, err } = await githubBoard(t);
   const issue = (id) => ['--ref', JSON.stringify({ type: 'issue', project: 'o/audit', id })];
-  assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on {ref1} and {ref2}', ...issue(43), ...issue(50), '--relate', 'GH-43'), 1);
+  const builders = ['--by', 'builder', '--parent', 'GH-43'];
+  assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on {ref1} and {ref2}', ...issue(43), ...issue(50), ...builders), 1);
   assert.match(err.at(-1), /the request names issue #50 without placing it: link the task that holds it as --relate, --parent or --blocked-by/);
-  assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on {ref1}', ...issue(43), '--relate', 'GH-43'), 0);
-  assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on #43', '--relate', 'GH-43'), 1);
+  assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on {ref1}', ...issue(43), ...builders), 0);
+  assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on #43', ...builders), 1);
   assert.match(err.at(-1), /pass #43 as --ref/);
 });
 

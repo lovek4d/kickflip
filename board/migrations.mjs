@@ -5,7 +5,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
-import { editJSON, itemSources, replace } from './files.mjs';
+import { editJSON, itemSources, readEvents, replace } from './files.mjs';
+import { fromPerson, TRIAGING } from './ask-from.mjs';
+import { inIntake } from './asks.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
 import { BoardError } from './checks.mjs';
 import { cardName } from './cards.mjs';
@@ -36,7 +38,23 @@ export const MIGRATIONS = [
   { id: 'land-state', scope: 'board', run: ({ site }) => storeLands(site) },
   { id: 'main-fix-bases', scope: 'board', run: ({ site }) => baseMainFixes(site) },
   { id: 'run-figures', scope: 'board', run: ({ site }) => fillInRuns(site) },
+  { id: 'triaging', scope: 'board', run: ({ site }) => triageAsks(site) },
 ];
+
+// [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
+// Each card still in New whose ask no person sent reads Triaging, as it would be filed now. → a line per file changed
+async function triageAsks(site) {
+  const asks = new Map((await readEvents(site)).filter((e) => e.kind === 'ask').map((e) => [e.id, e]));
+  const lines = [];
+  for (const { file } of await itemSources(site)) {
+    const moved = [];
+    const due = (item) => asks.has(item.from_ask) && !item.phase && inIntake(item) && !fromPerson(asks.get(item.from_ask));
+    if (!(await readPlain(file).catch(() => ({ items: [] }))).items?.some(due)) continue;
+    await editJSON(file, (itemFile) => { for (const item of itemFile.items.filter(due)) { item.phase = TRIAGING; moved.push(item.id); } }, { told: false });
+    lines.push(`${path.basename(file)}: ${moved.join(', ')} from New to Triaging`);
+  }
+  return lines;
+}
 
 // [A card holds one land state](../docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)
 // Each open card with no land whose verified build waits to land (land-records.mjs waitsToLand) gets one, verified. One

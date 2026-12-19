@@ -361,8 +361,8 @@ window.BoardView = (function () {
       B.land(el);
       if (reply) focusReply(it.key);
     }
-    // A New task's row: the New strip and the Orchestrator group under it that hold it open first, as a shut <details>
-    // gives the row no box to scroll to; a row the search keeps out of the strip asks to end the search
+    // A New task's row: the New strip opens first, as a shut <details> gives the row no box to scroll to; a row the
+    // search keeps out of the strip asks to end the search
     // ([A link to a New task opens its shut group](docs/adr/2026-12-15-1630-a-link-to-a-new-task-opens-its-shut-group.md)).
     function showNew(it) {
       const row = () => $(`#newStrip .new-entry[data-key="${CSS.escape(it.key)}"]`);
@@ -371,13 +371,10 @@ window.BoardView = (function () {
         else if (loaded) unshown(it);
         return;
       }
-      const shut = [];
-      for (let d = row().closest('details:not([open])'); d; d = d.parentElement.closest('details:not([open])')) shut.push(d.dataset.lane);
-      if (shut.length) {
-        const s = store.get('lanes', {});
-        for (const lane of shut) s[lane] = true;
-        store.set('lanes', s);
-        render();
+      const shut = row().closest('details:not([open])');
+      if (shut) {
+        store.set('lanes', { ...store.get('lanes', {}), new: true });
+        shut.open = true;
       }
       B.scrollInto(row(), { block: 'center' });
       B.highlight(row());

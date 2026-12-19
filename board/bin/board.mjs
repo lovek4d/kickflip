@@ -305,7 +305,7 @@ ${ITEM_USAGE}
       default; on or off sets an override. Auto-merge, auto-build, auto-review, stage-splits, auto-close and
       auto-implement are Autonomous switches, which only the owner changes in Board or Hub settings: settings set refuses them. Automatically stage
       split tickets, on by default: on, a split of a staged task files into Todo as staging (item add --title …
-      --parent --split --phase staging); off, it comes in as an ask (item add --ask --split)
+      --parent --split --phase staging); off, it files discussing (--phase discussing --text)
   settings set pull-issues off|assigned|all   Pull in issues, off by default: assigned or all, the hub's GitHub poll
       files each open issue (assigned to the owner, or any) on the board's repo, or in its Linear project, that no
       task names as a discussing task, with an issue-pulled event. Only a board whose tickets are GitHub issues or

@@ -1050,13 +1050,13 @@ test("a New card asked whether to move waits on the owner in Todo, then a move d
   assert.deepEqual(threadOf('w/T-1', { events: [arrived], fromAsk: 'b1' }).map(({ line, text, link }) => [line, text, link]), [['handed-from', 'Handed from /orch', '/orch/#selectedCard=ask%3Aa1'], [undefined, 'Fix the header', undefined]]);
 });
 
-test("a handed ask reads as its sending board's orchestrator in the thread and in New, not as the owner's", () => {
+test("a handed ask reads as its sending board's orchestrator in the thread and on its Todo row, not as the owner's", () => {
   const from = { route: 'paddock-web', title: 'Paddock Web', key: 'pad/PAD-3359', ref: 'PAD-3359' };
   const arrived = askAt('b1', '2026-10-23T09:40:00Z', { data: { text: 'fix: checkout 500s', from, asked: { by: 'orchestrator', route: 'paddock-web' } } });
   const msgs = threadOf('w/T-1', { events: [arrived], fromAsk: 'b1' });
   assert.deepEqual(msgs.map(({ who, line, by, asked }) => [who, line, by, asked]), [['claude', 'handed-from', undefined, undefined], ['claude', undefined, "/paddock-web's orchestrator", true]]);
-  const card = buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'fix: checkout 500s', from_ask: 'b1' }] } }], events: [arrived] }).items[0];
-  assert.deepEqual([card.ask.asked, card.ask.by], [true, "/paddock-web's orchestrator"]);
+  const card = buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'fix: checkout 500s', phase: 'triaging', from_ask: 'b1' }] } }], events: [arrived] }).items[0];
+  assert.deepEqual([card.isNew, card.ask.by], [false, "/paddock-web's orchestrator"]);
 });
 
 // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
@@ -1119,11 +1119,11 @@ test("an ask a session handed off reads as an External session's message, not th
   assert.deepEqual(threadOf('w/T-1', { events: [moved], fromAsk: 's1' }).map((m) => m.line || m.who), ['handed-from', 'external']);
 });
 
-test("a session's New ask names External session on its New strip entry, outside the Orchestrator group", () => {
+test("a session's handoff names External session on its Triaging row", () => {
   const at = '2026-10-23T09:40:00Z';
   const ask = askAt('s1', at, { data: { text: 'Retry checkout', routed: { reason: 'r', via: 'handoff', by: 'checkout fix', at } } });
-  const card = askBoard([ask], { items: [{ id: 'T-1', title: 'Retry', from_ask: 's1', lane: 'todo' }] }).items.find((i) => i.key === 'w/T-1');
-  assert.deepEqual([card.ask.by, card.ask.asked], ['External session · checkout fix', undefined]);
+  const card = askBoard([ask], { items: [{ id: 'T-1', title: 'Retry', from_ask: 's1', lane: 'todo', phase: 'triaging' }] }).items.find((i) => i.key === 'w/T-1');
+  assert.deepEqual([card.isNew, card.ask.by], [false, 'External session · checkout fix']);
 });
 
 test("the owner's reply on a Done ask's card, sent on the card or the ask's old key, waits and works like a work item's thread message, and leaves the card in Done", () => {

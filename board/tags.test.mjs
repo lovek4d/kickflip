@@ -185,7 +185,7 @@ test('item add --tag files a task with live tags, refuses any other, and goes wi
   const filed = items().at(-1);
   assert.deepEqual(filed.tags, ['add phone']);
   assert.deepEqual(tagLines(`audit/${filed.id}`), [['claude', 'Tagged add phone']]);
-  const asked = await board('item', 'add', 'audit', '--ask', 'Do it', '--relate', 'audit/C4', '--tag', 'add phone', '--site', 'audit');
+  const asked = await board('item', 'add', 'audit', '--ask', 'Do it', '--by', 'builder', '--parent', 'audit/C4', '--tag', 'add phone', '--site', 'audit');
   assert.match(asked.err, /drop --tag/);
 });
 

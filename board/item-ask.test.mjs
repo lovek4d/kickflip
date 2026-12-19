@@ -1,29 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { site, lines, read, write, board, run } from './board-fixture.mjs';
+import { site, lines, read, board } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { buildBoard, threadOf } from './domain.mjs';
 import { askedGate } from './store.mjs';
 import { ON_CARD, ownerWords } from '../bin/event-lines.mjs';
 
-// docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
+// [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
 const items = () => read(site('audit', 'data', 'items.json')).items;
 const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; });
 const asks = () => eventLog(site('audit')).filter((e) => e.kind === 'ask');
 const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', ...args);
 const grilling = (id) => board('item', 'add', `audit/${id}`, '--site', 'audit', '--relate', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'grilling', '--notes', 'Notes.');
 
-test('item add --ask files an ask in New carrying its relations, so its card is born with them and reads New', async () => {
+test("a builder's request carries its relations, so its Triaging card is born with them", async () => {
   for (const id of ['S1', 'S2', 'S3']) assert.equal((await grilling(id)).code, 0);
-  const r = await ask('--ask', 'Cache the board config\nIt is read on every request.', '--parent', 'S1', '--relate', 'S2', '--blocked-by', 'S2', '--blocks', 'S3');
+  const r = await ask('--ask', 'Cache the board config\nIt is read on every request.', '--by', 'builder', '--parent', 'S1', '--relate', 'S2', '--blocked-by', 'S2', '--blocks', 'S3');
   assert.equal(r.code, 0, r.err);
   const [event] = asks();
-  assert.deepEqual([event.data.text, event.data.asked], ['Cache the board config\nIt is read on every request.', { by: 'orchestrator' }]);
+  assert.deepEqual([event.data.text, event.data.asked], ['Cache the board config\nIt is read on every request.', { by: 'builder', key: 'audit/S1', ref: 'S1' }]);
   const card = items().find((it) => it.from_ask === event.id);
-  assert.match(r.out, new RegExp(`added as audit/${card.id}: an ask in New`));
-  // Born with its relations, and still New: no phase, so the orchestrator triages it as it does the owner's.
-  assert.deepEqual([card.title, card.parent, card.related, card.deps, card.phase], ['Cache the board config', 'audit/S1', ['audit/S2'], ['S2'], undefined]);
+  assert.match(r.out, new RegExp(`added as audit/${card.id}, Triaging: sort it with item triage`));
+  assert.deepEqual([card.title, card.parent, card.related, card.deps, card.phase], ['Cache the board config', 'audit/S1', ['audit/S2'], ['S2'], 'triaging']);
   assert.ok(items().find((it) => it.id === 'S3').deps.includes(card.id));
   const named = (command, other) => thread(card.id).some((m) => m.command === command && m.card === other);
   assert.ok(named('created-from', 'audit/S1') && named('related', 'audit/S2') && named('blocked-by', 'audit/S2') && named('unblocks', 'audit/S3'));
@@ -36,45 +35,31 @@ test('item add --ask files an ask in New carrying its relations, so its card is 
 
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
 test('item add --ask --request files an ask whose card owes that brief, and --request goes with no other', async () => {
-  assert.equal((await ask('--ask', 'Settle the header', '--relate', 'A1', '--request', 'grill')).code, 0);
+  assert.equal((await ask('--ask', 'Settle the header', '--by', 'planner', '--parent', 'A1', '--request', 'grill')).code, 0);
   const [event] = asks();
-  assert.equal(event.data.request, 'grill');
+  assert.deepEqual([event.data.request, event.data.asked.by], ['grill', 'planner']);
   const card = items().find((it) => it.from_ask === event.id);
-  assert.deepEqual([card.phase, card.briefs.map((b) => [b.kind, b.ask, b.tap])], [undefined, [['grill', { text: 'Settle the header' }, true]]]);
-  assert.match((await ask('--ask', 'x', '--relate', 'A1', '--request', 'build')).err, /--request takes grill, prototype, visual, reviewer/);
+  assert.deepEqual([card.phase, card.briefs.map((b) => [b.kind, b.ask, b.tap])], ['triaging', [['grill', { text: 'Settle the header' }, true]]]);
+  assert.match((await ask('--ask', 'x', '--by', 'planner', '--parent', 'A1', '--request', 'build')).err, /--request takes grill, prototype, visual, reviewer/);
   assert.match((await board('item', 'add', 'audit/R1', '--site', 'audit', '--relate', 'A1', '--title', 'feat: x', '--phase', 'grilling', '--notes', 'n', '--request', 'grill')).err, /--request names the agent an ask is for, with --ask/);
   assert.equal(asks().length, 1);
 });
 
-test('item add --ask --from records the task it was filed from, and refuses it with --by builder', async () => {
-  assert.equal((await grilling('F1')).code, 0);
-  assert.equal((await ask('--ask', 'Follow up on F1', '--relate', 'A1', '--from', 'F1')).code, 0);
-  assert.deepEqual(asks()[0].data.asked, { by: 'orchestrator', from: 'audit/F1', ref: 'F1' });
-  const r = await ask('--ask', 'x', '--parent', 'F1', '--by', 'builder', '--from', 'F1');
-  assert.match(r.err, /--from names the task the orchestrator filed this from/);
-});
-
-test('item add --ask --by builder names the task whose builder asked; --parent --split carries the parent\'s gates', async () => {
-  const file = site('audit', 'data', 'items.json');
-  write(file, { ...read(file), items: [...read(file).items, { id: 'G1', title: 'feat: gated', lane: 'todo', phase: 'grilling', gates: { prototype: 'no' } }] });
-  assert.equal((await ask('--ask', 'Split off the header', '--parent', 'G1', '--split', '--by', 'builder')).code, 0);
-  const [event] = asks();
-  assert.deepEqual(event.data.asked, { by: 'builder', key: 'audit/G1', ref: 'G1' });
-  const card = items().find((it) => it.from_ask === event.id);
-  assert.deepEqual([card.parent, card.gates], ['audit/G1', { prototype: 'no' }]);
-  assert.ok(thread(card.id).some((m) => m.command === 'created-from' && m.card === 'audit/G1'));
-});
-
-test('item add --ask refuses what triage decides, a builder with no task, and a missing link, writing nothing', async () => {
+test("item add --ask files only a builder's or planner's request, refusing the orchestrator's own, what triage decides, one with no task and a missing link, writing nothing", async () => {
   const before = items().length;
+  const own = /--ask takes --by builder\|planner and --parent <its task>; file your own with --title, --notes and --phase/;
+  const builders = ['--by', 'builder', '--parent', 'A1'];
   for (const [args, why] of [
-    [['--ask', 'x', '--title', 'feat: x'], /--ask files the orchestrator's request as an ask; triage titles, notes and sorts it, so drop --title/],
-    [['--ask', 'x', '--phase', 'grilling'], /drop --phase/],
-    [['--ask', 'x', '--notes', 'n'], /drop --notes/],
+    [['--ask', 'x', '--relate', 'A1'], own],
+    [['--ask', 'x', '--by', 'orchestrator', '--parent', 'A1'], own],
+    [['--ask', 'x', '--by', 'land', '--parent', 'A1'], own],
+    [['--ask', 'x', ...builders, '--title', 'feat: x'], /triage titles, notes and sorts a builder's request, so drop --title/],
+    [['--ask', 'x', ...builders, '--phase', 'grilling'], /drop --phase/],
+    [['--ask', 'x', ...builders, '--notes', 'n'], /drop --notes/],
+    [['--ask', 'x', ...builders, '--split'], /drop --split/],
     [['--ask', 'x', '--by', 'builder'], /--by builder names the task whose builder asked: pass --parent <that task>/],
-    [['--ask', 'x', '--by', 'owner'], /--by takes orchestrator, builder or planner/],
-    [['--ask', 'x', '--parent', 'NOPE'], /NOPE/],
-    [['--ask', ' '], /--ask/],
+    [['--ask', 'x', '--by', 'builder', '--parent', 'NOPE'], /NOPE/],
+    [['--ask', ' ', ...builders], /--ask/],
   ]) {
     const r = await ask(...args);
     assert.notEqual(r.code, 0, args.join(' '));
@@ -83,12 +68,11 @@ test('item add --ask refuses what triage decides, a builder with no task, and a 
   assert.deepEqual([asks().length, items().length], [0, before]);
 });
 
-test('item add without --ask refuses a task filed from another on a board, pointing at --ask', async () => {
-  for (const [flags, said] of [[['--parent', 'A1'], '--parent A1'], [['--parent', 'A1', '--split'], '--parent A1 --split']]) {
-    const r = run('board.mjs', ['item', 'add', 'audit', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: child', '--phase', 'grilling', '--notes', 'N.', ...flags]);
-    assert.notEqual(r.code, 0, said);
-    assert.match(r.err, new RegExp(`a task filed from another comes in as an ask: item add audit --ask "<the request>" ${said},`));
-  }
+test("the orchestrator's own follow-up is filed in its phase with its notes, and files no ask", async () => {
+  const r = await ask('--title', 'feat: child', '--phase', 'grilling', '--notes', 'N.', '--parent', 'A1');
+  assert.equal(r.code, 0, r.err);
+  const { phase, parent, from_ask } = items().at(-1);
+  assert.deepEqual([phase, parent, from_ask, asks().length], ['grilling', 'audit/A1', undefined, 0]);
 });
 
 test("an ask the orchestrator filed opens with a blue line naming who asked, and its message is drawn as theirs (who: claude), not the owner's", () => {
@@ -106,6 +90,7 @@ test("an ask the orchestrator filed opens with a blue line naming who asked, and
     ['claude', 'asked-from', "From T-4's builder", '#selectedCard=w%2FT-4', undefined, 'blue'],
     ['claude', undefined, 'Cache the config', undefined, "T-4's builder", undefined],
   ]);
+  assert.deepEqual(view(at('b2', { by: 'land', key: 'w/T-4', ref: 'T-4' }))[0].slice(1, 4), ['asked-from', "From T-4's land", '#selectedCard=w%2FT-4']);
   // The ref is the card's own when the line shows, so a ticket made since reads as it is now.
   const named = threadOf('w/T-9', { events: [{ ...at('a5', { by: 'orchestrator', from: 'w/T-2' }), data: { text: 'Cache the config', asked: { by: 'orchestrator', from: 'w/T-2', ref: 'T-2' } } }], fromAsk: 'a5', cards: new Map([['w/T-2', { ref: '#1193' }]]) })[0];
   assert.deepEqual([named.text, named.words, named.card], ['Filed from #1193', 'Filed from', 'w/T-2']);
@@ -142,6 +127,6 @@ test("the watcher's line and the intake wait name an asked ask's asker, the hook
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
   const night = { id: 'b3', ts: '2026-11-03T03:00:00Z', kind: 'ask', data: { text: 'chore(board): overnight triage 2026-11-03', asked: { by: 'triage', date: '2026-11-03' } }, reply: null };
   assert.equal(next(night), 'The overnight triage of 2026-11-03 filed this as its task: item triage w/T-9 --title "chore(board): overnight triage 2026-11-03" --phase discussing --summary "<your understanding of the task>", then run the overnight triage, its questions on w/T-9.');
-  assert.equal((await ask('--ask', 'Ship the cache now, all of it', '--relate', 'A1')).code, 0);
+  assert.equal((await ask('--ask', 'Ship the cache now, all of it', '--by', 'builder', '--parent', 'A1')).code, 0);
   await assert.rejects(askedGate(site('audit'), 'audit/A1', 'ship the cache now'), /--asked must quote the owner's words/);
 });

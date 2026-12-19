@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { askItem, addQuestions, briefFacts, settleAnswers, stopPlanner } from './store.mjs';
+import { addItem, addQuestions, briefFacts, settleAnswers, stopPlanner } from './store.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const yesNo = [{ id: 'yes', label: 'Yes', recommended: true }, { id: 'no', label: 'No' }];
@@ -91,16 +91,15 @@ test("a grill that ends asking nothing on a card whose prototype answer is kept 
   assert.ok(unset.thread().some((l) => l.line === 'planner-unasked'));
 });
 
-// docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md: a split comes in as an ask.
-test('item add --ask --parent --split sets the Parent and copies its gates; --split needs --parent', async () => {
+test('item add --parent --split sets the Parent and copies its gates; --split needs --parent', async () => {
   const w = world({ gates: { prototype: 'no' } }, [{ id: 'B1', title: 'Bare', lane: 'todo', phase: 'grilling' }]);
-  const { key } = await askItem(w.site, 't', { text: 'Slice one', parent: 't/A1', split: true });
-  const id = key.split('/')[1];
+  const split = (title, links) => addItem(w.site, 't', { title, notes: 'Its slice.', split: true, phase: 'discussing', intake: true, filed: true, ...links });
+  const id = (await split('feat: slice one', { parent: 't/A1' })).key.split('/')[1];
   assert.deepEqual([w.read(id).parent, w.read(id).gates], ['t/A1', { prototype: 'no' }]);
-  const bare = (await askItem(w.site, 't', { text: 'Slice of a bare task', parent: 't/B1', split: true })).key.split('/')[1];
+  const bare = (await split('feat: slice of a bare task', { parent: 't/B1' })).key.split('/')[1];
   assert.deepEqual([w.read(bare).parent, 'gates' in w.read(bare)], ['t/B1', false]);
-  await assert.rejects(askItem(w.site, 't', { text: 'Alone', relate: 't/A1', split: true }), /--split copies the Parent's gates, so it goes with --parent/);
-  await assert.rejects(askItem(w.site, 't', { text: 'Gone', parent: 't/Z9', split: true }), /Z9/);
+  await assert.rejects(split('feat: alone', { relate: 't/A1' }), /--split copies the Parent's gates, so it goes with --parent/);
+  await assert.rejects(split('feat: gone', { parent: 't/Z9' }), /Z9/);
 });
 
 // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card's ticket is made at ready, so no question asks for one.

@@ -41,7 +41,7 @@ export function overnightTriage({ here, home, now, logCall, appendEvents, withRe
   // its own merges and dedupes don't read as a change. The event log says when the last triage went out. No new triage
   // goes out while the last has no reply.
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the triage files a task for its night, an ask by the
-  // triage that shows in New, and its questions go on that task. While the last night's task is still open, the next
+  // triage that arrives Triaging, and its questions go on that task. While the last night's task is still open, the next
   // triage runs on top of it instead (rerunTriageTask), and that task is no card the triage waits on.
   async function checkTriage(log, items, ready) {
     const file = path.join(data, 'triaged.json');

@@ -1151,7 +1151,7 @@ export const clip = (s) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
 
 // docs/adr/2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md
 // The owner's words on this board that can ask for a card run: an ask, an edit to one, a card message, an answer's note.
-// An ask the orchestrator filed (askItem, data.asked) is not the owner's.
+// An ask someone else filed (data.asked) is not the owner's.
 const OWNER_WORDS = { ask: 'text', 'ask-edited': 'text', 'item-message': 'text', 'owner-answer': 'note' };
 // → words, once they quote what the owner wrote on this board; else it refuses, naming flag.
 export async function ownerQuote(site, words, flag) {

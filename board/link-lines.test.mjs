@@ -37,10 +37,9 @@ test('a new link posts a keyed line naming the other card in both threads, once;
   assert.deepEqual(thread('L2').at(-1), line('unrelated', 'audit/L3'));
 });
 
-// docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md: a task filed from another
-// comes in as an ask, born with its Parent. → the key's id.
+// A builder's request is born with its Parent. → the key's id.
 const askFrom = async (...args) => {
-  const r = await board('item', 'add', 'audit', '--site', 'audit', '--ask', 'A follow-up', ...args);
+  const r = await board('item', 'add', 'audit', '--site', 'audit', '--ask', 'A follow-up', '--by', 'builder', ...args);
   assert.equal(r.code, 0, r.err);
   return /added as audit\/(T-\d+)/.exec(r.out)[1];
 };

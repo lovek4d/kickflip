@@ -414,7 +414,7 @@ test('item set sets or clears a Parent and replaces Related to on both sides; it
   assert.deepEqual([added.code, added.err], [0, '']);
   assert.deepEqual([item('ENG-7').parent, item('ENG-7').lane], ['audit/A1', 'todo']);
   for (const [args, err] of [
-    [['item', 'add', 'audit', '--ask', 'feat: x', '--parent', 'NOPE'], /^item file "audit" has no item "NOPE"/],
+    [['item', 'add', 'audit', '--ask', 'feat: x', '--by', 'builder', '--parent', 'NOPE'], /^item file "audit" has no item "NOPE"/],
     [['item', 'set', 'audit/ENG-7', '--parent', 'ENG-7'], /^--parent: a task can't be its own Parent/],
     [['item', 'set', 'audit/A1', '--parent', 'ENG-7'], /^--parent: audit\/ENG-7 is a child of audit\/A1, so it can't be its Parent/],
     [['item', 'set', 'audit/A1', '--related', 'A1'], /^--related: a task can't be related to itself/],

@@ -27,8 +27,7 @@ export function waitsAgainLine(again, at) {
 // The owner's own words, which bin/wait-events.mjs and hooks-plugin/hooks/board-messages.mjs only signal and
 // board.mjs inbox read hands over (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
 const OWNER_WORDS = ['item-message', 'ask', 'ask-edited'];
-// Whether event e is the owner's own words: an ask the orchestrator filed (item add --ask, data.asked) is not
-// (docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md).
+// Whether event e is the owner's own words: an ask someone else filed (data.asked) is not.
 export const ownerWords = (e) => OWNER_WORDS.includes(e?.kind) && !(e.kind === 'ask' && e.data?.asked);
 // The ids of those the hook signalled a session since its watcher's last wake: {ids: [event id]}.
 export const shownFile = (dir, session) => path.join(dir, 'data', `.shown-${session}.json`);
@@ -156,8 +155,8 @@ export const ON_CARD = {
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   'issue-pulled': (c, e) => `${c} pulled in from ${e.data?.source === 'linear' ? 'Linear' : 'GitHub'} issue ${e.data?.ticket} (${e.data?.url}), discussing: read the issue, retitle it Conventionally with item set <its key> --title and link it, then move it on as any filed task`,
   // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md,
-  // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: c is the New card the board filed
-  // for the ask; its waits line carries its key and the cards it likely relates to.
+  // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: c is the New or Triaging card the board
+  // filed for the ask; its waits line carries its key and the cards it likely relates to.
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
   // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: a schedule's fire comes with Implement.
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: so does any quick ask.

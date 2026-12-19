@@ -45,8 +45,8 @@ const AUTO = {
   }],
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
   stage_splits: ['Automatically stage split tickets', {
-    on: 'When the orchestrator splits a task you approved, each split lands in Todo as staged, skipping New.',
-    off: 'Each split of a task you approved comes in as an ask through New, which the orchestrator sorts.',
+    on: 'When the orchestrator splits a task you approved, each split lands in Todo as staged.',
+    off: 'Each split of a task you approved lands in Todo as Discuss.',
   }],
   // [The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   auto_close: ['Close', {

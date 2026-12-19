@@ -26,13 +26,29 @@ export function authorOf(e) {
   return e.data?.asked ? { who: 'claude', asked: true, ...byOf(e) } : { who: 'love' };
 }
 
-// What an ask moved to another board from `route` keeps of who filed it: the orchestrator's stays the orchestrator's,
-// from here, an external session's stays its own, and a session's keeps its route, with no reason, so it draws no
-// routed line.
+// [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
+// Whether ask e is a person's: the owner's, typed on the board or the hub, or anyone's on Slack. Its card waits in New.
+// Any other's card is born in Todo in the phase TRIAGING, where it stays until the orchestrator sorts it.
+export const fromPerson = (e) => authorOf(e).who === 'love';
+export const TRIAGING = 'triaging';
+// Whether a stored Todo phase is one the card was sorted into.
+export const sortedPhase = (phase) => Boolean(phase) && phase !== TRIAGING;
+
+// The task an ask was filed from, whose link line reads Filed in place of Related to (asks.mjs postAskLinks): the one
+// whose land found main broken, or, for an orchestrator's, the one its from names, else its first related unless it has
+// a parent, whose Created ticket and Created from lines already tell it.
+export const filedFromOf = (asked, links = {}) => (asked?.by === 'land' ? asked.key
+  : asked?.by === 'orchestrator' ? asked.from || (links.parent ? undefined : links.related?.[0]) : undefined);
+// The task an ask names in its From line, or null.
+export const askedCard = ({ data }) => (data?.asked?.by === 'orchestrator' ? filedFromOf(data.asked, data.links) : data?.asked?.key) || null;
+
+// What an ask moved to another board from `route` keeps of who filed it: an external session's stays its own, any other
+// this board filed is its orchestrator's there, and a session's keeps its route, with no reason, so it draws no routed
+// line.
 export function keptAsked(ask, route) {
   const { asked, routed } = ask.data || {};
   return {
-    ...(asked?.by === 'orchestrator' ? { asked: { by: 'orchestrator', route } } : asked?.by === 'external' ? { asked } : {}),
+    ...(asked ? { asked: asked.by === 'external' ? asked : { by: 'orchestrator', route } } : {}),
     ...(SESSION_VIAS.includes(routed?.via) ? { routed: { via: routed.via, by: routed.by } } : {}),
   };
 }

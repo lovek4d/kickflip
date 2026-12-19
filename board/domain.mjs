@@ -27,7 +27,7 @@ import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
 import { ADAPTERS, providerOf } from '../shared/run-log.mjs';
 import { actorWord } from './actor.mjs';
-import { NOT_THE_OWNER, askedBy, authorOf, byOf, handedLine, routedLine, sourceOf } from './ask-from.mjs';
+import { NOT_THE_OWNER, TRIAGING, askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
@@ -1162,33 +1162,21 @@ const numberOf = (asked, id) => [...asked.keys()].indexOf(id) + 1;
 const numbered = (asked, q) => `Question ${numberOf(asked, q.id)} · ${q.question}`;
 // A Grill or Prototype request: bare (the request line) or carrying the owner's text, files or question (a message with
 // its status); a thread message has its button's label as its status (intentLabel).
-// docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
-// An ask the orchestrator filed (askItem), from its event's asked {by, key?, ref?}: who asked, by name, under
-// its message, and a blue From line a moment before it, linked to the task a builder or planner asked from.
+// An ask no person sent, from its event's asked {by, key?, ref?}: who asked, by name, under its message, and a blue From
+// line a moment before it, linked to the task whose builder, planner or land asked (ask-item.mjs askItem).
 // A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}, and a new board's first
 // tasks (onboarding.mjs) {by: 'onboarding'}. The overnight triage's task (overnight-triage.mjs checkTriage) is {by: 'triage', date}.
 // An orchestrator's ask sent from another board (asked.route, set by handoff and carried by moveAsk) is that board's.
 // An attached session's request the hub's router filed is asked {by: 'external'}
 // ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
 export { askedBy, NOT_THE_OWNER };
-// The task an orchestrator-filed ask came from: the one --from named, else its first related unless it has a parent,
-// whose Created ticket and Created from lines already tell it. The card's own line reads Filed from it and the other's
-// reads Filed (cards.mjs postAskLinks), neither also Related to.
-export const filedFromOf = (asked, links = {}) => asked.from || (links.parent ? null : links.related?.[0]);
-// The card an ask the orchestrator, a builder or a planner filed names in its From line, or null.
-export const askedCard = (e) => {
-  const asked = e.data?.asked;
-  return !asked || asked.by === 'schedule' ? null : asked.by === 'orchestrator' ? filedFromOf(asked, e.data.links) || null : asked.key || null;
-};
-// What a New strip entry names of its ask's author: an asked one is grouped under Orchestrator, a session's is not.
-const namedAsker = (m) => (m.asked || m.who === 'external' ? { ...(m.asked ? { asked: true } : {}), by: m.by } : {});
 function askedLine(e, cards) {
   const asked = e.data?.asked;
   // A handed ask's Handed from line already names its source.
   if (!asked || asked.route) return [];
   const base = { ts: new Date(Date.parse(e.ts) - 1).toISOString(), who: 'claude', kind: HUB, line: 'asked-from' };
   // A task's card is named as a line naming a card is (namedLine), so its ref is the one it has when the line shows;
-  // a task's builder or planner follows it: From <ref>'s builder.
+  // a task's builder, planner or land follows it: From <ref>'s builder.
   const named = askedCard(e);
   if (named) {
     const after = asked.by === 'orchestrator' ? '' : `'s ${asked.by}`;
@@ -1512,7 +1500,7 @@ export function buildBoard(snapshot) {
       const lines = recommendStates([...(routeRecord(threads, key) || []), ...askIds.flatMap((id) => routeRecord(threads, `ask:${id}`) || [])], it.recommends);
       if (it.from_ask) madeFrom.set(it.from_ask, [...(madeFrom.get(it.from_ask) || []), { key, ref: refOf(itemFile, it, tickets), became: true }]);
       const clearedAt = closeBound([it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop(), it.reopened_at ?? it.last_reopened_at);
-      const thread = { lines, events, owner, working, delivered, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: Boolean(it.phase), moved: folded, cards, index };
+      const thread = { lines, events, owner, working, delivered, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: sortedPhase(it.phase), moved: folded, cards, index };
       const msgs = threadView(key, thread);
       // The thread the page shows reads thinking only on the topic; msgs, which date each wait's pickup, read no topic.
       threadViews[key] = threadView(key, { ...thread, agents: routeRecord(records, it.id) || {}, subagents: routeRecord(snapshot.subagents, key) || {}, topic: topicFor(key) });
@@ -1550,8 +1538,8 @@ export function buildBoard(snapshot) {
       if (asks.has(it.from_ask)) card.created = asks.get(it.from_ask).ts;
       card.askMsg = msgs.find((m) => m.kind === 'ask' && m.eventId === it.from_ask) || null;
       // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: when the orchestrator ingested the ask
-      // (asks.mjs leaveNew), and the owner's message and files, for the New strip's line to the card.
-      card.ingested = it.sorted_at && card.askMsg ? { at: it.sorted_at, text: card.askMsg.text, files: card.askMsg.files, ...namedAsker(card.askMsg) } : null;
+      // (asks.mjs leaveNew), and the person's message and files, for the New strip's line to the card.
+      card.ingested = it.sorted_at && card.askMsg && asks.has(it.from_ask) && fromPerson(asks.get(it.from_ask)) ? { at: it.sorted_at, text: card.askMsg.text, files: card.askMsg.files } : null;
       storedLinks.set(key, { parent: it.parent ? linkKey(slug, it.parent) : null, related: (it.related || []).map((r) => linkKey(slug, r)) });
       if (card.lane === 'done') closedWork.set(key, card.closedAt || String(card.updatedAt || ''));
     });
@@ -1613,9 +1601,9 @@ export function buildBoard(snapshot) {
     }
     moved.set(key, card);
     // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: an ask whose card merged into
-    // another card (asks.mjs relateAsk) shows in the New strip, with the owner's whole message and files
+    // another card (asks.mjs relateAsk) shows in the New strip, with the person's whole message and files
     // (docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md).
-    const merged = lines.filter((m) => m.line === MERGED_LINE).at(-1);
+    const merged = fromPerson(e) && lines.filter((m) => m.line === MERGED_LINE).at(-1);
     const into = works.get(card);
     if (merged && into) {
       const message = String(index.edits.get(e.id) ?? e.data?.text ?? '').trim();
@@ -1687,15 +1675,16 @@ export function buildBoard(snapshot) {
     // added (docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md), is unsorted until its session
     // sets its phase (shown as its ticket, never New), and ready once Ready with nothing blocking it or waiting on the owner.
     const unstarted = it.kind === 'work' && it.lane === 'todo';
-    it.unsorted = unstarted && (Boolean(it.fromAsk) || it.unfiled) && !(it.filedHeld && it.ownerBlock) && it.phase === 'new';
-    // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: the card an ask became reads
-    // New, with its ask's state, edit and delete, until the orchestrator sorts or answers it.
+    it.unsorted = unstarted && (Boolean(it.fromAsk) || it.unfiled) && !(it.filedHeld && it.ownerBlock) && ['new', TRIAGING].includes(it.phase);
+    // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: the card an ask became holds
+    // its ask's state, edit and delete until the orchestrator sorts or answers it. A person's is New, drawn in no lane;
+    // any other's is a Todo row, triaging, naming who filed it (by).
     if (it.kind === 'work') {
       const m = it.askMsg;
       delete it.askMsg;
       if (it.unsorted && m) {
-        it.isNew = true;
-        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, edited: Boolean(m.edited), canEdit: true, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...namedAsker(m) };
+        it.isNew = it.phase === 'new';
+        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, edited: Boolean(m.edited), canEdit: true, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...(it.isNew ? {} : { by: m.by }) };
       }
     }
     // docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md
@@ -2109,10 +2098,11 @@ export function rebasesDue(items, sent, baseOf) {
 // after another. Such an agent is named <kind>-<its brief's time in ms>. → [{key, kind}]
 // The Todo phases where the card is staged or ready to build: no planner or visual starts there, as its planner buttons disable.
 export const STAGED_PHASES = ['staging', 'ready'];
+const UNBRIEFED = [TRIAGING, ...STAGED_PHASES];
 export const besideAgent = (kind, brief) => `${kind}-${Date.parse(brief.at)}`;
 export function briefsDue(items) {
   const out = [];
-  for (const it of items.filter((i) => i.kind === 'work' && !closedLane(i) && !(i.lane === 'todo' && STAGED_PHASES.includes(i.storedPhase)))) {
+  for (const it of items.filter((i) => i.kind === 'work' && !closedLane(i) && !(i.lane === 'todo' && UNBRIEFED.includes(i.storedPhase)))) {
     const running = (it.agents || []).filter((a) => a.started && !a.done);
     for (const kind of BRIEF_KINDS) {
       if (!(it.briefs || []).some((b) => b.kind === kind && b.brief)) continue;
@@ -2129,12 +2119,12 @@ export function briefsDue(items) {
 const intakeKeyOf = (e, moved) => (e.kind === 'ask' ? moved.get(`ask:${e.id}`) ?? null
   : e.kind === 'card-added' ? e.data?.key ?? null
   : null);
-// Whether intake event e, on card key, still waits to be sorted: the ask's card still New, the added card still
-// unfiled. items is a built board's items by key.
+// Whether intake event e, on card key, still waits to be sorted: the ask's card still New or Triaging, the added card
+// still unfiled. items is a built board's items by key.
 function unsorted(items, e, key) {
   const it = items.get(key);
   if (!it) return false;
-  return e.kind === 'ask' ? Boolean(it.isNew) : it.unfiled;
+  return e.kind === 'ask' ? Boolean(it.ask) : it.unfiled;
 }
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
 // The open work cards a card's title suggests it relates to, for its triage: each sharing two or more significant

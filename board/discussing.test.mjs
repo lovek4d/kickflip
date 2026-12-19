@@ -19,8 +19,8 @@ function built({ item = {}, events = [], threads = {}, working = {} } = {}) {
 const card = (b) => b.items.find((i) => i.key === 'hub/T-1');
 const reply = { ts: '2026-11-09T10:05:00Z', who: 'claude', text: 'Here is what I understand…' };
 
-test("discussing is Todo's phase after new, before grilling", async () => {
-  assert.deepEqual([...PHASES.todo], ['new', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
+test("discussing is Todo's phase after new and triaging, before grilling", async () => {
+  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
 });
 
 test("a discussing card stays in Todo, never goes to In Review, and reads the owner's turn after the orchestrator's reply", async () => {
@@ -292,5 +292,5 @@ test('item add --implement marks the first message as the Implement ask, and a f
   assert.equal((await add('D5', '--phase', 'discussing', '--text', 'Opening message.')).code, 0);
   assert.equal(found('D5').waits_on_owner, undefined);
   assert.match((await add('D6', '--phase', 'grilling', '--implement')).err, /--implement goes with --phase discussing/);
-  assert.match((await board('item', 'add', 'audit/D7', '--ask', 'x', '--implement', '--site', 'audit')).err, /drop --implement/);
+  assert.match((await board('item', 'add', 'audit/D7', '--ask', 'x', '--by', 'builder', '--implement', '--site', 'audit')).err, /drop --implement/);
 });

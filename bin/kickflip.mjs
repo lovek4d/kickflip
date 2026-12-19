@@ -63,7 +63,7 @@
 //   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>] [--request grill|prototype|visual|reviewer|research]
 //               with no route and no objective it prints the boards as the router reads them (../hub/router.mjs
 //               routingBoards: route, title, description, recent open tasks) for the session to pick from.
-//               files a session's objective on the board at route as an ask, which becomes a New task, carrying
+//               files a session's objective on the board at route as an ask, which becomes a Triaging task, carrying
 //               routed {via: handoff, by: --label (default "a session"), reason "<label> named this board"} for its
 //               thread's line, and prints "handed to <link>". With no route it posts the objective to the running hub's
 //               /_hub/route, whose router files it on the board it fits at once; when the hub doesn't answer, it queues

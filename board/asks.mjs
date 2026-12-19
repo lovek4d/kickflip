@@ -3,8 +3,8 @@
 // incoming PRs. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, filedFromOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
-import { keptAsked } from './ask-from.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
+import { filedFromOf, fromPerson, keptAsked, sortedPhase, TRIAGING } from './ask-from.mjs';
 import { BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
@@ -125,14 +125,14 @@ export async function markNoReply(site, eventId) {
   return { file: source.file, lines: [], key };
 }
 
-// Whether the card an ask became is still New: nothing has sorted, answered or started it.
-const stillNew = (item) => !item.phase && !item.answered_at && !leftTodo(item) && !hasPR(item) && !item.filed_held;
-// docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: the card an ask became, given its first
-// phase, records when the orchestrator ingested it, which the New strip's line to the card reads.
-// Call it before the phase is set. → whether the card left New, so its caller posts its held links once it is written
-// (postHeldLinks).
+// Whether the card an ask became is still New or Triaging: nothing has sorted, answered or started it.
+const stillNew = (item) => !sortedPhase(item.phase) && !item.answered_at && !leftTodo(item) && !hasPR(item) && !item.filed_held;
+// docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: the card an ask became, given the first
+// phase it is sorted into, records when the orchestrator ingested it, which the New strip's line to the card reads.
+// Call it before the phase is set. → whether the card left New or Triaging, so its caller posts its held links once it
+// is written (postHeldLinks).
 export function leaveNew(item) {
-  if (!item.from_ask || item.phase || item.sorted_at) return false;
+  if (!item.from_ask || sortedPhase(item.phase) || item.sorted_at) return false;
   item.sorted_at = new Date().toISOString();
   return true;
 }
@@ -147,11 +147,11 @@ function askTitle(ask, events) {
   return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
 }
 
-// Files ask eventId as a New T-<n> card in the board's first item file: from_ask, titled by its first line, no phase,
-// no thread line (its thread opens with the ask). The board server runs it as an ask arrives, with
+// Files ask eventId as a T-<n> card in the board's first item file: from_ask, titled by its first line, New or Triaging
+// (newAskCard), no thread line (its thread opens with the ask). The board server runs it as an ask arrives, with
 // pending, the ask event it is about to write, filed first so the watcher's line names its card. → its key, or null
-// when the ask already has a card or isn't New: deleted, moved, folded or answered (askNotNew). An ask the orchestrator
-// filed (ask-item.mjs askItem) goes in the item file it names and is born with the links it carries.
+// when the ask already has a card or isn't New: deleted, moved, folded or answered (askNotNew). One ask-item.mjs
+// askItem wrote goes in the item file it names and is born with the links it carries.
 export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, async () => {
   needSite(site);
   const events = await readEvents(site);
@@ -182,13 +182,12 @@ async function askLinks(site, item, slug, links = {}) {
   if (links.deps?.length) setDeps(item, slug, { list: links.deps.map((k) => (parseKey(k).file === slug ? parseKey(k).id : k)), ended: {} });
 }
 // Once its card is written: the tasks it blocks gain it as a dep, and each link posts its line in both threads, but
-// for a Related to line on another card, held while the card is New. An orchestrator's ask reads Filed on the card it
-// came from (domain.mjs filedFromOf) in place of Related to, as the card's own line is drawn from its ask.
+// for a Related to line on another card, held while the card is New. The card an ask was filed from (ask-from.mjs
+// filedFromOf) reads Filed in place of Related to, as the new card's own line is drawn from its ask.
 async function postAskLinks(site, key, { links = {}, asked } = {}, options) {
   const { item } = await loadItem(site, key);
-  const filed = asked?.by === 'orchestrator' ? filedFromOf(asked, links) : undefined;
   await blockLines(site, key, links.before || [], item.deps || [], options);
-  await postLinkLines(site, key, { related: new Set(), parent: null }, await linksOf(site, key), { spunOut: true, held: inIntake(item), filed });
+  await postLinkLines(site, key, { related: new Set(), parent: null }, await linksOf(site, key), { spunOut: true, held: !item.phase && inIntake(item), filed: filedFromOf(asked, links) });
 }
 
 // The item file an ask's card goes in, {source, itemFile}: the one named slug, else the first there is; a file-items
@@ -206,8 +205,8 @@ async function askFile(site, slug) {
   await fs.mkdir(sources[0].dir, { recursive: true });
   return { source: sources[0], itemFile: { items: [] } };
 }
-// A New T-<n> card for ask, with its notes file, headed by its title over the ask's own notes. An ask with a request
-// (its Prototype, Grill, Visual or Review, or Research, typed as a word anywhere it came from) owes that kind's brief,
+// A T-<n> card for ask, New for a person's, else Triaging, with its notes file, headed by its title over the ask's own
+// notes. An ask with a request (its button, or the word typed anywhere it came from) owes that kind's brief,
 // with its words and files, as the tap on a card does (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
 // A research ask is sorted at once into researching, owing its research brief (fileAsk writes it). The board reads the
 // request alone: the slash word became it at intake (requests.mjs askIntent). Run under the tickets lock.
@@ -221,6 +220,7 @@ async function newAskCard(site, source, ask, title, events) {
     owe(item, request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
   }
   if (request === RESEARCH) Object.assign(item, { phase: PLANNER_PHASE[RESEARCH], sorted_at: created });
+  else if (!fromPerson(ask)) item.phase = TRIAGING;
   item.plan = freeNotesName(source.dir, item.id);
   await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n${ask.data?.notes ? `\n${ask.data.notes}` : ''}`);
   return item;
@@ -315,7 +315,7 @@ export const dropAskCard = (site, eventId) => ticketWrite(site, async () => {
 // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: the orchestrator answers the card an ask became
 // (reply <file>/<id>, or reply <ask event id>), which starts its discussion: md is a message in its thread unless the
 // reply file holds it, title retitles the card, and the card reads discussing in Todo. A discussing card answers again.
-const answerable = (item) => [undefined, 'discussing'].includes(item.phase) && !leftTodo(item) && !hasPR(item);
+const answerable = (item) => [undefined, TRIAGING, 'discussing'].includes(item.phase) && !leftTodo(item) && !hasPR(item);
 // waitsOn (implement | close) marks it waiting on the owner in the phase the answer leaves it in.
 async function markAnswered(site, card, title, waitsOn) {
   const { item, key } = card;
@@ -400,21 +400,20 @@ export async function relateAsk(site, eventId, key, summary, refs) {
 }
 
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
-// The orchestrator's first move on a card still in intake (a New card an ask became, or one an agent added unfiled),
-// from what it knows of the board: one call sets its title, phase and links, which sorts it and ends its intake wait,
-// and posts nothing in its thread: the owner's message stays alone there, reading thinking until the first real reply.
-// visual sorts it discussing, for the visual's brief. foldInto, for a duplicate, merges the New card into that task as
-// item relate-ask does, a line on both.
+// The orchestrator's first move on a card still in intake (New or Triaging, or one an agent added unfiled): one call
+// sets its title, phase and links, which sorts it and ends its intake wait, and posts nothing in its thread, whose ask
+// reads thinking until the first real reply. visual sorts it discussing, for the visual's brief. foldInto, for a
+// duplicate, merges the card into that task as item relate-ask does, a line on both.
 export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'researching', 'visual'];
 export const inIntake = (item) => (item.from_ask ? stillNew(item) : Boolean(item.unfiled) && !item.phase);
-// Every command that writes to a card refuses while it is still in intake: item triage is the one that sorts it.
-// A name without a "/" is an ask's event id: the card the ask became is the one written to, if it has one.
+// Every command that writes to a card in intake refuses until item triage sorts it. A name without a "/" is an ask's
+// event id, for the card it became, if it has one.
 export async function refuseInIntake(site, keys) {
   for (const name of keys) {
     const card = name.includes('/') ? { key: name, ...(await loadItem(site, name)) } : await askCardOf(needSite(site), name);
     if (!card) continue;
     const { key, item } = card;
-    if (inIntake(item)) fail(`${key} is still in New: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASES.join('|')} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Implement (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
+    if (inIntake(item)) fail(`${key} is still ${item.phase ? 'Triaging' : 'in New'}: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASES.join('|')} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Implement (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
   }
 }
 // refs are the agent's --ref values: the fold's line keeps them, and the summary, a notes section, has each placeholder

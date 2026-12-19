@@ -1,6 +1,6 @@
 ---
 name: kickflip
-description: Hand work to a board, serve a page, or run a board on the kickflip hub. Use for /kickflip handoff [board] to send this session's objective to a board as a New task, /kickflip page <route> [--port n|--dir d] to put a page that isn't a board (such as learn) on the hub, and /kickflip board <route> to make or rejoin a board with this session as its orchestrator.
+description: Hand work to a board, serve a page, or run a board on the kickflip hub. Use for /kickflip handoff [board] to send this session's objective to a board as a task, /kickflip page <route> [--port n|--dir d] to put a page that isn't a board (such as learn) on the hub, and /kickflip board <route> to make or rejoin a board with this session as its orchestrator.
 ---
 
 # kickflip

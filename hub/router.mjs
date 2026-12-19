@@ -25,7 +25,7 @@ import { withFileLock } from './locks.mjs';
 import { claudeBin } from './sessions.mjs';
 import { claudeEnv } from './claude-login.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
-import { authorOf } from '../board/ask-from.mjs';
+import { authorOf, sortedPhase } from '../board/ask-from.mjs';
 import { boardAsksOf, refOf } from '../board/domain.mjs';
 import { copyUpload } from '../board/uploads.mjs';
 import { eventsLog } from '../board/files.mjs';
@@ -364,11 +364,11 @@ export async function dismissRow(id) {
   });
 }
 
-// Whether board's orchestrator has taken ask eventId: the card it became has left New (a lane past Todo or a phase
-// set), or it was folded into another card. An ask the owner deleted counts as taken, so its row never reads trying.
+// Whether board's orchestrator has taken ask eventId: the card it became is sorted (a lane past Todo, or a phase
+// past Triaging), or it was folded into another card. An ask the owner deleted counts as taken, so its row never reads trying.
 async function taken(board, eventId, events) {
   const it = board.files.flatMap((f) => f.itemFile.items).find((i) => i?.from_ask === eventId);
-  if (it) return (it.lane || 'todo') !== 'todo' || Boolean(it.phase);
+  if (it) return (it.lane || 'todo') !== 'todo' || sortedPhase(it.phase);
   return typeof readJSON(path.join(board.dir, 'data', 'ask-links.json'), {}).links?.[eventId] === 'string'
     || (await events()).some((e) => e.kind === 'ask-withdrawn' && e.data?.id === eventId);
 }

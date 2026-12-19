@@ -376,12 +376,12 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   await board.minute();
   assert.equal(triages().length, 1, 'the idle board triages overnight');
   const [first] = triages();
-  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night files its own task, an ask by the triage in New.
+  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night files its own task, an ask by the triage, Triaging.
   const night = JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.at(-1);
   const triageKey = `t/${night.id}`;
   assert.deepEqual({ ...first.data, cards: first.data.cards.sort() }, { date: '2026-11-03', task: triageKey, cards: ['t/A2', 't/A3'] });
   const filed = eventLog(siteDir).find((e) => e.id === night.from_ask);
-  assert.deepEqual([night.title, night.phase, filed.kind, filed.data], ['chore(board): overnight triage 2026-11-03', undefined, 'ask', { text: 'chore(board): overnight triage 2026-11-03', asked: { by: 'triage', date: '2026-11-03' } }]);
+  assert.deepEqual([night.title, night.phase, filed.kind, filed.data], ['chore(board): overnight triage 2026-11-03', 'triaging', 'ask', { text: 'chore(board): overnight triage 2026-11-03', asked: { by: 'triage', date: '2026-11-03' } }]);
   assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).topics, [], 'no board topic');
   wave.items.push(night);
   // The triage's own changes wait for its reply.
