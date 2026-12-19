@@ -1,5 +1,5 @@
 // The app shell (app.html; docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md): the sidebar, mounted once, beside one view at a
-// time. A board's view is BoardView (app.js); Notes is AppViews.notes,
+// time. A board's view is BoardView (app.js),
 // the Hub page AppViews.hub with its settings modals, and every other page AppViews.frame. Board Settings mounts over the board
 // as a modal. Each page is {className, title(view, {siteTitle}), markup(view, {siteTitle}), create(root,
 // siteRoot, ctx)}; a hub page's siteRoot is /_hub. Following a link to any of them, the sidebar's included, swaps the
@@ -262,7 +262,7 @@ window.AppShell = (function () {
     const openHere = (href) => { if (!opener(href)) location.assign(href); };
 
     // The board follows its own hash, so a link that only moves it keeps the view.
-    const sameView = (a, b) => a.kind === b.kind && a.route === b.route && (a.kind !== 'notes' || a.item === b.item) && (a.kind !== 'frame' || a.url === b.url);
+    const sameView = (a, b) => a.kind === b.kind && a.route === b.route && (a.kind !== 'frame' || a.url === b.url);
     const dirty = () => Boolean(current?.root.querySelector('[data-dirty]'));
     addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -270,15 +270,18 @@ window.AppShell = (function () {
     // own refresh, and auto for a push's open, whose sheet opens as an auto-open (ui.js opening). → true, or a promise of whether the view switched once the owner answers about an unsaved edit.
     let router = null;
     // A questions URL, the old Waiting on you page's (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md),
-    // and a board's card page, a prototype or a visual, are no views of their own: every way to one, a link, a push, a
-    // hand-off, a history entry or a cold load, shows the board at its own URL and asks it there. The board opens a
-    // question's card under its questions sheet, or with no card shows the Questions filter (app-pane.js focusQuestion),
-    // and opens a card page in its reader sheet (docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md).
-    const inPane = (view) => view?.kind === 'questions' || AppRouter.isCardPage(view, boards());
+    // a task's notes and a board's card page, a prototype or a visual, are no views of their own: every way to one, a
+    // link, a push, a hand-off, a history entry or a cold load, shows the board at its own URL and asks it there. The
+    // board opens a question's card under its questions sheet, or with no card shows the Questions filter (app-pane.js
+    // focusQuestion), opens a task's card under its notes (app-reader.js focusNotes), and opens a card page in its reader
+    // sheet (docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md).
+    const inPane = (view) => view?.kind === 'questions' || view?.kind === 'notes' || AppRouter.isCardPage(view, boards());
     // ask(B) → true once the board did what the view asks. A board just shown takes a moment to load, so it is asked
     // again until it has. auto: a push's ask or the cold load's, whose sheet is an auto-open.
     const paneAsk = (view, href, auto) => {
-      const ask = view.kind === 'questions' ? (B) => B.focusQuestion?.(view.id) : (B) => B.openPage?.(href);
+      const ask = view.kind === 'questions' ? (B) => B.focusQuestion?.(view.id)
+        : view.kind === 'notes' ? (B) => B.focusNotes?.(view.item)
+          : (B) => B.openPage?.(href);
       return auto ? (B) => ui.opening('auto', () => ask(B)) : ask;
     };
     // A newer ask drops the retries of an older one, so a late retry never sets an earlier pick over the later one.

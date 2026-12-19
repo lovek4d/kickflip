@@ -4,6 +4,8 @@ status: superseded in part by 2026-10-30-1125-back-follows-the-page-tree, 2026-1
 
 # One app for the whole hub
 
+Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): Notes is no view, a frame view's header has no Open alone ↗, and a page asked for with `?alone=1` gets the shell like any other.
+
 Superseded in part by [Back follows the page tree](2026-10-30-1125-back-follows-the-page-tree.md) on back in the page tree: entries for a board, its Waiting on you and a prototype page carry `up`, the router writes the missing levels into history on every way in, and their back arrow goes up a level. `idx` and `pushed` below still steer every other view's arrow.
 
 Superseded in part by [the app reloads for new hub code only on the owner's tap](2026-11-01-1824-the-app-reloads-for-new-hub-code-only-on-the-owners-tap.md) on the saved shell: after the New version row's Reload, the worker forgets it, so that load waits for the network.

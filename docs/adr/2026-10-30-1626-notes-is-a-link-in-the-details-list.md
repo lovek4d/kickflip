@@ -1,5 +1,7 @@
 # Notes is a link in the details list, with no stored summary
 
+Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): there is no Notes page and no Open alone ↗; the link opens the reader sheet.
+
 A work item's **Notes** ([notes replace the full plan, and a card starts on its own](2026-10-29-1816-notes-replace-the-full-plan-and-cards-start-on-their-own.md)) open from the last row of the open card's details list, after Wave, Status, Next and the rest. The row's label is the link, "Notes ↗", opening `notes.html?item=<key>`; its value is empty. A card with no notes has no row.
 
 - **The label is the link.** The row reads as one more fact about the card, and the arrow says it opens a page, as Open alone ↗ and a question's link do. Notes is not a button in the open card's action rows.

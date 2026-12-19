@@ -143,7 +143,7 @@ test("the worker's own fetch of a page load reaches the hub as a page load, so a
     const u = new URL(sent.url);
     assert.equal(u.href, new URL(p, ORIGIN).href);
     assert.match(headers.accept, /text\/html/, 'the hub sends a page, not JSON, to a signed-out device');
-    assert.equal(pageOf({ method: sent.method, pathname: u.pathname, search: u.search, dest: destOf(headers), sites }), 'shell', p);
+    assert.equal(pageOf({ method: sent.method, pathname: u.pathname, dest: destOf(headers), sites }), 'shell', p);
   }
   assert.equal(destOf({ 'sec-fetch-dest': 'iframe' }), 'iframe');
 });
@@ -215,10 +215,11 @@ test("the worker answers with the saved shell exactly the page loads hub/shell.m
   w.network = offline;
   for (const p of paths) {
     const u = new URL(p, ORIGIN);
-    const shell = pageOf({ pathname: u.pathname, search: u.search, dest: 'document', sites }) === 'shell';
+    const shell = pageOf({ pathname: u.pathname, dest: 'document', sites }) === 'shell';
     const r = w.page(p);
     assert.equal(Boolean(r && (await r.done).text === 'the shell'), shell, p);
   }
+  for (const p of ['/learn/?alone=1', '/hub-orchestrator/prototype-a.html?q=q1&alone=1']) assert.equal((await w.page(p).done).text, 'the shell', `an old Open alone link opens in the app: ${p}`);
 });
 
 test("API calls, the hub's stream, uploads, posts and other origins are never cached or answered by the worker", async () => {
@@ -232,7 +233,6 @@ test("API calls, the hub's stream, uploads, posts and other origins are never ca
     ['/hub-orchestrator/api/upload', { method: 'POST' }], ['/_hub/settings/notifications', { method: 'POST' }],
     ['/_hub/settings', { method: 'POST', mode: 'navigate', destination: 'document' }],
     ['https://cdn.example.com/_hub/app/ui.js', { destination: 'script' }],
-    ['/hub-orchestrator/prototype-a.html?q=q1&alone=1', { mode: 'navigate', destination: 'document' }],
     ['/hub-orchestrator/uploads/1-shot.png', { mode: 'navigate', destination: 'document' }],
     ['/sw.js'], ['/manifest.webmanifest'], ['/_hub/icon-180.png?v=1', { destination: 'image' }],
     ['/learn/api/progress', { destination: 'script' }], ['/learn/uploads/a.css', { destination: 'style' }], ['/learn/data.json', { destination: '' }],
@@ -275,7 +275,7 @@ test("a framed page that was never opened fails as before, and the shell, errors
   assert.deepEqual(await w.saved(), {});
 });
 
-test("a framed page's own files go network first, and a top-level page with ?alone=1 still goes to the network", async () => {
+test("a framed page's own files go network first", async () => {
   const w = worker();
   w.network = (url) => new Response(`file ${new URL(url).pathname}`);
   for (const [p, destination] of [['/learn/app.js', 'script'], ['/learn/style.css?v=2', 'style'], ['/learn/logo.png', 'image'], ['/learn/f.woff2', 'font']]) {
@@ -284,7 +284,6 @@ test("a framed page's own files go network first, and a top-level page with ?alo
   w.network = offline;
   assert.equal((await w.request('/learn/app.js', { destination: 'script' }).done).text, 'file /learn/app.js');
   assert.equal((await w.request('/learn/style.css?v=2', { destination: 'style' }).done).text, 'file /learn/style.css');
-  assert.equal(w.page('/learn/?alone=1'), null);
 });
 
 test("the shell's files go network first by their full URL, and a new version replaces the old one", async () => {

@@ -1,5 +1,7 @@
 # A builder's log and a card's notes open in a sheet over the board
 
+Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): notes.html is no page of its own, and its URL opens the board with the notes in the sheet. log.html stays.
+
 #254. A thread's "Open the log →" and a card's or lineup's Notes link used to navigate to log.html and notes.html. The owner picked prototype take A (sheet, readable, live) and asked that Notes share it.
 
 Decision:

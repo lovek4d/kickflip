@@ -1,7 +1,8 @@
 // The reader sheet (docs/adr/2026-11-04-2345-a-builders-log-and-notes-open-in-a-sheet.md): a run's notes (ui-threads.js
 // runRow), a card's or a wave's Notes (app-cards.js, app-lanes.js) and a script's output log open over the board in one
-// sheet in place of notes.html and log.html, which still open on their own. It closes on its ✕, Escape, a tap on the dim
-// area (from 900px it is not modal: no dim area, and the left pane stays live). It makes no history entry.
+// sheet. A notes.html?item= URL opens here too, over its task's card, whatever way it was reached (focusNotes;
+// docs/adr/2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md). It closes on its ✕, Escape, a tap on
+// the dim area (from 900px it is not modal: no dim area, and the left pane stays live). It makes no history entry.
 // A link in it to a card page, a log or notes opens over what it shows, a page of its own (ui-sheet.js pushPage) with its
 // layer: its ✕, Escape, a swipe and a tap on the dim area show the page beneath again as it was, and
 // only the last closes the sheet. A question of the board opens the questions sheet stacked on it; any other link
@@ -12,12 +13,12 @@
 // while the run it shows is live.
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: a card page, a prototype round's page or a
 // visual (router.js isCardPage), opens here too (openPage), whatever way it was reached: its body the page in a frame,
-// its header the kind, the card's ref and the page's title, the card's Round pill for a prototype, and Open alone ↗.
+// its header the kind, the card's ref and the page's title, and the card's Round pill for a prototype.
 // From 900px the sheet widens for a page (.reader-page); on a phone it is the modal sheet near full height. A link in
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc, markdown, linkContext, runActivity } = BoardUI;
+  const { esc, markdown, linkContext, runActivity, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
@@ -226,23 +227,24 @@ BoardView.part((B) => {
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a
   // first load still filling) loads its own.
   // drawn: the cards the open notes' rings name and their lanes then, so refreshNotes knows when one has moved.
-  let drawn = { keys: [], lanes: '', md: '' };
+  let drawn = { keys: [], lanes: '', md: '', note: '' };
   // They open at their top and follow once read to their end; the dot pulses while one of the card's runs works.
-  function paintNotes(key, md, ref) {
+  // note: the line over notes painted from their copy, else ''.
+  function paintNotes(key, md, ref, note = '') {
     sheet.querySelector('.reader-ref').textContent = `${ref} notes`;
     const links = linkContext(state.board?.items || [], key);
     const html = `<article class="plan reader-md">${markdown(md, links)}</article>`;
     const keys = BoardUI.ringKeys(html);
-    drawn = { keys, lanes: BoardUI.ringLanes(keys, links), md };
+    drawn = { keys, lanes: BoardUI.ringLanes(keys, links), md, note };
     const first = flow.lines === null;
     flow.live = cardWorks(key);
-    drawFlow(flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : html, countLines(md));
+    drawFlow(note + (flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : html), countLines(md));
     if (first) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
   }
   // A card with no notes yet: its title and the words saying so, until the sync brings its notes (repaintNotes).
   function paintNoNotes(card) {
     sheet.querySelector('.reader-ref').textContent = `${card.ref} notes`;
-    drawn = { keys: [], lanes: '', md: '' };
+    drawn = { keys: [], lanes: '', md: '', note: '' };
     drawFlow(`<h2>${esc(card.title)}</h2><p class="muted reader-empty">Nothing in its notes yet</p>`, 2);
     drawFlowTools();
   }
@@ -268,16 +270,40 @@ BoardView.part((B) => {
     if (state.notesCache.has(key)) { paintNotes(key, state.notesCache.get(key), refOf(key)); return; }
     const card = state.board?.items.find((i) => i.key === key);
     if (card && !card.hasNotes) { paintNoNotes(card); return; }
-    let answer;
+    // docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md: while the board can't be
+    // reached, the notes' last answer on this device shows under its copy line, or with none the landing for why.
+    const url = B.site.url(`api/notes?item=${encodeURIComponent(key)}`);
+    let copy = null;
+    let settled = false;
+    const waiting = async (down) => {
+      copy ||= pageCopy.read(url);
+      const c = await copy;
+      // Notes the sync has brought meanwhile are newer than the copy, and already drawn (repaintNotes).
+      if (n !== opened || settled || state.notesCache.has(key)) return;
+      if (c) paintNotes(key, c.body.markdown, c.body.ref, copyNote('the notes', c.savedAt));
+      else body.innerHTML = downLanding(down);
+    };
     try {
-      const r = await fetch(B.site.url(`api/notes${search}`), { cache: 'no-store' });
-      answer = await r.json();
-      if (!r.ok) throw new Error(answer.error || `notes ${r.status}`);
+      const r = await fetchJSON(url, { sleep: B.sleep, onWait: (ms, down) => { waiting(down); } });
+      if (!r.ok) throw new Error(r.body.error || `notes ${r.status}`);
+      settled = true;
+      pageCopy.save(url, r.body);
+      if (n === opened) paintNotes(r.body.key ?? key, r.body.markdown, r.body.ref);
     } catch (e) {
+      if (e.down) { waiting(e.down); return; }
+      settled = true;
       if (n === opened) body.innerHTML = `<p class="muted">Could not load these notes: ${esc(e.message)}</p>`;
-      return;
     }
-    if (n === opened) paintNotes(answer.key ?? key, answer.markdown, answer.ref);
+  }
+  // A notes link (router.js 'notes'), whatever way it was reached: its task's card opens with its notes over it. A link
+  // that names no task shows the board. → true once done; false while the board loads, when the shell asks again
+  // (shell.js askPane).
+  function focusNotes(key) {
+    if (!key) return true;
+    B.focusCard(key);
+    if (!state.board) return false;
+    openNotes(`?item=${encodeURIComponent(BoardUI.record(state.board.moved, key) || key)}`);
+    return true;
   }
   // While the pane shows (BoardUI.paneShows), a card the owner opens opens its notes while no view is open or the open one is notes that followed, on
   // top of the stack.
@@ -324,7 +350,7 @@ BoardView.part((B) => {
     const rounds = card?.prototypes?.rounds;
     sheet.querySelector('#readerTitle').textContent = /\/visuals\//.test(url.pathname) ? 'visual' : 'prototype';
     sheet.querySelector('.reader-ref').textContent = [card?.ref, title].filter(Boolean).join(' · ');
-    tools.innerHTML = `${BoardUI.roundPill(rounds, page.q)}<a class="reader-alone" href="${esc(BoardUI.aloneHref(page.url))}" target="_blank" rel="noopener">Open alone ${BoardUI.LINK_ARROW}</a>`;
+    tools.innerHTML = BoardUI.roundPill(rounds, page.q);
     sheet.querySelector('.ps-sheet')?.remove();
     if (page.rounds && rounds) body.insertAdjacentHTML('beforebegin', BoardUI.roundSheet({ ref: card.ref, rounds, qid: page.q }));
   }
@@ -469,7 +495,7 @@ BoardView.part((B) => {
   }
   B.keepSheet('reader', sheet, save, reopen);
 
-  Object.assign(B, { takeNotes, refreshNotes, fillNotes, openPage, followCardNotes, leaveCardNotes });
+  Object.assign(B, { takeNotes, refreshNotes, fillNotes, focusNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {
@@ -501,7 +527,7 @@ BoardView.part((B) => {
       if (run) paintRun(run);
       follow();
     }
-    else if (act === 'source') { flow.source = !flow.source; flow.lines = null; if (runView) { const run = runOf(); if (run) paintRun(run); } else paintNotes(notesKey, drawn.md, refOf(notesKey)); }
+    else if (act === 'source') { flow.source = !flow.source; flow.lines = null; if (runView) { const run = runOf(); if (run) paintRun(run); } else paintNotes(notesKey, drawn.md, refOf(notesKey), drawn.note); }
     else if (act === 'end') follow();
     // A prototype's Round pill opens its card's rounds, and a round opens in the pill's place.
     const round = ev.target.closest('[data-ps-round]')?.dataset.psRound;

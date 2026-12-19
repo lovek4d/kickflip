@@ -128,6 +128,9 @@ test('the sign-in page takes a live PIN once and sets the device cookie', async 
   const shell = await fetch(`${base}/`, { headers: { ...page, cookie: value } });
   assert.equal(shell.status, 200);
   assert.equal(shell.headers.get('x-app-shell'), '1');
+  for (const p of ['/app/', '/app/?alone=1']) {
+    assert.equal((await fetch(`${base}${p}`, { headers: { ...page, cookie: value } })).headers.get('x-app-shell'), '1', `${p} gets the app`);
+  }
   assert.equal((await fetch(`${base}/_hub/api/hub`, { headers: { cookie: value } })).status, 200);
   assert.equal((await fetch(`${base}/_hub/sign-in`, { headers: { ...page, cookie: value }, redirect: 'manual' })).headers.get('location'), '/', 'a signed-in device opening the page goes home');
   assert.deepEqual(await upgrade(base, '/app/socket', { cookie: value }), { status: 101, body: '/socket' });

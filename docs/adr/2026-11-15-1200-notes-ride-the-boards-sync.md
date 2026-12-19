@@ -1,5 +1,7 @@
 # Notes ride the board's sync, and a failing main's log rides the board
 
+Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): there is no Notes page; out of reach, the sheet shows the last answer of notes the board's copy lacks.
+
 The saved copy held the board and every card's thread (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md), but a card's notes were still fetched each time they opened: the reader sheet showed "Loading…" and Notes showed "Loading the notes…" until `GET /api/notes` answered. Main's failure sheet fetched `GET /api/try/main/log` the same way. The owner asked why notes still load when they should be kept in the local copy (#760). They chose notes only for the local copy, with transcripts, logs and Done pages staying on demand, and asked for main's failing-try log to ride the sync while main is failing.
 
 - **The build reads each card's notes.** `server.mjs sharedBoard` adds `cardNotes` to the build, once per data version: each card's markdown, read as `GET /api/notes` reads it (`store.mjs itemNotes`), or null for none or for a notes file that fails `planPath`'s checks or is gone. A write to a notes file already moves the data version, since the server watches the item files' folders.

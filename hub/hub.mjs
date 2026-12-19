@@ -1962,7 +1962,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const served = loadManifest().sites;
     const site = routeRecord(served, currentRoute(p.split('/')[1]));
     if (!site || !isBoardSite(site)) return 'owner';
-    return pageOf({ method: req.method, pathname: p, search: url.search, dest: destOf(req.headers), sites: new Set(Object.keys(served)) }) === 'shell' ? 'owner' : 'board';
+    return pageOf({ method: req.method, pathname: p, dest: destOf(req.headers), sites: new Set(Object.keys(served)) }) === 'shell' ? 'owner' : 'board';
   }
 
   // GET: the PIN page, or home for a signed-in device. POST {pin, next} from it, form-encoded: a live PIN sets the
@@ -1997,7 +1997,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }
     const served = loadManifest().sites;
     const sites = new Set(Object.keys(served));
-    if (pageOf({ method: req.method, pathname: url.pathname, search: url.search, dest: destOf(req.headers), sites }) === 'shell') {
+    if (pageOf({ method: req.method, pathname: url.pathname, dest: destOf(req.headers), sites }) === 'shell') {
       const here = url.pathname === '/' ? '' : url.pathname.startsWith('/_hub/') ? url.pathname.slice(1) : decodeURIComponent(url.pathname.split('/')[1]);
       shellPage(here).then((html) => sendText(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', vary: 'sec-fetch-dest', 'x-app-shell': '1' }, html))
         .catch((e) => { if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' }); res.end(String(e.message || e)); });

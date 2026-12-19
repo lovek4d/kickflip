@@ -7,7 +7,8 @@
 //   settings {route}            /<route>/settings.html, a request to open the modal over that board
 //   questions {route, id}       /<route>/questions.html#<id>, the old Waiting on you page's links, which the shell
 //                               turns into the board (shell.js go; docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md)
-//   notes {route, item}         /<route>/notes.html?item=<key>, and plan.html, which the board redirects there
+//   notes {route, item}         /<route>/notes.html?item=<key>, and plan.html, which the shell turns into the board with
+//                               that task's notes in its reader sheet (shell.js go)
 //   hub {hash}                  /_hub/ with a settings modal named by hash; legacy /_hub/settings opens the same modals
 //                               ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)),
 //                               and the old Polling page, /_hub/settings/polling, opens Overnight work

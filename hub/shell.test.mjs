@@ -12,7 +12,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const boards = new Set(['hub-orchestrator', 'ios']);
 const sites = new Set([...boards, 'learn']);
 
-test("a browser's page load of `/` or of any site's page gets the shell, and any GET of `/` or a hub page; frames, curl, API calls, uploads, Open alone and other files still reach the site, and the hub's own paths the hub", () => {
+test("a browser's page load of `/` or of any site's page gets the shell, and any GET of `/` or a hub page; frames, curl, API calls, uploads and other files still reach the site, and the hub's own paths the hub", () => {
   const cases = [
     [{ pathname: '/', dest: 'document' }, 'shell'],
     [{ pathname: '/' }, 'shell'],
@@ -34,14 +34,11 @@ test("a browser's page load of `/` or of any site's page gets the shell, and any
     [{ pathname: '/hub-orchestrator/settings.html', dest: 'iframe' }, 'forward'],
     [{ pathname: '/hub-orchestrator/questions.html' }, 'forward'],
     [{ pathname: '/hub-orchestrator/prototype-sidebar.html', dest: 'document' }, 'shell'],
-    [{ pathname: '/hub-orchestrator/prototype-sidebar.html', search: '?q=q1&from=push', dest: 'document' }, 'shell'],
-    [{ pathname: '/hub-orchestrator/prototype-sidebar.html', search: '?take=A', dest: 'iframe' }, 'forward'],
-    [{ pathname: '/hub-orchestrator/prototype-sidebar.html', search: '?q=q1&alone=1', dest: 'document' }, 'forward'],
+    [{ pathname: '/hub-orchestrator/prototype-sidebar.html', dest: 'iframe' }, 'forward'],
     [{ pathname: '/hub-orchestrator/shots-gallery.html', dest: 'document' }, 'shell'],
     [{ pathname: '/hub-orchestrator/installs/P2/', dest: 'document' }, 'shell'],
     [{ pathname: '/learn/', dest: 'document' }, 'shell'],
     [{ pathname: '/learn/', dest: 'iframe' }, 'forward'],
-    [{ pathname: '/learn/', dest: 'document', search: '?alone=1' }, 'forward'],
     [{ pathname: '/learn/settings.html', dest: 'document' }, 'shell'],
     [{ pathname: '/learn/lessons/0001.html', dest: 'document' }, 'shell'],
     [{ pathname: '/learn/lessons/0001.html', dest: 'iframe' }, 'forward'],
@@ -50,7 +47,7 @@ test("a browser's page load of `/` or of any site's page gets the shell, and any
     [{ pathname: '/gone/', dest: 'document' }, 'forward'],
     [{ pathname: '/_hub/', dest: 'document' }, 'shell'],
     [{ pathname: '/_hub/settings', dest: 'document' }, 'shell'],
-    [{ pathname: '/_hub/settings/polling', search: '?w=09%3A00', dest: 'document' }, 'shell'],
+    [{ pathname: '/_hub/settings/polling', dest: 'document' }, 'shell'],
     [{ pathname: '/_hub/settings', dest: 'iframe' }, 'shell'],
     [{ pathname: '/_hub/' }, 'shell'],
     [{ pathname: '/_hub/settings', method: 'HEAD' }, 'shell'],

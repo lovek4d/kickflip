@@ -1,5 +1,7 @@
 # Served pages open from the worker's copy
 
+Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): `?alone=1` means nothing, so the worker answers such a page load as any other.
+
 Learn and the other framed sites (`dir`/`port` sites, a board's prototype pages) opened from the network only, so with the Mac asleep their frame stayed blank. The owner picked the hub's service worker to keep them, over each page keeping its own (T-423).
 
 `hub/sw.js` now answers a frame's page load (`Sec-Fetch-Dest: iframe`) and a site's own scripts, styles, images and fonts network first, as it does the shell: the network's answer replaces the copy saved under that full URL, and the copy answers when the network fails, answers a 5xx or takes over 3 seconds. Only an OK `text/html` answer that isn't the shell is kept as a page. API calls, `_claude/` events, `uploads/`, `/_hub/` files outside the shell's, posts, other origins and `?alone=1` still go to the network only.

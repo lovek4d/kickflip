@@ -24,7 +24,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
-  'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
+  'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
 // (docs/adr/2026-11-13-1417-ui-tests-freeze-date-in-their-sandbox.md). Local noon, so a day either side stays a day.
@@ -494,31 +494,30 @@ test("a send that gets no answer at all marks the board out of reach and its tap
   b.view.unmount();
 });
 
-test("the board's Settings and Notes views, mounted then unmounted, leave no listener, interval, timer or watch behind, and stop retrying a load", async () => {
+test("the board's Settings view, mounted then unmounted, leaves no listener, interval, timer or watch behind, and stops retrying a load", async () => {
   const page = fakePage(memoryStorage().localStorage);
   let fetches = 0;
   page.win.fetch = () => { fetches++; return Promise.reject(new Error('offline')); };
   const loaded = page.left();
   const views = page.win.AppViews;
-  assert.deepEqual(Object.keys(views).sort(), ['frame', 'hub', 'notes', 'settings']);
-  for (const [kind, view] of [['settings', {}], ['notes', { item: 'w/A1' }]]) {
-    assert.equal(typeof views[kind].markup({ kind, route: 'board-a', ...view }), 'string', kind);
-    const v = views[kind].create(new page.El(), 'https://mac.ts.net/board-a', { view: { kind, route: 'board-a', ...view }, reload() {} });
-    v.mount();
-    v.B.toast('Saved');
-    await new Promise((r) => setImmediate(r));
-    const mounted = page.left();
-    assert.ok(mounted.timeouts > loaded.timeouts, `${kind} ${JSON.stringify(mounted)}`);
-    v.unmount();
-    assert.deepEqual(page.left(), loaded, kind);
-    const sent = fetches;
-    v.mount();
-    await new Promise((r) => setImmediate(r));
-    v.unmount();
-    await new Promise((r) => setImmediate(r));
-    assert.ok(fetches > sent, kind);
-    assert.deepEqual(page.left(), loaded, kind);
-  }
+  assert.deepEqual(Object.keys(views).sort(), ['frame', 'hub', 'settings']);
+  const view = { kind: 'settings', route: 'board-a' };
+  assert.equal(typeof views.settings.markup(view), 'string');
+  const v = views.settings.create(new page.El(), 'https://mac.ts.net/board-a', { view, reload() {} });
+  v.mount();
+  v.B.toast('Saved');
+  await new Promise((r) => setImmediate(r));
+  const mounted = page.left();
+  assert.ok(mounted.timeouts > loaded.timeouts, JSON.stringify(mounted));
+  v.unmount();
+  assert.deepEqual(page.left(), loaded);
+  const sent = fetches;
+  v.mount();
+  await new Promise((r) => setImmediate(r));
+  v.unmount();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(fetches > sent);
+  assert.deepEqual(page.left(), loaded);
 });
 
 // One Board Settings page on a fake board: /api/settings answers what is saved, and a POST is kept in posts and merged
@@ -1589,8 +1588,8 @@ test("a framed page hands each load's URL and title to the shell, hides the shel
   const opened = [];
   const view = { kind: 'frame', route: 'learn', url: '/learn/' };
   const markup = page.win.AppViews.frame.markup(view, { siteTitle: 'Course' });
-  assert.match(markup, />Open alone <svg class="link-arrow"[^>]*>[^]*<\/svg><\/a>/);
-  assert.match(markup, /<h1>Course<\/h1>.*<a class="alone" href="\/learn\/\?alone=1" target="_blank"/s);
+  assert.match(markup, /<h1>Course<\/h1>/);
+  assert.doesNotMatch(markup, /alone/i, 'the header has no link to the page by itself');
   assert.match(markup, /<iframe class="frame-page" src="\/learn\/"/);
   const root = new page.El();
   let toggles = 0;
@@ -1624,7 +1623,6 @@ test("a framed page hands each load's URL and title to the shell, hides the shel
   const lesson = land('https://mac.ts.net/learn/lesson-1.html', { title: 'Lesson 1' });
   assert.deepEqual(loads.at(-1), ['/learn/lesson-1.html', 'Lesson 1']);
   assert.equal(root.querySelector(':scope > .top h1').textContent, 'Lesson 1');
-  assert.equal(root.querySelector(':scope > .top a.alone').href, '/learn/lesson-1.html?alone=1');
   assert.equal(root.classList.contains('own-header'), false);
   assert.equal(tap(lesson, 'https://mac.ts.net/learn/lesson-2.html'), false);
   assert.equal(tap(lesson, 'https://mac.ts.net/learn/lesson-1.html#part-2'), false);
@@ -1926,57 +1924,50 @@ test("out of reach with nothing on screen, the board paints the copy another bui
 });
 
 // docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md
-test("out of reach, Notes show their last answer here under its copy line, or with none the landing for why", async () => {
-  const page = fakePage(memoryStorage().localStorage);
+test("out of reach, the sheet shows a task's notes the board's copy lacks as their last answer here under its copy line, Source included, or with none the landing for why, and the live answer takes its place", async () => {
+  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {} });
   const idb = memoryIndexedDB();
-  page.win.indexedDB = idb;
-  const notes = { ref: 'INT-1', markdown: '# Plan\n\nKeep the strip.' };
-  page.win.fetch = async (url) => { const body = url.includes('/api/notes') ? notes : { items: [] }; return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
-  const open = (item) => {
-    const root = new page.El();
-    const view = page.win.AppViews.notes.create(root, 'https://mac.ts.net/board-a', { view: { kind: 'notes', route: 'board-a', item } });
-    view.mount();
-    return { root, view, plan: root.querySelector('#plan') };
+  b.page.win.indexedDB = idb;
+  await b.settle();
+  const online = b.page.win.fetch;
+  const answer = { key: 'w/Z9', ref: 'INT-9', title: 'Nine', markdown: '# Plan\n\nKeep the strip.' };
+  let down = false;
+  b.page.win.fetch = async (url, opts) => {
+    if (!new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/notes')) return online(url, opts);
+    if (down) throw new TypeError('Failed to fetch');
+    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
   };
-  const live = open('w/A1');
+  const sheet = b.root.querySelector('#readerSheet');
+  const text = () => sheet.querySelector('.reader-body').textContent;
+  const tap = (target) => b.page.fire(sheet, 'click', { target, button: 0 });
+  const close = () => { tap(sheet.querySelector('[data-reader="close"]')); b.page.runTimers(); };
+
+  b.view.B.focusNotes('w/Z9');
   await drain(() => idb.pages?.size === 1, 'the answer saved');
-  assert.doesNotMatch(live.plan.innerHTML, /copy-note/);
-  live.view.unmount();
+  assert.match(text(), /Keep the strip/);
+  assert.equal(sheet.querySelector('.copy-note'), null, 'a live answer has no copy line');
+  close();
 
-  page.win.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
-  const copy = open('w/A1');
-  await drain(() => /Keep the strip/.test(copy.plan.innerHTML), 'the copy shows');
-  assert.match(copy.plan.innerHTML, /<p class="note copy-note">Copy of the notes as of just now\. Read only\.<\/p>/);
-  copy.view.unmount();
-  const none = open('w/B2');
-  await drain(() => /down-landing/.test(none.plan.innerHTML), 'the landing shows');
-  assert.match(none.plan.innerHTML, /Board offline/);
-  none.view.unmount();
-});
+  down = true;
+  b.view.B.focusNotes('w/Z9');
+  await drain(() => /Keep the strip/.test(text()), 'the copy shows');
+  assert.equal(sheet.querySelector('.copy-note').textContent, 'Copy of the notes as of just now. Read only.');
+  assert.equal(sheet.querySelector('.reader-ref').textContent, 'INT-9 notes');
+  tap(sheet.querySelector('[data-reader="source"]'));
+  assert.deepEqual([sheet.querySelector('.reader-raw').textContent, Boolean(sheet.querySelector('.copy-note'))], [answer.markdown, true], 'Source keeps the copy line');
+  tap(sheet.querySelector('[data-reader="source"]'));
+  down = false;
+  answer.markdown = '# Plan\n\nDrop the strip.';
+  b.page.runTimers(500);
+  await drain(() => /Drop the strip/.test(text()), 'the live answer takes its place');
+  assert.equal(sheet.querySelector('.copy-note'), null);
+  close();
 
-// docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md
-test("Notes paint at once from the board's saved copy, which holds every card's notes, then take the live answer", async () => {
-  const site = 'https://mac.ts.net/board-a';
-  const page = fakePage(memoryStorage().localStorage);
-  page.win.indexedDB = memoryIndexedDB();
-  const board = { title: 'A', version: 7, generatedAt: '2026-10-29T10:00:00.000Z', items: [{ key: 'w/A1', ref: 'INT-1', lane: 'todo' }], owner: [], ownerTopics: [] };
-  await page.win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put({ build: 'build-1', savedAt: board.generatedAt, board, threads: {}, notes: { 'w/A1': '# Saved\n\nFrom the copy.' } }, `${site}/`));
-  let answer;
-  const answered = new Promise((resolve) => { answer = resolve; });
-  page.win.fetch = async (url) => {
-    const body = url.includes('/api/notes') ? await answered : { items: board.items };
-    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
-  };
-  const root = new page.El();
-  const view = page.win.AppViews.notes.create(root, site, { view: { kind: 'notes', route: 'board-a', item: 'w/A1' } });
-  view.mount();
-  const plan = root.querySelector('#plan');
-  await drain(() => /From the copy/.test(plan.innerHTML), 'the copy paints before the answer');
-  assert.doesNotMatch(plan.innerHTML, /Loading the notes|copy-note/);
-  assert.equal(root.querySelector('#ref').textContent, 'INT-1 notes');
-  answer({ key: 'w/A1', ref: 'INT-1', title: 'One', markdown: '# Live\n\nFrom the board.' });
-  await drain(() => /From the board/.test(plan.innerHTML), 'the live answer takes its place');
-  view.unmount();
+  down = true;
+  b.view.B.focusNotes('w/Z8');
+  await drain(() => sheet.querySelector('.down-landing'), 'the landing shows');
+  assert.match(text(), /Board offline/);
+  b.view.unmount();
 });
 
 test("out of reach, Board Settings shows each part's last answer here, read only under its copy line, and reopens live once the board answers", async () => {
@@ -7324,6 +7315,68 @@ test("at every width a card page's URL, a prototype's or a visual's, by a link, 
   assert.ok(phone.doc.querySelector('.view-frame'), 'a board page that is no card page still frames');
 });
 
+// docs/adr/2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md
+async function boardWithNotes(path, width) {
+  const board = { ...boardOf([workCard('A1', { lane: 'progress', hasNotes: true }), workCard('B1', { lane: 'progress' })]), questions: [] };
+  const fetch = async (url) => {
+    const u = new URL(url, 'https://mac.ts.net/');
+    const body = structuredClone(u.pathname.endsWith('/api/board') ? board : u.pathname.endsWith('/api/notes') ? { notes: { 'w/A1': '# The plan\n\nBuild it.' } } : []);
+    return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+  };
+  const s = await shellPage(path, { fetch, realBoards: true, width });
+  const settle = async () => {
+    for (let round = 0; round < 2; round++) {
+      for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+      s.page.runTimers();
+    }
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+  };
+  await settle();
+  const boardRoot = () => s.doc.querySelector('.view-board');
+  const sheet = () => boardRoot().querySelector('#readerSheet');
+  const shown = () => ({
+    url: s.win.location.pathname + s.win.location.hash,
+    card: boardRoot().querySelector('details.item[data-key="w/A1"]')?.hasAttribute('open') ?? false,
+    notes: sheet().open ? sheet().querySelector('.reader-md')?.textContent.replace(/\s+/g, ' ').trim() : null,
+  });
+  return { ...s, settle, boardRoot, sheet, shown };
+}
+const NOTES_OPEN = { url: '/shop/#selectedCard=w%2FA1', card: true, notes: 'The plan Build it.' };
+
+test("at 390px and from 900px a task's notes link opened cold, from a link and from a push shows the board with the card open under its notes in the sheet, closing which leaves the card open", async () => {
+  for (const width of [390, 1280]) {
+    for (const path of ['/shop/notes.html?item=w%2FA1', '/shop/plan.html?item=w%2FA1', '/shop/notes.html?item=w%2FA1&alone=1']) {
+      assert.deepEqual((await boardWithNotes(path, width)).shown(), NOTES_OPEN, `cold ${path} at ${width}`);
+    }
+
+    const s = await boardWithNotes('/shop/', width);
+    const count = s.entries().length;
+    const a = s.doc.createElement('a');
+    a.setAttribute('href', 'https://mac.ts.net/shop/notes.html?item=w%2FA1');
+    s.boardRoot().appendChild(a);
+    s.tap(a);
+    await s.settle();
+    assert.deepEqual(s.shown(), NOTES_OPEN, `a link at ${width}`);
+    assert.equal(s.entries().length, count, 'on its own board it adds no history entry');
+    s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('[data-reader="close"]') });
+    await s.settle();
+    assert.deepEqual(s.shown(), { ...NOTES_OPEN, notes: null }, 'closing the sheet leaves the card open');
+
+    const pushed = await boardWithNotes('/other/', width);
+    pushed.win.AppShell.open('/shop/notes.html?item=w%2FA1&from=push');
+    await pushed.settle();
+    assert.deepEqual(pushed.shown(), NOTES_OPEN, `a push at ${width}`);
+    pushed.win.history.back();
+    await pushed.settle();
+    assert.equal(pushed.win.location.pathname, '/other/', 'Back returns where the push came from');
+  }
+});
+
+test('a notes link of no task shows the board', async () => {
+  const s = await boardWithNotes('/shop/notes.html', 390);
+  assert.deepEqual(s.shown(), { url: '/shop/', card: false, notes: null });
+});
+
 test('the board menu\'s Settings opens a board-only modal over the same board, closes without history entries and keeps back to Hub', async () => {
   const { win, doc, page, entries, position, boardUnmounts } = await shellPage('/_hub/');
   win.AppShell.open('/shop/#selectedCard=w%2FA1');
@@ -8200,7 +8253,7 @@ function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
       b.gets.push(`${u.pathname}?${u.searchParams}`);
       return { ok: true, status: 200, json: async () => ({ notes: runNotes.markdown, activity: runNotes.activity, activityGone: runNotes.gone }) };
     }
-    if (u.pathname.endsWith('/api/notes') && !u.searchParams.has('all')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ key: 'w/A1', ref: 'A1', title: 'Work A1', markdown: '# The plan\n\nBuild it, then see [the prototype](prototype-reader.html).' }) }; }
+    if (u.pathname.endsWith('/api/notes') && !u.searchParams.has('all')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, text: async () => JSON.stringify({ key: 'w/A1', ref: 'A1', title: 'Work A1', markdown: '# The plan\n\nBuild it, then see [the prototype](prototype-reader.html).' }) }; }
     return boardFetch(url, opts);
   };
   const tap = (el) => b.page.fire(b.root, 'click', { target: el, button: 0 });
@@ -9506,7 +9559,7 @@ test("a questions URL or push on an open question of a card opens the card with 
 });
 
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md
-test("a prototype or a visual opens in the reader sheet: the page framed under its kind, the card's ref and the page's title, the Round pill and Open alone ↗; opened again it stays put, a round or a card page it links opens over it, which its ✕ peels back to the page beneath as it was, and any other link or Choose this closes it with every page first", async () => {
+test("a prototype or a visual opens in the reader sheet: the page framed under its kind, the card's ref and the page's title, and the Round pill; opened again it stays put, a round or a card page it links opens over it, which its ✕ peels back to the page beneath as it was, and any other link or Choose this closes it with every page first", async () => {
   const round = (n, q, state) => ({ n, q, url: `prototype-x${n}.html?q=${q}`, confirm: false, state });
   const board = { ...questionsBoard([openQuestion('q1', 'item:w/T1'), openQuestion('q2', 'item:w/P1', { url: 'prototype-x2.html?q=q2' })], []),
     items: [workCard('T1'), workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' }, prototypes: { open: true, rounds: [round(1, 'q0', 'resolved'), round(2, 'q2', 'open')] } })] };
@@ -9533,8 +9586,7 @@ test("a prototype or a visual opens in the reader sheet: the page framed under i
   assert.deepEqual([sheet.open, sheet.modal, sheet.classList.contains('reader-page'), frame().getAttribute('src')], [true, false, true, proto], 'from 900px it opens beside the board, widened for the page');
   assert.deepEqual(head(), ['prototype', '#287']);
   assert.equal(sheet.querySelector('.reader-tools .ps-chip').textContent, 'Round 2 of 2 · earlier');
-  const alone = sheet.querySelector('.reader-tools a.reader-alone');
-  assert.deepEqual([alone.getAttribute('href'), alone.getAttribute('target')], ['/board-a/prototype-x2.html?q=q2&alone=1', '_blank']);
+  assert.equal(sheet.querySelector('.reader-tools a'), null, 'no link opens the page by itself');
   const linkIn = land(proto, 'Snooze takes');
   assert.deepEqual(head(), ['prototype', '#287 · Snooze takes'], "the page's title joins the card's ref once it loads");
   const first = frame();
@@ -9584,7 +9636,7 @@ test("a visual in the reader reads visual with no Publish, and in a thread's box
   const sheet = b.root.querySelector('#readerSheet');
   b.view.B.openPage('https://mac.ts.net/board-a/visuals/T1/flow.html');
   assert.equal(sheet.querySelector('#readerTitle').textContent, 'visual');
-  assert.deepEqual(sheet.querySelector('.reader-tools').children.map((c) => c.textContent.replace(/\s+/g, ' ').trim()), ['Open alone'], 'Open alone is its only tool');
+  assert.equal(sheet.querySelector('.reader-tools').children.length, 0, 'it has no tools');
   const form = () => b.root.querySelector('form[data-reply="w/T1"]');
   const box = () => form().querySelector('textarea');
   for (const btn of form().querySelectorAll('button[data-visual]')) btn.click = () => b.page.fire(b.root, 'click', { target: btn });

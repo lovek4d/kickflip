@@ -29,14 +29,14 @@ const HUB_PAGES = new Set(['/', '/_hub/', '/_hub/settings', '/_hub/settings/poll
 // sends with Sec-Fetch-Dest: empty, so the worker marks that fetch X-App-Shell: 1.
 export const destOf = (headers) => (headers['x-app-shell'] === '1' ? 'document' : headers['sec-fetch-dest']);
 
-// method, pathname, search and dest (destOf) from the request; sites, the set of every
+// method, pathname and dest (destOf) from the request; sites, the set of every
 // site's route. A GET of `/` or a hub page is the shell for every dest: a frame's copy hands its URL to the app around
-// it, and curl sees the shell. ?alone=1, the frame header's Open alone, loads a site's page itself.
+// it, and curl sees the shell.
 // → 'shell' | 'hub' (the hub's own paths) | 'forward' (a site's path, forwarded with its prefix stripped)
-export function pageOf({ method = 'GET', pathname = '/', search = '', dest, sites = new Set() }) {
+export function pageOf({ method = 'GET', pathname = '/', dest, sites = new Set() }) {
   if (HUB_PAGES.has(pathname)) return method === 'GET' || method === 'HEAD' ? 'shell' : 'hub';
   if (pathname === '/_hub' || pathname.startsWith('/_hub/') || pathname === '/sw.js' || pathname === '/manifest.webmanifest' || pathname === '/favicon.ico') return 'hub';
-  if (method !== 'GET' || dest !== 'document' || new URLSearchParams(search).has('alone')) return 'forward';
+  if (method !== 'GET' || dest !== 'document') return 'forward';
   const m = /^\/([^/]+)\/(.*)$/.exec(pathname);
   let route = null;
   try { route = m ? decodeURIComponent(m[1]) : null; } catch { route = null; }

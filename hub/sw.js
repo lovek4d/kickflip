@@ -17,7 +17,6 @@ const NETWORK_WAIT_MS = 3000;
 const HUB_PAGES = new Set(['/', '/_hub/', '/_hub/settings', '/_hub/settings/polling']);
 function isShellPage(url) {
   if (HUB_PAGES.has(url.pathname)) return true;
-  if (url.searchParams.has('alone')) return false;
   const m = /^\/([^/]+)\/(.*)$/.exec(url.pathname);
   return Boolean(m) && m[1] !== '_hub' && (m[2] === '' || m[2].endsWith('/') || /\.html?$/.test(m[2]));
 }

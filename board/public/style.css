@@ -888,7 +888,7 @@ main > * { transition: opacity .25s ease; }
 .setup-steps { list-style: none; margin: 0; padding: 0; }
 .setup-steps li { margin: 3px 0; overflow-wrap: anywhere; }
 
-/* The board's other views (view-settings.js, view-notes.js, and the questions sheet's body, app-questions-sheet.js) each scope their rules by the class on their root. */
+/* The board's other views (view-settings.js, and the questions sheet's body, app-questions-sheet.js) each scope their rules by the class on their root. */
 .view-settings .set h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 6px; }
 /* view-settings.js Overrides: a collapsed group whose head is a section title with its count. */
 .view-settings .overrides > summary { cursor: pointer; }
@@ -1029,33 +1029,13 @@ main > * { transition: opacity .25s ease; }
 .view-questions .practice b { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .view-questions .practice ul { margin: 4px 0 0; padding-left: 18px; }
 .view-questions .practice li { margin: 3px 0; }
-.view-notes .plan { overflow-wrap: anywhere; line-height: 1.5; }
-.view-notes .plan h1 { font-size: 20px; line-height: 1.3; margin: 8px 0 10px; }
-.view-notes .plan h2 { font-size: 17px; margin: 22px 0 8px; }
-.view-notes .plan h3, .view-notes .plan h4, .view-notes .plan h5, .view-notes .plan h6 { font-size: 15px; margin: 18px 0 6px; }
-.view-notes .plan p, .view-notes .plan ul, .view-notes .plan ol, .view-notes .plan blockquote { margin: 8px 0; }
-.view-notes .plan ul, .view-notes .plan ol { padding-left: 22px; }
-.view-notes .plan li { margin: 3px 0; }
-.view-notes .plan li.nested { margin-left: 20px; }
-.view-notes .plan code { font-size: 12.5px; background: var(--chip); border-radius: 4px; padding: 0 3px; }
-.view-notes .plan pre { white-space: pre-wrap; overflow-x: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
-.view-notes .plan pre code { background: none; padding: 0; }
-.view-notes .plan blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
-.view-notes .plan hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
-.view-notes .plan a { color: var(--accent); }
-.view-notes .md-table { overflow-x: hidden; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-.view-notes .md-table table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.4; }
-.view-notes .md-table th, .view-notes .md-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.view-notes .md-table th { background: var(--bg); font-weight: 600; }
-.view-notes .md-table tr:last-child td { border-bottom: 0; }
 /* The sidebar and every pane never scroll sideways: content wraps at the pane's width, overflow-x hidden is the last guard. */
-.view-questions, .view-notes, .reader-sheet { overflow-x: hidden; }
+.view-questions, .reader-sheet { overflow-x: hidden; }
 /* A framed page (view-frame.js) fills the space beside the header, and scrolls inside its frame. */
 .view-frame { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .view-frame > .top { flex: none; }
 .view-frame.own-header > .top { display: none; }
 .view-frame > .frame-page { flex: 1 1 auto; display: block; width: 100%; min-height: 0; border: 0; background: var(--bg); }
-.view-frame .alone { white-space: nowrap; font-size: 13px; }
 
 @media (max-width: 899px) {
   :root:has(body > .top, body.has-sidebar > :not(.sidebar) > .top) {
@@ -1201,12 +1181,11 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .reader-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 6px 0 max(12px, env(safe-area-inset-bottom)); }
 .reader-body > .muted { padding: 8px 14px; margin: 0; }
 /* A card page (app-reader.js openPage): the page fills the body in a frame. Its header holds the Round pill, whose
-   rounds drop over the page, and Open alone ↗. */
+   rounds drop over the page. */
 .reader-page .reader-body { position: relative; display: flex; padding: 0; overflow: hidden; }
 /* A page under the one shown keeps its body, hidden (app-reader.js stackView). */
 .reader-body[hidden] { display: none; }
 .reader-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--panel); }
-.reader-alone { font-size: 13px; white-space: nowrap; }
 .reader-sheet .ps-sheet { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 2; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
 .reader-sheet .ps-sheet h3 { margin: 0 0 6px; font-size: 14px; }
 .reader-sheet .ps-sheet button { display: flex; justify-content: space-between; gap: 12px; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); padding: 10px 2px; text-align: left; }
@@ -1253,7 +1232,10 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .reader-md h1 { font-size: 17px; margin: 10px 0 6px; }
 .reader-md h2, .reader-md h3 { font-size: 15px; }
 .reader-md pre, .reader-md code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.reader-md table { display: block; max-width: 100%; overflow-x: hidden; }
+.reader-md li.nested { margin-left: 20px; }
+.reader-md table { display: block; max-width: 100%; overflow-x: hidden; border-collapse: collapse; }
+.reader-md :is(th, td) { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.reader-body > .copy-note { margin: 8px 16px 0; }
 .reader-new { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); border: 0; border-radius: 999px; padding: 7px 14px; background: var(--accent); color: var(--on-accent); font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 /* A run's own lines under its notes, the line closing them once ended; a resumed row's notes. */
 .reader-run { padding: 4px 16px 8px; border-top: 1px solid var(--line); }

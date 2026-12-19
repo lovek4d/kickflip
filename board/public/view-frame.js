@@ -1,8 +1,7 @@
 // Any other page on the hub as a view of the app shell (shell.js): another site, or a board page that isn't a view of its
 // own and no card page (router.js isCardPage, which opens in the board's sheet), in a same-origin frame beside the board
 // header (docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md). The
-// header's title follows the page's, and Open alone ↗ loads the page by itself (?alone=1, hub/shell.mjs pageOf). A
-// page that draws the board header itself, such as another site's page, hides this one; its logo then
+// header's title follows the page's. A page that draws the board header itself, such as another site's page, hides this one; its logo then
 // toggles the sidebar as this one's would, and hides while the rail shows. The page's own navigations stay in the frame
 // and in the browser's history; each load hands its URL and title to the shell. A tap in the frame on a link to any
 // other view, the page's own back arrow included, goes to the shell.
@@ -17,16 +16,14 @@
     className: 'view-frame',
     title: (view, { siteTitle }) => siteTitle,
     markup: (view, { siteTitle }) => {
-      const { esc, header, LINK_ARROW, aloneHref } = BoardUI;
-      const open = `<nav class="nav"><a class="alone" href="${esc(aloneHref(view.url))}" target="_blank" rel="noopener">Open alone ${LINK_ARROW}</a></nav>`;
-      return `${header({ lead: 'logo', title: siteTitle, logoSrc: '/_hub/kickflip.png', controls: false, trail: open })}
+      const { esc, header } = BoardUI;
+      return `${header({ lead: 'logo', title: siteTitle, logoSrc: '/_hub/kickflip.png', controls: false })}
 <iframe class="frame-page" src="${esc(view.url)}" title="${esc(siteTitle)}"></iframe>`;
     },
 
     create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
       const frame = B.$('iframe.frame-page');
       const heading = B.$(':scope > .top h1');
-      const openAlone = B.$(':scope > .top a.alone');
       const rail = matchMedia(RAIL);
       let shown = null;
       const syncLogo = () => shown?.documentElement.classList.toggle('hub-rail', rail.matches && !document.documentElement.classList.contains('sb-collapsed'));
@@ -64,7 +61,6 @@
         heading.textContent = title;
         frame.title = title;
         const url = win.location.pathname + win.location.search + win.location.hash;
-        openAlone.href = BoardUI.aloneHref(url);
         root.classList.toggle('own-header', Boolean(doc.querySelector('body > header.top')));
         if (!doc.getElementById('hub-frame-logo')) doc.head?.insertAdjacentHTML('beforeend', LOGO_CSS);
         shown = doc;

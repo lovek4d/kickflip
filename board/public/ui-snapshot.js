@@ -37,7 +37,7 @@
     });
   }
 
-  // A side page's last answer from each URL it reads, Notes' and Settings', for showing while the board can't be reached
+  // The last answer from each URL a task's notes (app-reader.js) and Settings read, for showing while the board can't be reached
   // (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md). read(url) → {savedAt, body} or null.
   const pageCopy = {
     save: (url, body) => copyStore('pages', 'readwrite', (store) => store.put({ savedAt: new Date().toISOString(), body }, url)).catch(() => {}),

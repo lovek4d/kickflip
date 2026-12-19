@@ -1,5 +1,7 @@
 # Prototypes and visuals open in the reader sheet
 
+Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): the sheet's header has no Open alone ↗, and a task's notes link goes through the shell to the sheet as a card page's does.
+
 The owner, on #857: "Visuals prototypes and grill should all show on a notes/questions modal. I'm thinking any ticket data that must open over should use that." Notes and logs already opened in the reader sheet (`app-reader.js`) and a card's questions, grill rounds included, in the questions sheet of the same shape. A prototype opened as the frame view on a phone, replacing the board, and from 900px in the board's right pane in place of Waiting on you (`app-pane.js` viewer). A visual opened as the frame view at every width. Either way the card left the screen. The rule now: any card data that opens over the board uses the sheet.
 
 - **A card page.** A board's `prototype-<topic>.html` or `visuals/<card id>/<slug>.html` (`router.js isCardPage`, the paths `store.mjs` `PROTOTYPE_PAGE` and `VISUAL_PAGE` accept) is a card page. It is never a view of its own.
