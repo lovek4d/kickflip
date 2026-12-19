@@ -12,7 +12,7 @@ const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 
 const fixture = (cls) => `<!doctype html><html><head><link rel="stylesheet" href="${pub}colors.css"><link rel="stylesheet" href="${pub}style.css"></head>
-<body class="has-sidebar"><div class="${cls}"><div class="toast-stack"><div class="toast-row" id="toast"><div class="toast">Saved</div></div></div></div>
+<body class="has-sidebar"><div class="${cls}" ${cls === 'view-hub' ? 'style="min-height:3000px"' : ''}><div class="toast-stack"><div class="toast-row" id="toast"><div class="toast">Saved</div></div></div></div>
 <script>{
   const r = document.querySelector('.toast').getBoundingClientRect();
   const probe = document.createElement('pre'); probe.id = 'probe';

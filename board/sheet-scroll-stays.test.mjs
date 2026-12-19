@@ -1,4 +1,4 @@
-// A wheel over a sheet, or over its text box, never moves the board behind it (docs/adr/2026-11-01-1842-the-page-scrolls-behind-a-modal-from-900px.md).
+// A wheel over a sheet, or over its text box, never moves the board behind it ([The board stays still behind an open sheet at every width](../docs/adr/2026-12-19-2230-the-board-stays-still-behind-an-open-sheet-at-every-width.md)).
 // Real wheel input over the DevTools protocol, in a real Chrome, on a board long enough to scroll.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,6 +61,34 @@ test('at 1280px a wheel over the board with no sheet open scrolls it', { skip: !
     for (let i = 0; i < 3; i++) await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 50, y: 100, deltaX: 0, deltaY: 120 });
     await settle(tab);
     assert.ok(await ev(BOARD_TOP) > before, 'the board scrolled');
+  } finally { await tab.close(); await chrome.stop(); }
+});
+
+// The Hub page has no scrolling column: the window scrolls, so a wheel over the dimmed area beside a sheet must not move it, and opening the sheet must not shift the page sideways.
+const HUB_FIXTURE = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="${pub}style.css"></head>
+<body><div class="hub-view view-hub" id="edge" style="height:5000px">the hub page</div>
+<dialog id="sheet" class="sheet"><div class="sheet-head">a sheet</div></dialog>
+<script>document.documentElement.scrollTop = 1000; document.getElementById('sheet').style.animation = 'none'; document.title = 'ready';</script></body></html>`;
+
+test('at 1280px a wheel over the dimmed area beside a sheet leaves the Hub page where it is, and the page does not shift', { skip: !chromeInstalled }, async () => {
+  const dir = tempDir('sheet-scroll-');
+  const file = path.join(dir, 'page.html');
+  fs.writeFileSync(file, HUB_FIXTURE);
+  const chrome = await startChrome(tempDir('sheet-scroll-chrome-'), ['--allow-file-access-from-files']);
+  const tab = await openTab(chrome.port);
+  try {
+    const ev = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false });
+    await load(tab, `file://${file}`);
+    const widthBefore = await ev(`document.getElementById('edge').getBoundingClientRect().width`);
+    await ev(`document.getElementById('sheet').showModal()`);
+    const widthOpen = await ev(`document.getElementById('edge').getBoundingClientRect().width`);
+    const before = await ev('document.documentElement.scrollTop');
+    for (let i = 0; i < 3; i++) await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 20, y: 100, deltaX: 0, deltaY: 120 });
+    await settle(tab);
+    assert.equal(await ev('document.documentElement.scrollTop'), before, 'the Hub page moved');
+    assert.equal(widthOpen, widthBefore, 'the page shifted sideways as the sheet opened');
   } finally { await tab.close(); await chrome.stop(); }
 });
 

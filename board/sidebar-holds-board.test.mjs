@@ -1,4 +1,4 @@
-// Below 900px the open sidebar drawer holds the page still, as a sheet does (docs/adr/2026-11-01-1842-the-page-scrolls-behind-a-modal-from-900px.md).
+// Below 900px the open sidebar drawer holds the page still, as a sheet does ([The board stays still behind an open sheet at every width](../docs/adr/2026-12-19-2230-the-board-stays-still-behind-an-open-sheet-at-every-width.md)).
 // A real Chrome, on a page long enough to scroll, with the shared sidebar.css.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

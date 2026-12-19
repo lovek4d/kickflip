@@ -2783,12 +2783,12 @@ test('the Hub row stays selected on old Settings URLs, hub sections, the old Pol
   }
 });
 
-test('modal page locking is below 900px, by CSS alone: a fitted sheet never writes the page scroll', () => {
+test('modal page locking holds at every width, by CSS alone: a fitted sheet never writes the page scroll', () => {
   const css = boardCss;
   const phoneMedia = /@media\s*\(max-width:\s*899px\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g;
   const lock = /html:has\(dialog:modal\)\s*\{\s*overflow:\s*hidden;\s*\}/g;
-  assert.equal((css.match(phoneMedia) || []).join('\n').match(lock)?.length, 1);
-  assert.doesNotMatch(css.replace(phoneMedia, ''), lock);
+  assert.equal(css.match(lock)?.length, 1);
+  assert.equal((css.match(phoneMedia) || []).join('\n').match(lock), null);
 
   const page = fakePage(memoryStorage().localStorage);
   const { win } = page;

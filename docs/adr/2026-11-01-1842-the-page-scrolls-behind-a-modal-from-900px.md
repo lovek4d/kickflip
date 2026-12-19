@@ -1,4 +1,10 @@
+---
+status: superseded
+---
+
 # The page scrolls behind a modal from 900px
+
+Superseded by [The board stays still behind an open sheet at every width](2026-12-19-2230-the-board-stays-still-behind-an-open-sheet-at-every-width.md).
 
 The page scroll lock keeps a phone's bottom sheets in place, but on a wider screen it also stops the page behind every modal. The owner settled on hub/INT-216 to keep the phone behaviour and let the page scroll from the app's 900px rail breakpoint.
 
