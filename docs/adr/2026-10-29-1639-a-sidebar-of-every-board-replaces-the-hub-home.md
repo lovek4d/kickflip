@@ -1,8 +1,10 @@
 ---
-status: superseded in part by 2026-10-29-2005-one-app-for-the-whole-hub, 2026-10-31-0137-the-hub-starts-a-new-boards-session, 2026-10-31-1532-phone-headers-sit-at-the-bottom, 2026-10-31-1636-a-new-board-chooses-a-repo-and-branch, 2026-10-31-1721-hub-settings-expand-in-place-and-board-settings-open-in-a-modal and 2026-11-02-2006-a-failed-start-retries-from-its-sheet
+status: superseded in part by 2026-10-29-2005-one-app-for-the-whole-hub, 2026-10-31-0137-the-hub-starts-a-new-boards-session, 2026-10-31-1532-phone-headers-sit-at-the-bottom, 2026-10-31-1636-a-new-board-chooses-a-repo-and-branch, 2026-10-31-1721-hub-settings-expand-in-place-and-board-settings-open-in-a-modal, 2026-11-02-2006-a-failed-start-retries-from-its-sheet and 2026-12-19-1200-the-hub-page-lists-no-boards-or-pages
 ---
 
 # A sidebar of every board replaces the hub home
+
+Superseded in part by [the Hub page lists no boards or pages](2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md): the Hub page's Boards and Pages groups go, and the sidebar alone lists them.
 
 Superseded in part by [a failed start retries from its sheet](2026-11-02-2006-a-failed-start-retries-from-its-sheet.md): a failed start keeps the board's name in red with the sub line failed to start, and tapping it opens a sheet with Dismiss and Retry.
 

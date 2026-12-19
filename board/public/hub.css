@@ -21,8 +21,6 @@
 .hub-view .new-strip.routed { margin-top:16px; }
 .hub-view .group { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
 .hub-view .row { display:flex; align-items:center; justify-content:normal; gap:10px; margin:0; padding:10px 12px; color:var(--text); min-height:3.25rem; }
-.hub-view a.row:active { background:var(--chip); }
-@media (hover: hover) { .hub-view a.row:hover { background:color-mix(in srgb, var(--chip) 60%, transparent); } }
 .hub-view .group > .row:not([hidden]) ~ .row { border-top:1px solid var(--line); }
 .hub-view .body { flex:1; min-width:0; display:flex; align-items:center; gap:10px; }
 .hub-view .text { flex:1; min-width:0; }

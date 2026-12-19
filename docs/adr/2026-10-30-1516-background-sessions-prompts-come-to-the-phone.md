@@ -1,5 +1,7 @@
 # A background session's prompts and questions come to the phone
 
+Superseded in part by [the Hub page lists no boards or pages](2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md): the Hub page lists only the remembered rules of sessions without a board.
+
 A board session the hub starts or resumes runs in the background with no terminal, so a permission prompt or an `AskUserQuestion` it raises would wait on a dialog nobody sees. Instead a `PermissionRequest` hook hands it to the hub, which pushes the owner and shows it in that board's Needs you, and the owner's tap answers the hook.
 
 - **The hook lives in `BG_SETTINGS`** (`hub/sessions.mjs`), the inline settings every hub start and resume passes with `--settings`, not in the plugin. The plugin loads in every session, the owner's terminal sessions too, where it would push for prompts the owner already sees and race the terminal's own dialog. A board session started by hand in a terminal keeps its dialog. Nothing goes to the dotfiles. A board session running now picks the hook up only once restarted.

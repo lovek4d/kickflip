@@ -4,7 +4,6 @@
 // st is a push.mjs queueStatus(now) result throughout.
 import { clock, holdLine } from './schedule.mjs';
 import { CHOICES as DURATIONS, FOREVER, durationEnd, endOf } from './duration.mjs';
-import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
@@ -25,22 +24,6 @@ const timeOfDay = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const 
 const deviceLine = (st, now) => (st.hold ? holdLine(st.hold, now) : 'pushes go out after each check');
 // The muted hint under Overnight work's time, in the owner's words.
 const CHECK_HINT = "checks every minute while you're here, every 5 when away";
-
-// One site's row on the hub page: a word for the site, then each of its board links that isn't passing. links is the
-// board's boards.mjs linksOf, or undefined for a site that isn't a board. A broken link reads amber degraded, since the
-// site still answers; red is for a site that is down (docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md).
-// since is when the word began: the process state's start, or the first of the faults standing on its links.
-export function siteHealth(r, links) {
-  const down = { port: 'down · not answering', files: 'down · folder missing' }[r.serves] || 'down · restarting';
-  if (r.state !== 'up') return { tone: r.state === 'down' ? 'down' : 'wait', word: r.state === 'down' ? down : r.state, since: r.since ?? null, lines: [] };
-  if (!links) return { tone: 'ok', word: 'up', lines: [] };
-  const off = links.filter((l) => !l.ok);
-  const broken = off.filter((l) => l.state === 'broken');
-  const events = links.find((l) => l.link === 'events');
-  const heard = ['asleep', 'starting'].includes(events?.listen) ? events.listen : events?.ok ? 'listening' : 'not listening';
-  const word = broken.length ? `degraded · ${heard}` : off.length ? `up · ${heard} · ${off.length} settling` : `up · ${heard} · every link passes`;
-  return { tone: off.length ? 'wait' : 'ok', word, ...(off.length ? { since: (broken.length ? broken : off).map((l) => l.since).sort()[0] ?? null } : {}), lines: off.map((l) => ({ link: l.link, detail: `${l.state === 'broken' ? '' : 'settling: '}${l.detail}` })) };
-}
 
 // builder: the Claude model's word for who builds when Codex doesn't (BUILDER_WORDS).
 const CODEX_CHOICES = [
@@ -80,30 +63,18 @@ const boardDefaultsView = (model, orchestrator, defaults) => {
   };
 };
 
-// sidebar: the /_hub/sidebar.json data, and hub.restart is true while the hub runs older code than its files, for the Hub row's Restart hub; rows: hub.mjs status() rows; links: Map of route to linksOf; code: {running, onDisk}, the hub's code hashes
+// sidebar: the /_hub/sidebar.json data, and hub.restart is true while the hub runs older code than its files, for the Hub row's Restart hub; rows: hub.mjs status() rows; code: {running, onDisk}, the hub's code hashes
 // (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls, merge: a fork's Merge upstream task for latest, {version, key, href}, or null}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel: push.mjs readClaudeModel; orchestratorModel: push.mjs readOrchestratorModel; boardDefaults: hub-settings.mjs readBoardDefaults; landTests: push.mjs readLandTests; tasksInProgress: hub-settings.mjs readTasksInProgress; serves: hub-settings.mjs readServes; testMinutes: hub-settings.mjs readTestMinutes, these drawn in capacity; buildersNormalPriority, testsNormalPriority: hub-settings.mjs readBuildersNormalPriority and readTestsNormalPriority, drawn in priority;
 // codex: a shared/codex.mjs codexStatus; awake: {on: awake.mjs awakeOn, unsupported: awake.mjs awakeUnsupported}, which Health's Keep awake row shows.
-// Boards and Pages stay apart, as in the sidebar (board/public/ui-sidebar.js). routed: router.mjs routedRows, the New
-// strip under Boards (docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md). restarts: auto-restarts.mjs
-// restartLines, the line a board's row adds for its last automatic restart.
+// routed: router.mjs routedRows, the New strip (docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md).
 // hold, for the page's banner, is null unless pushes are held or snoozed; its text matches the sidebar moon's tooltip,
 // and end is true when End can lift it, which only a snooze allows.
-export function hubView({ now, st, sidebar, rows, links = new Map(), code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], remembered = new Map(), integrations = [], codexShare = 'off', claudeModel = 'auto', orchestratorModel = 'opus', boardDefaults = BOARD_DEFAULT_BUILT_INS, landTests = MAX_LAND_TESTS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, testMinutes = TEST_MINUTES, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [], restarts = new Map() }) {
-  const boards = new Set(sidebar.sites.filter((x) => x.board).map((x) => x.route));
+export function hubView({ now, st, sidebar, rows, code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], integrations = [], codexShare = 'off', claudeModel = 'auto', orchestratorModel = 'opus', boardDefaults = BOARD_DEFAULT_BUILT_INS, landTests = MAX_LAND_TESTS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, testMinutes = TEST_MINUTES, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [] }) {
   const current = Boolean(code.running && code.running === code.onDisk);
   const codeLine = current ? ` · runs the code in its files (${code.onDisk})` : '';
-  const site = (r) => {
-    const health = siteHealth(r, links.get(r.route));
-    const restarted = restarts.get(r.route);
-    return { route: r.route, title: r.title, icon: siteIcon(r.route, r), href: `/${encodeURIComponent(r.route)}/`, ...health, lines: restarted ? [...health.lines, restarted] : health.lines,
-      remembered: remembered.get(r.route) || [] };
-  };
-  const groups = [['Boards', rows.filter((r) => boards.has(r.route))], ['Pages', rows.filter((r) => !boards.has(r.route))]]
-    .filter(([, list]) => list.length).map(([label, list]) => ({ label, sites: list.map(site) }));
   return {
     hub: { tone: sidebar.hub.tone, word: sidebar.hub.word, detail: `${sidebar.hub.detail}${codeLine}`, restart: !current },
     awake,
-    groups,
     routed,
     integrations,
     usage: sidebar.usage,

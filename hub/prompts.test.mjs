@@ -14,7 +14,7 @@ const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 await signInFetches(home);
 const HOOK = path.join(HUB_DIR, 'permission-hook.mjs');
 const { expired, GONE_AFTER, NO_ANSWER, UNREACHABLE, DROPPED, DENIED, WAIT_MS,
-  promptRecord, answerOf, pushOf, shown, rememberRules, rememberedAnswer, pruneRemembered, readPrompts, savePrompts, updatePrompts, withPromptsLock, rememberedFor, pendingFor, matchesRule } = await import('./prompts.mjs');
+  promptRecord, answerOf, pushOf, shown, rememberRules, rememberedAnswer, pruneRemembered, readPrompts, savePrompts, updatePrompts, withPromptsLock, rememberedWithoutBoard, pendingFor, matchesRule } = await import('./prompts.mjs');
 const { readManifest, writeManifest, withManifestLock, saveJSON } = await import('./boards.mjs');
 
 const writeManifestFile = (m) => withManifestLock(() => saveJSON(path.join(home, '.claude', 'kickflip', 'manifest.json'), m));
@@ -96,7 +96,9 @@ test('remembered rules persist by session and match only the exact command, path
     fetchUrl('https://other.x.dev/a'), fetchUrl('https://sub.docs.x.dev/a'), fetchUrl('https://docs.x.dev.evil/a'), tool('mcp__linear__get_issue'),
     { ...inputs[0], session_id: 's2' }, { ...inputs[0], session_id: '' }]) assert.equal(rememberedAnswer(restored, input), null, JSON.stringify(input));
   assert.deepEqual(pendingFor('shop', restored), []);
-  assert.deepEqual(rememberedFor('shop', restored), [{ session: 's1', rules: ['Bash(npm test)', 'Write(//r/a.md)', 'WebFetch(domain:docs.x.dev)', 'mcp__linear__save_issue'] }]);
+  assert.deepEqual(rememberedWithoutBoard(restored), []);
+  restored.remembered.s1.route = null;
+  assert.deepEqual(rememberedWithoutBoard(restored), [{ session: 's1', rules: ['Bash(npm test)', 'Write(//r/a.md)', 'WebFetch(domain:docs.x.dev)', 'mcp__linear__save_issue'] }]);
 });
 
 test('suggested rules retain their exact scope; prefixes, globs and unknown rule contents never widen a match', () => {
@@ -160,10 +162,10 @@ test('remembered rules follow a session into its board and then end when that bo
   rec.answer = { choice: 'always' };
   assert.equal(rememberRules(store, rec, { ...context(), boards: [] }), true);
   assert.equal(pruneRemembered(store, { ...context(), boards: [] }), false);
-  assert.equal(rememberedFor(null, store).length, 1);
+  assert.equal(rememberedWithoutBoard(store).length, 1);
   assert.equal(pruneRemembered(store, context()), true);
-  assert.equal(rememberedFor(null, store).length, 0);
-  assert.equal(rememberedFor('shop', store).length, 1);
+  assert.equal(rememberedWithoutBoard(store).length, 0);
+  assert.equal(store.remembered.s1.route, 'shop');
   assert.equal(store.remembered.s1.ownerSince, board.owner.since);
   assert.equal(pruneRemembered(store, { ...context(), boards: [{ ...board, owner: { session: 's2' } }] }), true);
   assert.equal(rememberedAnswer(store, bash('npm test')), null);
@@ -516,6 +518,7 @@ test('a remembered match bypasses prompts and push, survives a hub restart, and 
   await shopListens(1);
   const post = async (input) => (await (await fetch(`${base}/_hub/prompts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json());
   const data = async () => (await (await fetch(`${base}/_hub/api/hub`)).json());
+  const storedRules = () => JSON.parse(fs.readFileSync(web('prompts.json'), 'utf8')).remembered;
   const queue = () => JSON.parse(fs.readFileSync(web('push', 'queue.json'), 'utf8')).items;
   const first = await post(bash('npm test'));
   assert.deepEqual((await data()).prompts, [], "the hub page leaves a board session's prompt to its board");
@@ -526,7 +529,9 @@ test('a remembered match bypasses prompts and push, survives a hub restart, and 
   await hub.settled();
   assert.ok(fs.existsSync(web('push', 'queue.json')), 'the initial prompt push');
   const pushed = queue().length;
-  assert.deepEqual((await data()).groups[0].sites[0].remembered, [{ session: 's1', rules: ['Bash(npm test)'] }]);
+  assert.deepEqual((await data()).remembered, [], "the hub page lists only the rules of sessions without a board");
+  const { route, rules } = storedRules().s1;
+  assert.deepEqual([route, rules], ['shop', [{ toolName: 'Bash', ruleContent: 'npm test' }]]);
   await restartHub(t);
   await shopListens(2);
   assert.deepEqual(decision(await runHook(bash('npm test'), hub.port)), { behavior: 'allow' });
@@ -552,8 +557,8 @@ test('a remembered match bypasses prompts and push, survives a hub restart, and 
   }
   manifest.sites.shop.owner.session = 's2';
   await writeManifestFile(manifest);
-  assert.deepEqual((await data()).groups[0].sites[0].remembered, []);
-  assert.deepEqual(JSON.parse(fs.readFileSync(web('prompts.json'), 'utf8')).remembered, {});
+  await data();
+  assert.deepEqual(storedRules(), {}, 'a read of the hub page drops the old owner session’s rules');
   const asked = await post(bash('npm test'));
   assert.ok(asked.id);
   await fetch(`${base}/_hub/prompts/${asked.id}`, { method: 'DELETE' });
@@ -561,8 +566,10 @@ test('a remembered match bypasses prompts and push, survives a hub restart, and 
   await writeManifestFile(manifest);
   const again = await post(bash('npm test'));
   await answer(again.id, { choice: 'always' });
+  assert.deepEqual(Object.keys(storedRules()), ['s1']);
   fs.unlinkSync(sessionFile);
-  assert.deepEqual((await data()).groups[0].sites[0].remembered, []);
+  await data();
+  assert.deepEqual(storedRules(), {}, 'and a stopped session’s');
   assert.ok((await post(bash('npm test'))).id);
 });
 

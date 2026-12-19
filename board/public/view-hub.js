@@ -1,7 +1,8 @@
 // The hub page, /_hub/, a view of the app shell (shell.js): a banner while pushes are held or snoozed, the Usage card with Claude model and Codex share, Needs you for the pending
-// prompts of sessions that own no board, Health, Integrations (readiness.mjs words), each site's health and board links
-// with the New strip after the boards, then hub settings summary rows ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)). Health carries the Keep awake toggle, and Linear's and Slack's Integrations rows
+// prompts of sessions that own no board, Health, Integrations (readiness.mjs words), the New strip, the remembered rules of
+// sessions that own no board, then hub settings summary rows ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)). Health carries the Keep awake toggle, and Linear's and Slack's Integrations rows
 // a button that opens their key modal ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)). The Hub row carries Restart hub while the hub runs older code than its files. Health comes from GET /_hub/api/hub.
+// The sidebar alone lists the sites ([the Hub page lists no boards or pages](docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md)).
 // Its data refreshes on the hub's signal while it shows (hub-kit.js live). Hub settings › Devices' Show PIN opens Sign in a
 // device, a dialog over that modal with the hub's address and a 60-second PIN for another device to type
 // (docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md,
@@ -11,7 +12,7 @@
   let last = null;
   const { esc, loginRow } = HubUI;
 
-  function rememberedHtml(sessions = []) {
+  function rememberedHtml(sessions) {
     return sessions.map((s) => `<div class="remembered"><p>Always allow · session <code>${esc(s.session)}</code></p><ul>${s.rules.map((rule) => `<li><code>${esc(rule)}</code></li>`).join('')}</ul></div>`).join('');
   }
 
@@ -20,17 +21,6 @@
   // unsent: the page outbox's rows the hub doesn't list yet, first (ui-cards.js newEntry).
   const routedHtml = (rows, unsent, open) => `<section class="new-strip routed" aria-label="New">${BoardUI.newStrip([...unsent, ...rows.map((routed) => ({ id: routed.id, routed }))],
     { open, label: 'New', empty: 'Nothing new yet. A Slack @kickflip request, a task from the + button or another board’s ask shows here.' })}</section>\n`;
-
-  // routed: the Routed section's rows, drawn after the Boards group, the unsent rows first.
-  function sitesHtml(groups, routed, unsent, open) {
-    const { row, CHEVRON } = HubUI;
-    const site = (s) => {
-      const lines = s.lines.length ? `<span class="links">${s.lines.map((l) => `<span><b>${esc(l.link)}</b> ${l.at ? `${esc(l.detail)} <span data-ago="${esc(l.at)}">${esc(BoardUI.ago(l.at))}</span>: ${esc(l.why)}` : esc(l.detail)}</span>`).join('')}</span>` : '';
-      const sub = `${globalThis.BoardUI.counted(`st ${s.tone}`, s.word, s.since, '')}${lines}`;
-      return row({ icon: s.icon, title: esc(s.title), sub, trail: CHEVRON, href: s.href }) + rememberedHtml(s.remembered);
-    };
-    return groups.map((g) => `<h2 class="label">${esc(g.label)}</h2>\n<div class="group">${g.sites.map(site).join('')}</div>\n${g.label === 'Boards' ? routedHtml(routed, unsent, open) : ''}`).join('');
-  }
 
   function integrationsHtml(integrations) {
     const { row, tile } = HubUI;
@@ -88,7 +78,7 @@
 ${HubUI.machineRow(d.pause.machine)}
 ${awakeRow(d.awake)}
 ${d.empty ? row({ title: 'No sites yet', sub: 'In a Claude session, run <code>/kickflip &lt;route&gt;</code>.' }) : ''}</div>
-${integrationsHtml(d.integrations)}${sitesHtml(d.groups, d.routed || [], unsent, open)}${d.remembered?.length ? `<h2 class="label">Sessions without a board</h2><div class="group">${rememberedHtml(d.remembered)}</div>` : ''}<p class="note">The hub runs every site and restarts one that stops. A board's links are what the hub owes it: GitHub polling, the fetch of its repo, events (its session and a watcher run, or the hub can start it), daily wakes and reviewer links. One that just broke reads settling first.</p>`;
+${integrationsHtml(d.integrations)}${routedHtml(d.routed || [], unsent, open)}${d.remembered?.length ? `<h2 class="label">Sessions without a board</h2><div class="group">${rememberedHtml(d.remembered)}</div>` : ''}<p class="note">The hub runs every site and restarts one that stops. A board's links are what the hub owes it: GitHub polling, the fetch of its repo, events (its session and a watcher run, or the hub can start it), daily wakes and reviewer links.</p>`;
   }
 
   // The version line is a link to the website, then / and a button (not the link): a tap on the version checks npm now and pulls what it finds (POST /_hub/check-update), answering in
@@ -147,8 +137,6 @@ ${BoardNewTask.markup()}`,
       // A change in the Notifications modal can start or end the hold the banner shows.
       const settings = HubSettings.create(B.$('.hub-settings'), siteRoot, { ...ctx, sidebarChanged: () => { ctx.sidebarChanged?.(); load(); } });
       settings.mount();
-      // A restart line's age is worded from its time, so it counts on between loads.
-      B.tick(() => { for (const el of B.$('.hub-status')?.querySelectorAll('[data-ago]') || []) el.textContent = BoardUI.ago(el.dataset.ago); });
       B.atUnmount(() => settings.unmount());
       B.on(B.$('#refresh'), 'click', () => settings.B.refreshSettings?.());
       // docs/adr/2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md: the board's + button and New task sheet

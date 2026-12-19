@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { miniDom } from '../board/mini-dom.mjs';
 import { DEFAULTS, hold, flushAt } from './schedule.mjs';
 import { durationEnd } from './duration.mjs';
-import { hubView, settingsView, siteHealth, prEmojiView } from './views.mjs';
+import { hubView, settingsView, prEmojiView } from './views.mjs';
 import { STANDARD_EMOJI } from './slack.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
@@ -492,30 +492,19 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(slackSlot.querySelector('.slack-status form'), null);
 });
 
-test("the hub page lists Boards and Pages apart with each site's health and links, and says what the hub runs, polls and holds", () => {
+test("the hub page's data says what the hub runs, polls and holds, and lists no site", () => {
   const now = t(19);
-  const ok = (link) => ({ link, ok: true, state: 'ok', detail: '' });
   const rows = [
     { route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'beta', title: 'Beta', state: 'up' },
     { route: 'gone', title: 'Gone', state: 'down' }, { route: 'learn', title: 'Learn', state: 'up' }, { route: 'new', title: 'New', state: 'starting' },
   ];
-  const links = {
-    alpha: [ok('github'), ok('events'), ok('wakes')],
-    beta: [ok('github'), { link: 'events', ok: false, state: 'broken', detail: 'no watcher since 6:00pm' }, { link: 'wakes', ok: false, state: 'settling', detail: 'missed 9:00am' }],
-  };
   const sidebar = {
     total: 3, sites: rows.map((r) => ({ route: r.route, board: ['alpha', 'beta', 'gone', 'new'].includes(r.route) })),
     hub: { tone: 'down', word: '1 site down', detail: '3 of 5 sites up · 1 link failing' }, notifications: { state: 'on', text: 'On' },
   };
-  const v = hubView({ now, st: status(now, DEFAULTS, 1), sidebar, rows, links: new Map(Object.entries(links)), code: { running: 'abc', onDisk: 'abc' }, host: 'mac.ts.net', version: '0.4.2', rules: [{ text: 'a' }, { text: 'b' }] });
+  const v = hubView({ now, st: status(now, DEFAULTS, 1), sidebar, rows, code: { running: 'abc', onDisk: 'abc' }, host: 'mac.ts.net', version: '0.4.2', rules: [{ text: 'a' }, { text: 'b' }] });
   assert.equal(v.version, '0.4.2');
-  assert.deepEqual(v.groups.map((g) => [g.label, g.sites.map((s) => [s.route, s.tone, s.word, s.href])]), [
-    ['Boards', [['alpha', 'ok', 'up · listening · every link passes', '/alpha/'], ['beta', 'wait', 'degraded · not listening', '/beta/'],
-      ['gone', 'down', 'down · restarting', '/gone/'], ['new', 'wait', 'starting', '/new/']]],
-    ['Pages', [['learn', 'ok', 'up', '/learn/']]],
-  ]);
-  assert.deepEqual(plain(v.groups[0].sites[1].lines), [{ link: 'events', detail: 'no watcher since 6:00pm' }, { link: 'wakes', detail: 'settling: missed 9:00am' }]);
-  assert.match(v.groups[0].sites[0].icon, /^<span class="icon/);
+  assert.doesNotMatch(JSON.stringify(v), /Alpha|Learn/);
   assert.deepEqual(plain(v.hub), { tone: 'down', word: '1 site down', detail: '3 of 5 sites up · 1 link failing · runs the code in its files (abc)', restart: false });
   const staleHub = { tone: 'wait', word: 'degraded', detail: '3 of 5 sites up · runs older code than its files; restart it' };
   assert.deepEqual(plain(hubView({ now, st: status(now, DEFAULTS), sidebar: { ...sidebar, hub: staleHub }, rows, code: { running: 'old', onDisk: 'abc' } }).hub), { ...staleHub, restart: true });
@@ -532,18 +521,7 @@ test("the hub page lists Boards and Pages apart with each site's health and link
   assert.equal(held(t(10), notify(DEFAULTS, { on: false, snoozed_until: t(15).toISOString() })), null);
   assert.deepEqual([v.rules, v.host, v.total, v.empty], ['2 rules','mac.ts.net', 3, false]);
   const none = hubView({ now, st: status(now, DEFAULTS), sidebar: { ...sidebar, sites: [] }, rows: [] });
-  assert.deepEqual([none.groups, none.empty, none.rules], [[], true, 'None yet']);
-  assert.deepEqual(plain(siteHealth({ state: 'stopped' })), { tone: 'wait', word: 'stopped', since: null, lines: [] });
-  assert.deepEqual(plain(siteHealth({ state: 'up' }, [ok('github'), { ...ok('events'), listen: 'asleep' }])), { tone: 'ok', word: 'up · asleep · every link passes', lines: [] });
-  const since = '2026-10-14T09:00:00.000Z';
-  assert.equal(siteHealth({ state: 'down', since }).since, since);
-  const later = { link: 'github', ok: false, state: 'broken', detail: 'no answer', since: '2026-10-14T09:30:00.000Z' };
-  const fetchFails = { link: 'repo-fetch', ok: false, state: 'broken', detail: "git can't reach origin", since };
-  assert.equal(siteHealth({ state: 'up' }, [later, fetchFails, ok('events')]).since, since, 'from the first fault standing');
-  assert.deepEqual(plain(siteHealth({ state: 'up' }, [ok('github'), fetchFails, ok('events')])),
-    { tone: 'wait', word: 'degraded · listening', since, lines: [{ link: 'repo-fetch', detail: "git can't reach origin" }] });
-  assert.deepEqual(plain(siteHealth({ state: 'up' }, [ok('github'), { ...fetchFails, state: 'settling' }, ok('events')])),
-    { tone: 'wait', word: 'up · listening · 1 settling', since, lines: [{ link: 'repo-fetch', detail: "settling: git can't reach origin" }] });
+  assert.deepEqual([none.empty, none.rules], [true, 'None yet']);
 });
 
 test("a device that loses its push subscription tells the hub, which forgets it; one that has it is remembered", async () => {
@@ -580,15 +558,15 @@ test("a device that loses its push subscription tells the hub, which forgets it;
   assert.equal(store.has('kickflip.push.endpoint'), false);
 });
 
-test('the hub page shows each session\'s remembered rules under its board, escaped and read-only', async () => {
+test('the hub page shows Health, each integration, and the remembered rules of each session without a board, escaped and read-only', async () => {
   const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   let live, loads = 0;
-  const listeners = [], opened = [], ticks = [];
+  const listeners = [], opened = [];
   const context = vm.createContext({
     navigator: {}, localStorage: { getItem: () => 'mine' },
-    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(), tick: (fn) => ticks.push(fn),$: (s) => root.querySelector(s), atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
+    BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(), $: (s) => root.querySelector(s), atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: { openSettings: (...args) => opened.push(args) }, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, ago: (iso) => (Date.now() - Date.parse(iso) > 3600_000 ? '2h ago' : '5m ago') },
     PromptAnswers: { wire: () => ({ shows: () => true }) },
@@ -598,7 +576,7 @@ test('the hub page shows each session\'s remembered rules under its board, escap
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
-  const sessions = [{ session: 's-alpha', rules: ['Bash(echo "<img>")', 'Write(//r/a)', 'WebFetch(domain:docs.x.dev)'] }];
+  const sessions = [{ session: 's-alone', rules: ['Bash(echo "<img>")', 'Write(//r/a)', 'WebFetch(domain:docs.x.dev)'] }, { session: 's-other', rules: ['WebSearch'] }];
   const integrations = [
     { id: 'github', name: 'GitHub', ready: false, missing: "gh isn't logged in <img>", fix: { command: 'gh auth login <img>' }, waits: 'GitHub polling and PR reports wait on this.' },
     { id: 'codex', name: 'Codex', ready: true, detail: 'Installed and logged in <img>' },
@@ -612,10 +590,9 @@ test('the hub page shows each session\'s remembered rules under its board, escap
   const data = hubView({ now, st: status(now, DEFAULTS), integrations,
     sidebar: { pause: CALM_GATE, sites: [{ route: 'alpha', board: true }, { route: 'beta', board: true }], hub: { tone: 'wait', word: 'degraded', detail: '2 of 2 sites up · 1 link failing' }, notifications: {}, total: 0,
       usage: { claude: { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null }, codex: null } },
-    rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'beta', title: 'Beta', state: 'up' }], remembered: new Map([['alpha', sessions]]), code: { running: 'abc', onDisk: 'abc' },
+    rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'beta', title: 'Beta', state: 'up' }], code: { running: 'abc', onDisk: 'abc' },
   });
-  assert.deepEqual(data.groups[0].sites.map((s) => s.remembered), [sessions, []]);
-  live.paint({ ...data, version: '0.4.2', remembered: [{ session: 's-alone', rules: ['WebSearch'] }] });
+  live.paint({ ...data, version: '0.4.2', remembered: sessions });
   assert.equal(root.querySelector('.hub-foot footer .version').textContent, '0.4.2');
   assert.equal(root.querySelector('.hub-foot footer a[href="https://kickflip.sh"]').textContent, 'kickflip.sh');
   // Keep awake is a toggle row in Health under the machine row, and the Hub row no longer says Keeping awake.
@@ -629,10 +606,10 @@ test('the hub page shows each session\'s remembered rules under its board, escap
   live.paint({ ...data, awake: { on: false, unsupported: 'macOS only · this host runs Linux' } });
   assert.equal(root.querySelector('input[name="keep_awake"]'), null);
   assert.match(root.querySelector('#keep-awake').textContent, /macOS only · this host runs Linux/);
-  live.paint({ ...data, version: '0.4.2', remembered: [{ session: 's-alone', rules: ['WebSearch'] }] });
+  live.paint({ ...data, version: '0.4.2', remembered: sessions });
   const labels = root.querySelectorAll('.hub-status .label').map((el) => el.textContent);
   assert.equal(data.integrations, integrations);
-  assert.deepEqual(labels.slice(0, 8), ['Usage', 'Board defaults', 'Autonomous', 'Capacity', 'Priority', 'Health', 'Integrations', 'Boards']);
+  assert.deepEqual(labels, ['Usage', 'Board defaults', 'Autonomous', 'Capacity', 'Priority', 'Health', 'Integrations', 'Sessions without a board']);
   const label = root.querySelectorAll('.label').find((el) => el.textContent === 'Integrations');
   const group = label.nextSibling;
   assert.deepEqual(group.querySelectorAll('.title').map((el) => el.textContent), ['GitHub', 'Codex', 'Linear', 'Slack', 'Tailnet', 'Notifications']);
@@ -682,13 +659,12 @@ test('the hub page shows each session\'s remembered rules under its board, escap
   assert.ok(root.querySelector('.usage [aria-label="Codex share"]').querySelectorAll('button').every((el) => el.hasAttribute('disabled')));
   const lists = root.querySelectorAll('.remembered');
   assert.equal(lists.length, 2);
-  assert.match(lists[0].textContent, /Always allow · session s-alpha/);
+  assert.match(lists[0].textContent, /Always allow · session s-alone/);
   assert.deepEqual(lists[0].querySelectorAll('li code').map((el) => el.textContent), sessions[0].rules);
-  assert.equal(lists[0].previousSibling.getAttribute('href'), '/alpha/');
   assert.equal(lists[0].querySelectorAll('a, button, input').length, 0);
   assert.equal(lists[0].querySelector('img'), null);
-  assert.match(lists[1].textContent, /s-alone.*WebSearch/);
-  live.paint({ ...data, groups: data.groups.map((g) => ({ ...g, sites: g.sites.map((s) => ({ ...s, remembered: [] })) })) });
+  assert.match(lists[1].textContent, /s-other.*WebSearch/);
+  live.paint({ ...data, remembered: [] });
   assert.equal(root.querySelector('.remembered'), null);
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: while GitHub's limit holds, the row is red,
   // rate limited with its reset and the waits line, and no fix.
@@ -699,16 +675,6 @@ test('the hub page shows each session\'s remembered rules under its board, escap
   assert.match(limited.textContent, /rate limited · resets at 3:12pm/);
   assert.equal(limited.querySelector('.rd-waits').textContent, integrations[0].waits);
   assert.match(limited.querySelector('.icon').getAttribute('style'), /var\(--color-danger\)/);
-  // A board's restart line sends when it happened; the page words it and counts it on from that time.
-  const restartedAt = new Date(Date.now() - 5 * 60_000).toISOString();
-  const [first, ...others] = data.groups[0].sites;
-  live.paint({ ...data, groups: [{ ...data.groups[0], sites: [{ ...first, lines: [{ link: 'restarted', detail: 'the session', at: restartedAt, why: 'not listening' }] }, ...others] }] });
-  const age = root.querySelector('.links [data-ago]');
-  assert.equal(age.dataset.ago, restartedAt);
-  assert.equal(age.parentNode.textContent, 'restarted the session 5m ago: not listening');
-  age.textContent = 'stale';
-  ticks.forEach((fn) => fn());
-  assert.equal(age.textContent, '5m ago', 'the page tick words it again from its time');
 });
 
 // docs/adr/2026-11-03-1638-the-hub-restarts-itself-from-its-stale-code-notice.md
@@ -1292,7 +1258,8 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
 });
 
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
-test("the hub page's New strip sits under Boards, drawn by the board's own New strip under a New head, with an empty state", () => {
+// docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md
+test("the hub page's New strip follows Integrations, with boards and without, drawn by the board's own New strip under a New head, with an empty state, and no site is listed", () => {
   const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
@@ -1312,18 +1279,26 @@ test("the hub page's New strip sits under Boards, drawn by the board's own New s
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
   const row = { id: 'r1', at: now.toISOString(), text: 'checkout', via: 'slack', by: 'Maya', reason: 'shop', to: { route: 'alpha', ref: 'T-1', title: 'Checkout', href: '/alpha/#selectedCard=w%2FT-1' } };
-  const view = (routed) => hubView({ now, st: status(now, DEFAULTS), routed,
-    sidebar: { pause: CALM_GATE, sites: [{ route: 'alpha', board: true }], hub: { tone: 'ok', word: 'healthy', detail: '1 of 1 site up' }, notifications: {}, total: 0 },
-    rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'page', title: 'Page', state: 'up' }], code: { running: 'abc', onDisk: 'abc' } });
+  const sites = [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'page', title: 'Page', state: 'up' }];
+  const view = (routed, rows = sites) => hubView({ now, st: status(now, DEFAULTS), routed, rows,
+    sidebar: { pause: CALM_GATE, sites: rows.map((r) => ({ route: r.route, board: r.route === 'alpha' })), hub: { tone: 'ok', word: 'healthy', detail: '' }, notifications: {}, total: 0 },
+    code: { running: 'abc', onDisk: 'abc' } });
   assert.deepEqual(plain(view([row]).routed), [row]);
+  const order = () => {
+    const section = root.querySelector('section.new-strip.routed');
+    assert.equal(section.getAttribute('aria-label'), 'New');
+    return section.parentNode.children.filter((el) => el.tagName === 'H2' || el === section).map((el) => (el === section ? 'New' : el.textContent)).slice(-3);
+  };
+  const page = () => root.querySelector('.hub-status');
   live.paint({ ...view([row]), version: '1' });
-  const section = root.querySelector('section.new-strip.routed');
-  assert.equal(section.getAttribute('aria-label'), 'New');
-  const order = section.parentNode.children.filter((el) => el.tagName === 'H2' || el === section).map((el) => (el === section ? 'New' : el.textContent));
-  assert.deepEqual(order.slice(-3), ['Boards', 'New', 'Pages'], 'it follows the Boards group');
+  assert.deepEqual(order(), ['Health', 'Integrations', 'New']);
+  assert.doesNotMatch(page().textContent, /Alpha|No sites yet/);
+  assert.equal(page().querySelector('a[href="/alpha/"]'), null);
   assert.deepEqual(plain(strips.at(-1).entries), [{ id: 'r1', routed: row }]);
   assert.equal(strips.at(-1).opts.label, 'New');
-  live.paint({ ...view([]), version: '1' });
+  live.paint({ ...view([], []), version: '1' });
+  assert.deepEqual(order(), ['Health', 'Integrations', 'New'], 'a hub with no sites shows it too');
+  assert.match(page().textContent, /No sites yet/);
   assert.deepEqual(strips.at(-1).entries.length, 0);
   assert.match(strips.at(-1).opts.empty, /^Nothing new yet\./);
 });

@@ -148,6 +148,7 @@ test("the kit draws the real sidebar, Hub page, cards and a sheet in the stage's
   const hub = kit.hub({ usage, afterUsage: '<section id="mine"></section>', settings: [['rules', 'Rules', '1 rule']] });
   assert.ok(hub.startsWith('<div class="hub-view view-hub kit-hub"><header class="top">'));
   assert.ok(hub.includes(`${globalThis.HubUI.usageCard(usage)}<section id="mine"></section><h2 class="label">Health</h2>`));
+  assert.doesNotMatch(hub, /Backend Audit|<h2 class="label">(Boards|Pages)/);
   assert.match(hub, /<button type="button" class="hub-setting" data-setting="rules" data-kit-inert aria-haspopup="dialog">/);
   assert.doesNotMatch(kit.hub({ header: false, usageCard: '<div id="card"></div>' }), /<header|u-block/);
   const cards = kit.cards();

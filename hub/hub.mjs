@@ -251,7 +251,7 @@ import { publicKey, reportPush, addSubscription, removeSubscription, removeSubsc
 import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
-import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
+import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedWithoutBoard } from './prompts.mjs';
 import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
 import { capital, hubView, nextStamp, settingsView, SNOOZE_REFUSED } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
@@ -272,7 +272,7 @@ import { siteIcon } from './icons.mjs';
 import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, heldSite, listenSince, sidebarPause } from './home.mjs';
 import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mjs';
 import { logStartPrompt, startSignals, startingBoards } from './starting-boards.mjs';
-import { codeRestartHeld, logRestart, restartHeld, restartLines } from './auto-restarts.mjs';
+import { codeRestartHeld, logRestart, restartHeld } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
 import { mainRedRoutes } from './main-ci.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
@@ -1161,8 +1161,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return { links, listens, heardSince, running: ctx.running };
   }
 
-  // What /_hub/sidebar.json serves, with each board's links, the hub's code hashes and the status rows behind it for the
-  // hub's page.
+  // What /_hub/sidebar.json serves, with the hub's code hashes and the status rows behind it for the hub's page.
   async function sidebarState({ fresh = false } = {}) {
     const now = new Date();
     const rows = status();
@@ -1200,7 +1199,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       notifications: !held ? { state: 'on', text: 'On' } : held.why === 'off' ? { state: 'off', text: 'Off' } : { state: 'held', text: capital(holdLine(held, now)) },
       away: !owner.state().present,
     };
-    return { data, links, rows, code };
+    return { data, rows, code };
   }
 
   // ---------- app shell ----------
@@ -1313,17 +1312,17 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const stamp = nextStamp();
     await prunePrompts();
     const now = new Date();
-    const { data, links, rows, code } = await sidebarState();
+    const { data, rows, code } = await sidebarState();
     return {
       stamp,
       ...hubView({
-        now, st: queueStatus(now), sidebar: data, rows, links, rules: readHubRules(), integrations: await readiness.rows(),
+        now, st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
         code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), landTests: readLandTests(), testMinutes: readTestMinutes(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
-        remembered: new Map(listBoards(loadManifest()).map((b) => [b.route, rememberedFor(b.route)])), routed: await routedRows({ manifest: loadManifest() }), restarts: restartLines(clock()),
+        routed: await routedRows({ manifest: loadManifest() }),
       }),
       prompts: pendingFor(null).map(shown),
       login: loginView(),
-      remembered: rememberedFor(null),
+      remembered: rememberedWithoutBoard(),
       drafts: await readDrafts(HOME),
     };
   }

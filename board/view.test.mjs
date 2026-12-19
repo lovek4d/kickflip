@@ -1471,33 +1471,26 @@ test("a closed board's Delete asks for its title typed exactly in a sheet saying
   s.view.unmount();
 });
 
-test("a board's row on the Hub page has no Restart: it moved to the board's menu", async () => {
+// docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md
+test("a copy of the Hub page's data saved while the page listed its sites paints without them", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const { Element } = miniDom(page.Target, page.win.document);
-  const site = (route, title, restart) => ({ route, title, icon: '', href: `/${route}/`, tone: 'ok', word: 'up · listening · every link passes', lines: [], remembered: [], restart });
+  const site = (route, title) => ({ route, title, icon: '', href: `/${route}/`, tone: 'ok', word: 'up · listening · every link passes', lines: [], remembered: [{ session: 's1', rules: ['WebSearch'] }] });
   const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
-    groups: [{ label: 'Boards', sites: [site('shop', 'The <Shop>', true), site('hub-orchestrator', 'Hub', false)] }], pause: { state: 'normal', machine: { state: 'normal', reason: null } } };
+    groups: [{ label: 'Boards', sites: [site('shop', 'The <Shop>')] }, { label: 'Pages', sites: [site('learn', 'Learn')] }], pause: { state: 'normal', machine: { state: 'normal', reason: null } } };
   const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
-  const confirms = [];
-  page.win.BoardDialogs.confirm = async (text, labels) => { confirms.push([text, labels?.ok]); return true; };
-  const posts = [];
-  let answer;
-  let holdHub = null;
-  page.win.fetch = (url, opts = {}) => {
-    if (opts.method === 'POST') { posts.push([url, JSON.parse(opts.body)]); return new Promise((resolve) => { answer = resolve; }); }
-    const body = url === '/_hub/api/hub' ? hub : settings;
-    return Promise.resolve(url === '/_hub/api/hub' ? holdHub : null).then(() => ({ ok: true, headers: { get: () => null }, json: async () => structuredClone(body) }));
-  };
+  page.win.fetch = async (url) => ({ ok: true, headers: { get: () => null }, json: async () => structuredClone(url === '/_hub/api/hub' ? hub : settings) });
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.AppViews.hub.markup();
   const view = page.win.AppViews.hub.create(root, 'https://mac.ts.net/_hub', { view: { kind: 'hub' }, sidebarChanged() {} });
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
   view.mount();
   await settle();
-  assert.equal(root.querySelector('[data-restart]'), null);
-  assert.equal(root.querySelector('.restart-btn'), null);
-  assert.match(root.querySelector('.hub-status').textContent, /The <Shop>/);
-  assert.equal(root.querySelector('a[href="/shop/"]').closest('.row').textContent.includes('Restart'), false);
+  const painted = root.querySelector('.hub-status');
+  assert.match(painted.textContent, /healthy/);
+  assert.ok(painted.querySelector('section.new-strip'));
+  assert.doesNotMatch(painted.textContent, /The <Shop>|Learn|every link passes|Always allow/);
+  assert.equal(painted.querySelectorAll('.label').some((el) => ['Boards', 'Pages'].includes(el.textContent)), false);
   view.unmount();
 });
 

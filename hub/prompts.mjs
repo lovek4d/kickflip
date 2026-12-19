@@ -142,8 +142,9 @@ export function rememberedAnswer(store, input) {
   return routeRecord(store.remembered, input.session_id).rules.some((rule) => matchesRule(rule, input)) ? { choice: 'allow' } : null;
 }
 
-export function rememberedFor(route, store = readPrompts()) {
-  return Object.entries(store.remembered || {}).filter(([, entry]) => entry.route === route)
+// The rules of each session that owns no board, as the hub page lists them.
+export function rememberedWithoutBoard(store = readPrompts()) {
+  return Object.entries(store.remembered || {}).filter(([, entry]) => entry.route === null)
     .map(([session, entry]) => ({ session, rules: entry.rules.map((r) => ruleText([{ rules: [r] }])) }));
 }
 

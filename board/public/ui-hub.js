@@ -25,9 +25,8 @@
   const tile = (key, color) => `<span class="icon sm solid" style="--c:${color}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_PATHS[key]}</svg></span>`;
   const CHEVRON = '<span class="chev" aria-hidden="true">›</span>';
 
-  function row({ icon = '', title, sub = '', trail = '', href = '', attrs = '' }) {
-    const inner = `${icon}<span class="body"><span class="text"><span class="title">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>${trail}</span>`;
-    return href ? `<a class="row" href="${esc(href)}"${attrs}>${inner}</a>` : `<div class="row"${attrs}>${inner}</div>`;
+  function row({ icon = '', title, sub = '', trail = '', attrs = '' }) {
+    return `<div class="row"${attrs}>${icon}<span class="body"><span class="text"><span class="title">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>${trail}</span></div>`;
   }
 
   // flash: {text, error} or null, a form's answer shown above the view.

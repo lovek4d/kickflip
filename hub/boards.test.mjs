@@ -638,7 +638,6 @@ test('while the hub runs older code than its files, it reads healthy and the Res
     assert.ok(side.sites.every((s) => !/older code|restart/i.test(JSON.stringify(s.sub))));
     const hub = await page();
     assert.equal(hub.hub.detail, side.hub.detail);
-    assert.ok(hub.groups.flatMap((g) => g.sites).every((x) => x.lines.every((l) => l.link !== 'hub')));
   } finally { write(hubCodeFile(), running); }
   assert.equal((await page()).hub.restart, false);
 });
@@ -655,8 +654,8 @@ test("a board whose repo fetch fails gets a Repo fetch link that settles, reads 
   fs.mkdirSync(repo, { recursive: true });
   const detail = "remote: Repository not found. git's github.com login can't see o/r; run gh auth setup-git.";
   const repoFetch = async () => { try { return (await api('shop')).links.find((l) => l.link === 'repo-fetch'); } catch { return undefined; } };
-  const hubPage = async () => (await fetch(`${base}/_hub/api/hub`)).json();
-  const shopLines = async () => (await hubPage()).groups.flatMap((g) => g.sites).find((s) => s.route === 'shop').lines;
+  const hubRow = async () => (await (await fetch(`${base}/_hub/api/hub`)).json()).hub;
+  const failingLinks = (row) => Number(row.detail.match(/(\d+) links? failing/)?.[1] ?? 0);
   write(failing, '');
   await writeManifestFile({ ...manifest, sites: { ...manifest.sites, shop: { ...manifest.sites.shop, github: 'o/r', owner: { ...manifest.sites.shop.owner, repo } } } });
   try {
@@ -667,8 +666,7 @@ test("a board whose repo fetch fails gets a Repo fetch link that settles, reads 
     assert.equal((await repoFetch()).state, 'broken');
     // Health builds a board's links again once its copy is NEEDS_TTL (20 s) old.
     clock.ahead += 20_000;
-    assert.ok((await shopLines()).some((l) => l.link === 'repo-fetch' && l.detail === detail), 'Health lists the broken fetch');
-    const health = (await (await fetch(`${base}/_hub/sidebar.json`)).json()).hub;
+    const health = await hubRow();
     assert.notEqual(health.word, 'healthy');
     assert.match(health.detail, /^\d+ of \d+ sites up · \d+ links? failing/);
     write(cursor, { 'data/events.jsonl': 0 });
@@ -683,7 +681,7 @@ test("a board whose repo fetch fails gets a Repo fetch link that settles, reads 
     assert.deepEqual([cleared.ok, cleared.state], [true, 'ok'], 'the next good fetch clears the link');
     assert.equal(read(faultsFile).shop?.['repo-fetch'], undefined);
     clock.ahead += 20_000;
-    assert.ok((await shopLines()).every((l) => l.link !== 'repo-fetch'), 'Health drops the fetch line');
+    assert.equal(failingLinks(await hubRow()), failingLinks(health) - 1, 'Health counts the fetch no more');
   } finally {
     fs.rmSync(failing, { force: true });
     await writeManifestFile(manifest);
@@ -1071,9 +1069,7 @@ test('object property names work as page routes and as new boards through HTTP a
     for (const route of pageRoutes) pages.sites[route] = { ...pages.sites.plain, title: route };
     await writeManifestFile(pages);
     assert.equal((await get('/_hub/sidebar.json')).sites.filter((s) => pageRoutes.includes(s.route)).length, 4);
-    const pageRows = (await get('/_hub/api/hub')).groups.flatMap((g) => g.sites).filter((s) => pageRoutes.includes(s.route));
-    assert.equal(pageRows.length, 4);
-    assert.ok(pageRows.every((s) => s.word && Array.isArray(s.remembered) && s.remembered.length === 0));
+    assert.deepEqual((await get('/_hub/api/hub')).remembered, []);
     await writeManifestFile(original);
     for (const [i, route] of routes.entries()) {
       const response = await fetch(`${base}/_hub/new-board`, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -1107,8 +1103,7 @@ test('object property names work as page routes and as new boards through HTTP a
     assert.deepEqual(result.failed.filter((line) => routes.some((route) => line.startsWith(`${route}:`))),
       routes.map((route) => `${route}: could not start its orchestrator (no claude here)`));
     assert.deepEqual(downSince(), routes);
-    const rows = (await get('/_hub/api/hub')).groups.flatMap((g) => g.sites);
-    for (const route of routes) assert.deepEqual(rows.find((s) => s.route === route).remembered, []);
+    assert.deepEqual((await get('/_hub/api/hub')).remembered, []);
   } finally { await writeManifestFile(original); fs.rmSync(path.join(reposDir(), 'int180-http-test'), { recursive: true, force: true }); }
 });
 

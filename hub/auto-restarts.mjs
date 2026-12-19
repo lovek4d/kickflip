@@ -11,24 +11,12 @@ import { landQueue } from '../board/land-queue.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 
 export const autoRestartsFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'auto-restarts.jsonl');
-// How long a board's Hub row says it was restarted.
-export const ROW_FOR = 24 * 60 * 60_000;
 
 export function logRestart({ board, what, why, outcome, error }, { now = new Date() } = {}) {
   appendDayLine(autoRestartsFile(), { at: now.toISOString(), board, what, why, outcome, ...(error ? { error } : {}) }, { now });
 }
 
 export const readRestarts = ({ now = new Date() } = {}) => readDayLines(autoRestartsFile(), { days: RETENTION['auto-restarts'], now });
-
-// Each board's newest automatic restart within ROW_FOR, as its Hub row line: Map route → {link, detail ("the session"), at (when, which the page words and counts on), why}.
-export function restartLines(now = Date.now(), entries = readRestarts({ now: new Date(now) })) {
-  const lines = new Map();
-  for (const e of entries) {
-    if (e.outcome !== 'restarted' || now - Date.parse(e.at) > ROW_FOR) continue;
-    lines.set(e.board, { link: 'restarted', detail: `the ${e.what}`, at: e.at, why: e.why });
-  }
-  return lines;
-}
 
 // docs/adr/2026-11-16-1500-new-code-restarts-on-a-busy-board-once-no-land-is-landing.md
 // Why a restart for new code waits: a land is landing on the host, moving the code the restart would load and pushing,

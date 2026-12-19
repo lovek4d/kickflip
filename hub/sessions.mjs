@@ -50,7 +50,7 @@ import { logRestart, restartHeld } from './auto-restarts.mjs';
 const SKILL_DIR = storedPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 export const COMEBACK_WAIT = 5 * 60_000;
 export const RESTART_AFTER = 2 * 60_000;
-// Why a session restart happens, as auto-restarts.jsonl and the board's Hub row say it.
+// Why a session restart happens, as auto-restarts.jsonl says it.
 const NOT_LISTENING = 'not listening';
 export class SessionError extends Error {
   // reason: 'none' (no session or folder recorded), 'hub' (no hub board), 'live' (the session runs), 'unknown' (ps gave
