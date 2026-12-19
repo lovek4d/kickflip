@@ -3,7 +3,7 @@
   "board/asks.mjs": 59922,
   "board/cards.mjs": 169057,
   "board/commands.mjs": 51861,
-  "board/domain.mjs": 254099,
+  "board/domain.mjs": 254085,
   "board/public/style.css": 124459,
   "board/public/ui-cards.js": 66476,
   "board/public/view-settings.js": 53811,

@@ -742,6 +742,18 @@ test('needs lists each Needs you line: open topics apart from items, then items 
   assert.equal(board({ pr: { ...greenDraft, isDraft: false } }).needsSummary, '');
 });
 
+test('a Done task keeps its open questions, but no Needs you line or summary count holds it, and its topic is no card-less topic line', () => {
+  const owner = {
+    topics: [{ id: 'item:w/A1', title: 'Keep it' }],
+    items: [{ id: 'q1', topic: 'item:w/A1', question: 'One?' }, { id: 'q2', topic: 'item:w/A1', question: 'Two?' }],
+  };
+  const b = buildBoard({ fromWaves: false, events: [], owner, prs: {}, files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'done' }] } }] });
+  assert.equal(b.items[0].lane, 'done');
+  assert.equal(b.items[0].questions.open, 2);
+  assert.deepEqual(b.needs, []);
+  assert.equal(b.needsSummary, '');
+});
+
 test("needs lists card lines in the board's order, then a topic with no card by its oldest open question", () => {
   const owner = {
     topics: [{ id: 'site', title: 'Site' }],

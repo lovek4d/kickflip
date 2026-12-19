@@ -1872,9 +1872,8 @@ function linkCards(items, byKey, stored, refs) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// Needs you: one line per topic not tied to an item with open questions, and one per item with open
-// questions or a draft waiting on Ready. Card lines come in the board's own order (items arrive sorted by laneOrder), so a line sits
-// where its card sits; a topic with no card follows them, its oldest open question first, one with no question time last
+// Needs you: a line per card-less topic with open questions, and per item outside Done with open questions or a draft
+// waiting on Ready. Card lines come in the board's own order (laneOrder); a topic with no card follows them, its oldest open question first, one with no question time last
 // (docs/adr/2026-11-05-2130-needs-you-feeds-oldest-first.md). Answered questions wait on Claude, so they don't count. An item the owner
 // blocked has its line like any other: their block only stops the automatic pull (docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md).
 // {kind, text, url} is the GET /_claude/needs contract (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md);
@@ -1887,7 +1886,7 @@ function needsOf(items, topics, questions) {
     return { kind: 'Question', title: t.title, text: `${t.title} · ${plural(t.open, 'question')}`, url, topic: t.id, questions: { open: t.open, url }, ready: null,
       since: questions.filter((q) => q.topic === t.id && q.state === 'open').map((q) => q.asked_at).filter(Boolean).sort()[0] || null };
   });
-  const fromItems = items.map((it) => {
+  const fromItems = items.filter((it) => !closedLane(it)).map((it) => {
     const asking = it.questions && it.questions.state !== 'resolved' && it.questions.open > 0 ? { open: it.questions.open, url: `questions.html#${it.questions.first}` } : null;
     const ready = it.waitsOn === 'ready' ? it.pr.url : null;
     // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md: every card with an owner action gets a line.
@@ -2455,7 +2454,7 @@ export function ownerActions(built) {
   // A question's words name cards by their refs, the archived ones its board's texts name included (refsIn).
   const refs = new Map([...Object.entries(built.offBoard || {}).map(([key, ref]) => [key, { ref }]), ...built.items.map((it) => [it.key, { ref: it.ref }])]);
   const open = (topic, file = null) => built.owner.filter((q) => q.topic === topic && q.state === 'open').map(({ id, question }) => ({ id, question: refsIn(question, refs, file) }));
-  const cards = built.items.filter((it) => it.action).map((it) => {
+  const cards = built.items.filter((it) => it.action && !closedLane(it)).map((it) => {
     const questions = ASKING.has(it.action.kind) ? open(it.questions.topic, it.file) : [];
     return { tag: pushTag(it.key), kind: it.action.kind, title: `${it.ref}: ${it.action.label}`, body: questions[0]?.question || it.title,
       url: questions.length ? it.action.url : `#selectedCard=${encodeURIComponent(it.key)}`, questions };
