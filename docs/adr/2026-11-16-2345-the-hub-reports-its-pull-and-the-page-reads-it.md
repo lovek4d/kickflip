@@ -8,7 +8,8 @@ A page reads, in this order:
 
 - `update.pull` failed: red `update failed: <reason>`; a tap pulls again.
 - `update.pull` pulling: orange `pulling <latest>…`. While it shows, the page reads `/_hub/api/hub` every 2 seconds; the hub being down meanwhile (it restarts) leaves it pulling. Past 330 tries (the 10-minute pull limit plus the restart) it reads red `the hub hasn’t come back. Is the host awake?`.
-- the hub's `version` is not the one the page loaded with: green `updated, reload`, and a tap reloads the page.
 - otherwise the answer to the page's own tap (`checking…`, `up to date`, a clone's commit, a failed check).
 
-So a page opened or reloaded mid-pull, or on another device, reads what the tapping page does. The note's kind (`info`, `pulling`, `updated`, `failed`) picks its colour in place of a test on its text.
+So a page opened or reloaded mid-pull, or on another device, reads what the tapping page does. Once the hub's `version` differs from the one the page read when it began following, the pull is over: the version row shows the new version and the reading stops. The page never asks for a reload, since the version it loaded with is a saved copy's and can be older than the app it runs; the sidebar's New version banner is the one place that asks, when the app's own files changed. (An earlier version of this ADR drew a green `updated, reload` row for that case.)
+
+The note's kind (`info`, `pulling`, `failed`) picks its colour in place of a test on its text.

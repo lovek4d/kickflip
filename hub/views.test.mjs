@@ -1191,7 +1191,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
 });
 
 // docs/adr/2026-11-16-2345-the-hub-reports-its-pull-and-the-page-reads-it.md
-test("the pull's state is the hub's: a page opened mid-pull, or after a failed one, reads what the tapping page does, and updated, reload follows the restart (a tap reloads)", async () => {
+test("the pull's state is the hub's: a page opened mid-pull, or after a failed one, reads what the tapping page does, and the restart shows the new version with no reload row", async () => {
   const now = t(19);
   const data = (version, pull) => ({ ...hubView({ now, st: status(now, DEFAULTS), rows: [], code: { running: 'abc', onDisk: 'abc' },
     sidebar: { pause: CALM_GATE, sites: [], hub: { tone: 'ok', word: 'ok', detail: '' }, notifications: {}, total: 0 }, update: { latest: null, auto: true, clone: false, pull } }), version });
@@ -1225,6 +1225,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
     context.AppViews.hub.create(root, '/_hub', {});
     page.live.paint(hub.data);
     page.tap = () => page.listeners.find((l) => l.target === root.querySelector('.hub-foot') && l.type === 'click').fn({ target: root.querySelector('[data-check-update]') });
+    page.version = () => root.querySelector('.version').textContent;
     page.note = () => { const n = root.querySelector('.update-note'); return n && [n.getAttribute('class'), n.textContent]; };
     return page;
   }
@@ -1245,7 +1246,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
   await settle();
   assert.deepEqual(fresh.note(), ['update-note pulling', 'pulling 0.7.8…'], 'a tap while a pull runs asks nothing more');
 
-  // The hub restarts on the new version: both read updated, reload, and a tap reloads.
+  // The hub restarts on the new version: both show it, with no reload text.
   hub.up = false;
   await settle();
   assert.deepEqual(fresh.note(), ['update-note pulling', 'pulling 0.7.8…'], 'the hub being down mid-restart is still the pull');
@@ -1257,11 +1258,22 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
   hub.data = data('0.7.8', { state: 'idle' });
   await settle();
   for (const page of [tapper, fresh]) {
-    assert.deepEqual(page.note(), ['update-note updated', 'updated, reload']);
-    page.tap();
-    assert.equal(page.reloads, 1);
+    assert.equal(page.note(), null, 'a pull that ends asks for no reload: the sidebar banner does');
+    assert.match(page.version(), /^0\.7\.8/, 'the row shows the new version');
+    assert.equal(page.reloads, 0);
   }
+  // The pull is no longer followed: the hub going back to 0.7.7 is not read by the pages that saw 0.7.8.
+  hub.data = data('0.7.7', { state: 'idle' });
+  await settle();
+  for (const page of [tapper, fresh]) assert.match(page.version(), /^0\.7\.8/, 'a pull that ended is no longer followed');
+  hub.data = data('0.7.8', { state: 'idle' });
   assert.equal(open().note(), null, 'a page opened after the restart is already on the new version');
+  // A saved copy drawn under an older version, then the hub's answer on a newer one: no reload text.
+  hub.data = data('0.7.7', { state: 'idle' });
+  const saved = open();
+  saved.live.paint(data('0.7.8', { state: 'idle' }));
+  assert.equal(saved.note(), null, 'a copy saved under an older version draws no reload text');
+  assert.match(saved.version(), /^0\.7\.8/);
 
   // A failed pull reads red with its reason on a page opened after it, and a tap pulls again.
   hub.data = data('0.7.7', { state: 'failed', latest: '0.7.8', error: 'npm exited 1' });

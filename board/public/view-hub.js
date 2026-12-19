@@ -312,12 +312,12 @@ ${BoardNewTask.markup()}`,
       }
       // A tap on the version asks the hub to check npm now and shows the answer beside it until the next tap. The pull that may follow
       // is the hub's state, not the tapping page's: every page draws pulling (orange), failed with its reason (red) from the hub's
-      // update.pull, and updated, reload (green; a tap reloads) once the hub runs another version than this page loaded with, so a
-      // page opened or reloaded mid-pull, or on another device, reads what the tapping page does. While a pull runs the page reads the
-      // hub every 2 seconds, the hub being down meanwhile (it restarts); past PULL_WAIT tries it says the hub hasn't come back.
+      // update.pull, so a page opened or reloaded mid-pull, or on another device, reads what the tapping page does. While a pull runs
+      // the page reads the hub every 2 seconds, the hub being down meanwhile (it restarts); once the hub runs another version the
+      // version row shows it and the reading stops; past PULL_WAIT tries it says the hub hasn't come back. The page never asks for a
+      // reload: the sidebar's New version banner does, when the app itself changed.
       // docs/adr/2026-11-16-2345-the-hub-reports-its-pull-and-the-page-reads-it.md
       let updateText = null;
-      let loadedVersion = null;
       let following = false;
       let stalled = false;
       const PULL_WAIT = 330;
@@ -326,7 +326,6 @@ ${BoardNewTask.markup()}`,
         if (pull?.state === 'failed') return { kind: 'failed', text: `update failed: ${pull.error}` };
         if (stalled) return { kind: 'failed', text: 'the hub hasn’t come back. Is the host awake?' };
         if (pull?.state === 'pulling') return { kind: 'pulling', text: `pulling ${pull.latest}…` };
-        if (last && last.version !== loadedVersion) return { kind: 'updated', text: 'updated, reload' };
         return null;
       };
       // A tap's own "pulling" is the hub's pull and goes with it: once the hub reads idle on the old version, the pull is over.
@@ -334,6 +333,7 @@ ${BoardNewTask.markup()}`,
       async function followPull() {
         if (following) return;
         following = true;
+        const from = last?.version;
         let i = 0;
         for (; i < PULL_WAIT && B.alive(); i++) {
           await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -343,16 +343,14 @@ ${BoardNewTask.markup()}`,
             last = await r.json();
             stalled = false;
             if (B.alive()) paint();
-            if (last.update?.pull?.state === 'failed' || last.version !== loadedVersion) break;
+            if (last.update?.pull?.state === 'failed' || last.version !== from) break;
           } catch { /* the hub is down while it restarts */ }
         }
         if (i === PULL_WAIT) { stalled = true; if (B.alive()) paint(); }
         following = false;
       }
       async function checkUpdate() {
-        const shown = shownUpdate();
-        if (shown?.kind === 'updated') return AppShell.reload();
-        if (['checking', 'pulling'].includes(shown?.kind)) return;
+        if (['checking', 'pulling'].includes(shownUpdate()?.kind)) return;
         updateText = { kind: 'checking', text: 'checking…' };
         paint();
         try {
@@ -583,7 +581,6 @@ ${BoardNewTask.markup()}`,
           const held = (m) => m.failed && d.routed?.some((r) => r.id === m.sendId);
           if (outbox().some(held)) { setOutbox(outbox().filter((m) => !held(m))); flush(); }
           B.drafts.take(d.drafts);
-          loadedVersion ??= d.version;
           paint();
           if (d.update?.pull?.state === 'pulling') followPull();
           badge(Number(d.total) || 0);
