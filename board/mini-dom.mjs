@@ -8,7 +8,7 @@ const escAttr = (s) => s.replace(/[&"]/g, (c) => ({ '&': '&amp;', '"': '&quot;' 
 const dataAttr = (k) => `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 const TOKEN = /<!--([\s\S]*?)-->|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|([^<]+|<)/g;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-const SIMPLE = /\*|[\w-]+|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^$*~]?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]|:scope|:not\(((?:[^()]|\([^()]*\))*)\)/y;
+const SIMPLE = /\*|[\w-]+|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^$*~]?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]|:scope|:focus|:not\(((?:[^()]|\([^()]*\))*)\)/y;
 
 function splitTop(s, at) {
   const out = [];
@@ -37,6 +37,7 @@ function compound(src) {
     const value = v1 ?? v2 ?? v3;
     if (all === '*') tests.push(() => true);
     else if (all === ':scope') tests.push((el, scope) => el === scope);
+    else if (all === ':focus') tests.push((el) => el.focused);
     else if (id) tests.push((el) => el.getAttribute('id') === id);
     else if (cls) tests.push((el) => el.classList.contains(cls));
     else if (attr) {
@@ -201,6 +202,7 @@ export function miniDom(Target, document) {
     matches(sel) { return matchList(this, parse(sel), this); }
     closest(sel) { for (let n = this; n?.nodeType === 1; n = n.parentNode) if (n.matches(sel)) return n; return null; }
     focus() { if (this.isConnected) document.activeElement = this; }
+    get focused() { return document.activeElement === this; }
     blur() { if (document.activeElement === this) document.activeElement = null; }
     scrollIntoView() {}
     cloneNode() { return fragment(this.outerHTML).firstChild; }

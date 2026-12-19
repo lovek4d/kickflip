@@ -24,10 +24,16 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 const SHARED = vm.createContext({ BoardUI: {} });
 for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), SHARED);
 const { sheetHead, counted, withCount } = SHARED.BoardUI;
-const BOARD_UI = { sheetHead, counted, withCount, header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', heldAt: () => async () => false };
+const BOARD_UI = { sheetHead, counted, withCount, header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', heldAt: () => async () => false, pageCopy: { saveAnswer: async () => {} } };
 // The hub page's outbox (view-hub.js) keeps its tasks in the page's store, their files in attach.js boxes.
 const memoryStore = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
-const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {} });
+const TOASTS = [];
+const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {}, alive: () => true, toast: (text) => TOASTS.push(text) });
+// hub-kit.js's surface with no save or load of its own; live(B, opts) gives a test the view's paint through heard(opts).
+const kit = (heard, load = () => {}) => ({ device: () => ({ state: () => null }), holdUntilLive() {}, forms() {},
+  answers: (B, opts) => ({ ...opts, offer: opts.paint, saving: () => false }), live: (B, opts) => { heard({ ...opts, paint: opts.answers.paint }); return load; } });
+// Stands in for the real hub-kit.js's live alone: its views' saves stay real.
+const heldLive = (context, heard, load = () => {}) => { context.HubKit.live = (B, opts) => { heard({ ...opts, paint: opts.answers.paint }); opts.linked?.(true); return load; }; };
 const ATTACH = { onChange: () => () => {}, list: () => [], saved: () => null, restore() {} };
 // The New task box's drafts (drafts.js), idle: board/view.test.mjs tests them.
 const DRAFTS = { create: () => ({ take() {}, text: () => '', put() {}, send: async (id, ta, current, run) => run() }) };
@@ -127,7 +133,7 @@ test("the hub page's Codex share says what each choice means while Codex is usab
 });
 
 test('Hub settings modals keep summaries, turn this device on, snooze inline through one duration picker and Linear and Slack keys in modals with no summary rows, with no Codex share row or modal', async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const listeners = [];
   const { Element } = miniDom(class {
     addEventListener(type, fn) { listeners.push({ target: this, type, fn }); }
@@ -209,7 +215,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   for (const file of ['ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
     vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   }
-  context.HubKit.live = (B, options) => { live = options; };
+  heldLive(context, (opts) => { live = opts; });
   const view = context.HubSettings;
   root.innerHTML = view.markup();
   context.window = context;
@@ -575,7 +581,7 @@ test("a device that loses its push subscription tells the hub, which forgets it;
 });
 
 test('the hub page shows each session\'s remembered rules under its board, escaped and read-only', async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   let live, loads = 0;
@@ -586,7 +592,7 @@ test('the hub page shows each session\'s remembered rules under its board, escap
     HubSettings: { create: () => ({ B: { openSettings: (...args) => opened.push(args) }, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, ago: (iso) => (Date.now() - Date.parse(iso) > 3600_000 ? '2h ago' : '5m ago') },
     PromptAnswers: { wire: () => ({ shows: () => true }) },
-    HubKit: { device: () => ({ state: () => null }), holdUntilLive() {}, forms: () => ({}), live: (B, opts) => { live = opts; return () => { loads += 1; }; } },
+    HubKit: kit((opts) => { live = opts; }, () => { loads += 1; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
@@ -707,7 +713,7 @@ test('the hub page shows each session\'s remembered rules under its board, escap
 
 // docs/adr/2026-11-03-1638-the-hub-restarts-itself-from-its-stale-code-notice.md
 test("the hub's runs-older-code notice jumps to Restart hub, which confirms, waits with its spinner through the hub's answer and restart, and reloads once the hub answers with its new code", async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   let live, confirmed = true, reloads = 0;
@@ -725,7 +731,7 @@ test("the hub's runs-older-code notice jumps to Restart hub, which confirms, wai
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
     PromptAnswers: { wire: () => ({ shows: () => true }) },
-    HubKit: { holdUntilLive() {}, forms: () => ({}), live: (B, opts) => { live = opts; } },
+    HubKit: kit((opts) => { live = opts; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
@@ -788,7 +794,7 @@ test("the hub's runs-older-code notice jumps to Restart hub, which confirms, wai
 });
 
 test("the hub page's Usage card opens Codex's block with Codex share, bars under it unless Off, greys it out while Codex isn't usable, and saves each choice or shows a refusal", async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   const listeners = [];
@@ -813,7 +819,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
     },
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
-  context.HubKit.live = (B, opts) => { live = opts; opts.linked(true); return () => {}; };
+  heldLive(context, (opts) => { live = opts; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', { sidebarChanged: () => sidebarChanges++ });
   const codex = () => root.querySelectorAll('.usage .u-block').at(-1);
@@ -861,14 +867,14 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
   refused = true;
   await submit('auto');
   assert.equal(selected(), 'off');
-  assert.equal(root.querySelector('[role="alert"]').textContent, 'codex-share takes auto, always, or off');
+  assert.equal(TOASTS.at(-1), 'codex-share takes auto, always, or off');
 });
 
 // docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md,
 // docs/adr/2026-11-16-1030-builders-and-orchestrators-each-take-a-hub-default-a-board-can-override.md,
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 test("the hub page's Board defaults section, right under Usage, opens with Builders, Opus, Auto and Sonnet, whose helper says what Auto does, then Orchestrators, Opus and Sonnet, then each Auto setting On or Off, and saves each choice or shows a refusal", async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   const listeners = [];
@@ -901,7 +907,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
     },
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
-  context.HubKit.live = (B, opts) => { live = opts; opts.linked(true); return () => {}; };
+  heldLive(context, (opts) => { live = opts; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', {});
   const claude = () => root.querySelectorAll('.usage .u-block')[0];
@@ -1003,7 +1009,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   refused = true;
   await submit('opus');
   assert.equal(selected(), 'auto');
-  assert.equal(root.querySelector('[role="alert"]').textContent, 'claude-model takes opus, auto or sonnet');
+  assert.equal(TOASTS.at(-1), 'claude-model takes opus, auto or sonnet');
 
   // With no Claude reading yet, the Claude block still shows, and Board defaults keeps the controls.
   saved.claudeModel = 'sonnet';
@@ -1013,14 +1019,14 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
 });
 
 test("the hub page leads with a banner while pushes are held or snoozed, and its End snooze lifts a snooze", async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   const listeners = [];
   const posts = [];
   let live;
   let loads = 0;
-  let settingsRefreshes = 0;
+  let settingsTaken = 0;
   let sidebarChanges = 0;
   let settingsCtx;
   const now = t(10);
@@ -1029,13 +1035,13 @@ test("the hub page leads with a banner while pushes are held or snoozed, and its
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
-    HubSettings: { create: (el, site, ctx) => { settingsCtx = ctx; return { B: { refreshSettings: () => settingsRefreshes++ }, mount() {}, unmount() {} }; } },
+    HubSettings: { create: (el, site, ctx) => { settingsCtx = ctx; return { B: { takeSettings: () => settingsTaken++ }, mount() {}, unmount() {} }; } },
     BoardUI: { ...BOARD_UI },
     PromptAnswers: { wire: () => ({ shows: () => true }) },
     fetch: async (url, opts) => { posts.push({ url, opts }); return { ok: true, json: async () => ({}) }; },
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
-  context.HubKit.live = (B, opts) => { live = opts; opts.linked(true); return () => { loads++; }; };
+  heldLive(context, (opts) => { live = opts; }, () => { loads++; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', { sidebarChanged: () => sidebarChanges++ });
   const banner = () => root.querySelector('.hub-status .hold-banner');
@@ -1056,14 +1062,14 @@ test("the hub page leads with a banner while pushes are held or snoozed, and its
   await listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form, submitter: { name: button.getAttribute('name'), value: button.value }, preventDefault() {} });
   const { url, opts } = posts.at(-1);
   assert.deepEqual([url, opts.method, opts.headers.accept, opts.body.toString()], ['/_hub/settings/notifications', 'POST', 'application/json', 'snooze=off']);
-  assert.deepEqual([loads, settingsRefreshes, sidebarChanges], [1, 1, 1]);
+  assert.deepEqual([loads, settingsTaken, sidebarChanges], [1, 1, 1]);
 
   settingsCtx.sidebarChanged();
   assert.deepEqual([loads, sidebarChanges], [2, 2]);
 });
 
 test('the pause stepper and banner forms save in place, refresh the sidebar and toast Keep going and Stop', async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   const listeners = [];
@@ -1089,7 +1095,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
     },
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
-  context.HubKit.live = (B, opts) => { live = opts; opts.linked(true); return () => {}; };
+  heldLive(context, (opts) => { live = opts; });
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', { sidebarChanged: () => changed++ });
   live.paint(data());
@@ -1113,7 +1119,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
 
 // docs/adr/2026-11-10-1140-tapping-the-hub-pages-version-checks-npm-now.md
 test("a tap on the footer's version checks npm now and shows the answer beside it: checking…, then up to date, pulling, a failure or a clone's commit", async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   let live;
@@ -1128,7 +1134,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
     PromptAnswers: { wire: () => ({ shows: () => true }) },
-    HubKit: { holdUntilLive() {}, forms: () => ({}), live: (B, opts) => { live = opts; } },
+    HubKit: kit((opts) => { live = opts; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
@@ -1199,7 +1205,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
   const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((resolve) => setImmediate(resolve)); };
   // A page opened on the hub as it answers now, painted with that answer.
   function open() {
-    const document = {};
+    const document = { documentElement: { dataset: {} } };
     const { Element } = miniDom(class {}, document);
     const root = new Element('div');
     const page = { reloads: 0, listeners: [], live: null };
@@ -1217,7 +1223,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
       HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
       BoardUI: { ...BOARD_UI },
       PromptAnswers: { wire: () => ({ shows: () => true }) },
-      HubKit: { holdUntilLive() {}, forms: () => ({}), live: (B, opts) => { page.live = opts; } },
+      HubKit: kit((opts) => { page.live = opts; }),
     });
     for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
     root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
@@ -1287,7 +1293,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
 
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
 test("the hub page's New strip sits under Boards, drawn by the board's own New strip under a New head, with an empty state", () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   let live;
@@ -1298,7 +1304,7 @@ test("the hub page's New strip sits under Boards, drawn by the board's own New s
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, newStrip: (entries, opts) => { strips.push({ entries, opts }); return `<i class="strip">${entries.length}</i>`; } },
     PromptAnswers: { wire: () => ({ shows: () => true }) },
-    HubKit: { holdUntilLive() {}, forms: () => ({}), live: (B, opts) => { live = opts; } },
+    HubKit: kit((opts) => { live = opts; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
@@ -1325,7 +1331,7 @@ test("the hub page's New strip sits under Boards, drawn by the board's own New s
 // docs/adr/2026-11-16-0600-the-hubs-new-task-box-files-through-the-router.md
 // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
 test("the hub page's New task box sends through the page's outbox: its row leads the New strip at once, the task posts to the router under its send id with its files, waits for the host while the hub is out of reach and goes on its own once it is back, and a refusal reads not sent", async () => {
-  const document = {};
+  const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
   let wired = null, live = null, loads = 0;
@@ -1346,7 +1352,7 @@ test("the hub page's New task box sends through the page's outbox: its row leads
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, sendWithin: (send) => send(new AbortController().signal), newStrip: (entries) => { strips.push(entries); return ''; } },
     PromptAnswers: { wire: () => ({ shows: () => true }) },
-    HubKit: { device: () => ({ state: () => null }), holdUntilLive() {}, forms: () => ({}), live: (B, opts) => { live = opts; return () => { loads += 1; }; } },
+    HubKit: kit((opts) => { live = opts; }, () => { loads += 1; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';

@@ -14,7 +14,7 @@ const LOAD_LIMIT = Symbol('load limit');
 // HubKit.live in a bare context: pages maps a url to its saved {savedAt, body}; answer() is the hub's reply.
 function setup({ build = 'b1', pages = new Map(), answer }) {
   const status = { textContent: '' };
-  const B = { $: (s) => (s === '#status' ? status : null), alive: () => true, on(..._args) {}, tick() {}, later: (..._args) => () => {}, loadTimeout: LOAD_LIMIT };
+  const B = { $: (s) => (s === '#status' ? status : null), alive: () => true, on(..._args) {}, whileDown() {}, later: (..._args) => () => {}, loadTimeout: LOAD_LIMIT };
   const context = {
     document: { hidden: false, documentElement: { dataset: { build } } },
     BoardUI: {
@@ -31,16 +31,21 @@ function setup({ build = 'b1', pages = new Map(), answer }) {
   context.globalThis = context;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'board/public/hub-kit.js'), 'utf8'), context);
-  return { B, status, pages, HubKit: context.HubKit };
+  // HubKit.live over a view that holds what it last painted.
+  const live = ({ url, paint, ...opts }) => {
+    let last = null;
+    return context.HubKit.live(B, { ...opts, answers: context.HubKit.answers(B, { url, shown: () => last, paint: (d) => { last = d; paint(d); }, toast() {} }) });
+  };
+  return { B, status, pages, live, HubKit: context.HubKit };
 }
 const ok = (data) => ({ ok: true, json: async () => data, headers: { get: () => null } });
 
 test('the hub page paints its saved answer at once, then the live one, and saves each live answer with the build', async () => {
   const pages = new Map([['/_hub/api/hub', { savedAt: new Date(Date.now() - 5 * 60000).toISOString(), body: { build: 'b1', data: { n: 'saved' } } }]]);
   let release;
-  const { B, status, HubKit } = setup({ pages, answer: () => new Promise((r) => { release = () => r(ok({ n: 'live' })); }) });
+  const { status, live } = setup({ pages, answer: () => new Promise((r) => { release = () => r(ok({ n: 'live' })); }) });
   const painted = [];
-  HubKit.live(B, { url: () => '/_hub/api/hub', paint: (d) => painted.push(d) });
+  live({ url: '/_hub/api/hub', paint: (d) => painted.push(d) });
   await tick();
   assert.deepEqual(painted, [{ n: 'saved' }]);
   assert.equal(status.textContent, '5 min');
@@ -55,7 +60,7 @@ test("a copy from another build isn't painted, and a failed first load paints no
   const stale = new Map([['/u', { savedAt: new Date().toISOString(), body: { build: 'old', data: { n: 'old' } } }]]);
   const a = setup({ pages: stale, answer: () => new Promise(() => {}) });
   const seen = [];
-  a.HubKit.live(a.B, { url: () => '/u', paint: (d) => seen.push(d) });
+  a.live({ url: '/u', paint: (d) => seen.push(d) });
   await tick();
   assert.deepEqual(seen, []);
 
@@ -63,7 +68,7 @@ test("a copy from another build isn't painted, and a failed first load paints no
   const b = setup({ pages: saved, answer: async () => { throw new Error('down'); } });
   const got = [];
   const linked = [];
-  b.HubKit.live(b.B, { url: () => '/u', paint: (d) => got.push(d), linked: (on) => linked.push(on) });
+  b.live({ url: '/u', paint: (d) => got.push(d), linked: (on) => linked.push(on) });
   await tick();
   await tick();
   assert.deepEqual(got, [{ n: 'saved' }]);
@@ -108,13 +113,13 @@ test('until the live answer is in, every button, checkbox and form submit is hel
 
 test("a hub load nothing answers is aborted at the board's load limit, ending as offline so the next load goes out", async () => {
   const timers = [];
-  const { B, status, HubKit } = setup({
+  const { B, status, live } = setup({
     answer: (o) => new Promise((_, reject) => o.signal.addEventListener('abort', () => reject(new Error('aborted')))),
   });
   B.later = (ms, fn) => { timers.push({ ms, fn }); return () => {}; };
   const painted = [];
   const linked = [];
-  const load = HubKit.live(B, { url: () => '/u', paint: (d) => painted.push(d), linked: (on) => linked.push(on) });
+  const load = live({ url: '/u', paint: (d) => painted.push(d), linked: (on) => linked.push(on) });
   await tick();
   assert.deepEqual(timers.map((t) => t.ms), [LOAD_LIMIT]);
   assert.deepEqual(linked, []);

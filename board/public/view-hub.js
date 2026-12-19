@@ -2,7 +2,7 @@
 // prompts of sessions that own no board, Health, Integrations (readiness.mjs words), each site's health and board links
 // with the New strip after the boards, then hub settings summary rows ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)). Health carries the Keep awake toggle, and Linear's and Slack's Integrations rows
 // a button that opens their key modal ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)). The Hub row carries Restart hub while the hub runs older code than its files. Health comes from GET /_hub/api/hub.
-// Its data refreshes every 30 seconds while it shows (hub-kit.js live). Hub settings › Devices' Show PIN opens Sign in a
+// Its data refreshes on the hub's signal while it shows (hub-kit.js live). Hub settings › Devices' Show PIN opens Sign in a
 // device, a dialog over that modal with the hub's address and a 60-second PIN for another device to type
 // (docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md,
 // docs/adr/2026-11-19-0630-the-pin-page-signs-in-at-the-eighth-digit-and-devices-holds-sign-in-a-device.md).
@@ -340,9 +340,9 @@ ${BoardNewTask.markup()}`,
           try {
             const r = await fetch('/_hub/api/hub', { cache: 'no-store', headers: { accept: 'application/json' } });
             if (!r.ok) continue;
-            last = await r.json();
+            const data = await r.json();
             stalled = false;
-            if (B.alive()) paint();
+            answers.offer(data);
             if (last.update?.pull?.state === 'failed' || last.version !== from) break;
           } catch { /* the hub is down while it restarts */ }
         }
@@ -446,10 +446,8 @@ ${BoardNewTask.markup()}`,
       });
       const foot = B.$('.hub-foot');
       B.on(foot, 'click', (e) => { if (e.target.closest?.('[data-check-update]')) checkUpdate(); });
-      B.on(foot, 'change', async (e) => {
-        if (!e.target.matches?.('[data-auto-update]')) return;
-        await fetch('/_hub/settings/auto-update', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ auto_update: e.target.checked ? 'on' : 'off' }) });
-        load();
+      B.on(foot, 'change', (e) => {
+        if (e.target.matches?.('[data-auto-update]')) answers.save(e.target, '/_hub/settings/auto-update', new URLSearchParams({ auto_update: e.target.checked ? 'on' : 'off' }), { answered: settled });
       });
       // The Claude login row (HubUI.loginRow; hub/claude-reauth.mjs runs the login). It sits outside .hub-status, and the
       // page's repaint leaves it be while its steps are open, so a refresh never drops a pasted code. Open sign-in steps
@@ -504,13 +502,31 @@ ${BoardNewTask.markup()}`,
       B.on(loginBox, 'input', (e) => { if (e.target.matches?.('.login-code')) login.code = e.target.value; });
       // A #keep-awake link scrolls to Health's Keep awake row once it is drawn.
       let scrollToAwake = ctx.view?.hash === '#keep-awake';
+      // A save's control keeps its spinner until the save ends, which draws the page (hub-kit.js answers).
       const paint = () => {
-        if (!last) return;
+        if (!last || answers.saving()) return;
         if (!login.step || !loginBox.innerHTML) paintLogin();
         main.innerHTML = html(last, { flash, prompts, restartingHub, unsent: unsentRows(), open: B.store.get('lanes', {}) });
         foot.innerHTML = footer(last, shownUpdate());
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }
       };
+      const answers = HubKit.answers(B, {
+        url: '/_hub/api/hub',
+        shown: () => last,
+        paint(d) {
+          if (!d) { main.innerHTML = '<p class="note">Offline. Is the host awake?</p>'; return; }
+          last = d;
+          if (!B.alive()) return;
+          // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed
+          // send the hub lists after all reached it: it leaves the outbox, and the sends behind it go.
+          const held = (m) => m.failed && d.routed?.some((r) => r.id === m.sendId);
+          if (outbox().some(held)) { setOutbox(outbox().filter((m) => !held(m))); flush(); }
+          B.drafts.take(d.drafts);
+          paint();
+          if (d.update?.pull?.state === 'pulling') followPull();
+          badge(Number(d.total) || 0);
+        },
+      });
       const prompts = PromptAnswers.wire(B, {
         list: () => last?.prompts || [],
         paint,
@@ -518,37 +534,41 @@ ${BoardNewTask.markup()}`,
         after: () => load(),
       });
       // The settings whose answer is /_hub/api/hub's JSON, which repaints the page in place.
-      const REPAINTS = ['/_hub/settings/codex', '/_hub/settings/claude-model', '/_hub/settings/orchestrator-model', '/_hub/settings/auto-build', '/_hub/settings/auto-review', '/_hub/settings/auto-merge', '/_hub/settings/stage-splits', '/_hub/settings/auto-close', '/_hub/settings/auto-implement', '/_hub/settings/pull-issues', '/_hub/settings/linear-mirror',
+      const REPAINTS = ['/_hub/settings/keep-awake', '/_hub/settings/codex', '/_hub/settings/claude-model', '/_hub/settings/orchestrator-model', '/_hub/settings/auto-build', '/_hub/settings/auto-review', '/_hub/settings/auto-merge', '/_hub/settings/stage-splits', '/_hub/settings/auto-close', '/_hub/settings/auto-implement', '/_hub/settings/pull-issues', '/_hub/settings/linear-mirror',
         '/_hub/settings/tasks-in-progress', '/_hub/settings/serves', '/_hub/settings/land-tests', '/_hub/settings/test-minutes', '/_hub/settings/builders-normal-priority', '/_hub/settings/tests-normal-priority','/_hub/settings/pause-at', '/_hub/settings/keep-going'];
       // Whether a submit to action is Pull in issues' default turned on from Off, which asks first (below).
       const pullAsks = (action) => action === '/_hub/settings/pull-issues' && last?.boardDefaults?.auto?.find((v) => v.name === 'pull_issues')?.value === 'off';
-      const forms = HubKit.forms(B, {
-        accepts: (action, form) => !pullAsks(action) && ([...REPAINTS, '/_hub/settings/keep-awake'].includes(action) || Boolean(form?.closest?.('.hold-banner'))),
-        answer(out, action) {
-          if (REPAINTS.includes(action)) {
-            last = out; flash = null; paint();
-            if (action.endsWith('/keep-going')) {
-              const { kind, until } = out.pause.banner;
-              B.toast(kind === 'going' ? `Keep going: work runs past the buffer until ${BoardUI.usageClock(until)}.`
-                : kind === 'near-going' ? `Keep going: tasks in progress back to the full cap until ${BoardUI.usageClock(until)}.`
-                : kind === 'near' ? 'Stopped: parallel tasks in progress are reduced again.' : 'Stopped: new work waits again.');
-            }
-          } else { flash = null; load(); settings.B.refreshSettings?.(); }
-          ctx.sidebarChanged?.();
+      const settled = (out, action) => {
+        flash = null;
+        if (action.endsWith('/keep-going')) {
+          const { kind, until } = out.pause.banner;
+          B.toast(kind === 'going' ? `Keep going: work runs past the buffer until ${BoardUI.usageClock(until)}.`
+            : kind === 'near-going' ? `Keep going: tasks in progress back to the full cap until ${BoardUI.usageClock(until)}.`
+            : kind === 'near' ? 'Stopped: parallel tasks in progress are reduced again.' : 'Stopped: new work waits again.');
+        }
+        ctx.sidebarChanged?.();
+      };
+      HubKit.forms(B, {
+        answers,
+        accepts: (action, form) => !pullAsks(action) && (REPAINTS.includes(action) || Boolean(form?.closest?.('.hold-banner'))),
+        // The hold banner's End answers with the settings' JSON, so this page loads its own before the wait ends.
+        land(out, action) {
+          if (REPAINTS.includes(action)) return answers.offer(out);
+          settings.B.takeSettings(out);
+          return load();
         },
-        fail(message) { flash = { text: message, error: true }; paint(); },
+        answered: settled,
       });
       // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: Pull in issues turned on from Off
       // first counts the open issues the boards taking the default would file (GET /_hub/api/issue-backlog), asks whether
-      // to pull them all or only new ones, and posts the choice with the answer as from, repainting as HubKit.forms
-      // would; Cancel sends nothing. HubKit.forms leaves that form to it while the default is Off.
+      // to pull them all or only new ones, and saves the choice with the answer as from; Cancel sends nothing.
+      // HubKit.forms leaves that form to it while the default is Off.
       B.on(B.root, 'submit', async (e) => {
         const form = e.target;
         const value = e.submitter?.value;
         if (!pullAsks(form.getAttribute?.('action'))) return;
         e.preventDefault();
         if (!value || value === 'off') return;
-        const fail = (text) => { flash = { text, error: true }; paint(); };
         let from;
         try {
           const r = await fetch(`/_hub/api/issue-backlog?mode=${value}`, { headers: { accept: 'application/json' } });
@@ -560,32 +580,16 @@ ${BoardNewTask.markup()}`,
           from = !count ? 'all' : await BoardDialogs.choose(`Pull in ${n} open issue${one ? '' : 's'}?`,
             `${n} open issue${one ? '' : 's'} on ${boards.map((r) => `/${r}`).join(', ')} ${one ? 'is' : 'are'} on no task${value === 'assigned' ? ' and assigned to you' : ''}. Pull them all in now, or only issues opened from now on?`,
             [{ value: 'all', label: `Pull all ${n}` }, { value: 'now', label: 'Only new ones' }]);
-        } catch (err) { if (B.alive()) fail(`Couldn’t count the open issues: ${err.message}`); return; }
+        } catch (err) { if (B.alive()) { flash = { text: `Couldn’t count the open issues: ${err.message}`, error: true }; paint(); } return; }
         if (!from || !B.alive()) return;
-        try {
-          const post = fetch('/_hub/settings/pull-issues', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ value, from }) })
-            .then(async (r) => [r, await r.json().catch(() => null)]);
-          const [r, out] = await BoardUI.waitOn(e.submitter, post, { group: form.querySelectorAll('button') });
-          if (!B.alive()) return;
-          if (r.ok && out) { last = out; flash = null; paint(); } else fail(out?.error || 'Could not save. Is the host awake?');
-        } catch { if (B.alive()) fail('Could not save. Is the host awake?'); }
+        await answers.save(e.submitter, '/_hub/settings/pull-issues', new URLSearchParams({ value, from }), { group: form.querySelectorAll('button'), answered: settled });
       });
       HubKit.holdUntilLive(B, () => !answered);
       const load = HubKit.live(B, {
-        url: () => '/_hub/api/hub',
-        paint(d) {
-          if (!d) { if (!last) main.innerHTML = '<p class="note">Offline. Is the host awake?</p>'; return; }
-          last = d;
-          // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed
-          // send the hub lists after all reached it: it leaves the outbox, and the sends behind it go.
-          const held = (m) => m.failed && d.routed?.some((r) => r.id === m.sendId);
-          if (outbox().some(held)) { setOutbox(outbox().filter((m) => !held(m))); flush(); }
-          B.drafts.take(d.drafts);
-          paint();
-          if (d.update?.pull?.state === 'pulling') followPull();
-          badge(Number(d.total) || 0);
-        },
-        busy: () => forms.busy() || Boolean(root.querySelector('[data-dirty]')) || Boolean(root.querySelector('dialog[open]')),
+        answers,
+        signal: ctx.signal,
+        streaming: ctx.streaming,
+        busy: () => Boolean(root.querySelector('[data-dirty], dialog[open]')),
         linked: linkChanged,
       });
       paint();

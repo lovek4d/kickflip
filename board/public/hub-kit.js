@@ -4,32 +4,86 @@
 (function () {
   const age = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
 
-  // Paints url()'s JSON with paint(data) now and every `every` ms while the view shows, as the header's time says; a
-  // refresh waits while busy() or the page is hidden, and the time then says how old the data is. The header's refresh
-  // button loads at once. The last answer, saved with this page's build in BoardUI.pageCopy under url(), paints at once
-  // while the first load is out, its time saying how old it is (docs/adr/2026-11-17-1700-the-hub-page-paints-its-last-answer-at-once.md).
-  // paint(null) means the first load failed with no saved answer to show. linked(online) hears whether each load
-  // reached the host, the first one marking the live answer in or out. → load()
-  function live(B, { url, paint, busy = () => false, every = 30000, linked = () => {} }) {
+  const FAILED = 'Could not save. Is the host awake?';
+  // One view's answers from url, each stamped by the hub in the order it read them (hub/views.mjs nextStamp): whichever
+  // way one arrives, a load or a save, the page draws it and its copy in BoardUI.pageCopy keeps it only when none newer
+  // shows ([The hub page shows the newest answer by the hub's stamp](../../docs/adr/2026-12-18-1810-the-hub-page-shows-the-newest-answer-by-the-hubs-stamp.md)).
+  // shown() → the answer the view holds; paint(data) takes one into it, and draws it unless the view is gone; toast(text)
+  // says why a save failed.
+  //   offer(data)   takes a live answer → a promise that its copy is saved
+  //   keep()        saves the view's answer to the copy, after a save that answered with only part of it
+  //   save(control, action, body, {group, land, answered})   posts the form body for JSON while control waits (ui.js
+  //                 waitOn), group's other buttons disabled; one at a time. land(out) takes the hub's answer, offer by
+  //                 default, then answered(out, action) runs while the view shows. The wait ends on the newest answer drawn, one that landed
+  //                 meanwhile included; a failed save draws the old value back and toasts. → a promise of the end
+  //   saving()      true while a save is out; onRest(fn) calls fn as each ends
+  function answers(B, { url, shown, paint, toast = B.toast }) {
+    const build = document.documentElement.dataset.build;
+    let saving = false;
+    // The newest answer that landed during a save, drawn as it ends.
+    let held = null;
+    let rested = () => {};
+    const older = (data, than) => data.stamp < than?.stamp;
+    const keep = () => BoardUI.pageCopy.saveAnswer(url, build, shown());
+    function offer(data) {
+      if (older(data, held ?? shown())) return Promise.resolve();
+      if (saving) held = data; else paint(data);
+      return BoardUI.pageCopy.saveAnswer(url, build, data);
+    }
+    function save(control, action, body, { group = [], land = offer, answered = (_out, _action) => {} } = {}) {
+      if (saving) return Promise.resolve();
+      saving = true;
+      const work = async () => {
+        let failed = null;
+        try {
+          const r = await fetch(action, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
+          const out = await r.json().catch(() => null);
+          if (r.ok && out) { await land(out); if (B.alive()) answered(out, action); } else failed = out?.error || FAILED;
+        } catch { failed = FAILED; }
+        saving = false;
+        const newest = held ?? shown();
+        held = null;
+        if (newest) paint(newest);
+        if (failed && B.alive()) toast(failed);
+        rested();
+      };
+      return BoardUI.waitOn(control, work(), { group });
+    }
+    return { url, shown, paint, offer, keep, save, saving: () => saving, onRest: (fn) => { rested = fn; } };
+  }
+
+  // Loads answers' url (above) now and on each of the hub's signals, one at once after a save anywhere and one every 15 s
+  // (hub/stream.mjs): signal(fn) subscribes, as the shell hands a view, and calls fn too when a dropped stream reopens.
+  // While streaming() is false the page's down-check loads in its place. A signal while the page is hidden, busy(),
+  // saving or loading waits until it is not, the header's time then saying how old the data is. The header's refresh
+  // button loads at once. The last answer, this build's copy, paints at once while the first load is out, its time saying
+  // how old it is (docs/adr/2026-11-17-1700-the-hub-page-paints-its-last-answer-at-once.md). paint(null) means a load
+  // failed with no answer to show. linked(online) hears whether each load reached the host, the first one marking the
+  // live answer in or out. → load()
+  function live(B, { answers, signal, streaming = () => false, busy = () => false, linked = (_online) => {} }) {
+    const { url, shown, paint } = answers;
     const refresh = B.$('#refresh');
     const status = B.$('#status');
     let at = 0;
     let loaded = false;
-    let painted = false;
+    let loading = 0;
+    let missed = false;
     const build = document.documentElement.dataset.build;
-    const saved = BoardUI.pageCopy.read(url()).then((c) => {
+    const saved = BoardUI.pageCopy.read(url).then((c) => {
       if (!build || c?.body?.build !== build || !B.alive() || loaded) return;
-      painted = true;
-      paint(c.body.data);
+      const { data } = c.body;
+      if (!shown() || data.stamp > shown().stamp) paint(data);
       if (status) status.textContent = age(Date.now() - Date.parse(c.savedAt));
     });
     async function load() {
+      missed = false;
+      loading++;
       if (refresh) refresh.disabled = true;
       refresh?.classList.add('spinning');
       const timeout = new AbortController();
       const stopTimer = B.later(B.loadTimeout, () => timeout.abort());
       try {
-        const r = await fetch(url(), { cache: 'no-store', signal: timeout.signal, headers: { accept: 'application/json' } });
+        const r = await fetch(url, { cache: 'no-store', signal: timeout.signal, headers: { accept: 'application/json' } });
         if (!r.ok) throw new Error(String(r.status));
         const data = await r.json();
         stopTimer();
@@ -38,15 +92,14 @@
         globalThis.AppShell?.codeSeen?.(r.headers?.get('x-hub-code'));
         await saved;
         if (!B.alive()) return;
-        paint(data);
-        BoardUI.pageCopy.saveAnswer(url(), build, data);
+        answers.offer(data);
         linked(true);
         if (status) status.textContent = 'now';
       } catch {
         stopTimer();
         if (!B.alive()) return;
         linked(false);
-        if (!loaded && !painted) paint(null);
+        if (!shown()) paint(null);
         if (status) status.innerHTML = BoardUI.statusLine(undefined, { link: 'offline' });
       }
       loaded = true;
@@ -55,14 +108,25 @@
       const gear = B.$('#settingsLink');
       gear?.removeAttribute('aria-disabled');
       gear?.removeAttribute('tabindex');
+      loading--;
+      freed();
     }
-    B.on(refresh, 'click', load);
-    const tick = () => {
-      if (document.hidden || busy()) { if (at && status) status.textContent = age(Date.now() - at); return; }
+    function signalled() {
+      if (document.hidden || loading || answers.saving() || busy()) {
+        missed = true;
+        if (at && status) status.textContent = age(Date.now() - at);
+        return;
+      }
       load();
-    };
-    B.tick(tick, every / 15000);
-    B.on(document, 'visibilitychange', () => { if (!document.hidden && Date.now() - at >= every) tick(); });
+    }
+    const freed = () => { if (missed) signalled(); };
+    answers.onRest(freed);
+    B.on(refresh, 'click', load);
+    // A dialog's close event doesn't bubble.
+    B.on(B.root, 'close', freed, true);
+    B.on(document, 'visibilitychange', () => { if (!document.hidden) signalled(); });
+    if (signal) B.own(signal(signalled));
+    B.whileDown(streaming, signalled);
     load();
     return load;
   }
@@ -89,35 +153,21 @@
     B.on(B.root, 'submit', hold, true);
   }
 
-  const FAILED = 'Could not save. Is the host awake?';
-  // Every form in the view that posts to /_hub/ posts for JSON in place of loading a page: answer(body, action) takes
-  // the hub's answer, fail(message) a refusal. A checkbox marked data-submit saves on change, and a time input marked
+  // Every form in the view that posts to /_hub/ saves through answers.save (above) in place of loading a page, which
+  // takes land and answered; the control that waits is the tapped button, or else the form's toggle or field, and the
+  // form's other buttons are the setting's other choices. A checkbox marked data-submit saves on change, and a time input marked
   // data-autosave once its picker closes, so turning an iOS wheel doesn't save each value it passes. accepts(action, form)
   // limits it to some of those forms, since the Hub page and its hub settings each wire their own over one root.
-  // While a post is out its control waits (ui.js waitOn): the tapped button, or else the form's toggle or field, with
-  // the form's other buttons, the setting's other choices, disabled.
-  // → {busy()}, true while a post is out
-  function forms(B, { answer, fail, accepts = () => true }) {
-    let sending = false;
-    B.on(B.root, 'submit', async (e) => {
+  function forms(B, { answers, land, answered, accepts = () => true }) {
+    B.on(B.root, 'submit', (e) => {
       if (e.defaultPrevented) return;
       const form = e.target;
       const action = form.getAttribute?.('action') || '';
       if (!action.startsWith('/_hub/') || !accepts(action, form)) return;
       e.preventDefault();
-      if (sending) return;
       const body = new URLSearchParams(new FormData(form));
       if (e.submitter?.name) body.append(e.submitter.name, e.submitter.value);
-      sending = true;
-      const post = fetch(action, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body })
-        .then(async (r) => [r, await r.json().catch(() => null)]);
-      try {
-        const [r, out] = await BoardUI.waitOn(e.submitter || form.querySelector('input:not([type="hidden"]), select'), post, { group: form.querySelectorAll('button') });
-        if (!B.alive()) return;
-        if (r.ok && out) answer(out, action); else fail(out?.error || FAILED);
-      } catch {
-        if (B.alive()) fail(FAILED);
-      } finally { sending = false; }
+      return answers.save(e.submitter || form.querySelector('input:not([type="hidden"]), select'), action, body, { group: form.querySelectorAll('button'), land: land && ((out) => land(out, action)), answered });
     });
     const save = (el) => { if (el.value && el.value !== el.defaultValue && el.checkValidity()) el.form.requestSubmit(); };
     B.on(B.root, 'change', (e) => {
@@ -130,7 +180,6 @@
       const el = e.target;
       if (el.matches?.('input[data-autosave]') && accepts(el.form?.getAttribute('action') || '', el.form)) save(el);
     });
-    return { busy: () => sending };
   }
 
   // This device's push subscription, as HubUI.deviceRow shows it: Turn on subscribes, Test sends a test push, and each
@@ -271,5 +320,5 @@
     return { painted: () => { for (const input of B.root.querySelectorAll('[data-dur-at]')) customBounds(input, true); } };
   }
 
-  globalThis.HubKit = { live, holdUntilLive, forms, device, durationPicker, durationPickers };
+  globalThis.HubKit = { answers, live, holdUntilLive, forms, device, durationPicker, durationPickers };
 })();

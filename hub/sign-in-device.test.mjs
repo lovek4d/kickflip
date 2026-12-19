@@ -47,7 +47,7 @@ test('Show PIN opens Sign in a device on the PIN and the address, drains to oran
     HubSettings: { markup: () => '<button type="button" class="btn" data-pin-open>Show PIN</button>', create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, header: ({ navAfter }) => `<header class="top"><nav class="nav">${navAfter}</nav></header>` },
     PromptAnswers: { wire: () => ({}) },
-    HubKit: { holdUntilLive() {}, forms: () => ({}), live: () => () => {} },
+    HubKit: { holdUntilLive() {}, forms() {}, answers: () => ({}), live: () => () => {} },
     fetch: async (url, opts = {}) => {
       calls.push([opts.method || 'GET', url, Boolean(opts.keepalive)]);
       if (url === '/_hub/pins' && opts.method === 'POST') {
@@ -135,8 +135,8 @@ async function devicesSheet(state) {
     BoardDialogs: { fitSheet: () => () => {} }, AppRouter: { urlOf: () => '/_hub/', viewOf: () => ({}) },
     BoardUI: { ...BOARD_UI, ago: (iso) => AGES[iso] },
     BoardView: { page: (el, site, run) => { const b = B(el); run(b); return b; } },
-    HubKit: { durationPicker: () => '', durationPickers: () => ({ painted() {} }), forms: () => ({ busy: () => false }),
-      device: () => ({ state: () => null, ready: Promise.resolve(), busy: () => false }), live: (b, opts) => { live = opts; return () => {}; } },
+    HubKit: { durationPicker: () => '', durationPickers: () => ({ painted() {} }), forms() {}, answers: (b, opts) => ({ ...opts, saving: () => false }),
+      device: () => ({ state: () => null, ready: Promise.resolve(), busy: () => false }), live: (b, opts) => { live = { paint: opts.answers.paint, linked: opts.linked }; return () => {}; } },
     fetch: async (url, opts = {}) => {
       calls.push([opts.method || 'GET', url]);
       if (url === '/_hub/devices') return { ok: true, json: async () => ({ devices: state.devices, blocked: state.blocked }) };
@@ -154,6 +154,7 @@ async function devicesSheet(state) {
   root.innerHTML = context.HubSettings.markup();
   context.HubSettings.create(root, '/_hub', { view: { hash: '#devices' } });
   live.paint({ ...settingsView({ now: NOW, st: { settings: DEFAULTS, hold: hold(NOW, DEFAULTS), count: 0, nextFlushAt: flushAt(NOW, DEFAULTS) } }), reviewers: [] });
+  live.linked(true);
   await settle();
   return { root, calls, click };
 }

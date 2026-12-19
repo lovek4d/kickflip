@@ -90,9 +90,8 @@
 //                     (303 to ?refused=snooze). Custom posts a UTC ISO date-time; durationEnd refuses an end not
 //                     after now or more than 30 days on.
 //   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Notifications › Reminders (its Cancel)
-//   /_hub/settings/keep-awake POST keep_awake=on (anything else, or nothing, is off) → /_hub/api/settings's JSON, or
-//                     409 {error} off macOS (awake.mjs)
-//   /_hub/settings/auto-update POST auto_update=on (anything else, or nothing, is off) → /_hub/api/settings's JSON; stored as autoUpdate: false
+//   /_hub/settings/keep-awake POST keep_awake=on (else off) → /_hub/api/hub's JSON, or 409 {error} off macOS (awake.mjs)
+//   /_hub/settings/auto-update POST auto_update=on (else off) → /_hub/api/hub's JSON; stored as autoUpdate: false
 //   /_hub/settings/hub-pause POST pause=<usage-gate.mjs pauseEnd choice | off> → Pause hub, then /_hub/api/settings's
 //                     JSON, or 400 {error} for an end past or over 30 days on
 //                     (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md)
@@ -254,7 +253,7 @@ import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrc
 import { ownerTracker } from './presence.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
 import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
-import { capital, hubView, settingsView, SNOOZE_REFUSED } from './views.mjs';
+import { capital, hubView, nextStamp, settingsView, SNOOZE_REFUSED } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -908,7 +907,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // id → the resolvers of the hook's poll held open on it.
   const promptWaiters = new Map();
   function promptChanged(route) {
-    if (route) { needsCache.delete(route); stream.changed(route); } else stream.refresh();
+    if (route) { needsCache.delete(route); stream.changed(route); }
+    stream.refresh();
   }
   async function prunePrompts() {
     const { gone, rulesChanged } = await updatePrompts((store) => {
@@ -1310,10 +1310,12 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const wantsJSON = (req) => /\bapplication\/json\b/.test(req.headers.accept || '');
 
   async function hubData(req) {
+    const stamp = nextStamp();
     await prunePrompts();
     const now = new Date();
     const { data, links, rows, code } = await sidebarState();
     return {
+      stamp,
       ...hubView({
         now, st: queueStatus(now), sidebar: data, rows, links, rules: readHubRules(), integrations: await readiness.rows(),
         code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), landTests: readLandTests(), testMinutes: readTestMinutes(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
@@ -1329,7 +1331,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
-    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
+    return { stamp: nextStamp(), ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
   };
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
@@ -1352,6 +1354,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     };
     const json = wantsJSON(req);
     const p = url.pathname;
+    stream.afterSave(req, res, p);
     // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
     if (p === '/_hub/pins' && req.method === 'POST') {
       let address;
@@ -1639,11 +1642,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         return json ? sendJSON(409, { error: e.message }) : send(409, 'text/plain; charset=utf-8', e.message);
       }
       await awake.apply();
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#keep-awake');
+      return json ? sendJSON(200, await hubData(req)) : redirect(res, '/_hub/#keep-awake');
     }
     if (p === '/_hub/settings/auto-update' && req.method === 'POST') {
       await setAutoUpdate(new URLSearchParams(await readBody(req)).get('auto_update') === 'on');
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/');
+      return json ? sendJSON(200, await hubData(req)) : redirect(res, '/_hub/');
     }
     if (p === '/_hub/settings/hub-pause' && req.method === 'POST') {
       const f = new URLSearchParams(await readBody(req));
@@ -1706,7 +1709,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (e.status !== 400) throw e;
         return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
       }
-      stream.refresh();
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#nightly');
     }
     if (p === '/_hub/settings/rules' && req.method === 'POST') {

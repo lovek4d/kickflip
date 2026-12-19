@@ -122,6 +122,8 @@ window.AppShell = (function () {
         try { d = JSON.parse(e.data); } catch { return; }
         if (typeof d?.route === 'string') { changed(d.route); keepFresh(d.route); }
       });
+      // The hub page's signal (hub/stream.mjs); its views are the ones with no route.
+      cur.addEventListener('hub', () => changed(undefined));
       cur.addEventListener('sidebar', (e) => {
         try { data = JSON.parse(e.data); } catch { return; }
         codeSeen(data.code);

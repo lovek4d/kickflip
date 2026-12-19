@@ -6,13 +6,16 @@
 // whenever that differs from the last one sent: after a board's change, and on the hub's 15 s clock for what no stream reports,
 // such as a site going down or a page's waiting count; and when a board's data/watcher.json is written or removed, since
 // a session's watcher starting or exiting is what the sidebar's listening word follows (boards.mjs listenState); a write that only moves its checks counter wakes nothing.
+// `event: hub`, with no data, tells a shown hub page to read /_hub/api/hub and /_hub/api/settings again: at once after a
+// write that changes what they answer, and on the 15 s clock for what no write reports, such as usage and link health
+// (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md). Every other page ignores it.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
 // targets() → [{route, port}], the boards to hold; sidebar({fresh}) → the sidebar data, fresh naming the routes whose
 // waiting counts to refetch; watched() → [{route, dir}], the boards whose data/watcher.json to watch; watch is fs.watch, which a test replaces.
-// → {handle(req, res), close(), changed(route), refresh(), reconcile()}; the hub's 15 s clock runs refresh() and reconcile()
+// → {handle(req, res), close(), changed(route), refresh(), afterSave(req, res, p), reconcile()}; the hub's 15 s clock runs refresh() and reconcile()
 // (shared/polls.mjs), and the stream's own timer is the ping
 export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_000, settleMs = 300, watch = fs.watch, log = () => {} }) {
   const clients = new Set(); // open responses
@@ -160,12 +163,18 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
     stopHolding();
   }
 
-  // changed(route) passes on a change the board's own stream can't see, such as a pending prompt; refresh() resends
-  // the sidebar when it differs; reconcile() reconnects a board stream that dropped and watches each board's watcher file.
+  const refresh = () => { if (clients.size) { write(event('hub', {})); refreshSidebar(); } };
+
+  // changed(route) passes on a change the board's own stream can't see, such as a pending prompt; refresh() sends the
+  // hub signal, and the sidebar when it differs; reconcile() reconnects a board stream that dropped and watches each board's watcher file.
   return {
     handle, close,
     changed: (route) => { if (clients.size) changed(route); },
     reconcile: () => { if (clients.size) { reconcile(); watchWatchers(); } },
-    refresh: () => { if (clients.size) refreshSidebar(); },
+    refresh,
+    // Runs refresh() once res has answered a write to one of the hub's settings.
+    afterSave(req, res, p) {
+      if (req.method === 'POST' && /^\/_hub\/(settings|push|claude-login)\//.test(p)) res.once('finish', () => { if (res.statusCode < 400) refresh(); });
+    },
   };
 }

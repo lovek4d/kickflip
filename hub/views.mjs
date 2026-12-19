@@ -11,6 +11,12 @@ import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testS
 import { PR_EMOJI, SIGN_OFF_DEFAULT, slackFailureRate, slackNextTry } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
+let stamp = 0;
+// The stamp of an answer of /_hub/api/hub or /_hub/api/settings, taken before it reads any state: each is higher than
+// the last, and the clock keeps it rising across a restart. A page shows only an answer stamped higher than its own
+// ([The hub page shows the newest answer by the hub's stamp](../docs/adr/2026-12-18-1810-the-hub-page-shows-the-newest-answer-by-the-hubs-stamp.md)).
+export const nextStamp = (now = Date.now()) => (stamp = Math.max(stamp + 1, now));
+
 export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const timeOfDay = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return clock(d, d); };

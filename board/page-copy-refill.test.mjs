@@ -1,7 +1,7 @@
 // docs/adr/2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md
 // BoardUI.pageCopy.refill in headless Chrome at 390px over real IndexedDB: the hub page's and its settings' copies
-// from another build are refilled after an update, a copy this build saved is left alone and never asked for, and a
-// copy this build saves while the answer is out stays.
+// from another build are refilled after an update, a copy this build saved is left alone and never asked for, and of two
+// answers the one the hub stamped higher is the copy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -37,11 +37,17 @@ function scenario() {
     await BoardUI.pageCopy.save(URLS[0], { build: 'old', data: { was: 1 } });
     await BoardUI.pageCopy.refill(URLS, 'new', async (u) => { if (u === URLS[0]) throw new Error('down'); return { now: u }; });
     out.failed = await bodies();
-    // The hub page saves while the refill's answer is out: its newer one stays.
-    await wipe();
-    await BoardUI.pageCopy.save(URLS[0], { build: 'old', data: { was: 1 } });
-    await BoardUI.pageCopy.refill([URLS[0]], 'new', async () => { await BoardUI.pageCopy.saveAnswer(URLS[0], 'new', { live: 1 }); return { late: 1 }; });
-    out.raced = await bodies();
+    // The hub page saves while the refill's answer is out: the one the hub stamped higher stays, whichever lands last.
+    const raced = async (live, late) => {
+      await wipe();
+      await BoardUI.pageCopy.save(URLS[0], { build: 'old', data: { stamp: 99 } });
+      await BoardUI.pageCopy.refill([URLS[0]], 'new', async () => { await BoardUI.pageCopy.saveAnswer(URLS[0], 'new', { stamp: live }); return { stamp: late }; });
+      return (await bodies())[URLS[0]];
+    };
+    out.raced = [await raced(2, 1), await raced(1, 2)];
+    // Two saves at once, the older one last.
+    await Promise.all([BoardUI.pageCopy.saveAnswer(URLS[0], 'new', { stamp: 4 }), BoardUI.pageCopy.saveAnswer(URLS[0], 'new', { stamp: 3 })]);
+    out.crossed = (await bodies())[URLS[0]];
     out.width = innerWidth;
   })().catch((e) => { out.error = String(e?.stack || e); }).finally(() => {
     document.body.append(Object.assign(document.createElement('pre'), { id: 'probe', textContent: JSON.stringify(out) }));
@@ -81,5 +87,6 @@ test("after an update the refill saves the hub page's and settings' answers, lea
   assert.deepEqual(got.kept.bodies, got.refilled.bodies);
   assert.deepEqual(got.failed['/_hub/api/hub'], { build: 'old', data: { was: 1 } });
   assert.deepEqual(got.failed['/_hub/api/settings'], { build: 'new', data: { now: '/_hub/api/settings' } });
-  assert.deepEqual(got.raced['/_hub/api/hub'], { build: 'new', data: { live: 1 } });
+  assert.deepEqual(got.raced, [{ build: 'new', data: { stamp: 2 } }, { build: 'new', data: { stamp: 2 } }]);
+  assert.deepEqual(got.crossed, { build: 'new', data: { stamp: 4 } });
 });

@@ -43,18 +43,25 @@
     save: (url, body) => copyStore('pages', 'readwrite', (store) => store.put({ savedAt: new Date().toISOString(), body }, url)).catch(() => {}),
     read: (url) => copyStore('pages', 'readonly', (store) => store.get(url)).then((c) => (typeof c?.savedAt === 'string' ? c : null), () => null),
     // A copy of one answer, {build, data}: the one shape the hub page, its settings (HubKit.live) and Board settings
-    // (settings-answers.js) read and save.
-    saveAnswer: (url, build, data) => pageCopy.save(url, { build, data }),
+    // (settings-answers.js) read and save. An answer the hub stamped lower than this build's copy is older (hub/views.mjs
+    // nextStamp) and leaves it; read and written in one transaction, so two saves can't cross.
+    saveAnswer: (url, build, data) => copyStore('pages', 'readwrite', (store) => {
+      const was = store.get(url);
+      was.onsuccess = () => {
+        const copy = was.result?.body;
+        if (copy?.build === build && data.stamp < copy.data?.stamp) return;
+        store.put({ savedAt: new Date().toISOString(), body: { build, data } }, url);
+      };
+      return was;
+    }).catch(() => {}),
     // Saves each of urls' answer, from get(url) as syncCopy takes it, where the copy is missing or another build's, so
-    // the page opens drawn after an update (shell.js). A failed answer leaves its copy as it was, and a copy this build
-    // saved while the answer was out stays.
+    // the page opens drawn after an update (shell.js). A failed answer leaves its copy as it was.
     async refill(urls, build, get) {
-      const current = async (url) => (await pageCopy.read(url))?.body?.build === build;
       for (const url of urls) {
-        if (await current(url)) continue;
+        if ((await pageCopy.read(url))?.body?.build === build) continue;
         let data;
         try { data = await get(url); } catch { continue; }
-        if (!(await current(url))) await pageCopy.saveAnswer(url, build, data);
+        await pageCopy.saveAnswer(url, build, data);
       }
     },
   };

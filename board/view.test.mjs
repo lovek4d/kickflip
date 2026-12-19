@@ -1558,7 +1558,224 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   view.unmount();
 });
 
-test("the hub page and Hub Settings, Overnight work among them, mounted then unmounted, load their data from the hub's API, refresh it on an interval and leave no listener or interval behind", async () => {
+// A hub answering /_hub/api/hub and /_hub/api/settings from one state, each answer stamped as it starts reading, as
+// hub/hub.mjs does, with its stream's hub signal to every page open on it. A load is answered at once, or waits in loads
+// while held; a save waits in saves for the test to take(), refuse(error) or lose() it.
+function stampedHub() {
+  const choices = (on) => ['half', 'auto', 'off'].map((value) => ({ value, label: value, on: value === on }));
+  const state = { awake: false, auto: true, weekends: false };
+  /** @type {any} */
+  const hub = { state, stamp: 1000, held: false, streaming: true, loads: [], saves: [], asked: [], signals: new Set() };
+  const answers = {
+    '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
+      usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
+      pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } }),
+    '/_hub/api/settings': () => ({ devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: state.weekends, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [], snooze: { choices: [] } }),
+  };
+  const read = (url) => ({ stamp: ++hub.stamp, ...answers[url]() });
+  const reply = (status, body) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => structuredClone(body) });
+  const of = (action) => (action.endsWith('/notifications') ? '/_hub/api/settings' : '/_hub/api/hub');
+  hub.read = read;
+  hub.fetch = (url, opts = {}) => {
+    if (opts.method === 'POST') {
+      return new Promise((resolve, reject) => hub.saves.push({ url, body: String(opts.body),
+        take(change) { Object.assign(state, change); resolve(reply(200, read(of(url)))); },
+        refuse: (error) => resolve(reply(409, { error })), lose: () => reject(new TypeError('Failed to fetch')) }));
+    }
+    if (!answers[url]) return Promise.resolve(reply(404, {}));
+    hub.asked.push(url);
+    const body = read(url);
+    return hub.held ? new Promise((resolve) => hub.loads.push({ url, release: () => resolve(reply(200, body)) })) : Promise.resolve(reply(200, body));
+  };
+  hub.signal = () => { for (const fn of hub.signals) fn(); };
+  return hub;
+}
+const hubSettle = async () => { for (let i = 0; i < 25; i++) await new Promise((r) => setImmediate(r)); };
+// One device's browser on hub: open() → the hub page as the shell opens it, its saved copies kept between opens.
+function hubDevice(hub) {
+  const page = /** @type {any} */ (fakePage(memoryStorage().localStorage));
+  const { Element } = miniDom(page.Target, page.win.document);
+  Element.prototype.setSelectionRange = () => {};
+  page.win.document.getElementById = () => true;
+  page.win.FormData = class { constructor(form) { return form.querySelectorAll('input[name]').filter((i) => !i.disabled && (i.getAttribute('type') !== 'checkbox' || i.checked)).map((i) => [i.getAttribute('name'), i.value]); } };
+  page.win.indexedDB = memoryIndexedDB();
+  page.win.fetch = hub.fetch;
+  async function open(hash) {
+    const root = page.win.document.body.appendChild(new Element('div'));
+    root.innerHTML = page.win.AppViews.hub.markup();
+    const subscribe = (fn) => { hub.signals.add(fn); return () => hub.signals.delete(fn); };
+    const view = page.win.AppViews.hub.create(root, 'https://mac.ts.net/_hub', { view: { kind: 'hub', hash }, sidebarChanged() {}, signal: subscribe, streaming: () => hub.streaming });
+    view.mount();
+    await hubSettle();
+    const box = (sel) => root.querySelector(sel);
+    return { root, view,
+      leave() { view.unmount(); root.remove(); },
+      toasts: () => root.querySelectorAll('.toast').map((t) => t.textContent),
+      on: (sel) => box(sel).hasAttribute('checked'),
+      waits: (sel) => { const el = box(sel); return el.disabled && el.getAttribute('aria-busy') === 'true' && root.querySelectorAll('.try-spin.tap-beside').length === 1; } };
+  }
+  return { page, open, copy: (url) => page.win.indexedDB.pages.get(url)?.body.data };
+}
+// Each way a hub setting saves: a switch in the hub page's forms, the footer's auto update, and Hub settings' own forms.
+const HUB_SAVES = [
+  { name: 'Keep awake', url: '/_hub/api/hub', box: 'form[action="/_hub/settings/keep-awake"] input[type="checkbox"]', key: 'awake', to: true },
+  { name: 'auto update', url: '/_hub/api/hub', box: '[data-auto-update]', key: 'auto', to: false },
+  { name: 'Weekends', url: '/_hub/api/settings', hash: '#notifications', box: '.settings-modal input[type="checkbox"][data-submit][name="value"]', key: 'weekends', to: true },
+];
+// The owner's tap on setting's switch: the browser flips it, then the page's own handler saves it.
+function flip({ page }, at, setting) {
+  const el = at.root.querySelector(setting.box);
+  el.checked = setting.to;
+  if (el.closest('form')) page.fire(el.closest('.hub-settings') || at.root, 'submit', { target: el.closest('form'), submitter: null });
+  else page.fire(at.root.querySelector('.hub-foot'), 'change', { target: el });
+}
+
+for (const setting of HUB_SAVES) {
+  test(`${setting.name} on the hub page waits, disabled with its spinner, until the hub's answer is drawn and in the copy, so it holds on return before the live answer is in`, async () => {
+    const hub = stampedHub();
+    const device = hubDevice(hub);
+    const at = await device.open(setting.hash);
+    assert.equal(at.on(setting.box), !setting.to);
+    flip(device, at, setting);
+    await hubSettle();
+    assert.equal(at.waits(setting.box), true, 'disabled, with its spinner, while the save is out');
+    hub.saves[0].take({ [setting.key]: setting.to });
+    const saved = hub.stamp;
+    await hubSettle();
+    assert.deepEqual([at.on(setting.box), at.root.querySelector(setting.box).disabled, at.root.querySelectorAll('.tap-beside').length], [setting.to, false, 0]);
+    assert.equal(device.copy(setting.url).stamp, saved, 'the copy is the save’s own answer');
+    at.leave();
+
+    hub.held = true;
+    const back = await device.open(setting.hash);
+    assert.equal(back.on(setting.box), setting.to, 'the return draws the new value while the live answer is out');
+    back.leave();
+  });
+
+  test(`${setting.name} on the hub page: an answer read before the tap and landing during or after the save never brings the old value back`, async () => {
+    for (const landing of ['during', 'after', 'gone']) {
+      const hub = stampedHub();
+      const device = hubDevice(hub);
+      const at = await device.open(setting.hash);
+      hub.held = true;
+      // The modal's own busy rule holds a signal, so the load is the page's ↻.
+      device.page.fire(at.root.querySelector('#refresh'), 'click', { target: at.root.querySelector('#refresh') });
+      flip(device, at, setting);
+      const old = () => hub.loads.filter((l) => l.url === setting.url).forEach((l) => l.release());
+      assert.ok(hub.loads.some((l) => l.url === setting.url));
+      if (landing === 'during') { old(); await hubSettle(); assert.equal(at.waits(setting.box), true, 'a load landing meanwhile leaves the wait'); }
+      if (landing === 'gone') at.leave();
+      hub.saves[0].take({ [setting.key]: setting.to });
+      await hubSettle();
+      old();
+      await hubSettle();
+      if (landing !== 'gone') assert.equal(at.on(setting.box), setting.to, landing);
+      hub.loads.length = 0;
+      const back = await device.open(setting.hash);
+      assert.equal(back.on(setting.box), setting.to, `${landing}: the copy`);
+      back.leave();
+      if (landing !== 'gone') at.leave();
+    }
+  });
+
+  test(`${setting.name} on the hub page goes back to its old value with a toast when the hub refuses or can't be reached`, async () => {
+    for (const { fail, words } of [{ fail: (s) => s.refuse('Keep the Mac on AC power.'), words: 'Keep the Mac on AC power.' }, { fail: (s) => s.lose(), words: 'Could not save. Is the host awake?' }]) {
+      const hub = stampedHub();
+      const device = hubDevice(hub);
+      const at = await device.open(setting.hash);
+      flip(device, at, setting);
+      await hubSettle();
+      fail(hub.saves[0]);
+      await hubSettle();
+      const el = at.root.querySelector(setting.box);
+      assert.deepEqual([at.on(setting.box), Boolean(el.checked), el.disabled], [!setting.to, !setting.to, false]);
+      assert.equal(at.toasts().length, 1);
+      assert.ok(at.toasts()[0].includes(words), at.toasts()[0]);
+      at.leave();
+    }
+  });
+}
+
+test("another device's later change wins over a save, whichever answer lands first, on the page and in its copy", async () => {
+  const [setting] = HUB_SAVES;
+  for (const laterFirst of [true, false]) {
+    const hub = stampedHub();
+    const device = hubDevice(hub);
+    const at = await device.open();
+    flip(device, at, setting);
+    await hubSettle();
+    // The hub takes this save, then the other device's, and answers a load with that later state.
+    const saved = hub.saves[0];
+    const mine = { ...hub.state };
+    hub.held = true;
+    device.page.fire(at.root.querySelector('#refresh'), 'click', { target: at.root.querySelector('#refresh') });
+    await hubSettle();
+    const later = hub.loads.find((l) => l.url === '/_hub/api/hub');
+    // The load above was read after both writes: its stamp is higher, and Keep awake is off again in it.
+    assert.equal(mine.awake, false);
+    const high = hub.stamp;
+    const take = () => { hub.stamp = high - 10; saved.take({ awake: true }); hub.stamp = high; };
+    if (laterFirst) { later.release(); await hubSettle(); assert.equal(at.waits(setting.box), true, 'the spinner rests on the save’s own answer'); take(); } else { take(); await hubSettle(); later.release(); }
+    await hubSettle();
+    assert.equal(at.on(setting.box), false, `later first: ${laterFirst}`);
+    assert.equal(device.copy('/_hub/api/hub').awake.on, false);
+    at.leave();
+  }
+});
+
+test("after the hub restarts, its next answer beats the copy's stamp", async () => {
+  const { nextStamp } = await import('../hub/views.mjs');
+  const before = nextStamp(5000);
+  assert.deepEqual([nextStamp(5000), nextStamp(4000), nextStamp(9000)], [before + 1, before + 2, 9000], 'always rising, a clock set back included');
+  const restarted = await import(new URL('../hub/views.mjs?restarted', import.meta.url).href);
+  assert.ok(restarted.nextStamp(9500) > 9000, 'a new process starts from the clock');
+});
+
+test("two hub pages open on one hub: a change on one shows on the other from the hub's signal alone, and a signal during a save is read once its answer is drawn", async () => {
+  const [awake, auto] = HUB_SAVES;
+  const hub = stampedHub();
+  const devices = [hubDevice(hub), hubDevice(hub)];
+  const [mine, other] = [await devices[0].open(), await devices[1].open()];
+  hub.asked.length = 0;
+  flip(devices[0], mine, awake);
+  hub.saves[0].take({ awake: true });
+  await hubSettle();
+  assert.equal(other.on(awake.box), false);
+  hub.signal();
+  await hubSettle();
+  assert.equal(other.on(awake.box), true);
+
+  flip(devices[0], mine, auto);
+  await hubSettle();
+  hub.asked.length = 0;
+  hub.signal();
+  await hubSettle();
+  assert.equal(hub.asked.filter((u) => u === '/_hub/api/hub').length, 1, 'only the other page reads while this one saves');
+  hub.saves[1].take({ auto: false });
+  await hubSettle();
+  assert.equal(hub.asked.filter((u) => u === '/_hub/api/hub').length, 2, 'the kept signal is read');
+  assert.equal(mine.on(auto.box), false);
+  mine.leave();
+  other.leave();
+  assert.equal(hub.signals.size, 0);
+});
+
+test('the hub page reads on the signal while the stream is up and on the down-check while it is down', async () => {
+  const hub = stampedHub();
+  const device = hubDevice(hub);
+  const at = await device.open();
+  hub.asked.length = 0;
+  for (let i = 0; i < 4; i++) device.page.runIntervals(15000);
+  await hubSettle();
+  assert.deepEqual(hub.asked, [], 'no timer of its own');
+  hub.streaming = false;
+  device.page.runIntervals(15000);
+  await hubSettle();
+  assert.deepEqual([...hub.asked].sort(), ['/_hub/api/hub', '/_hub/api/settings']);
+  at.leave();
+});
+
+test("the hub page and Hub Settings, Overnight work among them, mounted then unmounted, load their data from the hub's API and leave no listener or interval behind", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const urls = [];
   page.win.fetch = (url) => { urls.push(url); return Promise.reject(new Error('offline')); };
@@ -1665,7 +1882,14 @@ function memoryIndexedDB({ broken = false } = {}) {
     transaction(name) {
       const rows = stores.get(name);
       const tx = {};
-      const ask = (fn) => { const req = {}; later(() => { req.result = fn(); tx.oncomplete?.(); }); return req; };
+      // A request made in another's onsuccess keeps the transaction open, so it completes once none is left.
+      let open = 0;
+      const ask = (fn) => {
+        const req = {};
+        open++;
+        later(() => { req.result = fn(); req.onsuccess?.(); if (--open === 0) tx.oncomplete?.(); });
+        return req;
+      };
       tx.objectStore = () => ({ get: (k) => ask(() => structuredClone(rows.get(k))), put: (v, k) => ask(() => { rows.set(k, structuredClone(v)); }) });
       return tx;
     },
@@ -2329,10 +2553,11 @@ test('the shell uses the inline or fetched boot code, adopts the first live code
     assert.equal(region.innerHTML, '', boot);
     win.fetch = async () => new Response(JSON.stringify({ version: 'new' }), { headers: { 'x-hub-code': 'new' } });
     let paints = 0;
-    const live = win.BoardView.page(doc.createElement('div'), '/_hub', (B) => win.HubKit.live(B, {
-      url: () => '/_hub/api/hub',
+    const { BoardView, HubKit } = /** @type {any} */ (win);
+    const live = BoardView.page(doc.createElement('div'), '/_hub', (B) => HubKit.live(B, { answers: HubKit.answers(B, {
+      url: '/_hub/api/hub', shown: () => null,
       paint(data) { assert.equal(data.version, 'new'); assert.ok(region.querySelector('[data-app-reload]')); paints++; },
-    }));
+    }) }));
     live.mount();
     await drain(() => paints, 'the header code check before paint');
     live.unmount();
@@ -2350,6 +2575,33 @@ test('the shell uses the inline or fetched boot code, adopts the first live code
     assert.ok(region.querySelector('[data-app-reload]').disabled);
     page.runTimers(0);
     assert.equal(reloads, 1);
+  }
+});
+
+test("the hub stream's hub event has a shown hub page read again, and a board page asks for nothing on it", async () => {
+  for (const { path, asks } of [{ path: '/_hub/', asks: ['/_hub/api/hub', '/_hub/api/settings'] }, { path: '/shop/', asks: [] }]) {
+    const sources = [];
+    class EventSource {
+      static CLOSED = 2;
+      constructor() { this.readyState = 1; this.listeners = new Map(); sources.push(this); }
+      addEventListener(type, fn) { this.listeners.set(type, fn); }
+      close() { this.readyState = EventSource.CLOSED; }
+    }
+    const asked = [];
+    const { win } = /** @type {any} */ (await shellPage(path, /** @type {any} */ ({ EventSource, realBoards: true, fetch: async (url) => { asked.push(url); throw new Error('offline'); } })));
+    await hubSettle();
+    asked.length = 0;
+    sources[0].listeners.get('hub')({ data: '{}' });
+    await hubSettle();
+    assert.deepEqual(asked.map((u) => new URL(u, 'https://mac.ts.net/').pathname).filter((p) => p !== '/_hub/devices').sort(), asks, path);
+    if (path === '/_hub/') {
+      win.AppShell.open('/shop/');
+      await hubSettle();
+      asked.length = 0;
+      sources[0].listeners.get('hub')({ data: '{}' });
+      await hubSettle();
+      assert.deepEqual(asked, [], 'a hub page left reads nothing');
+    }
   }
 });
 

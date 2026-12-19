@@ -7,7 +7,7 @@
 // opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
 // nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
 // a key's save to land. The rules editor saves through POST /_hub/settings/rules
-// and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes every 30 seconds while nothing is being edited.
+// and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes on the hub's signal while nothing is being edited (hub-kit.js live).
 // A Closed boards row opens that board's detail sheet, stacked on the modal. Its Reopen confirms; its Delete opens a
 // sheet over it asking for the board's title typed exactly. Each then posts to /_hub/reopen-board or /_hub/delete-board
 // while the row reads reopening… or deleting…; a refusal shows under the row with Retry
@@ -161,8 +161,23 @@
       let tokenSlot = null;
       let emojiSlot = null;
       let reviewersSlot = null;
-      const { HubReviewers } = /** @type {any} */ (globalThis);
+      const { HubReviewers, BoardToasts } = /** @type {any} */ (globalThis);
       const pickers = HubKit.durationPickers(B);
+      // The page's own toast would show under the modal, where every setting here is.
+      let toasts = null;
+      B.atUnmount(() => toasts?.destroy());
+      const answers = HubKit.answers(B, {
+        url: '/_hub/api/settings',
+        shown: () => last,
+        paint(d) {
+          if (!d) { top.innerHTML = '<p class="note">Offline. Is the host awake?</p>'; return; }
+          last = d;
+          if (!B.alive()) return;
+          paint();
+        },
+        toast: (text) => (toasts ||= BoardToasts.create(modal)).toast(text),
+      });
+      B.takeSettings = answers.offer;
 
       function paint() {
         if (!last) return;
@@ -179,7 +194,7 @@
           if (tokenSlot) tokenSlot.set(last.linear);
           else {
             tokenSlot = LinearKey.mount(content, { kind: 'linear', state: last.linear,
-              saved(out) { last = out; flash = null; paint(); ctx.sidebarChanged?.(); },
+              saved(out) { flash = null; answers.offer(out); ctx.sidebarChanged?.(); },
               busy: (on) => LinearKey.doneBusy(modal.querySelectorAll('[data-settings-dismiss]'), on) });
           }
         } else if (active === 'slack') {
@@ -188,7 +203,7 @@
           if (emojiSlot) emojiSlot.set(last.slackEmoji);
           else {
             content.innerHTML = '<div class="slack-status"></div><div class="slack-emoji"></div>';
-            emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { view: last.slackEmoji, saved: (view) => { last.slackEmoji = view; } });
+            emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { view: last.slackEmoji, saved: (view) => { last.slackEmoji = view; answers.keep(); } });
           }
           const s = last.slack;
           B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', s.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(s.title),
@@ -199,7 +214,7 @@
           else {
             content.innerHTML = '<div class="hub-reviewers"></div>';
             reviewersSlot = HubReviewers.mount(B.$('.hub-reviewers'), { reviewers: last.reviewers,
-              saved(list) { last.reviewers = list; B.$('[data-summary="reviewers"]').textContent = HubReviewers.summary(list); } });
+              saved(list) { last.reviewers = list; answers.keep(); B.$('[data-summary="reviewers"]').textContent = HubReviewers.summary(list); } });
           }
         } else if (active === 'devices') {
           content.innerHTML = devices ? deviceRows(devices, { confirming, removing, unblocking }) : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`;
@@ -238,6 +253,7 @@
               if (!r.ok) throw new Error(out.error || 'Could not save. Is the host awake?');
               const n = out.events.length;
               last.rules = out.rules;
+              answers.keep();
               B.$('[data-summary="rules"]').textContent = out.rules.length ? `${out.rules.length} rule${out.rules.length === 1 ? '' : 's'}` : 'None yet';
               rulesJSON = JSON.stringify(out.rules);
               return { rules: out.rules, message: !out.changed ? 'Nothing changed.' : `Saved. Sent to ${n} board${n === 1 ? '' : 's'}${out.failed.length ? `; ${out.failed.length} could not take it.` : '.'}` };
@@ -366,6 +382,7 @@
           const out = await r.json();
           if (!r.ok) throw new Error(out.error || `Could not ${kind} the board.`);
           last.closed = (last.closed || []).filter((b) => b.route !== route);
+          answers.keep();
           ctx.sidebarChanged?.();
           if (kind === 'reopen') flash = { text: 'Board reopened. The hub starts its orchestrator when something waits on it.' };
         } catch (error) { failed[route] = { act: kind, error: error.message || `Could not ${kind} the board. Is the host awake?` }; }
@@ -381,7 +398,8 @@
           devices = { devices: out.devices, blocked: out.blocked };
           devicesOffline = false;
         } catch { devicesOffline = true; }
-        if (B.alive()) paint();
+        // A save draws the page as it ends, its control's spinner left until then.
+        if (B.alive() && !answers.saving()) paint();
       }
       // Lets the blocked client try a PIN again (DELETE /_hub/blocked/<key>); one already unblocked (404) drops off as
       // the list reloads.
@@ -446,27 +464,13 @@
         if (on.checked || await BoardDialogs.confirm(on.dataset.confirm)) on.form.requestSubmit();
         else on.checked = true;
       });
-      const forms = HubKit.forms(B, {
-        answer(out) {
-          last = out;
-          flash = null;
-          paint();
-          ctx.sidebarChanged?.();
-        },
-        fail(message) {
-          flash = { text: message, error: true };
-          paint();
-        },
-      });
+      HubKit.forms(B, { answers, answered() { flash = null; ctx.sidebarChanged?.(); } });
       B.refreshSettings = HubKit.live(B, {
-        url: () => '/_hub/api/settings',
-        paint(d) {
-          if (!d) { if (!last) top.innerHTML = '<p class="note">Offline. Is the host awake?</p>'; return; }
-          last = d;
-          paint();
-          loadDevices();
-        },
-        busy: () => Boolean(pending) || Boolean(removing) || Boolean(unblocking) || device.busy() || forms.busy() || Boolean(root.querySelector('dialog[open], [data-dirty], input:focus, textarea:focus')),
+        answers,
+        signal: ctx.signal,
+        streaming: ctx.streaming,
+        linked(online) { if (online) loadDevices(); },
+        busy: () => Boolean(pending) || Boolean(removing) || Boolean(unblocking) || device.busy() || Boolean(root.querySelector('dialog[open], [data-dirty], input:focus, textarea:focus')),
       });
       paint();
       B.openSettings(ctx.view);
