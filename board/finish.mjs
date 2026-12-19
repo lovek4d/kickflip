@@ -32,7 +32,7 @@ import { blockWordsOf } from './domain.mjs';
 import { builderRepo, worktreePath } from './worktree.mjs';
 import { git } from './git.mjs';
 import { failingOnBase, landTurn, passTests, repoRun } from './test-runs.mjs';
-import { landInTurn, markTested, testedAsIs } from './land.mjs';
+import { landInTurn, markTested, rebaseOnto, testedAsIs } from './land.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
@@ -63,13 +63,22 @@ export async function testHandBack(site, key) {
   const on = remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
   // The base's commit as the hand-back starts, where main's failures are rerun however the base moves meanwhile
   // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
-  const testedOn = git(tree.path, 'rev-parse', on).out;
+  let testedOn = git(tree.path, 'rev-parse', on).out;
   if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return;
   if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
   const report = await testReport(site, key, { phase: 'checking' });
+  // [A hand-back rebases onto its base when its test turn starts](../docs/adr/2026-12-19-0900-a-hand-back-rebases-onto-its-base-when-its-test-turn-starts.md)
+  // In its turn, once the wait is over and main has stopped moving under it, the branch is rebased onto the base as it is
+  // then, the land's own step (land.mjs rebaseOnto), and tested there, so the pass marks a tip the land finds on its base.
+  // A board that opens pull requests tests on origin's base and rebases nothing.
+  const inTurn = (fn) => landTurn((slot) => {
+    if (!remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
+    testedOn = git(tree.path, 'rev-parse', on).out;
+    return fn(slot);
+  }, { report });
   const passed = await passTests(tree.path, {
     runTests: repoRun({ site, base: on }), outcome: 'nothing was handed back; fix them, commit and run builder done again',
-    report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts), turn: (fn) => landTurn(fn, { report }),
+    report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts), turn: inTurn,
   }).catch((e) => {
     if (!e.failsOnBase) throw e;
     console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);

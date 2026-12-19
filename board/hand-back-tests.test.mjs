@@ -53,6 +53,53 @@ test("a build's hand-back runs the tests its land will run: a timer wait in a ne
   assert.equal(itemOf().lane, 'done');
 });
 
+// [A hand-back rebases onto its base when its test turn starts](../docs/adr/2026-12-19-0900-a-hand-back-rebases-onto-its-base-when-its-test-turn-starts.md)
+const QUICK = "import test from 'node:test';\ntest('quick', () => {});\n";
+const started = async (repo) => {
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  commit(boardWorktree(), 'board/quick.test.mjs', QUICK, 'feat: quick\n\nRefs: A1');
+  assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the old name')).code, 0);
+};
+
+test('a branch behind main hands back on main as it is, and its land runs no tests', async () => {
+  const repo = guarded();
+  await started(repo);
+  commit(repo, 'later.txt', 'main moved\n');
+  const handed = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.');
+  assert.equal(handed.code, 0, handed.err);
+  assert.ok(handed.out.includes('rebased me/orch/a1 onto main'), handed.out);
+  assert.equal(git(repo, 'merge-base', '--is-ancestor', 'main', 'me/orch/a1') === '', true);
+  const verified = await onOrch('builder', 'verified', 'w/A1', '--note', 'Checked.');
+  assert.equal(verified.code, 0, verified.err);
+  assert.ok(verified.out.includes('was tested on main as it is now; not testing it again'), verified.out);
+  assert.equal(verified.out.includes('tests passed'), false, verified.out);
+});
+
+test('a branch that conflicts with main is refused before any test runs, naming the files, and nothing is handed back', async () => {
+  const repo = guarded();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  commit(boardWorktree(), 'shared.txt', 'branch\n', 'feat: shared\n\nRefs: A1');
+  assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the old name')).code, 0);
+  commit(repo, 'shared.txt', 'main\n');
+  const refused = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.');
+  assert.equal(refused.code, 1, refused.out);
+  assert.match(refused.err, /rebasing me\/orch\/a1 onto main conflicts in shared\.txt; resolve it in .* and run builder done again/);
+  assert.equal(refused.out.includes('tests passed'), false, refused.out);
+  assert.deepEqual([record().done, record().handed_back, itemOf().next], [undefined, undefined, 'Old']);
+  assert.equal(git(repo, 'for-each-ref', 'refs/kickflip'), '');
+  assert.equal(git(boardWorktree(), 'status', '--porcelain'), '');
+});
+
+test('a branch already on main is not rewritten by its hand-back', async () => {
+  const repo = guarded();
+  await started(repo);
+  const before = git(boardWorktree(), 'rev-parse', 'HEAD');
+  const handed = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.');
+  assert.equal(handed.code, 0, handed.err);
+  assert.equal(handed.out.includes('rebased'), false, handed.out);
+  assert.equal(git(boardWorktree(), 'rev-parse', 'HEAD'), before);
+});
+
 test('a hand-back whose main moved before the land is tested again on main as it is', async () => {
   const repo = guarded();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);

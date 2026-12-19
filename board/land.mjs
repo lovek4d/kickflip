@@ -88,6 +88,23 @@ function landUpstreamMerge(dir, repo, onto, branch, { base, commit }) {
   git(dir, 'reset', '--quiet', '--hard', made.out);
 }
 
+// The worktree dir's branch rebased onto onto (a ref in repo, which base names in messages) when it isn't on it yet, a
+// land's own step and a hand-back's (finish.mjs testHandBack). A conflict is refused, naming the files, with the
+// rebase undone; again is what the refusal tells the builder to run next.
+export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, again }) {
+  if (git(repo, 'merge-base', '--is-ancestor', onto, branch).ok) return;
+  registerMergeDrivers(dir);
+  const rebased = git(dir, 'rebase', '--quiet', onto);
+  if (!rebased.ok) {
+    const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
+    git(dir, 'rebase', '--abort');
+    if (!conflicted.length) fail(`rebasing ${branch} onto ${base} failed: ${rebased.err}`);
+    fail(`rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and ${again}`);
+  }
+  resetCeilings(dir, onto);
+  say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);
+}
+
 // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md
 // The part of a land that runs outside the land lock: the checks, the squash of the branch into one commit (squash),
 // or a Merge upstream task's one merge commit on base (landUpstreamMerge, when commit.upstream names its tag), the rebase
@@ -117,18 +134,7 @@ async function prepareLand(tree, { say = console.log, runTests = repoRun({ site:
   if (commit?.upstream) landUpstreamMerge(dir, repo, onto, branch, { base, commit });
   else squash(dir, repo, onto, branch, { base, commit, title });
 
-  if (!git(repo, 'merge-base', '--is-ancestor', onto, branch).ok) {
-    registerMergeDrivers(dir);
-    const rebased = git(dir, 'rebase', '--quiet', onto);
-    if (!rebased.ok) {
-      const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
-      git(dir, 'rebase', '--abort');
-      if (!conflicted.length) fail(`rebasing ${branch} onto ${base} failed: ${rebased.err}`);
-      fail(`rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and land again`);
-    }
-    resetCeilings(dir, onto);
-    say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);
-  }
+  rebaseOnto(dir, repo, onto, { branch, base, say, again: 'land again' });
 
   const head = git(repo, 'rev-parse', branch).out;
   // The commit base names now, the one the change sits on and is tested on: main's failures are rerun there, however
