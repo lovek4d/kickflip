@@ -164,6 +164,16 @@ export async function markReady({ repo, pr }) {
   if (r.status !== 0) throw new Error(firstLine(r.stderr || `gh exited ${r.status}`));
 }
 
+// Requests login's review on PR pr of repo, as gh's active account. A failure throws with GitHub's reason, refused when
+// GitHub answered that this request can't be made (the status its error body carries), rather than failing to answer it.
+export async function requestReview({ repo, pr, login }) {
+  const r = await ghRun(['api', `repos/${repo}/pulls/${pr}/requested_reviewers`, '-f', `reviewers[]=${login}`], { env: withPath(), timeout: 90_000 });
+  if (r.status === 0) return;
+  let answer = null;
+  try { answer = JSON.parse(r.stdout); } catch {}
+  throw Object.assign(new Error(firstLine(answer?.message || r.stderr || `gh exited ${r.status}`)), { refused: !r.limited && [403, 404, 422].includes(Number(answer?.status)) });
+}
+
 // docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md: a status check rollup lists every run on the head commit, a
 // rerun's replaced ones too, and a check is only its newest run, as GitHub's checks view reads it. A check run is its
 // workflow and name, a status its context; the newest is the latest startedAt, a run not yet started newest of all.
@@ -215,7 +225,8 @@ const AUTHOR = 'author { __typename login }';
 // time, branch, update time and each reviewer's latest state are for the board's badges
 // (docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md). Each inline comment's review folds it into that review's one wait
 // ([A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)).
-const PR_QUERY_FIELDS = 'state isDraft reviewDecision mergeable mergeStateStatus headRefOid title additions deletions changedFiles url mergedAt headRefName updatedAt'
+// The PR's author is for review-requests.mjs, which never asks them.
+const PR_QUERY_FIELDS = `state isDraft reviewDecision mergeable mergeStateStatus headRefOid title additions deletions changedFiles url mergedAt headRefName updatedAt ${AUTHOR}`
   + ` latestReviews(first: 50) { nodes { state ${AUTHOR} } }`
   + ' commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 50) { nodes { __typename ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } } ... on StatusContext { context state createdAt } } } } } } }'
   + ` comments(last: 50) { nodes { databaseId ${AUTHOR} createdAt body url } }`
@@ -403,6 +414,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], log
       view: { state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, mergeable: p.mergeable, mergeStateStatus: p.mergeStateStatus, headRefOid: p.headRefOid,
         statusCheckRollup: (p.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? []).map(restRun),
         title: p.title ?? null, additions: p.additions ?? null, deletions: p.deletions ?? null, changedFiles: p.changedFiles ?? null,
+        author: user(p.author)?.login ?? null,
         approved: (p.latestReviews?.nodes ?? []).some((r) => r.state === 'APPROVED' && r.author?.__typename !== 'Bot'),
         url: p.url ?? null, mergedAt: p.mergedAt ?? null, headRefName: p.headRefName ?? null, updatedAt: p.updatedAt ?? null,
         reviews: Object.fromEntries((p.latestReviews?.nodes ?? []).filter((r) => r.author?.login).map((r) => [r.author.login, r.state])) },

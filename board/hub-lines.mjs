@@ -245,6 +245,9 @@ export const HUB_LINES = {
   // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: the fix run on a red PR (runs.mjs launchFixes).
   'fix-run-started': { tone: 'orange', mark: BUILD, text: ({ pr, failing }) => fit(`PR ${pr} has red CI, so its builder starts a fix: `, failing), longest: { pr: PR } },
   'fix-run-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => fit(`PR ${pr} has red CI, but its fix run couldn't start: `, error), longest: { pr: PR } },
+  // [The hub requests review on GitHub from a PR's reviewers](../docs/adr/2026-12-18-1707-the-hub-requests-review-on-github-from-a-prs-reviewers.md):
+  // a request GitHub refused (hub/review-requests.mjs), its who cut shorter to leave room for the reason.
+  'review-request-refused': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ who, pr, error }) => fit(`Couldn't ask ${String(who).slice(0, WHO_ROOM - 10)} to review PR ${pr}: `, error), longest: { who: 'x'.repeat(WHO_ROOM), pr: PR } },
   // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md: the orchestrator's
   // builder resume, to a running builder (told) or a handed-back one the board resumed (rerun).
   'builder-told': { tone: 'orange', mark: BUILD, detail: ({ text }) => text, text: ({ text }) => fit('Passed to the builder: ', text) },

@@ -5,6 +5,7 @@
 // new feature can't forget one kind. linksOf says whether each link reaches a board, for its Hub links sheet.
 // A board: {route, dir, port, title, kind: 'waves' | 'file', files: [{slug, itemFile}], prs: [{file, id, pr, repo, since}],
 // depPRs: the PRs its open cards are blocked by (depPRsOf),
+// picked: its picked reviewers (shared/reviewer-list.mjs pickedReviewers),
 // githubLogin: board.json github_login or null, reviewers: [name] of its picked reviewers with a Slack member,
 // reviewerLogins: {login: name} of its picks (shared/reviewer-list.mjs pickedReviewers) and its unfinished cards' extras
 // (board/review.mjs reviewersOn) with a GitHub login, owner, watch, filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
@@ -41,6 +42,7 @@ const webDir = () => path.join(os.homedir(), '.claude', 'kickflip');
 export const wavesDir = () => path.join(os.homedir(), '.claude', 'waves');
 const manifestFile = () => path.join(webDir(), 'manifest.json');
 export const githubStateFile = () => path.join(webDir(), 'github-state.json');
+export const reviewRequestsFile = () => path.join(webDir(), 'review-requests.json');
 export const wakeStateFile = () => path.join(webDir(), 'wake-state.json');
 export const suiteStateFile = () => path.join(webDir(), 'suite-state.json');
 export const incomingFilesFile = () => path.join(webDir(), 'incoming-files.json');
@@ -204,7 +206,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
     linearMirror: auto('linear_mirror'),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
-    tickets: cfg.tickets, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(reviewersOn(onCards, picked, list).reviewers), owner: s.owner || null, folder: folderOf(s), watch: boardWatch(s), filter: s.filter || null,
+    tickets: cfg.tickets, picked, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(reviewersOn(onCards, picked, list).reviewers), owner: s.owner || null, folder: folderOf(s), watch: boardWatch(s), filter: s.filter || null,
   };
 }
 

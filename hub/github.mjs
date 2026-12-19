@@ -22,7 +22,8 @@
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md). A Linear board's issue comments are the
 // hub's Linear comment poll's (tickets/linear-comments.mjs). The same query reads the issues of each repo a board's open
 // task's issue or a subscribed session listens to, and each comment on them lands on its task or in the session's feed
-// (tickets/github-comments.mjs, docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md).
+// (tickets/github-comments.mjs, docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md). A PR out of draft has
+// its reviewers' reviews requested on GitHub (review-requests.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
@@ -44,6 +45,7 @@ const PR_ENDED = ['MERGED', 'CLOSED'];
 import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
 import { runMainCI } from './main-ci.mjs';
+import { requestReviews } from './review-requests.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
 import { githubHearings, hearIssueFeeds, issueFeeds, sendIssueReplies } from '../tickets/github-comments.mjs';
@@ -179,6 +181,8 @@ export async function checkGitHub({ every, manifest }) {
     if (!summaries.has(prKey(p))) summaries.set(prKey(p), next);
   }
   if (query) await endDepPRs(boards, raw, failed);
+  // Ahead of auto-merge below, so no request goes to a PR this check merged. A check with no PR to read still runs it.
+  if (query || !distinct.length) await requestReviews(boards, raw, state.prs, failed);
   const events = [];
   const checked = [];
   const undelivered = new Set();

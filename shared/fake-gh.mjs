@@ -24,6 +24,8 @@ export const writeMerge = (dir, n, value) => write(dir, 'merge', n, value);
 const SQUASH_SOURCE = { title: 'feat: the work', body: 'Checked it.', commits: [{ messageBody: 'Refs: A1\nCo-Authored-By: Claude <noreply@anthropic.com>' }] };
 // {error}: gh pr ready <n> fails, printing error.
 export const writeReady = (dir, n, value) => write(dir, 'ready', n, value);
+// {status, message}: a review request for login fails with GitHub's answer; null lets it go through.
+export const writeReviewRequestFail = (dir, login, value) => write(dir, 'review-request-fail', login, value);
 // [{number, headRefName, isCrossRepository}]: the open PRs the GraphQL query lists for repo (owner/name).
 export const writeOpen = (dir, repo, value) => write(dir, 'open', repo, value);
 // [{number, title, url, createdAt, author: {login}, assignees: {nodes: [{login}]}}]: the open issues the GraphQL query lists
@@ -140,6 +142,15 @@ if (args.length === 5 && args[0] === 'pr' && args[1] === 'ready' && /^\\d+$/.tes
   try { refused = JSON.parse(fs.readFileSync(fixture('ready', args[4], args[2]), 'utf8')).error; } catch {}
   if (refused) { console.error(refused); process.exit(1); }
   console.log('✓ Pull request ' + args[4] + '#' + args[2] + ' is marked as "ready for review"');
+  process.exit(0);
+}
+// A review requested with gh api repos/<repo>/pulls/<n>/requested_reviewers -f reviewers[]=<login>: goes through, or
+// answers writeReviewRequestFail's error body as gh does, the body on stdout and its message on stderr.
+if (args.length === 4 && args[0] === 'api' && args[2] === '-f' && args[3].startsWith('reviewers[]=') && /^repos\\/[^/]+\\/[^/]+\\/pulls\\/\\d+\\/requested_reviewers$/.test(args[1])) {
+  let refused = null;
+  try { refused = JSON.parse(fs.readFileSync(path.join(dir, 'review-request-fail', args[3].slice('reviewers[]='.length) + '.json'), 'utf8')); } catch {}
+  console.log(JSON.stringify(refused ?? { number: Number(args[1].split('/')[4]) }));
+  if (refused) { console.error('gh: ' + refused.message + ' (HTTP ' + refused.status + ')'); process.exit(1); }
   process.exit(0);
 }
 // A comment or review-comment reply posted with gh api <endpoint> -f body=…: answers the endpoint as its html_url, or
