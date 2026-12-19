@@ -1,14 +1,15 @@
 // [Every agent run keeps its figures for good](../docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md)
-// What the boards' figures come to over a period, by local day or by week, for one board or several: the report the
-// figures command prints. Each of FIGURES is one figure, {name, rows, sum, lines}: rows(site) is everything the board
-// keeps of it, each row with the local day it counts on; sum(rows) is what rows come to, as the JSON holds it; and
-// lines(sum) says that in text, its first line after the figure's name. A new figure is one more entry: the period, the
-// boards and both outputs are this module's.
+// What the boards' figures, and the owner's devices', come to over a period, by local day or by week, for one board or
+// several: the report the figures command prints. Each of FIGURES is one figure, {name, rows, sum, lines}: rows(site)
+// is everything the board keeps of it, each row with the local day it counts on; sum(rows) is what rows come to, as the
+// JSON holds it; and lines(sum) says that in text, its first line after the figure's name. A new figure is one more
+// entry: the period, the boards and both outputs are this module's.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { itemSources, readJSON } from './files.mjs';
 import { ranFor } from './hub-lines.mjs';
 import { storedUsage } from './orchestrator-usage.mjs';
+import { readJank } from '../hub/jank.mjs';
 import { localDay } from '../shared/retention.mjs';
 
 /** @typedef {import('./stored.d.ts').RunFigures} RunFigures */
@@ -72,7 +73,31 @@ const ORCHESTRATOR = {
   lines: (sum) => (sum.calls ? [[`about ${dollars(sum.cost)} (estimate)${sum.cost_unknown ? ` and ${counted(sum.cost_unknown, 'call')} with no known price` : ''}`, counted(sum.calls, 'call'), tokenWords(sum.tokens)].join(' · ')] : []),
 };
 
+// [The page records its jumps, slow taps and freezes](../docs/adr/2026-12-18-2245-the-page-records-its-jumps-slow-taps-and-freezes.md)
+// By kind, page (with the sheet open on it) and device, the most frequent first, each with its largest event whole.
+const JANK_KINDS = { jump: ['jump', 'px'], tap: ['slow tap', 'ms'], freeze: ['freeze', 'ms'] };
+const JANK = {
+  name: 'jank',
+  rows: (since) => readJank(since).map((e) => ({ ...e, day: localDay(new Date(e.at)) })),
+  sum: (rows) => {
+    const groups = Object.groupBy(rows, (e) => JSON.stringify([e.kind, e.page, e.sheet, e.device]));
+    return {
+      ...Object.fromEntries(Object.keys(JANK_KINDS).map((kind) => [kind, rows.filter((e) => e.kind === kind).length])),
+      by: Object.values(groups).map((events) => {
+        const { day, ...worst } = events.reduce((a, b) => (b.size > a.size ? b : a));
+        return { kind: worst.kind, page: worst.page, sheet: worst.sheet ?? null, device: worst.device, count: events.length, worst };
+      }).sort((a, b) => b.count - a.count || b.worst.size - a.worst.size),
+    };
+  },
+  lines: (sum) => (sum.by.length ? [
+    Object.entries(JANK_KINDS).filter(([kind]) => sum[kind]).map(([kind, [word]]) => counted(sum[kind], word)).join(', '),
+    ...sum.by.map((g) => `${JANK_KINDS[g.kind][0]} · ${g.page}${g.sheet ? ` under ${g.sheet}` : ''} · ${g.device}: ${g.count}, largest ${g.worst.size} ${JANK_KINDS[g.kind][1]}${g.worst.cause ? ` in ${[g.worst.cause.file, g.worst.cause.fn].filter(Boolean).join(' ')}` : ''}`),
+  ] : []),
+};
+
 const FIGURES = [RUNS, ORCHESTRATOR];
+// What the hub keeps of the owner's devices, on no board: rows(since) reads it from that local day on.
+const DEVICE_FIGURES = [JANK];
 
 const dateOf = (day, plus = 0) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d + plus); };
 export const dayAfter = (day, days) => localDay(dateOf(day, days));
@@ -80,43 +105,51 @@ export const dayAfter = (day, days) => localDay(dateOf(day, days));
 const startOf = (day, by) => (by === 'day' ? day : dayAfter(day, -((dateOf(day).getDay() + 6) % 7)));
 
 // What each figure comes to for rows, {<figure>: its rows}, kept to those the days from and to take in.
-const sumsOf = (rows, from, to) => Object.fromEntries(FIGURES.map((f) => [f.name, f.sum(rows[f.name].filter((r) => r.day >= from && r.day <= to))]));
+const sumsOf = (figures, rows, from, to) => Object.fromEntries(figures.map((f) => [f.name, f.sum(rows[f.name].filter((r) => r.day >= from && r.day <= to))]));
 
 // The report over period's days, since and until among them: each board's figures by day or week, oldest first, and
-// their total, then all boards' total. A week cut by since or until counts only the days inside.
+// their total, then all boards' total, and the same of the owner's devices, whichever boards are asked for. A week cut
+// by since or until counts only the days inside.
 /** @param {Board[]} boards @param {Period} period */
 export async function figuresReport(boards, { since, until, by }) {
   const starts = [];
   for (let start = startOf(since, by); start <= until; start = dayAfter(start, by === 'day' ? 1 : 7)) starts.push(start);
+  const over = (figures, rows) => ({
+    periods: starts.map((start) => {
+      const from = start < since ? since : start;
+      const end = by === 'day' ? start : dayAfter(start, 6);
+      const to = end > until ? until : end;
+      return { from, to, ...sumsOf(figures, rows, from, to) };
+    }),
+    total: sumsOf(figures, rows, since, until),
+  });
   const all = Object.fromEntries(FIGURES.map((f) => [f.name, []]));
   const read = [];
   for (const { route, dir } of boards) {
     const rows = Object.fromEntries(await Promise.all(FIGURES.map(async (f) => [f.name, await f.rows(dir)])));
     for (const f of FIGURES) all[f.name].push(...rows[f.name]);
-    read.push({ board: route,
-      periods: starts.map((start) => {
-        const from = start < since ? since : start;
-        const end = by === 'day' ? start : dayAfter(start, 6);
-        const to = end > until ? until : end;
-        return { from, to, ...sumsOf(rows, from, to) };
-      }),
-      total: sumsOf(rows, since, until) });
+    read.push({ board: route, ...over(FIGURES, rows) });
   }
-  return { since, until, by, boards: read, total: sumsOf(all, since, until) };
+  const devices = over(DEVICE_FIGURES, Object.fromEntries(DEVICE_FIGURES.map((f) => [f.name, f.rows(since)])));
+  return { since, until, by, boards: read, total: sumsOf(FIGURES, all, since, until), devices };
 }
 
 // The figures of one stretch of days as text under its heading, and nothing for one with none.
-function linesOf(heading, sums) {
-  const lines = FIGURES.flatMap((f) => f.lines(sums[f.name]).map((line, i) => (i ? `    ${line}` : `  ${f.name}: ${line}`)));
+function linesOf(figures, heading, sums) {
+  const lines = figures.flatMap((f) => f.lines(sums[f.name]).map((line, i) => (i ? `    ${line}` : `  ${f.name}: ${line}`)));
   return lines.length ? [heading, ...lines] : [];
 }
 const span = ({ from, to }) => (from === to ? from : `${from} to ${to}`);
 
-// A report as text: each board's days or weeks that hold a figure and its total, then the total of several boards.
-export function figuresLines({ since, until, boards, total: sum }) {
-  const lines = boards.flatMap(({ board, periods, total: sums }) => {
-    const held = [...periods.flatMap((p) => linesOf(span(p), p)), ...linesOf('total', sums)];
-    return [`${board}, ${span({ from: since, to: until })}`, ...(held.length ? held : ['  no figures'])];
+// A report as text: each board's days or weeks that hold a figure and its total, then the total of several boards, then
+// the owner's devices when they hold any.
+export function figuresLines({ since, until, boards, total: sum, devices }) {
+  const days = span({ from: since, to: until });
+  const heldOf = (figures, { periods, total: sums }) => [...periods.flatMap((p) => linesOf(figures, span(p), p)), ...linesOf(figures, 'total', sums)];
+  const lines = boards.flatMap((b) => {
+    const held = heldOf(FIGURES, b);
+    return [`${b.board}, ${days}`, ...(held.length ? held : ['  no figures'])];
   });
-  return boards.length > 1 ? [...lines, ...linesOf('all boards', sum)] : lines;
+  const onDevices = heldOf(DEVICE_FIGURES, devices);
+  return [...lines, ...(boards.length > 1 ? linesOf(FIGURES, 'all boards', sum) : []), ...(onDevices.length ? [`your devices, ${days}`, ...onDevices] : [])];
 }

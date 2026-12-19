@@ -142,6 +142,8 @@ window.AppShell = (function () {
     // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md); a push of a
     // board's news waits unsent while its page beats
     // ([One nightly time replaces quiet hours, and pushes go only unseen](../../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
+    // The beat carries the page's jumps, slow taps and freezes (jank.js), which make no request of their own here.
+    const { Jank } = /** @type {any} */ (window);
     let beatAt = 0;
     let beatRoute;
     const beat = () => {
@@ -151,7 +153,9 @@ window.AppShell = (function () {
       beatAt = Date.now();
       beatRoute = route;
       if (away) { data = { ...data, away: false }; current?.v?.B?.renderStatus?.(); }
-      fetch('/_hub/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(route ? { route } : {}) }).catch(() => { beatAt = 0; });
+      const jank = Jank.take();
+      fetch('/_hub/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(route ? { route } : {}), ...(jank.length ? { jank } : {}) }) })
+        .then((r) => { if (!r.ok) Jank.giveBack(jank); }, () => { beatAt = 0; Jank.giveBack(jank); });
     };
     for (const type of ['pointerdown', 'keydown', 'scroll']) addEventListener(type, beat, { capture: true, passive: true });
 
@@ -381,6 +385,7 @@ window.AppShell = (function () {
     });
     navigator.serviceWorker?.startMessages?.();
 
+    Jank.start({ page: () => (settings ? 'settings' : current.view.kind) });
     show(first);
     if (pane) askPane(pane);
     openStream();

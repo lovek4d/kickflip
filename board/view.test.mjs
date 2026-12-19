@@ -2472,12 +2472,15 @@ async function shellPage(path, { fetch, sidebarData = { sites: [{ route: 'shop',
   win.HashChangeEvent = class { constructor(type) { this.type = type; } };
   win.dispatchEvent = (e) => page.fire(win, e.type, e);
   win.top = win;
+  // The page's recorder needs a real browser (jank.test.mjs); jank holds the events the next beat takes.
+  const jank = [];
+  win.Jank = { start() {}, take: () => jank.splice(0), giveBack: (list) => jank.unshift(...list) };
   vm.runInContext(fs.readFileSync(new URL('./public/shell.js', import.meta.url), 'utf8'), win);
   let boardUnmounts = 0;
   if (!realBoards) win.BoardView.create = () => ({ B: { state: {} }, mount() {}, unmount() { boardUnmounts++; } });
   await win.AppShell.start();
   const tap = (a) => page.fire(doc, 'click', { target: a, button: 0 });
-  return { page, win, doc, tap, resize, selected: () => doc.querySelectorAll('.sb-row[aria-current="page"]').map((a) => a.getAttribute('href')),
+  return { page, win, doc, jank, tap, resize, selected: () => doc.querySelectorAll('.sb-row[aria-current="page"]').map((a) => a.getAttribute('href')),
     entries: () => entries, position: () => at, boardUnmounts: () => boardUnmounts };
 }
 
@@ -2509,6 +2512,21 @@ test('a tap, key or scroll tells the hub the owner is here: at once while away, 
   assert.equal(statusPaints, painted + 1);
   for (const type of ['keydown', 'scroll', 'pointerdown']) page.fire(win, type);
   assert.deepEqual(beats, ['POST']);
+});
+
+// [The page records its jumps, slow taps and freezes](../docs/adr/2026-12-18-2245-the-page-records-its-jumps-slow-taps-and-freezes.md)
+test("a beat carries the page's jank, and one that fails leaves it for the next", async () => {
+  const bodies = [];
+  const answers = [() => Promise.reject(new Error('offline')), () => Promise.resolve({ ok: true })];
+  const { page, win, jank } = await shellPage('/shop/', {
+    fetch: (url, opts) => { if (url !== '/_hub/presence') return new Promise(() => {}); bodies.push(JSON.parse(opts.body)); return answers.shift()(); },
+  });
+  jank.push({ kind: 'jump' });
+  page.fire(win, 'pointerdown');
+  await new Promise((resolve) => setImmediate(resolve));
+  page.fire(win, 'pointerdown');
+  assert.deepEqual(bodies, [{ route: 'shop', jank: [{ kind: 'jump' }] }, { route: 'shop', jank: [{ kind: 'jump' }] }]);
+  assert.equal(jank.length, 0);
 });
 
 test('while a text field is focused the page is typing, and only the + button is disabled', async () => {

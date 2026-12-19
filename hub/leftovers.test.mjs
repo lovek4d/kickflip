@@ -120,6 +120,9 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
     logRestart({ board: 'orch', what: 'session', why: 'not listening', outcome: 'restarted' }, { now: ago(days) });
     appendDayLine(limbo, { endedAt: ago(days).toISOString() }, { now: ago(days) });
   }
+  // The page's jumps, slow taps and freezes (jank.mjs) are kept for good.
+  const jank = at('kickflip', 'jank.jsonl');
+  appendDayLine(jank, { kind: 'jump' }, { now: ago(400) });
   const hubLog = at('kickflip', 'hub.log');
   write(hubLog, `${ago(31).toISOString()} hub on\nbuild /orch main: started\n${ago(29).toISOString()} hub on\n`);
   // An event log of one file the board's server has yet to split by day stays whole for it.
@@ -130,6 +133,7 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
   const old = localDay(ago(31));
   assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `events-${old}.jsonl`, `limbo-waits-${old}.jsonl`, `waits-history-${old}.jsonl`]);
   assert.equal(fs.existsSync(site('shop', 'data', 'events.jsonl')), true);
+  assert.equal(fs.existsSync(at('kickflip', `jank-${localDay(ago(400))}.jsonl`)), true);
   for (const base of [hubAudit(), boardAudit(site('orch')), limbo, events, waits, at('kickflip', 'auto-restarts.jsonl')]) {
     assert.deepEqual(fs.readdirSync(path.dirname(base)).filter((n) => n.startsWith(path.basename(base, '.jsonl') + '-')), [`${path.basename(base, '.jsonl')}-${localDay(ago(29))}.jsonl`]);
   }

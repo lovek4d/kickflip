@@ -130,8 +130,7 @@
 //                     → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/settings/overnight POST job=<id> with value=on (absent for off) turns an Overnight work job on or off (overnight.mjs
 //                     setOvernight) → /_hub/api/settings's JSON, or 400 {error}
-//   /_hub/presence    POST {route?} from a shell page's tap, key or scroll, at most once a minute: the owner is present,
-//                     seeing route (presence.mjs ownerTracker); coming back from away runs a check at once → 204
+//   /_hub/presence, /_hub/jank  what a page tells the hub as the owner uses it (presence-routes.mjs)
 //   /_hub/settings/rules POST {rules: [{id?, text}], base: [id]} saves the hub rules in settings.json (rules.mjs
 //                     applyRules) and, when anything changed, sends every board a `rules {scope: "hub", added, edited,
 //                     removed}` event (boards.mjs sendToBoards). → {rules, events, failed}; a bad list → 400 {error}
@@ -251,6 +250,7 @@ import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications, deliver } from './push.mjs';
 import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
+import { presenceRoutes } from './presence-routes.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
 import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
 import { capital, hubView, nextStamp, settingsView, SNOOZE_REFUSED } from './views.mjs';
@@ -1339,6 +1339,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const loginRoute = claudeLoginRoutes(reauth({ check: runSessionCheck }), readBody);
   const reviewerRoute = reviewerRoutes({ readJSONBody, log });
   const linearRoute = linearRoutes({ readJSONBody });
+  const presenceRoute = presenceRoutes({ beat: (route) => presenceChanged(owner.beat(route)), readJSONBody });
 
   async function hubRoute(req, res, url) {
     const send = (code, type, body, extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(body); };
@@ -1470,12 +1471,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         return sendJSON(200, out);
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
-    if (p === '/_hub/presence' && req.method === 'POST') {
-      const { route } = await readJSONBody(req);
-      presenceChanged(owner.beat(typeof route === 'string' ? route : undefined));
-      res.writeHead(204, { 'cache-control': 'no-store' });
-      return res.end();
-    }
+    if (await presenceRoute(req, res, p)) return;
     // The Polls page (polls-page.mjs), a page of its own the hub settings' Polls row links, outside the app shell.
     if (p === '/_hub/polls' && req.method === 'GET') return send(200, 'text/html; charset=utf-8', `${head('Polls')}${pollsPage()}</main></body></html>`);
     if (p === '/_hub/repos' && req.method === 'GET') {
