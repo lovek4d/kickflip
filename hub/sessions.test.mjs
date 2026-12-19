@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { installLinks, installClaudeSettings, nodeBin } from '../bin/install.mjs';
+import { installLinks, installClaudeSettings, nodeBin, BOARD_CLI_RULE } from '../bin/install.mjs';
 import { hubService } from '../shared/service.mjs';
 import { REVIEW_SKILLS } from '../shared/skills.mjs';
 import { fakePs, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
@@ -131,6 +131,10 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
     for (const name of REVIEW_SKILLS) write(path.join(scratch, '.claude', 'skills', name, 'SKILL.md'), `# ${name}\n`);
     // A healthy hub here has the tailnet on, so doctor checks Tailscale and --fix maps / (../shared/tailnet.mjs).
     write(path.join(scratch, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tailnet: true }));
+    // ...and a Claude Code settings.json that allows the board CLI, which doctor's rule item reads.
+    const claudeSettings = path.join(scratch, '.claude', 'settings.json');
+    const existing = fs.existsSync(claudeSettings) ? JSON.parse(fs.readFileSync(claudeSettings, 'utf8')) : {};
+    write(claudeSettings, JSON.stringify({ ...existing, permissions: { ...existing.permissions, allow: [...(existing.permissions?.allow ?? []), BOARD_CLI_RULE] } }));
   }
   const source = `
     import fs from 'node:fs';
@@ -217,6 +221,7 @@ test('doctor --fix and init CLI run the same setup once and finish with a JSON r
 test('init --dry-run CLI writes no setup and invokes no service', async () => {
   const fixture = doctorCLI('init-dry', { healthy: true });
   fs.rmSync(path.join(fixture.scratch, '.claude', 'kickflip', 'settings.json'));
+  fs.rmSync(path.join(fixture.scratch, '.claude', 'settings.json'));
   const result = await fixture.run('init', '--dry-run');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /would leave the tailnet alone: it is off/);

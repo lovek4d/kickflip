@@ -13,7 +13,8 @@ import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { joinHandshake, setUpBoard } from '../hub/board-join.mjs';
-import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
+import { ageOf } from './age-of.mjs';
+import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix, offerBoardCliRule } from './install.mjs';
 import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
 import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
@@ -120,14 +121,6 @@ const freePort = (m) => findPort(m).catch((e) => fail(e.message));
 
 // A site's address: the tailnet's while it's on and has one (../shared/tailnet.mjs), else loopback.
 const siteUrl = (route) => { try { return hubUrl(route, { port: HUB_PORT }); } catch { return localUrl(route, HUB_PORT); } };
-
-// ms → how long ago, as "just now", "4m ago", "5h ago" or "2d ago"
-function ageOf(ms) {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  return minutes < 24 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / (24 * 60))}d ago`;
-}
 
 // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
 // rows: [{id, line}]; name: what the command's argument named, matched against each row's names. → the row named, else
@@ -820,6 +813,7 @@ const commands = {
   async init() {
     if (args.fork && args.base) fail('init takes --fork or --base, not both', 2);
     if (args.fork && args['dry-run']) fail('init --fork takes no --dry-run', 2);
+    if (!args['dry-run']) await offerBoardCliRule({ ask: canAsk() ? ask : undefined, log: out });
     const { readInstall, setInstall } = await import('../shared/hub-settings.mjs');
     const choice = await chooseInstall({
       fork: args.fork, base: args.base, recorded: readInstall(), dryRun: args['dry-run'], login: args.fork || args.base || readInstall() || args['dry-run'] ? null : ghLogin(),

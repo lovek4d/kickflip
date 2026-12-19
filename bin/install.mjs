@@ -225,6 +225,45 @@ export function installClaudeSettings({ home = os.homedir() } = {}) {
   return notes;
 }
 
+// docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: the one rule that lets Claude Code run the board CLI unchecked.
+export const BOARD_CLI_RULE = 'Bash(kickflip board --site *)';
+
+export const allowsBoardCli = (settings) => Array.isArray(settings?.permissions?.allow) && settings.permissions.allow.includes(BOARD_CLI_RULE);
+
+// Init's question: may Claude Code run board commands unchecked? On yes, adds BOARD_CLI_RULE to permissions.allow in
+// ~/.claude/settings.json and keeps all else there. Asks nothing, and changes nothing, with the rule there or no ask (no terminal),
+// and leaves a settings.json that isn't a JSON object alone, saying so. ask(question) → the typed answer.
+/** @param {{ home?: string, ask?: (question: string) => Promise<string>, log?: (line: string) => void }} [options] */
+export async function offerBoardCliRule({ home = os.homedir(), ask, log = console.log } = {}) {
+  const file = path.join(home, '.claude', 'settings.json');
+  let settings = {};
+  let mode = 0o600;
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    mode = fs.statSync(file).mode;
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('not a settings object');
+  } catch (e) {
+    if (e.code !== 'ENOENT') return ask && log(`can’t read ${file} (${e.message}); changed nothing, add ${BOARD_CLI_RULE} to permissions.allow yourself`);
+  }
+  if (!ask || allowsBoardCli(settings)) return;
+  for (;;) {
+    const answer = (await ask(`Allow Claude Code to run kickflip board commands without asking (adds ${BOARD_CLI_RULE} to permissions.allow in ${file})? (y/n) `)).toLowerCase();
+    if (answer === 'n' || answer === 'no') return;
+    if (answer === 'y' || answer === 'yes') break;
+  }
+  const permissions = settings.permissions && typeof settings.permissions === 'object' ? settings.permissions : {};
+  settings.permissions = { ...permissions, allow: [...(Array.isArray(permissions.allow) ? permissions.allow : []), BOARD_CLI_RULE] };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', { mode, flag: 'wx' });
+    fs.renameSync(tmp, file);
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
+  log(`added ${BOARD_CLI_RULE} to permissions.allow in ${file}`);
+}
+
 export function uninstallStatusLine({ home = os.homedir(), skillsDir = path.join(home, '.claude', 'skills'), cloneRoot = runningClone() } = {}) {
   const link = path.join(home, '.claude', 'statusline.sh');
   if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return false;

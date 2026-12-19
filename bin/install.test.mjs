@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { runInstall, installLinks, installClaudeSettings, removeRetiredState, uninstallStatusLine, storedPath, nodeBin, WATCHER_STOP } from './install.mjs';
+import { runInstall, installLinks, installClaudeSettings, offerBoardCliRule, removeRetiredState, uninstallStatusLine, storedPath, nodeBin, WATCHER_STOP, BOARD_CLI_RULE } from './install.mjs';
 import { tailnetUrl } from '../shared/tailnet.mjs';
 import { hubService } from '../shared/service.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
@@ -499,6 +499,7 @@ function reviewSkills(names = Object.keys(SKILL_FOLDERS)) {
 function healthyDoctor() {
   install();
   configure();
+  writeSettings({ ...readSettings(), permissions: { allow: [BOARD_CLI_RULE] } });
   const tree = reviewSkills();
   fs.mkdirSync(path.join(home, '.codex'));
   fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{}');
@@ -561,7 +562,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
     'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs Codex', 'prereqs mattpocock skills',
-    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup hub login item', 'setup Spotlight', 'setup install',
+    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup settings.json board CLI rule', 'setup hub login item', 'setup Spotlight', 'setup install',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);
   assert.ok(items.every((item) => item.state === 'ok' && item.fix === null));
@@ -831,7 +832,8 @@ test('doctor reports foreign status-line files, links and choices as yours, pres
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
 test('doctor reports a board CLI call auto mode refused on a board, and whether settings.json allows the one form', async () => {
   const { options } = healthyDoctor();
-  const refusals = path.join(home, 'sites', 'app', 'data', 'permission-refusals.json');
+  writeSettings({ ...readSettings(), permissions: { allow: [] } });
+  const refusals =path.join(home, 'sites', 'app', 'data', 'permission-refusals.json');
   fs.mkdirSync(path.dirname(refusals), { recursive: true });
   fs.writeFileSync(refusals, JSON.stringify({ boardCli: { command: 'kickflip board --site app item split app/T-1 --into "a|a.md"', how: 'denied', at: '2026-12-05T00:00:00.000Z' } }));
   try {
@@ -844,6 +846,53 @@ test('doctor reports a board CLI call auto mode refused on a board, and whether 
     assert.match(pick(await doctorReport(options), '/app board CLI').detail, /at 2026-12-05T00:00:00\.000Z, with Bash\(kickflip board --site \*\) allowed in settings\.json$/);
     assert.equal(pick(await doctorReport(options), '/hub board CLI'), undefined, 'a board with no refusal shows no row');
   } finally { fs.rmSync(refusals); }
+});
+
+test('doctor says whether settings.json allows the board CLI with no refusal recorded, and fix never adds it', async () => {
+  const { options } = healthyDoctor();
+  const row = async () => pick(await doctorReport(/** @type {any} */ (options)), 'settings.json board CLI rule');
+  assert.equal((await row()).state, 'ok');
+  writeSettings({ ...readSettings(), permissions: { allow: ['Bash(ls)'] } });
+  const missing = await row();
+  assert.equal(missing.state, 'optional');
+  assert.equal(missing.group, 'setup');
+  assert.match(missing.fix, /add "Bash\(kickflip board --site \*\)" to permissions\.allow in .*settings\.json/);
+  const before = fs.readFileSync(settingsFile(), 'utf8');
+  installClaudeSettings({ home });
+  assert.equal(fs.readFileSync(settingsFile(), 'utf8'), before);
+});
+
+test('init offers the board CLI rule: yes adds only it, no changes nothing, and with the rule there it asks nothing', async () => {
+  writeSettings({ keep: 1, permissions: { allow: ['Bash(ls)'], deny: ['Bash(rm *)'] } });
+  const before = fs.readFileSync(settingsFile(), 'utf8');
+  const log = [];
+  const asked = [];
+  const answer = (value) => async (question) => { asked.push(question); return value; };
+  await offerBoardCliRule({ home, ask: answer('n'), log: (line) => log.push(line) });
+  assert.equal(fs.readFileSync(settingsFile(), 'utf8'), before);
+  await offerBoardCliRule({ home, ask: undefined, log: (line) => log.push(line) });
+  assert.equal(fs.readFileSync(settingsFile(), 'utf8'), before);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /Bash\(kickflip board --site \*\)/);
+  await offerBoardCliRule({ home, ask: async () => 'y', log: (line) => log.push(line) });
+  assert.deepEqual(readSettings(), { keep: 1, permissions: { allow: ['Bash(ls)', BOARD_CLI_RULE], deny: ['Bash(rm *)'] } });
+  assert.ok(log.some((line) => line.includes(BOARD_CLI_RULE)));
+  asked.length = 0;
+  await offerBoardCliRule({ home, ask: answer('y'), log: () => {} });
+  assert.deepEqual(asked, []);
+  assert.deepEqual(readSettings().permissions.allow, ['Bash(ls)', BOARD_CLI_RULE]);
+});
+
+test('init creates settings.json for the board CLI rule when none exists, and leaves an unreadable one alone', async () => {
+  await offerBoardCliRule({ home, ask: async () => 'yes', log: () => {} });
+  assert.deepEqual(readSettings(), { permissions: { allow: [BOARD_CLI_RULE] } });
+  fs.writeFileSync(settingsFile(), '{ nope');
+  const log = [];
+  let asked = false;
+  await offerBoardCliRule({ home, ask: async () => { asked = true; return 'y'; }, log: (line) => log.push(line) });
+  assert.equal(fs.readFileSync(settingsFile(), 'utf8'), '{ nope');
+  assert.equal(asked, false);
+  assert.match(log.join('\n'), /can’t read .*settings\.json.*changed nothing/);
 });
 
 test('doctor agrees with install about foreign skill links and replaceable status lines', async () => {

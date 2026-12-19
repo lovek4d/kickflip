@@ -21,6 +21,8 @@ Decided:
 
 Not decided here, the owner's to add: the allow rule and the trusted-repo line themselves. Auto mode refused this build's write of code giving the hub's sessions and the board's builders `--settings` with `Bash(kickflip board --site *)` allowed and an `autoMode.environment` line naming the board's repo trusted, so the exact settings sit in the task's notes for the owner to add by hand or to allow. [Board settings grant a board's session permissions](2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md) keeps grants per board; a rule for the board CLI would be its one exception, since every board's agents call the CLI, which writes only board data through the board's own checks, and a refusal of it stalls the board rather than one task.
 
+Amended 12/18, owner picked "Init asks, doctor checks" for the allow rule: `kickflip init` asks once in its terminal whether Claude Code may run board commands without checks, and on yes adds `Bash(kickflip board --site *)` to `permissions.allow` in `~/.claude/settings.json`, keeping all else there. On no, with no terminal, with the rule already there, or with a settings.json that isn't a JSON object (it says so), it changes nothing. `kickflip doctor` always says whether the rule is there (`settings.json board CLI rule`, optional when missing, with the exact rule in the fix), beside the `/<route> board CLI` line that follows a refusal. `doctor --fix` never adds it: it has no one to ask. The rule's words live in one place, `BOARD_CLI_RULE` in `bin/install.mjs`.
+
 For the MCP server: the server calls the same CLI code, `item split` becomes one tool, and the refusal record carries over unchanged.
 
 Considered:

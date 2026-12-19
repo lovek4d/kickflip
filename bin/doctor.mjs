@@ -12,7 +12,7 @@ import { REVIEW_SKILLS, SKILLS_SOURCE, addCommand, skillsState, updateCommand } 
 import { readInstall } from '../shared/hub-settings.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
 import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
-import { inspectLinks, installPrefix, ownsStatusLine, hasWatcherStop, hubStatus, runInstall } from './install.mjs';
+import { BOARD_CLI_RULE, allowsBoardCli, inspectLinks, installPrefix, ownsStatusLine, hasWatcherStop, hubStatus, runInstall } from './install.mjs';
 
 const FIX = 'kickflip doctor --fix';
 const MARKS = { ok: 'ok', fixable: 'fixable', yours: 'yours', optional: 'optional', note: 'note' };
@@ -133,6 +133,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
     settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('not a settings object');
   } catch (e) { if (e.code !== 'ENOENT') settingsError = e.message; }
+  const cliAllowed = !settingsError && allowsBoardCli(settings);
   const statusLine = 'settings.json statusLine';
   if (settingsError) add(statusLine, 'yours', `unreadable: ${settingsError}`, `repair the JSON in ${quote(settingsFile)}, then ${FIX}`);
   else if (!Object.hasOwn(settings, 'statusLine')) add(statusLine, 'fixable', 'missing', FIX);
@@ -146,6 +147,11 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   if (settingsError) add(autoCompact, 'yours', `unreadable: ${settingsError}`, `repair the JSON in ${quote(settingsFile)}, then ${FIX}`);
   else if (settings.autoCompactEnabled === true) add(autoCompact, 'ok', 'on');
   else add(autoCompact, 'fixable', `${Object.hasOwn(settings, 'autoCompactEnabled') ? 'off' : 'not set'}; a board session that fills its context stops answering`, FIX);
+  // The owner's to add, never --fix: init asks (offerBoardCliRule), and doctor has no one to ask.
+  const cliRuleItem = 'settings.json board CLI rule';
+  if (settingsError) add(cliRuleItem, 'yours', `unreadable: ${settingsError}`, `repair the JSON in ${quote(settingsFile)}`);
+  else if (cliAllowed) add(cliRuleItem, 'ok', `allows ${BOARD_CLI_RULE}`);
+  else add(cliRuleItem, 'optional', `doesn’t allow ${BOARD_CLI_RULE}; auto mode can refuse a board command`, `add "${BOARD_CLI_RULE}" to permissions.allow in ${quote(settingsFile)} if you choose to, or answer yes when kickflip init asks`);
   const service = hubService({ platform, home, uid, env, run });
   const login = service.status();
   add(service.item, login.running ? 'ok' : login.stopping ? 'note' : service.manager ? 'fixable' : 'yours', login.detail, service.manager ? FIX : `run ${service.restartCommand} under a service manager of your own`);
@@ -224,14 +230,12 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   }
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: a board CLI call auto mode refused on a board
   // (board/permissions.mjs recordRefusal), and whether settings.json allows the CLI's one form.
-  const cliRule = 'Bash(kickflip board --site *)';
-  const cliAllowed = !settingsError && Array.isArray(settings.permissions?.allow) && settings.permissions.allow.includes(cliRule);
   for (const [route, site] of Object.entries(manifest.sites || {})) {
     let refused;
     try { refused = JSON.parse(fs.readFileSync(path.join(site.dir, 'data', 'permission-refusals.json'), 'utf8')).boardCli; } catch {}
     if (!refused) continue;
-    add(`/${route} board CLI`, 'yours', `auto mode ${refused.how === 'asked' ? 'asked about' : 'refused'} ${refused.command} at ${refused.at}${cliAllowed ? `, with ${cliRule} allowed in settings.json` : `; settings.json doesn’t allow ${cliRule}`}`,
-      `${cliAllowed ? 'call it as one kickflip board --site <route> command, with no script around it' : `allow ${cliRule} in ${quote(settingsFile)} if you choose to`}; docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md`);
+    add(`/${route} board CLI`, 'yours', `auto mode ${refused.how === 'asked' ? 'asked about' : 'refused'} ${refused.command} at ${refused.at}${cliAllowed ? `, with ${BOARD_CLI_RULE} allowed in settings.json` : `; settings.json doesn’t allow ${BOARD_CLI_RULE}`}`,
+      `${cliAllowed ? 'call it as one kickflip board --site <route> command, with no script around it' : `allow ${BOARD_CLI_RULE} in ${quote(settingsFile)} if you choose to`}; docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md`);
   }
   // Each board repo the hub fetches (hub/try.mjs fetchTryBranches, which skips a local board), through git's own credential as the hub's fetch
   // uses it: GitHub clone above reaches a repo through gh's token, so it can pass while these fail.
