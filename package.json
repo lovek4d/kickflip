@@ -31,6 +31,7 @@
     "!**/*.bench.mjs",
     "!**/*.d.ts",
     "!board/mini-dom.mjs",
+    "!board/board-css.mjs",
     "!board/board-fixture.mjs",
     "!board/manual-clock.mjs",
     "!hub/base-boards-fixture.mjs",

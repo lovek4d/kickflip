@@ -1669,7 +1669,7 @@ test('the board, a thread and the static files come gzipped when the browser acc
   fs.writeFileSync(path.join(site, 'data', 'threads', 't__G1.jsonl'), Array.from({ length: 20 }, (_, n) => JSON.stringify({ ts: '2026-10-23T10:00:00Z', who: 'claude', text: `Line ${n} of a long thread` })).join('\n') + '\n');
   await heard(path.join(site, 'data', 'threads', 't__G1.jsonl'));
   assert.ok((await (await fetch(`${base}/api/board`)).json()).items.some((i) => i.key === 't/G29'), 'the board serves the new wave');
-  for (const p of ['/api/board', '/api/thread?key=t%2FG1', '/app.js', '/style.css', '/']) {
+  for (const p of ['/api/board', '/api/thread?key=t%2FG1', '/app.js', '/cards.css', '/']) {
     const plainRes = await raw(p, { 'accept-encoding': 'identity' });
     const zipped = await raw(p, { 'accept-encoding': 'gzip, deflate, br' });
     assert.equal(plainRes.headers['content-encoding'], undefined, p);
@@ -1711,10 +1711,10 @@ test('the stream sends a change, uncompressed, for each write to a thread or a w
   } finally { req.destroy(); }
 });
 
-test('the shell links the shared colors.css, versioned, before style.css, and the board serves it', async () => {
+test('the shell links the shared colors.css, versioned, before the board\'s own sheets, and the board serves it', async () => {
   const html = (await raw('/')).body.toString();
-  const colors = html.search(/href="\/_hub\/colors\.css\?v=/);
-  assert.ok(colors >= 0 && colors < html.search(/href="\/_hub\/app\/style\.css\?v=/));
+  const at = (href) => html.search(new RegExp(`href="/_hub/${href}\\?v=`));
+  assert.ok(at('colors.css') >= 0 && at('colors.css') < at('app/base.css'));
   const v = /href="\/_hub\/colors\.css\?v=([^"]+)"/.exec(html)[1];
   const css = await raw(`/colors.css?v=${v}`, { 'accept-encoding': 'identity' });
   assert.equal(css.status, 200);

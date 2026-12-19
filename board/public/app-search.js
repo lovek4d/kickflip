@@ -116,7 +116,7 @@ BoardView.part((B) => {
     modal.dispatchEvent(new Event('cancel', { cancelable: true }));
   });
   // iOS keeps the fixed bar on the layout viewport, so while the field has focus --kb, measured as dialogs.js fitSheet
-  // does, lifts the bar above the keyboard (style.css .search-bar).
+  // does, lifts the bar above the keyboard (base.css .search-bar).
   const vv = window.visualViewport;
   const fitKeyboard = () => bar.style.setProperty('--kb', (vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0) + 'px');
   B.on(field, 'focus', () => {

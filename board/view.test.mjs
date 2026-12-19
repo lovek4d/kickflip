@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
+import { boardCss, desktopCss, outsideDesktopCss } from './board-css.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
 import { freshSync, stamp, patchSince } from './sync.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
@@ -210,7 +211,7 @@ test("a board's header shows the away moon right of its title while the owner re
 });
 
 test('the away moon fades in and out with the toasts: 150ms in and 200ms out, 80 and 100 with reduced motion', () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.away-moon \{[^}]*transition: opacity 200ms ease/);
   assert.match(css, /\.away-moon\.on \{[^}]*transition: opacity 150ms ease/);
   assert.match(css, /prefers-reduced-motion: reduce\) \{\n  \.away-moon \{ transition: opacity 100ms ease[^}]*\}\n  \.away-moon\.on \{ transition: opacity 80ms ease/);
@@ -393,7 +394,7 @@ test('reduced motion uses short fades and a toast treats markup as text; leaving
   assert.equal(t.toasts().length, 0);
   t.view.B.toast('After leaving');
   assert.equal(t.toasts().length, 0);
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.toast-row\s*\{\s*transition: none;/);
 });
 
@@ -409,7 +410,7 @@ test("a board name that wraps makes the phone's bottom bar taller, and what sits
   const before = followed().length;
   height(0);
   assert.equal(followed().length, before, 'a bar hidden while typing keeps its last height');
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /--app-bottom: max\(calc\(49px \+ max\(4px, env\(safe-area-inset-bottom\)\)\), var\(--bar-h, 0px\)\);/);
 });
 
@@ -2790,7 +2791,7 @@ test('the Hub row stays selected on old Settings URLs, hub sections, the old Pol
 });
 
 test('modal page locking is below 900px, by CSS alone: a fitted sheet never writes the page scroll', () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const phoneMedia = /@media\s*\(max-width:\s*899px\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g;
   const lock = /html:has\(dialog:modal\)\s*\{\s*overflow:\s*hidden;\s*\}/g;
   assert.equal((css.match(phoneMedia) || []).join('\n').match(lock)?.length, 1);
@@ -5835,7 +5836,7 @@ function bumpItem(b, key) {
   if (menu.hidden || menu.dataset.key !== key) b.page.fire(b.root, 'click', { target: b.root.querySelector(`details.item[data-key="${key}"] button[data-card-menu]`) });
   return menu.querySelector('button[data-card-bump]');
 }
-// A waiting button is disabled, marked busy, and keeps its content, which style.css hides behind a spinner.
+// A waiting button is disabled, marked busy, and keeps its content, which page.css hides behind a spinner.
 const waitState = (el) => [el.disabled, el.classList.contains('tap-waiting'), el.getAttribute('aria-busy')];
 const WAITING = [true, true, 'true'];
 const IDLE = [false, false, null];
@@ -8274,12 +8275,12 @@ test('a closed Done does not preload, and a failed preload leaves the tap to fet
 });
 
 test("the Done lane's Show more reads grey and bold, leaving the thread's Show more as it is", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.thread-more\[data-lane-more\] \{[^}]*color: var\(--muted\)[^}]*font-weight: 700/);
 });
 
 test("a busy Show more has no underline and draws its spinner at the left, where its text starts", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.thread-more\[aria-busy="true"\] \{[^}]*text-decoration: none/);
   assert.match(css, /\.thread-more\[aria-busy="true"\]::after \{[^}]*inset: 0 auto 0 12px/);
 });
@@ -8942,7 +8943,7 @@ test("a card's notes the board's sync carried open in the sheet at once with no 
 });
 
 test("the reader sheet wraps long lines in monospace and never scrolls sideways", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.reader-body \{[^}]*overflow-x: hidden/);
   assert.match(css, /\.reader-raw, \.reader-text \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;[^}]*ui-monospace/);
   assert.doesNotMatch(css, /85dvh/);
@@ -9136,12 +9137,12 @@ test("from 900px the pane sits beside the lanes with a drag seam and, under any 
   assert.deepEqual(chips()[2], ['ready', '2 Ready', 'green'], "the lanes' next load repaints the chips");
   const narrow = boardOnDom({ board, threads: {} });
   await narrow.settle();
-  assert.match(fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8'), /^\.board-pane \{ display: none; \}$/m, 'a phone shows no pane: it shows only from 900px');
+  assert.match(boardCss, /^\.board-pane \{ display: none; \}$/m, 'a phone shows no pane: it shows only from 900px');
   for (const b of [wide, narrow]) {
     assert.deepEqual([b.root.querySelector('#needsDeck'), b.root.querySelector('#waiting'), b.root.querySelector('.deck-card')], [null, null, null], 'no Needs you deck or lines');
     b.view.unmount();
   }
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.doesNotMatch(css, /needs-deck|deck-card/, 'the stylesheet keeps no deck rules');
 });
 
@@ -9966,11 +9967,10 @@ test("a prototype or a visual opened from the questions sheet stacks on it, with
 });
 
 test("a card page's sheet stands near full height on a phone, and from 900px takes the pane's width like every sheet, stacked over the questions sheet", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-  const wideAt = css.indexOf('@media (min-width: 900px) {\n  .split');
+  const css = boardCss;
   assert.doesNotMatch(css, /\.reader-sheet\.reader-page \{/, 'a card page has no height of its own');
-  assert.match(css.slice(0, wideAt), /\.reader-frame \{[^}]*flex: 1;[^}]*border: 0;/);
-  assert.match(css.slice(wideAt), /\.sheet\.reader-sheet \{ position: fixed; z-index: calc\(30 \+ var\(--layer, 0\)\);/, 'a sheet stacked over another lies above it by its layer (ui.js openSheet)');
+  assert.match(outsideDesktopCss, /\.reader-frame \{[^}]*flex: 1;[^}]*border: 0;/);
+  assert.match(desktopCss, /\.sheet\.reader-sheet \{ position: fixed; z-index: calc\(30 \+ var\(--layer, 0\)\);/, 'a sheet stacked over another lies above it by its layer (ui.js openSheet)');
   assert.doesNotMatch(css, /reader-page \{ z-index/);
   assert.doesNotMatch(css, /pane-viewer|\.pv-top|board-pane\.viewing|board-pane\.widened/, 'the pane viewer is gone');
 });
@@ -10180,7 +10180,7 @@ test("the board menu has no Restart for a board the hub doesn't run, and a reque
 // docs/adr/2026-11-05-2330-the-plus-lives-on-the-board-pane.md
 test("the + is on the board's left pane on desktop and gone from the Open questions page", async () => {
   const { readFileSync } = await import('node:fs');
-  const css = readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const shell = readFileSync(new URL('./public/shell.js', import.meta.url), 'utf8');
   assert.doesNotMatch(shell, /BoardNewTask/);
   assert.doesNotMatch(css, /view-questions[^{]*\.fab/);
@@ -10263,7 +10263,7 @@ test("a card the reader closes stays closed through a repaint that changed its s
 // docs/adr/2026-11-11-1400-one-selected-look-no-yellow-fill.md
 test('a selected option draws the blue selected look', async () => {
   const { readFileSync } = await import('node:fs');
-  const css = readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const lines = css.split('\n');
   const rule = (sel) => lines.find((l) => l.startsWith(`${sel} {`));
   assert.match(css, /--sel-bg: var\(--accent-soft\); --sel-line: var\(--accent\)/);
@@ -10296,7 +10296,7 @@ test("the thread's Visual button, between Prototype and Review, asks for a visua
 
 // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
 test('a resolved question card takes the green border beside its Resolved badge, with no tint, and hides no description', () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.view-questions \.q\.resolved \{ border-color: var\(--color-success\); box-shadow: inset 0 0 0 1px var\(--color-success\); \}/);
   assert.doesNotMatch(css, /\.q\.resolved[^{]*\{[^}]*background/, 'no tint');
   assert.doesNotMatch(css, /\.q\.resolved[^{]*\.det[^{]*\{[^}]*display: none/, 'every description shows');
@@ -10417,7 +10417,7 @@ test("the header's magnifier matches refresh's size, no line under the board's n
   const page = fakePage(memoryStorage().localStorage);
   const svg = page.win.BoardView.markup({ title: 'A' }).match(/id="searchOpen"[^>]*><svg ([^>]*)>/)[1];
   assert.match(svg, /width="20" height="20"[^]*stroke-width="1\.8"/);
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.top \.nav #searchOpen \{ color: var\(--muted\); padding: 3px; \}/);
   assert.doesNotMatch(css, /\.show-sub|\.title-menu\.has-sub/);
   assert.doesNotMatch(css, /\.board-filter/);
@@ -11297,7 +11297,7 @@ test('typing asks the archive for matching Done tasks 250 ms after the last key;
 });
 
 test('on a phone the search bar is fixed just above the bottom bar, mirroring the desktop, and its shadow no longer paints the status bar', () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const phone = css.match(/@media \(max-width: 899px\) \{\n  \.search-bar \.search-hint[^]*?\n\}/)[0];
   assert.match(phone, /\.search-bar \{[^}]*position: fixed; top: auto;[^}]*bottom: max\(var\(--app-bottom, 0px\), var\(--kb, 0px\)\);[^}]*left: 0; right: 0;[^}]*border-top: 1px solid var\(--line\); border-bottom: 0; box-shadow: none/);
 });

@@ -95,7 +95,7 @@
     return [{ href: url, shown: url }, raw.slice(url.length)];
   }
 
-  // The card row's lane ring (style.css .status), at the link's text size, after the id.
+  // The card row's lane ring (base.css .status), at the link's text size, after the id.
   const laneRing = (lane) => (lane ? `<span class="status link-lane ${esc(lane)}"></span>` : '');
   // Every task reference is this: a link to its card, ending with its lane ring, after any lead words
   // (docs/adr/2026-11-13-1120-every-task-reference-links-and-shows-its-lane-ring.md).

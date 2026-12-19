@@ -11,7 +11,7 @@
    one, so a closed scrim has no background colour, or the bars and the strip below a bottom sheet turn grey. */
 .sidebar-scrim { position: fixed; inset: 0; z-index: 19; background: transparent; pointer-events: none; transition: background-color .2s; }
 .sidebar-scrim.on { background: rgba(0,0,0,.4); pointer-events: auto; touch-action: none; }
-/* Below 900px the open drawer holds the page still, as a sheet does (style.css): a drag on the cover or on a short list must not scroll the board. */
+/* Below 900px the open drawer holds the page still, as a sheet does (sheets.css): a drag on the cover or on a short list must not scroll the board. */
 @media (max-width: 899px) {
   html:has(.sidebar.open) { overflow: hidden; }
 }
@@ -41,7 +41,7 @@
 .sidebar .sb-update-row:disabled { opacity: 1; cursor: default; }
 .sidebar .sb-go { flex: none; padding: 5px 10px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
 .sidebar .sb-update-row:disabled .sb-go { background: transparent; color: var(--muted); padding-right: 0; font-weight: 400; }
-/* While Reload or Upgrade runs, its pill keeps its blue with a spinner in place of its word (style.css, ui.js BUSY). */
+/* While Reload or Upgrade runs, its pill keeps its blue with a spinner in place of its word (page.css, ui.js BUSY). */
 .sidebar .sb-update-row[aria-busy="true"] .sb-go { background: var(--accent); color: var(--on-accent); padding-right: 10px; font-weight: 600; }
 /* The logo's one dot, the highest colour that applies (AGENTS.md colour order; sidebar.js paintDot): red, orange, blue, grey. */
 html:is(.sb-dot-down, .sb-dot-busy, .sb-dot-update, .sb-dot-paused) body.has-sidebar > .top .hub, html:is(.sb-dot-down, .sb-dot-busy, .sb-dot-update, .sb-dot-paused) body.has-sidebar > :not(.sidebar) > .top .hub { position: relative; }
@@ -206,7 +206,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 #newBoardSheet .nb-next { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
 #newBoardSheet .nb-step { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 #newBoardSheet .nb-back { padding: 0; margin: 0 0 10px; min-height: 32px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
-/* A phone's New sheet is full height (style.css), its body taking the room, so the footer sits at the bottom; Start is
+/* A phone's New sheet is full height (sheets.css), its body taking the room, so the footer sits at the bottom; Start is
    full width with Cancel under it. */
 @media (max-width: 699px) {
   #newBoardSheet .nb-body { flex: 1 0 auto; }
@@ -276,7 +276,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .it-i svg { display: block; width: 12px; height: 12px; }
 .it-question svg { width: 18px; height: 18px; }
 /* An icon alone (a working dot, a thread mark) takes the line's own colour and the 5px gap after it, to the word that
-   follows it in the line; a .mark is an icon alone with none (style.css). */
+   follows it in the line; a .mark is an icon alone with none (threads.css). */
 .it-current { --it: currentColor; font-weight: inherit; vertical-align: 1px; }
 .it:where(:not(:has(.it-w))) { margin-right: 5px; }
 /* A counted status (ui-progress-bar.js counted) holds its icon beside its words, where the box's own gap spaces them. */

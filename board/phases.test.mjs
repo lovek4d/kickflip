@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { closeCard, at, site, write, read, lines, board, wave, launched, readied } from './board-fixture.mjs';
 import { moveCard } from './store.mjs';
 import { footerOf, buildBoard, movesOf, PHASES } from './domain.mjs';
+import { boardCss as css } from './board-css.mjs';
 
 const auditItem = (id = 'A1') => read(site('audit', 'data', 'items.json')).items.find((i) => i.id === id);
 const auditThread = (id = 'A1') => { try { return lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)); } catch { return []; } };
@@ -199,7 +200,6 @@ test("questions and a pick read their open items on the card's footer row, every
 });
 
 test('new messages and open items read bold blue in every lane; Action needed is the only orange', async () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.card-alert \{ font-weight: 600; \}/);
   assert.match(css, /\.card-alert \.card-action \{ color: var\(--color-notice\); \}/);
   assert.match(css, /\.card-alert \.card-action\.card-open-items \{ color: var\(--color-info\); \}/);
@@ -208,7 +208,6 @@ test('new messages and open items read bold blue in every lane; Action needed is
 });
 
 test('each phase tone takes its colour from shared/colors.css', async () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   for (const [tone, colour] of [['quiet', 'quiet'], ['info', 'info'], ['notice', 'notice'], ['success', 'success'], ['merged', 'merged']]) {
     assert.match(css, new RegExp(`\\.card-phase\\.ph-${tone} \\{ color: var\\(--color-${colour}\\); \\}`));
   }

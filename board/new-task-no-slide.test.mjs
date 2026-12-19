@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { boardCss as css } from './board-css.mjs';
 
-const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
 const sidebar = fs.readFileSync(new URL('./public/sidebar.css', import.meta.url), 'utf8');
 const rule = sidebar.match(/@media \(max-width: 699px\) \{ #sheet\[open\]:not\(\.closing\) \{ animation: none; \} \}/);
 

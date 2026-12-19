@@ -1,0 +1,128 @@
+/* What lays over the rules before it: a pending control's one look, the phone's bottom bar, and from 900px the columns,
+   their drag edges and the pane's landing (app-pane.js, col-resize.js). The last of the board's stylesheets, which link in
+   one order (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
+/* A framed page (view-frame.js) fills the space beside the header, and scrolls inside its frame. */
+.view-frame { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.view-frame > .top { flex: none; }
+.view-frame.own-header > .top { display: none; }
+.view-frame > .frame-page { flex: 1 1 auto; display: block; width: 100%; min-height: 0; border: 0; background: var(--bg); }
+
+@media (max-width: 899px) {
+  :root:has(body > .top, body.has-sidebar > :not(.sidebar) > .top) {
+    --app-bottom: max(calc(49px + max(4px, env(safe-area-inset-bottom))), var(--bar-h, 0px));
+  }
+  body > .top, body.has-sidebar > :not(.sidebar) > .top {
+    position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 7;
+    border-bottom: 0; border-top: 1px solid var(--line); padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
+  .top .nav #refresh, .top .nav #searchOpen, .top .nav a.icon { min-width: 44px; min-height: 44px; }
+  body > main, body.has-sidebar > :not(.sidebar) > main, body.has-sidebar > :not(.sidebar) > .split > main { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: calc(96px + var(--app-bottom, 0px) + var(--search-lift, 0px) + env(safe-area-inset-bottom)); }
+  .view-frame:not(.own-header) { padding-bottom: var(--app-bottom, 0px); }
+}
+
+/* Typing, a text field focused (shell.js sets :root.typing). Only a phone changes: the + hides, so it never sits over the keyboard's field; wider screens keep it as it is. */
+@media (max-width: 699px) {
+  :root.typing .fab { display: none; }
+  /* The board page bottom bar hides too; --app-bottom stays, so the page does not move. */
+  :root.typing body > .top, :root.typing body.has-sidebar > :not(.sidebar) > .top { display: none; }
+}
+
+.try-spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: try-spin .8s linear infinite; flex: none; }
+@keyframes try-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .try-spin { animation: none; } }
+/* A pending control waits in one style (ui.js waitOn and BUSY, docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md,
+   docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md): a busy button keeps its own colours and width, disabled, and
+   its content gives way to a spinner in its text colour; the New version row's spinner sits in its pill; Main's pull icon
+   turns as it does while a pull runs; a toggle, select or field keeps its face with a spinner beside it. A card button
+   whose tap is sending is only disabled (ui.js SENDING, base.css button:disabled), its thread line carrying the spinner
+   (docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md). */
+button[aria-busy="true"], button[aria-busy="true"]:disabled, .ask-actions .icon[aria-busy="true"]:disabled { cursor: default; opacity: 1; }
+:is(button[aria-busy="true"]:not(.sb-update-row, .gh-refresh), .sb-update-row[aria-busy="true"] .sb-go) { position: relative; -webkit-text-fill-color: transparent; }
+:is(button[aria-busy="true"]:not(.sb-update-row, .gh-refresh), .sb-update-row[aria-busy="true"] .sb-go) > * { visibility: hidden; }
+:is(button[aria-busy="true"]:not(.sb-update-row, .gh-refresh), .sb-update-row[aria-busy="true"] .sb-go)::after { content: ''; position: absolute; inset: 0; margin: auto;
+  width: 12px; height: 12px; box-sizing: border-box; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: try-spin .8s linear infinite; }
+.thread-more[aria-busy="true"] { text-decoration: none; }
+button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto 0; }
+.try-spin.tap-beside { width: 12px; height: 12px; border-width: 2px; margin: 0 8px 0 auto; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  :is(button[aria-busy="true"], .sb-update-row[aria-busy="true"] .sb-go)::after { animation: none; }
+}
+/* A card's button that can't run now, over the busy button's full opacity. */
+.actions button[aria-disabled="true"] { opacity: .5; cursor: default; }
+/* An incoming PR's review (ui-review-lane.js) spaces its blocks by its grid's gap alone, over threads.css .code-block's margin. */
+.rv-review > * { margin: 0; }
+
+/* From 900px the pane beside the lanes, which sheets open into, shows its landing under them (app-pane.js,
+   docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md). */
+.board-pane { display: none; }
+.col-handle { display: none; }
+@media (min-width: 900px) {
+  .split { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--pane-w, minmax(0, 1fr)); align-items: start; }
+  /* The board's column scrolls itself, below the header, so its bar sits on the left pane's right edge and the window never scrolls. */
+  html:has(.view-board:not([hidden])) { overflow: hidden; }
+  .split > main { max-width: none; margin: 0; height: calc(100vh - 56px); overflow-y: auto; overscroll-behavior: contain; padding-right: max(0px, calc(var(--edge) - var(--scrollbar-w))); }
+  /* The board's + sits at the bottom right of the left pane: the pane ends at the middle of the space right of the sidebar. */
+  .view-board .fab { right: calc(var(--pane-w, calc(50% - var(--sidebar-w, 0px) / 2)) + var(--fab-edge)); }
+  body.has-sidebar { --sidebar-w: var(--sb-w, 272px); }
+  html.sb-collapsed body.has-sidebar { --sidebar-w: 0px; }
+  /* The drag edges (col-resize.js): a hairline that thickens on hover, on the pane's left edge and the sidebar's right. */
+  .col-handle { display: block; position: absolute; z-index: 5; top: 0; bottom: 0; width: 9px; cursor: col-resize; touch-action: none; }
+  .col-handle::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .12s, width .12s, left .12s; }
+  .col-handle:is(:hover, :focus-visible, .dragging)::after { left: 3px; width: 3px; background: var(--accent); }
+  .col-handle:focus-visible { outline: none; }
+  html.col-dragging, html.col-dragging * { cursor: col-resize !important; user-select: none; }
+  .split > .col-handle { right: calc(var(--pane-w, 50%) - 4px); }
+  /* A column dragged past its minimum is a greyed sliver until it is let go, its content held at its width (col-resize.js);
+     the sidebar's is sidebar.css's. */
+  html[data-sliver="pane"] :is(.board-pane, .sheet.reader-sheet) { padding-left: 0; padding-right: 0; overflow: hidden; opacity: .4; filter: grayscale(1); }
+  html[data-sliver="pane"] :is(.board-pane, .sheet.reader-sheet) > * { min-width: 360px; }
+  html[data-sliver] .col-handle.dragging::after { background: var(--color-notice); }
+  html[data-sliver] .col-handle.dragging::before { content: 'Release to collapse'; position: absolute; z-index: 1; top: 50%; left: 18px; transform: translateY(-50%); padding: 5px 9px; border-radius: 7px; background: var(--text); color: var(--bg); font-size: 12px; white-space: nowrap; pointer-events: none; }
+  html[data-sliver="pane"] .col-handle.dragging::before { left: auto; right: 18px; }
+  html.pane-collapsed :is(.board-pane, .split > .col-handle) { display: none; }
+  .top .nav .pane-toggle { display: inline-flex; }
+  html.pane-collapsed .pane-toggle .pane-fill { display: none; }
+  /* A toast centres on the room it has: right of the sidebar on a page, and on the lanes (the room left of the pane) on the board. */
+  body.has-sidebar { --toast-centre: calc(50vw + var(--sidebar-w, 0px) / 2); }
+  body.has-sidebar .view-board { --toast-centre: calc(50vw + var(--sidebar-w, 0px) / 2 - var(--pane-w, calc((100vw - var(--sidebar-w, 0px)) / 2)) / 2); }
+  .board-pane { display: flex; flex-direction: column; position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: var(--edge) max(0px, calc(var(--edge) - var(--scrollbar-w))) 0 var(--edge); border-left: 1px solid var(--line); }
+  /* The landing: the board's name and the chips, then the glance, in a column at the pane's top. */
+  .pane-landing { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 6px; text-align: center; }
+  .pane-landing h2 { margin: 0; font-size: 18px; }
+  .pane-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+  .pane-chip { padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font: inherit; font-size: 13px; cursor: pointer; }
+  .pane-chip.notice { color: var(--color-notice); border-color: color-mix(in srgb, var(--color-notice) 45%, var(--line)); }
+  .pane-chip.info { color: var(--color-info); }
+  .pane-chip.success { color: var(--color-success); }
+  .pane-chip.on { --chip-tone: var(--color-notice); box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip-tone) 45%, transparent); }
+  .pane-chip.info.on { --chip-tone: var(--color-info); }
+  .pane-chip.success.on { --chip-tone: var(--color-success); }
+  @keyframes pane-chip-glow { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--chip-tone) 15%, transparent); } }
+  @media (prefers-reduced-motion: no-preference) { .pane-chip.on { animation: pane-chip-glow 1.6s ease-in-out infinite; } }
+  /* The board at a glance (app-pane.js glanceHtml): three blocks of rows, each row one tap and wrapping to show its whole text. */
+  .glance { width: 100%; max-width: 460px; margin-top: 8px; text-align: left; }
+  .glance h3 { margin: 14px 2px 3px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .glance-lanes, .glance-building, .glance-landed { border-top: 1px solid var(--line); padding-top: 4px; }
+  .glance-row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 5px 4px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .glance-row:hover, .glance-row:focus-visible { background: var(--chip); }
+  .glance-mark { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--color-quiet); }
+  .glance-mark.danger { background: var(--color-danger); } .glance-mark.notice { background: var(--color-notice); } .glance-mark.info { background: var(--color-info); }
+  .glance-mark.success { background: var(--color-success); } .glance-mark.merged { background: var(--color-merged); }
+  .glance-text { flex: 1; min-width: 0; }
+  .glance-text b { font-weight: 600; margin-right: 6px; }
+  .glance-end { flex: none; font-size: 12px; color: var(--muted); }
+  .glance-end.danger { color: var(--color-danger); } .glance-end.notice { color: var(--color-notice); } .glance-end.success { color: var(--color-success); } .glance-end.merged { color: var(--color-merged); }
+  .glance-lane .glance-name { display: inline-block; width: 86px; font-weight: 600; }
+  .glance-lane .glance-detail { font-size: 12px; color: var(--muted); }
+  .glance-lane .glance-end { min-width: 22px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; color: var(--text); }
+  .glance-lane.empty :is(.glance-name, .glance-end) { color: var(--muted); font-weight: 400; }
+  .glance-more { padding-left: 22px; font-size: 12px; color: var(--muted); }
+  .glance-none { padding: 5px 4px 5px 22px; font-size: 13px; color: var(--muted); }
+  .glance-row.fresh { animation: glance-wash 1.6s ease-out; }
+  .glance-row.fresh.landed { animation-name: glance-wash-landed; }
+  @keyframes glance-wash { from { background: color-mix(in srgb, var(--color-notice) 22%, transparent); } to { background: transparent; } }
+  @keyframes glance-wash-landed { from { background: color-mix(in srgb, var(--color-success) 22%, transparent); } to { background: transparent; } }
+  .board-pane * { min-width: 0; overflow-wrap: anywhere; }
+  .board-pane pre, .board-pane code { white-space: pre-wrap; }
+  .board-pane :is(.row, .actions) { flex-wrap: wrap; }
+}

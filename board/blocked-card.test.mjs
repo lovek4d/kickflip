@@ -1,8 +1,8 @@
 // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
+import { boardCss as css } from './board-css.mjs';
 
 const at = (minute) => `2026-11-16T10:${String(minute).padStart(2, '0')}:00.000Z`;
 const built = (items) => buildBoard({ now: Date.parse(at(59)), owner: {}, events: [], threads: {}, working: {}, prs: {},
@@ -10,7 +10,6 @@ const built = (items) => buildBoard({ now: Date.parse(at(59)), owner: {}, events
 const card = (item = {}) => ({ id: 'A1', title: 'One', created: at(0), phase: 'discussing', lane: 'todo', ...item });
 const find = (items) => built(items).items.find((i) => i.key === 'w/A1');
 const mark = { on: 'implement', at: at(5), phase: 'discussing', lane: 'todo' };
-const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
 
 test('a blocked Todo card owing Implement or Done keeps its action', () => {
   const blocker = { id: 'B1', title: 'Blocker', created: at(0), lane: 'progress', phase: 'ready' };

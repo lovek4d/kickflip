@@ -350,7 +350,7 @@ BoardView.part((B) => {
   const play = (el, frames, opts, hold = 'backwards') => el.animate(frames, { fill: hold, easing: 'ease-out', ...opts });
   const GROW = [{ opacity: 0, transform: 'scaleX(0)', transformOrigin: 'left' }, { opacity: 1, transform: 'none', transformOrigin: 'left' }];
   const PHASE_SWEEP = 120;
-  // --bar-fill is the strip's fill, the muted one on a dimmed strip (style.css).
+  // --bar-fill is the strip's fill, the muted one on a dimmed strip (cards.css).
   const SWEEP = 'linear-gradient(var(--bar-fill), var(--bar-fill))';
   const sweepFrame = (size) => ({ backgroundColor: 'var(--line)', backgroundImage: SWEEP, backgroundRepeat: 'no-repeat', backgroundPosition: 'left', backgroundSize: size });
   const stripOf = (card) => {

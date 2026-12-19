@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { boardCss as style, desktopCss as wide } from './board-css.mjs';
 
 const read = (f) => fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8');
 
@@ -72,7 +73,6 @@ test('setting a width stores it for this device; reset forgets it', () => {
 });
 
 test('the CSS reads the widths from the variables, desktop only', () => {
-  const style = read('style.css');
   const side = read('sidebar.css');
   assert.match(style, /grid-template-columns: minmax\(0, 1fr\) var\(--pane-w, minmax\(0, 1fr\)\)/);
   assert.match(style, /body\.has-sidebar \{ --sidebar-w: var\(--sb-w, 272px\); \}/);
@@ -133,8 +133,6 @@ test('the toggle collapses the pane and restores it at the centre split, whateve
 });
 
 test('the CSS greys the sliver, hides the collapsed pane and its handle, and draws the toggle grey, from 900px only', () => {
-  const style = read('style.css');
-  const wide = style.slice(style.indexOf('@media (min-width: 900px) {\n  .split'));
   assert.match(wide, /html\.pane-collapsed :is\(\.board-pane, \.split > \.col-handle\) \{ display: none; \}/);
   assert.match(wide, /html\[data-sliver="pane"\] :is\(\.board-pane, \.sheet\.reader-sheet\) \{[^}]*grayscale\(1\)/);
   assert.match(read('sidebar.css'), /html\[data-sliver="sidebar"\] body\.has-sidebar \.sidebar \{[^}]*grayscale\(1\)/);

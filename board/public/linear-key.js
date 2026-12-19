@@ -90,7 +90,7 @@
     };
   }
 
-  // The footer's Done waits, disabled with a spinner in place of its word (style.css button[aria-busy="true"]), while a
+  // The footer's Done waits, disabled with a spinner in place of its word (page.css button[aria-busy="true"]), while a
   // save is out; ✕, Escape and the backdrop close once it lands.
   function doneBusy(buttons, busy) {
     for (const b of buttons) {
@@ -105,7 +105,7 @@
   function open() {
     const previous = document.activeElement;
     const wrap = document.createElement('div');
-    // hub.css styles the slot under .hub-view main; style.css draws both as display: contents.
+    // hub.css styles the slot under .hub-view main; sheets.css draws both as display: contents.
     wrap.setAttribute('class', 'hub-view lk-over');
     wrap.innerHTML = `<main><dialog class="settings-modal hub-modal" id="linearKeyModal" aria-labelledby="linearKeyTitle">${globalThis.BoardUI.sheetHead({ id: 'linearKeyTitle', title: 'Linear', sub: 'Hub settings', close: 'data-lk-done', label: 'Close Linear key', focus: true })}`
       + '<div class="set settings-body"><div class="setting-content"><p class="note">Loading…</p></div></div><div class="settings-footer"><button type="button" data-lk-done>Done</button></div></dialog></main>';

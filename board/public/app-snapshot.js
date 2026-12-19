@@ -48,7 +48,7 @@ BoardView.part((B) => {
   }
   const texts = (els) => Object.fromEntries([...els].map(([id, el]) => [id, el.textContent.replace(/\s+/g, ' ').trim()]));
   let before = null;
-  // The one highlight: every changed line, moved card and updated card takes the full tint of style.css .tint. Re-adding
+  // The one highlight: every changed line, moved card and updated card takes the full tint of base.css .tint. Re-adding
   // the class after a layout read restarts the animation, from the delay's point.
   function highlight(el, elapsed = 0) {
     el.classList.remove('tint');
@@ -78,7 +78,7 @@ BoardView.part((B) => {
     ownChanges.set(key, Infinity);
     try { return await send(); } finally { ownChanges.set(key, B.boardLoad || 0); }
   }
-  // The tint's style.css animation length. A lane repaint resets a card's classes, so a tint still running is put back
+  // The tint's base.css animation length. A lane repaint resets a card's classes, so a tint still running is put back
   // as far into its animation as it was.
   const TINT_MS = 2400;
   const running = new Map();

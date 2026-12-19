@@ -43,7 +43,7 @@ BoardView.part((B) => {
   // (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md); with none of
   // those the page stays where it was. A field that left the page gives way to the same cards. A field in a
   // dialog doesn't move with the page, so the cards anchor then.
-  // The board's scroll: from 900px the column beside the pane scrolls itself (style.css .split > main), so its bar sits on
+  // The board's scroll: from 900px the column beside the pane scrolls itself (page.css .split > main), so its bar sits on
   // the pane's edge; below, the page does.
   const column = () => (matchMedia('(min-width: 900px)').matches ? B.root.querySelector('.split > main') : null);
   const scrollNow = () => column()?.scrollTop ?? scrollY;

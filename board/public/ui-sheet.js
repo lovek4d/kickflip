@@ -85,7 +85,7 @@
     sheet.style.removeProperty('--below');
   };
   // Each sheet shows at its topmost layer: from the first one out of that order, each shows again, in order, its
-  // scroll kept. A non-modal sheet stacks by its --layer (style.css .reader-sheet). Each one beneath the top is a peek
+  // scroll kept. A non-modal sheet stacks by its --layer (sheets.css .reader-sheet). Each one beneath the top is a peek
   // strip (data-under, --depth its count from the top), and each one over another stands below the strips (data-over,
   // --below the count beneath it), only the bottom one dimming the board.
   function restack() {
@@ -230,7 +230,7 @@
     returnTo(was);
   }
 
-  // A sheet closes by playing its entry backwards (style.css .closing): 180 ms, then it closes and done runs. Reduced
+  // A sheet closes by playing its entry backwards (sheets.css .closing): 180 ms, then it closes and done runs. Reduced
   // motion closes at once. It leaves the stack as the close starts. cutClose ends one in progress so the sheet can open
   // again.
   // later is a view's own timer (B.later), which an unmount clears; a sheet outside a view's mount takes setTimeout.
@@ -251,7 +251,7 @@
   // the top, the sheets above it staying open beneath it. Replacing, every other sheet closes and the sheet's own pages go: one already
   // open stays as it is, any other opens alone. One on its way out is left as it is.
   // auto: an auto-open, as within opening('auto'). A sheet opened again by hand is the owner's from then on.
-  // centred: a modal centred on the page from 900px up (style.css), over the pane rather than in it: there it opens over
+  // centred: a modal centred on the page from 900px up (sheets.css), over the pane rather than in it: there it opens over
   // the sheets as they are, with no strip for them; on a phone it is a sheet like any other.
   function openSheet(sheet, { modal = true, auto = false, centred = false } = {}) {
     auto ||= how === 'auto';

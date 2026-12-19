@@ -7,6 +7,7 @@ import { toneOf } from '../hub/usage.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
 import { buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { footerOf, threadOf } from './domain.mjs';
+import { boardCss, boardSheets } from './board-css.mjs';
 
 // The one time every test here builds its data from and every renderer counts to: each sandbox's Date stands still at it
 // (docs/adr/2026-11-13-1417-ui-tests-freeze-date-in-their-sandbox.md). Local noon, so a day either side stays a day.
@@ -41,10 +42,9 @@ const usedIn = (src) => new Set([...src.matchAll(/var\((--[\w-]+)\)/g)].map((m) 
 
 test('the board and the hub take every colour from shared/colors.css and define none of their own', () => {
   const shared = definedIn(colorsCss);
-  const boardCss = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   const hubCss = fs.readFileSync(new URL('./public/hub.css', import.meta.url), 'utf8');
   const sidebarCss = fs.readFileSync(new URL('./public/sidebar.css', import.meta.url), 'utf8');
-  for (const [name, css, local] of [['style.css', boardCss, definedIn(boardCss)], ['hub.css', hubCss, definedIn(hubCss + ['ui-hub.js', 'view-hub-settings.js'].map((f) => fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8')).join(''))], ['sidebar.css', sidebarCss, definedIn(sidebarCss + fs.readFileSync(new URL('./public/ui-sidebar.js', import.meta.url), 'utf8'))]]) {
+  for (const [name, css, local] of [["the board's own sheets", boardCss, definedIn(boardCss)], ['hub.css', hubCss, definedIn(hubCss + ['ui-hub.js', 'view-hub-settings.js'].map((f) => fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8')).join(''))], ['sidebar.css', sidebarCss, definedIn(sidebarCss + fs.readFileSync(new URL('./public/ui-sidebar.js', import.meta.url), 'utf8'))]]) {
     assert.deepEqual([...usedIn(css)].filter((v) => !shared.has(v) && !local.has(v)), [], name);
     assert.deepEqual([...definedIn(css)].filter((v) => shared.has(v)), [], name);
   }
@@ -52,7 +52,7 @@ test('the board and the hub take every colour from shared/colors.css and define 
 
 test('one human blue: no colour is named for a person or a hue, and every label on an accent fill reads --on-accent', () => {
   assert.deepEqual([...definedIn(colorsCss)].filter((v) => /love|blue/.test(v)), []);
-  for (const f of ['style.css', 'sidebar.css', 'hub.css']) {
+  for (const f of [...boardSheets, 'sidebar.css', 'hub.css']) {
     const css = fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8');
     const filled = css.split('}').filter((r) => /background:\s*var\(--accent\)/.test(r) && /[^-]color:/.test(r));
     for (const r of filled) assert.match(r, /[^-]color:\s*var\(--on-accent\)/, `${f}: ${r.trim()}`);
@@ -102,7 +102,7 @@ test("every hub.css selector is under .hub-view, so the hub's short class names 
 });
 
 test('a closed ask in the Asks lane shows the done icon a done work card shows', () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const rule = (lane) => new RegExp(`(?:^|\\n)([^{}\\n]*\\.status\\.${lane}\\b[^{}]*)\\{([^}]*)\\}`).exec(css);
   const done = rule('done');
   assert.ok(done);
@@ -112,7 +112,7 @@ test('a closed ask in the Asks lane shows the done icon a done work card shows',
 });
 
 test('a badge takes one of the six tones, each coloured by a shared colour constant, as a span or a link, and refuses any other tone', () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const shared = definedIn(colorsCss);
   assert.deepEqual(plain(ui.BADGE_TONES), ['quiet', 'normal', 'notice', 'danger', 'ready', 'merged']);
   for (const tone of ui.BADGE_TONES) {
@@ -816,7 +816,7 @@ test("a New strip row draws its text as markdown, sent, unsent, another board's 
   assert.match(searched, /<p>Make the <strong><mark>bold<\/mark><\/strong> title use <code>code<\/code><\/p>/);
   // A word in an entity's text is marked as the reader sees it; a tag's own name or attribute never is.
   assert.equal(ui.markHtml('<p class="strong">a &amp; b <strong>strong</strong></p>', ['& b', 'strong']), '<p class="strong">a <mark>&amp; b</mark> <strong><mark>strong</mark></strong></p>');
-  const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const style = boardCss;
   assert.match(style, /:is\(\.msg \.body, \.new-msg\)\.md \{ white-space: normal; \}/);
 });
 
@@ -1075,9 +1075,9 @@ test('an open question has its Prototype on and nothing locked, a resolved one h
   assert.ok(card.includes(`<div class="note-tools"><div class="pending-files" data-files></div>${ui.requestRow('q:q1', { protoLabel: 'Ask for a prototype instead' })}</div>`));
   assert.deepEqual([...ui.requestRow('q:q1').matchAll(/data-(proto|grill|visual|review|attach)/g)].map((m) => m[1]), ['grill', 'proto', 'visual', 'review']);
   assert.match(ui.requestRow('q:q1'), /^<span class="request-row">/);
-  // Each word carries its key hint, ⌥ on a Mac and Alt+ elsewhere (style.css shows it where there is a keyboard).
+  // Each word carries its key hint, ⌥ on a Mac and Alt+ elsewhere (threads.css shows it where there is a keyboard).
   assert.doesNotMatch(ui.requestRow('q:q1'), /data-quick|What's left/);
-  // Each word is in its own span that wraps, beside the hint (style.css .req-word).
+  // Each word is in its own span that wraps, beside the hint (threads.css .req-word).
   assert.match(ui.requestRow('q:q1'), /<span class="req-word">Grill<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)G<\/span>/);
   // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: Review is the fifth word of every request row, after Visual.
   assert.match(ui.requestRow('q:q1'),/Review<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)R<\/span>/);
@@ -1381,7 +1381,7 @@ test('a side page request that keeps failing carries its state, and each wait na
 
 // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
 test("offline, no button is held: the board's copy greys and stops nothing, since every tap waits in the outbox", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.doesNotMatch(css, /\.offline :is\(/);
   assert.deepEqual([ui.SENDS, ui.holdSends, ui.WAITING], [undefined, undefined, undefined]);
   assert.equal(ui.SEND_LIMIT_MS, 15000);
@@ -1659,7 +1659,7 @@ test('a stale builder has no badge and no nudge: its status line and bars keep t
   assert.match(workLines({ ...workCard, lane: 'progress', builder: { ...builder, alive: false, words: 'stopped · Running tests' } }), /<div class="line3 sub agent in-progress"><span data-since="[^"]+" data-word="[^"]+"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>stopped · Running tests \(1h\)<\/span><\/div>/);
   for (const next of [{ ...builder, stale: false }, null]) assert.doesNotMatch(workLines({ ...workCard, builder: next }), /stale/);
   assert.doesNotMatch(workLines({ ...workCard, lane: 'done', builder }), /class="[^"]*\bstale\b/);
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.doesNotMatch(css, /\.sub\.agent\.(stale|quiet)/);
   assert.match(css, /^\.card-stale \{ color: var\(--muted\); \}$/m);
   assert.match(css, /^\.card-stalled \{ color: var\(--color-danger\); \}$/m);
@@ -1687,7 +1687,7 @@ test('a card with a message that failed to send reads red not sent in its alert 
   assert.equal(alert({ notSent: true }), '<span class="card-not-sent" data-not-sent title="A message of yours didn’t send. Tap to see it.">not sent</span>');
   assert.equal(alert({ notSent: false }), undefined);
   assert.match(alert({ notSent: true, stalled: 'x' }), /not sent<\/span><span class="sep"> · <\/span><span class="card-stalled">stalled<\/span>$/);
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /^\.card-alert \.card-not-sent \{ color: var\(--color-danger\); \}$/m);
   const items = [{ key: 'w/A1' }, { key: 'w/B1' }, { key: 'w/C1' }];
   const drawn = ui.tapped(items, [{ kind: 'item-message', key: 'w/A1', failed: true }, { kind: 'item-message', key: 'w/B1' }, { kind: 'card-tag', key: 'w/C1', fields: { key: 'w/C1', tag: 'x', on: true }, failed: true }]);
@@ -1908,7 +1908,7 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
   assert.match(handed, /<div class="new-msg md"><p>Fix &lt;it&gt;<br>and more<\/p><\/div><\/div><button[^>]*><\/button><\/div><blockquote class="quote new-note">Yours &lt;now&gt;<\/blockquote>/);
   assert.doesNotMatch(strip([ask({ state: 'waiting' })]), /new-note|new-source/);
   // The thinking line is info, blue (AGENTS.md colour priority), dot and word.
-  const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const style = boardCss;
   assert.match(style, /\.new-entry \.new-thinking \{ color: var\(--color-info\);/);
   assert.doesNotMatch(style, /\.new-entry \.new-thinking \{[^}]*--color-notice/);
   // docs/adr/2026-11-13-0000-a-new-strip-entry-shows-its-time-first.md: the footer starts with the ask's time, as a thread reply's does.
@@ -1935,7 +1935,7 @@ test("a New entry's footer is grey, and only the outcome link blue", () => {
   const html = ui.newStrip(entries);
   assert.doesNotMatch(html, /new-done/);
   assert.deepEqual([...html.matchAll(/<a class="new-link"[^>]*>(.*?)<\/a>/g)].map((m) => text(m[1])).sort(), ['Added to T-2', 'Ticket created: T-3']);
-  const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const style = boardCss;
   assert.match(style, /\.new-entry \.new-time \{ color: var\(--muted\); font-weight: 400; \}/);
   assert.match(style, /\.new-done, \.new-link \{ color: var\(--color-info\);/);
 });
@@ -2134,7 +2134,7 @@ test('a card blocked by many tasks names every one, and grows to fit its footer'
   assert.doesNotMatch(html, /\+\d+ more/);
   // The footer is the card's own last row, and no rule on the card, its rows or its lane's list caps a height or clips.
   assert.match(html, /<div class="line6 sub card-time">[^]*INT-16[^]*<\/div>$/);
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   for (const sel of ['.lane .list', '.item', '.item > summary', '.title-wrap', '.sub', '.line6']) {
     const body = css.match(new RegExp(`(^|\\n)${sel.replace(/[.>]/g, '\\$&')} \\{([^}]*)\\}`))[2];
     assert.doesNotMatch(body, /(^|[\s;])(max-)?height\s*:|overflow(-y)?\s*:\s*(clip|auto|scroll)|line-clamp/, `${sel} clips the card`);
@@ -2562,7 +2562,7 @@ test("a builder's summary and its asks read Builder in a grey message, the orche
   const ask = ui.threadMessages([{ ts: ago(1), who: 'Claude Opus builder', kind: 'builder-ask', ask: 'ask1', text: 'Stay orange?' }]);
   assert.match(ask, /^<div class="msg builder">\s*<div class="who">Builder<\/div>/);
   assert.match(ui.threadMessages([{ ts: ago(1), who: 'claude', text: 'Hi' }]), /^<div class="msg claude">\s*<div class="who">Orchestrator<\/div>/);
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.msg\.slack, \.msg\.linear, \.msg\.builder, \.msg\.reviewer, \.msg\.other \{ background: var\(--chip\); \}/);
 });
 
@@ -3629,7 +3629,7 @@ test("the Tags search offers no archived tag: its whole name typed makes one Arc
 });
 
 test("a tag chip on line 1 shows its whole name, and line 1 wraps rather than cutting it", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const rule = css.match(/\.line1 \.tag-chip \{([^}]*)\}/)[1];
   assert.doesNotMatch(rule, /max-width: 11ch|text-overflow|overflow: hidden|nowrap/);
   assert.match(rule, /max-width:\s*100%/);
@@ -4304,7 +4304,7 @@ test("a question on a card's visual shows a See the visual link row under its co
 });
 
 test("a message footer's Retry and X overlap its line like a status line's, so a failed send doesn't grow the row", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   // 28px tap targets in a ~16px footer: the vertical margins cancel the difference.
   assert.match(css, /^\.msg-foot \.send-again \{ margin: -6px 0 -6px auto;/m);
 });
@@ -4330,7 +4330,7 @@ test('a board has no open tasks while it is empty or done-only: an open card, a 
 });
 
 test("the + knocks in blue every 3 s while pulsing, rests as a still ring under reduced motion, and the board's toasts lift clear of it", () => {
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /^\.fab\.pulsing \{ box-shadow: 0 6px 18px rgba\(0,0,0,\.25\), 0 0 0 4px color-mix\(in srgb, var\(--accent\) 45%, transparent\); \}/m);
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.fab\.pulsing \{[^}]*animation: fab-knock-grow 3s ease-out infinite, fab-knock-ring 3s ease-out infinite;/);
   assert.match(css, /@keyframes fab-knock-grow \{[^\n]*scale: 1\.1/);
@@ -4345,7 +4345,7 @@ test('a thread message clamps at 16 lines and a New strip row at 8, each with a 
   const strip = ui.newStrip([{ id: 'a1', kind: 'ask', text: 'A long ask', sent: ago(1), ask: true }]);
   assert.match(strip, /<div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:8"><div class="new-msg md">/);
   assert.equal((thread.match(/data-clamp-toggle/g) || []).length, 1);
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   assert.match(css, /\.clamp-text \{ display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden/);
   assert.match(css, /\.clamp\[data-over\] \.clamp-toggle \{ display: block/);
 });
@@ -4357,7 +4357,7 @@ test('a reply to answers draws every note as its own quote, each with its answer
   const html = ui.threadMessages([{ ...answer('a1', 'Q1'), answers: [answer('a1', 'Q1', { md, at: ago(1) }), answer('a2', 'Q2')] }]);
   assert.match(html.slice(html.indexOf('reply-msg')), /<blockquote><p>just always do it<\/p><\/blockquote>\s*<p>No setting\.<\/p>\s*<blockquote><p>n\/a<br>no setting<\/p><\/blockquote>\s*<p>Dropped\.<\/p>/);
   // A quote in a markdown box is drawn as one: ruled, indented and muted.
-  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const css = boardCss;
   const quote = css.split('\n').find((l) => l.startsWith(':is(.view-questions .ctx, .view-questions .opt .det, .md) blockquote {')) ?? '';
   assert.match(quote, /border-left: 2px solid var\(--line\)/);
   assert.match(quote, /padding: [^;]*8px/);

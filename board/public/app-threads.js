@@ -46,7 +46,7 @@ BoardView.part((B) => {
     const kind = sendsOf(item);
     if (at.dataset.sends !== kind) { at.insertAdjacentHTML('afterend', sends(kind, item)); at.remove(); }
     // The row is built once and a card moves lanes without a rebuild, so its words follow the card's lane here: hidden
-    // outside New and Todo (style.css), disabled while Implement or its own request sends (ui.js SENDING) and once the
+    // outside New and Todo (threads.css), disabled while Implement or its own request sends (ui.js SENDING) and once the
     // card is staged or ready.
     el.dataset.requestWords = requestShown(item) ? 'shown' : 'hidden';
     for (const b of el.querySelectorAll('.request-row button')) {

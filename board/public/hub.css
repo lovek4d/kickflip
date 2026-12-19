@@ -1,9 +1,9 @@
 /* The hub page and settings modals (view-hub.js, view-hub-settings.js), whose root carries .hub-view, and the hub's
    down page (hub/hub.mjs), whose <html> does, and the board's Hold sheet picker (ui-cards.js holdPicker), which shares the
    duration picker's rules; served as /_hub/app/hub.css and /_hub/hub.css. Every rule is under
-   .hub-view, since style.css uses the same short class names. The app shell links it after style.css, so a rule here
-   wins a tie, and the header is style.css's alone, as on every view; each style.css rule that would reach these rows
-   is set back here. */
+   .hub-view, since the board's own sheets use the same short class names. The app shell links it after them, so a rule
+   here wins a tie, and the header is base.css's and page.css's alone, as on every view; each of their rules that would
+   reach these rows is set back here. */
 .hub-view { --mono: ui-monospace,"SF Mono",Menlo,monospace; --sans: -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif; }
 @media (prefers-color-scheme: dark) { .hub-view { color-scheme: dark; } }
 .hub-view, .hub-view * { box-sizing: border-box; }
@@ -73,7 +73,7 @@
 .hub-view .segments button { min-width:0; min-height:44px; padding:6px; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--muted); font:inherit; cursor:pointer; }
 .hub-view .segments button[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:600; }
 .hub-view .segments button:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
-/* ui-hub.js modelControl (style.css .model-seg): as many columns as choices, over the segments' three. */
+/* ui-hub.js modelControl (sheets.css .model-seg): as many columns as choices, over the segments' three. */
 .hub-view .model-seg { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); }
 .hub-view .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .hub-view .actions { margin-top:1.2rem; display:flex; justify-content:flex-end; }
@@ -238,7 +238,7 @@
 
 .hub-view .rd-fix button.link { padding: 0; font-size: inherit; }
 .hub-view .restart-btn { min-width:76px; min-height:34px; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
-/* A waiting button keeps its own look (style.css button[aria-busy="true"]), over .btn's and a step's disabled dimming. */
+/* A waiting button keeps its own look (page.css button[aria-busy="true"]), over .btn's and a step's disabled dimming. */
 .hub-view button[aria-busy="true"]:disabled { opacity:1; }
 .hub-view .ub-step button[aria-busy="true"]:disabled { color:var(--text); }
 /* The Polls page, /_hub/polls (hub/polls-page.mjs): a folding card per group, a row per poll with its cadence on the

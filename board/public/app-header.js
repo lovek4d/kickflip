@@ -149,7 +149,7 @@ BoardView.part((B) => {
   }
   B.on(menuOpen, 'click', () => { if (state.board) showMenu(menu.hidden); });
   // A name that wraps makes a phone's bottom bar taller than usual; --bar-h lifts what sits above the bar with it
-  // (style.css --app-bottom). A bar hidden while typing keeps its last height, so the page does not move.
+  // (page.css --app-bottom). A bar hidden while typing keeps its last height, so the page does not move.
   const bar = $('.top');
   const rootStyle = document.documentElement.style;
   const barSize = new ResizeObserver(() => { if (bar.offsetHeight) rootStyle.setProperty('--bar-h', `${bar.offsetHeight}px`); });

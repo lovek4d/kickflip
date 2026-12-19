@@ -51,7 +51,7 @@
   };
   const deletingLine = (d) => DELETING[d.state](d);
   // Where an owner's message or a New strip row the page hasn't sent yet (ui-cards.js newEntry) is, by its state.
-  // A tap's status line that is sending spins in its mark's place, in the sending button's spinner (style.css .try-spin).
+  // A tap's status line that is sending spins in its mark's place, in the sending button's spinner (page.css .try-spin).
   const SENDING_MARK = mark('<span class="try-spin" role="status" aria-label="sending"></span>');
   const pickUp = (m) => PICK_UP[stateOf(m)]?.(m);
   // Every message's footer: its time, its own tags (via, Moved, Edited), the tap, and for the owner's own message where it is.
@@ -94,7 +94,7 @@
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
     return out.map(({ m, of, whole, quoted, later, last, at }, n) => ({ ...m, ...(of ? { quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : {}), place: `${last ? LAST : ''}${at} ${m.ts}` }));
   };
-  // A request or board line's one tone, from its kind or command (hub-lines.mjs HUB_LINES, domain.mjs COMMAND_TONES); style.css
+  // A request or board line's one tone, from its kind or command (hub-lines.mjs HUB_LINES, domain.mjs COMMAND_TONES); threads.css
   // colours its icon, words and link from this class alone. Grey and a kind with no tone take the line's own colour.
   const tone = (m) => (m.tone && m.tone !== 'grey' ? ` tone-${m.tone}` : '');
   // Every status line's shell: its classes, its mark and words (head), then " · " and its time, with `by` (byOf's html)
@@ -158,7 +158,7 @@
   // The orchestrator's recommended reply to a message (domain.mjs threadOf's recommend, with its state from
   // recommend-state.mjs) is private until the owner sends it: its footer's last part, by its state. Open's send and
   // failed's Retry carry what app-threads.js's confirm names and the words, which it sends unedited; both states offer
-  // skip, which turns the reply down. Open's send ↗ is orange (style.css .link-text.send-tap), Retry keeps the footer's colour.
+  // skip, which turns the reply down. Open's send ↗ is orange (cards.css .link-text.send-tap), Retry keeps the footer's colour.
   const sendTap = (r, m, words, retry = false) => `<button type="button" class="link-text${retry ? '' : ' send-tap'}" data-recommend-send="${esc(r.id)}"${retry ? ' data-retry=""' : ''} data-to="${esc(VIA[r.source].slice(3))}"${r.by ? ` data-by="${esc(r.by)}"` : ''} data-words="${esc(m.text)}">${words}</button>`;
   const dontSend = (r) => `<button type="button" class="link-text" data-recommend-dismiss="${esc(r.id)}">skip</button>`;
   const RECOMMEND_TAG = {
@@ -263,7 +263,7 @@
     });
   }
   // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the whole line coloured by its newest
-  // line's tone, else its state (style.css .run-row), the state counted while it runs or waits, "notes" a link that opens
+  // line's tone, else its state (threads.css .run-row), the state counted while it runs or waits, "notes" a link that opens
   // the run's notes and activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its
   // lines draw only there.
   // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md: a run that started subagents counts them between

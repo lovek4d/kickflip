@@ -1,7 +1,7 @@
 // The progress bar every bar on the board draws from: an In Progress card's five build phases (ui-cards.js), and a
 // cloning board's one section (ui-sidebar.js)
 // (docs/adr/2026-11-06-0038-a-progress-bar-pulses-one-step-at-a-time.md). It needs nothing else, since hub/hub.mjs
-// renders the shell's first sidebar with it in a vm context. style.css draws the bars.
+// renders the shell's first sidebar with it in a vm context. cards.css draws the bars.
 (function () {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // {count, done, now, percent, dim, failed, label}, or null for no bar. done counts the steps reached, filled; now is the

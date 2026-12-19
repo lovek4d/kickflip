@@ -18,7 +18,7 @@
   let open = null;
 
   // The room the popup may use: the visual viewport in the layout viewport's coordinates, less each side's margin.
-  // .popup's scroll-margin is max(8px, that side's safe-area inset) (style.css), which reads back here in px.
+  // .popup's scroll-margin is max(8px, that side's safe-area inset) (base.css), which reads back here in px.
   function screenBox(el) {
     const s = getComputedStyle(el);
     const v = visualViewport;

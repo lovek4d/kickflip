@@ -1,0 +1,303 @@
+/* Every sheet and modal: the sheet itself at each width and how a stack of them reads, confirms, the waits, architecture
+   review, join, hold and hub links sheets, board Settings and its controls, and the reader sheet. The board's stylesheets
+   link in one order (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
+/* A phone sheet pads its content above the keyboard (--kb, dialogs.js fitSheet) and stays on the screen's bottom
+   edge while the keyboard covers the bar: iOS reports its height late, so moving the sheet up leaves a strip below. */
+.sheet { position: fixed; inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 12px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 0 var(--kb, 0px); border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--text);
+  box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
+/* On phones, iOS scrolls the page under a modal dialog, and a drag on the dim area pans the view and Safari's toolbar
+   even when the page can't scroll; either moves a sheet pinned to the bottom and shows the board below it. */
+@media (max-width: 899px) {
+  html:has(dialog:modal) { overflow: hidden; }
+}
+.sheet::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); touch-action: none; }
+/* A phone sheet sits above the bottom bar, which already pads the safe area (--app-bottom). */
+.sheet form { padding: 10px 16px max(12px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
+/* Modals never scroll sideways: content wraps at its width; overflow-x hidden is the last guard. */
+.sheet, .settings-modal { overflow-x: hidden; overflow-wrap: anywhere; }
+.settings-body { overflow-x: hidden; overflow-wrap: anywhere; }
+.sheet input, .sheet select, .sheet textarea, .settings-modal input, .settings-modal select, .settings-modal textarea { max-width: 100%; min-width: 0; }
+/* A sheet's last row of buttons stays in view at the foot of its scrolling content. Sticking stops at the scroll
+   area's bottom padding, so the shadow covers what scrolls through that padding. */
+.sheet-actions { position: sticky; bottom: 0; z-index: 1; padding-top: 8px; background: var(--panel); box-shadow: 0 40px 0 var(--panel); }
+.sheet.kb form { padding-bottom: 10px; }
+/* BoardDialogs.choose: a question and a row of answers, its first the default. */
+.choose-sheet { padding: 14px 16px; }
+.choose-sheet .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* BoardDialogs.confirm and notice: the page's own card, centred over the dimmed page at every width. The dialog is only
+   the card's box, so a tap outside the card lands on its backdrop; a long message scrolls inside the card. */
+.confirm-modal { padding: 0; border: 0; background: transparent; color: var(--text); width: calc(100% - 32px); max-width: 380px;
+  max-height: calc(100dvh - 32px); overflow: visible; }
+.confirm-modal::backdrop { background: rgba(0,0,0,.45); }
+.confirm-modal[open], .confirm-modal[open]::backdrop { animation: fade-in .15s ease-out; }
+.confirm-card { display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 16px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.confirm-message { margin: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; white-space: pre-line; overflow-wrap: anywhere; }
+.confirm-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 12px; }
+.confirm-actions button { min-height: 40px; min-width: 88px; padding: 6px 16px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.sheet-head h2 { font-size: 15px; margin: 0; }
+.sheet textarea { resize: none; min-height: 96px; overscroll-behavior: contain; }
+.sheet[open] { animation: sheet-in .22s ease-out; }
+.sheet[open]::backdrop { animation: fade-in .22s ease-out; }
+.sheet.closing { animation: sheet-out .18s ease-in forwards; }
+.sheet.closing::backdrop { animation: fade-in .18s ease-in reverse forwards; }
+@media (max-width: 699px) {
+  /* iOS's reported bottom edge can sit above the visible bottom; the form scrolls so the dialog can paint past it. */
+  .sheet.keyboard-sheet { max-width: none; overflow: visible; padding: 0; max-height: none;
+    --sheet-limit: max(80px, calc(100dvh - max(12px, env(safe-area-inset-top)))); }
+  .sheet.keyboard-sheet::after { content: ''; position: absolute; top: calc(100% - 1px); left: -1px; right: -1px;
+    height: 100vh; height: 100lvh; background: var(--panel); pointer-events: none; }
+  .sheet.keyboard-sheet form { margin: 0; max-height: var(--sheet-limit); overflow-y: auto; overscroll-behavior: contain;
+    border-radius: 15px 15px 0 0; padding-bottom: calc(max(12px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))) + var(--kb, 0px)); }
+  .sheet.keyboard-sheet.kb form { padding-bottom: calc(10px + var(--kb, 0px)); }
+  /* The New sheet is full height, its footer at the bottom (sidebar.css). */
+  #newBoardSheet .nb-form { display: flex; flex-direction: column; min-height: var(--sheet-limit); box-sizing: border-box; }
+}
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes sheet-out { to { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes reader-in { from { transform: translateX(100%); } }
+@keyframes reader-out { to { transform: translateX(100%); } }
+@media (min-width: 700px) {
+  .sheet { bottom: calc(var(--kb, 0px) + 24px); max-height: calc(100dvh - var(--kb, 0px) - env(safe-area-inset-top) - 12px); padding-bottom: 0;
+    border-bottom: 1px solid var(--line); border-radius: 16px; }
+  .sheet form { padding-bottom: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet[open], .sheet.reader-sheet[open], .sheet[open]::backdrop, .sheet.closing, .sheet.reader-sheet.closing, .sheet.closing::backdrop { animation: none; }
+}
+.view-settings.down .settings-body > :not(.down-landing) { display: none; }
+/* The sheet of what waits on the orchestrator (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md; ui-waits.js). */
+.waits-list { list-style: none; margin: 0; padding: 0 0 6px; }
+.waits-row + .waits-row { border-top: 1px solid var(--line); }
+.waits-open { display: flex; gap: 10px; width: 100%; margin: 0; padding: 9px 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.waits-open:hover .waits-title { text-decoration: underline; }
+.waits-ref { flex: none; min-width: 58px; padding-top: 1px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.waits-main { display: grid; min-width: 0; }
+.waits-title { font-size: 14px; overflow-wrap: anywhere; }
+.waits-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 1px; color: var(--muted); font-size: 12px; }
+/* A row's step takes its age colour, with no dot (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md). */
+.waits-step { font-weight: 600; }
+.waits-step.it-red { color: var(--color-danger); } .waits-step.it-orange { color: var(--color-notice); } .waits-step.it-grey { color: var(--color-quiet); }
+.arch-body { display: grid; gap: 12px; padding-bottom: 6px; }
+.arch-body p { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.arch-last { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13.5px; }
+.arch-last .muted { font-size: 12.5px; }
+.arch-body .arch-waits { color: var(--color-notice); }
+.arch-body .arch-run { width: 100%; min-height: 44px; font-size: 15px; }
+.join-sheet .join-state { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.join-sheet p { margin: 8px 0 0; line-height: 1.4; }
+.join-cmd { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.join-cmd code { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--chip);
+  font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.join-cmd.asleep code { color: var(--muted); background: transparent; border-style: dashed; user-select: none; -webkit-user-select: none; }
+.join-cmd button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 64px; min-height: 36px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
+.join-cmd .join-wake { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.join-sheet kbd { font: 11.5px ui-monospace, Menlo, monospace; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--panel); }
+.hold-sheet .hold-lede { margin: 0 0 2px; font-size: 13.5px; line-height: 1.4; }
+.hold-sheet .hub-view .dur-chips .btn { min-height: 44px; font-size: 15px; }
+.sheet .sheet-body { padding: 10px 16px max(12px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
+.hub-links { list-style: none; margin: 0; padding: 0; }
+.hub-links li { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); min-width: 0; }
+.hub-links li:first-child { border-top: 0; }
+.hub-links li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.hub-links .it { transform: translateY(-1px); }
+.hub-links strong, .hub-links .sub { display: block; }
+
+/* The board's other views (view-settings.js here, and the questions sheet's body, app-questions-sheet.js, in questions.css) each scope their rules by the class on their root. */
+.view-settings .set h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 6px; }
+/* view-settings.js Overrides: a collapsed group whose head is a section title with its count. */
+.view-settings .overrides > summary { cursor: pointer; }
+.view-settings .overrides > summary h2 { display: inline-block; }
+.view-settings .who { display: flex; align-items: center; justify-content: space-between; padding: 9px 10px; border: 1px solid var(--line);
+  border-radius: 9px; margin: 6px 0; background: var(--panel); }
+.view-settings .who.gone { opacity: .5; text-decoration: line-through; }
+.view-settings .who.new { border-color: var(--accent); }
+.view-settings .add { display: flex; gap: 6px; margin-top: 8px; }
+.view-settings .add input { flex: 1; min-width: 0; }
+.view-settings .add.pick { flex-direction: column; }
+.view-settings .login-row { display: flex; gap: 6px; }
+.view-settings .login-row input { flex: 1; min-width: 0; }
+.view-settings .chip { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 14px; border: 1px solid var(--accent); font-size: 14px; }
+.view-settings .chip button { padding: 0 6px; min-height: 0; }
+.view-settings .problem { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border: 1px dashed var(--line); border-radius: 9px; }
+.view-settings .pick-list { max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.view-settings .pick-list button { text-align: left; }
+.view-settings .pick-list button[aria-pressed="true"] { border-color: var(--accent); }
+.view-settings .who .sub { display: block; margin-top: 2px; }
+.view-settings .replies .reply { margin-top: 8px; }
+.view-settings label.who { gap: 12px; cursor: pointer; }
+.view-settings label.who .sub { display: block; margin-top: 2px; }
+.view-settings input.toggle { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: var(--accent); }
+.view-settings label.who select { flex: none; max-width: 45%; min-height: 36px; }
+/* A settings switch waiting on the server (ui.js waitOn) keeps its face, disabled, with a spinner beside it
+   (docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md) */
+.view-settings .toggle-slot { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.view-settings .toggle-spin { display: none; color: var(--muted); }
+.view-settings .toggle-slot:has(input.tap-waiting) .toggle-spin { display: inline-block; }
+.view-settings input.toggle.tap-waiting { opacity: 1; cursor: default; }
+.view-settings #permissions code { font-size: 11.5px; overflow-wrap: anywhere; }
+.view-settings .close-board-row { width: 100%; text-align: left; color: var(--color-danger); }
+.view-settings .repo-row { width: 100%; gap: 12px; text-align: left; }
+.view-settings .repo-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.view-settings .repo-row > :last-child { flex: none; }
+.view-settings .rename-board-row { width: 100%; text-align: left; }
+.view-settings :is(.rename-board-row, .close-board-row) .sub { display: block; margin-top: 3px; }
+.view-settings .close-board-sheet { text-align: left; line-height: 1.5; }
+.view-settings .close-board-sheet h2 { color: var(--text); font-size: 18px; text-transform: none; letter-spacing: normal; }
+.view-settings .close-board-sheet .danger { color: var(--color-danger); }
+/* Rename board's name box: 16px, so a phone doesn't zoom into it. */
+.view-settings .close-board-sheet label { display: block; }
+.view-settings .close-board-sheet input { display: block; width: 100%; margin-top: 8px; font-size: 16px; }
+/* Held to close (dialogs.js hold): the red button fills while held. */
+.view-settings .close-hold { position: relative; overflow: hidden; border-color: var(--color-danger); touch-action: none; }
+.view-settings .close-hold .hold-fill { background: color-mix(in srgb, var(--color-danger) 28%, transparent); }
+.view-settings .close-hold > span:last-child { position: relative; }
+.view-settings .close-board-warning:has(li) { border: 1px solid var(--color-danger); padding: 0 12px; border-radius: 10px; margin-bottom: 14px; }
+/* The sidebar and every pane never scroll sideways: content wraps at the pane's width, overflow-x hidden is the last guard. */
+.view-questions, .reader-sheet { overflow-x: hidden; }
+
+@media (max-width: 899px) {
+  .sheet { bottom: max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px)));
+    max-height: calc(100dvh - max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) - env(safe-area-inset-top) - 12px); }
+  .sheet.keyboard-sheet:not(.kb)::after { height: 0; }
+  .sheet.keyboard-sheet { --sheet-limit: max(80px, calc(100dvh - max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) - max(12px, env(safe-area-inset-top)))); }
+}
+
+.settings-modal { padding: 0; border: 1px solid var(--line); background: var(--panel); color: var(--text); overflow: hidden; }
+.settings-modal[open] { display: flex; flex-direction: column; }
+.settings-modal::backdrop { background: rgba(0,0,0,calc(.4 * (1 - var(--swipe, 0)))); touch-action: none; }
+/* The standard sheet (questions, prototypes, logs, transcripts, visuals, notes, a card page, the architecture review
+   and settings): below 900px it is full height, the screen less the status bar, on the bottom edge or above the bar;
+   from 900px it is the right pane (the desktop block below). Its body scrolls inside. */
+@media (max-width: 899px) {
+  .sheet.reader-sheet, .sheet.arch-sheet, .settings-modal {
+    --standard-height: calc(100dvh - max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) - max(12px, env(safe-area-inset-top)));
+    position: fixed; inset: auto 0 max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) 0; margin: 0 auto; width: 100%; max-width: none;
+    height: var(--standard-height); max-height: var(--standard-height); padding-bottom: 0;
+    border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
+}
+/* A stack reads as stacked (ui-sheet.js restack): each sheet beneath the top one is a peek strip, its top edge --peek above
+   the sheet over it, scaled back and fainter by its --depth, its head's title drawn up into the strip and its buttons
+   hidden. Each sheet over another stands that much lower by its --below. Only the bottom sheet dims the board, so the
+   strips show undimmed. */
+:root { --peek: 24px; }
+.sheet, .settings-modal { transform-origin: 50% 0; transition: transform .2s ease-out, opacity .2s ease-out; }
+.sheet[data-under], .settings-modal[data-under] { transform: scale(calc(1 - var(--depth, 0) * .05)); opacity: calc(1.12 - var(--depth, 0) * .12); }
+:is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) { align-items: flex-start; padding-top: 4px; }
+:is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) button { visibility: hidden; }
+.sheet[data-under] > .sheet-body { padding-top: 0; }
+.sheet[data-over]::backdrop, .settings-modal[data-over]::backdrop { background: transparent; }
+@media (max-width: 899px) {
+  .sheet.reader-sheet[data-over], .sheet.arch-sheet[data-over], .settings-modal[data-over] {
+    height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .settings-modal { transition: none; }
+}
+.settings-modal > .sheet-head { align-items: flex-start; gap: 12px; padding: 16px 20px; margin-bottom: 0; border-bottom: 1px solid var(--line); }
+.settings-modal > .sheet-head h2 { font-size: 18px; }
+.settings-modal > .sheet-head p { margin: 4px 0 0; }
+.settings-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 20px 16px; }
+.settings-body input { font-size: 16px; }
+.settings-footer { display: flex; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--line); }
+.lk-checking { display: inline-flex; align-items: center; gap: 6px; }
+/* linear-key.js's modal over a page sits in .hub-view main only for hub.css's selectors. */
+.lk-over, .lk-over > main { display: contents; }
+
+.tk-section { margin: 10px 0; }
+.tk-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
+.tk-seg button { min-width: 0; min-height: 44px; padding: 6px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+:is(.tk-seg, .model-seg) button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+:is(.tk-seg, .model-seg) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* ui-hub.js modelControl, in Hub settings' Usage card: as many columns as choices. */
+.model-control { margin-top: 8px; }
+.model-control .model-label { display: block; margin: 0 2px 6px; font-size: 13px; font-weight: 600; }
+.model-control .u-share-desc { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
+.model-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
+.model-seg button { min-width: 0; min-height: 44px; padding: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.landing-seg button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px; text-align: center; }
+.landing-seg .sub { font-weight: 400; opacity: .8; line-height: 1.25; }
+/* The reader sheet (app-reader.js): a builder's log or notes, at the standard sheet's size (the block after
+   .settings-modal). Its body scrolls down only: every line wraps (#252). */
+.reader-sheet { padding: 0; overflow: hidden; }
+.reader-sheet[open] { display: flex; flex-direction: column; }
+.reader-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
+.reader-head h2 { flex: none; margin: 0; font-size: 15px; }
+.reader-ref { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.reader-tools { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.reader-tools:empty { display: none; }
+.reader-tools button { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
+.reader-tools button[aria-pressed="true"] { color: var(--accent); background: var(--chip); }
+/* The dot right of the title while the run the sheet shows is live (app-reader.js). */
+.reader-live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: reader-pulse 1.4s ease-in-out infinite; }
+.reader-live[hidden], .reader-new[hidden] { display: none; }
+@keyframes reader-pulse { 50% { opacity: .35; } }
+.reader-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 6px 0 max(12px, env(safe-area-inset-bottom)); }
+.reader-body > .muted { padding: 8px 14px; margin: 0; }
+/* A card page (app-reader.js openPage): the page fills the body in a frame. Its header holds the Round pill, whose
+   rounds drop over the page. */
+.reader-page .reader-body { position: relative; display: flex; padding: 0; overflow: hidden; }
+/* A page under the one shown keeps its body, hidden (app-reader.js stackView). */
+.reader-body[hidden] { display: none; }
+.reader-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--panel); }
+.reader-sheet .ps-sheet { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 2; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+.reader-sheet .ps-sheet h3 { margin: 0 0 6px; font-size: 14px; }
+.reader-sheet .ps-sheet button { display: flex; justify-content: space-between; gap: 12px; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); padding: 10px 2px; text-align: left; }
+.reader-sheet .ps-sheet button span + span { color: var(--muted); }
+.act-tool code, .reader-raw, .reader-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reader-raw, .reader-text { margin: 0; padding: 2px 14px 8px; }
+.reader-md { padding: 4px 16px 12px; overflow-wrap: anywhere; line-height: 1.5; }
+.reader-md h1 { font-size: 17px; margin: 10px 0 6px; }
+.reader-md h2, .reader-md h3 { font-size: 15px; }
+.reader-md pre, .reader-md code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reader-md li.nested { margin-left: 20px; }
+.reader-md table { display: block; max-width: 100%; overflow-x: hidden; border-collapse: collapse; }
+.reader-md :is(th, td) { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.reader-body > .copy-note { margin: 8px 16px 0; }
+.reader-new { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); border: 0; border-radius: 999px; padding: 7px 14px; background: var(--accent); color: var(--on-accent); font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+/* A run's own lines under its notes, the line closing them once ended; a resumed row's notes. */
+.reader-run { padding: 4px 16px 8px; border-top: 1px solid var(--line); }
+.reader-resumed { border-left: 3px solid var(--accent); background: var(--accent-soft); }
+.reader-run .msg { margin: 6px 0; }
+/* A run's Activity: its latest steps, its words as written and each tool call as its name and its main argument. */
+.reader-activity { padding: 4px 16px 8px; }
+.act-step { margin: 6px 0; overflow-wrap: anywhere; line-height: 1.45; }
+.act-text { white-space: pre-wrap; }
+.act-tool { color: var(--muted); font-size: 12.5px; }
+.act-tool b { color: var(--text); font-weight: 600; }
+.act-lanes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
+.act-lanes .chip { min-height: 32px; white-space: normal; }
+.act-lanes .chip[aria-pressed="true"] { color: var(--accent); }
+.act-lane { margin-right: 6px; font-weight: 700; }
+.reader-end { margin: 4px 16px 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); text-align: center; }
+
+@media (min-width: 900px) {
+  /* The one width every sheet over the board takes (reader, card page, questions): the pane's, else half the room right of the sidebar. It sits on body, where --sidebar-w resolves. */
+  body { --sheet-w: var(--pane-w, calc((100vw - var(--sidebar-w, 0px)) / 2)); }
+  /* The reader sheet (app-reader.js) is a panel over the pane's half, at the width the seam gives it, while it is open. */
+  /* A sheet stacked over another lies above it by its --layer (ui-sheet.js openSheet). */
+  .sheet.reader-sheet { position: fixed; z-index: calc(30 + var(--layer, 0)); inset: 56px 0 0 auto; margin: 0; width: var(--sheet-w); max-width: none;
+    height: auto; max-height: none; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
+  .sheet.reader-sheet[open] { animation: reader-in .22s ease-out; }
+  .sheet.reader-sheet.closing { animation: reader-out .18s ease-in forwards; }
+  /* Settings and the architecture review are not board items: centred modals over the board and any card in the pane (docs/adr/2026-11-25-0100-board-settings-and-repo-review-open-centred.md). */
+  .settings-modal, .sheet.arch-sheet { inset: 0; margin: auto; width: min(680px, calc(100% - 48px)); height: fit-content; max-height: calc(100dvh - 48px); border-width: 1px; border-radius: 18px; box-shadow: 0 20px 70px #0004; }
+  .settings-modal[open], .sheet.arch-sheet[open], .settings-modal.closing, .sheet.arch-sheet.closing { animation: none; }
+  .reader-sheet::backdrop { background: transparent; }
+  .sheet.reader-sheet[data-over] { top: calc(56px + var(--below, 0) * var(--peek)); }
+  .sheet.reader-sheet:is([data-over], [data-under]) { border-top-width: 1px; border-top-left-radius: 12px; }
+  /* With the pane collapsed, the reader family opens in the phone style: full height on the bottom edge, over the dimmed board. */
+  html.pane-collapsed .sheet.reader-sheet { inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;
+    --standard-height: calc(100dvh - max(12px, env(safe-area-inset-top))); height: var(--standard-height); max-height: var(--standard-height);
+    border-width: 1px 1px 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
+  html.pane-collapsed .sheet.reader-sheet[data-over] { height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
+  html.pane-collapsed .sheet.reader-sheet[open] { animation: sheet-in .22s ease-out; }
+  html.pane-collapsed .sheet.reader-sheet.closing { animation: sheet-out .18s ease-in forwards; }
+  html.pane-collapsed .reader-sheet:not([data-over])::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); }
+  /* A card page in the reader sheet (app-reader.js openPage) takes the same width, the lanes still beside it; a wide visual
+     scrolls inside its frame. */
+}

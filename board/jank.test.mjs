@@ -170,7 +170,8 @@ test('a jump after a tap keeps what was going on: the open sheet, its slide and 
 }));
 
 test('a slow tap counts once, and the freeze behind it names its script', { skip }, () => recording(async ({ run, touch, seen }) => {
-  const reported = run(`new Promise((resolve) => { const got = new Set(); const look = (list) => { for (const e of list.getEntries()) got.add(e.entryType); if (got.size === 2) resolve(true); };
+  // The click and the frame its script froze: on a busy host the press before it, or a frame of the load, is slow too.
+  const reported = run(`new Promise((resolve) => { const got = new Set(); const look = (list) => { for (const e of list.getEntries()) if (e.name === 'click' || e.scripts?.some((s) => s.sourceURL.endsWith('/slow.js'))) got.add(e.entryType); if (got.size === 2) resolve(true); };
     new PerformanceObserver(look).observe({ type: 'event', durationThreshold: 200 }); new PerformanceObserver(look).observe({ type: 'long-animation-frame' }); })`);
   await touch('touchStart', [100, 30]);
   await touch('touchEnd');

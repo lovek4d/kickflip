@@ -1,7 +1,7 @@
 // Drag-resizing of the desktop columns (docs/adr/2026-11-10-1600-the-desktop-columns-drag-and-this-device-keeps-their-widths.md).
 // A `.col-handle[data-col="sidebar"|"pane"]` drags its column's edge: the sidebar rail's, or the seam between the lanes
 // and the pane. Widths are clamped (sidebar 220–420px, the lanes and the pane each 360px or more), kept
-// per device for every board, and set on <html> as --sb-w and --pane-w, which style.css and sidebar.css read. A double-click
+// per device for every board, and set on <html> as --sb-w and --pane-w, which page.css, sheets.css and sidebar.css read. A double-click
 // on a handle forgets the width; ←/→ on a focused handle moves it 16px.
 // Dragged past its minimum a column shrinks to a greyed sliver at the pointer (data-sliver on <html>), and letting go
 // there collapses it: the sidebar through sidebar.js (the document's sidebar-collapse event), the pane as pane-collapsed on <html>

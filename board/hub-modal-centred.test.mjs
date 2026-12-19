@@ -1,10 +1,9 @@
 // From 900px a settings modal (the hub's and the board's) is a centred modal, not the right pane.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { desktopCss } from './board-css.mjs';
 
-const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-const block = css.match(/@media \(min-width: 900px\) \{\n  \.split[^]*?\n  \.settings-modal, \.sheet\.arch-sheet \{[^]*?\n  \.settings-modal\[open\][^\n]*/)?.[0] ?? '';
+const block = desktopCss.match(/\n  \.settings-modal, \.sheet\.arch-sheet \{[^]*?\n  \.settings-modal\[open\][^\n]*/)?.[0] ?? '';
 
 test('from 900px a hub modal is centred, width capped, with its backdrop kept', () => {
   assert.match(block, /inset: 0; margin: auto/);

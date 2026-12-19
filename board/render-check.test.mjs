@@ -82,7 +82,7 @@ test("the check loads each take in the sandboxed stage, so a take that reads the
 });
 
 // docs/adr/2026-11-12-0300-a-prototype-stage-shows-what-the-board-hides-by-width.md
-// T-90's round 3 drew inside a box style.css hid from 900px, so it was blank on a desktop.
+// T-90's round 3 drew inside a box the board's CSS hid from 900px, so it was blank on a desktop.
 test('a take whose box is hidden at one width is refused naming its class; the stage shows the key hint and the board pane at both', { skip }, async () => {
   await recordPrototype('site', ['A:Hint', 'B:Pane', 'C:Hidden'], false);
   write(takePath('site', 'A'), 'export function render(stage) { stage.innerHTML = `<p><span class="key-hint">⌘K</span></p>`; }');

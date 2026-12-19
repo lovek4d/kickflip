@@ -151,7 +151,7 @@ BoardView.part((B) => {
     if (open) B.focusCard(open.dataset.glanceOpen);
   });
 
-  // The header's toggle, its right half filled while the pane is open (style.css).
+  // The header's toggle, its right half filled while the pane is open (page.css).
   const toggle = $('#paneToggle');
   function labelToggle() {
     const open = !document.documentElement.classList.contains('pane-collapsed');

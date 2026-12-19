@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { boardCss } from './board-css.mjs';
 
 const css = (file) => fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8');
 
 test('sheets and settings modals clip sideways overflow and wrap long text', () => {
-  const rules = css('style.css');
-  assert.match(rules, /\.sheet, \.settings-modal \{ overflow-x: hidden; overflow-wrap: anywhere; \}/);
-  assert.match(rules, /\.settings-body \{ overflow-x: hidden; overflow-wrap: anywhere; \}/);
+  assert.match(boardCss, /\.sheet, \.settings-modal \{ overflow-x: hidden; overflow-wrap: anywhere; \}/);
+  assert.match(boardCss, /\.settings-body \{ overflow-x: hidden; overflow-wrap: anywhere; \}/);
 });
 
 test("a prompt row's command wraps so the whole command shows", () => {

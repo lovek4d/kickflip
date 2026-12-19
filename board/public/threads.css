@@ -1,0 +1,270 @@
+/* A thread and the box that writes to it: messages, status lines and runs, script offers, markdown, the composer's
+   attachments, request row and send buttons, and the image viewer. The board's stylesheets link in one order
+   (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
+.thread { border-top: 1px dashed var(--line); padding-top: 8px; }
+.msg { margin: 8px 0; padding: 7px 10px; border-radius: 10px; max-width: 100%; }
+.msg.claude { background: var(--claude); }
+.msg.love { background: var(--accent-soft); }
+/* Grey is every voice neither the owner's nor the orchestrator's: a teammate's Slack reply or Linear comment, a builder, any other; its header names it. */
+.msg.slack, .msg.linear, .msg.builder, .msg.reviewer, .msg.other { background: var(--chip); }
+/* docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a reviewer's findings, ranked, each its severity,
+   file:line and sentence; the top three shown, the rest under Show all. */
+.msg.reviewer .body { white-space: normal; }
+.msg.reviewer .body p { margin: 0 0 4px; }
+.findings { margin: 4px 0 0; padding-left: 20px; }
+.findings li { margin: 6px 0; }
+.findings .finding-at { margin-left: 6px; font: 12px ui-monospace, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.findings .finding-text { display: block; overflow-wrap: anywhere; }
+.findings-more summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 4px; }
+.msg .who { font-size: 12px; color: var(--muted); margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg .reply { margin-top: 6px; }
+/* A long New strip row or thread message cut at the lines its style gives, Show more under it where it overflows
+   (docs/adr/2026-11-30-1500-a-very-long-message-clamps-with-show-more.md). */
+.clamp-text { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp.open .clamp-text { display: block; }
+.clamp-toggle { display: none; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--color-info); font-size: 12px; font-weight: 600; cursor: pointer; }
+.clamp[data-over] .clamp-toggle { display: block; }
+.thread form { margin-top: 8px; }
+.thread-more { display: block; margin: -2px 0 2px -2px; padding: 8px 12px; background: none; border: 0; border-radius: 8px;
+  color: var(--accent); font-size: 12.5px; font-weight: 500; text-align: left; }
+.thread-more:hover { text-decoration: underline; }
+.thread-more:active { background: var(--accent-soft); }
+.thread-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.thread-more .n { color: var(--muted); font-weight: 400; }
+.thread-more[data-lane-more] { color: var(--muted); font-weight: 700; }
+/* [answered asks fold into the one Done list](docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md): Done's Show more, the thread's look as a row of the lane's list */
+.list > .thread-more { width: 100%; margin: 0; border-top: 1px solid var(--line); border-radius: 0; }
+
+.calls ul { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; }
+.msg .reply, .msg .small, .rep, .sent { overflow-wrap: anywhere; }
+
+/* Attachments */
+.attach { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+  border-radius: 8px; color: var(--muted); cursor: pointer; flex: none; overflow: hidden; }
+.attach:hover, .attach:focus-within { color: var(--text); background: var(--chip); }
+/* A file input draws its "Choose File" text at the 16px coarse-pointer size, wider than the button; iOS Safari widens the page to fit it. */
+.attach input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; font-size: 0; }
+.row > .attach + .muted { flex: 1; min-width: 0; }
+/* A composer's text box (BoardUI.dropZone), its attach button inside at the bottom right with the text kept clear of it:
+   while files are dragged over the composer, attach.js marks it .dragging and the box gets a dashed accent outline
+   with Drop to attach over it. */
+.dz { position: relative; clear: both; border-radius: 8px; }
+.dz > textarea { display: block; padding-bottom: 40px; }
+.dz > .attach { position: absolute; right: 6px; bottom: 6px; width: 32px; height: 32px; z-index: 1; }
+.paste-chip { display: none; position: absolute; left: 6px; bottom: 6px; z-index: 1; align-items: center; background: var(--chip); color: var(--muted);
+  border: 0; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+/* The drawn pill is small; its hit area is 44px tall. */
+.paste-chip::after { content: ''; position: absolute; inset: -10px -4px; }
+.paste-chip:hover { color: var(--text); }
+.dz:has(> textarea:placeholder-shown) > .paste-chip { display: inline-flex; }
+.dz-hint { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; border-radius: 8px; pointer-events: none;
+  background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--accent); font-weight: 600; font-size: 15px; }
+[data-composer].dragging .dz { outline: 2px dashed var(--accent); outline-offset: 3px; }
+[data-composer].dragging .dz-hint { display: flex; }
+.pending-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pending-files:empty { display: none; }
+.pfile { position: relative; display: inline-flex; flex-direction: column; justify-content: center; width: 64px; height: 64px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--chip); overflow: hidden; font-size: 11px; }
+.pfile img { width: 100%; height: 100%; object-fit: cover; }
+/* A chip without a picture grows to its whole file name, its ✕ clear of the name and why it failed under it. */
+.pfile:has(.pname) { width: auto; min-width: 64px; max-width: 100%; height: auto; min-height: 64px; }
+.pfile .pname { padding: 6px 26px 10px 6px; overflow-wrap: anywhere; }
+.pfile.uploading img, .pfile.uploading .pname { opacity: .55; }
+.pfile .pbar { position: absolute; left: 4px; right: 4px; bottom: 4px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.pfile .pbar span { display: block; height: 100%; border-radius: 2px; background: var(--color-info); transition: width .2s; }
+.pfile.error { border-color: var(--color-danger); }
+.pfile .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: 10px; text-align: center; padding: 1px 2px; }
+.pfile:has(.pname) .perr { position: static; }
+.pfile .unattach { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(0,0,0,.6); color: #fff; font-size: 11px; line-height: 22px; }
+.files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 6px; }
+.file-thumb { display: block; width: 96px; height: 96px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--chip); }
+.file-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.file-link { display: inline-flex; align-items: center; max-width: 100%; padding: 3px 8px; border-radius: 6px; background: var(--chip);
+  font-size: 13px; overflow-wrap: anywhere; }
+.file-link::before { content: "📎"; margin-right: 6px; }
+/* A New task's files while its row sends (ui.js uploadTiles): dimmed under the composer chip's progress bar while
+   uploading; failed, a red frame with why and the chip's X. A file chip carries the bar and the words in its line. */
+.files .file-thumb.uploading img, .files .file-link.uploading { opacity: .55; }
+.files span.file-thumb, .files span.file-link { position: relative; }
+.files .file-thumb .pbar { position: absolute; left: 6px; right: 6px; bottom: 6px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.files .file-link .pbar { display: inline-block; width: 48px; height: 4px; margin-left: 8px; border-radius: 2px; background: var(--line); }
+.files .pbar span { display: block; height: 100%; border-radius: 2px; background: var(--color-info); transition: width .2s; }
+.files .file-thumb.error { border-color: var(--color-danger); }
+.files .file-link.error { box-shadow: inset 0 0 0 1px var(--color-danger); }
+.files .file-thumb .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: 10px; text-align: center; padding: 1px 2px; }
+.files .file-link .perr { margin-left: 8px; color: var(--color-danger); font-size: 12px; font-weight: 600; }
+.files .file-thumb .unattach { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(0,0,0,.6); color: #fff; font-size: 12px; line-height: 24px; }
+.files .file-link .unattach { margin-left: 6px; padding: 0 4px; border: 0; background: none; color: var(--muted); font-size: 12px; }
+/* The image viewer (app-lightbox.js): the image full size on a dark ground, its name and ✕ above, ‹ n of N › below. */
+.lightbox { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgba(0,0,0,.9); color: #fff; }
+.lightbox[open] { display: flex; flex-direction: column; }
+.lightbox::backdrop { background: transparent; }
+.lightbox-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }
+.lightbox-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
+.lightbox button { color: #fff; }
+.lightbox img { flex: 1; min-height: 0; width: 100%; object-fit: contain; pointer-events: none; }
+.lightbox-nav { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); font-size: 13px; }
+.lightbox-nav[hidden] { display: none; }
+.msg .body:empty { display: none; }
+/* Under a question's note box and the New task's text box: the files, then the request row
+   (ui.js requestRow; docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md). */
+.note-tools { display: flex; flex-direction: column; gap: 4px; }
+.note-tools .pending-files { margin-top: 4px; }
+
+@media (max-width: 699px) {
+  #askText { font-size: 16px; }
+  /* The thread box is as tall as the New task box: 4 rows, its 8px top padding and the 40px under the text for the
+     attach row (the borders sit inside the box). It grows past that as it does elsewhere. */
+  form[data-reply] .dz > textarea { font-size: 16px; min-height: calc(4lh + 48px); }
+}
+/* The request row (ui.js requestRow): outlined words spread evenly, each with its key hint inside at the right. A thread box's row sits on its own line above Send or a pair
+   (docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md). */
+.request-row { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; min-width: 0; margin: var(--request-gap) 0; }
+/* The row has the same space above (the text box) and below (Send, or the box's edge) wherever it shows. */
+:root { --request-gap: 8px; }
+/* A thread box's gap above its buttons belongs to the .row, so it holds whether the request row shows or is hidden. */
+form[data-reply] .row { gap: 0; margin-top: var(--request-gap); }
+form[data-reply] .request-row { margin-top: 0; }
+form[data-reply] .row > .send-actions, .note-tools + .send-actions { margin-top: 0; }
+[data-request-words="hidden"] .request-row { display: none; }
+.request-row .req { flex: 1 1 0; min-width: 0; margin: 0; padding: 6px 8px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; }
+.request-row .req .req-word { min-width: 0; overflow-wrap: anywhere; }
+.request-row .req .key-hint { color: var(--muted); flex: none; }
+.request-row .req:hover { background: var(--chip); }
+.request-row .req:disabled { opacity: .35; }
+/* A composer's send buttons (ui.js sendButton), each with its key as a small gray hint where there is a keyboard and
+   room. A pair takes a row of two halves; a Todo card's reply box wraps its pair under the row. */
+.send-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.send-actions button, [data-sends] button, .qs-foot button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.send-actions button { min-height: 44px; }
+form[data-reply] .row { flex-wrap: wrap; }
+form[data-reply] .row > .send-actions { flex: 0 0 100%; }
+.key-hint { display: none; font-size: 11px; font-weight: 400; color: inherit; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) and (min-width: 600px) { .key-hint { display: inline; } }
+.msg .ask-actions { margin: -4px -6px 0 8px; }
+button.attach { border: 0; background: transparent; padding: 0; }
+button.attach:disabled { opacity: .35; }
+/* The orchestrator's topic, "thinking", on card and thread: grey in the background. */
+.thinking { color: var(--accent); font-size: 12px; font-weight: 600; }
+.thinking.background { color: var(--muted); }
+.thinking .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
+/* A New card's "waiting", until the orchestrator picks it up: grey, with no dot: the dot is for work. */
+.pickup-wait { color: var(--muted); font-size: 12px; font-weight: 600; }
+/* Every status line shares this spacing and gutter: the mark sits in the first 23px, and wrapped text hangs under the
+   first line's text, never under the mark. A fold's summary hangs the same way inside its box. Each kind keeps only its colour. */
+.status-line { padding: 0 10px; margin: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
+div.status-line { padding-left: 33px; text-indent: -23px; }
+.status-line > summary { padding-left: 23px; text-indent: -23px; }
+.status-line > ol { text-indent: 0; }
+.status-line a { color: inherit; }
+.msg.builder-status { color: var(--color-notice); }
+.msg.builder-status .it-pulse { animation: none; }
+.msg.request { color: var(--muted); }
+.msg.request.tone-red { color: var(--color-danger); }
+.msg.request.tone-orange { color: var(--color-notice); }
+.msg.request.tone-blue { color: var(--accent); }
+.msg.request.tone-green { color: var(--color-success); }
+.msg.request.tone-purple { color: var(--color-merged); }
+.msg.agent { font-weight: 600; }
+.msg.agent.started { color: var(--color-notice); } .msg.agent.finished { color: var(--color-success); }
+.msg.agent .muted { font-weight: 400; }
+/* A planner's line in the thread, dot included, is the owner's blue; its finish stays green
+   (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md). On the card it is blue too (cards.css .sub.agent.planner). */
+.msg.builder-status.planner, .msg.agent.started.planner { color: var(--accent); }
+.msg.calls summary { cursor: pointer; color: var(--muted); list-style: none; }
+.msg.calls summary::-webkit-details-marker { display: none; }
+.msg.calls[open] summary .mark .it-i { transform: rotate(90deg); }
+/* docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md: a run's line, dot, agent and
+   state, takes one colour: its newest line's tone, else its state's by the colour priority (AGENTS.md): orange while
+   it runs or waits on the orchestrator, a planner's blue and a reviewer's grey while they run, green once finished.
+   Red only when it failed or its newest line is a fault. Its notes link is a link. */
+.msg.run-row { overflow-wrap: anywhere; color: var(--color-notice); }
+.msg.run-row.running.planner { color: var(--accent); }
+.msg.run-row.running.reviewer { color: var(--muted); }
+.msg.run-row.finished { color: var(--color-success); }
+.msg.run-row.tone-red { color: var(--color-danger); }
+.msg.run-row.tone-orange { color: var(--color-notice); }
+.msg.run-row.tone-blue { color: var(--accent); }
+.msg.run-row.tone-green { color: var(--color-success); }
+.msg.run-row.tone-purple { color: var(--color-merged); }
+.msg.run-row:is(.failed, .fault) { color: var(--color-danger); }
+.run-row :is(.mark, .run-state) { color: inherit; }
+.run-row .run-state .run-count { color: inherit; }
+.run-row .run-notes { color: var(--accent); }
+/* A reviewer's pulse takes its line's grey, on the card too. */
+.reviewer .it-pulse { color: inherit; }
+/* A run's denial (denials.mjs recordDenial) is red in its notes. */
+.msg.builder-status.fault { color: var(--color-danger); }
+.msg.fault-detail summary { cursor: pointer; list-style: none; overflow-wrap: anywhere; }
+.msg.fault-detail summary::-webkit-details-marker { display: none; }
+.msg.fault-detail[open] summary .mark .it-i { transform: rotate(90deg); }
+/* The whole error of a fault line, monospace, wrapping at any width. */
+.fault-error { margin: 4px 0 4px 23px; padding: 8px; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: 6px; color: var(--fg, inherit); }
+.msg.calls ol { margin: 4px 0; padding-left: 23px; }
+/* Every thread status line's leading mark, icon or dot, sits centred in one 18px box, so the text after it always starts
+   at the same place; the box is 12px tall so line heights stay
+   (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md). */
+.mark { display: inline-block; position: relative; width: 18px; height: 12px; margin-right: 5px; vertical-align: -1px; flex: none; }
+.mark > * { position: absolute; inset: 0; margin: auto; }
+.mark > .it { margin: auto; vertical-align: 0; justify-content: center; }
+/* An owner's message's footer: its time, the tap it came from, then where it is (sending…, waiting…, thinking…, or a
+   failed send's red not sent with Retry and X at the right), each after a ·. */
+.msg .reply { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; }
+.msg .reply.msg-foot { column-gap: 4px; font-size: 11px; }
+.msg-foot .foot-status { display: inline-flex; align-items: center; }
+.msg-foot .thinking, .status-line .thinking { font-weight: 400; }
+.msg-foot .not-sent, .status-line .not-sent, .new-line .not-sent { color: var(--color-danger); font-weight: 600; }
+.msg-foot .send-again { margin: -6px 0 -6px auto; display: inline-flex; gap: 2px; }
+.msg-foot .send-again .icon, .status-line .send-again .icon, .new-line .send-again .icon { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; color: var(--color-danger); }
+/* A bare tap's failed line, and a New strip row's, keeps Retry and X on its line of text, the same bare 16px glyphs as
+   a message footer's, not growing the line
+   (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md). */
+.status-line .send-again, .new-line .send-again { display: inline-flex; gap: 2px; margin: -8px 0 -8px 4px; vertical-align: middle; text-indent: 0; }
+/* A pressed attach toggle reads as chosen. */
+button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chip); }
+/* A script offer (ui-threads.js scriptCard; docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md):
+   Run fills while held (app-threads.js), and only a full hold sends it. */
+.script-offer { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.script-offer.waiting { border-color: color-mix(in srgb, var(--color-notice) 60%, var(--line)); }
+.script-offer.failed { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--line)); }
+.script-warn { font-weight: 600; font-size: 13px; color: var(--color-notice); }
+.script-pre { margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.script-out { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--line)); }
+.script-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.script-actions button { padding: 9px 14px; }
+.script-run { position: relative; overflow: hidden; touch-action: none; }
+.script-note { margin-top: 6px; }
+.script-status { margin-top: 6px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.script-status.ok { color: var(--color-success); }
+.script-status.bad { color: var(--color-danger); }
+.script-status.work { color: var(--color-notice); }
+.script-status.mute { color: var(--color-quiet); }
+.script-fold summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.msg .quote { margin: 4px 0 6px; padding: 2px 0 2px 8px; border-left: 2px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A question's context and an option's detail take markdown at body size: headings drawn as bold lines, blocks tight
+   (docs/adr/2026-11-09-1500-a-questions-descriptions-are-markdown-and-its-text-is-one-brief-line.md). So does any .md
+   box: every thread message, markdown replies and New strip rows
+   (docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md), whose blocks and <br>s break
+   the lines, not the text's own newlines. */
+:is(.msg .body, .new-msg).md { white-space: normal; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) { overflow-wrap: anywhere; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 6px; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 600; margin: 6px 0 2px; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) :is(ul, ol) { padding-left: 18px; }
+/* A reply's quoted notes each stand apart from the answer under it, drawn as a message's .quote is. */
+:is(.view-questions .ctx, .view-questions .opt .det, .md) blockquote { padding: 2px 0 2px 8px; border-left: 2px solid var(--line); color: var(--muted); }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) :is(pre, code) { font-size: 12px; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) code { white-space: pre-wrap; }
+/* A fenced block keeps its lines as written and scrolls sideways; the Copy button sits at its top right. */
+:is(.view-questions .ctx, .view-questions .opt .det, .md) pre { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) pre code { white-space: inherit; }
+.code-block { position: relative; margin: 0 0 6px; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) .code-block pre { margin: 0; padding-right: 56px; }
+.copy-code { position: absolute; top: 4px; right: 4px; padding: 2px 8px; font-size: 11px; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) table { display: block; max-width: 100%; overflow-x: hidden; }
+:is(.view-questions .ctx, .view-questions .opt .det, .md) > :last-child { margin-bottom: 0; }
+.pfile.retry { cursor: pointer; }

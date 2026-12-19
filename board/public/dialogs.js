@@ -526,7 +526,7 @@
   // hold(root, {selector, words, fire, ask, toast}) → off(), which removes every listener it added.
   // A button under root matching selector runs fire(button) only after a press of HOLD_MS: the main pointer held down on
   // it, or Space or Enter held while it has focus. Meanwhile it carries the class holding and --hold-ms, which its
-  // .hold-fill grows by (style.css). Letting go sooner, the pointer leaving the button, or a touch becoming a swipe runs
+  // .hold-fill grows by (base.css). Letting go sooner, the pointer leaving the button, or a touch becoming a swipe runs
   // nothing and toasts words.
   // A click no pointer or key made, as assistive tech sends since it can't hold, runs fire only once ask(button) resolves
   // true; ask is the caller's confirm above. The long-press menu stays shut on the button.

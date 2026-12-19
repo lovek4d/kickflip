@@ -3,7 +3,7 @@
   const { since, esc } = globalThis.BoardUI;
   // The header's short time beside refresh: `at` is when the host last answered the page (app-header.js landed). It reads that age;
   // the board's other states only move its title; the logo's dot carries the state, and the span takes `late` past a
-  // minute old, which style.css turns orange with the arrow (docs/adr/2026-11-12-1000-the-logo-dot-carries-the-hub-state.md). watcher is
+  // minute old, which base.css turns orange with the arrow (docs/adr/2026-11-12-1000-the-logo-dot-carries-the-hub-state.md). watcher is
   // /api/board's checks.watcher (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).
   // link is 'online', 'offline' (the last board load failed) or 'reconnecting' (a refresh tap is retrying it, and the icon spins).
   const statusLine = (at, { link = 'online', watcher, pause } = {}) => {
@@ -19,7 +19,7 @@
     const late = at && Date.now() - Date.parse(at) > 60000;
     return `<span class="fresh${late ? ' late' : ''}" title="${esc(title)}">${at ? shortSince(at) : ''}</span>`;
   };
-  // The page has heard nothing from the host for this long: every live count greys out (style.css .quiet) until an answer comes.
+  // The page has heard nothing from the host for this long: every live count greys out (base.css .quiet) until an answer comes.
   const QUIET_AFTER = 5 * 60000;
   const quiet = (at, now = Date.now()) => Boolean(at) && now - Date.parse(at) > QUIET_AFTER;
   const shortSince = (iso) => {

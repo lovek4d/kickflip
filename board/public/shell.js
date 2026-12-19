@@ -160,7 +160,7 @@ window.AppShell = (function () {
     for (const type of ['pointerdown', 'keydown', 'scroll']) addEventListener(type, beat, { capture: true, passive: true });
 
     // docs/adr/2026-11-05-1834-while-typing-the-header-is-a-strip-and-the-send-bar-sits-on-the-keyboard.md
-    // While a text field has focus :root.typing is set and style.css disables the floating + (New task); nothing else
+    // While a text field has focus :root.typing is set and page.css disables the floating + (New task); nothing else
     // on the page moves.
     document.addEventListener('focusin', (ev) => {
       document.documentElement.classList.toggle('typing', ev.target.matches?.('textarea, input[type="text"], input:not([type])') ?? false);

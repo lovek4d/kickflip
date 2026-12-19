@@ -262,7 +262,7 @@
     for (const type of ['resize', 'popstate', 'hashchange']) on(type, settle);
     on('resize', settle, viewport);
     on('scroll', (ev) => { watch(now() + SPAN.watch); look(ev.target === document ? root : ev.target); });
-    // Every sheet slides in and out by a CSS animation on its dialog (style.css .sheet).
+    // Every sheet slides in and out by a CSS animation on its dialog (sheets.css .sheet).
     on('animationstart', (ev) => {
       if (!ev.target.matches('dialog')) return;
       sheetUntil = now() + SPAN.sheet;

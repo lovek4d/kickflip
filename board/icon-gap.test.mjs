@@ -9,6 +9,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { boardCss } from './board-css.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
@@ -21,8 +22,7 @@ test('the helper owns the gap: 5px inside, 5px after an icon alone, and no per-p
   assert.match(css, /\.it \{[^}]*gap: 5px;/);
   assert.match(css, /\.it:where\(:not\(:has\(\.it-w\)\)\) \{ margin-right: 5px; \}/);
   assert.doesNotMatch(css, /\.it-current \{[^}]*gap: 0/);
-  const style = fs.readFileSync(path.join(pub, 'style.css'), 'utf8');
-  assert.doesNotMatch(style, /\.it-(pulse|dot)\.it-current \{[^}]*margin-right/);
+  assert.doesNotMatch(boardCss, /\.it-(pulse|dot)\.it-current \{[^}]*margin-right/);
 });
 
 // One line per way the board lays a dot and its word out: the line is plain inline, so only the helper's CSS can make the gap.

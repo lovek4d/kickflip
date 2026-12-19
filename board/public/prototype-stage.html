@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{prototypeTitle}}</title>
 <link rel="stylesheet" href="colors.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="cards.css">
+<link rel="stylesheet" href="threads.css">
+<link rel="stylesheet" href="sheets.css">
+<link rel="stylesheet" href="questions.css">
+<link rel="stylesheet" href="page.css">
 <link rel="stylesheet" href="tickets-control.css">
 <link rel="stylesheet" href="hub.css">
 <link rel="stylesheet" href="sidebar.css">
@@ -45,8 +50,8 @@
     width: min(320px, 100%); height: 640px; margin: 0 auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 14px; }
   #stage .kit-sidebar.sidebar:not(.kit-head) > header.top { display: none; }
   @media (min-width: 900px) { #stage .kit-sidebar.sidebar { width: 272px; } }
-  /* Everything a take draws shows at every width: the board's width-gated hides are undone here (style.css hides
-     .board-pane below 900px, .key-hint below 600px). render-check.mjs refuses a take whose box is
+  /* Everything a take draws shows at every width: the board's width-gated hides are undone here (page.css hides
+     .board-pane below 900px, threads.css .key-hint below 600px). render-check.mjs refuses a take whose box is
      still hidden at one of its two widths, so a gate missed here fails the round instead of drawing blank. */
   #stage .board-pane { display: block; position: static; height: auto; overflow: visible; border-left: 0; padding: 0; }
   #stage .key-hint { display: inline; }

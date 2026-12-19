@@ -1,0 +1,279 @@
+/* The shared controls and the page around every view: text, buttons, fields, chips, dots, the header and its menus, the
+   search bar, toasts, the +, popups, banners and the loading and down screens. The first of the board's stylesheets, which
+   link in one order (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+/* clip, not hidden: hidden makes body a scroll container and breaks the sticky header. */
+body { overflow-x: clip; }
+/* app-core.js steady scrolls the board after a repaint; the browser's scroll anchoring would correct the shift twice. */
+html:has(.view-board:not([hidden])) { overflow-anchor: none; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel);
+  border-radius: 7px; padding: 6px 10px; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+a.button, button.button { display: inline-block; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; background: var(--panel); color: var(--text); text-decoration: none; }
+button.link-text { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+button.link-text:hover { text-decoration: underline; }
+/* resolves: the button that clears a card's action (ui-enums.js resolvedByOf), and Open Items while any is open. */
+:is(a, button).resolves, button.unblock, button.closes { border-color: var(--color-notice); background: var(--color-notice); color: #1c1407; }
+button.ghost { border-color: transparent; background: transparent; font-size: 18px; padding: 2px 8px; }
+textarea, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; width: 100%; resize: vertical; }
+textarea:focus, input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+
+.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  padding: max(10px, env(safe-area-inset-top)) 16px 10px; background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand :is(h1, h2) { font-size: 16px; margin: 0; }
+.nav { display: flex; align-items: center; gap: 6px; }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--text); }
+.pill.hot { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* --edge is the gap on a scroller's top, left and right; --scrollbar-w is the classic bar's width the app.html head script measures, taken off the right padding so the bar sits inside the gap. */
+:root { --edge: 16px; --scrollbar-w: 0px; }
+main { max-width: 860px; margin: 0 auto; padding: var(--edge) var(--edge) 80px; }
+
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border-radius: 6px;
+  padding: 1px 7px; font-size: 12px; white-space: nowrap; color: var(--text); }
+button.chip { border: 0; }
+.chip.tone-quiet { color: var(--color-quiet); } .chip.tone-normal { color: var(--color-info); } .chip.tone-notice { color: var(--color-notice); }
+.chip.tone-danger { color: var(--color-danger); } .chip.tone-ready { color: var(--color-success); } .chip.tone-merged { color: var(--color-merged); }
+.risk.tone-ready { color: var(--color-success); } .risk.tone-notice { color: var(--color-notice); } .risk.tone-danger { color: var(--color-danger); }
+/* A PR's chips while GitHub's limit holds the hub's check (docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md) */
+.chip[data-limited] { opacity: .45; }
+/* Action needed keeps the notice orange; unread takes the accent so the two never read alike. */
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--color-quiet); }
+.dot.pass { background: var(--color-success); } .dot.pending { background: var(--color-notice); } .dot.fail { background: var(--color-danger); }
+
+.status { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-quiet); display: inline-block; position: relative; }
+.status.progress { border-color: var(--color-notice); background: conic-gradient(var(--color-notice) 0 50%, transparent 50% 100%); }
+.status.review { border-color: var(--color-info); background: conic-gradient(var(--color-info) 0 75%, transparent 75% 100%); }
+.toast-stack { position: fixed; left: var(--toast-centre, 50%); bottom: calc(var(--app-bottom, 0px) + 12px + env(safe-area-inset-bottom));
+  width: min(520px, calc(100vw - 32px)); height: 0; transform: translateX(-50%); z-index: 25; pointer-events: none; }
+.toast-row { position: absolute; top: 0; left: 0; width: 100%; display: flex; justify-content: center;
+  transition: transform 200ms ease; pointer-events: none; }
+.toast { background: var(--text); color: var(--bg); border-radius: 10px; padding: 8px 14px; font-size: 14px;
+  width: max-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; cursor: pointer; pointer-events: auto;
+  box-shadow: 0 4px 16px rgba(0,0,0,.2); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.toast:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .toast-row { transition: none; } }
+.status.link-lane { width: .8em; height: .8em; border-width: 1.5px; box-sizing: border-box; margin-left: .3em; vertical-align: -.05em; }
+.status.done, .status.asks { border-color: var(--color-quiet); background: var(--color-quiet); }
+
+button.link { background: none; border: 0; color: var(--accent); padding: 8px 12px; font-size: 13px; cursor: pointer; }
+.nav a.icon { display: inline-flex; align-items: center; padding: 4px; color: var(--muted); }
+.nav a.icon:hover { color: var(--text); }
+.refresh { display: inline-flex; align-items: center; gap: 2px; line-height: 1.3; min-width: 0; }
+.refresh #refresh { padding: 4px; margin-left: -4px; flex: none; }
+.refresh #status { font-size: 12px; min-width: 0; }
+.refresh .late { color: var(--color-notice); font-weight: 600; }
+.refresh:has(.late) #refresh { color: var(--color-notice); }
+/* The page has heard nothing from the host for 5 minutes (ui-header.js quiet): every live count and its pulse go grey and still. */
+.quiet [data-since], .quiet [data-since] .it-pulse { color: var(--muted) !important; animation: none !important; }
+code { overflow-wrap: anywhere; }
+/* iOS Safari zooms the page when a field under 16px takes focus, which shifts the page width. */
+@media (pointer: coarse) { textarea, input, select { font-size: 16px; } }
+
+/* The + (New task) */
+main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+/* The + sits two thirds of (16px + the safe area) from the corner, and at least 32px where there is no safe area. */
+:root { --sel-bg: var(--accent-soft); --sel-line: var(--accent); --fab-edge: max(32px, calc((16px + env(safe-area-inset-bottom)) * 2 / 3)); }
+.fab { position: fixed; z-index: 6; right: max(32px, calc((16px + max(env(safe-area-inset-right), env(safe-area-inset-bottom))) * 2 / 3)); bottom: calc(var(--app-bottom, 0px) + var(--fab-edge));
+  width: 75px; height: 75px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent);
+  display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.fab:active { transform: scale(.96); }
+/* The board's + knocks while the board has no open tasks, a blue ring running out from it, and rests as a still ring
+   under reduced motion; the keyframes repeat the +'s own shadow, and swell it by scale, so :active's transform holds
+   (docs/adr/2026-12-04-1501-the-new-task-button-knocks-while-a-board-has-no-open-tasks.md). */
+.fab.pulsing { box-shadow: 0 6px 18px rgba(0,0,0,.25), 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .fab.pulsing { box-shadow: 0 6px 18px rgba(0,0,0,.25); animation: fab-knock-grow 3s ease-out infinite, fab-knock-ring 3s ease-out infinite; }
+}
+@keyframes fab-knock-grow { 0% { scale: 1; } 11.667% { scale: 1.1; } 23.333% { scale: .98; } 33.333%, 100% { scale: 1; } }
+@keyframes fab-knock-ring { 0% { box-shadow: 0 6px 18px rgba(0,0,0,.25), 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 40%, 100% { box-shadow: 0 6px 18px rgba(0,0,0,.25), 0 0 0 22px color-mix(in srgb, var(--accent) 0%, transparent); } }
+/* While it pulses the toasts sit higher, clear of the ring's reach. */
+.view-board:has(.fab.pulsing) { --fab-reach: 16px; }
+.view-board .toast-stack { bottom: calc(var(--app-bottom, 0px) + 83px + var(--fab-reach, 0px) + var(--fab-edge)); }
+@media (prefers-reduced-motion: reduce) {
+  .fab:active { transform: none; }
+}
+/* The hub lives at the tailnet root, outside this site, so its link is root-absolute. */
+.brand { align-items: center; }
+a.hub { display: inline-flex; flex: none; }
+.hub img { width: 32px; height: auto; display: block; image-rendering: pixelated; }
+@keyframes pulse { 50% { opacity: .35; } }
+/* docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md: a popup (popup.js) is a manual popover in the top
+   layer, placed by its script; this undoes the browser's centred popover box. Its scroll-margin is the gap it keeps
+   from each screen edge, which popup.js reads back. */
+.popup[popover] { position: fixed; inset: auto; margin: 0; box-sizing: border-box; overflow: auto; color: var(--text);
+  scroll-margin: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+.popup[popover]:not(:popover-open), .board-menu:not(:popover-open) { display: none; }
+/* A working dot (ui.js WORKING_DOT) is the orange one unless its line sets a colour, which the dot then takes: the
+   lines in cards.css and threads.css set `color: inherit` on it. */
+.it-pulse.it-current { color: var(--color-notice); }
+.brand { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: 10px; row-gap: 2px; }
+.brand .hub { grid-row: 1 / span 2; align-self: center; }
+/* The one class every paused status takes, gray: the card and thread line, the header, the hub banner. */
+.paused { color: var(--muted); font-weight: 600; }
+/* A press-and-hold button's fill (dialogs.js hold): it grows across the button over --hold-ms while the button is held. */
+.hold-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255, 255, 255, .4); pointer-events: none; }
+.holding .hold-fill { width: 100%; transition: width var(--hold-ms, 900ms) linear; }
+/* With no copy to show, the landing takes the board's place: the kickflip mark and two lines, as hub/front-door.mjs's page has them. */
+.down-landing { min-height: 60vh; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 32px 24px; text-align: center; }
+.down-landing-mark { display: block; margin-bottom: 8px; width: 70px; height: 60px; object-fit: contain; }
+.down-landing-line { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+.down-landing-hint { margin: 0; font-size: 14px; color: var(--muted); }
+.down-landing-stack { margin: 0; max-width: 100%; overflow: auto; text-align: left; font-size: 12px; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.down-landing-stack[hidden] { display: none; }
+.view-board.down main > :not(#downLanding), .view-board.down :is(#boardPane, #compose) { display: none; }
+/* The one loading screen over the lanes and the desktop pane until the board first paints (app.js lift,
+   docs/adr/2026-11-17-0017-one-loading-screen-until-the-board-first-paints.md): the hub moon, the board's name,
+   Loading board... and from 5 s the slow-host line, muted. It shows once the load has waited 500 ms (loading-shown),
+   fading in, at once under reduced motion. */
+.board-loading { display: none; }
+.view-board.loading .split > :not(.board-loading) { display: none; }
+.view-board.loading .fab { display: none; }
+.view-board.loading.loading-shown .board-loading { display: grid; grid-column: 1 / -1; min-height: calc(100dvh - 120px); place-content: center; justify-items: center; gap: 10px; padding: 32px 24px; text-align: center; animation: board-loading-in .6s ease; }
+@keyframes board-loading-in { from { opacity: 0; } }
+.board-loading-moon { color: var(--muted); animation: pulse 2.2s ease-in-out infinite; }
+.board-loading-name { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+.board-loading-line { margin: 0; font-size: 14px; }
+.board-loading-slow { margin: 0; font-size: 13px; color: var(--muted); }
+.board-loading-slow[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .view-board.loading.loading-shown .board-loading, .board-loading-moon { animation: none; } }
+/* INT-28: answer banner */
+.answer-banner { display: flex; align-items: center; gap: 4px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 10px; padding: 2px 4px 2px 0; margin-bottom: 12px; }
+.answer-banner[hidden] { display: none; }
+.answer-banner .answer-list { flex: 1; min-width: 0; display: grid; }
+.answer-banner .answer-open { min-width: 0; display: flex; align-items: baseline; border: 0; background: transparent; padding: 8px 4px 8px 12px; text-align: left; }
+.answer-banner .answer-open strong { color: var(--accent); flex: none; }
+.answer-banner .sep { flex: none; white-space: pre; }
+.answer-banner .text { min-width: 0; overflow-wrap: anywhere; }
+.answer-banner .answer-dismiss { flex: none; display: inline-flex; padding: 6px; color: var(--muted); }
+/* INT-37: one header row, the title wrapping in its room; the GitHub line's own refresh */
+.top { gap: 8px; }
+.brand { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand :is(h1, h2) { min-width: 0; overflow-wrap: anywhere; }
+.top .nav { flex: none; }
+/* The away moon right of the board title (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md)
+   fades in and out with the toasts' timings (toasts.js). */
+.away-moon { flex: none; display: inline-flex; color: var(--muted); opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 0s linear 200ms; }
+.away-moon.on { opacity: 1; visibility: visible; transition: opacity 150ms ease, visibility 0s; }
+.away-moon svg { display: block; }
+@media (prefers-reduced-motion: reduce) {
+  .away-moon { transition: opacity 100ms ease, visibility 0s linear 100ms; }
+  .away-moon.on { transition: opacity 80ms ease, visibility 0s; }
+}
+/* INT-44: both refreshes rest and spin while they fetch */
+@media (prefers-reduced-motion: no-preference) {
+  #refresh.spinning svg, .gh-refresh:is(.spinning, [aria-busy="true"]) svg { animation: refresh-spin .8s linear infinite; }
+}
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
+/* INT-55: the header's right group (the time then ↻, settings) sits one gap apart; each control paints disabled until app-header.js wires it */
+.top .nav { gap: 2px; }
+.top .nav .refresh { flex-direction: row-reverse; gap: 2px; }
+.top .nav #refresh, .top .nav #searchOpen, .top .nav a.icon { display: inline-flex; align-items: center; justify-content: center; margin: 0; padding: 4px; border: 0; line-height: 1; }
+.top .nav #status { line-height: 1.1; white-space: nowrap; }
+.top .nav #searchOpen { color: var(--muted); padding: 3px; }
+.top .nav #searchOpen:hover, .top .nav #searchOpen[aria-expanded="true"] { color: var(--text); }
+/* The board search (docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md, app-search.js): a full-width
+   bar at the top of the lanes, pinned under the header on a desktop and fixed just above the bottom bar on a phone. The words a card holds are marked in its title. */
+.search-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 4; display: flex; align-items: center; gap: 8px; margin: 0 -16px 12px; padding: 8px 16px;
+  background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--bg); color: var(--muted); }
+.search-bar[hidden] { display: none; }
+.search-bar svg { flex: none; }
+.search-bar input { flex: 1; min-width: 0; padding: 6px 10px; color: var(--text); }
+.search-bar input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.search-bar .search-hint { flex: none; font-size: 12px; white-space: nowrap; }
+.search-bar .search-clear { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 32px; min-height: 32px; padding: 0; font-size: 16px; color: var(--muted); }
+.search-bar .search-clear:hover { color: var(--text); }
+mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
+@media (max-width: 899px) {
+  .search-bar .search-hint { display: none; }
+  .search-bar .search-clear { min-width: 44px; min-height: 44px; }
+  /* A phone's bar mirrors the desktop's top: fixed just above the bottom bar (--app-bottom), over the lanes' bottom padding. */
+  .search-bar { position: fixed; top: auto; bottom: max(var(--app-bottom, 0px), var(--kb, 0px)); left: 0; right: 0; box-sizing: border-box; height: var(--search-bar-h); margin: 0;
+    border-top: 1px solid var(--line); border-bottom: 0; box-shadow: none; }
+  /* While the bar is open, the + and the toasts sit above it, and the lanes' bottom padding clears it. */
+  :root { --search-bar-h: 61px; }
+  :root:has(#searchBar:not([hidden])) { --search-lift: var(--search-bar-h); }
+  .fab { bottom: calc(var(--app-bottom, 0px) + var(--search-lift, 0px) + var(--fab-edge)); }
+  .view-board .toast-stack { bottom: calc(var(--app-bottom, 0px) + var(--search-lift, 0px) + 83px + var(--fab-reach, 0px) + var(--fab-edge)); }
+}
+@media (min-width: 900px) {
+  .search-bar { top: calc(-1 * var(--edge)); margin-top: calc(-1 * var(--edge)); }
+}
+.top .nav #refresh:disabled, .top .nav a.icon[aria-disabled="true"] { opacity: .35; pointer-events: none; }
+/* The pane's toggle, the bare grey icon at the header's far right from 900px (page.css's desktop block). */
+.top .nav .pane-toggle { display: none; align-items: center; justify-content: center; margin: 0; padding: 4px; border: 0; line-height: 1; color: var(--muted); }
+.top .nav .pane-toggle:hover { color: var(--text); }
+.back { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; color: var(--accent); text-decoration: none; }
+/* The lead slot, logo or back, is one 44px tap box on the page's left edge, so every page's header lines up the same
+   (docs/adr/2026-10-29-1639-a-questions-takes-show-inline.md). The brand keeps that height when the rail hides the logo, so the
+   board's header and the sidebar's stay level. */
+.top { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+.top .brand { gap: 4px; min-height: 44px; }
+.top .hub, .top .back { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin-left: -10px; border-radius: 10px; }
+.top .hub + .back { margin-left: 0; }
+.top .back:active { background: var(--accent-soft); }
+.top .brand :is(h1, h2) { font-size: 17px; font-weight: 600; line-height: 22px; }
+/* Every change, a line, a moved card or an updated card, open body included, takes the one blue tint that fades
+   (app-snapshot.js highlight, whose TINT_MS is its length). */
+main > * { transition: opacity .25s ease; }
+.tint { animation: card-tint 2.4s ease-out var(--sign-delay, 0s) 1; border-radius: 6px; }
+@keyframes card-tint { 0%, 25% { background: var(--accent-soft); } 100% { background: transparent; } }
+/* docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md: the board's name opens
+   the board menu, a ▾ after it, level with the middle of a name that wraps; the menu, a popup, drops under the name
+   (above it on a phone, where the header is the bottom bar), and its Join in terminal opens the join sheet. */
+.top .brand { position: relative; }
+.title-menu { position: relative; display: block; max-width: 100%; overflow-wrap: anywhere;
+  border: 0; background: none; margin: 0; padding: 2px 20px 2px 4px; border-radius: 8px; font: inherit; color: inherit; text-align: left; }
+.title-menu::after { content: '▾'; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--muted); }
+.title-menu:active, .title-menu[aria-expanded="true"] { background: var(--accent-soft); }
+.board-menu { width: 290px; padding: 4px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px rgba(0, 0, 0, .18); }
+.board-menu-item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 8px;
+  background: none; font-size: 14px; text-align: left; }
+.board-menu-item { color: inherit; text-decoration: none; cursor: pointer; }
+.board-menu-item:is(:hover, :focus-visible) { background: var(--chip); }
+.board-menu-item[aria-disabled="true"] { opacity: .35; pointer-events: none; }
+.board-menu-item .it { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.board-menu-item .menu-count { margin-left: auto; color: var(--muted); font-size: 12px; text-align: center; }
+/* docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row reads what the board filter
+   shows on its right, orange while it narrows the board, and opens its second level in the menu's place: a back row,
+   then one choice per row with a radio and its count in its box's tone. The filter state shows in the banner at the top of the
+   board, never under the board's name. */
+.show-val { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); text-align: right; }
+.show-val.on { color: var(--color-notice); font-weight: 600; }
+.show-chev { color: var(--muted); font-size: 15px; line-height: 1; font-weight: 400; }
+.show-chev.big { font-size: 20px; }
+.show-back { font-weight: 600; }
+.show-hr { height: 1px; background: var(--line); margin: 4px 6px; }
+.show-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.show-opt[aria-checked="true"] { background: var(--chip); }
+.show-opt[aria-checked="true"] .show-radio { border-color: var(--accent); background: radial-gradient(var(--accent) 0 4px, transparent 5px); }
+.show-n { margin-left: auto; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 999px; color: var(--muted); background: var(--chip); }
+.show-n.notice { color: var(--color-notice); background: color-mix(in srgb, var(--color-notice) 14%, transparent); }
+.show-n.info { color: var(--color-info); background: color-mix(in srgb, var(--color-info) 14%, transparent); }
+.show-n.success { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 14%, transparent); }
+.menu-count:is(.tone-red, .tone-orange, .tone-grey) { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--color-notice); color: #1c1407; font-size: 11px; font-weight: 700; line-height: 18px; }
+.menu-count.tone-red { background: var(--color-danger); color: #fff; }
+.menu-count.tone-grey { background: var(--color-quiet); color: #fff; }
+/* A new board's setup checklist. */
+.setup { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.setup h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 6px; color: var(--accent); }
+.setup-steps { list-style: none; margin: 0; padding: 0; }
+.setup-steps li { margin: 3px 0; overflow-wrap: anywhere; }
+.plain-link { color: inherit; text-decoration: none; cursor: pointer; }
+/* A task link's hover title (app-link-hover.js): wrapping at 48ch, taking no pointer so the link's click still lands. */
+.link-tip { padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); font-size: 12px; pointer-events: none; }
+.link-tip span { display: block; max-width: 48ch; overflow-wrap: anywhere; }

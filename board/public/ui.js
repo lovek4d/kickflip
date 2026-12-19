@@ -62,13 +62,13 @@
   const CLIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
   const attachButton = () => `<label class="attach" title="Attach files"><input type="file" multiple data-attach aria-label="Attach files">${CLIP}</label>`;
   // A composer's text box with its attach button inside at the bottom right, which attach.js outlines
-  // with Drop to attach while files are dragged over the composer. Its Paste chip sits at the bottom left, and style.css
+  // with Drop to attach while files are dragged over the composer. Its Paste chip sits at the bottom left, and threads.css
   // shows it only while the box is empty (its placeholder showing); attach.js pastes the clipboard on a tap.
   const dropZone = (textarea) => `<div class="dz">${textarea}<button type="button" class="paste-chip" data-paste>Paste</button>${attachButton()}<div class="dz-hint" aria-hidden="true">Drop to attach</div></div>`;
   // docs/adr/2026-11-04-2343-each-text-box-sends-its-intent-from-a-key.md
   // A composer's send buttons: the one with nth 0 presses on ⌘↵ and the one with nth 1, where there is one, on ⌥↵,
   // wherever each sits in the row (Ctrl+↵ and
-  // Alt+↵ off a Mac), each with its key as a small gray hint that style.css shows only where there is a keyboard and room.
+  // Alt+↵ off a Mac), each with its key as a small gray hint that threads.css shows only where there is a keyboard and room.
   // tone is its class: primary for the nth 0 one unless given, as resolves on the Send or Reply that clears Action needed.
   const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
   const SEND_KEYS = MAC ? ['⌘↵', '⌥↵'] : ['Ctrl+↵', 'Alt+↵'];
@@ -87,7 +87,7 @@
   const TRASH = icon('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>');
   // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md
   // The request row's words: Grill, Prototype, Visual and Review, small outlined
-  // buttons spread evenly, each with its Alt+letter (⌥ on a Mac) as a faint hint at the right where style.css shows
+  // buttons spread evenly, each with its Alt+letter (⌥ on a Mac) as a faint hint at the right where threads.css shows
   // key hints. A thread's reply box, each open question and the New task box draw the row through requestRow.
   const REQUEST_KEYS = { KeyP: 'data-proto', KeyG: 'data-grill', KeyV: 'data-visual', KeyR: 'data-review' };
   const ALT = MAC ? '⌥' : 'Alt+';
@@ -182,7 +182,7 @@
   // A working dot beats on every pulse's one clock; an agent's dot is still. Both take their line's colour.
   const WORKING_DOT = globalThis.BoardUI.iconText('pulse', 'current', '');
   const AGENT_DOT = globalThis.BoardUI.iconText('dot', 'current', '');
-  // Every paused status, whatever its place, is this one class (style.css .paused); the server says what is held.
+  // Every paused status, whatever its place, is this one class (base.css .paused); the server says what is held.
   const PAUSED = '<span class="paused">paused</span>';
   // html is markup the caller has escaped; href, title and attrs values are escaped here.
   const BADGE_TONES = Object.freeze(['quiet', 'normal', 'notice', 'danger', 'ready', 'merged']);
@@ -389,7 +389,7 @@
 
   // A tap that saves something waits for the server (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md,
   // docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md): waitOn(control, promise, {group, quiet}) disables
-  // control until promise settles and marks it tap-waiting and aria-busy. style.css button[aria-busy="true"] keeps a
+  // control until promise settles and marks it tap-waiting and aria-busy. page.css button[aria-busy="true"] keeps a
   // button's colours and width and shows a spinner in its text colour in place of its content. A toggle, select or
   // field keeps its face, with a spinner beside it: after its caption in a .tk-field, else just before it. group: the
   // other choices of the same setting, disabled (tap-blocked) with no spinner meanwhile. quiet: a card tap, whose thread
@@ -400,7 +400,7 @@
   // state the page draws from says the work is done.
   const BUSY = ' disabled aria-busy="true"';
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: a card button whose tap is
-  // sending, or whose work runs on (a Merge, a Serve), is only disabled, dimmed as any disabled button (style.css), with
+  // sending, or whose work runs on (a Merge, a Serve), is only disabled, dimmed as any disabled button (base.css), with
   // no spinner: the tap's thread line carries its sending… and the one spinner. waitOn's quiet does the same for a tap
   // that waits on its own request. Controls with no thread (the header, Settings, the hub) keep BUSY.
   const SENDING = ' disabled';

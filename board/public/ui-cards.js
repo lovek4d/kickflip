@@ -357,7 +357,7 @@
     if (had !== has) return has ? 'enter' : 'leave';
     return has && next > prev ? 'fill' : null;
   }
-  // A run's status line takes its card's lane colour (style.css): grey in Todo, the phase-bar orange in In Progress, blue in
+  // A run's status line takes its card's lane colour (cards.css): grey in Todo, the phase-bar orange in In Progress, blue in
   // In Review (docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md). A Done card's line keeps the plain orange.
   const tone = (it) => (['todo', 'progress', 'review'].includes(it.lane) ? ` in-${it.lane}` : '');
   // The wait a card shows (domain.mjs shownWait): its first, but for a PR comment's.

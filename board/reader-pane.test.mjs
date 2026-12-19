@@ -3,9 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { boardCss as css, desktopCss as wide, outsideDesktopCss as phone } from './board-css.mjs';
 
-const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-const wide = css.slice(css.indexOf('@media (min-width: 900px) {\n  .split'));
 const panel = wide.match(/\.sheet\.reader-sheet \{[^}]*\}/)?.[0] ?? '';
 
 test('the reader takes the right pane: below the header, to the right edge, at the pane width', () => {
@@ -23,7 +22,7 @@ test('the board stays visible beside it and it slides in from the right', () => 
 });
 
 test('the phone sheet rules stay outside the desktop media query', () => {
-  assert.match(css.slice(0, css.indexOf('@media (min-width: 900px) {\n  .split')), /\.sheet\.reader-sheet, \.sheet\.arch-sheet, \.settings-modal \{\s*--standard-height/);
+  assert.match(phone, /\.sheet\.reader-sheet, \.sheet\.arch-sheet, \.settings-modal \{\s*--standard-height/);
 });
 
 test('one seam, --sheet-w, gives every desktop sheet its width: no other rule sets width or max-width on one', () => {
@@ -35,7 +34,6 @@ test('one seam, --sheet-w, gives every desktop sheet its width: no other rule se
 
 // Below 900px every standard sheet (the reader family, the architecture review, settings) is one height: the screen
 // less the status bar, above the app bar and the keyboard. Replies, New task and the small sheets keep their own.
-const phone = css.slice(0, css.indexOf('@media (min-width: 900px) {\n  .split'));
 const standard = phone.match(/@media \(max-width: 899px\) \{\s*\.sheet\.reader-sheet, \.sheet\.arch-sheet, \.settings-modal \{[^}]*\}/)?.[0] ?? '';
 
 test('on a phone every standard sheet is full height: one formula, above the app bar, below the status bar', () => {

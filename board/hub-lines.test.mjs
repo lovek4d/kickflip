@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { HUB_LINES, TONES, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubLine, hubText, detailOf, fit, lineFault, lineOf, ranFor } from './hub-lines.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
+import { boardCss as css } from './board-css.mjs';
 
 // Every input a kind doesn't bound in its longest is as long as an error, a path or a title can be. unbounded, when
 // given, collects the inputs a kind read that its longest leaves unbounded.
@@ -172,8 +173,7 @@ test('a block or unblock line reads blue, like the blocked footer; a hold, a pau
     { 'land-waiting': 'orange', 'test-waiting': 'orange', 'land-held-on-base': 'orange', 'split-moved': 'grey', paused: 'grey' });
 });
 
-test('style.css colours every tone a status line can take, merged purple from the shared colour constant', () => {
-  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'public', 'style.css'), 'utf8');
+test('the CSS colours every tone a status line can take, merged purple from the shared colour constant', () => {
   for (const tone of TONES.filter((t) => t !== 'grey')) assert.match(css, new RegExp(`\\.msg\\.request\\.tone-${tone}\\s*\\{[^}]*color:`), tone);
   assert.match(css, /\.msg\.request\.tone-purple\s*\{[^}]*var\(--color-merged\)/);
 });
