@@ -57,7 +57,7 @@ async function tryTicketMove(site, key, target, ctx) {
   return target === 'reopen' ? reopenTicket(tickets, item, at) : moveTicket(tickets, item, target, at);
 }
 
-// The owner's Reopen of card key reopens its ticket. A failed reopen leaves the card reopened, with its thread line.
+// A reopen of card key, the owner's or the orchestrator's, reopens its ticket. A failed reopen leaves the card reopened, with its thread line.
 // ctx is reopenTicket's.
 // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
 export async function reopenCardTicket(site, key, ctx) {

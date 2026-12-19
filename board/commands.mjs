@@ -20,6 +20,7 @@ import { UsageError, checkInputs, flagsOf, intoParts, questionWords, questionsWi
 import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
 import { PR_COMMANDS } from './pr-commands.mjs';
 import { SLACK_COMMANDS } from './slack-commands.mjs';
+import { LANE_COMMANDS } from './lane-commands.mjs';
 export { BOOLEAN, UsageError } from './command-flags.mjs';
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 
@@ -40,7 +41,7 @@ const eventLines = () => import('../bin/event-lines.mjs');
 // The commands whose text reaches the owner, and the flags that hold it: they refuse a question's id (store.refuseQuestionIds).
 const TO_OWNER = {
   thread: ['text'], reply: ['text'], 'item set': ['text'], 'item add': ['text'], 'item triage': ['text'],
-  'builder answer': ['text'], push: ['title', 'body'],
+  'builder answer': ['text'], 'item reopen': ['text'], 'item review': ['text'], push: ['title', 'body'],
 };
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md: the commands whose
 // text leaves the board, and the flags that hold it: they refuse a task key, naming the ticket, PR or commit to cite
@@ -97,6 +98,7 @@ const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.ad
 export const COMMANDS = {
   ...PR_COMMANDS,
   ...SLACK_COMMANDS,
+  ...LANE_COMMANDS,
   'pr body': [['pr'], ['file', 'force'], async (site, [pr], f) => (await import('./pr-body.mjs')).replacePRBody(site, pr, f)],
   reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', 'keep', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
     if (f['no-reply']) {
@@ -376,11 +378,6 @@ export const COMMANDS = {
   'builder answer': [['file/id', 'ask'], ['text'], (site, [key, id], f) => store.answerBuilder(site, key, id, f.text)],
   'builder defer': [['file/id', 'ask'], ['text'], (site, [key, id], f) => store.answerBuilder(site, key, id, f.text, { deferred: true })],
   'builder asks': [['file/id'], ['wait', 'timeout'], (site, [key], f) => store.listAsks(site, key, f)],
-  // The words reach the builder as news, so their placeholders are written out.
-  'builder resume': [['file/id'], ['text', 'quote', '...ref'], (site, [key], f) => {
-    const refs = refsWith(f, [f.text]);
-    return store.builderResume(site, key, f.text === undefined ? undefined : fillRefs(f.text, refs), f.quote);
-  }],
   'builder verified': [['file/id'], ['dir', 'agent', 'note', 'title', 'body-file'], async (site, [key], f) => {
     await store.verifyCalls(site, key, f);
     if (f['body-file'] !== undefined) await (await done()).keepBody(site, key, f['body-file'], f);
@@ -523,7 +520,6 @@ const SAID = {
   'builder notes': async (site, [key]) => `notes log kept on ${await card(site, key)}`,
   'builder call': async (site, [key]) => `judgment call recorded on ${await card(site, key)}`,
   'builder ask': async (site, [key], f, { id }) => `${await card(site, key)}: asked the orchestrator, ${id}`,
-  'builder resume': async (site, [key], f, { running }) => `${await card(site, key)}: ${running ? 'passed to its running builder, which reads it at its next command' : 'the board resumes its builder in its own session'}`,
   'builder answer': async (site, [key, id]) => `${await card(site, key)}: ${id} answered`,
   'builder defer': async (site, [key, id]) => `${await card(site, key)}: ${id} deferred to the owner`,
   'builder verified': async (site, [key], f, result) => `${await card(site, key)}: judgment calls verified${result?.said ? `; ${result.said}` : ''}`,
@@ -541,7 +537,7 @@ const SAID = {
 const onCard = (site, [key]) => [key];
 const ACTS = {
   'item set': onCard, 'item notes': onCard, 'item recommend': onCard, remind: onCard, 'item brief': onCard, 'item stall': onCard, 'item bump': onCard,
-  'item implement': onCard, 'item relate-ask': (site, [, key]) => [key],
+  'item implement': onCard, 'item reopen': onCard, 'item review': onCard, 'item relate-ask': (site, [, key]) => [key],
   'item triage': (site, [key], f) => (f['fold-into'] !== undefined ? [f['fold-into']] : [key]),
   reply: (site, [id]) => (id.includes('/') ? [id] : []),
   thread: (site, [key], f) => ((f.who ?? 'claude') === 'claude' ? [key] : []),

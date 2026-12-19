@@ -247,7 +247,7 @@ export async function moveTicket(source, item, target, ctx = {}) {
 }
 
 // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
-// Reopens a card's closed ticket, for the owner's Reopen of its card. A ticket someone else holds is left, unless
+// Reopens a card's closed ticket, for a reopen of its card. A ticket someone else holds is left, unless
 // kickflip made it or the card was pulled from it. → {kind, inputs} of the status line (ticket-reopened, ticket-left or
 // ticket-failed), or null when the card has no ticket in the source or its ticket is open. Never throws.
 export async function reopenTicket(source, item, ctx = {}) {

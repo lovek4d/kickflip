@@ -911,7 +911,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (ask && hold && phase !== undefined && !item.phase) fail('a task filed blocked is filed New and takes no --phase; drop --phase, or drop --blocked to file it in a phase');
   if (ask && phase === undefined && !item.phase && !hold) fail(FROM_ASK_PHASE);
   const wasFinished = shown.finished;
-  if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't hold it again; only their Reopen takes it back, and a Next set after that keeps it open`);
+  if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't hold it again; only a reopen takes it back, and a Next set after that keeps it open`);
   if (split && wasFinished) fail(`${key} is already Done, so the tasks waiting on it were unblocked then; move them with item set <key> --blocked-by`);
   if (ownerStep !== undefined && wasFinished) fail(`${key} is already Done, so its ticket closed; an owner step goes on the command that finishes the task: land --owner-step, or item set --owner-step or builder done before the merge`);
   if (ownerStep !== undefined) item.owner_step = text(ownerStep, '--owner-step');
@@ -1111,8 +1111,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed)) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
   const placed = (ref) => (isRef(ref) ? `{ref${moveRefs.push(ref)}}` : ref);
   if (done) moveTo('done', null);
-  // Its own status line (finish.mjs waitUnlanded) says why, whatever lane the card was in.
-  else if (nothingLanded) moveTo('review', null);
+  // item review's why (lane-moves.mjs), or true: finish.mjs waitUnlanded's own status line says it.
+  else if (nothingLanded) moveTo('review', nothingLanded === true ? null : nothingLanded);
   else if (handover && item.lane !== 'done') {
     moveTo('review', pr !== undefined ? `PR ${[].concat(pr).map((v) => placed(prRefOf(parsePRRef(v), repo))).join(', ')} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
   } else if (start && !wasFinished) {
@@ -1470,7 +1470,6 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: each tap's line is its status line.
   const said = { text: COMMANDS.done, who: 'love', command: 'done' };
   const item = itemFile.items.find((it) => it.id === id) || fail(`item file "${slug}" has no item "${id}"`);
-  // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md: a Done card's Reopen moves it
   // docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md: a Done card's
   // Reopen moves it back to In Review, for more discussion on that work; a card not in Done has nothing to reopen.
   if (kind === 'card-reopen') {

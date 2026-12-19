@@ -1,5 +1,7 @@
 # A Done card stays Done when commented, and only Reopen moves it back
 
+Amended by [every lane move but into Done and out of Todo is the orchestrator's](2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md): the orchestrator's `item reopen` takes a task out of Done too, not only the owner's Reopen. A message or question still never does.
+
 Supersedes [a message or question on a Done card reopens it until the owner's Done](2026-11-02-1952-a-message-or-question-on-a-done-card-reopens-it.md), [a merged card reopens on a message](2026-11-03-1843-a-merged-card-reopens-and-its-pr-badge-shows-the-prs-state.md) and, where it sends Reopen to Todo, [threads say Reply, with Hold, Resume and Reopen beside it](2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md).
 
 The owner (T-566, card #1073): "a work item stays in done when commented, and only an explicit reopen puts it back". On where Reopen lands: "further work should be a new ticket, in review is just further discussion on that work item as is".

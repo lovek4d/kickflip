@@ -225,7 +225,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   if (tappedDone) it = { ...it, lane: 'done', closed_at: closedAt, reopened_at: undefined };
   // When the card last closed: its move to Done (the owner's Done until the board applies it), or its PRs' merge.
   const closed = [it.closed_at, ...prs.flatMap((p) => [p.merged_at, p.gh?.mergedAt])].filter(Boolean).map(String).sort().pop() || null;
-  // Only the owner's Reopen takes a Done card, or one whose PR merged, out of Done: a message or question on it stays
+  // Only a reopen takes a Done card, or one whose PR merged, out of Done: a message or question on it stays
   // there for the orchestrator to answer. A reopened card stays open until it moves to Done again
   // (docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md). A card that
   // never landed, every PR closed unmerged, doesn't reopen
@@ -269,7 +269,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // (rebase_run) until its push, and the push it made (rebased), while that is still the PR's head.
   const rebasing = Boolean(it.rebase_run) && pr?.state === 'OPEN';
   const lastRebase = (it.rebased || []).at(-1);
-  // A build marked to rerun is a run before the board resumes it (resume.mjs reworkOnPR).
+  // A build marked to rerun is a run before the board resumes it (resume.mjs reworkInReview).
   const runs = agents.filter((a) => a.started && (!a.done || a.rerun) && movesCard(a));
   const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents));
   let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), skipDraft, rebasing, runs.length > 0 || Boolean(checkingAt));
@@ -2312,8 +2312,8 @@ function phaseOf(it) {
 // The moves the board server's settle pass makes after a build (cards.mjs moveCard): each work card whose built lane
 // differs from its stored one moves to it, with why as its thread line. Done is left to what closes
 // a card (a land, a merge, the owner's Done, item split's close of its parent), which records why itself, and a stored Done shown
-// elsewhere stays there: an owner step shows a landed card in In Review while it stays Done, and only the owner's
-// Reopen moves it (cards.mjs recordOwnerTap). → [{key, to, phase, why, from: {lane, phase}}], from the card's stored lane and phase the move was made
+// elsewhere stays there: an owner step shows a landed card in In Review while it stays Done, and only a
+// reopen moves it (cards.mjs recordOwnerTap). → [{key, to, phase, why, from: {lane, phase}}], from the card's stored lane and phase the move was made
 // from, which moveCard checks against the file.
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md: each move carries the card's phase there, and a card staying in
 // In Progress or In Review whose phase changed moves within its lane, which writes no line. Todo's and Done's phases

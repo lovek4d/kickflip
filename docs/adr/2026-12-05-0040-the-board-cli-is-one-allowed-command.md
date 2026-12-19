@@ -4,6 +4,8 @@ status: accepted
 
 # The board CLI is one allowed command
 
+Amended by [every lane move but into Done and out of Todo is the orchestrator's](2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md): which lane moves the orchestrator may make is the board's own rule, checked in the command, and no setting turns them off.
+
 Owner, 12/04, after auto mode refused the orchestrator's split of a task: "and is there a structural fix for that rejection? this should never happen, the CLI should be allowed for the orchestrator to use, maybe part of init flow?" Then, choosing to build it all now beside the MCP server's task: "hopefully still simplifies the mcp migration".
 
 Agents called the board CLI four ways: `node <real path>/board/bin/board.mjs` in the board's briefs, `node ~/.claude/skills/kickflip/board/bin/board.mjs` in SKILL.md, the repo's path on a kickflip board, and `node board/bin/board.mjs` from the repo. A Bash allow rule matches the command as written, so no single rule covered them. The refused split was a script: a shell function, `mktemp`, heredocs, `sed` and `$(…)` around three `item add` calls and an `item set`. Claude Code allows a compound command only when every part is allowed, so no rule for the CLI would have passed it.

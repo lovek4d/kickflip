@@ -460,7 +460,7 @@ export const TOOLS = {
     properties: { key: KEY, ask: TEXT('the ask\'s id'), text: TEXT('why it goes to the owner') },
     required: ['key', 'ask', 'text'],
   }),
-  builder_resume: tool('builder resume', "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, resumes its own session with them and later news.", {
+  builder_resume: tool('builder resume', "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news. Refuses a landed or merged build, or one whose worktree is gone.", {
     args: ['key'],
     properties: { key: KEY, text: TEXT('the words'), quote: TEXT('an owner message\'s event id, put on the task word for word ahead of them'), ref: REF },
   }),
@@ -488,6 +488,16 @@ export const TOOLS = {
   }),
   builder_stop: tool('builder stop', "Stops the task's headless builder, lander or rebase run the board launched, with every process under it; the record stays open, marked stopped, and the task waits on the orchestrator. Refuses a planner or a session's own builder.", {
     args: ['key'], properties: { key: KEY },
+  }),
+  item_reopen: tool('item reopen', "Takes a Done task back to In Review, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. Further work is a new task. Refuses a task not in Done, or whose every PR closed unmerged.", {
+    args: ['key'],
+    properties: { key: KEY, text: TEXT('why it reopens, which the line gives'), ref: REF },
+    required: ['key', 'text'],
+  }),
+  item_review: tool('item review', "Sends an In Progress task with no builder running to In Review, yours to do with no switch, where it waits for the owner's Done; a thread line says why, and its worktree stays for builder_resume. Refuses while a build runs, is handed back or waits to land, or the task has a PR.", {
+    args: ['key'],
+    properties: { key: KEY, text: TEXT('why it goes to review, which the line gives'), ref: REF },
+    required: ['key', 'text'],
   }),
   item_stall: tool('item stall', "Flags a stale task you can't restart: it reads red stalled, an Action needed with one push, its run stopped and its worktree kept. A wait for a condition is item_set's blocked-until instead, which this refuses.", {
     args: ['key'],

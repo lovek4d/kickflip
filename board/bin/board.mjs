@@ -27,7 +27,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
 
 Your words name a PR, issue or Linear ticket only through --ref '<json>', repeated: thread, reply, item notes, item set
 --text, item add (--text, --notes, --notes-from, --ask), item split (one set for all its slices' notes), slack task,
-item triage (--text, --summary), builder resume and question add (and the --questions file of thread and reply) take one for each PR, issue or ticket the words name, {"type":"pr"|"issue"|"linear","project":
+item triage (--text, --summary), item reopen, item review, builder resume and question add (and the --questions file of thread and reply) take one for each PR, issue or ticket the words name, {"type":"pr"|"issue"|"linear","project":
 "owner/repo"|"ENG","id":12}, with {ref1}, {ref2} … in the words where each goes, in --ref order. The words are refused
 with a placeholder no --ref backs, a --ref no placeholder places, or a PR or issue written bare (#12, repo#12,
 owner/repo#12) outside fenced code and URLs; the refusal names the --ref to pass. Task keys (T-12) and Linear ids stay

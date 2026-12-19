@@ -22,7 +22,7 @@ export async function closeOnSwitch(site, key, flags, options) {
   if (!(await allowed(site, 'close'))) fail(`The Close switch is off on this board, so Done is the owner's: reply ${key} --text "<answer>" --close (or thread ${key} --close) waits for it`);
   if (text === undefined) fail(`--done needs --text "<what was done, or why it closes without landing>", which becomes ${name}'s closing line`);
   if (item.lane === 'done') fail(`${name} is already Done`);
-  if (item.reopened_at) fail(`the owner reopened ${name}; it closes on the owner's Done`);
+  if (item.reopened_at) fail(`${name} was reopened; it closes on the owner's Done`);
   if (item.owner_step) fail(`${name} waits on the owner's step "${item.owner_step}"; it closes on the owner's Done`);
   if (item.release) fail(`${name} waits on its release ${item.release.tag}, so it closes once that publishes`);
   if ((await openRuns(site, key)).length) fail(`${name} can't close while an agent still runs on it: stop it with builder stop, or wait for it to finish`);

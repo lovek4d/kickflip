@@ -159,6 +159,14 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       writes a line naming the switch; refused on a task with an open question, or whose Implement the owner cancelled
       with nothing written since. Both leave an implement-override record (audit <key>), are refused on a task already
       staged, ready or past Todo, or still in New, and keep a blocked task's block; open questions don't refuse --note
+  item reopen <file>/<id> --text "<why>"   takes a Done task back to In Review and reopens its ticket, as the owner's
+      Reopen does, with the line "Moved to In Review: reopened, <why>". Further work is a new task. Refuses a task not
+      in Done, and one whose every PR closed unmerged
+  item review <file>/<id> --text "<why>"   sends an In Progress task with no builder running to In Review, where it
+      waits for the owner's Done, with the line "Moved to In Review: sent to review, <why>". It clears the task's Next
+      and closes the record of a build you stopped; the worktree stays, so builder resume can take the task back.
+      Refuses while a build runs or is about to resume, is handed back or waits to land, and a task with a PR or a
+      pushed branch. Both moves and builder resume are the orchestrator's own, with no switch
   item thread <file>/<id>   prints the task's thread in order, one line each: the owner's messages, Implement and
       Reply words and answers, and the board's and agents' lines. The owner's record: notes never copy it
   item notes <file>/<id> --heading <h> (--file <draft.md> | --from <file>/<id>)

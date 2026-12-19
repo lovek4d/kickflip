@@ -19,8 +19,8 @@ export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean
 
 // Marks the card's build that isn't running, at file, rerun {at, from, text, pr?} for the board server to resume
 // (takeRerun), unless a mark already waits, whose resume the news joins, and adds news {from, text} to it; pr is the open
-// PR an In Review task's build resumes on (resume.mjs reworkOnPR). The mark goes first, so a record closed by its PR's
-// opening takes news (newsBuild). A land the card has is then being fixed.
+// PR an In Review task's build resumes on (resume.mjs reworkInReview). The mark goes first, so a record closed by its
+// finish takes news (newsBuild). A land the card has is then being fixed.
 export async function markRerun(site, key, file, news, pr) {
   const record = await readRecord(file);
   if (!record.rerun) await writeJSON(file, { ...record, rerun: { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text, ...(pr ? { pr } : {}) } });

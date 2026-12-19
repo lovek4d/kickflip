@@ -248,7 +248,7 @@ export interface RunRecord {
   news?: { at: string; from: string; text: string }[];
   pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string };
   stopped?: { run: string; at: string };
-  // pr: the open PR an In Review task's build resumes on (resume.mjs reworkOnPR).
+  // pr: the open PR an In Review task's build resumes on (resume.mjs reworkInReview).
   rerun?: { at: string; from: string; text: string; pr?: number };
   handed_back?: string;
   hold_stopped?: boolean;

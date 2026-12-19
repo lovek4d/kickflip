@@ -62,10 +62,7 @@ test("a resumed build's brief says its finish pushes to its open PR", () => {
   assert.match(brief, /Rename it$/);
 });
 
-test('builder resume refuses an In Review task with no open PR, saying why: a landed one, a merged PR, a gone worktree', async () => {
-  inReview();
-  assert.match((await boardWith(['--site', 'orch', 'builder', 'resume', 'w/A1', '--text', 'x'])).err,
-    /A1 is In Review with no PR: on a board that lands without pull requests that means its build landed, so builder resume has no PR to push to; file the rework as a new task/);
+test('builder resume refuses an In Review task whose PR merged or whose worktree is gone, saying why', async () => {
   const { b } = onGitHub();
   inReview({ prs: [{ number: 100, merged_at: new Date().toISOString() }] });
   assert.match((await b('builder', 'resume', 'w/A1', '--text', 'x')).err, /A1's PR #100 is merged, so builder resume has no open PR to push to; file the rework as a new task/);
@@ -78,5 +75,5 @@ test('builder resume refuses an In Review task with no open PR, saying why: a la
 test('builder resume still refuses a Done task', async () => {
   inReview();
   setA1({ lane: 'done' });
-  assert.match((await boardWith(['--site', 'orch', 'builder', 'resume', 'w/A1', '--text', 'x'])).err, /builder resume takes a task In Progress, or In Review with an open PR; A1 is in done/);
+  assert.match((await boardWith(['--site', 'orch', 'builder', 'resume', 'w/A1', '--text', 'x'])).err, /builder resume takes a task In Progress or In Review; A1 is in done/);
 });

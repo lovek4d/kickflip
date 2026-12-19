@@ -1,5 +1,7 @@
 # A Reopen reopens the card's ticket
 
+Amended by [every lane move but into Done and out of Todo is the orchestrator's](2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md): the orchestrator's `item reopen` reopens the ticket the same way.
+
 The owner's Reopen on a Done card left its GitHub or Linear ticket closed, so the hub's next poll read the board's own
 close as one made upstream and posted "closed upstream; this task was already started" (2 of 3 reopens since 12/01).
 Asked on lovek4d/kickflip#1688, the owner picked: the Reopen reopens the ticket in the same command.
