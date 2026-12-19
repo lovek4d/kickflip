@@ -183,7 +183,7 @@ test('a card In Progress blocked by any task takes no slot; its ready blockers p
   assert.deepEqual([out.free, out.pulls], [1, ['w/T2']], 'the blocker is first in line though w/T1 comes before it');
   assert.deepEqual(pullOf([blocked, running, todo('w/T1'), todo('w/T2', { phase: 'staging' })], { cap: 2 }).pulls, ['w/T1'], 'a blocker not ready lets another card flow');
   assert.equal(pullOf([blocked, card('w/T2', {}), todo('w/T1')], { cap: 2 }).free, 1, 'a blocker In Progress changes nothing: the blocked card holds no slot');
-  assert.deepEqual(pullOf([{ ...blocked, blockedBy: [] }, running, todo('w/T1')], { cap: 2 }).pulls, [], 'unblocked it holds its slot again');
+  assert.deepEqual(pullOf([{ ...blocked, blocked: false, blockedBy: [] }, running, todo('w/T1')], { cap: 2 }).pulls, [], 'unblocked it holds its slot again');
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
@@ -229,4 +229,30 @@ test('a blocked build resumes past a card that waits on an owner question', () =
   const pause = { pause: { cause: 'blocked', at: '2026-11-09T11:00:00.000Z', paused: '2026-11-09T11:00:00.000Z' } };
   const items = [card('w/A', {}), card('w/Q', { questions: { topic: 'item:w/Q', state: 'open', open: 1 } }), card('w/B', {}, pause)];
   assert.deepEqual(pauseWork(items, { now: Date.parse('2026-11-09T12:00:00.000Z'), usageHeld: () => false, cap: 2 }).resume, ['w/B']);
+});
+
+// docs/adr/2026-12-18-2330-any-block-frees-the-slot.md
+test('a card In Progress blocked until a condition, until a time or by the owner takes no slot, and counts again once the block ends', () => {
+  const todo = { key: 'w/T1', lane: 'todo', kind: 'work', title: 'feat: task', buildable: true, phase: 'ready', blocked: false, blockedBy: [], agents: [] };
+  const running = card('w/R', {});
+  const blocks = { condition: { blocked: true, blockedUntil: 'the builds queued before it land' }, time: { blocked: true, blockedUntil: '2026-12-20T10:00:00.000Z' }, owner: OWNER_BLOCKED };
+  for (const [name, block] of Object.entries(blocks)) {
+    assert.deepEqual(pullOf([card('w/B', block), running, todo], { cap: 2 }).pulls, ['w/T1'], `${name}: the block frees the slot`);
+    assert.deepEqual(pullOf([card('w/B', {}), running, todo], { cap: 2 }).pulls, [], `${name}: unblocked it holds its slot again`);
+  }
+});
+
+test('a card waiting on its tests or its land still holds its slot', () => {
+  const todo = { key: 'w/T1', lane: 'todo', kind: 'work', title: 'feat: task', buildable: true, phase: 'ready', blocked: false, blockedBy: [], agents: [] };
+  const waiting = card('w/B', { waits: [{ kind: 'tests', since: '2026-12-18T11:00:00.000Z' }, { kind: 'land', since: '2026-12-18T11:00:00.000Z' }] });
+  assert.deepEqual(pullOf([waiting, card('w/R', {}), todo], { cap: 2 }).pulls, []);
+});
+
+test('a build the owner\'s Block paused resumes only while the cards holding a slot are fewer than the cap', () => {
+  const pause = { pause: { cause: 'held', at: '2026-12-18T11:00:00.000Z', paused: '2026-12-18T11:00:00.000Z' } };
+  const opts = { now: Date.parse('2026-12-18T12:00:00.000Z'), usageHeld: () => false };
+  const held = card('w/B', {}, pause);
+  assert.deepEqual(pauseWork([card('w/A', {}), held], { ...opts, cap: 2 }).resume, ['w/B'], 'a slot is free');
+  assert.deepEqual(pauseWork([card('w/A', {}), card('w/D', {}), held], { ...opts, cap: 2 }).resume, [], 'full: it waits');
+  assert.deepEqual(pauseWork([card('w/A', {}), card('w/D', OWNER_BLOCKED), card('w/E', { blocked: true, blockedUntil: 'x' }), held], { ...opts, cap: 2 }).resume, ['w/B'], 'cards blocked by the owner or a condition hold none');
 });

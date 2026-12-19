@@ -614,6 +614,8 @@ function closeOf(it) {
 }
 
 const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved' && it.questions.open > 0);
+// docs/adr/2026-12-18-2330-any-block-frees-the-slot.md
+const holdsSlot = (it) => it.lane === 'progress' && !it.blocked && !asking(it);
 const ASKING = new Set([ACTION_KIND.pick, ACTION_KIND.questions]);
 
 // docs/adr/2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build.md
@@ -926,13 +928,12 @@ const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usage
 export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEMENTERS }) {
   const out = { ask: [], drop: [], stop: [], resume: [] };
   const resumes = [];
-  // docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md: a build a block paused resumes only while the
-  // cards holding a slot, the ones waiting to resume apart, are fewer than the cap.
+  // A build a block paused resumes only while the slot holders, the ones waiting to resume apart, are fewer than the cap.
   const waits = (it) => {
     const run = it.lane === 'progress' && mainBuild(it);
-    return Boolean(run?.pause?.paused) && run.pause.cause === 'blocked' && !stillPaused(it, run.pause, run.kind, { now, usageHeld });
+    return Boolean(run?.pause?.paused) && ['blocked', 'held'].includes(run.pause.cause) && !stillPaused(it, run.pause, run.kind, { now, usageHeld });
   };
-  let held = items.filter((i) => i.kind === 'work' && i.lane === 'progress' && !i.blockedBy?.length && !asking(i) && !waits(i)).length;
+  let held = items.filter((i) => i.kind === 'work' && holdsSlot(i) && !waits(i)).length;
   for (const it of items) {
     if (it.kind !== 'work' || it.lane !== 'progress') continue;
     const run = mainBuild(it);
@@ -2068,7 +2069,7 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const blockers = new Set(blockedIn.flatMap((i) => i.blockedBy.map((d) => d.key)));
   // docs/adr/2026-11-16-0400-a-card-waiting-on-the-owners-answer-takes-no-slot.md: nor does one with an open owner
   // question; answered, it counts again and nothing new is pulled past it.
-  const inProgress = open.filter((i) => i.lane === 'progress' && !i.blockedBy?.length && !asking(i)).length;
+  const inProgress = open.filter(holdsSlot).length;
   // A running implementer: no planner, no read-only helper, no paused build and none blocked on its own open helper
   // (agent wait's waits mark), on a card the orchestrator hasn't stalled.
   const running = (a, agents) => a.started && !a.done && builds(a) && movesCard(a) && !a.pause?.paused

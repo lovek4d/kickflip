@@ -4,7 +4,7 @@ Card #805. With the cap at 3, T-462 sat In Progress blocked by T-469, which sat 
 
 ## Decision
 
-- **A card In Progress blocked by any task takes no slot**, whatever lane the blocker is in. `domain.mjs pullOf` counts only the open In Progress cards with an empty `blockedBy`. It supersedes the count in [the implementer limit counts cards In Progress](2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md) for these cards. The owner's block and a blocked-until date are not a task, so a card held by them keeps its slot.
+- **A card In Progress blocked by any task takes no slot**, whatever lane the blocker is in. `domain.mjs pullOf` counts only the open In Progress cards with an empty `blockedBy`. It supersedes the count in [the implementer limit counts cards In Progress](2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md) for these cards. (Superseded in part by [any block frees the slot](2026-12-18-2330-any-block-frees-the-slot.md): the owner's block and a blocked-until date free the slot too.)
 - **Ready blockers pull first.** The blockers of every blocked In Progress card go ahead of the rest of the pull, bumped first within each group. A blocker that isn't ready (`pullable`) is skipped, and the other ready cards flow as usual.
 - **First in line once unblocked.** A build a block paused resumes only while the cards holding a slot, the ones waiting to resume apart, are fewer than the cap (`pauseWork`, given the cap), oldest pause first. Until then it counts as holding a slot in `pullOf`, so nothing new is pulled past it.
 
