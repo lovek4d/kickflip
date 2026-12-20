@@ -331,12 +331,28 @@
     if (target.ownerDocument !== sheet.ownerDocument && target.ownerDocument?.scrollingElement?.scrollTop > 0) return false;
     return true;
   };
+  // Whether a scroller between the finger and the sheet has room to scroll the way a move of (dx, dy) pulls it: a finger
+  // moving down shows what is above, so it needs scrollTop; across, scrollLeft. A frame's page counts as a scroller.
+  const scrollsWith = (target, sheet, dx, dy) => {
+    const across = Math.abs(dx) > Math.abs(dy);
+    const delta = across ? dx : dy;
+    for (let el = target; el && el !== sheet.parentElement; el = el.parentElement || el.ownerDocument?.defaultView?.frameElement) {
+      const root = el === el.ownerDocument.documentElement;
+      if (root && el.ownerDocument === sheet.ownerDocument) return false;
+      const overflow = el.ownerDocument.defaultView.getComputedStyle(el)[across ? 'overflowX' : 'overflowY'];
+      if (!root && overflow !== 'auto' && overflow !== 'scroll') continue;
+      const [at, room] = across ? [el.scrollLeft, el.scrollWidth - el.clientWidth] : [el.scrollTop, el.scrollHeight - el.clientHeight];
+      if (delta > 0 ? at > 0 : at < room - 1) return true;
+    }
+    return false;
+  };
   // Registers the drag once per sheet and returns what removes it, for a sheet that outlives a view's mount.
   const swipers = new WeakMap();
   function swipeToDismiss(sheet) {
     if (swipers.has(sheet)) return swipers.get(sheet);
     let from = null;
     let dragging = false;
+    let last = null; // the finger's last point, for the direction of its next move
     let dy = 0;
     const set = (y, animate) => {
       sheet.style.transition = animate ? 'transform .2s ease-out' : 'none';
@@ -350,8 +366,17 @@
       const held = e.touches.length === 1 && !mayStart && !e.target.closest(SWIPE_TEXT_BOX);
       from = mayStart || held ? { x: e.touches[0].screenX, y: e.touches[0].screenY, at: e.timeStamp, held } : null;
       dragging = false;
+      last = e.touches.length === 1 ? { x: e.touches[0].screenX, y: e.touches[0].screenY } : null;
     };
     const move = (e) => {
+      // On a modal sheet a one-finger move that nothing in the sheet can scroll is cancelled, so it never reaches the
+      // board behind: an iPhone with its keyboard up scrolls the page whatever the html lock says
+      // (docs/adr/2026-12-19-2230-the-board-stays-still-behind-an-open-sheet-at-every-width.md).
+      if (e.touches.length === 1 && last && sheet.matches(':modal')) {
+        const [dx, dyMove] = [e.touches[0].screenX - last.x, e.touches[0].screenY - last.y];
+        if (!scrollsWith(e.target, sheet, dx, dyMove)) e.preventDefault();
+      }
+      if (e.touches.length === 1) last = { x: e.touches[0].screenX, y: e.touches[0].screenY };
       if (!from) return;
       if (from.held) {
         if (!swipeMayStart(e.target, sheet)) return;
@@ -360,9 +385,6 @@
       dy = e.touches[0].screenY - from.y; // screenY: a frame moves with the sheet, so its clientY would not hold still
       if (!dragging && dy < SWIPE.slop) {
         if (dy < -SWIPE.slop) from = null;
-        // iOS hands the pan to the page at the first touchmove nobody cancels, and then lets no later one be cancelled:
-        // a move down claims the touch before the slop moves the sheet (docs/adr/2026-11-22-1400-a-sheets-drag-claims-the-touch-on-its-first-move-down.md).
-        else if (dy > 0 && dy >= Math.abs(e.touches[0].screenX - from.x)) e.preventDefault();
         return;
       }
       dragging = true;

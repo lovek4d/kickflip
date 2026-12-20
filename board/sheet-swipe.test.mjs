@@ -59,7 +59,7 @@ const rig = (frameScroll) => {
   const win = listeners();
   const sheet = Object.assign(listeners(), {
     offsetHeight: 1000, parentElement: null, style: { setProperty() {}, removeProperty() {} }, classList: { contains: () => false },
-    open: true, closed: false, close() { this.closed = true; this.open = false; }, dispatchEvent() { return true; },
+    matches: () => /** @type {boolean} */ (false), open: true, closed: false, close() { this.closed = true; this.open = false; }, dispatchEvent() { return true; },
     ownerDocument: { defaultView: win }, querySelectorAll: () => [{ contentWindow: frameWindow, scrollTop: 0, parentElement: null, closest: () => null }],
   });
   const doc = Object.assign(listeners(), { scrollingElement: { scrollTop: frameScroll } });
@@ -134,37 +134,44 @@ test('a drag on the sheet body starts while the board behind it is scrolled', ()
   assert.equal(sheet.closed, true);
 });
 
-// iOS hands the pan to the page at the first touchmove nobody cancels, so a drag claims the touch before it moves the sheet.
-const claimRig = () => {
+// iOS hands the pan to the page at the first touchmove nobody cancels, so a modal sheet claims a move nothing in it can scroll,
+// the first move down before the sheet moves among them. On a modal sheet a move nothing in the sheet can scroll is claimed in every direction; a scroller with room keeps its move.
+const modalRig = (scroller) => {
   const { sheet } = rig(0);
-  const body = { scrollTop: 0, parentElement: null, closest: () => null };
-  const touch = (x, y) => {
-    const e = { touches: [{ screenX: x, screenY: y }], target: body, timeStamp: 0, claimed: false };
+  sheet.matches = () => true;
+  const doc = { documentElement: {}, defaultView: { getComputedStyle: () => ({ overflowX: 'auto', overflowY: 'auto' }) } };
+  const target = { scrollTop: 0, scrollLeft: 0, scrollHeight: 100, clientHeight: 100, scrollWidth: 100, clientWidth: 100, parentElement: null, ownerDocument: doc, closest: () => null, ...scroller };
+  const touch = (x, y, touches = 1) => {
+    const e = { touches: Array.from({ length: touches }, () => ({ screenX: x, screenY: y })), target, timeStamp: 0, claimed: false };
     e.preventDefault = () => { e.claimed = true; };
     return e;
   };
   return { sheet, touch };
 };
+const claimed = (rigged, [x0, y0], [x1, y1], touches) => {
+  rigged.sheet.fire('touchstart', rigged.touch(x0, y0));
+  const move = rigged.touch(x1, y1, touches);
+  rigged.sheet.fire('touchmove', move);
+  return move.claimed;
+};
 
-test('the first move down claims the touch before the sheet moves', () => {
-  const { sheet, touch } = claimRig();
-  sheet.fire('touchstart', touch(50, 100));
-  const first = touch(50, 102);
-  sheet.fire('touchmove', first);
-  assert.equal(first.claimed, true);
-  assert.equal(sheet.style.transform, undefined);
+test('a move up, down or sideways that nothing in the modal sheet can scroll is claimed', () => {
+  for (const to of /** @type {[number, number][]} */ ([[50, 60], [50, 140], [90, 100], [10, 100]])) assert.equal(claimed(modalRig({}), [50, 100], to), true, `a move to ${to}`);
 });
 
-test('a first move up or sideways leaves the touch to the page', () => {
-  const { sheet, touch } = claimRig();
-  sheet.fire('touchstart', touch(50, 100));
-  const up = touch(50, 98);
-  sheet.fire('touchmove', up);
-  assert.equal(up.claimed, false);
-  sheet.fire('touchstart', touch(50, 100));
-  const sideways = touch(56, 102);
-  sheet.fire('touchmove', sideways);
-  assert.equal(sideways.claimed, false);
+test('a move a scroller has room for is left to it', () => {
+  assert.equal(claimed(modalRig({ scrollHeight: 400, scrollTop: 100 }), [50, 100], [50, 60]), false, 'up, with text below');
+  assert.equal(claimed(modalRig({ scrollHeight: 400, scrollTop: 100 }), [50, 100], [50, 140]), false, 'down, with text above');
+  assert.equal(claimed(modalRig({ scrollWidth: 400, scrollLeft: 100 }), [50, 100], [90, 100]), false, 'across');
+  assert.equal(claimed(modalRig({ scrollHeight: 400, scrollTop: 0 }), [50, 100], [50, 140]), true, 'down at the top');
+  assert.equal(claimed(modalRig({ scrollHeight: 400, scrollTop: 300 }), [50, 100], [50, 60]), true, 'up at the bottom');
+});
+
+test('a pinch, and a sheet that is not modal, are left alone', () => {
+  assert.equal(claimed(modalRig({}), [50, 100], [50, 60], 2), false);
+  const rigged = modalRig({});
+  rigged.sheet.matches = () => false;
+  assert.equal(claimed(rigged, [50, 100], [50, 60]), false);
 });
 
 // A sandboxed frame's pull, posted to the window as pull-relay.js posts it.

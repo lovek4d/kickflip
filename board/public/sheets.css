@@ -40,7 +40,7 @@ html:has(.view-hub) { scrollbar-gutter: stable; }
 .confirm-actions button { min-height: 40px; min-width: 88px; padding: 6px 16px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .sheet-head h2 { font-size: 15px; margin: 0; }
-.sheet textarea { resize: none; min-height: 96px; overscroll-behavior: contain; }
+.sheet textarea { resize: none; min-height: 96px; }
 .sheet[open] { animation: sheet-in .22s ease-out; }
 .sheet[open]::backdrop { animation: fade-in .22s ease-out; }
 .sheet.closing { animation: sheet-out .18s ease-in forwards; }
