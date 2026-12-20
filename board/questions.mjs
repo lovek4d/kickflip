@@ -655,10 +655,10 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   const name = await appendNotes(site, key, heading, body, { section });
   await passNews(site, key, { from: 'notes', text: `${section === 'triage' ? 'an addition to Orchestrator triage' : `the section "${heading}"`}; read it in ${path.resolve((await loadItem(site, key)).source.dir, name)}` });
   const lines = await resolveAnswered(site, key, "Recorded in the task's notes");
-  // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: notes are written while
-  // investigating, so a task the section names that isn't linked yet becomes Related rather than a refusal.
+  // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: a named, unlinked task
+  // becomes Related, but not on a triage's (item.triage).
   const linked = await linkedWith(site, key);
-  const unlinked = (await namedTasks(site, `${heading ?? ''}\n${body}`)).filter((n) => n.key !== key && !linked.has(n.key)).map((n) => n.key);
+  const unlinked = (await loadItem(site, key)).item.triage ? [] : (await namedTasks(site, `${heading ?? ''}\n${body}`)).filter((n) => n.key !== key && !linked.has(n.key)).map((n) => n.key);
   if (unlinked.length) await setItem(site, key, { relate: unlinked.join(',') });
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }

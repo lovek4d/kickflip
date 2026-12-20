@@ -94,6 +94,24 @@ test('item notes on a task links the tasks a new section names as Related, with 
   assert.ok(!named('A1', 'related', 'audit/T-4'), 'its child is linked already');
 });
 
+test('item notes on the overnight triage\'s task link nothing, however many tasks they name', async () => {
+  card('T-2'); card('T-3');
+  const ask = (id, by) => fs.appendFileSync(site('audit', 'data', 'events.jsonl'), JSON.stringify({ id, ts: '2026-11-16T09:00:00Z', kind: 'ask', data: { text: `chore(board): ${by}`, asked: { by, date: '2026-11-16' } } }) + '\n');
+  ask('n1', 'triage'); ask('n2', 'nightly');
+  process.env.HOME = home;
+  const { fileAsk } = await import('./store.mjs');
+  const triage = (await fileAsk(site('audit'), 'n1')).split('/')[1];
+  const other = (await fileAsk(site('audit'), 'n2')).split('/')[1];
+  assert.equal(item(triage).triage, true);
+  assert.equal(item(other).triage, undefined);
+  const draft = path.join(home, 'night.md');
+  fs.writeFileSync(draft, 'Touched T-2 and T-3.\n');
+  for (const id of [triage, other]) assert.equal((await board('item', 'notes', `audit/${id}`, '--site', 'audit', '--heading', 'Night', '--file', draft)).code, 0);
+  assert.deepEqual([item(triage).related, item(other).related], [undefined, ['audit/T-2', 'audit/T-3']]);
+  assert.ok(!named('T-2', 'related', `audit/${triage}`) && !named('T-3', 'related', `audit/${triage}`));
+  assert.ok(named('T-2', 'related', `audit/${other}`) && named('T-3', 'related', `audit/${other}`));
+});
+
 test('item set and item triage take --blocked-by, and triage --parent with --split; the old flags are refused naming the new', async () => {
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--blocked-by', 'ENG-1')).code, 0);
   assert.deepEqual(item('A1').deps, ['ENG-1']);

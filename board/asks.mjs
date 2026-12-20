@@ -147,11 +147,10 @@ function askTitle(ask, events) {
   return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
 }
 
-// Files ask eventId as a T-<n> card in the board's first item file: from_ask, titled by its first line, New or Triaging
-// (newAskCard), no thread line (its thread opens with the ask). The board server runs it as an ask arrives, with
-// pending, the ask event it is about to write, filed first so the watcher's line names its card. → its key, or null
-// when the ask already has a card or isn't New: deleted, moved, folded or answered (askNotNew). One ask-item.mjs
-// askItem wrote goes in the item file it names and is born with the links it carries.
+// Files ask eventId as a T-<n> card (newAskCard) in the board's first item file, with no thread line (its thread opens
+// with the ask). The board server runs it as an ask arrives, with pending, the ask event it is about to write, filed
+// first so the watcher's line names its card. → its key, or null when the ask already has a card or isn't New: deleted,
+// moved, folded or answered (askNotNew). One ask-item.mjs askItem wrote goes in the item file it names, with its links.
 export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, async () => {
   needSite(site);
   const events = await readEvents(site);
@@ -214,6 +213,7 @@ async function newAskCard(site, source, ask, title, events) {
   const created = new Date().toISOString();
   const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
   await askLinks(site, item, source.slug, ask.data?.links);
+  if (ask.data?.asked?.by === 'triage') item.triage = true;
   const words = askText(ask, events);
   const request = ask.data?.request;
   if (BRIEF_KINDS.includes(request)) {

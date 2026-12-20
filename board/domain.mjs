@@ -2610,12 +2610,12 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
 // An overnight triage the session hasn't replied to, as an orchestrator wait: key is the event id the reply names,
 // picked when the watcher marked the event working. Not tied to a card, so it sits after the cards' waits.
 // Its Next is the triage's steps (docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md,
-// docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md), and the description check when the event
-// carries description (docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md).
-// docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night's own questions go on its task, the event's task.
+// docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md), and the description check it carries
+// (docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md).
+// docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night's own questions go on the event's task.
 const TRIAGE_STEPS = (key) => 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
   + 'where the owner\'s earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself; '
-  + `read Todo against itself and against merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt on item:${key}, all in one question add`;
+  + `read Todo against itself and against merged work: link related tasks to each other, merge a clear duplicate into the newer, and ask one question per doubt on item:${key}, all in one question add`;
 const DESCRIPTION_STEP = 'the board\'s description is due: board.mjs description checked when it still says what the board is for, else item add "chore(board): update /<route>\'s description" with one question, Keep current or Use this (your text, 240 characters at most)';
 export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: event.data.date, title: `Overnight triage ${event.data.date}`, kind: 'triage', since: event.ts, picked,
   next: `Run the overnight triage on ${event.data.task}: ${[event.data.cards?.length && TRIAGE_STEPS(event.data.task), event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply: board.mjs reply ${event.id}` });

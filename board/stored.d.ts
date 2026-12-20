@@ -82,6 +82,8 @@ export interface Item {
   ticket_retry?: unknown;
   ticket_pulled?: unknown;
   from_ask?: string;
+  /** the overnight triage's own task: its notes name tasks without linking them (addNotes) */
+  triage?: boolean;
   triaged?: { at: string; phase: string; investigated_at?: string };
   sorted_at?: string;
   staged_at?: string;
