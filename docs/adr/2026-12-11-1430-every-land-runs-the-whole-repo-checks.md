@@ -1,6 +1,7 @@
 # Every land runs the whole-repo checks
 
 Amends [Lands and builders run only the tests a change affects](2026-11-12-2104-lands-and-builders-run-only-the-tests-a-change-affects.md).
+Amended by [A land runs the repo-wide checks with the change's own tests first](2026-12-21-1800-a-land-runs-the-repo-wide-checks-with-the-changes-own-tests-first.md): the checks are listed under `checks`, not `core`.
 
 A land runs the tests its change reaches through imports, plus board/test-map.json's `core`. A check that reads every
 source file in the repo imports none of them, so no change reaches it: a land that broke it passed, and main failed

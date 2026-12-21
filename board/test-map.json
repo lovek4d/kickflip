@@ -1,13 +1,16 @@
 {
-  "core": [
+  "checks": [
+    "bin/skill-size.test.mjs",
     "board/affected.test.mjs",
-    "board/suite-run.test.mjs",
     "board/temp-dirs.test.mjs",
     "board/timer-free.test.mjs",
     "shared/no-sync-node-spawn.test.mjs",
     "shared/polls.test.mjs",
     "shared/source-size.test.mjs",
     "shared/typecheck.test.mjs"
+  ],
+  "core": [
+    "board/suite-run.test.mjs"
   ],
   "full": [
     "board/board-fixture.mjs",

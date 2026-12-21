@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { BoardError, landRefusal } from './checks.mjs';
 import { readLandTests, readTestMinutes, readTestsNormalPriority, validMinutes } from '../shared/hub-settings.mjs';
 import { nodeBin } from '../bin/install.mjs';
-import { affectedTests, ownTests } from './affected.mjs';
+import { affectedTests, checkTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
@@ -246,25 +246,33 @@ async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, r
 }
 
 // The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run and
-// what it leaves out. [A land runs the change's own tests first](../docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md):
-// those the change adds or edits (ownTests) run first, the rest only once they pass, answering as one (counts
-// summed, else the failing run's). Each stage's report starts with its name, for the card's live line.
+// what it leaves out. [A land runs the repo-wide checks with the change's own tests first](../docs/adr/2026-12-21-1800-a-land-runs-the-repo-wide-checks-with-the-changes-own-tests-first.md):
+// the repo's whole-repo checks (checkTests) and the tests the change adds or edits (ownTests) run first, the rest only
+// once they pass, answering as one (counts summed, else the failing run's). A first run that fails answers with rest(),
+// the other files' run, for passTests to start once it excuses the failure. Each stage's report starts with its name,
+// for the card's live line.
 export const affectedRun = (base, say = console.log) => async (dir, { report, concurrency } = {}) => {
   const { files, full, touched, skipped } = affectedTests(dir, base);
   for (const pkg of skipped) say(`not testing ${pkg}: its dependencies aren't installed in the worktree`);
   const own = ownTests(dir, base).filter((f) => files.includes(f));
-  if (!own.length || own.length === files.length) {
+  const checks = checkTests(dir).filter((f) => files.includes(f));
+  const early = files.filter((f) => own.includes(f) || checks.includes(f));
+  if (!early.length || early.length === files.length) {
     say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
     return { ...await nodeTests(dir, { files, report, concurrency }), touched };
   }
   const stage = (name) => report && { ...report, start: (words, opts) => report.start(`${name}, ${words}`, opts) };
-  say(`testing the change's ${own.length} own test files first`);
-  const first = await nodeTests(dir, { files: own, report: stage('own tests'), concurrency });
-  if (!first.ok) return { ...first, touched };
-  const rest = files.filter((f) => !own.includes(f));
-  say(full ? `testing every other test file, as ${full}` : `testing the other ${rest.length} test files the change affects`);
-  const second = await nodeTests(dir, { files: rest, report: stage('other tests'), concurrency });
-  return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched };
+  const name = !checks.length ? 'own tests' : own.length ? 'checks and own tests' : 'checks';
+  say(!checks.length ? `testing the change's ${own.length} own test files first`
+    : `testing the repo's ${own.length ? "checks and the change's own tests" : 'checks'} first, ${early.length} test files`);
+  const first = await nodeTests(dir, { files: early, report: stage(name), concurrency });
+  const rest = async () => {
+    const others = files.filter((f) => !early.includes(f));
+    say(full ? `testing every other test file, as ${full}` : `testing the other ${others.length} test files the change affects`);
+    const second = await nodeTests(dir, { files: others, report: stage('other tests'), concurrency });
+    return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched };
+  };
+  return first.ok ? rest() : { ...first, touched, rest };
 };
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 // Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that
@@ -357,9 +365,8 @@ export function landTurn(fn, { say = console.log, report, home = os.homedir(), w
 /** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, wait?: any, bumped?: boolean, turn?: any}} opts */
 export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
   linkNodeModules(dir);
-  const { tests, failsOnBase, excused, unchecked = [] } = await turn(async ({ concurrency } = {}) => {
-    if (!bumped) await untilHostEases({ say, report, wait });
-    const tests = await runTests(dir, { report, concurrency });
+  // What a run's failure comes to once its failing files are rerun on the base.
+  const judge = async (tests, concurrency) => {
     if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
     const onBase = await onBaseRun(tests.failedFiles, { concurrency });
     if (!tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) return { tests };
@@ -368,6 +375,15 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
     const same = (f) => tests.touched?.includes(f) === false
       || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
     return tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
+  };
+  const { tests, failsOnBase, excused, unchecked = [] } = await turn(async ({ concurrency } = {}) => {
+    if (!bumped) await untilHostEases({ say, report, wait });
+    const first = await judge(await runTests(dir, { report, concurrency }), concurrency);
+    // An excused first stage left the other files unrun (affectedRun): they still have to pass.
+    if (!first.excused || !first.tests.rest) return first;
+    const others = await judge(await first.tests.rest(), concurrency);
+    if (!others.tests.ok && !others.excused) return others;
+    return { tests: others.tests, excused: [...first.excused, ...(others.excused ?? [])] };
   });
   if (excused) {
     say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);

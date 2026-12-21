@@ -48,13 +48,17 @@ export function literalPaths(file, source, files) {
   return found;
 }
 
-// The repo's board/test-map.json: {core: tests every run includes, full: files whose change runs the full suite, paths:
-// {module: files it builds the path of at runtime, a name ending in / meaning every file in that folder}}.
+// The repo's board/test-map.json: {checks: tests that scan the whole repo, which every run includes and a land runs
+// first, core: other tests every run includes, full: files whose change runs the full suite, paths: {module: files it
+// builds the path of at runtime, a name ending in / meaning every file in that folder}}.
 function testMap(dir) {
   const file = path.join(dir, MAP);
   const map = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  return { core: map.core ?? [], full: map.full ?? [], paths: map.paths ?? {} };
+  return { checks: map.checks ?? [], core: map.core ?? [], full: map.full ?? [], paths: map.paths ?? {} };
 }
+
+// The repo's whole-repo checks (testMap), repo-relative.
+export const checkTests = (dir) => testMap(dir).checks;
 
 // The repo's files, tracked or untracked and not ignored, outside other repos' clones (.repos) and installed packages.
 const repoFiles = (dir) => new Set(git(dir, 'ls-files', '--cached', '--others', '--exclude-standard')
@@ -128,7 +132,7 @@ export function affectedTests(dir, base) {
   if (lost) return answer(lost, all, all);
   changed.push(...gone);
   changed.push(...git(dir, 'ls-files', '--others', '--exclude-standard'));
-  const run = new Set(map.core);
+  const run = new Set([...map.checks, ...map.core]);
   const touched = new Set();
   for (const file of [...new Set(changed)].sort()) {
     const reached = all.filter((test) => deps.get(test).has(file));

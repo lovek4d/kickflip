@@ -303,6 +303,69 @@ test('a passing own stage goes on to the other test files the change affects, an
   assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'own tests, 1 test files'], ['start', 'other tests, 1 test files']]);
 });
 
+// [A land runs the repo-wide checks with the change's own tests first](../docs/adr/2026-12-21-1800-a-land-runs-the-repo-wide-checks-with-the-changes-own-tests-first.md)
+// ownFirstRepo with check.test.mjs, a check its test map names that the change doesn't reach.
+function checksRepo(t, { checkPasses, ownPasses = true }) {
+  const { repo, mark } = ownFirstRepo(t, ownPasses);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('switch', '--quiet', 'main');
+  fs.mkdirSync(path.join(repo, 'board'));
+  fs.writeFileSync(path.join(repo, 'board/test-map.json'), '{"checks":["check.test.mjs"]}\n');
+  fs.writeFileSync(path.join(repo, 'check.test.mjs'), `import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('check', () => assert.ok(${checkPasses}));\n`);
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'check');
+  git('switch', '--quiet', 'change');
+  git('rebase', '--quiet', 'main');
+  return { repo, mark };
+}
+
+test("a land runs the repo's checks with the change's own tests first, and a failing check stops it before the other files", async (t) => {
+  const { repo, mark } = checksRepo(t, { checkPasses: false });
+  const said = [];
+  const { lines, report } = recorder();
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { report, concurrency: 1 });
+  assert.equal(run.ok, false);
+  assert.deepEqual(run.failedFiles, ['check.test.mjs']);
+  assert.equal(fs.existsSync(mark), false);
+  assert.deepEqual(said, ["testing the repo's checks and the change's own tests first, 2 test files"]);
+  assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'checks and own tests, 2 test files']]);
+});
+
+test('a change with no tests of its own still runs the checks first', async (t) => {
+  const { repo, mark } = checksRepo(t, { checkPasses: false });
+  execFileSync('git', ['-C', repo, 'rm', '--quiet', '--cached', 'own.test.mjs']);
+  fs.rmSync(path.join(repo, 'own.test.mjs'));
+  const said = [];
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { concurrency: 1 });
+  assert.equal(run.ok, false);
+  assert.equal(fs.existsSync(mark), false);
+  assert.deepEqual(said, ["testing the repo's checks first, 1 test files"]);
+});
+
+test('passing checks and own tests go on to the other files', async (t) => {
+  const { repo, mark } = checksRepo(t, { checkPasses: true });
+  const run = await affectedRun('main', () => {})(repo, { concurrency: 1 });
+  assert.equal(run.ok, true, run.failures?.join('\n'));
+  assert.deepEqual([run.pass, run.fail], [4, 0]);
+  assert.equal(fs.existsSync(mark), true);
+});
+
+test("a check that fails on the base too is excused only after the other files have run", async (t) => {
+  const { repo, mark } = checksRepo(t, { checkPasses: false });
+  const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
+  const passed = await passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun, wait: async () => {}, bumped: true });
+  assert.deepEqual(passed, { failingOnBase: ['check.test.mjs'] });
+  assert.equal(fs.existsSync(mark), true);
+});
+
+test('after a check is excused, a failure among the other files still refuses', async (t) => {
+  const { repo } = checksRepo(t, { checkPasses: false });
+  fs.writeFileSync(path.join(repo, 'shared.mjs'), 'export const n = 2;\nexport const broken = true;\n');
+  fs.appendFileSync(path.join(repo, 'other.test.mjs'), "import * as all from './shared.mjs';\ntest('other three', () => { if (all.broken) throw new Error('broken'); });\n");
+  const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
+  await assert.rejects(passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun, wait: async () => {}, bumped: true }), /other three/);
+});
+
 // [A land skips a nested package's tests when its dependencies aren't installed](../docs/adr/2026-12-10-0915-a-land-skips-a-nested-packages-tests-when-its-dependencies-arent-installed.md)
 test("a land running every test file passes over a nested package with no installed dependencies, saying it didn't test it", async (t) => {
   const dir = home(t);
