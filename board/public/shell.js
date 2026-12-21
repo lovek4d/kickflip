@@ -82,8 +82,9 @@ window.AppShell = (function () {
     // Every board the sidebar lists but the shell shows keeps its saved copy current in the background: on app open and
     // on that board's change event, at most once a minute each. A board on screen saves its own copy. app.html's boot
     // asks since the number in copyVersion, so that follows the save.
-    const BUILD = document.documentElement.dataset.build;
-    // The hub page's and its settings' answers, which app open also refills after an update (BoardUI.pageCopy.refill).
+    const SHAPE = document.documentElement.dataset.shape;
+    // The hub page's and its settings' answers, which app open also refills after an update that changes the shape
+    // (BoardUI.pageCopy.refill).
     const ui = BoardUI;
     const HUB_PAGES = ['/_hub/api/hub', '/_hub/api/settings'];
     const syncedAt = new Map();
@@ -94,8 +95,8 @@ window.AppShell = (function () {
       syncedAt.set(route, Date.now());
       const key = new URL(`/${encodeURIComponent(route)}/`, location.href).href;
       try {
-        const version = await ui.syncCopy(key, BUILD, getJSON);
-        if (version !== null) localStorage.setItem(`site:${route}:copyVersion`, JSON.stringify({ build: BUILD, version }));
+        const version = await ui.syncCopy(key, SHAPE, getJSON);
+        if (version !== null) localStorage.setItem(`site:${route}:copyVersion`, JSON.stringify({ shape: SHAPE, version }));
       } catch { /* the copy stays as it was until the next change */ }
     }
 
@@ -389,7 +390,7 @@ window.AppShell = (function () {
     show(first);
     if (pane) askPane(pane);
     openStream();
-    if (current?.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, BUILD, getJSON);
+    if (current?.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, SHAPE, getJSON);
     (async () => { for (const route of boards()) await keepFresh(route); })();
     addEventListener('visibilitychange', () => { if (!document.hidden) openStream(); });
     addEventListener('pageshow', openStream);

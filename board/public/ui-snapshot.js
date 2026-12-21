@@ -4,18 +4,19 @@
 // Needs ui.js.
 (function () {
   // threads maps item keys to thread messages (app.js state.threadCache) and notes to their markdown (state.notesCache),
-  // which the board's sync keeps for every card on it. → {build, savedAt, board, threads, notes} with those of the cards
-  // on the board; build is the saving page's (app.html data-build).
-  const copyOf = (board, threads, notes, { build, savedAt }) => {
+  // which the board's sync keeps for every card on it. → {shape, savedAt, board, threads, notes} with those of the cards
+  // on the board; shape is the number of the saved data's shape (app.html data-shape), which every copy a page saves
+  // carries ([A saved copy is keyed on its shape's number](../../docs/adr/2026-12-21-0856-a-saved-copy-is-keyed-on-its-shapes-number.md)).
+  const copyOf = (board, threads, notes, { shape, savedAt }) => {
     const onBoard = new Set(board.items.map((i) => i.key));
     const kept = (map) => Object.fromEntries([...map].filter(([key]) => onBoard.has(key)));
-    return { build, savedAt, board, threads: kept(threads), notes: kept(notes) };
+    return { shape, savedAt, board, threads: kept(threads), notes: kept(notes) };
   };
 
-  // → {savedAt, board, threads, notes}, or null for anything copyOf didn't write under this build: code from another
-  // build may read the board's shape differently, and a paint that throws stops the live load.
-  function readCopy(s, build) {
-    if (!s || s.build !== build || !Array.isArray(s.board?.items) || !Number.isInteger(s.board.version) || typeof s.savedAt !== 'string' || !Number.isFinite(Date.parse(s.savedAt))) return null;
+  // → {savedAt, board, threads, notes}, or null for anything copyOf didn't write in this shape: the page may read
+  // another shape wrong.
+  function readCopy(s, shape) {
+    if (!s || s.shape !== shape || !Array.isArray(s.board?.items) || !Number.isInteger(s.board.version) || typeof s.savedAt !== 'string' || !Number.isFinite(Date.parse(s.savedAt))) return null;
     const entries = (v, ok) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, x]) => ok(x)));
     return { savedAt: s.savedAt, board: s.board, threads: entries(s.threads, Array.isArray), notes: entries(s.notes, (x) => typeof x === 'string') };
   }
@@ -42,43 +43,43 @@
   const pageCopy = {
     save: (url, body) => copyStore('pages', 'readwrite', (store) => store.put({ savedAt: new Date().toISOString(), body }, url)).catch(() => {}),
     read: (url) => copyStore('pages', 'readonly', (store) => store.get(url)).then((c) => (typeof c?.savedAt === 'string' ? c : null), () => null),
-    // A copy of one answer, {build, data}: the one shape the hub page, its settings (HubKit.live) and Board settings
-    // (settings-answers.js) read and save. An answer the hub stamped lower than this build's copy is older (hub/views.mjs
-    // nextStamp) and leaves it; read and written in one transaction, so two saves can't cross.
-    saveAnswer: (url, build, data) => copyStore('pages', 'readwrite', (store) => {
+    // A copy of one answer, {shape, data}: what the hub page, its settings (HubKit.live) and Board settings
+    // (settings-answers.js) read and save. An answer the hub stamped lower than the copy of this shape is older
+    // (hub/views.mjs nextStamp) and leaves it; read and written in one transaction, so two saves can't cross.
+    saveAnswer: (url, shape, data) => copyStore('pages', 'readwrite', (store) => {
       const was = store.get(url);
       was.onsuccess = () => {
         const copy = was.result?.body;
-        if (copy?.build === build && data.stamp < copy.data?.stamp) return;
-        store.put({ savedAt: new Date().toISOString(), body: { build, data } }, url);
+        if (copy?.shape === shape && data.stamp < copy.data?.stamp) return;
+        store.put({ savedAt: new Date().toISOString(), body: { shape, data } }, url);
       };
       return was;
     }).catch(() => {}),
-    // Saves each of urls' answer, from get(url) as syncCopy takes it, where the copy is missing or another build's, so
-    // the page opens drawn after an update (shell.js). A failed answer leaves its copy as it was.
-    async refill(urls, build, get) {
+    // Saves each of urls' answer, from get(url) as syncCopy takes it, where the copy is missing or of another shape, so
+    // the page opens drawn after an update that changes the shape (shell.js). A failed answer leaves its copy as it was.
+    async refill(urls, shape, get) {
       for (const url of urls) {
-        if ((await pageCopy.read(url))?.body?.build === build) continue;
+        if ((await pageCopy.read(url))?.body?.shape === shape) continue;
         let data;
         try { data = await get(url); } catch { continue; }
-        await pageCopy.saveAnswer(url, build, data);
+        await pageCopy.saveAnswer(url, shape, data);
       }
     },
   };
 
-  // The copy of the board at key, the board view's site URL: the copy build saved, or with build null any build's.
+  // The copy of the board at key, the board view's site URL: the copy saved in shape, or with shape null any shape's.
   // → {savedAt, board, threads} or null.
-  const boardCopy = (key, build) => copyStore('boards', 'readonly', (store) => store.get(key)).then((s) => readCopy(s, build ?? s?.build), () => null);
+  const boardCopy = (key, shape) => copyStore('boards', 'readonly', (store) => store.get(key)).then((s) => readCopy(s, shape ?? s?.shape), () => null);
 
   // Catches the saved copy of the board at key up to the hub's board with no page on it (shell.js keepFresh;
   // docs/adr/2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md): by the changes since the copy's
-  // number when build saved it, else whole, with every card's thread and notes loaded beside. get(url) → the answer's
+  // number when it was saved in shape, else whole, with every card's thread and notes loaded beside. get(url) → the answer's
   // JSON, rejecting on a failed one. → the saved board's number, or null when the copy was replaced meanwhile, which
   // the board's own page saved and so is no older.
-  async function syncCopy(key, build, get) {
+  async function syncCopy(key, shape, get) {
     const read = () => copyStore('boards', 'readonly', (store) => store.get(key));
     const was = await read();
-    const copy = readCopy(was, build);
+    const copy = readCopy(was, shape);
     const answer = await get(`${key}api/board${copy ? `?since=${copy.board.version}` : ''}`);
     const patched = copy && answer.since !== undefined;
     const threads = new Map(patched ? Object.entries(copy.threads) : []);
@@ -97,8 +98,8 @@
       await Promise.all(stale.slice(i, i + 4).map(async (k) => threads.set(k, await get(`${key}api/thread?key=${encodeURIComponent(k)}`))));
     }
     const now = await read();
-    if (now?.savedAt !== was?.savedAt || now?.build !== was?.build) return null;
-    await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, threads, notes, { build, savedAt: board.generatedAt }), key));
+    if (now?.savedAt !== was?.savedAt || now?.shape !== was?.shape) return null;
+    await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, threads, notes, { shape, savedAt: board.generatedAt }), key));
     return board.version;
   }
 

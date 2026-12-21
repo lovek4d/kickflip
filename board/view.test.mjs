@@ -94,7 +94,7 @@ function fakePage(localStorage) {
   const intervals = new Map();
   const timeouts = new Map();
   const watches = [];
-  const document = Object.assign(new Target(), { hidden: false, visibilityState: 'visible', activeElement: null, documentElement: Object.assign(new El(), { dataset: { build: 'build-1' } }), querySelector: () => null, createElement: () => new El() });
+  const document = Object.assign(new Target(), { hidden: false, visibilityState: 'visible', activeElement: null, documentElement: Object.assign(new El(), { dataset: { build: 'build-1', shape: '1' } }), querySelector: () => null, createElement: () => new El() });
   let now = 0;
   const frames = new Map();
   const observers = new Set();
@@ -1921,7 +1921,7 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   left.unmount();
   await drain(() => idb.rows.size === 1, 'the copy saved');
   assert.equal([...idb.rows.values()][0].board.version, board.version);
-  assert.deepEqual(JSON.parse(storage.get('site:board-a:copyVersion')), { build: 'build-1', version: board.version }, "app.html's boot asks since this number");
+  assert.deepEqual(JSON.parse(storage.get('site:board-a:copyVersion')), { shape: '1', version: board.version }, "app.html's boot asks since this number");
   assert.equal([...storage.keys()].some((k) => k.startsWith('boardSnapshot')), false, "the last visit's old copies in localStorage go");
 
   asked.length = 0;
@@ -1936,14 +1936,45 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   assert.deepEqual(asked.filter((u) => u.includes('/api/board')), [`${site}/api/board?since=${board.version}`]);
   back.unmount();
 
-  page.win.document.documentElement.dataset.build = 'build-2';
+  // docs/adr/2026-12-21-0856-a-saved-copy-is-keyed-on-its-shapes-number.md
+  const win = /** @type {any} */ (page.win);
+  win.document.documentElement.dataset.build = 'build-2';
   asked.length = 0;
-  const other = new page.El();
-  const rebuilt = page.win.BoardView.create(other, site);
-  rebuilt.mount();
+  const updated = /** @type {any} */ (new page.El());
+  const after = win.BoardView.create(updated, site);
+  after.mount();
+  await drain(() => asked.some((u) => u.includes('/api/board')), 'the catch-up asked');
+  assert.deepEqual([updated.dataset.board, asked.filter((u) => u.includes('/api/board'))], ['fresh', [`${site}/api/board?since=${board.version}`]], 'an app update that keeps the shape keeps the copy');
+  after.unmount();
+
+  win.document.documentElement.dataset.shape = '2';
+  asked.length = 0;
+  const other = /** @type {any} */ (new page.El());
+  const reshaped = win.BoardView.create(other, site);
+  reshaped.mount();
   await drain(() => asked.some((u) => u.includes('/api/board')), 'the load asked');
-  assert.deepEqual([other.dataset.board, asked.filter((u) => u.includes('/api/board'))], [undefined, [`${site}/api/board`]], 'a copy saved under another build is no copy');
-  rebuilt.unmount();
+  assert.deepEqual([other.dataset.board, asked.filter((u) => u.includes('/api/board'))], [undefined, [`${site}/api/board`]], 'a copy saved under another shape is no copy');
+  reshaped.unmount();
+});
+
+// docs/adr/2026-12-21-0856-a-saved-copy-is-keyed-on-its-shapes-number.md
+test("a saved copy the board can't draw is dropped and the whole board loads", async () => {
+  const page = fakePage(memoryStorage().localStorage);
+  const win = /** @type {any} */ (page.win);
+  win.indexedDB = memoryIndexedDB();
+  const site = 'https://mac.ts.net/board-a';
+  const board = { title: 'A', version: 9, generatedAt: '2026-10-29T10:00:00.000Z', items: [{ key: 'w/A', lane: 'todo', title: 'Kept', changed: 9 }], files: [], needs: [], answers: [], owner: [], ownerTopics: [] };
+  const undrawable = { shape: '1', savedAt: '2026-10-29T09:00:00.000Z', board: { ...board, version: 7, items: [null] }, threads: {}, notes: {} };
+  await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(undrawable, `${site}/`));
+  const asked = [];
+  win.fetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => board }; };
+  const root = /** @type {any} */ (new page.El());
+  const view = win.BoardView.create(root, site);
+  view.mount();
+  await drain(() => view.B.state.board?.version === 9, 'the whole board lands');
+  assert.deepEqual(asked.filter((u) => u.includes('/api/board')), [`${site}/api/board`]);
+  assert.equal(root.dataset.board, 'fresh');
+  view.unmount();
 });
 
 // docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md
@@ -10588,8 +10619,8 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   const syncs = () => asked.filter((u) => u.includes('/other/api/board'));
   await drain(() => saved()?.notes['o/A'], "the board the shell isn't showing is saved whole on open");
   assert.equal(asked.some((u) => u.includes('/shop/api/')), false, 'the open board keeps its own copy');
-  assert.deepEqual([saved().build, saved().board.version, saved().threads['o/A'].length, saved().notes['o/A']], ['build-1', 5, 1, '# Notes A']);
-  assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { build: 'build-1', version: 5 }, "app.html's boot asks since this number");
+  assert.deepEqual([saved().shape, saved().board.version, saved().threads['o/A'].length, saved().notes['o/A']], ['1', 5, 1, '# Notes A']);
+  assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { shape: '1', version: 5 }, "app.html's boot asks since this number");
 
   // A change within the minute of the last catch-up fetches nothing; the open board's change never does.
   sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
@@ -10601,14 +10632,14 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
   await drain(() => saved().board.version === 6, 'a change a minute on catches up by the changes since');
   assert.deepEqual([saved().threads['o/A'].map((m) => m.text), saved().notes['o/A'], saved().board.items[1].changed], [['line 1', 'line 2'], '# Notes A, edited', 6]);
-  assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { build: 'build-1', version: 6 });
+  assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { shape: '1', version: 6 });
 
-  // A copy another build saved is fetched whole again.
-  await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put({ ...saved(), build: 'build-0' }, 'https://mac.ts.net/other/'));
+  // A copy of another shape is fetched whole again.
+  await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put({ ...saved(), shape: '0' }, 'https://mac.ts.net/other/'));
   page.advance(61_000);
   const before = asked.length;
   sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
-  await drain(() => saved().build === 'build-1', 'an old build copy is refetched');
+  await drain(() => saved().shape === '1', 'an old shape copy is refetched');
   assert.equal(asked.slice(before)[0], 'https://mac.ts.net/other/api/board');
   assert.equal(saved().board.version, 5);
 });
@@ -10617,10 +10648,10 @@ test("a catch-up that finds the saved copy replaced meanwhile, by the board's ow
   const idb = memoryIndexedDB();
   const { win } = await shellPage('/shop/', { indexedDB: idb, fetch: () => new Promise(() => {}) });
   const key = 'https://mac.ts.net/other/';
-  const old = { build: 'build-1', savedAt: '2026-11-15T10:00:00.000Z', board: { version: 5, items: [], owner: [], ownerTopics: [] }, threads: {}, notes: {} };
+  const old = { shape: '1', savedAt: '2026-11-15T10:00:00.000Z', board: { version: 5, items: [], owner: [], ownerTopics: [] }, threads: {}, notes: {} };
   const newer = { ...old, savedAt: '2026-11-15T10:09:00.000Z', board: { ...old.board, version: 9 } };
   await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(old, key));
-  const result = await win.BoardUI.syncCopy(key, 'build-1', async () => {
+  const result = await win.BoardUI.syncCopy(key, '1', async () => {
     await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(newer, key));
     return { since: 5, version: 6, generatedAt: '2026-11-15T10:05:00.000Z', set: {}, unset: [], lists: {} };
   });

@@ -409,9 +409,19 @@ window.BoardView = (function () {
     // The saved copy paints live before the first load, which asks only for the changes since its number; the lines
     // that catch-up changes flash (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md). A board that landed
     // meanwhile stays.
-    // old: a copy another build saved, whose board the next load asks for whole.
+    // old: a copy of any shape, whose board the next load asks for whole. A copy the page can't draw is dropped, so the
+    // next load asks for the whole board.
     function paintCopy(copy, { old = false } = {}) {
       if (!copy || !B.alive() || state.view === 'fresh') return;
+      try { drawCopy(copy, old); } catch (e) {
+        console.error(e);
+        state.board = null;
+        state.threadCache.clear();
+        state.notesCache.clear();
+        B.setView(null);
+      }
+    }
+    function drawCopy(copy, old) {
       state.oldCopy = old;
       state.board = copy.board;
       for (const [key, msgs] of Object.entries(copy.threads)) state.threadCache.set(key, msgs);
@@ -477,8 +487,8 @@ window.BoardView = (function () {
       if (state.view === 'fresh') B.endFlash();
     }
 
-    // A board out of reach with nothing on screen paints the copy another build saved, which the first paint skipped,
-    // guarded: a paint that throws leaves the landing, the kickflip mark and down's two lines in the board's place, and
+    // A board out of reach with nothing on screen paints a saved copy of any shape, which the first paint skipped for
+    // another shape: a copy it can't draw leaves the landing, the kickflip mark and down's two lines in the board's place, and
     // the landing retries every 5 s while the board can come back by itself
     // (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md). While the loading screen is
     // up, a load nothing answered leaves it there, retrying on the same 5 s, as only the hub can say the board is down.
@@ -486,11 +496,7 @@ window.BoardView = (function () {
     async function showDown(down) {
       if (!triedOldCopy) {
         triedOldCopy = true;
-        const old = await B.readCopy({ anyBuild: true });
-        try { paintCopy(old, { old: true }); } catch {
-          state.board = null;
-          B.setView(null);
-        }
+        paintCopy(await B.readCopy({ anyShape: true }), { old: true });
         if (!B.alive()) return;
         if (state.view === 'fresh') { B.linkDown(); return; }
       }

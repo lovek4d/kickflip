@@ -104,7 +104,7 @@ const HOST = () => {
   w.landed = async () => (await Promise.all(Object.keys(w.api).map(copyAt))).every((c) => c?.savedAt > w.openedAt);
   w.text = (sel) => document.querySelector(sel).textContent.replace(/\s+/g, ' ').trim();
 };
-const PAGE = `<!doctype html><html data-build="b1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+const PAGE = `<!doctype html><html data-shape="1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${CSS.map((href) => `<link rel="stylesheet" href="${href}">`).join('')}<style>*, ::backdrop { animation: none !important; transition: none !important; }</style></head><body>
 <aside id="sidebar" class="sidebar"></aside><div id="sidebarScrim" class="sidebar-scrim"></div>
 <script id="sidebarData" type="application/json">{"sites":[{"route":"orch","title":"Orch","board":true,"icon":""}]}</script>
@@ -270,7 +270,7 @@ test('Close board’s sheet opens only on a live answer', { skip }, async () => 
   } finally { await p.close(); }
 });
 
-test('with no copy a part loads as before, and a copy from another app build is ignored while the board answers', { skip }, async () => {
+test('with no copy a part loads as before, and a copy of another shape is ignored while the board answers', { skip }, async () => {
   const p = await settings();
   try {
     await p.run('gate(); openSettings()');
@@ -279,13 +279,13 @@ test('with no copy a part loads as before, and a copy from another app build is 
     await p.run('release()');
     await p.drawn('the live answers draw');
     await p.when(`(async () => (await Promise.all(Object.keys(api).map(copied))).every(Boolean))()`, 'every answer is saved');
-    await p.run(`closeSettings().then(() => { asked.length = 0; gate(); document.documentElement.dataset.build = 'b2'; openSettings(); })`);
+    await p.run(`closeSettings().then(() => { asked.length = 0; gate(); document.documentElement.dataset.shape = '2'; openSettings(); })`);
     await p.when('asked.length > 5', 'the parts ask');
     // The copies have been read once this read, asked after them, has answered.
     await p.run(`copied('/orch/api/settings').then(() => true)`);
     assert.match(await p.run(`text('#pauseBoard') + text('#boardRepoValue')`), /^Loading…Loading…$/);
     await p.run('closeSettings().then(() => { down = true; openSettings(); })');
-    await p.drawn('out of reach, any build’s copy draws');
+    await p.drawn('out of reach, any shape’s copy draws');
     assert.equal(await p.run(`text('.copy-note')`), 'Copy of Settings as of just now. Read only.');
     assert.equal(await p.run(`document.querySelector('.settings-body').inert`), true);
   } finally { await p.close(); }

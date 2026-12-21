@@ -1,8 +1,8 @@
 // Board Settings' answers (view-settings.js, settings-scripts.js): each part draws the answer this device last saved at
 // once, then the live one when it comes, and takes no change until then
 // ([Board Settings draws its saved answers, then the live ones](../../docs/adr/2026-12-18-1215-board-settings-draws-its-saved-answers-then-the-live-ones.md)).
-// A copy is {build, data} in BoardUI.pageCopy under its URL, as the hub page saves its own (hub-kit.js live), since both
-// read /_hub/api/settings. One from another app build shows only while the board is out of reach.
+// A copy is {shape, data} in BoardUI.pageCopy under its URL, as the hub page saves its own (hub-kit.js live), since both
+// read /_hub/api/settings. One of another shape shows only while the board is out of reach.
 //
 // Out of reach, a part draws its copy and the whole body turns read only under the copy line, reopening live once the
 // board answers; a part with no copy waits out a restart, then the body shows the landing
@@ -12,7 +12,7 @@
 (globalThis.BoardAnswers ||= {}).mount = (B, { modal, body, reload }) => {
   const { root, site } = B;
   const { fetchJSON, pageCopy, copyNote, downLanding } = globalThis.BoardUI;
-  const build = document.documentElement.dataset.build;
+  const shape = document.documentElement.dataset.shape;
 
   let readOnly = false;
   function fromCopy(savedAt) {
@@ -74,7 +74,7 @@
   function keep(url, patch) {
     const data = { ...bodies.get(url), ...patch };
     bodies.set(url, data);
-    pageCopy.saveAnswer(url, build, data);
+    pageCopy.saveAnswer(url, shape, data);
   }
   // POSTs body to url and keeps what kept(answer) takes of the answer, all of it by default. → the answer; a refusal
   // throws its words, none when the host gave none
@@ -109,10 +109,11 @@
     let drawn = null, landed = false;
     const draw = (data, ok) => { inPlace(() => paint(data, ok)); lock(); };
     pageCopy.read(url).then((copy) => {
-      if (landed || !build || copy?.body.build !== build || !B.alive()) return;
+      if (landed || !shape || copy?.body.shape !== shape || !B.alive()) return;
       const data = pick(copy.body.data);
-      drawn = JSON.stringify(data);
       draw(data, true);
+      // Named drawn only once it is, so the live answer still draws over a copy that threw.
+      drawn = JSON.stringify(data);
     });
     const r = await ask(url, onWait);
     const data = pick(r.body);
@@ -120,7 +121,7 @@
     landed = true;
     if (!r.saved) out.delete(mine);
     if (!r.ok || JSON.stringify(data) !== drawn) draw(data, r.ok); else lock();
-    // Kept once painted, so a copy is always one this build can draw.
+    // Kept once painted, so a copy is always one the page could draw.
     if (r.ok && !r.saved) keep(url, r.body);
     return data;
   }

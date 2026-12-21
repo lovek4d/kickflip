@@ -18,17 +18,17 @@
   //                 meanwhile included; a failed save draws the old value back and toasts. → a promise of the end
   //   saving()      true while a save is out; onRest(fn) calls fn as each ends
   function answers(B, { url, shown, paint, toast = B.toast }) {
-    const build = document.documentElement.dataset.build;
+    const shape = document.documentElement.dataset.shape;
     let saving = false;
     // The newest answer that landed during a save, drawn as it ends.
     let held = null;
     let rested = () => {};
     const older = (data, than) => data.stamp < than?.stamp;
-    const keep = () => BoardUI.pageCopy.saveAnswer(url, build, shown());
+    const keep = () => BoardUI.pageCopy.saveAnswer(url, shape, shown());
     function offer(data) {
       if (older(data, held ?? shown())) return Promise.resolve();
       if (saving) held = data; else paint(data);
-      return BoardUI.pageCopy.saveAnswer(url, build, data);
+      return BoardUI.pageCopy.saveAnswer(url, shape, data);
     }
     function save(control, action, body, { group = [], land = offer, answered = (_out, _action) => {} } = {}) {
       if (saving) return Promise.resolve();
@@ -56,7 +56,7 @@
   // (hub/stream.mjs): signal(fn) subscribes, as the shell hands a view, and calls fn too when a dropped stream reopens.
   // While streaming() is false the page's down-check loads in its place. A signal while the page is hidden, busy(),
   // saving or loading waits until it is not, the header's time then saying how old the data is. The header's refresh
-  // button loads at once. The last answer, this build's copy, paints at once while the first load is out, its time saying
+  // button loads at once. The last answer, a copy of this shape, paints at once while the first load is out, its time saying
   // how old it is (docs/adr/2026-11-17-1700-the-hub-page-paints-its-last-answer-at-once.md). paint(null) means a load
   // failed with no answer to show. linked(online) hears whether each load reached the host, the first one marking the
   // live answer in or out. → load()
@@ -68,13 +68,14 @@
     let loaded = false;
     let loading = 0;
     let missed = false;
-    const build = document.documentElement.dataset.build;
+    const shape = document.documentElement.dataset.shape;
+    // A copy the page can't draw is left for the live answer.
     const saved = BoardUI.pageCopy.read(url).then((c) => {
-      if (!build || c?.body?.build !== build || !B.alive() || loaded) return;
+      if (!shape || c?.body?.shape !== shape || !B.alive() || loaded) return;
       const { data } = c.body;
       if (!shown() || data.stamp > shown().stamp) paint(data);
       if (status) status.textContent = age(Date.now() - Date.parse(c.savedAt));
-    });
+    }).catch((e) => console.error(e));
     async function load() {
       missed = false;
       loading++;

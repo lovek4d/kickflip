@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" data-build="{{build}}">
+<html lang="en" data-build="{{build}}" data-shape="1">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Claude</title>
 <script>
 // The board this URL opens, or `/`'s last board, starts loading here, beside the scripts below; app.js loadBoard takes
-// the loads over when it mounts that board. With a copy of the board saved under this build (app-snapshot.js
+// the loads over when it mounts that board. With a saved copy of the board whose shape is this page's (app-snapshot.js
 // copyVersion), it asks only for the changes since the copy's number, which carry the threads that changed
 // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md); with none, the URL's selected card's thread loads beside
 // the whole board. A board's other views load their own, and a site this device's last sidebar copy lists as no board loads
@@ -24,7 +24,7 @@ window.BoardBoot = (function () {
   const focus = /[#&](?:selectedCard|item)=([^&]+)/.exec(location.hash);
   const open = focus ? [decodeURIComponent(focus[1])] : [];
   let since = null;
-  try { const c = JSON.parse(localStorage.getItem(`site:${route}:copyVersion`) || 'null'); if (c?.build === document.documentElement.dataset.build && Number.isInteger(c.version)) since = c.version; } catch {}
+  try { const c = JSON.parse(localStorage.getItem(`site:${route}:copyVersion`) || 'null'); if (c?.shape === document.documentElement.dataset.shape && Number.isInteger(c.version)) since = c.version; } catch {}
   return { route, board: get('api/board' + (since === null ? '' : '?since=' + since)), threads: new Map(since === null ? open.map((k) => [k, get('api/thread?key=' + encodeURIComponent(k))]) : []) };
 })();
 </script>

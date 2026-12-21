@@ -8,13 +8,13 @@ BoardView.part((B) => {
   const { copyOf, boardCopy, copyStore, changedLines, updateSign } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
-  const BUILD = document.documentElement.dataset.build;
+  const SHAPE = document.documentElement.dataset.shape;
 
   const copies = (mode, fn) => copyStore('boards', mode, fn);
 
-  // → {savedAt, board, threads, notes} or null. anyBuild reads a copy another build saved too, which only a board out of reach
+  // → {savedAt, board, threads, notes} or null. anyShape reads a copy of another shape too, which only a board out of reach
   // paints, guarded (app.js showDown).
-  const readCopy = ({ anyBuild = false } = {}) => boardCopy(KEY, anyBuild ? null : BUILD);
+  const readCopy = ({ anyShape = false } = {}) => boardCopy(KEY, anyShape ? null : SHAPE);
 
   // Saves the board on screen. app.html's boot reads copyVersion before any script loads, so its first board request
   // asks since the copy's number; it names no number when the save failed.
@@ -23,10 +23,10 @@ BoardView.part((B) => {
     saveTimer?.();
     saveTimer = null;
     if (state.view !== 'fresh' || !state.board) return;
-    const copy = copyOf(state.board, state.threadCache, state.notesCache, { build: BUILD, savedAt: state.board.generatedAt || new Date().toISOString() });
+    const copy = copyOf(state.board, state.threadCache, state.notesCache, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString() });
     try {
       await copies('readwrite', (store) => store.put(copy, KEY));
-      B.store.set('copyVersion', { build: BUILD, version: copy.board.version });
+      B.store.set('copyVersion', { shape: SHAPE, version: copy.board.version });
     } catch { B.store.set('copyVersion', null); }
   }
   const saveCopySoon = () => { if (!saveTimer) saveTimer = B.later(1000, saveCopy); };

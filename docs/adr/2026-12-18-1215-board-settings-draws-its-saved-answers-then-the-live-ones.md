@@ -12,7 +12,7 @@ Supersedes in part [A board out of reach keeps its copy, undimmed, or shows a la
 - **Close board's sheet opens only on a live answer**, which its tap asks for, so the active work it lists is current.
 - **One editor each.** The ticket picker and the rules editor are mounted on the first draw and handed the live answer after it, never mounted again.
 - **A save refreshes the copy**, so the next open doesn't flash the old value.
-- **A copy is `{build, data}`**, as the hub page saves its own, because both read `/_hub/api/settings`: with two shapes under one key, each overwrote a copy the other could use. A copy from another app build is ignored while the board is reachable. A copy saved in the old shape reads as none, until the next open with the board in reach replaces it.
+- **A copy is `{shape, data}`**, as the hub page saves its own, because both read `/_hub/api/settings`: with two layouts under one key, each overwrote a copy the other could use. A copy of another shape ([a saved copy is keyed on its shape's number](2026-12-21-0856-a-saved-copy-is-keyed-on-its-shapes-number.md)) is ignored while the board is reachable. A copy saved in another layout reads as none, until the next open with the board in reach replaces it.
 - **Out of reach, the shell reopens it.** Once the board answers, `shell.js` takes the Settings sheet down and mounts it again over the sheets it was over, with the URL and the board under it left as they are.
 
 ## Considered
