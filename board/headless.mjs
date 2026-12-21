@@ -15,7 +15,7 @@ import { baseRef, builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
 import { BoardError } from './checks.mjs';
 import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
-import { appendHoldEnd, appendStatus } from './cards.mjs';
+import { appendHoldEnd, appendStatus, loadItem } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
 import { HELPER, LANDER_AGENT, plans, RESEARCH, REVIEWER, VISUAL } from './agent-kinds.mjs';
@@ -158,7 +158,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
   const visual = kind === VISUAL;
   const cwd = planner ? repo : helper ? worktree ?? facts.worktree ?? repo : facts.worktree;
   const reviewer = kind === REVIEWER;
-  const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, target, pr: facts.rebasePR, fix: facts.fixRun };
+  const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, target, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text };
   const role = visual ? 'Visual agent' : reviewer ? 'Reviewer' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
   const roleBrief = visual ? visualBrief(card) : reviewer ? reviewerBrief(card) : helper ? helperBrief(card) : planner ? (kind === RESEARCH ? researchBrief(card) : plannerBrief(card)) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
   const prompt = handoff

@@ -9,6 +9,7 @@ import { builds } from './agent-kinds.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { appendStatus, cardName, loadItem, moveCard, parseKey, shownCard } from './cards.mjs';
 import { dropLand, readLand } from './land-state.mjs';
+import { restartReopened } from './rework.mjs';
 import { builderFile, markRerun, newsBuild, passNews, recordedWorktree, resumable } from './runs.mjs';
 
 // The owner's words in the message event id on the card, as a relay quotes them. → "Owner, verbatim: …"
@@ -23,12 +24,17 @@ async function ownerQuote(site, key, id) {
 // saying so; on a handed-back build it is news too, and the record is marked rerun {at, from, text} for the board server to
 // resume the builder's own session with it (build-resume.mjs takeRerun); so is an open build whose process is gone. A build already
 // marked (an earlier resume, a failed land: landFailed) keeps its mark, and the text joins the news it resumes with.
-// An In Review task goes back to building (reworkInReview). → {running}
-export async function builderResume(site, key, said, quote) {
+// An In Review task goes back to building (reworkInReview). A Done task, or a reopened one nothing has built since, gets
+// a new build (rework.mjs restartReopened). ctx is reopenTicket's. → {running, restarted?}
+export async function builderResume(site, key, said, quote, ctx) {
   needSite(site);
   const words = quote === undefined ? text(said, '--text') : [await ownerQuote(site, key, quote), said === undefined ? '' : text(said, '--text')].filter(Boolean).join('\n');
   const { item } = await loadItem(site, key);
   const name = await cardName(site, key);
+  if (await reopenedForWork(site, key, item)) {
+    await restartReopened(site, key, name, words, ctx);
+    return { running: false, restarted: true };
+  }
   if (item.lane === 'review') return reworkInReview(site, key, name, item, words);
   if (item.lane !== 'progress') fail(`builder resume takes a task In Progress or In Review; ${name} is in ${item.lane ?? 'todo'}`);
   const build = await newsBuild(site, key);
@@ -52,6 +58,16 @@ export async function builderResume(site, key, said, quote) {
 // The PR states that leave a card no PR to push to (ui-enums.js PR_STATE's).
 const SHUT = ['merged', 'closed'];
 
+// Whether the resume restarts the card's work: it is Done, one its owner step or release holds in In Review not among
+// them (stored Done, shown elsewhere), or it is reopened In Review with no open PR and no build since its reopening.
+async function reopenedForWork(site, key, item) {
+  const card = await shownCard(site, key);
+  if (item.lane === 'done') return card.lane === 'done';
+  if (item.lane !== 'review' || !card.reopened || card.prs.some((p) => !SHUT.includes(p.status))) return false;
+  const record = await readJSON(await builderFile(site, key), null);
+  return !(record?.started && String(record.started) > String(item.reopened_at));
+}
+
 // docs/adr/2026-12-10-1028-builder-resume-takes-an-in-review-task-back-to-building-on-its-open-pr.md
 // [Every lane move but into Done and out of Todo is the orchestrator's](../docs/adr/2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md)
 // builder resume on an In Review task: the card moves to In Progress at once, and its build's record, closed by its
@@ -67,7 +83,8 @@ async function reworkInReview(site, key, name, item, words) {
     const [shut] = card.prs;
     if (shut) fail(`${name}'s PR #${shut.number} is ${shut.status}, so builder resume has no open PR to push to; file the rework as a new task`);
     const land = readLand(item);
-    if (land ? land.sha : item.landed_sha) fail(`${name}'s build landed, so builder resume has nothing to resume; file the rework as a new task`);
+    // A reopened card's landed commit is its earlier build's.
+    if (land ? land.sha : !card.reopened && item.landed_sha) fail(`${name}'s build landed, so builder resume has nothing to resume; file the rework as a new task`);
     if (land?.state === 'landing') fail(`${name} is landing: stop it with land stop first, or wait for it`);
   }
   const blocked = blockWordsOf(card);

@@ -250,8 +250,9 @@ const signedInLogin = () => {
 
 // The branch a card's build works on: <login>/<board name>/<ticket id>, lower case, the board's title with spaces as _.
 // The login is the board's github_login setting, else gh's signed-in user, and is left out with neither. The ticket id
-// follows the board's ticket setting: a GitHub issue's number, a Linear key, else the card id. With no board at site the card id is
-// the branch.
+// follows the board's ticket setting: a GitHub issue's number, a Linear key, else the card id. A card reworked after it
+// landed (reworks, lane-of.mjs) ends it -<reworks>, so it never meets the landed branch or its PR. With no board at site
+// the card id is the branch.
 // docs/adr/2026-11-18-1220-builder-branches-are-named-by-user-board-and-ticket.md
 export function branchName(site, id) {
   const board = site ? boardAt(site) : null;
@@ -264,7 +265,8 @@ export function boardBranch(board, id) {
   const tickets = storedTickets(board.tickets);
   const ticket = (item && ticketSlug(tickets, item.ticket)) || id;
   const login = board.githubLogin ?? signedInLogin();
-  return [login, board.title.trim().replace(/\s+/g, '_'), ticket].filter(Boolean).join('/').toLowerCase();
+  const name = [login, board.title.trim().replace(/\s+/g, '_'), ticket].filter(Boolean).join('/').toLowerCase();
+  return item?.reworks ? `${name}-${item.reworks}` : name;
 }
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md

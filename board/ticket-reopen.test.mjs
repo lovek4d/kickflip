@@ -82,6 +82,24 @@ test('a Reopen leaves an open issue alone, and one assigned to someone else clos
   assert.equal(thread('R1').at(-1), 'Left o/r#60 as it is on GitHub: assigned to someone else');
 });
 
+test("a reopen whose work starts puts the card's Linear issue in In Progress, a closed one or one already in review", async (t) => {
+  const { saveBoardSettings, world, linear, cli, err } = await ticketCli(t);
+  const { setItem } = await import('./cards.mjs');
+  const { reopenCardTicket } = await import('./task-ticket.mjs');
+  await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
+  world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: world.viewer.id };
+  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
+  await setItem(site('audit'), 'audit/ENG-61', { done: true, force: true, text: 'Done.' }, { linearFetch: linear.fetch });
+  const restart = () => reopenCardTicket(site('audit'), 'audit/ENG-61', { linearFetch: linear.fetch }, 'restart');
+  await restart();
+  assert.equal(world.issues['ENG-61'].state, 's-prog');
+  assert.equal(thread('ENG-61').at(-1), 'Reopened ENG-61: moved to In Progress on Linear');
+  world.issues['ENG-61'].state = 's-rev';
+  await restart();
+  assert.equal(world.issues['ENG-61'].state, 's-prog');
+  assert.equal(thread('ENG-61').at(-1), 'Moved ENG-61 to In Progress on Linear');
+});
+
 test("a Reopen moves the card's closed Linear issue back to In Review", async (t) => {
   const { saveBoardSettings, world, linear, cli, err } = await ticketCli(t);
   const { setItem, recordOwnerTap } = await import('./cards.mjs');

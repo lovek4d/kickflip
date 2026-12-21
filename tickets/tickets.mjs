@@ -203,7 +203,11 @@ const PROVIDERS = {
           const state = await linear.moveIssue(issue, target);
           return state ? { state } : null;
         },
-        reopen: async (id, issue) => ({ state: await linear.reopenIssue(issue) }),
+        reopen: async (id, issue, to) => ({ state: await linear.reopenIssue(issue, to) }),
+        async restart(issue) {
+          const state = await linear.restartIssue(issue);
+          return state ? { state } : null;
+        },
       };
     },
   },
@@ -267,8 +271,9 @@ export async function moveTicket(source, item, target, ctx = {}) {
 
 // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
 // Reopens a card's closed ticket, for a reopen of its card. A ticket someone else holds is left, unless
-// kickflip made it or the card was pulled from it. → {kind, inputs} of the status line (ticket-reopened, ticket-left or
-// ticket-failed), or null when the card has no ticket in the source or its ticket is open. Never throws.
+// kickflip made it or the card was pulled from it. ctx.working, a reopen whose work starts, takes it to the started
+// state, one already open and in review too. → {kind, inputs} of the status line (ticket-reopened, ticket-moved,
+// ticket-left or ticket-failed), or null when the card has no ticket in the source or nothing moves. Never throws.
 export async function reopenTicket(source, item, ctx = {}) {
   if (!source || !item.ticket || !ticketIn(source, item.ticket)) return null;
   const provider = PROVIDERS[source.source];
@@ -278,9 +283,14 @@ export async function reopenTicket(source, item, ctx = {}) {
     const calls = await provider.open(source, ctx);
     if (!calls) return failed(provider.unreached.move);
     const issue = await calls.read(item.ticket);
-    if (issue.open) return null;
+    const restarts = issue.open && ctx.working && Boolean(calls.restart);
+    if (issue.open && !restarts) return null;
     if (!item.ticket_created && !item.ticket_pulled && issue.assignee === 'other') return { kind: 'ticket-left', inputs: line };
-    return { kind: 'ticket-reopened', inputs: { ...line, ...await calls.reopen(item.ticket, issue) } };
+    if (restarts) {
+      const moved = await calls.restart(issue);
+      return moved ? { kind: 'ticket-moved', inputs: { ...line, ...moved, assigned: false } } : null;
+    }
+    return { kind: 'ticket-reopened', inputs: { ...line, ...await calls.reopen(item.ticket, issue, ctx.working ? 'restart' : 'reopen') } };
   } catch (e) { return failed(e); }
 }
 

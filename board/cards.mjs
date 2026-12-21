@@ -25,7 +25,7 @@ import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
-import { backInTodo } from './lane-of.mjs';
+import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
 export { retryTicketMove } from './task-ticket.mjs';
@@ -680,6 +680,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   item.lane_at = now;
   if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; delete item.nothing_landed_at; dropOwed(item); }
   else if (from === 'done') { item.reopened_at = now; delete item.owner_closed; }
+  markRework(item, from, to);
   return from;
 }
 function movedPhase(item, to, landed = false) {
@@ -734,8 +735,7 @@ export const openKeys = async (site) => new Set([...(await builtCards(site)).val
 export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
 // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-07-0700-staging-then-ready.md,
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md, docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a Todo
-// card's phase. Staging is the board's alone, set on an owner action; --phase takes the rest. --state was its name
-// before every lane had phases.
+// card's phase. Staging is the board's alone, set on an owner action; --phase takes the rest.
 const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping', 'researching'];
 const AGENT_PHASE_LIST = 'ready, discussing, grilling, prototyping or researching';
 // The phases a planner works the card in.

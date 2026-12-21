@@ -72,8 +72,8 @@ test('builder resume refuses an In Review task whose PR merged or whose worktree
   assert.equal(itemOf().lane, 'review', 'a refusal moves nothing');
 });
 
-test('builder resume still refuses a Done task', async () => {
+test("builder resume refuses a landed task its owner step holds in In Review, which isn't Done", async () => {
   inReview();
-  setA1({ lane: 'done' });
+  setA1({ lane: 'done', owner_step: 'Run the migration', closed_at: new Date().toISOString() });
   assert.match((await boardWith(['--site', 'orch', 'builder', 'resume', 'w/A1', '--text', 'x'])).err, /builder resume takes a task In Progress or In Review; A1 is in done/);
 });

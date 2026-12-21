@@ -49,21 +49,25 @@ export async function keepTicketRetry(site, key, target) {
   await writeJSON(source.file, itemFile);
 }
 
+// The stored ticket_retry targets that reopen a ticket: a reopen's, and 'restart', whose work starts too.
+const REOPENS = ['reopen', 'restart'];
+
 /** @param {any} target the stored ticket_retry, or 'reopen' */
 async function tryTicketMove(site, key, target, ctx) {
   const { itemFile, item } = await loadItem(site, key);
   const at = { ...ctx, repo: boardRepoOf(site, itemFile) };
   const tickets = await boardSource(site);
-  return target === 'reopen' ? reopenTicket(tickets, item, at) : moveTicket(tickets, item, target, at);
+  return REOPENS.includes(target) ? reopenTicket(tickets, item, { ...at, working: target === 'restart' }) : moveTicket(tickets, item, target, at);
 }
 
-// A reopen of card key, the owner's or the orchestrator's, reopens its ticket. A failed reopen leaves the card reopened, with its thread line.
+// A reopen of card key, the owner's or the orchestrator's, reopens its ticket; 'restart' puts it in the team's started
+// state, for a reopen whose work starts. A failed reopen leaves the card reopened, with its thread line.
 // ctx is reopenTicket's.
 // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
-export async function reopenCardTicket(site, key, ctx) {
-  const moved = await tryTicketMove(site, key, 'reopen', ctx);
+export async function reopenCardTicket(site, key, ctx, target = 'reopen') {
+  const moved = await tryTicketMove(site, key, target, ctx);
   if (moved) await appendStatus(site, key, moved.kind, moved.inputs);
-  await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? 'reopen' : null);
+  await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
 }
 
 // One retry of the card's failed ticket move, with no new line while it fails again: a card no longer where the move
@@ -74,7 +78,7 @@ export async function retryTicketMove(site, key, ctx = {}) {
   const target = /** @type {string | undefined} */ (item.ticket_retry);
   if (!target) return false;
   const done = item.lane === 'done';
-  if ((['done', 'wontdo'].includes(target) && !done) || (target === 'reopen' && done)) { await keepTicketRetry(site, key, null); return false; }
+  if ((['done', 'wontdo'].includes(target) && !done) || (REOPENS.includes(target) && done)) { await keepTicketRetry(site, key, null); return false; }
   const moved = await tryTicketMove(site, key, target, ctx);
   if (moved?.kind === 'ticket-failed') return false;
   await keepTicketRetry(site, key, null);

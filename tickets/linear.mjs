@@ -237,11 +237,17 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       const state = stateFor((await team(issue.team)).states.nodes, target);
       return state ? setState(issue, state) : null;
     },
-    // Moves a completed or canceled issue back to an open state. → the state's name
-    async reopenIssue(issue) {
-      const state = stateFor((await team(issue.team)).states.nodes, 'reopen');
+    // Moves a completed or canceled issue back to an open state, stateFor's to ('reopen' or 'restart'). → the state's name
+    async reopenIssue(issue, to = 'reopen') {
+      const state = stateFor((await team(issue.team)).states.nodes, to);
       if (!state) throw new LinearError(`Linear's ${issue.team} team has no open state.`);
       return setState(issue, state);
+    },
+    // An open issue whose work restarts goes to the started state, back from review too. → the state's name, or null
+    async restartIssue(issue) {
+      if (stageOf(issue.state) === STAGES.started) return null;
+      const state = stateFor((await team(issue.team)).states.nodes, 'started');
+      return state ? setState(issue, state) : null;
     },
   };
   // Notes an edit that set field (state or assignee) to value as ours, by the newest history entry that changes field,
@@ -276,7 +282,8 @@ export function stageOf(state) {
 // A team's workflow state for a card's target, by Linear's state type and then by name: started is the started-type
 // state named In Progress, else the first started one not about review; review is a started-type state whose name
 // says review, else none; done is the completed-type state named Done, else the first completed one. A reopen takes the
-// review state, else the started one, else the first unstarted one.
+// review state, else the started one, else the first unstarted one; a restart, a reopen whose work starts, the started
+// one first.
 export function stateFor(states, target) {
   const sorted = [...states].sort((a, b) => a.position - b.position);
   const of = (type) => sorted.filter((s) => s.type === type);
@@ -284,6 +291,7 @@ export function stateFor(states, target) {
   if (target === 'started') return of('started').find((s) => /^in progress$/i.test(s.name)) || of('started').find((s) => !review(s)) || null;
   if (target === 'review') return of('started').find(review) || null;
   if (target === 'reopen') return stateFor(states, 'review') || stateFor(states, 'started') || of('unstarted')[0] || null;
+  if (target === 'restart') return stateFor(states, 'started') || stateFor(states, 'reopen');
   if (target === 'wontdo') return of('canceled')[0] || null;
   if (target === 'done') return of('completed').find((s) => /^done$/i.test(s.name)) || of('completed')[0] || null;
   return null;

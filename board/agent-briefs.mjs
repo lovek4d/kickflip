@@ -97,7 +97,7 @@ const bodyLine = (worktree, fix) => (fix
 
 // The standard brief for a card's headless builder. card: {route, key, ref, title, notes, worktree, base, rules, links}.
 // With fix, {pr, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md).
-export function builderBrief({ route, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null }) {
+export function builderBrief({ route, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null, rework = null }) {
   const b = cli(route);
   return [
     `You are the headless builder for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Work only in ${worktree}. Never restart the hub or a board server, and never push.`,
@@ -118,6 +118,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     ...helperSteps(b, key),
     '',
     notes ? `Spec: the task's notes, ${notes}, all sections, where later sections override earlier ones.` : `The task has no notes file: build from its title, and record what you had to decide as calls.`,
+    ...(rework ? [`This task was Done and is reopened for more work, on a new branch from ${base}: its earlier build is in ${base} already, so change only what these words ask, reading them with the notes: ${rework}`] : []),
     `${threadLine(b, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build, and builder done waits until it has handled each.`,
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>" (\`${b} builder call ${key} "<call>"\`), never a quiet gap.`,
     `A timing you measure while the host is busy (other builds, tests or lands running) is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,

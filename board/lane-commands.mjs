@@ -20,8 +20,9 @@ export const LANE_COMMANDS = {
     await (await moves()).sendToReview(site, key, wordsOf(f));
     return said(site, key, "sent to In Review, waiting for the owner's Done");
   }],
-  'builder resume': [['file/id'], ['text', 'quote', '...ref'], async (site, [key], f) => {
-    const { running } = await (await import('./resume.mjs')).builderResume(site, key, wordsOf(f), f.quote);
+  'builder resume': [['file/id'], ['text', 'quote', '...ref'], async (site, [key], f, options) => {
+    const { running, restarted } = await (await import('./resume.mjs')).builderResume(site, key, wordsOf(f), f.quote, options);
+    if (restarted) return said(site, key, 'reopened, the board starts a new builder on a new branch');
     return said(site, key, running ? 'passed to its running builder, which reads it at its next command' : 'the board resumes its builder in its own session');
   }],
 };

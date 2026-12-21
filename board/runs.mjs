@@ -108,8 +108,8 @@ const heldOn = async (gate, site, key, kind, planner = false) => heldFor(gate, k
 
 // ---- The run-state files ----
 
-// trackLaunch sets a key's headless-builders.json entry, or with null drops it (a lander takes the card over from its builder).
-async function trackLaunch(site, key, entry) {
+// Sets a key's headless-builders.json entry, or with null drops it (a lander takes the card over from its builder).
+export async function trackLaunch(site, key, entry) {
   await editJSON(fileOf(site, TRACKED), (tracked) => { if (entry) tracked[key] = entry; else delete tracked[key]; });
 }
 

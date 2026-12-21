@@ -5,6 +5,9 @@ Status: accepted, 2026-12-10 (#1349)
 Amended by [every lane move but into Done and out of Todo is the orchestrator's](2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md):
 an In Review task with no PR resumes too, unless its build landed; `reworkOnPR` is now `reworkInReview`.
 
+Amended by [a reopened task whose work restarts goes straight to In Progress](2026-12-20-2030-a-reopened-task-whose-work-restarts-goes-straight-to-in-progress.md):
+rework after a land is no longer a new task; it reopens the task and starts a new build.
+
 ## Context
 
 [Builder resume updates a running builder or resumes a handed-back one](2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md)

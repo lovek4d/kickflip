@@ -21,9 +21,9 @@ export async function cardPRRef(site, key, pr) {
   return prRefOf(cardPRs(item, repo).find((p) => p.number === pr) ?? { number: pr }, repo);
 }
 
-// The number of the card's PR in its board's repo, which a finish pushes to instead of opening one, or null.
+// The number of the card's unmerged PR in its board's repo, which a finish pushes to instead of opening one, or null.
 export async function cardPR(site, key) {
   const { itemFile, item } = await loadItem(site, key);
   const repo = boardRepoOf(site, itemFile);
-  return cardPRs(item, repo).find((p) => p.repo === repo)?.number ?? null;
+  return cardPRs(item, repo).find((p) => p.repo === repo && !p.merged_at)?.number ?? null;
 }

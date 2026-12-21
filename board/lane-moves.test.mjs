@@ -157,9 +157,9 @@ test("builder resume takes a verified build back from waiting for the owner's Me
 test('builder resume refuses an In Review task whose build landed, is landing, or whose worktree is gone, and moves nothing', async () => {
   const resume = ['builder', 'resume', 'w/A1', '--text', 'x'];
   build({ done: ago(3) });
-  setA1({ lane: 'review', phase: null, reopened_at: ago(1), landed_sha: 'abc1234', land: { state: 'landed', since: ago(2), sha: 'abc1234' } });
+  setA1({ lane: 'review', phase: null, landed_sha: 'abc1234', land: { state: 'landed', since: ago(2), sha: 'abc1234' } });
   await refused(resume, /A1's build landed, so builder resume has nothing to resume; file the rework as a new task/);
-  setA1({ reopened_at: undefined, landed_sha: undefined, merge_ready: { branch: 'me/orch/a1', at: ago(2) }, land: { state: 'landing', since: ago(1), run: { pid: process.pid } } });
+  setA1({ landed_sha: undefined, merge_ready: { branch: 'me/orch/a1', at: ago(2) }, land: { state: 'landing', since: ago(1), run: { pid: process.pid } } });
   await refused(resume, /A1 is landing: stop it with land stop first, or wait for it/);
   setA1({ merge_ready: undefined, nothing_landed_at: ago(2), land: { state: 'landed', since: ago(2) } });
   await refused(resume, /A1's worktree .* is gone, so its builder can't resume there/);

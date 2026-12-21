@@ -1,4 +1,14 @@
-import { hasPR } from '../shared/card-prs.mjs';
+import { hasPR, storedPRs } from '../shared/card-prs.mjs';
+
+// Whether an earlier build of the card reached the base, or was pushed for its merge.
+export const hasLanded = (item) => Boolean(item.landed_sha || item.pushed || storedPRs(item).some((p) => p.merged_at));
+// A card whose work landed takes a new branch for each time it reopens: reworks numbers it (worktree.mjs boardBranch).
+export const countRework = (item) => { if (hasLanded(item)) item.reworks = (item.reworks ?? 1) + 1; };
+// A card's move from lane `from` to `to`: Done ends the rework's words, and the owner's or orchestrator's reopen counts it.
+export const markRework = (item, from, to) => {
+  if (to === 'done') delete item.rework_run;
+  else if (from === 'done' && to === 'review') countRework(item);
+};
 
 // The lane before owner waits are placed: In Progress while Claude acts next, In Review while the reviewers do, or
 // while a pushed branch waits on the owner's merge (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).

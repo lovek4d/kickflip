@@ -467,7 +467,7 @@ export const TOOLS = {
     properties: { key: KEY, ask: TEXT('the ask\'s id'), text: TEXT('why it goes to the owner') },
     required: ['key', 'ask', 'text'],
   }),
-  builder_resume: tool('builder resume', "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news. Refuses a landed or merged build, or one whose worktree is gone.", {
+  builder_resume: tool('builder resume', "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news. On a Done task, or a reopened one nothing has built since, it reopens it and a new builder starts on a new branch with them in its brief. Refuses an unreopened task whose build landed or merged, or a worktree that is gone or holds unlanded work.", {
     args: ['key'],
     properties: { key: KEY, text: TEXT('the words'), quote: TEXT('an owner message\'s event id, put on the task word for word ahead of them'), ref: REF },
   }),
@@ -496,7 +496,7 @@ export const TOOLS = {
   builder_stop: tool('builder stop', "Stops the task's headless builder, lander or rebase run the board launched, with every process under it; the record stays open, marked stopped, and the task waits on the orchestrator. Refuses a planner or a session's own builder.", {
     args: ['key'], properties: { key: KEY },
   }),
-  item_reopen: tool('item reopen', "Takes a Done task back to In Review, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. Further work is a new task. Refuses a task not in Done, or whose every PR closed unmerged.", {
+  item_reopen: tool('item reopen', "Takes a Done task back to In Review, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. To restart its work, use builder_resume instead. Refuses a task not in Done, or whose every PR closed unmerged.", {
     args: ['key'],
     properties: { key: KEY, text: TEXT('why it reopens, which the line gives'), ref: REF },
     required: ['key', 'text'],

@@ -2,6 +2,9 @@
 
 Status: accepted, 2026-12-18 (lovek4d/kickflip#1739)
 
+Amended by [a reopened task whose work restarts goes straight to In Progress](2026-12-20-2030-a-reopened-task-whose-work-restarts-goes-straight-to-in-progress.md):
+`builder resume` also restarts a Done or reopened task's work, with a new build.
+
 Amends:
 
 - [the board CLI is one allowed command](2026-12-05-0040-the-board-cli-is-one-allowed-command.md), which allowed the

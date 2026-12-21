@@ -126,6 +126,10 @@ export interface Item {
   answered_at?: string;
   last_reopened_at?: string;
   reopened_at?: string;
+  // How many times a landed card reopened, counting its first round, which names its next branch (lane-of.mjs countRework).
+  reworks?: number;
+  // The builder resume that restarted a reopened card's work, its words in the build's brief, until Done (rework.mjs).
+  rework_run?: { at: string; text: string };
   review_since?: string;
   // When a PR or a pushed branch was last handed over (cards.mjs changeItem): a build verified before it went to review.
   handed_over_at?: string;
