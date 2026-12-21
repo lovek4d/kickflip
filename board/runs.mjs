@@ -1901,20 +1901,6 @@ export async function hasOpenRecord(site, key) {
   return records.some((r) => r?.started && !r.done);
 }
 
-// land's check: refuses while a builder record on the card holds unverified calls, naming the commands per agent.
-export async function checkCallsVerified(site, key, { dir } = {}) {
-  const { id } = parseKey(key);
-  const files = await builderFiles(path.dirname(path.dirname(await builderFile(site, key, dir))), id);
-  const owing = [];
-  for (const file of files) {
-    if (!unverifiedCalls(await readRecord(file)).length) continue;
-    const agent = path.basename(file, '.json').slice(String(id).length + 1) || 'main';
-    owing.push(agent === 'main' ? '' : ` --agent ${agent}`);
-  }
-  if (!owing.length) return;
-  fail(`land: ${key} has judgment calls nobody verified yet; check them with ${owing.map((a) => `builder calls ${key}${a}`).join(', ')}, then run ${owing.map((a) => `builder verified ${key}${a}`).join(', ')}`);
-}
-
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md: builder done refuses while
 // processes the build started still run detached in its worktree, naming them. find: detached.mjs detachedIn.
@@ -1944,22 +1930,6 @@ export async function recordSummary(site, key, summary, { agent = 'main', next }
   const words = typeof summary === 'string' ? summary.trim() : '';
   if (!words) fail(`builder done ends ${key}'s build: pass --summary "${SUMMARY_HINT}"`);
   await writeJSON(file, { ...record, summary: words });
-}
-
-// `builder done`'s hand-back for a record with unverified calls: its records close as handed back with the Next the calls ask
-// for, a question first (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
-// → {lines}, or null when the record has none.
-/** @param {any} site @param {string} key @param {{dir?: string, agent?: string, next?: string}} f @param {() => any} [tested] */
-export async function handBackCalls(site, key, { dir, agent = 'main', next }, tested = () => {}) {
-  const record = await readRecord(await builderFile(site, key, dir, agent));
-  const calls = record && !record.done ? unverifiedCalls(record) : [];
-  if (!calls.length) return null;
-  if (next !== undefined) fail(`builder done sets ${key}'s Next itself while its record has judgment calls; run it without --next`);
-  await tested();
-  const asks = calls.some((c) => c.kind === CALL.question) ? "Answer the builder's questions" : "Verify the builder's judgment calls";
-  const set = await setItem(site, key, { handBack: true, next: asks });
-  await endLand(site, key);
-  return { lines: [`handed back: Next "${asks}"`, ...set.lines] };
 }
 
 // Whether builder done finishes the card is builder-done.mjs finishesCard's.

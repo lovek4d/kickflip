@@ -19,7 +19,7 @@ export const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !
 export const newestBuild = (agents) => agents.filter((a) => a?.started && builds(a) && a.kind !== 'install' && a.kind !== HELPER).sort(byLatestRun).at(-1);
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-// When the card's newest build handed back for the orchestrator's check (runs.mjs handBackCalls, relaunchLander): that
+// When the card's newest build handed back for the orchestrator's check (hand-back-calls.mjs, runs.mjs relaunchLander): that
 // record closed with handed_back, and no build is open or started since. Install builds don't count. → the time, or null.
 export function handedBackAt(agents) {
   const newest = newestBuild(agents);
