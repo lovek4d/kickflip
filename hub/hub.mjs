@@ -15,14 +15,13 @@
 //                     those views' data and words (views.mjs), including integration readiness rows on /_hub/api/hub
 //   /_hub/sidebar.json what the sidebar shows (board/public/ui-sidebar.js): {code, version, total, start,
 //                     sites: [{route, title, board, state, count, changedAt, created, icon, sub, ctx}] (sub: home.mjs statusLine's data), hub: {tone, word, detail},
-//                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the owner session's {window, percent, at, tone} or null, pause the usage gate with machine {busy} (home.mjs sidebarPause) and a held board's sub already reading paused (heldSite); each site's row from its GET /_claude/needs
+//                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the owner session's {window, percent, at, tone} or null, pause the usage gate with machine {busy} (home.mjs sidebarPause); each site's row from its GET /_claude/needs
 //                     (home.mjs; docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md)
-//                     starting lists New boards still cloning, with a running clone's percent, and courses, each with
+//                     starting lists New boards still cloning, and courses, each with
 //                     its start step and, while starting, its session's last activity and whether it stalled (starting-boards.mjs startHealth)
 //                     usage: {claude, codex}, each null when hidden, else {at, five_hour, seven_day}; windows are
-//                     null without a reading, else {used_percentage, resets_at, state: live|reset|stale} (usage.mjs).
-//                     Reset windows read 0%; stale means older than that window. Codex scans cache for 60 seconds.
-//                     /_hub/api/hub carries usage too. Both carry pause: {pause_at, state: normal|paused|going, window, used, resets_at,
+//                     null without a reading, else {used_percentage, resets_at, state} (usage.mjs usageReader).
+//                     faults: the hub's faults (faults.mjs). /_hub/api/hub carries usage too. Both carry pause: {pause_at, state: normal|paused|going, window, used, resets_at,
 //                     codex: {past, window, used, resets_at}} (../shared/usage-gate.mjs).
 //                     /_hub/ JSON answers carry X-Hub-Code, the running hub's code hash.
 //   /_hub/api/linear, /_hub/linear/projects  New board's and External tickets' Linear teams and projects (linear-routes.mjs)
@@ -262,6 +261,7 @@ import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mj
 import { startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
+import { hubFaults } from './faults.mjs';
 import { mainRedRoutes } from './main-ci.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
 import { folderInfo, folderSuggestions, readableFolder, recentSources } from './folders.mjs';
@@ -1152,6 +1152,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       pause: sidebarPause(gate, now.getTime()),
       notifications: readSettings().notifications.on ? { state: 'on', text: 'On' } : { state: 'off', text: 'Off' },
       away: !owner.state().present,
+      faults: hubFaults({ boards, listens, servers: [...procs.keys()].filter((r) => procs.get(r).hung?.lost), now: clock() }),
     };
     return { data, rows, code };
   }

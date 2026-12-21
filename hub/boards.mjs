@@ -44,7 +44,7 @@ export const reviewRequestsFile = () => path.join(webDir(), 'review-requests.jso
 export const wakeStateFile = () => path.join(webDir(), 'wake-state.json');
 export const suiteStateFile = () => path.join(webDir(), 'suite-state.json');
 export const incomingFilesFile = () => path.join(webDir(), 'incoming-files.json');
-const deafStateFile = () => path.join(webDir(), 'deaf-state.json');
+export const deafStateFile = () => path.join(webDir(), 'deaf-state.json');
 export const resumeStateFile = () => path.join(webDir(), 'resume-state.json');
 const linkFaultsFile = () => path.join(webDir(), 'link-faults.json');
 export const repoFetchFile = () => path.join(webDir(), 'repo-fetch.json');

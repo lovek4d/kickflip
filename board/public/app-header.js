@@ -16,6 +16,7 @@ BoardView.part((B) => {
   const renderStatus = () => {
     B.root.classList.toggle('quiet', quiet(state.fresh?.at));
     $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, watcher: state.board?.checks?.watcher, pause: B.pause?.() });
+    renderFaults();
     renderPause(B.pause?.());
     renderJoin();
     const moon = $('.away-moon');
@@ -23,14 +24,18 @@ BoardView.part((B) => {
     moon.classList.toggle('on', away);
     moon.setAttribute('aria-hidden', String(!away));
   };
-  // The hub's pause banner (HubUI.pauseBanner) at the top of the board while the gate pauses or nears its line, its forms
-  // posting to the hub. Pause board's own pause has no hub form, so the header's title alone says it.
-  const renderPause = (pause) => {
-    const el = $('#pauseBanner');
-    const html = pause?.manual === 'board' ? '' : HubUI.pauseBanner(pause);
+  // Draws one of the strips at the top of the board, hidden while it is empty.
+  const renderStrip = (selector, html) => {
+    const el = $(selector);
     el.hidden = !html;
     BoardUI.setHTML(el, html);
   };
+  // A red line for each hub fault that stands (HubUI.faultLines), above everything else on the board. A sidebar this
+  // device stored before the hub sent faults has none.
+  const renderFaults = () => renderStrip('#faultLines', HubUI.faultLines(B.faults?.() || [], { here: B.route, restart: Boolean(B.restart?.()) }));
+  // The hub's pause banner (HubUI.pauseBanner) at the top of the board while the gate pauses or nears its line, its forms
+  // posting to the hub. Pause board's own pause has no hub form, so the header's title alone says it.
+  const renderPause = (pause) => renderStrip('#pauseBanner', pause?.manual === 'board' ? '' : HubUI.pauseBanner(pause));
   B.on($('#pauseBanner'), 'submit', async (ev) => {
     const form = ev.target;
     const action = form.getAttribute('action') || '';

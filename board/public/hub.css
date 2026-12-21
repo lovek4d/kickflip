@@ -199,6 +199,13 @@
 /* The usage banner: red while work is paused or going past the buffer; reducing parallel tasks keeps .hold-banner's orange. */
 .hub-view .hold-banner.ub-paused, .hub-view .hold-banner.ub-going { border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background: color-mix(in srgb, var(--color-danger) 10%, var(--panel)); }
 .hub-view .hold-banner.ub-paused > svg, .hub-view .hold-banner.ub-going > svg { color: var(--color-danger); }
+/* ui-hub.js faultLines: a red line per hub fault. */
+.hub-view .hold-banner.fault { border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background: color-mix(in srgb, var(--color-danger) 10%, var(--panel)); }
+.hub-view .hold-banner.fault + .hold-banner.fault { margin-top: -6px; }
+.hub-view .hold-banner.fault > svg, .hub-view .hold-banner.fault b { color: var(--color-danger); }
+.hub-view .hold-banner.fault b { font-weight: 600; }
+.hub-view .hold-banner.fault > span { overflow-wrap: anywhere; }
+.hub-view .hold-banner.fault > .btn { display: inline-flex; align-items: center; max-width: 45%; text-decoration: none; }
 /* The board's chain banner (app-banner.js renderLinked): blue, information for the owner to see. */
 .hub-view .hold-banner.linked { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 11%, var(--panel)); }
 .hub-view .hold-banner.linked > svg { color: var(--accent); }

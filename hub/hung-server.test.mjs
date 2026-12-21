@@ -73,10 +73,13 @@ test("a board server that is up but hasn't answered for a minute restarts once n
   assert.equal(count('started shop'), 2, 'one restart per outage');
   assert.deepEqual(readRestarts({ now: new Date(clock.ms) }).map((e) => e.outcome), ['restarted', 'not back']);
   assert.equal(count("shop still doesn't answer after the hub restarted it"), 1);
+  const faults = async () => (await (await fetch(`${hub.base}/_hub/sidebar.json`)).json()).faults;
+  assert.deepEqual(await faults(), [{ kind: 'server', route: 'shop', title: 'Shop' }], 'every board shows the fault');
 
   // It answers again, which ends the outage; the next one restarts it again, and coming back is logged.
   answering = true;
   await pass();
+  assert.deepEqual(await faults(), []);
   answering = false;
   await pass();
   clock.ms += 60_000;

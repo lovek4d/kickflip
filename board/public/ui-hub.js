@@ -45,6 +45,35 @@
     return `<div class="hold-banner ub-banner${going ? ' ub-going' : banner.kind === 'paused' ? ' ub-paused' : ''}" role="status"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg><span>${esc(text)}</span><form method="post" action="/_hub/settings/keep-going"><button class="btn quiet" name="value" value="${going ? 'off' : 'on'}">${going ? 'Stop' : 'Keep going'}</button></form></div>`;
   }
 
+  const ALERT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
+  // [A red line per hub fault tops every board](../../docs/adr/2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md)
+  // faults: hub/faults.mjs hubFaults'. here: the route of the board they are drawn on, which has no Open button for
+  // itself and, with restart (its menu has Restart), names that row instead. Each line says what is wrong and holds the
+  // one tap for it; none has a dismiss, since a line goes when its fault clears.
+  function faultLines(faults, { here = '', restart = false } = {}) {
+    return faults.map((fault) => {
+      const { title, says, tap } = faultWords(fault);
+      const own = fault.route === here && !fault.loggedOut;
+      const button = own ? '' : `<a class="btn quiet" href="${esc(tap.href)}"${tap.out ? ' target="_blank" rel="noopener"' : ''}>${esc(tap.label)}</a>`;
+      return `<div class="hold-banner fault" role="status">${ALERT}<span><b>${esc(title)}</b> · ${says}${own && restart ? '. Tap the board’s name, then Restart' : ''}</span>${button}</div>`;
+    }).join('');
+  }
+  // → {title, says (HTML), tap: {label, href, out?: opens outside the hub}}
+  function faultWords(fault) {
+    const board = fault.loggedOut ? { label: 'Reauth', href: '/_hub/' } : { label: `Open ${fault.title}`, href: `/${encodeURIComponent(fault.route)}/` };
+    switch (fault.kind) {
+      case 'server': return { title: `${fault.title}’s server didn’t come back`, says: 'the hub restarted it and it still doesn’t answer', tap: board };
+      case 'orchestrator': return { title: `${fault.title}’s orchestrator didn’t come back`, tap: board,
+        says: fault.loggedOut ? 'Claude is logged out' : fault.error ? `the hub couldn’t ${fault.restarted ? 'restart' : 'start'} it: ${esc(fault.error)}` : `the hub ${fault.restarted ? 'restarted' : 'started'} it and it still isn’t listening` };
+      case 'listening': return { title: `${fault.title} isn’t listening`, tap: board,
+        says: `${fault.loggedOut ? 'Claude is logged out, and ' : ''}${globalThis.BoardUI.counted('', 'an event has waited', fault.since, '')}` };
+      case 'main': return { title: `${fault.repo.split('/').at(-1)}’s ${fault.branch} failed its ${fault.workflow} run`, tap: { label: 'Open run', href: fault.url, out: true },
+        says: fault.failure ? `first failing test: ${esc(fault.failure)}` : 'its log names no failing test' };
+      case 'slack': return { title: 'Claude’s Slack connector didn’t answer', says: `Slack sends and reads wait until it does: ${esc(fault.why)}`, tap: { label: 'Open settings', href: '/_hub/#slack' } };
+      default: throw new Error(`no words for the hub fault ${fault.kind}`);
+    }
+  }
+
   // Health's Machine row: the gate's machine (shared/machine-gate.mjs), busy with its reason and for how long, or normal, in words only
   // (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
   const machineRow = (machine) => {
@@ -182,5 +211,5 @@
     })}${s.step ? steps[s.step]() : ''}</div>`;
   }
 
-  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, pauseBanner, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl, loginRow };
+  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, pauseBanner, faultLines, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl, loginRow };
 })();

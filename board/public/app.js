@@ -155,7 +155,7 @@ window.BoardView = (function () {
     const keepers = [];
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
     // returning: Back or forward brought the owner to a board this page kept, so its address opens no card (readFragment).
-    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, restart: opts.restart, away: opts.away, place, keep, returning: Boolean(place && opts.popped) });
+    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, restart: opts.restart, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place && opts.popped) });
 
     function mount() {
       if (B.alive()) return;
@@ -677,6 +677,7 @@ window.BoardView = (function () {
 <main>
   ${searchBar}
   <section id="setup" class="setup" aria-live="polite" hidden></section>
+  <section id="faultLines" class="hub-view" aria-label="Hub faults" hidden></section>
   <section id="pauseBanner" class="hub-view" hidden></section>
   <section id="linkedBanner" class="hub-view" hidden></section>
   <section id="tagBanner" class="hub-view" hidden></section>

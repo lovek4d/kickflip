@@ -130,7 +130,8 @@ function readingOf(reading, now, line) {
 
 // codexShare: the setting in effect (push.mjs readCodexShare), which is Off while Codex isn't usable. pauseAt: the pause
 // line each window's tone follows (toneOf).
-// Claude's reading is the status line's usage.json and every headless run's log together.
+// Claude's reading is the status line's usage.json and every headless run's log together; Codex's scan is kept for
+// cacheMs. A window that has reset reads 0%, and one read longer ago than its own length reads stale.
 export function usageReader({ home = os.homedir(), now = Date.now, cacheMs = 60_000 } = {}) {
   const sessions = path.join(home, '.codex', 'sessions');
   const logDir = logsDir(home);
