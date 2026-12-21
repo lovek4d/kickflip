@@ -4382,7 +4382,7 @@ test('a thread message clamps at 16 lines and a New strip row at 8, each with a 
   assert.equal((thread.match(/data-clamp-toggle/g) || []).length, 1);
   const css = boardCss;
   assert.match(css, /\.clamp-text \{ display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden/);
-  assert.match(css, /\.clamp\[data-over\] \.clamp-toggle \{ display: block/);
+  assert.match(css, /\.clamp\.overflows \.clamp-toggle \{ display: block/);
 });
 
 // docs/adr/2026-12-05-0723-a-reply-to-the-owners-answers-answers-every-note.md

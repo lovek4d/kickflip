@@ -233,7 +233,11 @@
   // Replacing innerHTML would close every <details> inside, collapsing what the reader had open, and replace the field
   // being typed in, dropping its text, cursor and focus, and on iOS the keyboard. So setHTML patches el in place: a
   // node stays when the new markup has one of its tag at its place, and an element with a key (keyOf) stays wherever
-  // under el it was, so a card that moves lanes keeps its open thread. A textarea keeps what was typed in it, and an
+  // under el it was, so a card that moves lanes keeps its open thread. An unkeyed element with data- attributes
+  // (controlOf) stays only for a new child of the same parent with its tag and its data- attributes, so a tap that
+  // repaints its own container never turns the tapped button into another control for the listeners still to run
+  // (docs/adr/2026-12-21-1535-a-repaint-never-turns-one-control-into-another.md); a script that marks an element setHTML
+  // draws therefore uses a class, never a data- attribute. A textarea keeps what was typed in it, and an
   // element matching opts.keep stays as it is, for markup another part paints. The focused field keeps its focus when
   // its card moves (focusSafe). setHTML skips an unchanged rebuild, and reopens each <details> the reader left open,
   // matched by its board ([data-site]), its owning [data-key] and summary text (a card itself by its key alone, its
@@ -303,17 +307,47 @@
     for (const { name, value } of [...next.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     if (old.tagName !== 'TEXTAREA') patchChildren(old, next, ctx);
   }
+  // An unkeyed element's tag and data- attributes, or null when it has a key or no data- attribute.
+  function controlOf(n) {
+    if (n.nodeType !== 1) return null;
+    const data = n.getAttributeNames().filter((name) => name.startsWith('data-'));
+    return data.length && !keyOf(n) ? JSON.stringify([n.tagName, ...data.sort().map((name) => [name, n.getAttribute(name)])]) : null;
+  }
+  // → {same, gone, controls}: same maps each new child that is a control (controlOf) to the old child that is the same
+  // one, in order; gone is the old controls with no such new child; controls is every control among both.
+  function matchControls(parent, next, { pins, pinned }) {
+    const olds = new Map();
+    const same = new Map();
+    const controls = new Set();
+    for (let c = parent.firstChild; c; c = c.nextSibling) {
+      const id = controlOf(c);
+      if (!id) continue;
+      controls.add(c);
+      if (pinned.has(c)) continue;
+      if (olds.has(id)) olds.get(id).push(c); else olds.set(id, [c]);
+    }
+    for (let n = next.firstChild; n; n = n.nextSibling) {
+      const id = controlOf(n);
+      if (!id) continue;
+      controls.add(n);
+      const old = !pins.has(n) && olds.get(id)?.shift();
+      if (old) same.set(n, old);
+    }
+    return { same, gone: new Set([...olds.values()].flat()), controls };
+  }
   function patchChildren(parent, next, ctx) {
     const { keyed, pins, pinned } = ctx;
+    const { same, gone, controls } = matchControls(parent, next, ctx);
     let cur = parent.firstChild;
     for (const n of [...next.childNodes]) {
+      while (gone.has(cur)) cur = cur.nextSibling;
       const k = keyOf(n);
-      let match = pins.get(n) || null;
+      let match = pins.get(n) || same.get(n) || null;
       if (!match && k) {
         match = keyed.get(k) || null;
         if (match?.contains(parent)) match = null;
         if (match) keyed.delete(k);
-      } else if (!match && cur && !keyOf(cur) && !pinned.has(cur) && cur.nodeName === n.nodeName) match = cur;
+      } else if (!match && cur && !keyOf(cur) && !controls.has(cur) && !controls.has(n) &&!pinned.has(cur) && cur.nodeName === n.nodeName) match = cur;
       if (!match) {
         parent.insertBefore(n, cur);
         if (n.nodeType === 1) {
@@ -338,6 +372,8 @@
       patchNode(match, n, ctx);
     }
     while (cur) { const after = cur.nextSibling; cur.remove(); cur = after; }
+    // Last, since a keyed element inside one may still have moved out.
+    for (const c of gone) c.remove();
   }
   function setHTML(el, html, { keep = null } = {}) {
     if (lastHtml.get(el) === html) return false;
@@ -367,7 +403,7 @@
     const text = c.querySelector(':scope > .clamp-text');
     const open = expandedClamps.has(clampId(c));
     c.classList.toggle('open', open);
-    c.toggleAttribute('data-over', open || text.scrollHeight > text.clientHeight + 1);
+    c.classList.toggle('overflows', open || text.scrollHeight > text.clientHeight + 1);
     c.querySelector(':scope > .clamp-toggle').textContent = open ? 'Show less' : 'Show more';
   }
   // A clamp drawn while hidden (a closed sheet) reads no height, so each is fitted again when its text changes size.

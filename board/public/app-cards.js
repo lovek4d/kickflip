@@ -533,10 +533,12 @@ BoardView.part((B) => {
       drawCardMenu(more);
       return;
     }
+    // Read before Linked repaints the menu, which draws the tapped row anew.
+    const item = ev.target.closest('#cardMenu button[role^="menuitem"]');
     const linked = ev.target.closest('#cardMenu button[data-linked]');
     if (linked?.hasAttribute('data-on')) B.endLinked();
     else if (linked) B.showLinked(linked.dataset.linked);
-    if (ev.target.closest('#cardMenu button[role^="menuitem"]')) closeCardMenu();
+    if (item) closeCardMenu();
   });
 
   // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md

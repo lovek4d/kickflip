@@ -5986,7 +5986,7 @@ test("waitOn keeps a button waiting through a repaint that replaces it, found ag
   const { Element } = miniDom(page.Target, page.win.document);
   const { setHTML, waitOn } = page.win.BoardUI;
   const root = page.win.document.body.appendChild(new Element('div'));
-  const row = (lead, disabled) => `<${lead}></${lead}><button class="primary" data-confirm="hold" data-key="w/T1"${disabled ? ' disabled' : ''}>Hold</button><button>Other</button>`;
+  const row = (lead, disabled) => `<div data-lead="${lead}"><button class="primary" data-confirm="hold" data-key="w/T1"${disabled ? ' disabled' : ''}>Hold</button><button>Other</button></div>`;
   setHTML(root, row('span', false));
   const hold = () => root.querySelector('[data-confirm="hold"]');
   let answer;
@@ -10463,8 +10463,8 @@ const showMenu = (b) => {
   };
 };
 
-// The menu repaints in place, so the tapped row's element must not turn into another row while its click is still
-// being dispatched: a later listener on the menu reads the target (app-waits.js).
+// docs/adr/2026-12-21-1535-a-repaint-never-turns-one-control-into-another.md: a later listener on the menu
+// (app-waits.js) reads the click's target after the menu has repainted.
 test("the Show level's back row only goes back: with a wait on the board, its tap opens no Waits sheet", async () => {
   const orchestratorWaits = [{ key: 'w/T1', ref: 'T1', title: 'Work T1', kind: 'intake', since: new Date(NOW - 60_000).toISOString(), tone: 'grey' }];
   const b = boardOnDom({ board: { ...boardOf([workCard('T1')]), orchestratorWaits }, threads: {} });

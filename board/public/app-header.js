@@ -206,12 +206,9 @@ BoardView.part((B) => {
   B.on(menu, 'click', (ev) => {
     const hit = (sel) => ev.target.closest(sel);
     if (hit('[aria-disabled="true"]')) { ev.preventDefault(); return; }
-    // Show and the back row swap the menu's contents, focus going to the row that swaps them back. The old rows leave
-    // first: patched in place, the tapped button would become another row while the later listeners on the menu
-    // (app-waits.js, app-arch.js) still read it as this click's target.
+    // Show and the back row swap the menu's contents, focus going to the row that swaps them back.
     if (hit('[data-show-open], [data-show-back]')) {
       level = hit('[data-show-open]') ? 'show' : 'rows';
-      menu.replaceChildren();
       renderJoin();
       menu.querySelector(level === 'show' ? '[data-show-back]' : '[data-show-open]').focus();
       return;

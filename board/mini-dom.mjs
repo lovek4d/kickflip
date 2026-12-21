@@ -187,6 +187,7 @@ export function miniDom(Target, document) {
     }
     get attributes() { return [...this.attrMap].map(([name, value]) => ({ name, value })); }
     getAttribute(k) { return this.attrMap.get(k) ?? null; }
+    getAttributeNames() { return [...this.attrMap.keys()]; }
     setAttribute(k, v) { this.attrMap.set(k, String(v)); }
     removeAttribute(k) { this.attrMap.delete(k); }
     hasAttribute(k) { return this.attrMap.has(k); }
