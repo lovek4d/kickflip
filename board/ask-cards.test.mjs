@@ -189,7 +189,7 @@ test('reply on a New card is refused until it is triaged; then it is a message i
   const r =await board('reply', 'audit/T-1', '--text', 'It jumps because of the sticky bar.', '--title', 'fix: header jumps on scroll', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
   const t1 = read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1');
-  assert.deepEqual([t1.answered_at, t1.phase, t1.title], [undefined, 'discussing', 'fix: header jumps on scroll']);
+  assert.deepEqual([t1.answered_at, t1.phase, t1.title], [undefined, 'backlog','fix: header jumps on scroll']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__T-1.jsonl')).map((m) => m.text), ['It jumps because of the sticky bar.']);
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'grilling', '--site', 'audit')).code, 0);
   assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /sorted/);
@@ -200,7 +200,7 @@ test('reply on a New card is refused until it is triaged; then it is a message i
   write(audit('data', 'items.json'), items);
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit')).code, 0);
   const back = read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1');
-  assert.deepEqual([back.answered_at, back.phase, back.lane], [undefined, 'discussing', 'todo']);
+  assert.deepEqual([back.answered_at, back.phase, back.lane], [undefined, 'backlog', 'todo']);
 });
 
 test('reply to an ask whose card is New is refused; once the card is triaged it writes the reply', async () => {
@@ -210,7 +210,7 @@ test('reply to an ask whose card is New is refused; once the card is triaged it 
   assert.match((await board('reply', 'a1', '--text', 'Yes.', '--site', 'audit')).err, /still in New/);
   await triage('audit/T-1');
   assert.equal((await board('reply', 'a1', '--text', 'Yes.', '--site', 'audit')).code, 0);
-  assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1').phase, 'discussing');
+  assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1').phase, 'backlog');
 });
 
 test('item relate-ask on an ask whose card is New merges it: the card goes, its thread lines move to the ask\'s thread, and a card-merged line names the card it went into', async () => {
@@ -285,7 +285,7 @@ test('every sorting command refuses an ask edited after its working mark, printi
   fs.writeFileSync(notes, 'Pin the header.');
   const commands = [
     ['item relate-ask', (key, id) => ['item', 'relate-ask', id, 'audit/A1', '--summary', 'Same as the header work'], (item) => item === undefined],
-    ['item triage', (key) => ['item', 'triage', key, '--title', 'fix(board): header jumps', '--phase', 'discussing'], (item) => item.phase === 'discussing'],
+    ['item triage', (key) => ['item', 'triage', key, '--title', 'fix(board): header jumps', '--phase', 'discussing'], (item) => item.phase === 'backlog'],
   ];
   for (const [n, [name, args, sorted]] of commands.entries()) {
     const id = `r${n}`;

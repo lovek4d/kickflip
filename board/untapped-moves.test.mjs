@@ -57,7 +57,7 @@ test("the server's pull starts a ready task and no other; the owner's own tap st
   assert.equal(itemOf().lane, 'progress');
 });
 
-test('a task back in Todo is in the phase it left, and one never readied is in discussion, whoever moves it', async (t) => {
+test('a task back in Todo is in the phase it left, and one never readied or talked about is in Backlog, whoever moves it', async (t) => {
   onHome(t);
   const returned = async (fields, start) => {
     card(fields);
@@ -71,7 +71,7 @@ test('a task back in Todo is in the phase it left, and one never readied is in d
   assert.deepEqual(await returned({ phase: 'discussing' }, true), ['todo', 'discussing', undefined, 'discussing']);
   // Cards that left Todo before it was kept: one once readied, and one that never was.
   assert.deepEqual(await returned({ lane: 'progress', phase: 'building', ready_at: '2026-12-18T10:00:00.000Z' }), ['todo', 'ready', undefined, 'ready']);
-  assert.deepEqual(await returned({ lane: 'progress', phase: 'building' }), ['todo', 'discussing', undefined, 'discussing']);
+  assert.deepEqual(await returned({ lane: 'progress', phase: 'building' }), ['todo', 'backlog', undefined, 'backlog']);
 });
 
 test("the settle pass moves a task back to Todo in the phase it left", () => {

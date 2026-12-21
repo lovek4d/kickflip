@@ -476,10 +476,10 @@ test("item add on a board refuses a card with no --phase, naming grilling and pr
   const held = await board('item', 'add', 'audit/F2', '--site', 'audit', '--title', 'feat: filed', '--phase', 'prototyping', '--relate', 'A1,F1', '--blocked');
   assert.deepEqual([held.code, held.err, item('F2').phase, item('F2').held, item('F2').related], [0, '', 'prototyping', true, ['audit/A1', 'audit/F1']]);
   assert.equal(events().length, before, 'a task filed with its state wakes nobody');
-  // docs/adr/2026-11-15-1000-every-new-ticket-starts-discussing.md: a task added with no phase starts discussing, held or not.
+  // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md: so does one added with no phase, held or not.
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map((m) => m.line).filter(Boolean);
   const later = await board('item', 'add', 'audit/F4', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: later', '--blocked');
-  assert.deepEqual([later.code, later.err, item('F4').phase, item('F4').held, item('F4').filed_held, thread('F4')], [0, '', 'discussing', true, undefined, []]);
+  assert.deepEqual([later.code, later.err, item('F4').phase, item('F4').held, item('F4').filed_held, thread('F4')], [0, '', 'backlog', true, undefined, []]);
   assert.equal((await board('item', 'set', 'audit/F4', '--site', 'audit', '--phase', 'grilling')).code, 0);
   assert.deepEqual([item('F4').phase, item('F4').briefs?.map((b) => b.kind)], ['grilling', ['grill']]);
   const bad = await board('item', 'add', 'audit/F3', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: x', '--phase', 'done');

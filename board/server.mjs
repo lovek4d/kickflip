@@ -226,7 +226,7 @@
 //                                line, and a Done unblocks blocked cards (cards.mjs recordOwnerTap); an Unblock relaunches
 //                                the run its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it
 //                                moves the card back to In Review before its event (cards.mjs recordOwnerTap),
-//                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: it moves the card back to discussing before its event, its Implement owed again with the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
+//                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: moves the card back to its conversation before its event, its Implement owed again, the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
 //                                grill-more, prototype-request, visual-request or research-request
 //                                (docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md); one whose item
 //                                file couldn't be written, or whose card is merged or dropped, → 400 or 500 {error}
@@ -410,7 +410,8 @@ import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, re
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
-import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
+import { recordEvents } from './talked.mjs';
+import { appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
@@ -555,13 +556,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // Every page event, and the server's own such as a rules save, is one line here, which wakes the watcher. → its id
   const appendEvent = async (kind, data) => (await appendEvents([[kind, data]]))[0];
-  // [[kind, data, id?]] → their ids, every line in one append (files.mjs appendEvents). The append tells changed before it
-  // returns, so the data version has stepped and a check that runs next reads the board with these lines and never
+  // [[kind, data, id?]] → their ids, every line in one append (talked.mjs recordEvents). The append tells changed before it
+  // returns, so the data version has stepped and a check run next reads the board with these lines and never
   // sends the same event twice.
   // data/replies goes with the first event, for the replies to it.
   async function appendEvents(list) {
     await fs.mkdir(replies, { recursive: true });
-    return appendBoardEvents(here, list, now());
+    return recordEvents(here, list, now());
   }
 
   // Owner answers [{id, ...}] → their event ids, appended in one write. An answer to a card's prototype question that

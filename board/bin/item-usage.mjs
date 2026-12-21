@@ -33,7 +33,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       build ask, whose New task item triage stages
     [--phase ready|discussing|grilling|prototyping|researching] a Todo task's phase: what it does next; a New task is refused
       until item triage sorts it (an answered one leaves In Review for Todo). discussing is a conversation in its
-      thread. Like --title, --ticket and --new-ticket, refused on an ask edited after you read it, as reply is.
+      thread, which reads backlog until the owner writes on the task. Like --title, --ticket and --new-ticket, refused on an ask edited after you read it, as reply is.
       Refused on a task in another lane, whose phase the board sets, and as --state, its old name. Staging is the
       board's, set by the owner's Implement or their Reply on a ready task, so --phase staging is refused. ready
       refuses a task not staging or ready, a Quick build ask's too, which item triage stages; and a task with an open
@@ -130,8 +130,8 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       never asks it again
     [--relate <id>,<file>/<id>]   the tasks it touches, worth reading together, neither causing the other; nothing is
       inherited
-    [--phase discussing|grilling|prototyping|researching]   files it at once, as item set's --phase; the session's own form,
-      linking it with --relate in the same call. Never ready: a task goes ready only from staging
+    [--phase discussing|grilling|prototyping|researching]   files it at once, as item set's --phase, discussing in backlog; the session's
+      own form, linking it with --relate in the same call. Never ready: a task goes ready only from staging
     [--text <t>]   with --phase discussing, required: the task's first thread line, after Created from, in the same
       write; it reads the owner's turn
     [--implement]   with --phase discussing and --text: the first message is the Implement ask, as thread --implement
@@ -144,7 +144,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     id (GH-<n> for issue #n); pass an id only to import a task. Prints "<label> added as <key>": use the key in later commands
   item split <file>/<id> --into "<title>|<notes.md>" [--into …] [--chain]   files a split in one call: each
       --into slice as item add <file> --title … --notes-from … --parent <file>/<id> --split would, staged while the
-      split stages (Automatically stage split tickets on and the task staging), else discussing, then closes the
+      split stages (Automatically stage split tickets on and the task staging), else in backlog, then closes the
       task as Done, "Split into" those, each open task waiting on it moving to wait on them. --chain blocks each slice by the one before. Every notes file is
       read before any slice is filed. Prints "<file>/<id> split into <keys>"
   item implement <file>/<id> [--quote <event id>]
@@ -179,7 +179,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       the first move on a new task, from what you know of the board, reading no code: one call sets the title
       (Conventional),
     [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, researching, or
-      visual, which reads discussing for the visual's brief) and the links as item set's and item add's, which sorts the New
+      visual, which files as discussing does for the visual's brief) and the links as item set's and item add's, which sorts the New
       or Triaging task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
       reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Implement, from New
       task or on its New card) takes no --phase but staging: it lands staging with a Marked as staged line, the tap

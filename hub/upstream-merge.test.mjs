@@ -83,7 +83,7 @@ test('with auto update off the task waits in Todo for the owner\'s Implement', a
   const { root, manifest, items } = fork();
   await upstreamMerger({ root, manifest: () => manifest, ready: () => false })('0.5.0');
   const [item] = items();
-  assert.deepEqual([item.lane, item.phase, item.waits_on_owner?.on, item.upstream_merge], ['todo', 'discussing', 'implement', 'v0.5.0']);
+  assert.deepEqual([item.lane, item.phase, item.waits_on_owner?.on, item.upstream_merge], ['todo', 'backlog', 'implement', 'v0.5.0']);
 });
 
 test('a tag upstream lacks, or no board on the checkout, files nothing and says why', async () => {

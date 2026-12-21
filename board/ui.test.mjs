@@ -2218,13 +2218,14 @@ test('a paused build reads "pausing · <cause>" in orange, then "paused · <caus
 });
 
 // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md
-test("a discussing card's time line reads discussing in grey on either turn", () => {
+test("a discussing or backlog card's time line reads its phase in grey on either turn", () => {
   const laneSince = ago(24 * 2);
   const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, laneSince, phase: 'discussing' };
   const yours = workLines({ ...card, turn: 'owner' }, { unread: 1 });
   assert.deepEqual(lines(yours).slice(-2), [`${ui.cardTime(laneSince)} · discussing`, '1 new message']);
   assert.match(yours, /<span class="card-phase ph-quiet">discussing<\/span>/);
   assert.match(workLines({ ...card, turn: 'claude' }), /<span class="card-phase ph-quiet">discussing<\/span>/);
+  for (const turn of ['owner', 'claude']) assert.match(workLines({ ...card, turn, phase: 'backlog' }), /<span class="card-phase ph-quiet">backlog<\/span>/);
 });
 
 test("a Triaging card's time line reads triaging in grey, then who filed it", () => {

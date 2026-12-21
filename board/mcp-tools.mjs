@@ -137,7 +137,7 @@ export const TOOLS = {
     args: ['key'],
     properties: {
       key: KEY,
-      phase: TEXT('a Todo task\'s phase: ready, discussing, grilling, prototyping or researching; never staging'),
+      phase: TEXT('a Todo task\'s phase: ready, discussing (which reads backlog until the owner writes on it), grilling, prototyping or researching; never staging'),
       title: TEXT('renames the task'),
       done: FLAG('mark it Done while the Close switch is on: takes text, and nothing else but ref'),
       text: TEXT('with done, its closing line; with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
@@ -210,7 +210,7 @@ export const TOOLS = {
     },
     required: ['key'],
   }),
-  item_split: tool('item split', 'Splits a task in one call: files each slice as a split of it (staged while the split stages, else discussing), then closes it as split into them. Prints "<file>/<id> split into <keys>".', {
+  item_split: tool('item split', 'Splits a task in one call: files each slice as a split of it (staged while the split stages, else in backlog), then closes it as split into them. Prints "<file>/<id> split into <keys>".', {
     args: ['key'],
     properties: {
       key: KEY,
@@ -342,7 +342,7 @@ export const TOOLS = {
     properties: { id: TEXT('the send\'s id'), channel: TEXT('the channel it posted in'), ts: TEXT('its ts'), 'thread-ts': TEXT('its thread\'s ts') },
     required: ['id', 'channel', 'ts'],
   }),
-  slack_task: tool('slack task', "Files a request for work in a Slack thread as a new discussing task in an item file, its first thread line the Slack message; ends the wait on the message.", {
+  slack_task: tool('slack task', "Files a request for work in a Slack thread as a new backlog task in an item file, its first thread line the Slack message; ends the wait on the message.", {
     args: ['event', 'file'],
     properties: {
       event: TEXT('the slack-question\'s event id'),

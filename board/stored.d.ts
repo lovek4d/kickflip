@@ -69,6 +69,8 @@ export interface Item {
   phase?: string;
   /** the Todo phase a card past Todo left, which it takes back when it returns (lane-of.mjs backInTodo) */
   todo_phase?: string;
+  /** since when the task reads discussing in place of backlog: the owner's first message or answer after it was filed, or a planner's finished round (lane-of.mjs talk) */
+  talked_at?: string;
   ready_at?: string;
   plan?: string;
   created?: string;

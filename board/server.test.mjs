@@ -1154,28 +1154,28 @@ test("a Reopen moves a Done card back to In Review with its line, records card-r
   assert.equal(logged().length, before);
 });
 
-test("a Cancel on a staged or ready Todo card moves it back to discussing with its line, records card-cancel; one on any other card is refused and records nothing", async () => {
+test("a Cancel on a staged or ready Todo card moves it back to backlog, or to discussing once the owner wrote on it, with its line, records card-cancel; one on any other card is refused and records nothing", async () => {
   const wave = path.join(site, 'data', 'items.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
   const logged = () => eventLogText(site).split('\n').filter(Boolean);
   const cancelled = () => logged().map((l) => JSON.parse(l)).filter((e) => e.kind === 'card-cancel');
   await putWave(JSON.stringify({ items: [
     { id: 'CA1', title: 'One', lane: 'todo', phase: 'staging', staged_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
-    { id: 'CA2', title: 'Two', lane: 'todo', phase: 'ready', ready_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
+    { id: 'CA2', title: 'Two', lane: 'todo', phase: 'ready', talked_at: '2026-11-01T00:00:00.000Z', ready_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
     { id: 'CA3', title: 'Three', lane: 'todo', phase: 'discussing', lane_at: '2026-11-01T00:00:00.000Z' },
   ] }));
-  for (const id of ['CA1', 'CA2']) {
+  for (const [id, phase] of [['CA1', 'backlog'], ['CA2', 'discussing']]) {
     const [status, out] = await post({ kind: 'card-cancel', key: `t/${id}` });
     assert.equal(status, 200, out.error);
     const card = out.board.items.find((i) => i.id === id);
-    assert.deepEqual([card.lane, card.phase], ['todo', 'discussing']);
+    assert.deepEqual([card.lane, card.phase], ['todo', phase]);
     const stored = JSON.parse(fs.readFileSync(wave, 'utf8')).items.find((i) => i.id === id);
-    assert.deepEqual([stored.phase, stored.staged_at, stored.ready_at], ['discussing', undefined, undefined]);
+    assert.deepEqual([stored.phase, stored.staged_at, stored.ready_at], [phase, undefined, undefined]);
     const thread = fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(thread.some((m) => m.text === 'Cancelled Implement'));
     assert.ok(cancelled().some((e) => e.data.key === `t/${id}`));
     assert.equal(stored.waits_on_owner.on, 'implement');
-    assert.deepEqual([stored.waits_on_owner.phase, stored.waits_on_owner.lane], ['discussing', 'todo']);
+    assert.deepEqual([stored.waits_on_owner.phase, stored.waits_on_owner.lane], [phase, 'todo']);
   }
   await board.settled();
   const before = cancelled().length;
@@ -2447,7 +2447,7 @@ test("the board's version depends on its data alone: a minute later with nothing
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
   fs.writeFileSync(path.join(at, 'board.json'), JSON.stringify({ title: 'V', items: 'data/items.json', slug: 'v' }));
-  fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'V1', title: 'Todo', phase: 'discussing' }, { id: 'V2', title: 'Held', held: true, phase: 'discussing' }] }));
+  fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'V1', title: 'Todo', phase: 'backlog' }, { id: 'V2', title: 'Held', held: true, phase: 'backlog' }] }));
   const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
   try {
     const stdout = await nodeOut(['--input-type=module', '-e', `

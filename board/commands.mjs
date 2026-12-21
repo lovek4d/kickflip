@@ -470,7 +470,7 @@ const builderOf = (f) => (f.agent === undefined || f.agent === 'main' ? 'builder
  * name: (site, args, flags, result) → line
  */
 const SAID = {
-  reply: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : id.includes('/') ? `answered ${await card(site, id)}: it reads discussing, the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`),
+  reply: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`),
   thread: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}`,
   'question add': async (site, _, f, { asked }) => {
     const topics = [...new Set(asked.map((q) => q.topic))];

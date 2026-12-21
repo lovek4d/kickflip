@@ -548,7 +548,7 @@ export const recordQueuedLink = ({ site, pr, reviewer }, { channel, ts }) => edi
   delete link.posting_at;
 });
 
-// `slack task`: a request for work in a day thread, filed as a new card in item file `file`, discussing, for the owner
+// `slack task`: a request for work in a day thread, filed as a new card in item file `file`, in backlog, for the owner
 // to review (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md); never ready, so never a Quick build. The Slack
 // message as the hub heard it is the card's first thread line, under its writer's name and linking to it when the
 // Slack identity has the workspace's domain.
@@ -560,7 +560,7 @@ export async function slackTask(site, eventId, file, { title, notes, notesFrom, 
   const link = domain ? `https://${domain}.slack.com/archives/${q.channel}/p${q.ts.replace('.', '')}?thread_ts=${q.thread_ts}&cid=${q.channel}` : undefined;
   await appendMessage(site, filed.key, { text: q.text, who: q.from === 'owner' ? 'love' : q.reviewer, via: 'slack', link });
   await slackHandled(site, eventId, 'task');
-  return { ...filed, lines: [`filed ${filed.key} discussing, for the owner's review`] };
+  return { ...filed, lines: [`filed ${filed.key} in backlog, for the owner's review`] };
 }
 
 // The reviewer's day thread for date, {channel, ts}, or null until its opener is posted.

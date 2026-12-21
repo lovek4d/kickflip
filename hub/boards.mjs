@@ -31,7 +31,6 @@ import { prLinks, reviewersOn } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
-import { appendEvent as appendBoardEvent } from '../board/files.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { askIntent } from '../board/requests.mjs';
 import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
@@ -248,7 +247,7 @@ export const MISDIRECTED = 421;
 
 // One event on a board, through its server's own append path, so the line has the server's id scheme and wakes its
 // watcher; it asks for no board in the answer (?board=0), only the id. A board with no port, nothing listening on it, or a
-// port fetch won't connect to gets the same line appended directly, through the one append every process uses (files.mjs),
+// port fetch won't connect to gets the same line appended directly, through the append its server uses (talked.mjs),
 // as does one whose port another board's server holds, which answers MISDIRECTED having written nothing. A server that took the request may already have the line, so any other failure
 // throws rather than write it twice: no answer within `timeout` (signal, which a test aborts with a TimeoutError to
 // stand for it), an answer that isn't ok, or a dropped connection
@@ -277,7 +276,9 @@ export async function appendEvent(board, kind, eventData, { timeout = 30000, sig
       throw new Error(`/${board.route} answered ${r.status}${said ? ` (${said})` : ''}, so it may already have the ${kind} event`);
     }
   }
-  return appendBoardEvent(board.dir, kind, data);
+  // docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md
+  const { recordEvents } = await import('../board/talked.mjs');
+  return (await recordEvents(board.dir, [[kind, data]]))[0];
 }
 
 // One `kind` event on each board, as a hub rules save sends `rules {scope: "hub"}`. → {events: [{route, id}], failed: [message]}

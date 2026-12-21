@@ -9173,7 +9173,7 @@ const glanceBoard = () => {
     workCard('P3', { lane: 'progress', stalled: 'tests fail', builder: { phase: 'building', at: minsAgo(10) } }),
     workCard('P4', { lane: 'progress', blocked: true, blockedBy: [{ key: 'w/T1', ref: 'T1', lane: 'todo' }], builder: { phase: 'reading', at: minsAgo(5) } }),
     workCard('T1', { phase: 'ready' }), workCard('T2', { phase: 'ready' }), workCard('T3', { phase: 'discussing' }),
-    workCard('T4', { phase: 'ready', blocked: true, blockedBy: [{ key: 'w/P1', ref: 'P1', lane: 'progress' }] }),
+    workCard('T4', { phase: 'ready', blocked: true, blockedBy: [{ key: 'w/P1', ref: 'P1', lane: 'progress' }] }), workCard('T5', { phase: 'backlog' }),
     landed('D1', 14), landed('D2', 45, { phase: 'merged', commit: null, pr: { status: 'merged', number: 7 } }), landed('D3', 60), landed('D4', 90),
     landed('D5', 13 * 60), workCard('D6', { lane: 'done', sortAt: minsAgo(5), phase: 'closed' }),
   ]), title: 'Shop', version: 'v1' };
@@ -9199,7 +9199,7 @@ test("under the pane landing's chips the glance lists each lane with its count a
   assert.deepEqual(g.lanes, [
     ['review', 'info', 'In Review1 to review', '1'],
     ['progress', 'danger', 'In Progress1 building · 1 landing · 2 blocked', '4'],
-    ['todo', 'info', 'Todo2 ready · 1 discussing · 1 blocked', '4'],
+    ['todo', 'info', 'Todo2 ready · 1 backlog · 1 discussing · 1 blocked', '5'],
     ['done', 'success', 'Done4 landed · 1 closed today', '6'],
   ], "a lane's mark is the highest colour among its cards; Done's tally names the landed and the closed");
   assert.deepEqual(g.building, [
@@ -9255,8 +9255,8 @@ test("a glance lane line opens its lane if shut and scrolls the board to it, its
   const wide = boardOnDom({ board, threads: {}, width: 1280, filter: ['ready'] });
   await wide.settle();
   const g = glanceOf(wide.root);
-  assert.equal(g.lanes.find((l) => l[0] === 'todo')[3], '1 of 4', "only the blocked card matches a checked box, as Todo's header says");
-  assert.equal(wide.root.querySelector('details.lane[data-lane="todo"] .count').textContent, '1 of 4');
+  assert.equal(g.lanes.find((l) => l[0] === 'todo')[3], '1 of 5', "only the blocked card matches a checked box, as Todo's header says");
+  assert.equal(wide.root.querySelector('details.lane[data-lane="todo"] .count').textContent, '1 of 5');
   assert.equal(g.building.length, 8, 'every In Progress card is listed, with no +N more row');
   // The rows below select cards the filter hides, so it is cleared first.
   wide.view.B.clearFilter();

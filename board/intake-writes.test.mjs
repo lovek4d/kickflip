@@ -35,5 +35,5 @@ test('every write to a card still in New refuses, and works once item triage has
     const r = await board(...c, '--site', 'audit');
     assert.doesNotMatch(r.err, /still in New/, c.join(' '));
   }
-  assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1').phase, 'discussing');
+  assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1').phase, 'backlog');
 });

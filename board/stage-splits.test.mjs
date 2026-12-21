@@ -57,17 +57,17 @@ test('with Automatically stage split tickets off, by the hub or by the board, a 
     const w = world(t, setup);
     await assert.rejects(addItem(w.site, 't', slice()), /Automatically stage split tickets is off on this board: file its split discussing, item add t --title .* --parent t\/A1 --split --phase discussing --text/);
     const { key } = await addItem(w.site, 't', slice({ phase: 'discussing' }));
-    assert.equal(w.read(key.split('/')[1]).phase, 'discussing', 'that form files it');
+    assert.equal(w.read(key.split('/')[1]).phase, 'backlog', 'that form files it');
   }
 });
 
-test('with the setting on, a discussing split of a staged task is refused for the staged form; a split of an unstaged task, and a follow-up, file discussing', async (t) => {
+test('with the setting on, a discussing split of a staged task is refused for the staged form; a split of an unstaged task, and a follow-up, file in Backlog', async (t) => {
   const w = world(t, { hub: { stage_splits: false }, board: { stage_splits: true } });
   await assert.rejects(addItem(w.site, 't', slice({ phase: 'discussing' })),
     /Automatically stage split tickets is on: file it staged, item add t --title "<its title>" --notes-from <its slice\.md> --parent t\/A1 --split --phase staging/);
   for (const fields of [{ parent: 't/B1', notes: 'Slice of t/B1.' }, { split: undefined }]) {
     const { key } = await addItem(w.site, 't', slice({ phase: 'discussing', ...fields }));
     const card = w.read(key.split('/')[1]);
-    assert.deepEqual([card.phase, card.parent, card.from_ask], ['discussing', fields.parent ?? 't/A1', undefined]);
+    assert.deepEqual([card.phase, card.parent, card.from_ask], ['backlog',fields.parent ?? 't/A1', undefined]);
   }
 });

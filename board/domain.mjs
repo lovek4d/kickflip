@@ -21,7 +21,7 @@ import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import vm from 'node:vm';
-import { backInTodo, laneOf } from './lane-of.mjs';
+import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
@@ -530,11 +530,10 @@ function installOf(install, pr) {
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
 // The phases a Todo card owes the owner's Implement from; a staged or ready one has had it.
-export const OWES_IMPLEMENT = ['new', 'discussing'];
+export const OWES_IMPLEMENT = ['new', ...CONVERSATION];
 // The orchestrator's mark on raw item it (implement or close), or null: a mark holds the phase and lane it was set in
-// (questions.mjs ownerMark) and stands only while the card keeps both, so no stored mark owes what the card's state
-// contradicts. An item with no phase or lane yet reads new in
-// Todo, as the board's settle pass writes it.
+// (questions.mjs ownerMark) and stands only while the card keeps both. An item with no phase or lane yet reads new in
+// Todo.
 export const markedState = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });
 function ownerWaitOf(it) {
   const mark = it.waits_on_owner;
@@ -1633,8 +1632,8 @@ export function buildBoard(snapshot) {
     it.unpicked = it.kind === 'work' && it.lane === 'todo' && Boolean(noTakePicked(questions, it.key));
     if (it.kind === 'work') it.phase = phaseOf(it);
     // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the card's version, its
-    // lane and stored phase, which an owner tap carries from the page that drew it (server.mjs refuses a moved card's).
-    it.version = `${it.lane}/${it.storedPhase || 'new'}`;
+    // lane and stored phase, which an owner tap carries. Backlog reads discussing: only the owner's words move it there.
+    it.version = `${it.lane}/${it.storedPhase === 'backlog' ? 'discussing' : it.storedPhase || 'new'}`;
     if (it.unpicked && !it.action) it.next = PROTOTYPE_AGAIN;
     it.buildable = buildableOf(it);
     // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md: an unstarted card from an ask, or one an agent
@@ -2431,7 +2430,7 @@ const UNPLANNED_NEXT = (it) => `${it.ref} is ${it.storedPhase} with no brief, pl
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
 // carries: no planner asked for or running, and no question open or being written.
 const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) && !it.grilling && !it.prototyping && !it.researching && !questioned;
-// A sorted Todo card in new or discussing, or unplanned, that owes nobody anything: nothing the owner acts on (a mark, a
+// A sorted Todo card in OWES_IMPLEMENT, or unplanned, that owes nobody anything: nothing the owner acts on (a mark, a
 // question, a script), no brief owed or waiting to launch, no planner or visual agent running or queued, and no task or
 // date blocking it. It goes only on a card with no other wait: orchestratorWaitsOf drops it beside the card's others, and
 // waitFirst beside an intake

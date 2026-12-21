@@ -26,17 +26,17 @@ test('item triage sorts a New task in one call: its title, phase, links and tick
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.match(r.out, /T-1: triaged discussing/);
   const t = item('T-1');
-  assert.deepEqual([t.title, t.phase, t.related, t.deps, t.triaged.phase], ['fix(board): the header jumps on scroll', 'discussing', ['audit/A1'], ['ENG-1'], 'discussing']);
+  assert.deepEqual([t.title, t.phase, t.related, t.deps, t.triaged.phase], ['fix(board): the header jumps on scroll', 'backlog', ['audit/A1'], ['ENG-1'], 'backlog']);
   assert.ok(t.sorted_at, 'the New strip reads it ingested');
   assert.deepEqual(messages('T-1'), [], 'the owner\'s message is alone in the thread');
   assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--phase', 'grilling', '--text', 'hello', '--site', 'audit')).err, /sorted/);
   // Sorted, it reads as a task, and nothing waits on its intake.
   const b = buildBoard({ now: Date.parse('2026-11-15T07:01:00Z'), events: [ask('a1')], files: [{ slug: 'audit', agents: {}, itemFile: read(audit('data', 'items.json')) }], prs: {}, owner: {} });
   const card = b.items.find((i) => i.key === key);
-  assert.deepEqual([Boolean(card.isNew), card.phase], [false, 'discussing']);
+  assert.deepEqual([Boolean(card.isNew), card.phase], [false, 'backlog']);
   assert.equal(orchestratorWaits(b).some((w) => w.kind === 'intake'), false);
   // A sorted task has nothing left to triage.
-  assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--phase', 'grilling', '--site', 'audit')).err, /audit\/T-1 is sorted \(discussing\)/);
+  assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--phase', 'grilling', '--site', 'audit')).err, /audit\/T-1 is sorted \(backlog\)/);
 });
 
 test('item triage needs a title and a phase it can give, and --fold-into goes alone', async () => {
@@ -49,12 +49,12 @@ test('item triage needs a title and a phase it can give, and --fold-into goes al
   assert.deepEqual([item('T-1').phase, fs.existsSync(audit('data', 'threads', 'audit__T-1.jsonl'))], [undefined, false], 'a refusal writes nothing');
 });
 
-test('item triage --phase visual sorts the task discussing for the visual\'s brief, and grilling leaves it to arrive for its grill', async () => {
+test('item triage --phase visual sorts the task into Backlog for the visual\'s brief, and grilling leaves it to arrive for its grill', async () => {
   auditEvents(ask('a1'), ask('a2', 'Try a darker header'));
   const k1 = await fileAsk('a1');
   const k2 = await fileAsk('a2');
   assert.equal((await board('item', 'triage', k1, '--title', 'feat(board): sketch the header', '--phase', 'visual', '--site', 'audit')).code, 0);
-  assert.deepEqual([item('T-1').phase, messages('T-1')], ['discussing', []]);
+  assert.deepEqual([item('T-1').phase, messages('T-1')], ['backlog', []]);
   assert.equal((await board('item', 'triage', k2, '--title', 'feat(board): a darker header', '--phase', 'grilling', '--site', 'audit')).code, 0);
   assert.deepEqual([item('T-2').phase, messages('T-2')], ['grilling', []]);
 });
@@ -134,7 +134,7 @@ test('item triage takes --phase staging on a Quick build ask, and an Implement o
   assert.match((await board('item', 'triage', k3, '--title', 'fix(board): pin the sidebar', '--site', 'audit')).err, /needs --title .* and --phase/);
   assert.equal((await board('item', 'triage', k3, '--title', 'fix(board): pin the sidebar', '--phase', 'discussing', '--site', 'audit')).code, 0);
   assert.match((await board('item', 'triage', k4, '--title', 'fix(board): pin the nav', '--phase', 'staging', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, researching, visual/);
-  assert.deepEqual([item('T-3').phase, item('T-4').phase], ['discussing', undefined]);
+  assert.deepEqual([item('T-3').phase, item('T-4').phase], ['backlog', undefined]);
 });
 
 const card = (key, title, extra = {}) => ({ kind: 'work', key, title, lane: 'todo', ...extra });

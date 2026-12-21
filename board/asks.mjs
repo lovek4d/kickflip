@@ -9,6 +9,7 @@ import { BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs'
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
+import { CONVERSATION, conversation } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
@@ -313,17 +314,17 @@ export const dropAskCard = (site, eventId) => ticketWrite(site, async () => {
 
 // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md
 // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: the orchestrator answers the card an ask became
-// (reply <file>/<id>, or reply <ask event id>), which starts its discussion: md is a message in its thread unless the
-// reply file holds it, and the card reads discussing in Todo. A discussing card answers again.
-const answerable = (item) => [undefined, TRIAGING, 'discussing'].includes(item.phase) && !leftTodo(item) && !hasPR(item);
-// waitsOn (implement | close) marks it waiting on the owner in the phase the answer leaves it in.
+// (reply <file>/<id>, or reply <ask event id>): md is a message in its thread unless the reply file holds it, and the
+// card is in conversation in Todo (lane-of.mjs), where it answers again.
+const answerable = (item) => [undefined, TRIAGING, ...CONVERSATION].includes(item.phase) && !leftTodo(item) && !hasPR(item);
+// waitsOn (implement | close) marks it waiting on the owner.
 async function markAnswered(site, card, title, waitsOn) {
   const { item, key } = card;
   if (!item.from_ask) fail(`${key} is not a task an ask became; write in its thread with thread ${key} --text`);
   if (!answerable(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so it is work: write in its thread with thread ${key} --text`);
   if (title !== undefined) Object.assign(item, cardTitle(title));
   leaveNew(item);
-  item.phase = 'discussing';
+  item.phase = conversation(item);
   dropOwed(item, { keepAsked: true });
   delete item.unfiled;
   delete item.filed_held;
@@ -401,8 +402,8 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
 // The orchestrator's first move on a card still in intake (New or Triaging, or one an agent added unfiled): one call
 // sets its title, phase and links, which sorts it and ends its intake wait, and posts nothing in its thread, whose ask
-// reads thinking until the first real reply. visual sorts it discussing, for the visual's brief. foldInto, for a
-// duplicate, merges the card into that task as item relate-ask does, a line on both.
+// reads thinking until the first real reply. visual sorts it as discussing does. foldInto, for a
+// duplicate, merges the card into that task as item relate-ask does.
 export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'researching', 'visual'];
 export const inIntake = (item) => (item.from_ask ? stillNew(item) : Boolean(item.unfiled) && !item.phase);
 // Every command that writes to a card in intake refuses until item triage sorts it. A name without a "/" is an ask's
@@ -488,7 +489,7 @@ async function askNotNew(site, eventId, events) {
     const itemFile = await readJSON(s.file, null);
     for (const it of Array.isArray(itemFile?.items) ? itemFile.items : []) if (it.from_ask === eventId) items.push({ key: `${s.slug}/${it.id}`, it });
   }
-  const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || it.answered_at || it.phase === 'discussing');
+  const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || it.answered_at || CONVERSATION.includes(it.phase));
   if (started) return { why: `${named} became ${started.key}, which has started or been answered` };
   return items.length ? { items: items.map((i) => i.key) } : null;
 }

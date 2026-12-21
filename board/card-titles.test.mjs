@@ -33,7 +33,7 @@ test('item add, item set --title and reply --title refuse a title that is neithe
   const bad = await board('reply', 'audit/T-1', '--text', 'It jumps.', '--title', 'Header jumps', '--site', 'audit');
   assert.deepEqual([bad.code, bad.err], [1, `--title "Header jumps" ${shape}; a task's title is ${words}\n`]);
   const t1 = () => read(site('audit', 'data', 'items.json')).items.find((i) => i.id === 'T-1');
-  assert.deepEqual([t1().title, t1().type, t1().phase], ['fix: the header', 'fix', 'discussing']);
+  assert.deepEqual([t1().title, t1().type, t1().phase], ['fix: the header', 'fix', 'backlog']);
   assert.equal((await board('reply', 'audit/T-1', '--text', 'It jumps.', '--title', 'feat(board): header holds still on scroll', '--site', 'audit')).code, 0);
   assert.deepEqual([t1().title, t1().type], ['feat(board): header holds still on scroll', 'feat']);
 });

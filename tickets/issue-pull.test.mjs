@@ -61,7 +61,7 @@ test('an open issue from either source reads as the one ticket shape: id, title,
   assert.deepEqual([githubIssue(issue(5), 'owner').ticket, linearIssue(node, 'u-me').ticket], ['#5', 'ENG-3'], 'the pull stores a GitHub ticket as #n');
 });
 
-test('the poll files an unnamed open issue once as a discussing GH-<n> task and wakes the orchestrator; a named one, open or Done, is skipped', async () => {
+test('the poll files an unnamed open issue once as a GH-<n> task in Backlog and wakes the orchestrator; a named one, open or Done, is skipped', async () => {
   const board = fileBoard('pull-all', { pull_issues: 'all' }, [
     { id: 'T-1', title: 'feat: on the board', ticket: '#11', lane: 'todo' },
     { id: 'T-2', title: 'feat: done here', ticket: '#12', lane: 'done' },
@@ -70,7 +70,7 @@ test('the poll files an unnamed open issue once as a discussing GH-<n> task and 
   const first = await board.poll();
   assert.deepEqual(first.failed, []);
   const pulled = board.items().find((i) => i.id === 'GH-14');
-  assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', '#14', 'todo', 'discussing']);
+  assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', '#14', 'todo', 'backlog']);
   assert.deepEqual(board.items().map((i) => i.id), ['T-1', 'T-2', 'GH-14']);
   assert.match(fs.readFileSync(path.join(board.dir, 'data', pulled.plan), 'utf8'), /https:\/\/github\.com\/o\/r\/issues\/14/);
   assert.deepEqual(board.thread('pull-all/GH-14').map((l) => l.text), ['Pulled in from GitHub issue o/r#14']);
@@ -184,7 +184,7 @@ async function linearPull(t) {
   return { world, linear, open, board };
 }
 
-test('a Linear board files an unnamed open issue of its project once, discussing, and wakes the orchestrator', async (t) => {
+test('a Linear board files an unnamed open issue of its project once, in Backlog, and wakes the orchestrator', async (t) => {
   const { world, open, board: make } = await linearPull(t);
   open('ENG-5', { title: 'Crash on start', createdAt: '2026-11-21T10:00:00Z', creator: 'Ann' });
   open('ENG-4', { title: 'Already a task' });
@@ -194,7 +194,7 @@ test('a Linear board files an unnamed open issue of its project once, discussing
   const board = make('lin-all', { pull_issues: 'all' }, [{ id: 'T-1', title: 'feat: here', ticket: 'ENG-4', lane: 'todo' }]);
   assert.deepEqual((await board.poll()).failed, []);
   const pulled = board.items().find((i) => i.id === 'ENG-5');
-  assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', 'ENG-5', 'todo', 'discussing']);
+  assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', 'ENG-5', 'todo', 'backlog']);
   assert.deepEqual(board.items().map((i) => i.id), ['T-1', 'ENG-5'], 'a named, closed, other-project or other-team issue is skipped');
   assert.match(fs.readFileSync(path.join(board.dir, 'data', pulled.plan), 'utf8'), /Pulled in from Linear issue ENG-5, opened by Ann on 2026-11-21: https:\/\/linear\.app\/acme\/issue\/ENG-5/);
   assert.deepEqual(board.thread('lin-all/ENG-5').map((l) => l.text), ['Pulled in from Linear issue ENG-5']);

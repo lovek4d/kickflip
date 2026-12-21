@@ -19,8 +19,8 @@ function built({ item = {}, events = [], threads = {}, working = {} } = {}) {
 const card = (b) => b.items.find((i) => i.key === 'hub/T-1');
 const reply = { ts: '2026-11-09T10:05:00Z', who: 'claude', text: 'Here is what I understand…' };
 
-test("discussing is Todo's phase after new and triaging, before grilling", async () => {
-  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
+test("discussing is Todo's phase after new, triaging and backlog, before grilling", async () => {
+  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
 });
 
 test("a discussing card stays in Todo, never goes to In Review, and reads the owner's turn after the orchestrator's reply", async () => {
@@ -62,14 +62,14 @@ async function store() {
 // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md: a New card is sorted by item triage.
 const triage = (key, phase = 'discussing') => board('item', 'triage', key, '--title', 'fix(board): the footer', '--phase', phase, '--site', 'audit');
 
-test('reply on a triaged card is a message in its thread, the card discussing in Todo; a later reply goes on with it', async () => {
+test('reply on a triaged card is a message in its thread, the card in Backlog until the owner writes; a later reply goes on with it', async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
   const r =await board('reply', 'audit/T-1', '--text', 'The footer could fold into the sidebar.', '--title', 'feat: footer rethink', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
-  assert.deepEqual([t1().phase, t1().lane, t1().answered_at, t1().title], ['discussing', 'todo', undefined, 'feat: footer rethink']);
+  assert.deepEqual([t1().phase, t1().lane, t1().answered_at, t1().title], ['backlog', 'todo', undefined, 'feat: footer rethink']);
   const again = await board('reply', 'audit/T-1', '--text', 'Or stay as it is on desktop.', '--site', 'audit');
   assert.deepEqual([again.code, again.err], [0, '']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__T-1.jsonl')).filter((m) => !m.kind).map((m) => m.text), ['The footer could fold into the sidebar.', 'Or stay as it is on desktop.']);
@@ -77,27 +77,27 @@ test('reply on a triaged card is a message in its thread, the card discussing in
   assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /sorted \(grilling\)/);
 });
 
-test("item triage --phase discussing files a card discussing, and leaving it for grilling or prototyping owes the orchestrator's brief for the round", async () => {
+test("item triage --phase discussing files a card in Backlog, and leaving it for grilling or prototyping owes the orchestrator's brief for the round", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   const r = await triage('audit/T-1');
   assert.deepEqual([r.code, r.err], [0, '']);
-  assert.equal(t1().phase, 'discussing');
-  const before = new Date().toISOString();
+  assert.equal(t1().phase, 'backlog');
+  const before =new Date().toISOString();
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'prototyping', '--site', 'audit')).code, 0);
   assert.deepEqual([t1().phase, t1().briefs.map((b) => b.kind), t1().briefs[0].at >= before, t1().round_at], ['prototyping', ['prototype'], true, undefined]);
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'prototyping', '--site', 'audit')).code, 0);
   assert.equal(t1().briefs.length, 1, 'staying in the phase owes no second brief');
 });
 
-test('item add --phase discussing files a card discussing; ready still comes only from staging', async () => {
+test('item add --phase discussing files a card in Backlog; ready still comes only from staging', async () => {
   await store();
   const r = await board('item', 'add', 'audit/D1', '--relate', 'audit/A1', '--title', 'feat: talk it through', '--phase', 'discussing', '--text', 'First message.', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
-  assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'D1').phase, 'discussing');
+  assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'D1').phase, 'backlog');
   write(audit('data', 'D1.md'), '# D1\n');
-  assert.match((await board('item', 'set', 'audit/D1', '--phase', 'ready', '--size', 'small', '--site', 'audit')).err, /reads discussing, not staging/);
+  assert.match((await board('item', 'set', 'audit/D1', '--phase', 'ready', '--size', 'small', '--site', 'audit')).err, /reads backlog, not staging/);
 });
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
@@ -237,7 +237,7 @@ test('a card set to discussing, by item set or a reply, drops its unwritten brie
   await s.oweBrief(audit(), 'audit/T-1', 'grill');
   assert.equal(t1().briefs.length, 1);
   assert.equal((await triage('audit/T-1')).code, 0);
-  assert.deepEqual([t1().phase, t1().briefs], ['discussing', undefined]);
+  assert.deepEqual([t1().phase, t1().briefs], ['backlog', undefined]);
   await s.oweBrief(audit(), 'audit/T-1', 'grill');
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Settled.');
@@ -254,9 +254,9 @@ test("triage and a reply keep the brief an ask's request owes, whatever the phas
   const owed = () => (t1().briefs || []).map((b) => [b.kind, b.tap, b.brief]);
   assert.deepEqual(owed(), [['grill', true, undefined]]);
   assert.equal((await triage('audit/T-1')).code, 0);
-  assert.deepEqual([t1().phase, owed()], ['discussing', [['grill', true, undefined]]]);
+  assert.deepEqual([t1().phase, owed()], ['backlog', [['grill', true, undefined]]]);
   assert.equal((await board('reply', 'audit/T-1', '--text', 'Here is what I understand.', '--implement', '--site', 'audit')).code, 0);
-  assert.deepEqual([t1().phase, owed()], ['discussing', [['grill', true, undefined]]]);
+  assert.deepEqual([t1().phase, owed()], ['backlog', [['grill', true, undefined]]]);
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'grilling', '--site', 'audit')).code, 0);
   assert.deepEqual(owed(), [['grill', true, undefined]], 'the phase owes the same brief once');
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit')).code, 0);

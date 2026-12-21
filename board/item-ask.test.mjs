@@ -30,7 +30,7 @@ test("a builder's request carries its relations, so its Triaging card is born wi
   // Triage sorts it like any New task.
   const t = await board('item', 'triage', `audit/${card.id}`, '--site', 'audit', '--title', 'perf(board): cache the board config', '--phase', 'discussing');
   assert.equal(t.code, 0, t.err);
-  assert.equal(items().find((it) => it.id === card.id).phase, 'discussing');
+  assert.equal(items().find((it) => it.id === card.id).phase, 'backlog');
 });
 
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md

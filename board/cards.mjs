@@ -25,7 +25,7 @@ import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
-import { backInTodo, markRework } from './lane-of.mjs';
+import { backInTodo, CONVERSATION, conversation, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
 export { retryTicketMove } from './task-ticket.mjs';
@@ -725,7 +725,7 @@ export async function shownCard(site, key) {
 // The keys of the open cards the board draws: not finished (domain.mjs workItem's finished).
 export const openKeys = async (site) => new Set([...(await builtCards(site)).values()].filter((c) => !c.finished).map((c) => c.key));
 // Whether the card has left Todo: it is stored in another lane. A command writing the card's stored lane reads it; a
-// guard on the lane reads the card's (shownCard).
+// guard on the lane reads shownCard.
 export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
 // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-07-0700-staging-then-ready.md,
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md, docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a Todo
@@ -1074,8 +1074,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     // brief for its round, which the board launches the planner from.
     if (PLANNED.includes(phase) && item.phase !== phase) owe(item, plannerOfPhase(phase));
     left = leaveNew(item);
+    if (phase === 'discussing') phase = conversation(item);
     item.phase = phase;
-    if (phase === 'discussing') dropOwed(item, { keepAsked: triaged });
+    if (CONVERSATION.includes(phase)) dropOwed(item, { keepAsked: triaged });
     delete item.staged_at;
     delete item.unfiled;
     delete item.filed_held;
@@ -1474,20 +1475,20 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     await reopenCardTicket(site, key, ctx);
     return moved;
   }
-  // A staged or ready Todo card's Cancel takes it back to discussing, its Implement owed again, its ticket kept;
-  // a card in any other place or phase has nothing to cancel.
+  // A staged or ready Todo card's Cancel takes it back to its conversation, its Implement owed again, its ticket kept;
+  // any other card has nothing to cancel.
   if (kind === 'card-cancel') {
     if (item.lane !== 'todo' || !['staging', 'ready'].includes(item.phase)) return null;
     await appendCommand(site, key, { who: 'love', command: 'cancelled' });
     delete item.staged_at;
     delete item.ready_at;
-    item.phase = 'discussing';
+    item.phase = conversation(item);
     item.waits_on_owner = ownerMark(item, 'implement');
     await writeJSON(source.file, itemFile);
-    return 'discussing';
+    return item.phase;
   }
-  // A Done card waiting on its owner step, its release or the Next left on it closes on the owner's Done; any other card
-  // in Done has nothing to write.
+  // A Done card waiting on its owner step, its release or its Next closes on the owner's Done; any other has nothing
+  // to write.
   const stillOpen = kind === 'card-done' && Boolean(item.owner_step || item.release || nextLeft(item));
   if (!stillOpen && item.lane === 'done') return null;
   if (kind === 'card-done') return setItem(site, key, { done: true, force: true, ownerDone: true, ownerClosed: true, ...said });
@@ -1736,7 +1737,7 @@ export async function relatedKeys(site, key, value, flag) {
 export const UNSOURCED = 'a task you file names where it came from';
 // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: a split of a staged task, one the owner
 // approved, files straight into Todo as staging while the board's Automatically stage split tickets is on (autonomous.mjs
-// allowed); otherwise it files as a task of its own, discussing. parent is the split task's full key.
+// allowed); otherwise it files as a task of its own, in backlog. parent is the split task's full key.
 export const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'stage-splits');
 // A split of parent filed in the form the board doesn't take now: staged while its splits don't stage, or not while they do.
 async function refuseSplitForm(site, slug, parent, staged) {
@@ -2018,7 +2019,7 @@ export async function namedTickets(site) {
   return named;
 }
 // The hub's issue pull (tickets/issue-pull.mjs): under the tickets lock, so an issue the board is creating at ready is named
-// by its task before it is read, files each entry pick(named) returns, [{id, ticket, title, notes}], as a discussing task
+// by its task before it is read, files each entry pick(named) returns, [{id, ticket, title, notes}], as a backlog task
 // <id> in item file slug, its ticket linked. → {filed: [{key, entry}], failed: [message]}
 export const fileIssues = (site, slug, pick) => ticketWrite(site, async () => {
   const filed = [], failed = [];
@@ -2035,7 +2036,7 @@ export const fileIssues = (site, slug, pick) => ticketWrite(site, async () => {
 // A fork's hub (hub/upstream-merge.mjs) files the task that merges upstream's release tag v<version>, already fetched
 // into the checkout, as a large task in item file slug, marked upstream_merge: v<version> so its land keeps the merge
 // commit (commitRefs). ready (the hub's auto update box): it is staged and readied at once, so the pull builds it;
-// otherwise it is discussing and marked waiting on the owner's Implement. → its key
+// otherwise it waits in backlog on the owner's Implement. → its key
 export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite(site, async () => {
   const tag = `v${version}`;
   const notes = [
@@ -2121,7 +2122,7 @@ async function ticketOriginal(site, itemFile, ticket, options) {
 // (docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md); split, a split of that Parent, copies its gates.
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md: phase files the card at once, with
 // relate its Related to. docs/adr/2026-11-06-1700-a-boards-lessons-live-in-the-product.md: with intake and a site, phase
-// is required, so no card an agent adds reads New; a card added with no phase starts discussing. filed is the
+// is required, so no card an agent adds reads New; discussing, or no phase, files it in backlog. filed is the
 // orchestrator's item add on a board, which names where the task came from, links the tasks it names and writes the
 // task's notes in the lead sections.
 async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false }, options) {
@@ -2154,8 +2155,7 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   if (intake && site && phase === undefined && !hold) fail('item add files a task on a board: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later');
   // A card an agent files stands alone from the start; an ask-born card starts from the ask's text instead.
   if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone; a split takes its slice of the parent\'s proposed split');
-  // A title is a PR's title and a commit's subject, so its refs are written in full
-  // (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md).
+  // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md
   const titled = refs && title !== undefined ? fillRefs(title, refs) : title;
   const proposes = await refuseSecondProposal(site, titled);
   const tags = tag === undefined ? [] : await liveTagsNamed(needSite(site, 'item add --tag'), tag);
@@ -2195,10 +2195,10 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   if (dry) return { file: source.file, key: undefined, lines: [] };
   if (ask) item.from_ask = ask;
   if (pulled) item.ticket_pulled = true;
-  // docs/adr/2026-11-15-1000-every-new-ticket-starts-discussing.md: a task added with no phase, held or not, starts discussing.
+  // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
   const opened = phase === undefined && !ask && Boolean(site);
-  if (phase !== undefined) item.phase = phase;
-  else if (opened) item.phase = 'discussing';
+  if (phase === 'discussing' || opened) item.phase = 'backlog';
+  else if (phase !== undefined) item.phase = phase;
   if (phase === 'staging') item.staged_at = created;
   if (PLANNED.includes(phase)) owe(item, plannerOfPhase(phase));
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: an id in the source's own form names the ticket to link.

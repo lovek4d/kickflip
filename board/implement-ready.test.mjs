@@ -203,7 +203,7 @@ test('reply and thread --implement mark the phase and lane they were set in; thr
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
   await board('reply', 'audit/T-1', '--text', 'Tap Implement.', '--implement', '--site', 'audit');
-  assert.deepEqual([t1().waits_on_owner.phase, t1().waits_on_owner.lane], ['discussing', t1().lane]);
+  assert.deepEqual([t1().waits_on_owner.phase, t1().waits_on_owner.lane], ['backlog',t1().lane]);
   await s.clearOwnerWait(audit(), 'audit/T-1');
   for (const [phase, words] of [['staging', 'already staged'], ['ready', 'already ready']]) {
     setT1({ phase });

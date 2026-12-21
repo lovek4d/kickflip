@@ -23,7 +23,7 @@ async function store() {
 const ask = (text, request) => ({ id: 'a1', ts: '2026-12-04T10:00:00Z', kind: 'ask', data: { text, ...(request ? { request } : {}) } });
 
 test('researching is a Todo phase after prototyping, and its planner reads researching', () => {
-  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
+  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
   assert.equal(PLANNER_WORD.research, 'researching');
 });
 

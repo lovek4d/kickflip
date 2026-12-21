@@ -11,6 +11,7 @@ import { plans, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside, 
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
+import { CONVERSATION, talk } from './lane-of.mjs';
 import { builtCards } from './snapshot.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
 import { hasPR } from '../shared/card-prs.mjs';
@@ -664,8 +665,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }
 
-// Whether a Send leaves the card stageable: unstarted, with no PR, no planner or build running, no question open and a
-// take picked on its prototypes.
+// Whether the card is stageable: unstarted, with no PR, planner or build running, no question open and a take picked.
 async function stageable(site, key) {
   const { source, item } = await loadItem(site, key);
   if (leftTodo(item) || hasPR(item) || item.pushed) return false;
@@ -689,11 +689,12 @@ async function stage(site, key, sendId) {
   await writeJSON(source.file, itemFile);
   await appendCommand(site, key, { command: 'staged', sendId, ts: at });
 }
-// Returns the card to its conversation, with a "Marked as discussing" status line when it newly moves there.
+// Returns the card to discussing, with a "Marked as discussing" line when it newly moves there.
 export async function discuss(site, key) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (item.phase === 'discussing') return;
   leaveNew(item);
+  talk(item);
   item.phase = 'discussing';
   await writeJSON(source.file, itemFile);
   await appendCommand(site, key, { command: 'discussing' });
@@ -809,15 +810,15 @@ export function dropOwed(item, { keepAsked = false } = {}) {
   item.briefs = item.briefs.filter((b) => b.brief || (keepAsked && b.tap));
   if (!item.briefs.length) delete item.briefs;
 }
-// The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a
-// discussing or ready Todo card moves to a planner's phase; a staged card is left as it is
+// The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a Todo
+// card in conversation or ready moves to a planner's phase; a staged card is left as it is
 // (docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md). One that runs beside the card's
 // work (agent-kinds.mjs runsBeside) moves no phase.
 export async function planAgain(site, key, kind, ask = {}) {
   const { source, itemFile, item } = await loadItem(site, key);
   const { lane } = await shownCard(site, key);
   if (lane === 'done' || item.phase === 'staging') return;
-  if (!runsBeside(kind, lane) && ['discussing', 'ready'].includes(item.phase)) {
+  if (!runsBeside(kind, lane) && [...CONVERSATION, 'ready'].includes(item.phase)) {
     item.phase = PLANNER_PHASE[kind];
     delete item.staged_at;
   }

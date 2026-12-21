@@ -83,7 +83,7 @@ test('an id that names no message the owner wrote on the task is refused and wri
   assert.match((await implement(key, other.ask)).err, /--quote e\d+ must name a message the owner wrote on/, "another task's message");
   assert.match((await board('item', 'implement', key, '--note', words, '--site', 'audit')).err, /--note/);
   assert.equal(stored(key), before);
-  assert.equal(item(other.key).phase, 'discussing');
+  assert.equal(item(other.key).phase, 'backlog');
 });
 
 test('the owner\'s own message from outside, with no sender named, counts', async () => {

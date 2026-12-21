@@ -1,9 +1,9 @@
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
 // Pull in issues: on a board whose Pull in issues is assigned or all (board/settings.mjs settingsOf pull_issues), the hub's
-// GitHub poll files each open issue on the board's repo that no task names as a discussing GH-<n> task, and wakes the
+// GitHub poll files each open issue on the board's repo that no task names as a backlog GH-<n> task, and wakes the
 // orchestrator to sort it. The issues ride the poll's one GraphQL query (hub/pr-report.mjs fetchPRs), its newest
 // ISSUES_LISTED per repo. A board on Linear pulls the open issues of its Linear project the same way, read by the same
-// poll through Hub's Linear key (linear.mjs openIssues), filed as a discussing task keyed by the issue's identifier
+// poll through Hub's Linear key (linear.mjs openIssues), filed as a backlog task keyed by the issue's identifier
 // (docs/adr/2026-11-28-0330-a-linear-board-pulls-in-open-issues-of-its-project.md).
 import { fetchPRs, ISSUES_LISTED, openIssueNumbers } from '../hub/pr-report.mjs';
 import { appendEvent, listBoards } from '../hub/boards.mjs';

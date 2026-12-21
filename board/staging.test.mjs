@@ -106,7 +106,7 @@ test('an ask routed from a Slack @kickflip always discusses first, even with an 
   assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', '--size', 'small')).err, /w\/A1 is still in New/);
   assert.equal(item().phase, undefined);
   assert.equal((await board('item', 'triage', 'w/A1', '--site', 'orch', '--title', 'fix(board): header', '--phase', 'discussing')).code, 0);
-  assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', '--size', 'small')).err, /reads discussing, not staging/);
+  assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', '--size', 'small')).err, /reads backlog, not staging/);
   setState({ phase: 'staging', staged_at: '2026-11-06T10:05:00.000Z', size: 'small' });
   const r = await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', '--text', 'Discussed with Ann.');
   assert.equal(r.code, 0, r.err);

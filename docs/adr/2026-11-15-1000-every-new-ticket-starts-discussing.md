@@ -1,5 +1,7 @@
 # Every new ticket starts discussing
 
+Amended by [A filed task waits in Backlog until the owner writes on it](2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md): a new ticket starts in Backlog.
+
 The board grilled every card that arrived in Todo (`arrivalsOf`, `launchArrivals`). Since asks sort to discussing and `item add` on a board needs a phase, the cards left to reach it were few: cards added with no phase, cards filed held, and cards a ticket source or another board brought in. The owner (T-213, 11/12): "Do let me know on whether arrival grill code can be thrown out."
 
 - **A card with no phase starts discussing.** `item add` with no `--phase` (held or not, on a board) files the card discussing and writes a `discussing-start` line saying where it came from (its Parent, else that it was filed with no phase). A card filed held keeps its hold and no longer waits New for an unhold.

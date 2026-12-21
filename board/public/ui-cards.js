@@ -413,12 +413,12 @@
     return `<span class="card-owner-block" title="${esc(title)}">${esc(d ? `blocked until ${heldUntilWords(e.until)}` : 'blocked')}</span>`;
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
-  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey while it waits on the orchestrator's
-  // sort (triaging) or a planner or machine (discussing, grilling, prototyping, researching), orange while it waits on the owner, green once it can go, purple once merged.
+  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey until the owner's Implement (triaging,
+  // backlog, discussing, a planner's), orange once staged, green once it can go, purple once merged.
   // In Progress shows its phase only as its progress bar, and In Review only draft: its reviewer chips and
   // Next line say what else it waits on. The word shows whether the card is blocked or not; those words follow it.
   const PHASE_LOOK = {
-    new: ['new', 'info'], triaging: ['triaging', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
+    new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
     draft: ['draft', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };

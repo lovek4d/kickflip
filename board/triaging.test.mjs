@@ -62,7 +62,7 @@ test('nothing writes to a Triaging task until item triage sorts it into its phas
     const phase = ['discussing', 'grilling'][n];
     const r = await board('item', 'triage', key, '--title', 'fix(board): sorted', '--phase', phase, '--site', 'audit');
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual([item(key).phase, Boolean(item(key).sorted_at)], [phase, true]);
+    assert.deepEqual([item(key).phase, Boolean(item(key).sorted_at)], [['backlog', 'grilling'][n], true]);
     assert.match((await board('item', 'triage', key, '--title', 'fix(board): again', '--phase', 'discussing', '--site', 'audit')).err, /is sorted/);
   }
   assert.notEqual((await board('item', 'set', keys[0], '--phase', 'triaging', '--site', 'audit')).code, 0);

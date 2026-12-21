@@ -10,7 +10,10 @@ import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
 import { BoardError } from './checks.mjs';
-import { cardName } from './cards.mjs';
+import { cardName, readThreadLog, threadFile } from './cards.mjs';
+import { settleConversation, talk } from './lane-of.mjs';
+import { shownEvents } from './snapshot.mjs';
+import { ownerTalk } from './talked.mjs';
 import { runningLand } from './land-marker.mjs';
 import { waitsToLand } from './land-records.mjs';
 import { moveLand } from './land-state.mjs';
@@ -42,7 +45,35 @@ export const MIGRATIONS = [
   { id: 'triaging', scope: 'board', run: ({ site }) => triageAsks(site) },
   { id: 'stored-state', scope: 'board', run: ({ site }) => storeState(site) },
   { id: 'rereview-asks', scope: 'board', run: ({ site }) => storeRereviews(site) },
+  { id: 'backlog', scope: 'board', run: ({ site }) => fileInBacklog(site) },
 ];
+
+// [A filed task waits in Backlog until the owner writes on it](../docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md)
+// Each open task the owner wrote on, or whose planner's round took it back to discussing (its thread's command line),
+// stores since when; so does one filed before the oldest event the log keeps, which can't say. Every other one that
+// reads discussing reads backlog. → a line per file with tasks moved
+async function fileInBacklog(site) {
+  const events = await shownEvents(site);
+  const oldest = events[0]?.ts ?? '';
+  const talkedAt = await ownerTalk(site, events);
+  const lines = [];
+  for (const { slug, file } of await itemSources(site)) {
+    const since = new Map();
+    for (const item of (await readPlain(file).catch(() => ({ items: [] }))).items ?? []) {
+      if (item.lane === 'done') continue;
+      const round = (await readThreadLog(threadFile(site, `${slug}/${item.id}`))).find((m) => m.command === 'discussing');
+      since.set(item.id, item.talked_at ?? talkedAt(slug, item) ?? round?.ts ?? (item.created < oldest ? item.created : undefined));
+    }
+    if (!since.size) continue;
+    const moved = await editJSON(file, (itemFile) => itemFile.items.filter((item) => {
+      if (!since.has(item.id)) return false;
+      if (since.get(item.id)) { talk(item, since.get(item.id)); return false; }
+      return settleConversation(item);
+    }).map((item) => item.id), { told: false });
+    if (moved.length) lines.push(`${path.basename(file)}: ${moved.join(', ')} to Backlog`);
+  }
+  return lines;
+}
 
 // [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
 // Each card still in New whose ask no person sent reads Triaging, as it would be filed now. → a line per file changed

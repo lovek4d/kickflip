@@ -32,8 +32,31 @@ export function laneOf(item, pr, running, checking, pushed, reopened, skipDraft,
   return pr || busy ? 'progress' : 'todo';
 }
 
+// [A filed task waits in Backlog until the owner writes on it](../docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md)
+// The two Todo phases of a card with no planner that is not yet staged, and the one it reads: discussing once the owner
+// wrote on it or a planner's round on it finished (talked_at), which nothing undoes, else backlog.
+export const CONVERSATION = ['backlog', 'discussing'];
+/** @param {{talked_at?: string}} item */
+export const conversation = (item) => (item.talked_at ? 'discussing' : 'backlog');
+// Moves item from its other conversation phase to the one it reads, in every field that holds a phase: its own, the
+// one it returns to Todo in, and those its owner mark and its triage were made in, so neither lapses. → whether any moved
+/** @param {any} item */
+export function settleConversation(item) {
+  const to = conversation(item);
+  const held = [[item, 'phase'], [item, 'todo_phase'], [item.waits_on_owner, 'phase'], [item.triaged, 'phase']]
+    .filter(([holder, field]) => holder && holder[field] !== to && CONVERSATION.includes(holder[field]));
+  for (const [holder, field] of held) holder[field] = to;
+  return held.length > 0;
+}
+// Records that the card has been talked about since `at`.
+/** @param {any} item @param {string} [at] */
+export function talk(item, at = new Date().toISOString()) {
+  item.talked_at ??= at;
+  settleConversation(item);
+}
+
 // The phase a card stored past Todo takes when it comes back: the one it left Todo in (todo_phase, cards.mjs placeIn).
-// A card that left before that was kept reads ready when it was readied, else discussing, where the owner's Implement
-// is asked for.
-/** @param {{todo_phase?: string, ready_at?: string}} item */
-export const backInTodo = (item) => item.todo_phase ?? (item.ready_at ? 'ready' : 'discussing');
+// A card that left before that was kept reads ready when it was readied, else its conversation phase, where the owner's
+// Implement is asked for.
+/** @param {{todo_phase?: string, ready_at?: string, talked_at?: string}} item */
+export const backInTodo = (item) => item.todo_phase ?? (item.ready_at ? 'ready' : conversation(item));

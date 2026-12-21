@@ -5,7 +5,7 @@ import { fail } from './checks.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: item split files a whole split in one call, each
-// slice as item add would (staged while the Parent's split stages, else discussing), with --chain each blocked by the one
+// slice as item add would (staged while the Parent's split stages, else in backlog), with --chain each blocked by the one
 // before, then closes the Parent into them, as a split close (setItem's splitInto). into: [{title, notesFrom}].
 // [A split refuses before it files anything](../docs/adr/2026-12-14-0145-a-split-refuses-before-it-files-anything.md).
 // refs, the --ref values, are one set the slices' notes place between them
