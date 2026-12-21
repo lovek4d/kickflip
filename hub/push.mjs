@@ -354,7 +354,8 @@ export class PushKindError extends Error {}
 export const pushKindError = (kind) => (PUSH_KINDS.includes(kind) ? null
   : `a push needs --kind ${PUSH_KINDS.join('|')}${kind === undefined || kind === true ? '' : `, not "${kind}"`}; news goes on the board, not in a push`);
 
-// message: as for sendAll. kind: one of PUSH_KINDS, else it throws a PushKindError and nothing is sent or queued.
+// message: as for sendAll, with replies, the count of replies its body names, which a queued push keeps.
+// kind: one of PUSH_KINDS, else it throws a PushKindError and nothing is sent or queued.
 // unseen: news of a board, such as a task done or the board idle, which goes only while the owner isn't looking at it.
 // Returns {noDevice: true} with nothing sent or queued when no device has subscribed;
 // {dropped: true}, with nothing sent or queued, for any push while notifications are off;
@@ -381,7 +382,8 @@ export async function deliver(message, { kind, urgent = false, immediate = false
     if (urgent) return { sent: results };
     sendFailed = true;
   }
-  const item = { id: crypto.randomUUID(), ...msg, kind, queuedAt: at.toISOString() };
+  const replies = Number(message.replies) || undefined;
+  const item = { id: crypto.randomUUID(), ...msg, kind, replies, queuedAt: at.toISOString() };
   const queued = await withQueueLock(home, () => {
     const q = readQueue(home);
     const kept = item.tag ? q.items.filter((i) => i.tag !== item.tag) : q.items;
@@ -394,7 +396,7 @@ export async function deliver(message, { kind, urgent = false, immediate = false
   return { queued: { ...queued, count: status.count, nextFlushAt: status.nextFlushAt, held, hold: h, sendFailed } };
 }
 
-// Sets the body of the queued push with this tag to revise(its body), and its url to `url` when given; sends
+// Sets the body of the queued push with this tag to revise(its replies count), and its url to `url` when given; sends
 // nothing. Returns the new body, or null when no push with the tag is queued, so a push already sent stays as it went out.
 export async function reviseQueued(tag, revise, url) {
   const home = os.homedir();
@@ -403,7 +405,7 @@ export async function reviseQueued(tag, revise, url) {
     const q = readQueue(home);
     const item = q.items.find((i) => i.tag === tag);
     if (!item) return null;
-    item.body = revise(item.body || '');
+    item.body = revise(item.replies);
     if (url) item.url = url;
     writePrivate(queueFile(home), q);
     return item.body;

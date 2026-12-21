@@ -142,8 +142,8 @@ test('a busy host holds a build or lander of every kind, lets a planner through,
   assert.match(pauseReasonFor(gate({ claude: reading(20), codex: reading(20, 92), machine: busy }), 'codex'), /^Codex is paused/);
   const f = fixture(t);
   assert.deepEqual(readUsageGate({ home: f.home, now }).machine, { state: 'normal', reason: null });
-  f.write('machine-state.json', { state: 'busy', reason: 'load high', since: new Date(now).toISOString(), at: new Date(now).toISOString() });
-  assert.deepEqual(readUsageGate({ home: f.home, now }).machine, { state: 'busy', reason: 'load high', since: new Date(now).toISOString() });
+  f.write('machine-state.json', { state: 'busy', cause: 'load high',reason: 'load high', since: new Date(now).toISOString(), at: new Date(now).toISOString() });
+  assert.deepEqual(readUsageGate({ home: f.home, now }).machine, { state: 'busy', cause: 'load high',reason: 'load high', since: new Date(now).toISOString() });
 });
 
 test('a Forever manual pause lasts until it is lifted and says so', () => {

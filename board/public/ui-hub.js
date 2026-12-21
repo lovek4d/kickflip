@@ -69,13 +69,14 @@
       + `<p class="u-share-desc">${off ? 'Off: work keeps going until usage runs out.' : `Claude’s new work waits when either window passes this, and resumes at that window’s reset; Codex hands its work to ${builder} implementers.`}</p></div>`;
   }
 
-  // This device's notifications (hub-kit.js device): state is {title, sub, action: {label, act, quiet, busy}} or null
-  // while unknown, which keeps the row hidden. A busy action waits (ui.js BUSY) while it turns on or tests.
+  // This device's notifications (hub-kit.js device): state is {title, sub, pushes: 'on' | 'off' where this device
+  // can take pushes, action: {label, act, quiet, busy}} or null while unknown, which keeps the row hidden. A busy
+  // action waits (ui.js BUSY) while it turns on or tests.
   function deviceRow(state, { compact = false } = {}) {
     if (!state) return `<div class="row" id="push" hidden>${tile('bell', 'var(--accent)')}</div>`;
     const a = state.action;
     const button = a ? `<button type="button" class="${a.quiet ? 'btn quiet' : 'btn'}" data-device="${esc(a.act)}"${a.busy ? BoardUI.BUSY : ''}>${esc(a.label)}</button>` : '';
-    return `<div class="row" id="push">${tile('bell', state.action?.act === 'test' ? 'var(--color-success)' : 'var(--accent)')}<span class="body"><span class="text"><span class="title">${esc(state.title)}</span>${compact ? '' : `<span class="sub">${esc(state.sub)}</span>`}</span>${compact && state.title === 'This device' ? `<span class="val">${state.sub?.startsWith('On') ? 'On' : 'Off'}</span>` : ''}${button}</span></div>`;
+    return `<div class="row" id="push">${tile('bell', state.action?.act === 'test' ? 'var(--color-success)' : 'var(--accent)')}<span class="body"><span class="text"><span class="title">${esc(state.title)}</span>${compact ? '' : `<span class="sub">${esc(state.sub)}</span>`}</span>${compact && state.pushes ? `<span class="val">${state.pushes === 'on' ? 'On' : 'Off'}</span>` : ''}${button}</span></div>`;
   }
 
   // The Codex share control: codex is hub/views.mjs hubView's codex, and its form posts to /_hub/settings/codex, which

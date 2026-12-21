@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { namesKickflip } from './codeword.mjs';
+import { saidIn } from './review-words.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON } from './boards.mjs';
@@ -299,17 +300,12 @@ async function linkHandPRs(board, open, failed) {
   return out;
 }
 
-// [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md):
-// what a review's body says once the boilerplate a review bot wraps its findings in is gone (Codex's heading, its
-// "automated review suggestions" and "Reviewed commit" lines, a <details> block, an HTML comment): '' when that is all.
-const BOILERPLATE = [/<details>[\s\S]*?<\/details>/gi, /<!--[\s\S]*?-->/g, /^#+ .*codex review.*$/gim, /^here are some automated review suggestions.*$/gim, /^\*\*reviewed commit:\*\*.*$/gim];
-const bodyOf = (e) => (e.kind === 'review' ? BOILERPLATE.reduce((s, re) => s.replace(re, ''), e.body || '') : e.body || '').trim();
 // An inline finding's title: its first line with words once badges, tags and emphasis are gone, or ''.
 const titleOf = (body) => String(body || '').split('\n').map((l) => l.replace(/!\[[^\]]*\]\([^)]*\)|<[^>]+>|\*\*|__/g, '').trim()).find(Boolean) || '';
 
 // '' for an empty or boilerplate plain review: its inline comments have their own lines.
 function lineText(event) {
-  const body = bodyOf(event);
+  const body = saidIn(event);
   const verdict = event.kind === 'review' && { APPROVED: 'Approved.', CHANGES_REQUESTED: 'Changes requested.' }[event.state];
   return [verdict, body].filter(Boolean).join(' ');
 }
@@ -319,12 +315,12 @@ function lineText(event) {
 // waits sheet, and kickflip when its whole text names the codeword, the only comment words may go back to
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // A review's inline comments (findings) wait in its one wait, which reads its body, else its first finding's title.
-const waitsOnUs = (e, findings) => findings.length > 0 || (Boolean(bodyOf(e)) && !(e.kind === 'review' && e.state === 'APPROVED'));
+const waitsOnUs = (e, findings) => findings.length > 0 || (Boolean(saidIn(e)) && !(e.kind === 'review' && e.state === 'APPROVED'));
 const WORDS = 120;
 function queued(e, findings, { who, link, p }) {
   const titled = findings.map((f) => titleOf(f.body)).find(Boolean);
   const count = `${e.who === 'codex' ? 'Codex review' : 'Review'}: ${findings.length} finding${findings.length === 1 ? '' : 's'}`;
-  const said = (bodyOf(e) || titled || count).replace(/\s+/g, ' ').trim();
+  const said = (saidIn(e) || titled || count).replace(/\s+/g, ' ').trim();
   const words = said.length > WORDS ? `${said.slice(0, WORDS - 1).trimEnd()}…` : said;
   return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who: who === 'love' ? 'You' : who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}),
     ...(findings.length ? { findings: findings.map((f) => ({ id: f.id, url: f.url, ...(f.in_reply_to ? { in_reply_to: f.in_reply_to } : {}) })) } : {}),

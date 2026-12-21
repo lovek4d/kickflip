@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HUB_LINES, TONES, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubLine, hubText, detailOf, fit, lineFault, lineOf, ranFor } from './hub-lines.mjs';
+import { HUB_LINES, TONES, keptInputs, saysSame, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubLine, hubText, detailOf, fit, lineFault, lineOf, ranFor } from './hub-lines.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { boardCss as css } from './board-css.mjs';
@@ -89,6 +89,18 @@ test("a line naming a PR, issue or ticket holds it as {refN} with the ref stored
   assert.deepEqual(hubLine('held-ended'), { text: 'Hold ended', refs: [] });
   // The length rule reads the words with each ref in full.
   assert.throws(() => hubLine('ci-passed', { pr: { type: 'pr', project: `o/${'r'.repeat(60)}`, id: 1 } }), /runs to 1\d\d characters, past 100/);
+});
+
+// [The page and the board compare stored fields, never drawn words](../docs/adr/2026-12-21-0125-the-page-and-the-board-compare-stored-fields-never-drawn-words.md)
+test('a line written once per change keeps its inputs, which say whether the next is the same whatever its words', () => {
+  const line = (kind, inputs) => ({ line: kind, text: 'Any words', ...keptInputs(kind, inputs) });
+  const held = line('held', { words: 'host busy' });
+  assert.equal(saysSame(held, 'held', { words: 'host busy' }), true);
+  assert.equal(saysSame(held, 'held', { words: 'usage pause' }), false);
+  assert.equal(saysSame(line('host-busy', {}), 'planner-held', {}), false);
+  assert.equal(saysSame(line('host-busy', {}), 'host-busy', {}), true);
+  assert.equal(saysSame(undefined, 'host-busy', {}), false);
+  assert.deepEqual(keptInputs('merged', { prs: [] }), {}, 'a line written every time keeps none');
 });
 
 test('a run that died reads "ended after", how long it ran, and a launch that never ran reads "Couldn\'t start"', () => {

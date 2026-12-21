@@ -203,8 +203,9 @@
 //               --no-restart leaves the hub running on its old code (the hub pulls this way, then restarts itself).
 //               A clone refuses (exit 2); update it with git pull
 //   kickflip push --kind action|prompt|fault|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>]
-//               [--now | --urgent] [--unseen]
+//               [--now | --urgent] [--unseen] [--replies <n>]
 //               notify every device that turned on notifications on the Hub page; a tap opens --url.
+//               --replies is the count of replies the body names, kept on a queued push.
 //               --kind says what waits on the owner (../hub/push.mjs PUSH_KINDS): action, a card's Action needed
 //               appearing or changing; prompt, a background session's prompt; fault, something only the owner
 //               can fix; reminder, a push the owner asked for in words. A push without one is refused (exit 2):

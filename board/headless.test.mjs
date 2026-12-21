@@ -1338,6 +1338,20 @@ test("a pause leaves a bumped task's Implement tap ready, busy host or not, and 
   assert.deepEqual(b.thread('U1').map((m) => m.line), ['build-refused', 'refusal-cleared', 'held']);
 });
 
+test('the pull refuses a ready task for its title once, whatever its refusal line reads', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'T2', title: 'Untitled work', phase: 'ready', size: 'large' }]);
+  const { board } = await b.start();
+  board.minute();
+  await board.settled();
+  const refusals = () => b.thread('T2').filter((m) => m.line === 'build-refused');
+  assert.equal(refusals().length, 1);
+  fs.writeFileSync(path.join(b.data, 'threads', 't__T2.jsonl'), `${JSON.stringify({ ...refusals()[0], text: 'Reworded' })}\n`);
+  board.minute();
+  await board.settled();
+  assert.deepEqual(refusals().map((m) => m.text), ['Reworded']);
+  assert.equal(b.runs.length, 0);
+});
+
 test('a bad title still refuses an Implement tap on a busy host', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'T1', title: 'Untitled work', phase: 'staging', size: 'large' }]);
   hostBusy(b.home);

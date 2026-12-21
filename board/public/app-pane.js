@@ -49,18 +49,20 @@ BoardView.part((B) => {
   // A blocked card's tone: blue, or orange while it also carries Action needed
   // ([blocked and staged read blue](docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md)).
   const blockedTone = (it) => (it.action ? 'notice' : 'info');
-  // An In Progress card's tone and word.
+  // An In Progress card's state: kind, the part of the lane's tally it counts in, and its row's tone and word.
   function buildState(it) {
+    const { builder } = it;
     const fault = faultOf(it);
-    if (fault) return ['danger', fault];
-    if (it.blocked) return [blockedTone(it), it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked'];
-    if (it.builder?.pause?.paused) return ['quiet', 'Paused'];
-    if (it.landLine) return ['notice', 'Landing'];
-    if (it.waitsOn === 'checking' || (!it.builder && globalThis.BoardUI.shownWait(it))) return ['notice', 'Checking'];
+    if (fault) return { kind: 'blocked', tone: 'danger', word: fault };
+    if (it.blocked) return { kind: 'blocked', tone: blockedTone(it), word: it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked' };
+    if (builder?.pause?.paused) return { kind: 'paused', tone: 'quiet', word: 'Paused' };
+    if (it.landLine) return { kind: 'landing', tone: 'notice', word: 'Landing' };
+    if (it.waitsOn === 'checking' || (!builder && globalThis.BoardUI.shownWait(it))) return { kind: 'building', tone: 'notice', word: 'Checking' };
     // A landing build's word says what its land does (domain.mjs builderOf landingOf): red once it failed.
-    if (it.builder?.failed) return ['danger', it.builder.word];
-    if (it.builder) return ['notice', it.builder.word || (it.builder.phase ? capital(it.builder.phase) : 'Starting')];
-    return ['quiet', 'Stopped'];
+    if (builder?.failed) return { kind: 'blocked', tone: 'danger', word: builder.word };
+    if (builder?.word) return { kind: 'landing', tone: 'notice', word: builder.word };
+    if (builder) return { kind: builder.phase === 'landing' ? 'landing' : 'building', tone: 'notice', word: builder.phase ? capital(builder.phase) : 'Starting' };
+    return { kind: 'paused', tone: 'quiet', word: 'Stopped' };
   }
   const today = (iso) => Boolean(iso) && new Date(iso).toDateString() === new Date().toDateString();
   const merged = (it) => it.phase === 'merged';
@@ -73,7 +75,7 @@ BoardView.part((B) => {
   // A card's colour on its lane's mark.
   function cardTone(it) {
     if (faultOf(it)) return 'danger';
-    if (it.lane === 'progress') return buildState(it)[0];
+    if (it.lane === 'progress') return buildState(it).tone;
     if (it.blocked) return blockedTone(it);
     if (it.lane === 'review') return 'info';
     if (it.lane === 'todo' && box('ready')(it)) return 'success';
@@ -85,10 +87,7 @@ BoardView.part((B) => {
     const n = (match) => cards.filter(match).length;
     if (laneId === 'todo') return tally([[n(box('ready')), 'ready'], [n((it) => it.phase === 'triaging'), 'triaging'], [n((it) => it.phase === 'backlog'), 'backlog'], [n(discussing), 'discussing'], [n(box('blocked')), 'blocked']]);
     if (laneId === 'progress') {
-      const kinds = cards.map((it) => {
-        const [tone, word] = buildState(it);
-        return tone === 'danger' || it.blocked ? 'blocked' : word === 'Landing' || it.builder?.word ? 'landing' : tone === 'quiet' ? 'paused' : 'building';
-      });
+      const kinds = cards.map((it) => buildState(it).kind);
       return tally(['building', 'landing', 'blocked', 'paused'].map((kind) => [kinds.filter((k) => k === kind).length, kind]));
     }
     if (laneId === 'review') return tally([[cards.length, 'to review']]);
@@ -112,18 +111,17 @@ BoardView.part((B) => {
   function glanceHtml(d, items) {
     const lanes = B.LANES.map((lane) => {
       const all = items.filter((it) => it.lane === lane.id);
-      const { count } = B.laneCards(d, lane.id, items);
-      const empty = count === '0';
+      const { count, empty } = B.laneCards(d, lane.id, items);
       return `<button type="button" class="glance-row glance-lane${empty ? ' empty' : ''}" id="glance-lane-${lane.id}" data-glance-lane="${lane.id}">${mark(highest(all.map(cardTone)))}<span class="glance-text"><span class="glance-name">${lane.name}</span><span class="glance-detail">${esc(breakdown(lane.id, all))}</span></span><span class="glance-end">${count}</span></button>`;
     }).join('');
     const started = (it) => String(it.builder?.at || it.laneSince || '');
     const building = items.filter((it) => it.lane === 'progress').map((it) => ({ it, state: buildState(it) }))
-      .sort((a, b) => RANK.indexOf(a.state[0]) - RANK.indexOf(b.state[0]) || started(a.it).localeCompare(started(b.it)));
+      .sort((a, b) => RANK.indexOf(a.state.tone) - RANK.indexOf(b.state.tone) || started(a.it).localeCompare(started(b.it)));
     const landedAll = items.filter(doneToday).sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)));
     const landed = landedAll.slice(0, landedShown);
     const fresh = washed([...building.map(({ it }) => `b:${it.key}`), ...landed.map((it) => `l:${it.key}`)]);
     const row = (block, it, tone, word, cls = '', at = '') => `<button type="button" class="glance-row${cls}${fresh(`${block}:${it.key}`) ? ' fresh' : ''}" id="glance-${block}-${esc(it.key)}" data-glance-open="${esc(it.key)}">${mark(tone)}<span class="glance-text"><b>${esc(it.ref || '')}</b>${refText(it.title, B.links(it.key))}</span><span class="glance-end ${tone}">${esc(word)}${at ? ` <span data-ago="${esc(at)}">${esc(BoardUI.ago(at))}</span>` : ''}</span></button>`;
-    const buildingRows = building.map(({ it, state: [tone, word] }) => row('b', it, tone, word)).join('');
+    const buildingRows = building.map(({ it, state: { tone, word } }) => row('b', it, tone, word)).join('');
     const moreRow = (id, words) => `<button type="button" class="glance-row glance-more" id="${id}" data-glance-landed="${id}"><span class="glance-text">${words}</span></button>`;
     const doneRows = landed.map((it) => {
       const [tone, word] = closedToday(it) ? ['quiet', 'closed'] : merged(it) ? ['merged', 'merged'] : ['success', 'landed'];

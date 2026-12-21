@@ -51,4 +51,5 @@ reading only.
 - **The hook parses the shell commands in the transcript**, as it did. It is the reading of free text this removes, and
   each new way to spell a command needed a new case.
 - **Left as they are**: a command's own argument checks, and comparing a whole line with the last one to keep from writing
-  it twice. Neither reads what the words mean.
+  it twice. Neither reads what the words mean. The comparing has since moved to stored fields
+  ([The page and the board compare stored fields, never drawn words](2026-12-21-0125-the-page-and-the-board-compare-stored-fields-never-drawn-words.md)).

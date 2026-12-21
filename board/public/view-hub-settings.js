@@ -266,12 +266,11 @@
         }
       }
 
-      // hub-kit.js device() titles its row 'This device' only where this device can take pushes.
+      // Whether pushes are on here, or why this device can't take them (hub-kit.js device).
       function deviceSummary() {
         const d = device.state('');
         if (!d) return '';
-        if (d.title !== 'This device') return d.title;
-        return d.sub?.startsWith('On') ? 'This device on' : 'This device off';
+        return d.pushes ? `This device ${d.pushes}` : d.title;
       }
 
       function closeModal(restore = true) {

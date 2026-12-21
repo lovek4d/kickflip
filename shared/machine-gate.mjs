@@ -177,10 +177,11 @@ function causeWords(cause, { swapping, pressure, stall }) {
 export const machineFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'machine-state.json');
 const readFile = (home) => { try { return JSON.parse(fs.readFileSync(machineFile(home), 'utf8')); } catch { return null; } };
 
-// The state the hub's tick last kept: {state: busy, reason, since: when it turned busy} or MACHINE_NORMAL, also without a file.
+// The state the hub's tick last kept: {state: busy, cause (busyCause), reason, its words, since: when it turned
+// busy} or MACHINE_NORMAL, also without a file.
 export function readMachineState(home = os.homedir()) {
   const kept = readFile(home);
-  return kept?.state === 'busy' ? { state: 'busy', reason: kept.reason, since: kept.since } : MACHINE_NORMAL;
+  return kept?.state === 'busy' ? { state: 'busy', cause: kept.cause, reason: kept.reason, since: kept.since } : MACHINE_NORMAL;
 }
 
 // Which of the Host load sheet's rows hold the host busy, each turning orange for its own cause: busy load | memory |

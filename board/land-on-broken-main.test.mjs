@@ -110,7 +110,7 @@ test("lands excused by the same failing test file one ask, retitled at triage, a
   await excused(repo, 'A3');
   assert.equal(asksFiled().length, 1, 'no second ask, though its title no longer names the test');
   assert.equal(stillFails(fix.id).length, 1, 'one line on it, naming the files once');
-  assert.match(stillFails(fix.id)[0].text, /scan\.test\.mjs/);
+  assert.match(stillFails(fix.id)[0].inputs.files, /scan\.test\.mjs$/);
   assert.deepEqual(hubLineOf(stillFails(fix.id)[0]), { mark: 'Filed', fault: false, tone: 'blue' }, 'info on the fix, never a fault');
 });
 

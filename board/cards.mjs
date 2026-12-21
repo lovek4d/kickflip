@@ -36,7 +36,7 @@ import { landAsWritten } from './land-state.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
-import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf, timeWords } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, keptInputs, saysSame, detailOf, timeWords } from './hub-lines.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, markedMerged, parsePRRef, prComments, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
@@ -261,8 +261,8 @@ export async function sendPush(site, f) {
   if (refused) fail(refused);
   if (f.title === undefined) fail('push needs --title');
   const at = new Date();
-  const body = withReplies(f.body, await repliesSincePush(site, at));
-  const flags = { kind: f.kind, title: f.title, body: body || undefined, url: pushUrl(f.url), tag: f.tag };
+  const replies = await repliesSincePush(site, at);
+  const flags = { kind: f.kind, title: f.title, body: withReplies(f.body, replies) || undefined, url: pushUrl(f.url), tag: f.tag, replies: replies ? `${replies}` : undefined };
   const [cmd, ...pre] = pushCommand();
   const args = [...pre, ...Object.entries(flags).flatMap(([k, v]) => (v === undefined ? [] : [`--${k}`, v])), ...['urgent', 'now', 'unseen'].filter((k) => f[k]).map((k) => `--${k}`)];
   const r = await new Promise((resolve) => {
@@ -274,9 +274,7 @@ export async function sendPush(site, f) {
   return { lines: r.said };
 }
 
-const REPLIES = /(?:^| · )(and \d+ repl(?:y|ies))$/;
-export const withReplies = (body, n) => [body, n && `and ${n} ${n === 1 ? 'reply' : 'replies'}`].filter(Boolean).join(' · ');
-
+const withReplies = (body, n) => [body, n && `and ${n} ${n === 1 ? 'reply' : 'replies'}`].filter(Boolean).join(' · ');
 
 export const PUSH_LINE_MAX = 160;
 // A message's first non-empty line, cut to PUSH_LINE_MAX characters.
@@ -307,7 +305,7 @@ export async function freshenPush(site, key, message) {
   const line = pushLine(message);
   if (!line) return [];
   const tag = pushTag(key);
-  const body = await reviseQueued(tag, (old) => [line, REPLIES.exec(old)?.[1]].filter(Boolean).join(' · '), threadUrl(site, key));
+  const body = await reviseQueued(tag, (replies) => withReplies(line, replies), threadUrl(site, key));
   return body === null ? [] : [`queued push ${tag} now reads: ${body}`];
 }
 
@@ -383,19 +381,18 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, fillRefs(text, refs)) : [] };
 }
 // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md
-// A hold's start line (HOLD_STARTS) is written when none stands open on the task or the newest open one reads other
-// words; its end line when one stands open. The thread's newest hold line says which, so a pass that finds the same
-// hold again writes nothing. → the line as appendStatus gives it, or null when nothing changed.
+// A hold's start line (HOLD_STARTS) is written when none stands open on the task or the newest open one has another
+// kind or inputs; its end line when one stands open. The thread's newest hold line says which, so a pass that finds the
+// same hold again writes nothing. → the line as appendStatus gives it, or null when nothing changed.
 const HOLD_STARTS = ['held', 'planner-held', 'host-busy'];
 const newestHold = async (site, key) => (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === HUB && (HOLD_STARTS.includes(m.line) || m.line === 'held-ended')).pop();
 export async function appendHold(site, key, kind, inputs = {}) {
-  const last = await newestHold(site, key);
-  if (last && last.line !== 'held-ended' && last.text === hubText(kind, inputs)) return null;
+  if (saysSame(await newestHold(site, key), kind, inputs)) return null;
   return appendStatus(site, key, kind, inputs);
 }
 export async function appendHoldEnd(site, key) {

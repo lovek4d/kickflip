@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
-import { hubLine, landRetry } from './hub-lines.mjs';
+import { landRetry, saysSame } from './hub-lines.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
 import { checkClose } from './questions.mjs';
@@ -228,7 +228,8 @@ async function excusedLand(site, key, files, base) {
   const { covering } = await mainFix(site, key, files, base, (fails) => `${base} fails ${fails.join(', ')}; ${ref}'s land went on, since ${fails.length === 1 ? 'it fails' : 'they fail'} there the same way. ${makePass(fails, base)}`);
   for (const [fix, fails] of covering) {
     const newest = (await readThreadLog(threadFile(site, fix))).findLast((m) => m.line === 'main-still-fails');
-    if (newest?.text !== hubLine('main-still-fails', { files: fails.join(', ') }).text) await appendStatus(site, fix, 'main-still-fails', { files: fails.join(', ') });
+    const inputs = { files: fails.join(', ') };
+    if (!saysSame(newest, 'main-still-fails', inputs)) await appendStatus(site, fix, 'main-still-fails', inputs);
   }
 }
 

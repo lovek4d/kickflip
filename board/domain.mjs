@@ -324,9 +324,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a tap queued behind another land says so in a status line.
   const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   const mergingNext = WAIT_LINES.includes(lastStatus?.line) ? `${OWNER_MERGE_NEXT.merging} · ${lastStatus.text[0].toLowerCase()}${lastStatus.text.slice(1)}` : OWNER_MERGE_NEXT.merging;
-  // A Build tap the board refused: its reason stays on a Todo card while it is the card's newest line
-  // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A line giving a hold's words is no
-  // refusal (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
+  // A refused Build tap: its reason stays on a Todo card while its line is newest
+  // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A hold is no refusal
+  // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !isHoldReason(newest.detail) ? newest.text : null;
   const refusedAt = refusal ? newest.ts : null;
@@ -383,7 +383,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
-    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
+    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
     // excused, and nextInfo when only they fail: ci-fix.mjs redOf.
     nextInfo: Boolean(red?.info) && !(idle && ownerPending),

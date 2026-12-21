@@ -187,17 +187,17 @@
   // iOS allows web push only in a Home Screen app, and asks for permission only from a tap, so requestPermission runs
   // first in the tap. paint() redraws the row, never before device() returns; changed() follows a subscription this
   // device just made.
+  // state.pushes is on or off where this device can take pushes, and absent where it can't or turning on failed.
   // → {state() for HubUI.deviceRow with the hub's line for an `on` device, busy(), ready: a promise settled once the
   // row first shows}
   function device(B, { paint, changed = () => {} }) {
     let state = null;
-    let on = false;
     let busy = false;
     const standalone = navigator.standalone || globalThis.matchMedia?.('(display-mode: standalone)').matches;
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || '');
     const keyBytes = (k) => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
     const post = (p, body) => fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
-    const show = (next, isOn = false) => { if (!B.alive()) return; state = next; on = isOn; paint(); };
+    const show = (next) => { if (!B.alive()) return; state = next; paint(); };
     // The endpoint this device last gave the hub, kept in this browser, so that once the subscription goes (the
     // browser dropped or replaced it, or notifications were blocked) the page tells the hub to forget it
     // (docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md).
@@ -227,14 +227,14 @@
       settle(sub?.toJSON().endpoint);
       if (sub) {
         subscribe(sub).catch(() => {});
-        show({ title: 'This device', action: { label: 'Test', act: 'test', quiet: true } }, true);
+        show({ title: 'This device', pushes: 'on', action: { label: 'Test', act: 'test', quiet: true } });
       } else {
-        show({ title: 'This device', sub: 'Off · Claude sessions tell you here when something needs you.', action: { label: 'Turn on', act: 'on' } });
+        show({ title: 'This device', pushes: 'off', sub: 'Off · Claude sessions tell you here when something needs you.', action: { label: 'Turn on', act: 'on' } });
       }
     }
     async function enable() {
       busy = true;
-      show({ ...state, action: { ...state.action, busy: true } }, on);
+      show({ ...state, action: { ...state.action, busy: true } });
       try {
         if (await Notification.requestPermission() !== 'granted') { await render(); return; }
         const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
@@ -248,16 +248,16 @@
       finally { busy = false; }
     }
     async function test() {
-      show({ ...state, action: { ...state.action, busy: true } }, true);
+      show({ ...state, action: { ...state.action, busy: true } });
       const r = await post('/_hub/push/test').catch(() => null);
-      show({ ...state, action: { ...state.action, busy: false, label: r?.sent ? 'Sent' : 'Could not send' } }, true);
+      show({ ...state, action: { ...state.action, busy: false, label: r?.sent ? 'Sent' : 'Could not send' } });
     }
     B.on(B.root, 'click', (e) => {
       const act = e.target.closest?.('[data-device]')?.dataset.device;
       if (act === 'on') enable(); else if (act === 'test') test();
     });
     const ready = Promise.resolve().then(render).catch(() => {});
-    return { state: (line) => (state && on ? { ...state, sub: `On · ${line}` } : state), busy: () => busy, ready };
+    return { state: (line) => (state?.pushes === 'on' ? { ...state, sub: `On · ${line}` } : state), busy: () => busy, ready };
   }
 
   // datetime-local speaks the device's clock; the picker's hidden field carries its UTC ISO value to the server.

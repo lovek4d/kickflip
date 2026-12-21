@@ -9227,6 +9227,9 @@ test("the glance reads a card's land line: Landing in orange, Land failed in red
     checking('P3', 7, line('danger', 'Land failed: tests failed')), checking('P4', 8),
   ]), title: 'Shop', version: 'v1' }, threads: {}, width: 1280 });
   await wide.settle();
+  assert.equal(glanceOf(wide.root).lanes.find(([lane]) => lane === 'progress')[2], 'In Progress1 building · 2 landing · 1 blocked', 'the tally counts each row as it reads');
+  assert.deepEqual(glanceOf(wide.root).lanes.find(([lane]) => lane === 'review').slice(2), ['In Review', '0']);
+  assert.ok(wide.root.querySelector('#glance-lane-review').classList.contains('empty'));
   assert.deepEqual(glanceOf(wide.root).building.map(([key, tone, , word]) => [key, tone, word]).sort(),
     [['w/P1', 'notice', 'Landing'], ['w/P2', 'notice', 'Landing'], ['w/P3', 'danger', 'Land failed'], ['w/P4', 'notice', 'Checking']]);
   wide.view.unmount();

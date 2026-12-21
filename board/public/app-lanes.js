@@ -220,7 +220,8 @@ BoardView.part((B) => {
   // lane holding none of them hides, as Auto Review does, its PRs being no card's links. Done shows the chain's Done
   // cards the page holds, with no Show more past them.
   // A lane's cards as the board shows them, narrowed by the filter, the search and a chain, and the count its header
-  // reads: x of y while narrowed. The pane's glance reads the same count (app-pane.js).
+  // reads: x of y while narrowed. empty: it holds no card and nothing narrows it. The pane's glance reads both
+  // (app-pane.js).
   function laneCards(d, laneId, shown) {
     const words = B.searchWords();
     const chain = B.linkedKeys();
@@ -229,8 +230,8 @@ BoardView.part((B) => {
     const done = laneId === 'done';
     const cards = (done ? doneCards(d, all) : all).filter((it) => !hiddenByFilter(it) && (!chain || chain.has(it.key)) && !B.taggedHides(it) && (!words.length || BoardUI.cardMatches(it, words, B.links(it.key))));
     const total = done ? doneCount(d, all) : all.length;
-    const narrowed = words.length > 0 || chain !== null || B.taggedName() !== null || unchecked().length > 0;
-    return { cards, count: narrowed || (!done && cards.length < all.length) ? `${cards.length} of ${total}` : `${total}` };
+    const narrowed = words.length > 0 || chain !== null || B.taggedName() !== null || unchecked().length > 0 || (!done && cards.length < all.length);
+    return { cards, count: narrowed ? `${cards.length} of ${total}` : `${total}`, empty: !narrowed && total === 0 };
   }
   function lanesHtml(d, shown) {
     const laneState = store.get('lanes', {});

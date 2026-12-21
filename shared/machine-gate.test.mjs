@@ -181,9 +181,9 @@ test('the hub tick keeps the state file and audits each change and a reading eve
   await checkMachine({ home, reading: reading(16), now: at(1), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'normal', reason: null });
   await checkMachine({ home, reading: reading(41.2, 'critical'), now: at(2), holder });
-  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'memory pressure critical (largest process: Activity Monitor, 44 GB)', since: at(2).toISOString() });
+  assert.deepEqual(readMachineState(home), { state: 'busy', cause: 'memory pressure critical', reason: 'memory pressure critical (largest process: Activity Monitor, 44 GB)', since: at(2).toISOString() });
   await checkMachine({ home, reading: reading(35, 'warn'), now: at(3), holder: noHolder });
-  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'load high', since: at(2).toISOString() }, 'since stays while it stays busy');
+  assert.deepEqual(readMachineState(home), { state: 'busy', cause: 'load high', reason: 'load high', since: at(2).toISOString() }, 'since stays while it stays busy');
   await checkMachine({ home, reading: reading(35, 'warn'), now: at(13), holder: noHolder });
   await checkMachine({ home, reading: reading(20, 'warn'), now: at(14), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'normal', reason: null });
@@ -213,7 +213,7 @@ test('the hub tick reads the memory holder while swapping holds the host busy, a
   assert.deepEqual(readMachineState(home), { state: 'normal', reason: null }, 'three readings over the line');
   assert.equal(JSON.parse(fs.readFileSync(machineFile(home), 'utf8')).reading.swapping, 400);
   await checkMachine({ home, reading: swappedAt(1400), now: at(60), holder });
-  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'swapping 400 MB/min, memory pressure warn (largest process: Activity Monitor, 44 GB)', since: at(60).toISOString() });
+  assert.deepEqual(readMachineState(home), { state: 'busy', cause: 'swapping', reason: 'swapping 400 MB/min, memory pressure warn (largest process: Activity Monitor, 44 GB)', since: at(60).toISOString() });
   await checkMachine({ home, reading: swappedAt(1500), now: at(75), holder: noHolder });
   assert.equal(holders.length, 1, 'the holder is kept between readings');
   await checkMachine({ home, reading: swappedAt(5500), now: at(660), holder });
@@ -237,7 +237,7 @@ test('a holder that gives no answer leaves the reason bare and is not read again
   const holder = async () => { reads++; return null; };
   await checkMachine({ home, reading: reading(1, 'critical'), now: at(0), holder });
   await checkMachine({ home, reading: reading(1, 'critical'), now: at(15), holder });
-  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'memory pressure critical', since: at(0).toISOString() });
+  assert.deepEqual(readMachineState(home), { state: 'busy', cause: 'memory pressure critical', reason: 'memory pressure critical', since: at(0).toISOString() });
   assert.equal(reads, 1);
 });
 

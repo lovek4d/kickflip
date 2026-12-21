@@ -307,8 +307,8 @@
   // update: null | 'ready' | 'reloading'. now: the time every live status counts to.
   // Whether the Hub row reads busy: the hub's pause.machine.busy (hub/home.mjs sidebarPause).
   const hubBusy = (data) => Boolean(data?.pause?.machine?.busy);
-  // Why the host is busy, which the Hub row says while swapping holds work (shared/machine-gate.mjs causeWords).
-  const swappingWhy = (data) => (data.pause.machine.reason?.startsWith('swapping') ? data.pause.machine.reason : '');
+  // Why the host is busy, which the Hub row says while swapping holds work (shared/machine-gate.mjs busyCause).
+  const swappingWhy = ({ pause: { machine } }) => (machine.cause === 'swapping' ? machine.reason : '');
   // The logo's one dot, the highest that applies (AGENTS.md colour order): 'down' (red) for a broken hub, Claude not listening on a
   // board, or this page unable to reach the host (offline, which only the page knows); 'busy' (orange); 'update' (blue, the page's
   // update is ready); 'paused' (grey); else ''

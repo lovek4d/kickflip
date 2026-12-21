@@ -76,14 +76,15 @@ const POST = { what: "the thread's new lines", pr: null, ticket: TICKET, source:
 // docs/adr/2026-11-15-0100-every-thread-status-line-takes-its-colour-from-one-tone-map.md
 export const TONES = ['red', 'orange', 'blue', 'green', 'purple', 'grey'];
 
+// once: a kind its writer repeats only when what it says changes, so its line keeps its inputs (keptInputs, saysSame).
 export const HUB_LINES = {
   // Holds and waits.
-  'host-busy': { tone: 'grey', mark: HELD, text: () => 'Host is busy, work will resume when the host recovers' },
+  'host-busy': { once: true, tone: 'grey', mark: HELD, text: () => 'Host is busy, work will resume when the host recovers' },
   // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md: a hold or skip's start
   // (words say what holds it) and its end, each once per change (cards.mjs appendHold).
-  held: { tone: 'grey', mark: HELD, text: ({ words }) => fit('', words) },
+  held: { once: true, tone: 'grey', mark: HELD, text: ({ words }) => fit('', words) },
   'held-ended': { tone: 'orange', mark: RESUMED, text: () => 'Hold ended' },
-  'planner-held': { tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts`, longest: { kind: KIND } },
+  'planner-held': { once: true, tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts`, longest: { kind: KIND } },
   paused: { tone: 'grey', mark: HELD, text: ({ words }) => (words === 'usage limit' ? 'Paused at usage limit' : fit('Paused: ', words)) },
   'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator' } },
   'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'land moved first by orchestrator' } },
@@ -126,7 +127,7 @@ export const HUB_LINES = {
   // [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md): on
   // the task covering main's failing test files, as another land goes on past them: info, never a fault, since that
   // task is already main's fix.
-  'main-still-fails': { tone: 'blue', mark: 'Filed', text: ({ files }) => fit('Another land went on: main still fails ', files) },
+  'main-still-fails': { once: true, tone: 'blue', mark: 'Filed', text: ({ files }) => fit('Another land went on: main still fails ', files) },
   'merge-blocked': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => fit('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
@@ -341,6 +342,10 @@ export const hubText = (line, inputs = {}) => {
   const { text, refs } = hubLine(line, inputs);
   return fillRefs(text, refs);
 };
+// What a once kind's line stores beside its words, and whether stored line m, or none, is line with these inputs. A line
+// stored before its kind kept its inputs is never the same.
+export const keptInputs = (line, inputs) => (HUB_LINES[line].once ? { inputs } : {});
+export const saysSame = (m, line, inputs) => m?.line === line && JSON.stringify(m.inputs) === JSON.stringify(inputs);
 // The whole error behind a fault line's short words, kept past BRIEF_LINE_LIMIT up to MESSAGE_LIMIT (its end, where a
 // command's last words sit, when longer), or all of it for a kind marked whole; the thread draws it inside a folded
 // section under the line's words.

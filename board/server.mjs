@@ -385,7 +385,6 @@ import { localDay } from '../hub/schedule.mjs';
 import { overnightTriage } from './overnight-triage.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
-import { hubText } from './hub-lines.mjs';
 import { withdraw } from '../hub/push.mjs';
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
@@ -1549,9 +1548,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     for (const key of retitle) {
       const card = items.find((i) => i.key === key);
       const why = startTitleFault(key, card);
-      const refusal = { why, brief: startTitleBrief(card) };
-      if (card.refusal === hubText(BUILD_REFUSED, refusal)) continue;
-      await appendStatus(here, key, BUILD_REFUSED, refusal);
+      if (card.refusedWhy === why) continue;
+      await appendStatus(here, key, BUILD_REFUSED, { why, brief: startTitleBrief(card) });
       logCall({ call: 'pull', key, result: 'refused', reason: why, inputs: { title: card.title } });
       dataVersion++;
     }

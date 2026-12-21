@@ -208,8 +208,8 @@ test('push adds the replies written since the last push to the body, and records
 
   assert.deepEqual(lines(calls), [
     ['push', '--kind', 'fault', '--title', 'Question', '--body', 'Pick one', '--url', '/orch/questions.html?from=push'],
-    ['push', '--kind', 'fault', '--title', 'Ready', '--body', 'A1 is green · and 3 replies', '--tag', 'ready-A1', '--urgent'],
-    ['push', '--kind', 'fault', '--title', 'Ready', '--body', 'and 3 replies', '--tag', 'ready-A1'],
+    ['push', '--kind', 'fault', '--title', 'Ready', '--body', 'A1 is green · and 3 replies', '--tag', 'ready-A1', '--replies', '3', '--urgent'],
+    ['push', '--kind', 'fault', '--title', 'Ready', '--body', 'and 3 replies', '--tag', 'ready-A1', '--replies', '3'],
     ['push', '--kind', 'fault', '--title', 'Orch is down'],
     ['push', '--kind', 'fault', '--title', 'e1 waits on your Done', '--tag', 'ask-e1', '--now'],
     ['push', '--kind', 'reminder', '--title', 'Everything is done', '--now'],
@@ -248,6 +248,12 @@ test("a Claude thread line or reply rewrites its item's queued push to the lates
   assert.equal(bodies['ask-e1'], 'Third & final · and 1 reply');
   assert.equal(urls()['item-w/A1'], '/orch/#selectedCard=w%2FA1&reply');
   assert.ok(bodies['item-w/A1'].length <= 160 && bodies['item-w/A1'].endsWith('…') && long.startsWith(bodies['item-w/A1'].slice(0, -1)));
+
+  // The count is the push's own field: words in its body that read like one are dropped with the rest.
+  assert.equal(read(queueFile).items.find((i) => i.tag === 'ask-e1').replies, 1);
+  write(queueFile, { items: [{ id: 'q1', kind: 'fault', title: 'e1', body: 'Rebased · and 7 replies', url: '/orch/', tag: 'ask-e1' }] });
+  assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--text', 'Fourth answer')).code, 0);
+  assert.equal(queue()['ask-e1'], 'Fourth answer');
 
   write(queueFile, { items: [] });
   assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--text', 'After it went out')).code, 0);

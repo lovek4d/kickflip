@@ -3378,6 +3378,11 @@ test("This device's Turn on and Test wait in place of their label while they run
   assert.match(row({ label: 'Test', act: 'test', quiet: true }), /data-device="test">Test</);
 });
 
+test("this device's compact row reads On or Off from its pushes, whatever its words, and neither where it can't take them", () => {
+  const val = (state) => /class="val">([^<]*)</.exec(context.HubUI.deviceRow({ title: 'Renamed', sub: 'Any words', ...state }, { compact: true }))?.[1];
+  assert.deepEqual([val({ pushes: 'on' }), val({ pushes: 'off' }), val({})], ['On', 'Off', undefined]);
+});
+
 test("a card waiting on its owner step reads the step as its orange Next, with Done as a check icon where the bump sits", () => {
   const step = 'Add the npm trusted publisher';
   const waiting = { ...workCard, lane: 'review', waitsOn: 'owner', next: step, action: { kind: 'close', url: '#selectedCard=w%2FB5&reply', label: step, step }, bumpable: false };
@@ -4077,11 +4082,11 @@ test("only written messages count toward a thread's newest 3: command lines and 
 });
 
 test('the busy Hub row says why while swapping holds work, and only then', () => {
-  const row = (reason) => ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, reason, since: new Date(NOW - 42 * 60_000).toISOString() } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
+  const row = (cause, reason) => ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, cause, reason, since: new Date(NOW - 42 * 60_000).toISOString() } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
   const reason = 'swapping 420 MB/min, memory pressure warn (largest process: fseventsd, 12 GB)';
-  assert.match(row(reason), /<\/button><span [^>]+>swapping 420 MB\/min, memory pressure warn \(largest process: fseventsd, 12 GB\) \(42m\)<\/span><\/span>/);
-  assert.doesNotMatch(row('load high'), /load high/);
-  assert.doesNotMatch(row('memory pressure critical'), /memory pressure critical/);
+  assert.match(row('swapping', reason), /<\/button><span [^>]+>swapping 420 MB\/min, memory pressure warn \(largest process: fseventsd, 12 GB\) \(42m\)<\/span><\/span>/);
+  assert.doesNotMatch(row('load high', 'load high'), /load high/);
+  assert.doesNotMatch(row('memory pressure critical', 'swapping reads here too'), /swapping reads/, 'the cause says it, never the reason');
 });
 
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
