@@ -612,6 +612,22 @@ test('killed', () => {
   assert.equal(fs.existsSync(run), false, "the run's folder went with the run");
 });
 
+test("a test the runner cancels counts as failed, so a failing run never reports 0 failed", async (t) => {
+  const dir = home(t);
+  const tree = path.join(dir, 'tree');
+  fs.mkdirSync(tree, { recursive: true });
+  // A suite whose before hook throws has its tests cancelled, which the runner counts apart from "# fail".
+  fs.writeFileSync(path.join(tree, 'cancelled.test.mjs'), `import { before, describe, test } from 'node:test';
+describe('suite', () => {
+  before(() => { throw new Error('no setup'); });
+  test('cancelled', () => {});
+});
+`);
+  const result = await nodeTests(tree);
+  assert.equal(result.ok, false);
+  assert.ok(result.fail >= 1, `fail is ${result.fail}`);
+});
+
 // docs/adr/2026-12-09-1430-an-upgrade-test-installs-the-last-npm-release-and-reads-its-board.md
 test("a run's env option reaches its test files, and the process's own env is left as it was", async (t) => {
   const dir = home(t);

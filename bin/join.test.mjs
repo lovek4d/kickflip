@@ -24,9 +24,7 @@ const hubLogs = (pattern) => new Promise((resolve) => {
 });
 // Resolves once file holds pattern: a server the hub starts writes its listening line to its log there.
 const fileHolds = (file, pattern) => new Promise((resolve) => {
-  const watcher = fs.watch(file, () => check());
-  const check = () => { if (pattern.test(fs.readFileSync(file, 'utf8'))) { watcher.close(); resolve(); } };
-  check();
+  const timer = setInterval(() => { if (pattern.test(fs.readFileSync(file, 'utf8'))) { clearInterval(timer); resolve(); } }, 20);
 });
 let hub;
 let base;

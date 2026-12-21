@@ -14,15 +14,9 @@ test('the hub build route enforces loopback and fixed inputs', async (t) => {
   write(path.join(web, 'settings.json'), { quiet: { start: '23:59', end: '00:00', hold: false } });
   // Try builds wait until the tailnet serves the hub (readiness.mjs), which the fake tailnet always does.
   const { port } = await inProcessHub(t);
-  // Resolves once the board's try.json holds a ready w/A1. The hub's try manager replaces the file on each change, so
-  // each change ends the watch on the file it replaced, and the wait watches the new one before it reads it again.
+  // Resolves once the board's try.json holds a ready w/A1: read again every 20 ms, as a missed file event would hang a watch.
   const ready = () => new Promise((resolve) => {
-    const file = path.join(site, 'data', 'try.json');
-    const check = () => {
-      const watcher = fs.watch(file, () => { watcher.close(); check(); });
-      if (state().cards['w/A1']?.state === 'ready') { watcher.close(); resolve(); }
-    };
-    check();
+    const timer = setInterval(() => { if (state().cards['w/A1']?.state === 'ready') { clearInterval(timer); resolve(); } }, 20);
   });
   // POSTs body to the hub's /_hub/<route> → its status code. http.request, not fetch, so a test can set Host.
   const call = (route, body, headers = {}) => new Promise((resolve, reject) => {

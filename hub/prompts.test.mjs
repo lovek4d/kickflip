@@ -504,9 +504,7 @@ test('a remembered match bypasses prompts and push, survives a hub restart, and 
   const shopListens = async (n) => {
     await hub.settled();
     await new Promise((resolve) => {
-      const watcher = fs.watch(shopLog, () => check());
-      const check = () => { if ((fs.readFileSync(shopLog, 'utf8').match(/^site on /gm)?.length ?? 0) >= n) { watcher.close(); resolve(); } };
-      check();
+      const timer = setInterval(() => { if ((fs.readFileSync(shopLog, 'utf8').match(/^site on /gm)?.length ?? 0) >= n) { clearInterval(timer); resolve(); } }, 20);
     });
   };
   const procStart = execFileSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } }).trim();

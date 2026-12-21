@@ -95,7 +95,7 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
     clearInterval(ticker);
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 });
     const count = (name) => Number(stdout.match(new RegExp(`^# ${name} (\\d+)$`, 'm'))?.[1] ?? 0);
-    const result = { ok: status === 0, pass: count('pass'), fail: count('fail') };
+    const result = { ok: status === 0, pass: count('pass'), fail: count('fail') + count('cancelled') };
     const failed = result.ok ? [] : tapFailures(stdout, dir);
     const seconds = Math.round((Date.now() - began) / 1000);
     said.push(report?.end(`${result.pass} passed, ${result.fail} failed in ${minutes(seconds)}`, { failed: result.fail }));

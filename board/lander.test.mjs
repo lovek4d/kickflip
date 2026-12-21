@@ -30,11 +30,14 @@ function fresh() {
 // A stand-in for the CLI's land. It prints "Landing: tests", then a held one blocks reading its fifo until end(how)
 // writes to it: "land" writes its thread line, prints the landing and exits 0, "refuse" prints a refusal and exits 1,
 // "kill" ends it on SIGKILL. One not held lands at once.
-function lander(name, { held = false } = {}) {
+// One made signalled opens its done fifo for writing once it has written its line, and the test reads that to its end.
+function lander(name, { held = false, signalled = false } = {}) {
   const dir = path.join(home, name);
   fs.mkdirSync(dir, { recursive: true });
   const fifo = path.join(dir, 'go');
+  const done = path.join(dir, 'done');
   if (held) execFileSync('mkfifo', [fifo]);
+  if (signalled) execFileSync('mkfifo', [done]);
   const script = path.join(dir, 'lander.mjs');
   fs.writeFileSync(script, `import fs from 'node:fs';
 console.log('Landing: tests');
@@ -44,8 +47,9 @@ if (how === 'refuse') { console.error('tests failed in board/a.test.mjs'); proce
 fs.appendFileSync(${JSON.stringify(thread)}, JSON.stringify({ line: 'landed' }) + '\\n');
 fs.writeFileSync(${JSON.stringify(path.join(dir, 'landed'))}, JSON.stringify({ argv: process.argv.slice(2), lander: process.env.${LANDER} ?? null }));
 console.log('#A1: landed and done');
+if (${signalled}) fs.closeSync(fs.openSync(${JSON.stringify(done)}, 'w'));
 `);
-  return { cmd: [process.execPath, script], landed: path.join(dir, 'landed'), end: (how) => fs.writeFileSync(fifo, how) };
+  return { cmd: [process.execPath, script], landed: path.join(dir, 'landed'), done, end: (how) => fs.writeFileSync(fifo, how) };
 }
 
 const lines = () => fs.readFileSync(thread, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).map((m) => m.line);
@@ -80,7 +84,7 @@ test('a followed land prints where to follow it, then its output, and exits as t
 
 test('a caller killed mid-land leaves the land running, and it finishes and writes its line', async () => {
   fresh();
-  const slow = lander('slow', { held: true });
+  const slow = lander('slow', { held: true, signalled: true });
   const caller = path.join(home, 'caller.mjs');
   fs.writeFileSync(caller, `import { followLander } from ${JSON.stringify(new URL('./lander.mjs', import.meta.url).href)};
 await followLander(${JSON.stringify(site)}, 's/A1', ${JSON.stringify(argv)}, { cmd: ${JSON.stringify(slow.cmd)}, every: 10 });
@@ -91,11 +95,9 @@ await followLander(${JSON.stringify(site)}, 's/A1', ${JSON.stringify(argv)}, { c
   child.kill('SIGKILL');
   await new Promise((resolve) => child.once('exit', resolve));
   assert.ok(!fs.existsSync(slow.landed), 'the land was mid-way when its caller died');
-  const finished = new Promise((resolve) => {
-    const watch = fs.watch(path.dirname(slow.landed), () => { if (fs.existsSync(slow.landed)) { watch.close(); resolve(true); } });
-  });
   slow.end('land');
-  assert.ok(await finished, 'the land finished with its caller gone');
+  assert.equal(await fs.promises.readFile(slow.done, 'utf8'), '', 'the land finished with its caller gone');
+  assert.ok(fs.existsSync(slow.landed));
   assert.deepEqual(lines(), ['landed']);
 });
 
