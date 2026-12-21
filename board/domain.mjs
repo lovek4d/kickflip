@@ -34,7 +34,8 @@ import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { handedBackAt, landLeftAt, newestBuild, unverifiedCalls } from './land-records.mjs';
-import { readLand, WAITING } from './land-state.mjs';
+import { readLand, retestWords, WAITING } from './land-state.mjs';
+import { landingOf } from './landing-line.mjs';
 import { LAND_WORDS, landStep } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -701,7 +702,7 @@ export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
 export const landWordsOf = (step) => LAND_WORDS[step.step].card(step);
 // The card's land step from its landStep inputs (workItem landFrom) and what blocks it; the card's status line reads
 // the step's words (public/ui-cards.js) from since, the lander's launch or hand-back, else the wait's start. An
-// unpushed land reads as a fault until its lander runs.
+// unpushed land reads as a fault until its lander runs, and a land testing again says its try and why.
 function landOf(it) {
   if (!it.landFrom) return null;
   const { entry, waitedAt } = it.landFrom;
@@ -711,7 +712,7 @@ function landOf(it) {
     const unpushed = { ...it.landFrom.unpushed, then: step };
     return { ...step, step: 'fault', unpushed, words: LAND_WORDS.unpushed.card({ unpushed }) };
   }
-  return { ...step, words: LAND_WORDS[step.step].card(step) };
+  return { ...step, words: retestWords(it.landState) ?? LAND_WORDS[step.step].card(step) };
 }
 function placeOwnerWait(it, questionById, autoMerge) {
   it.action = actionOf(it, questionById, autoMerge);
@@ -843,32 +844,10 @@ function reviewerOf(agents) {
   const running = agents.filter((a) => a.kind === REVIEWER && a.started && !a.done).at(-1);
   return running ? { target: running.target || 'plan', since: running.started } : null;
 }
-// docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
-// What a running build's land is doing, as its live line reads it, or null: an open wait for a test slot or the land
-// lock (hub-lines.mjs waitsOf), the newest, over every status line, aged from when it began; else, when the newest
-// status line is the land's test run (runs.mjs testReport), Testing while it runs and red Land failed once it failed.
-// → {word, the glance's word; words, the live line's; at; failed}
-const LAND_WAITS = {
-  'test-waiting': (m) => (m.retry ? ['Retrying', `Retrying: waiting to test · ${m.waitFor} is testing first`] : ['Waiting to test', `Waiting to test · ${m.waitFor} is testing first`]),
-  'land-waiting': (m) => ['Waiting to land', `Waiting to land · ${m.waitFor} lands first`],
-};
-function landingOf(lines, line) {
-  const over = waitsOver(lines);
-  const wait = lines.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && !over.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).pop();
-  if (wait) {
-    const [word, words] = LAND_WAITS[wait.line](wait);
-    // A wait line written before it kept the card it waits on reads its thread words.
-    return { word, words: wait.waitFor ? words : wait.text, at: wait.ts };
-  }
-  if (line?.phase !== 'landing' || !line.test) return null;
-  if (line.test !== 'end') return { word: 'Testing', words: line.text.replace(/^[^:]*: /, 'Testing · '), at: line.ts };
-  if (!(line.failed > 0)) return null;
-  return { word: 'Land failed', words: `Land failed: ${line.failed} test${line.failed === 1 ? '' : 's'}`, at: line.ts, failed: true };
-}
 // The words of a card whose run's log ends on Claude's login error, as its live line and its thread's status line.
 export const LOGGED_OUT_WORDS = 'Claude is logged out: tap Reauth on the hub page';
 // loggedOut: whether an open run of the card ends on that error (snapshot.mjs readSnapshot), which reads in red until a run resumes.
-function builderOf(agents, lines = [], now, movedAt = null, alive = null, loggedOut = false) {
+function builderOf(agents, stored, lines = [], now, movedAt = null, alive = null, loggedOut = false) {
   const open = agents.filter((a) => a.started && !a.done && !beside(a));
   const planner = open.every(plans);
   const running = planner ? open : open.filter(builds);
@@ -885,7 +864,7 @@ function builderOf(agents, lines = [], now, movedAt = null, alive = null, logged
   const stop = planner ? null : running.find((a) => a.stopped && String(a.stopped.at) >= String(a.started))?.stopped;
   const quiet = line?.ts || since;
   const silentSince = stop ? stop.at : movedAt !== null && movedAt > Date.parse(quiet) ? new Date(movedAt).toISOString() : quiet;
-  const land = planner ? null : landingOf(lines, line);
+  const land = planner ? null : landingOf(lines, line, stored);
   const progress = land ? land.words : line ? (line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null) : planner ? PLANNER_WORD[kind] : null;
   const silent = now - Date.parse(silentSince);
   // Once a build asked to pause has paused it is neither live nor stale, since the board
@@ -1506,7 +1485,7 @@ export function buildBoard(snapshot) {
       items.push(workItem({
         slug, itemFile, it, order, repo, remote, base: snapshot.branch || 'main',
         prs: cardPRs(it, repo).map((p) => ({ ...p, gh: ghOf(p, routeRecord(prs, prKeyOf(p))) })),
-        ...((agents) => ({ agents, builder: builderOf(agents, routeRecord(threads, key), now, snapshot.moved?.[worktreeOf(routeRecord(records, it.id))] ?? null, routeRecord(snapshot.alive, key) ?? null, Boolean(routeRecord(snapshot.loggedOut, key))), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(routeRecord(records, it.id))),
+        ...((agents) => ({ agents, builder: builderOf(agents, readLand(it), routeRecord(threads, key), now, snapshot.moved?.[worktreeOf(routeRecord(records, it.id))] ?? null, routeRecord(snapshot.alive, key) ?? null, Boolean(routeRecord(snapshot.loggedOut, key))), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(routeRecord(records, it.id))),
         worktree: worktreeOf(routeRecord(records, it.id)) ?? it.worktree?.path ?? null,
         // Whether the card's own latest status line is the finish step's landing line.
         landing: (routeRecord(threads, key) || []).filter((m) => m.kind === 'status').pop()?.phase === 'landing',

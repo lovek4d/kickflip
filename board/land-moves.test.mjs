@@ -7,14 +7,16 @@ import path from 'node:path';
 import { builtCards } from './snapshot.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
 import { landTo, settleLand } from './land-moves.mjs';
+import { LAND_STATES } from './land-state.mjs';
 import { landable, takeRerun } from './store.mjs';
 import { at, boardWorktree as worktree, commit, git, heldBoard, home, itemOf, launched, lines, onHome, onOrch, read, record, scratchRepo, site, tapMerge, threadOf, write } from './board-fixture.mjs';
 
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
-// The card's land less its time.
+// The card's land less its time and its test tries, which tries() reads, each less its time.
+const tries = () => itemOf().land.tries.map(({ at: ran, ...rest }) => { assert.ok(Date.parse(ran)); return rest; });
 const land = () => {
   if (!itemOf().land) return null;
-  const { since, ...rest } = itemOf().land;
+  const { since, tries: _, ...rest } = itemOf().land;
   assert.ok(Date.parse(since));
   return rest;
 };
@@ -178,6 +180,46 @@ test('a landing whose process is gone settles on the next pass, with no line of 
   await landTo(site('orch'), 'w/A1', 'landing', { run: { pid: process.pid } });
   await pass();
   assert.equal(land().state, 'landing', 'one whose process lives is left alone');
+});
+
+// [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
+test('a land whose main moves while it tests keeps both tries on the landed card, and says the second while it runs', async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  const wave = JSON.stringify(at('waves', 'w', 'wave.json'));
+  const seen = (n) => path.join(home, `seen-${n}.json`);
+  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
+  // Each run of this test keeps the card as it reads then; the first also moves main.
+  write(path.join(worktree(), 'seen.test.mjs'), `import test from 'node:test';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+test('seen', () => {
+  const first = !fs.existsSync(${JSON.stringify(seen(1))});
+  fs.copyFileSync(${wave}, first ? ${JSON.stringify(seen(1))} : ${JSON.stringify(seen(2))});
+  if (first) execFileSync('git', ['-C', ${JSON.stringify(repo)}, 'commit', '--quiet', '--allow-empty', '-m', 'moved']);
+});
+`);
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  const during = (n) => read(seen(n)).items.find((i) => i.id === 'A1').land;
+  assert.deepEqual(during(1).tries.map((r) => [r.why, r.result]), [['first', undefined]]);
+  assert.equal(LAND_STATES.landing.card(during(2)), 'Landing: testing (try 2), main moved');
+  assert.equal(land().state, 'landed');
+  assert.deepEqual(tries(), [{ why: 'first', result: 'passed' }, { why: 'base-moved', base: 'main', result: 'passed' }]);
+});
+
+test('a land refused by its tests keeps the failed try, and the land after the fix says why it tests again', async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
+  const testing = (body) => commit(worktree(), 'work.test.mjs', `import test from 'node:test';\ntest('work', () => {${body}});\n`, 'feat: work\n\nRefs: A1');
+  testing(" throw new Error('boom'); ");
+  assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.')).code, 1);
+  assert.equal(land().state, 'fixing');
+  assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }]);
+  testing('');
+  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }, { why: 'tests-failed', result: 'passed' }]);
 });
 
 test('a card in Done takes no new land', async (t) => {

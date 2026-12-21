@@ -3863,6 +3863,22 @@ test("a land's test run reads Testing while it runs, and red Land failed with it
   assert.deepEqual(read(builder({ ...start, phase: 'building', text: 'Building: 3 test files' })), ['Building · 3 test files', null, 'building', false]);
 });
 
+// [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
+test("a land's second test try says so on the card and why, with its builder's run open or closed", () => {
+  const at = (m) => `2026-11-18T10:${String(m).padStart(2, '0')}:00.000Z`;
+  const start = { ts: at(20), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: 200 test files', test: 'start' };
+  const second = { at: at(19), why: 'base-moved', base: 'main' };
+  const card = (record, tries) => board({ agents: { A1: { main: { kind: 'claude', started: at(0), ...record } } }, threads: { 'w/A1': [start] },
+    item: { lane: 'progress', land: { state: 'landing', since: at(5), run: { pid: process.pid }, tries } } }).items.find((i) => i.key === 'w/A1');
+  const first = { at: at(6), why: 'first' };
+  assert.equal(card({}, [first]).builder.words, 'Testing · 200 test files');
+  const again = card({}, [{ ...first, result: 'passed' }, second]).builder;
+  assert.deepEqual([again.words, again.word], ['Landing: testing (try 2), main moved · 200 test files', 'Testing']);
+  const closed = { done: at(4), handed_back: at(4), verified: { at: at(5) } };
+  assert.equal(card(closed, [{ ...first, result: 'passed' }, second]).land.words, 'Landing: testing (try 2), main moved');
+  assert.doesNotMatch(card(closed, [first]).land.words, /try/);
+});
+
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 test('fixesDue lists each card whose ready PR has red CI and no builder, once per head and failing checks', () => {
   const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', checks: { state: 'fail' }, failing: ['lint', 'unit'], ...extra });

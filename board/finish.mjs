@@ -36,7 +36,7 @@ import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
 import { landingAlone } from './land-marker.mjs';
-import { landTo, settleLand } from './land-moves.mjs';
+import { landTo, landTries, settleLand } from './land-moves.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
@@ -283,7 +283,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const push = () => { if (permissions.pushMain) pushBase(tree.lands, base); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await unread(); if (remote) syncBase(tree.lands, base); } });
+    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries: landTries(site, key), push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await unread(); if (remote) syncBase(tree.lands, base); } });
   } catch (e) {
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md

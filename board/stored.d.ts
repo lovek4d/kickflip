@@ -31,6 +31,19 @@ export interface Land {
   error?: string;
   /** landed: the commit it landed, none when there was nothing to land */
   sha?: string;
+  /** any state: the land's test runs in order, kept through each move; none before the first */
+  tries?: LandTry[];
+}
+
+// One test run of a land (land-state.mjs startTry, endTry).
+export interface LandTry {
+  at: string;
+  /** first; base-moved (since the last try passed); tests-failed; stopped (the last try never ended); or build-changed */
+  why: string;
+  /** base-moved: the base branch that moved */
+  base?: string;
+  /** passed or failed, none while it runs or once it was stopped */
+  result?: string;
 }
 
 // data/main-fixes.json (finish.mjs mainFix): each ask filed for tests failing on a base branch, by its event id.

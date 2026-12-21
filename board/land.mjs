@@ -114,8 +114,9 @@ export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, a
 // tested, so a head testedAsIs is not tested again; a branch whose tested commit an earlier land already
 // fast-forwarded base to is answered as it is, for its land to finish
 // (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose release script the
-// check runs.
-async function prepareLand(tree, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, bumped = false } = {}) {
+// check runs. tries, the card's land-moves.mjs landTries, is told each test run's start, with base's name when base moved
+// past the commit tested last, and its result.
+async function prepareLand(tree, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, bumped = false, tries = { start: (_moved) => {}, end: (_result) => {} } } = {}) {
   const { path: dir, branch, base, commit, title, site } = tree;
   const { repo, onto } = landsIn(tree);
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
@@ -146,7 +147,17 @@ async function prepareLand(tree, { say = console.log, runTests = repoRun({ site:
     say(`${branch} was tested on ${base} as it is now; not testing it again`);
     return head;
   }
-  const passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, bumped, onBaseRun: (files, opts) => failingOnBase(repo, testedOn, files, opts), turn: (fn) => landTurn(fn, { say, report }) });
+  const moved = git(repo, 'merge-base', '--is-ancestor', onto, testedRef(branch)).ok ? null : base;
+  let started = false;
+  const tried = async (...args) => { await tries.start(moved); started = true; return runTests(...args); };
+  let passed;
+  try {
+    passed = await passTests(dir, { say, runTests: tried, outcome: 'nothing landed', report, bumped, onBaseRun: (files, opts) => failingOnBase(repo, testedOn, files, opts), turn: (fn) => landTurn(fn, { say, report }) });
+  } catch (e) {
+    if (started) await tries.end('failed');
+    throw e;
+  }
+  await tries.end('passed');
   if (passed?.failingOnBase) await found(passed.failingOnBase);
   markTested(repo, branch, head);
   return head;

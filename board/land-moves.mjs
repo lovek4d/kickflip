@@ -7,7 +7,7 @@ import { cardName, loadItem, parseKey } from './cards.mjs';
 import { editJSON } from './files.mjs';
 import { runningLand } from './land-marker.mjs';
 import { waitsToLand } from './land-records.mjs';
-import { dropLand, moveLand, readLand } from './land-state.mjs';
+import { dropLand, endTry, moveLand, readLand, startTry } from './land-state.mjs';
 import { builderFiles, readRecord } from './runs.mjs';
 
 // change, which moves or drops the land of the item it is given, on the card at key. A change that leaves the land as it
@@ -23,6 +23,17 @@ async function changeLand(site, key, change) {
 
 // The card's land goes to state `to` with fields. A card in Done has no land to move.
 export const landTo = (site, key, to, fields) => changeLand(site, key, (item) => { if (item.lane !== 'done') moveLand(item, to, fields); });
+
+// [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
+// What land.mjs landInTurn tells of the land's test runs, kept on the card's land. A card closed or handed back under
+// its land has no landing land to keep them.
+export function landTries(site, key) {
+  const kept = (change) => changeLand(site, key, (item) => { if (readLand(item)?.state === 'landing') change(item); });
+  return {
+    start: (moved) => kept((item) => startTry(item, moved)),
+    end: (result) => kept((item) => endTry(item, result)),
+  };
+}
 
 // The card's build starts over, or hands back with calls to verify: it has no land until it is verified.
 export const endLand = (site, key) => changeLand(site, key, dropLand);
