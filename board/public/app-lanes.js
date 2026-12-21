@@ -6,11 +6,12 @@
 BoardView.part((B) => {
   const { $, store, state } = B;
   const { waitOn } = BoardUI;
+  // tone is the lane's colour, the one its ring takes (base.css .status), on its mark in the pane (app-pane.js).
   const LANES = [
-    { id: 'review', name: 'In Review', open: true },
-    { id: 'progress', name: 'In Progress', open: true },
-    { id: 'todo', name: 'Todo', open: true },
-    { id: 'done', name: 'Done', open: false, capped: true },
+    { id: 'review', name: 'In Review', tone: 'info', open: true },
+    { id: 'progress', name: 'In Progress', tone: 'notice', open: true },
+    { id: 'todo', name: 'Todo', tone: 'quiet', open: true },
+    { id: 'done', name: 'Done', tone: 'quiet', open: false, capped: true },
   ];
   const cardsHtml = (cards) => cards.map((it) => B.card(it)).join('');
   // docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md

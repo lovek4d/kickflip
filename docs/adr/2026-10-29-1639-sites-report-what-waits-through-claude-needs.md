@@ -1,5 +1,5 @@
 ---
-status: superseded in part by 2026-11-01-1252-need-you-outranks-working and 2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping
+status: superseded in part by 2026-11-01-1252-need-you-outranks-working, 2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping and 2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour
 ---
 
 # Sites report what waits on the owner through `GET /_claude/needs`, and the hub reads only that
@@ -7,6 +7,8 @@ status: superseded in part by 2026-11-01-1252-need-you-outranks-working and 2026
 Superseded in part by ["N need you" outranks Working](2026-11-01-1252-need-you-outranks-working.md): "N need you" outranks Working, so the sub line's word follows that ADR's order.
 
 Superseded in part by [the CLI and board server do the board's housekeeping](2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md): the watcher writes a board's working marks; `board.mjs working` is gone.
+
+Superseded in part by [one Action needed count, and a lane's mark is its lane's colour](2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md): a board's answer adds `actionNeeded`, the count its row and the app badge use in place of its `items`.
 
 Any site may serve `GET /_claude/needs`, returning `{items: [{kind, text, url}], working, summary, lanes, building}`:
 - `kind` is a short label, such as "Question" or "Tap Ready";

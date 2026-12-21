@@ -43,14 +43,15 @@ import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-wai
 import { checksOf, requestedAt } from './board-checks.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { resumeOf, sectionRuns } from './resumed-rows.mjs';
+import { actionNeeded, needsAnswer, needsSummary, promptLines } from './needs.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
 // Page scripts with no exports, which the page loads as is, so node runs them the same way.
 const enums = vm.createContext({});
 for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), enums);
-export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf } = enums.BoardUI;
-const { laneOrder, isMessage } = enums.BoardUI;
+export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction } = enums.BoardUI;
+const { ASKING, laneOrder, isMessage } = enums.BoardUI;
 
 // The owner's requests on a card, one event each (ui-requests.js REQUESTS): grill-more, prototype-request,
 // visual-request, review-request and research-request.
@@ -617,7 +618,6 @@ function closeOf(it) {
 const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved' && it.questions.open > 0);
 // docs/adr/2026-12-18-2330-any-block-frees-the-slot.md
 const holdsSlot = (it) => it.lane === 'progress' && !it.blocked && !asking(it);
-const ASKING = new Set([ACTION_KIND.pick, ACTION_KIND.questions]);
 
 // docs/adr/2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build.md
 // The open card's Build: on a work card still unstarted in Todo, blocked by the owner or not, that waits on nothing from the owner.
@@ -1784,7 +1784,7 @@ export function withHub(built, { listen, busy, prompts = [], now = Date.now() } 
   const boardAsks = quiet ? built.boardAsks.map(ASK_WAITS) : built.boardAsks;
   const topic = quiet && built.items.find((it) => it.working)?.key;
   const threadViews = topic ? { ...built.threadViews, [topic]: built.threadViews[topic].map(inBackground) } : built.threadViews;
-  return { ...built, items, boardAsks, threadViews, prompts, needs, needsSummary: needsSummary(needs), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
+  return { ...built, items, boardAsks, threadViews, prompts, needs, needsSummary: needsSummary(needs), actionNeeded: actionNeeded(items, built.reviews, prompts), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
 }
 
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
@@ -1856,37 +1856,7 @@ function needsOf(items, topics, questions) {
 }
 const oldestFirst = (a, b) => (a.since && b.since ? a.since.localeCompare(b.since) : Boolean(b.since) - Boolean(a.since));
 
-// The board session's pending prompts lead Needs you, since each holds the session until the owner answers it there
-// (../hub/prompts.mjs shown; docs/adr/2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md).
-function promptLines(prompts = []) {
-  return prompts.map((p) => {
-    const text = p.questions?.length ? `Question: ${p.questions.map((q) => q.question).join(' · ')}` : `${p.tool}: ${p.detail || p.action}`;
-    return { kind: 'Prompt', title: text, text, url: '', prompt: p };
-  });
-}
-
-// The hub's one-line summary of the Needs you lines, such as "1 prompt · 2 questions · 1 draft waiting on Ready".
-function needsSummary(needs) {
-  const prompts = needs.filter((line) => line.prompt).length;
-  const questions = needs.reduce((n, line) => n + (line.questions?.open || 0), 0);
-  const drafts = needs.filter((line) => line.ready).length;
-  const reviews = needs.filter((line) => line.review).length;
-  const actions = needs.filter((line) => line.action).length;
-  return [prompts && plural(prompts, 'prompt'), questions && plural(questions, 'question'), actions && `${plural(actions, 'action')} needed`, drafts && `${plural(drafts, 'draft')} waiting on Ready`,
-    reviews && `${plural(reviews, 'review')} held`].filter(Boolean).join(' · ');
-}
-
-// The GET /_claude/needs body for a built board (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md).
-export function needsAnswer(b) {
-  const count = (lane) => b.items.filter((i) => i.lane === lane).length;
-  const first = (times) => times.filter(Boolean).map(String).sort()[0] ?? null;
-  const open = b.items.flatMap((i) => i.agents || []).filter((a) => !a.done);
-  return {
-    items: b.needs.map(({ kind, text, url }) => ({ kind, text, url })), working: b.working, workingSince: first((b.workingOn || []).map((w) => w.since)), summary: b.needsSummary,
-    lanes: { review: count('review'), progress: count('progress'), todo: count('todo') },
-    building: open.length > 0, buildingSince: first(open.map((a) => a.started)),
-  };
-}
+export { needsAnswer };
 
 // A card ready to build: an unstarted work card with state ready, nothing blocking it, the owner included, and no re-check
 // owed since its block ended. Ready says the rest: it comes only from staging, and a question, a Grill or Prototype

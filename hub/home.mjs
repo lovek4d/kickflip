@@ -8,14 +8,15 @@ const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
 // One site's GET /_claude/needs body as the hub keeps it, or null when it isn't the contract
 // (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes and building are optional,
-// and so are workingSince and buildingSince, when each began.
+// and so are workingSince and buildingSince, when each began. count is the site's Action needed: its own actionNeeded,
+// which a board makes without its open questions (board/needs.mjs), or every item of a site that makes no such count.
 export function readNeeds(body) {
-  const { items, working, summary, lanes, building, workingSince, buildingSince } = body || {};
+  const { items, actionNeeded, working, summary, lanes, building, workingSince, buildingSince } = body || {};
   if (!Array.isArray(items)) return null;
   const kinds = [...new Set(items.map((i) => String(i?.kind || '').trim()).filter(Boolean))];
   const laneOk = lanes && typeof lanes === 'object' && ['review', 'progress', 'todo'].every((k) => lanes[k] === undefined || (Number.isInteger(lanes[k]) && lanes[k] >= 0));
   return {
-    count: items.length,
+    count: actionNeeded === undefined ? items.length : count(actionNeeded),
     working: count(working),
     summary: typeof summary === 'string' && summary.trim() ? summary.trim() : items.length ? `${items.length} waiting${kinds.length ? `: ${kinds.join(', ')}` : ''}` : '',
     lanes: laneOk ? { review: count(lanes.review), progress: count(lanes.progress), todo: count(lanes.todo) } : null,
@@ -25,7 +26,7 @@ export function readNeeds(body) {
 }
 const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 
-// The most urgent thing a site is doing (what waits on the owner is a red chip first in the lane chips, see statusLine), or null when it is calm. state is the hub's process state; listen is a board's
+// The most urgent thing a site is doing (Action needed is a red chip first in the lane chips, see statusLine), or null when it is calm. state is the hub's process state; listen is a board's
 // boards.mjs listenState, or 'full' for a deaf board whose context is full (usage.mjs contextFull), and undefined for a
 // site that isn't a board. lessons is a course page's lesson count (new-course.mjs courseLessons), which reads green
 // once there is one. mainRed is the open fault of a failed run on the board's main (main-ci.mjs mainRedRoutes), else undefined.
@@ -60,10 +61,11 @@ export function listenSince(listen, board, { wake, loggedOut }) {
   return listen === 'starting' ? wake?.started_at ?? board.owner?.since ?? null : null;
 }
 
-// null when the site reports no lanes; [] when every lane is empty.
+// A chip per lane but Done, in the board's order, each its count and the lane's own name in lowercase, which
+// board/public/sidebar.css draws in the lane's colour. null when the site reports no lanes; [] when every lane is empty.
 export function laneChips(lanes) {
   if (!lanes) return null;
-  return [['review', 'review'], ['progress', 'doing'], ['todo', 'todo']]
+  return [['review', 'in review'], ['progress', 'in progress'], ['todo', 'todo']]
     .filter(([k]) => lanes[k] > 0).map(([lane, word]) => ({ lane, text: `${lanes[lane]} ${word}` }));
 }
 
@@ -74,7 +76,7 @@ export function laneChips(lanes) {
 export function statusLine(state, needs, listen, lessons, mainRed, { since, heardSince } = {}) {
   const status = siteStatus({ state, since, ...needs, listen, heardSince, lessons, mainRed });
   const lane = state === 'up' ? laneChips(needs?.lanes) : null;
-  const chips = needs?.count ? [{ lane: 'needs', text: `${needs.count} need you` }, ...(lane || [])] : lane;
+  const chips = needs?.count ? [{ lane: 'action', text: `${needs.count} action needed` }, ...(lane || [])] : lane;
   if (!status && chips === null) return null;
   return { status, stale: needs?.stale === true, chips };
 }
@@ -129,7 +131,7 @@ export function heldSite(site, hubPaused, boardGate) {
   return held ? { ...out, sub: { stale: false, chips: null, ...site.sub, status: { shape: 'dot', colour: 'grey', word: 'paused' } } } : out;
 }
 
-// The board a device opens at `/` when it has no last board: the one with the most waiting on the owner, the most
+// The board a device opens at `/` when it has no last board: the one with the most Action needed, the most
 // recently changed among equals; null with no board, since `/` opens only a board.
 export function startRoute(sites) {
   return sites.filter((s) => s.board).sort((a, b) => b.count - a.count || b.changedAt - a.changedAt || a.route.localeCompare(b.route))[0]?.route ?? null;

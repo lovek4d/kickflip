@@ -75,7 +75,7 @@ test('Hub Settings says whether pushes go, when a snooze ends and what each snoo
   const v = settingsView({ now, st: status(now, DEFAULTS), rules: [{ id: 'r1', text: 'Be brief' }] });
   assert.equal(v.snoozed, null);
   assert.deepEqual(plain(v.on), { on: true, sub: 'On. Turn off to drop every push, urgent ones too.',
-    confirm: 'Turn off notifications? Every push is dropped until you turn them back on, urgent ones too. Needs you and the badge still update.' });
+    confirm: 'Turn off notifications? Every push is dropped until you turn them back on, urgent ones too. Action needed and the badge still update.' });
   assert.deepEqual(plain(v.weekends), { on: false, sub: 'Pushes wait over Saturday and Sunday until Monday. Urgent ones still go.' });
   assert.equal(v.nightly.summary, '2:00am');
   assert.deepEqual(plain(v.nightly.digest), { at: '09:00', title: 'Review digest time', sub: "Reviewers' weekday digest DMs go out from here." });
@@ -98,7 +98,7 @@ test('Hub Settings says whether pushes go, when a snooze ends and what each snoo
 
   const off = settingsView({ now, st: status(now, notify(DEFAULTS, { on: false, snoozed_until: t(12).toISOString() })) });
   assert.deepEqual([off.snoozed, off.snooze], [null, null]);
-  assert.deepEqual([off.on.on, off.on.sub], [false, 'Off. Every push is dropped, urgent ones too. Needs you and the badge still update.']);
+  assert.deepEqual([off.on.on, off.on.sub], [false, 'Off. Every push is dropped, urgent ones too. Action needed and the badge still update.']);
   assert.equal(off.device, 'notifications are off');
 });
 
@@ -1294,7 +1294,7 @@ test("the hub page's New strip sits at the top under the prompts waiting on the 
   const order = () => {
     const parent = root.querySelector('.hub-status');
     const needs = root.querySelector('section.waiting');
-    return parent.children.filter((el) => el === section() || el === needs || el.tagName === 'H2').map((el) => (el === section() ? 'New' : el === needs ? 'Needs you' : el.textContent));
+    return parent.children.filter((el) => el === section() || el === needs || el.tagName === 'H2').map((el) => (el === section() ? 'New' : el === needs ? 'Action needed' : el.textContent));
   };
   const page = () => root.querySelector('.hub-status');
   live.paint({ ...view([row]), version: '1' });
@@ -1306,7 +1306,7 @@ test("the hub page's New strip sits at the top under the prompts waiting on the 
   assert.equal(strips.at(-1).opts.label, 'New');
   const waiting = { ...view([row]), prompts: [{ id: 'p1', session: 's', tool: 'Bash', at: now.toISOString() }], version: '1' };
   live.paint(waiting);
-  assert.deepEqual(order().slice(0, 3), ['Needs you', 'New', 'Health'], 'the prompts waiting on the owner sit above New');
+  assert.deepEqual(order().slice(0, 3), ['Action needed', 'New', 'Health'], 'the prompts waiting on the owner sit above New');
   live.paint({ ...view([], []), version: '1' });
   assert.equal(section(), null, 'no New box while nothing is in it');
   assert.deepEqual(order().filter((h) => h === 'New' || h === 'Health'), ['Health']);

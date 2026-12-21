@@ -4,10 +4,10 @@
   const { esc, ago, counted, badge, matchesWords, linkText, refText, searchText, markHtml, LINK_ARROW } = globalThis.BoardUI;
 
   // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-  // The Auto Review lane, its needs you in the sidebar's needs-you red: one card per incoming PR (board/auto-review.mjs reviewsOf), needs you, then reviewing, then
-  // posted. A tap opens the review text and the PR's links, and a review held for the owner offers Post it and Skip,
+  // The Auto Review lane: one card per incoming PR (board/auto-review.mjs reviewsOf), those held for the owner first,
+  // in Action needed's orange, then reviewing, then posted. A tap opens the review text and the PR's links, and a review held for the owner offers Post it and Skip,
   // whose tap waits while the server records it (app-lanes.js). Older posted reviews are one line each under Posted earlier.
-  const REVIEW_WORDS = { needs: 'needs you', reviewing: 'reviewing', posted: 'posted' };
+  const REVIEW_WORDS = { needs: 'action needed', reviewing: 'reviewing', posted: 'posted' };
   const REVIEW_DOTS = { needs: 'rv-needs', reviewing: 'progress', posted: 'done' };
   function reviewDetail(c, links) {
     const text = c.text ? `<div class="rv-review">${c.state === 'needs' ? '<p class="muted small">Draft, not posted.</p>' : ''}${globalThis.BoardUI.markdown(c.text, links)}</div>`
@@ -17,7 +17,7 @@
     const failure = c.failure ? `<p class="rv-failure small">Couldn’t apply your answer: ${linkText(c.failure, links)}</p>` : '';
     return `<div class="rv-detail">${failure}${text}${pages}${acts}</div>`;
   }
-  const reviewChipsOf = (c) => [badge('quiet', `from ${esc(c.author)}`), ...c.touches.map((t) => badge(c.state === 'needs' ? 'danger' : 'quiet', `touches ${esc(t.ref)}`)), c.asked ? badge('normal', 'asked you') : ''].join(' ');
+  const reviewChipsOf = (c) => [badge('quiet', `from ${esc(c.author)}`), ...c.touches.map((t) => badge(c.state === 'needs' ? 'notice' : 'quiet', `touches ${esc(t.ref)}`)), c.asked ? badge('normal', 'asked you') : ''].join(' ');
   const reviewStatus = (c) => {
     const cls = `rv-word s-${c.state}`;
     if (c.state === 'posted') return `<span class="${cls}">${REVIEW_WORDS.posted}</span> · ${esc(ago(c.at))}`;
@@ -53,7 +53,7 @@
       : `No incoming PR touches this board’s work yet.${reviews.at ? ` Checked ${esc(reviews.repo)} ${ago(reviews.at)}.` : ''}`;
     const list = cards.length ? cards.map((c) => reviewCard(c, shown(c.number), words, links)).join('') : words.length ? '' : `<div class="empty">${waiting}</div>`;
     const lane = words.length && (cards.length || earlier.length) ? true : open.lane !== false;
-    return `<details class="lane" data-lane="reviews"${lane ? ' open' : ''}><summary><span class="lane-name">Auto Review</span><span class="count">${count(cards, reviews.cards)}</span>${needs ? `<span class="lane-github"><span class="rv-late">${needs} needs you</span></span>` : ''}</summary>
+    return `<details class="lane" data-lane="reviews"${lane ? ' open' : ''}><summary><span class="lane-name">Auto Review</span><span class="count">${count(cards, reviews.cards)}</span>${needs ? `<span class="lane-github"><span class="rv-held">${needs} action needed</span></span>` : ''}</summary>
       <div class="list">${list}${fold}</div></details>`;
   }
 

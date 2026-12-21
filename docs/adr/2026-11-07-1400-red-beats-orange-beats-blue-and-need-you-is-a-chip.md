@@ -1,4 +1,10 @@
+---
+status: superseded in part by 2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour
+---
+
 # Red beats orange beats blue, and "N need you" is a chip
+
+Superseded in part by [one Action needed count, and a lane's mark is its lane's colour](2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md): the chip reads "N action needed" and leaves out open questions, and a lane's own mark stands outside the colour order.
 
 Where several statuses compete for one mark, red > orange > blue > green > grey, written in AGENTS.md (CLAUDE.md imports it) and CONTEXT.md's Colour rule (#407).
 

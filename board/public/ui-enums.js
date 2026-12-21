@@ -5,6 +5,11 @@
 (function () {
   const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run', openMessage: 'openMessage' });
   const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script', respond: 'respond' });
+  // The actions that are questions on the task, answered while it is being defined. A card's needsAction is any other
+  // owner action: what the board filter's Action needed box matches and the board's Action needed count counts
+  // (board/needs.mjs actionNeeded).
+  const ASKING = new Set([ACTION_KIND.pick, ACTION_KIND.questions]);
+  const needsAction = (it) => Boolean(it.action) && !ASKING.has(it.action.kind);
   // The open card's button that resolves each action kind, which the board page colours orange: an action button, the
   // PR's Review on GitHub, Merge, a script offer's Run in its thread (public/ui-threads.js scriptCard), or a recommended
   // reply's Open message in the open card's links (app-cards.js).
@@ -31,5 +36,5 @@
   // othersAt) all count by this.
   const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'command', 'move', 'hub']);
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
-  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage });
+  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage });
 })();

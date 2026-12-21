@@ -73,7 +73,7 @@
       if (!logo) return;
       const n = othersWaiting(data, here);
       const why = dotWhy();
-      logo.setAttribute('aria-label', `Boards${why ? `, ${why}` : ''}${n ? `, ${n} waiting on other boards` : ''}`);
+      logo.setAttribute('aria-label', `Boards${why ? `, ${why}` : ''}${n ? `, ${n} action needed on other boards` : ''}`);
       logo.title = why && why[0].toUpperCase() + why.slice(1);
     }
     const offline = () => document.documentElement.classList.contains('link-offline');

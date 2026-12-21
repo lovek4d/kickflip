@@ -6,14 +6,14 @@ Repo-wide conventions for agents working in this repo. CONTEXT.md holds the voca
 
 When several statuses compete for one mark (a dot, a badge, a line's colour, a row's word), the order is **red > orange > blue > green > purple > grey**.
 
-- red: faults and what needs the owner now (broken, down, not listening, N need you).
+- red: faults and what needs the owner now (broken, down, not listening, the sidebar's "N action needed").
 - orange: attention and work the owner or an agent acts on now (busy, working, starting, Action needed, a builder's line, staged).
 - blue: info for the owner to read or see (updates, review, planners, a card blocked by the owner or by a task, its block and unblock lines).
 - green: done and well.
 - purple: merged, past done.
 - grey: idle and paused.
 
-A lower colour never hides a higher one: a pause or a busy host drops off a row while a red fault is on it. The meaning of each colour is CONTEXT.md's **Colour rule**.
+A lower colour never hides a higher one: a pause or a busy host drops off a row while a red fault is on it. The exception is a lane's own mark, which is its lane's colour whatever its tasks are: Todo grey, In Progress orange, In Review blue, Done grey ([One Action needed count, and a lane's mark is its lane's colour](docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md)). The meaning of each colour is CONTEXT.md's **Colour rule**.
 
 ## Working on kickflip
 

@@ -69,8 +69,8 @@ test('bellStep records a newly belled task without a push, and pushes nothing wh
 });
 
 // [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md):
-// a lane move and landed are news, unseen; needs you and a question always push.
-test('bellStep pushes once at each stage change: a lane move, needs you, a question asked, landed, the news ones unseen', () => {
+// a lane move and landed are news, unseen; Action needed and a question always push.
+test('bellStep pushes once at each stage change: a lane move, Action needed, a question asked, landed, the news ones unseen', () => {
   let seen = bellStep([belled({ lane: 'todo' })], [], {}).seen;
   const step = (it, actions = []) => {
     const r = bellStep([it], actions, seen);
@@ -79,13 +79,13 @@ test('bellStep pushes once at each stage change: a lane move, needs you, a quest
   };
   assert.deepEqual(step(belled()), [['#7 moved to In Progress', 'Ship the bell', '#selectedCard=w%2FA1', false, true]]);
   assert.deepEqual(step(belled()), [], 'unchanged');
-  assert.deepEqual(step(belled(), [implement]), [['#7 needs you', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]]);
+  assert.deepEqual(step(belled(), [implement]), [['#7: Action needed', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]]);
   assert.deepEqual(step(belled(), [implement]), [], 'the same wait');
   assert.deepEqual(step(belled(), [asking('q1')]), [['#7 asked a question', 'Question q1?', '#questions=w%2FA1', false, false]]);
   assert.deepEqual(step(belled(), [asking('q1', 'q2')]), [['#7 asked a question', 'Question q2?', '#questions=w%2FA1', false, false]], 'each new question');
   assert.deepEqual(step(belled(), [asking('q2')]), [], 'an answer is no stage');
   assert.deepEqual(step(belled(), []), [], 'a wait ending is no stage');
-  assert.deepEqual(step(belled({ lane: 'review' }), [implement]), [['#7 needs you', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]], 'several changes at once push the one that asks most of the owner');
+  assert.deepEqual(step(belled({ lane: 'review' }), [implement]), [['#7: Action needed', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]], 'several changes at once push the one that asks most of the owner');
   assert.deepEqual(step(belled({ lane: 'done', commit: { sha: 'abc1234' } })), [['#7 landed', 'Ship the bell', '#selectedCard=w%2FA1', true, true]]);
   assert.deepEqual(seen, {}, "a done task's bell is gone");
 });
@@ -97,14 +97,23 @@ test('bellStep reads a task closed without a commit as done, and pushes it even 
 });
 
 // docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md: a belled task waiting on the owner's Done, saved with no
-// action before the Done wait became one, pushes "needs you" once at the first check after, then nothing while it stands.
-test("bellStep pushes one needs you for a belled task whose Done wait became its close action, and none after", () => {
+// action before the Done wait became one, pushes Action needed once at the first check after, then nothing while it stands.
+test("bellStep pushes one Action needed for a belled task whose Done wait became its close action, and none after", () => {
   const card = belled({ lane: 'review', action: { kind: 'close', url: '#selectedCard=w%2FA1&reply', label: 'Tap Done' } });
   const actions = ownerActions({ items: [card], needs: [], owner: [], reviews: { cards: [] } });
   const saved = { 'w/A1': { lane: 'review', action: null, questions: [] } };
   const first = bellStep([card], actions, saved);
-  assert.deepEqual(first.pushes.map(({ title, body, url }) => [title, body, url]), [['#7 needs you', 'Tap Done · Ship the bell', '#selectedCard=w%2FA1']]);
+  assert.deepEqual(first.pushes.map(({ title, body, url }) => [title, body, url]), [['#7: Action needed', 'Tap Done · Ship the bell', '#selectedCard=w%2FA1']]);
   assert.deepEqual(bellStep([card], actions, first.seen).pushes, []);
+});
+
+// docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md
+test('bellStep pushes nothing when an Action needed ends and only a question already pushed is left, and a question asked meanwhile once', () => {
+  const start = bellStep([belled()], [asking('q1')], {}).seen;
+  const during = bellStep([belled()], [implement], start);
+  assert.deepEqual(during.pushes.map((p) => p.title), ['#7: Action needed']);
+  assert.deepEqual(bellStep([belled()], [asking('q1')], during.seen).pushes, []);
+  assert.deepEqual(bellStep([belled()], [asking('q1', 'q2')], during.seen).pushes.map((p) => [p.title, p.body]), [['#7 asked a question', 'Question q2?']]);
 });
 
 // docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md: the owner knows the task they closed is done.

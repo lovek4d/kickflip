@@ -113,7 +113,7 @@
       + `<span class="sb-text">${ctx ? `<span class="sb-head"><span class="sb-title">${titleHtml}${mark}</span>${ctx}</span>` : `<span class="sb-title">${titleHtml}${mark}</span>`}${sub ? `<span class="sb-sub">${sub}</span>` : ''}${extra}</span></a>`;
   }
 
-  // What waits on the owner on every site but `here`: the count on the logo that opens the drawer.
+  // Action needed on every site but `here`: the count in the label of the logo that opens the drawer.
   function othersWaiting(data, here) {
     return (data?.sites || []).reduce((n, s) => n + (s.route === here ? 0 : Number(s.count) || 0), 0);
   }

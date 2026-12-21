@@ -122,10 +122,11 @@ BoardView.part((B) => {
       restart: B.restart?.() ? { busy: restarting } : null,
     };
   };
-  // The Show level's choices: All, then the filter's boxes, each counting the board's cards out of the New strip.
+  // The Show level's choices: All, then the filter's boxes, each counting the board's cards out of the New strip, with
+  // Action needed the board's own count (ui-cards.js filterCounts).
   const showChoices = () => {
     const cards = state.board.items.filter((it) => !it.isNew);
-    const counts = BoardUI.filterCounts(cards);
+    const counts = BoardUI.filterCounts(state.board, cards);
     return [{ id: 'all', name: 'All', count: cards.length, tone: '', on: !state.boardFilter.length },
       ...BoardUI.FILTER_BOXES.map(({ id, name, tone }) => ({ id, name, count: counts[id], tone, on: B.showsOnly(id) }))];
   };

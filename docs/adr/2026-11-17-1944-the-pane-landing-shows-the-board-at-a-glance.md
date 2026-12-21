@@ -1,4 +1,10 @@
+---
+status: superseded in part by 2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour
+---
+
 # The pane landing shows the board at a glance under its chips
+
+Superseded in part by [one Action needed count, and a lane's mark is its lane's colour](2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md): a lane's mark is its lane's own colour, not the highest among its cards, and the Building block is headed In Progress.
 
 From 900px, with no sheet open, the pane's landing (the board's name, one line and the filter chips;
 2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md) carries the board at a glance under the chips, in three

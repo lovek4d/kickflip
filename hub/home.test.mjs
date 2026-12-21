@@ -71,7 +71,7 @@ test('the status word is the most urgent of down, not listening, starting, worki
   assert.equal(word({ ...up, state: 'down' }), 'down');
   assert.equal(word({ ...up, state: 'starting' }), 'starting');
   assert.equal(word(up), 'working');
-  assert.equal(word({ state: 'stopped', count: 3 }), 'stopped', 'need you is a chip, so it no longer hides starting or stopped');
+  assert.equal(word({ state: 'stopped', count: 3 }), 'stopped', 'Action needed is a chip, so it no longer hides starting or stopped');
   assert.equal(word({ ...up, count: 0 }), 'working');
   assert.equal(word({ ...up, working: 0, count: 0 }), 'implementing');
   assert.equal(word({ ...up, working: 0, count: 0, building: false }), null);
@@ -92,11 +92,11 @@ test("a course page's row reads its lesson count, green, once it has a lesson, a
   assert.deepEqual(row.sub, { status: { shape: 'dot', colour: 'green', word: '2 lessons' }, stale: false, chips: null });
 });
 
-test('lane chips list review, doing and todo, leaving out zero counts', () => {
+test('lane chips name each lane but Done as the board does, in lowercase, leaving out zero counts', () => {
   assert.deepEqual(laneChips({ review: 2, progress: 1, todo: 10 }), [
-    { lane: 'review', text: '2 review' }, { lane: 'progress', text: '1 doing' }, { lane: 'todo', text: '10 todo' },
+    { lane: 'review', text: '2 in review' }, { lane: 'progress', text: '1 in progress' }, { lane: 'todo', text: '10 todo' },
   ]);
-  assert.deepEqual(laneChips({ review: 0, progress: 3, todo: 0 }), [{ lane: 'progress', text: '3 doing' }]);
+  assert.deepEqual(laneChips({ review: 0, progress: 3, todo: 0 }), [{ lane: 'progress', text: '3 in progress' }]);
   assert.deepEqual(laneChips({ review: 0, progress: 0, todo: 0 }), []);
   assert.equal(laneChips(null), null);
 });
@@ -112,6 +112,15 @@ test("a site's needs answer may leave out lanes and building", () => {
   assert.equal(readNeeds({ working: 1 }), null);
 });
 
+// docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md
+test("a board's own Action needed is its row's count and chip, its questions out of both, and no chip shows at none", () => {
+  const items = [{ kind: 'Question' }, { kind: 'Question' }, { kind: 'Action needed' }, { kind: 'Prompt' }];
+  const row = (actionNeeded) => sidebarSites([{ route: 'ios', title: 'iOS', state: 'up' }], new Map([['ios', readNeeds({ items, actionNeeded, lanes: { review: 1, progress: 1, todo: 2 } })]]), new Set(['ios']))[0];
+  assert.equal(row(2).count, 2);
+  assert.deepEqual(row(2).sub.chips.map((c) => [c.lane, c.text]), [['action', '2 action needed'], ['review', '1 in review'], ['progress', '1 in progress'], ['todo', '2 todo']]);
+  assert.deepEqual([row(0).count, row(0).sub.chips.map((c) => c.lane)], [0, ['review', 'progress', 'todo']]);
+});
+
 test("the sidebar's rows carry each site's icon, status line and count, and mark which are boards", () => {
   const rows = [
     { route: 'ios', title: 'iOS', state: 'up', icon: 'phone', color: '#3b82f6', changedAt: 5, created: '2026-10-22T19:19:11.878Z', restart: true },
@@ -122,7 +131,7 @@ test("the sidebar's rows carry each site's icon, status line and count, and mark
   const [ios, learn, gone] = sidebarSites(rows, waiting, new Set(['ios', 'gone']));
   const [deaf] = sidebarSites(rows, waiting, new Set(['ios', 'gone']), new Map([['ios', 'deaf']]));
   assert.deepEqual(deaf.sub, { status: { shape: 'dot', colour: 'red', word: 'not listening' }, stale: false,
-    chips: [{ lane: 'needs', text: '1 need you' }, { lane: 'review', text: '1 review' }, { lane: 'todo', text: '2 todo' }] });
+    chips: [{ lane: 'action', text: '1 action needed' }, { lane: 'review', text: '1 in review' }, { lane: 'todo', text: '2 todo' }] });
   assert.deepEqual([ios.board, learn.board, gone.board], [true, false, true]);
   assert.deepEqual([ios.count, learn.count, gone.count], [1, 0, 0]);
   assert.deepEqual([ios.restart, learn.restart, gone.restart], [true, false, false], 'a board whose server the hub runs carries Restart for its menu; a page never does');

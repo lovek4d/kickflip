@@ -125,8 +125,8 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
     device: deviceLine(st, now),
     on: {
       on: n.on,
-      sub: n.on ? 'On. Turn off to drop every push, urgent ones too.' : 'Off. Every push is dropped, urgent ones too. Needs you and the badge still update.',
-      confirm: `Turn off notifications? Every push is dropped until you turn them back on, urgent ones too.${queued} Needs you and the badge still update.`,
+      sub: n.on ? 'On. Turn off to drop every push, urgent ones too.' : 'Off. Every push is dropped, urgent ones too. Action needed and the badge still update.',
+      confirm: `Turn off notifications? Every push is dropped until you turn them back on, urgent ones too.${queued} Action needed and the badge still update.`,
     },
     snooze: n.on && !until ? { choices: durationChoices(now, SNOOZE_FOREVER) } : null,
     weekends: { on: n.weekends_off, sub: 'Pushes wait over Saturday and Sunday until Monday. Urgent ones still go.' },

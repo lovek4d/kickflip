@@ -38,7 +38,7 @@ test("a push body that names another task shows that task's current number", () 
   assert.deepEqual(done.pushes.map((p) => [p.title, p.body]), [['#101 is done', 'Fold it into #102']]);
   const implement = { tag: 'item-w/T-1', kind: 'implement', title: '#101: Implement', body: 'x', url: '#selectedCard=w%2FT-1', questions: [] };
   const needs = bellStep(items, [implement], { 'w/T-1': { lane: 'progress', action: null, questions: [] } });
-  assert.deepEqual(needs.pushes.map((p) => [p.title, p.body]), [['#101 needs you', 'Implement · Fold it into #102']]);
+  assert.deepEqual(needs.pushes.map((p) => [p.title, p.body]), [['#101: Action needed', 'Implement · Fold it into #102']]);
 });
 
 test("a needs-you action's body shows a task named in the task's title by its current number, an archived one's included", () => {

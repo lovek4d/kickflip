@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -53,10 +53,9 @@
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
   // The pane's chips use the same list and names. A card may match several boxes or none: Action needed, an owner action
   // other than its questions; Open questions; Ready, a Todo card by its phase; Blocked. tone colours its chip.
-  const ASKS = new Set([ACTION_KIND.questions, ACTION_KIND.pick]);
-  const hasOpenQuestions = (it) => ASKS.has(it.action?.kind) || (it.questions?.state !== 'resolved' && it.questions?.open > 0);
+  const hasOpenQuestions = (it) => ASKING.has(it.action?.kind) || (it.questions?.state !== 'resolved' && it.questions?.open > 0);
   const FILTER_BOXES = Object.freeze([
-    { id: 'action', name: 'Action needed', tone: 'notice', matches: (it) => Boolean(it.action) && !ASKS.has(it.action.kind) },
+    { id: 'action', name: 'Action needed', tone: 'notice', matches: needsAction },
     { id: 'questions', name: 'Open questions', tone: 'info', matches: hasOpenQuestions },
     { id: 'ready', name: 'Ready', tone: 'success', matches: (it) => it.lane === 'todo' && ['ready', 'staging'].includes(it.phase) && !it.blocked },
     { id: 'blocked', name: 'Blocked', tone: 'info', matches: (it) => Boolean(it.blocked) },
@@ -66,8 +65,8 @@
   const filterHides = (it, off) => off.length > 0 && !FILTER_BOXES.some((box) => !off.includes(box.id) && box.matches(it));
   // The ids to uncheck so the filter shows what the boxes ids name: every other box.
   const filterOnly = (ids) => FILTER_BOXES.map((box) => box.id).filter((id) => !ids.includes(id));
-  // How many of items each box matches, by id; a Done task counts in none.
-  const filterCounts = (items) => Object.fromEntries(FILTER_BOXES.map((box) => [box.id, items.filter((it) => it.lane !== 'done' && box.matches(it)).length]));
+  // How many items each box matches, by id, a Done task in none; Action needed is board d's own less the taps sending.
+  const filterCounts = (d, items) => ({ ...Object.fromEntries(FILTER_BOXES.map((box) => [box.id, items.filter((it) => it.lane !== 'done' && box.matches(it)).length])), action: d.actionNeeded - items.filter((it) => it.resolved).length });
   // Whether off shows only the box id: every other box unchecked and it not.
   const filterShowsOnly = (off, id) => {
     const want = filterOnly([id]);
@@ -280,7 +279,7 @@
   function actionWords(it, links = {}) {
     if (!it.action) return '';
     const external = [ACTION_KIND.ready, ACTION_KIND.respond].includes(it.action.kind) ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
-    const open = ASKS.has(it.action.kind);
+    const open = !needsAction(it);
     const count = it.action.kind === ACTION_KIND.pick ? 1 : it.questions?.open;
     const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
     const label = refWords(it.action.label, links);
@@ -289,7 +288,7 @@
   // The card's open questions beside an owed action: the blue open items link to the first question, which the owed
   // action's Action needed no longer replaces (docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
   function besideOpenWords(it) {
-    if (!it.action || ASKS.has(it.action.kind) || !it.questions || it.questions.state === 'resolved' || !(it.questions.open > 0)) return '';
+    if (!needsAction(it) || !it.questions || it.questions.state === 'resolved' || !(it.questions.open > 0)) return '';
     const n = it.questions.open;
     const word = `${n} open item${n === 1 ? '' : 's'}`;
     const label = `Answer ${n} question${n === 1 ? '' : 's'}`;
@@ -459,7 +458,7 @@
     const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it, links), ...(it.footer || []).map((e) => footerWord(e, links)), bars].filter(Boolean);
     const news = newWords(unread, 'message');
     // An owed action's Action needed drops to a line of its own under open items or new messages, else leads the row.
-    const asks = it.action && ASKS.has(it.action.kind);
+    const asks = ASKING.has(it.action?.kind);
     const open = asks ? actionWords(it, links) : besideOpenWords(it);
     const owed = it.action && !asks ? actionWords(it, links) : '';
     const below = (open || news) && owed;

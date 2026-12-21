@@ -378,11 +378,11 @@ test("a board's sidebar row shows its whole-window context at the top right besi
 test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New last", () => {
   const site = (route, board, count, sub = null) => ({ route, title: route.toUpperCase(), board, count, icon: `<i data-r="${route}"></i>`, sub });
   const data = {
-    sites: [site('ios', true, 2, { status: null, stale: false, chips: [{ lane: 'needs', text: '2 need you' }] }), site('learn', false, 1), site('shop', true, 0), site('hub', true, 3)],
+    sites: [site('ios', true, 2, { status: null, stale: false, chips: [{ lane: 'action', text: '2 action needed' }] }), site('learn', false, 1), site('shop', true, 0), site('hub', true, 3)],
     hub: { tone: 'ok', word: 'healthy', detail: '4 of 4 sites up' }, notifications: { state: 'on', text: 'On' }, polling: { text: 'Every 15 min · next 4:45pm' },
   };
   const html = ui.sidebar(data, { here: 'ios', device: 'on' });
-  assert.equal(text(html), 'Kickflip Hub healthy 4 of 4 sites up Pages LEARN Boards IOS 2 need you SHOP HUB New');
+  assert.equal(text(html), 'Kickflip Hub healthy 4 of 4 sites up Pages LEARN Boards IOS 2 action needed SHOP HUB New');
   const utility = (html) => /<section class="sb-utility"[^>]*>(.*?)<\/section>/.exec(html)[1];
   assert.deepEqual([...utility(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/_hub/']);
   assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><img src="\/_hub\/kickflip\.png" alt=""><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
@@ -3313,10 +3313,10 @@ test('the Auto Review lane shows each PR with its author, cards and state, opens
     cards: [c(437, 'needs', { text: 'Clashes with **#47**.' }), c(440, 'reviewing', { asked: true }), c(431, 'posted', { text: 'Fine.', reviewUrl: 'https://github.com/o/r/pull/431#pullrequestreview-1' })],
     earlier: [{ ...c(421, 'posted', { text: 'Nothing new.' }), open: false }] };
   const html = ui.reviewLane(reviews, { open: { cards: new Set([437]) } });
-  assert.match(text(html), /^Auto Review 3 1 needs you/);
+  assert.match(text(html), /^Auto Review 3 1 action needed/);
   const cards = html.split('<details class="rv-card"').slice(1);
-  assert.deepEqual(cards.map((h) => /class="rv-word s-\w+"[^>]*>(?:<span class="it .*?<\/span><\/span>)?([^<]+)</.exec(h)[1]), ['needs you (6m)', 'reviewing (6m)', 'posted']);
-  assert.match(text(cards[0]), /PR #437 PR 437 needs you \(6m\) from Quinn touches #47 Draft, not posted\. Clashes with #47 \. PR #437 on GitHub Post it Skip$/);
+  assert.deepEqual(cards.map((h) => /class="rv-word s-\w+"[^>]*>(?:<span class="it .*?<\/span><\/span>)?([^<]+)</.exec(h)[1]), ['action needed (6m)', 'reviewing (6m)', 'posted']);
+  assert.match(text(cards[0]), /PR #437 PR 437 action needed \(6m\) from Quinn touches #47 Draft, not posted\. Clashes with #47 \. PR #437 on GitHub Post it Skip$/);
   assert.match(cards[0], /data-review="437" open/);
   assert.match(cards[0], /<strong>#47<\/strong>/);
   assert.match(text(cards[1]), /reviewing \(6m\) .*asked you Nothing posted yet/);

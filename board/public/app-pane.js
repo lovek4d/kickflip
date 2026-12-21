@@ -2,41 +2,41 @@
 // card's questions; ui-sheet.js openSheet), each staying until closed; board settings and Repo review are centred modals over it. Under them, with none open, the landing: the board's
 // name and chips counting what needs the owner, the questions and the ready cards, each setting the board
 // filter to show only those (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md), then the board at a
-// glance: its lanes, what's building and what's done today (glanceHtml). Below 900px there is
+// glance: its lanes, what's in progress and what's done today (glanceHtml). Below 900px there is
 // no pane, and a sheet opens over the board; collapsed from its handle or the header's toggle (col-resize.js), as below 900px. A questions URL lands here at every width (shell.js go, focusQuestion).
 // Needs app-core.js and app-lanes.js.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc, refText } = BoardUI;
+  const { esc, refText, needsAction } = BoardUI;
 
   // The chips are the filter's boxes, in its order and with its names (ui-cards.js FILTER_BOXES), coloured by AGENTS.md's priority.
   // A chip glows in its tone while the board's filter shows only its box; a tap on it then clears the filter.
   // d: the board; items: its cards as the lanes draw them.
   function renderPane(d, items) {
     const cards = items.filter((it) => !it.isNew);
-    const counts = BoardUI.filterCounts(cards);
+    const counts = BoardUI.filterCounts(d, cards);
     const chips = BoardUI.FILTER_BOXES.map(({ id, name, tone }) => `<button type="button" class="pane-chip ${tone}${B.showsOnly(id) ? ' on' : ''}" aria-pressed="${B.showsOnly(id)}" data-pane-show="${id}"><b>${counts[id]}</b> ${name}</button>`).join('');
     BoardUI.setHTML($('#boardPane'), `<div class="pane-landing"><h2>${esc(d.title || '')}</h2><div class="pane-chips">${chips}</div>${glanceHtml(d, cards)}</div>`);
   }
 
   // docs/adr/2026-11-17-1944-the-pane-landing-shows-the-board-at-a-glance.md
   // The glance under the chips, in three blocks. Lanes: a line per lane in board order, its count the lane header's
-  // own (app-lanes.js laneCards), a short breakdown and a mark in the highest colour among its cards; a tap opens the
-  // lane and scrolls the board to it. Building: the In Progress cards, red first, then orange, then grey, each colour
+  // own (app-lanes.js laneCards), a short breakdown and a mark in the lane's colour (LANES tone), whatever its cards
+  // are (docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md); a tap opens the
+  // lane and scrolls the board to it. In Progress: that lane's cards, red first, then orange, then grey, each colour
   // by when its build started, so a row holds its place while it builds; each reads its phase, its block or its fault.
   // Every one is listed, and the whole pane scrolls. Done: the last LANDED_SHOWN cards that reached Done today on this device's clock, newest first: landed (green),
   // merged (purple) or closed without landing (grey), a Show more row opening that many more in place and
   // Show less folding back once open (landedShown, kept until a reload), a Done card's sortAt being when it closed (domain.mjs
-  // buildBoard) and its commit what it landed. A building or done row selects its card. Building
+  // buildBoard) and its commit what it landed. An In Progress or done row selects its card. In Progress
   // and Done show the whole board, whatever the filter hides: they are its activity. Each block with nothing to
   // show keeps its heading and one grey line. Rows are keyed by card (ui.js setHTML), so one that stays is untouched;
-  // one new since the last paint washes orange in Building and green in Done for WASH_MS.
+  // one new since the last paint washes orange in In Progress and green in Done for WASH_MS.
   const LANDED_SHOWN = 5;
   let landedShown = B.place?.landedShown || LANDED_SHOWN;
   B.keep(() => ({ landedShown }));
   const WASH_MS = 1600;
   const RANK = ['danger', 'notice', 'info', 'success', 'merged', 'quiet'];
-  const highest = (tones) => tones.reduce((top, t) => (RANK.indexOf(t) < RANK.indexOf(top) ? t : top), 'quiet');
   const capital = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
   function faultOf(it) {
     if (it.stalled) return 'Stalled';
@@ -48,7 +48,7 @@ BoardView.part((B) => {
   }
   // A blocked card's tone: blue, or orange while it also carries Action needed
   // ([blocked and staged read blue](docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md)).
-  const blockedTone = (it) => (it.action ? 'notice' : 'info');
+  const blockedTone = (it) => (needsAction(it) ? 'notice' : 'info');
   // An In Progress card's state: kind, the part of the lane's tally it counts in, and its row's tone and word.
   function buildState(it) {
     const { builder } = it;
@@ -72,16 +72,6 @@ BoardView.part((B) => {
   const box = (id) => BoardUI.FILTER_BOXES.find((b) => b.id === id).matches;
   // The Todo tally's discussing count: not a filter box.
   const discussing = (it) => it.lane === 'todo' && ['new', 'discussing', 'grilling', 'prototyping', 'researching'].includes(it.phase);
-  // A card's colour on its lane's mark.
-  function cardTone(it) {
-    if (faultOf(it)) return 'danger';
-    if (it.lane === 'progress') return buildState(it).tone;
-    if (it.blocked) return blockedTone(it);
-    if (it.lane === 'review') return 'info';
-    if (it.lane === 'todo' && box('ready')(it)) return 'success';
-    if (landedToday(it)) return merged(it) ? 'merged' : 'success';
-    return 'quiet';
-  }
   const tally = (pairs) => pairs.filter(([n]) => n).map(([n, words]) => `${n} ${words}`).join(' · ');
   function breakdown(laneId, cards) {
     const n = (match) => cards.filter(match).length;
@@ -112,7 +102,7 @@ BoardView.part((B) => {
     const lanes = B.LANES.map((lane) => {
       const all = items.filter((it) => it.lane === lane.id);
       const { count, empty } = B.laneCards(d, lane.id, items);
-      return `<button type="button" class="glance-row glance-lane${empty ? ' empty' : ''}" id="glance-lane-${lane.id}" data-glance-lane="${lane.id}">${mark(highest(all.map(cardTone)))}<span class="glance-text"><span class="glance-name">${lane.name}</span><span class="glance-detail">${esc(breakdown(lane.id, all))}</span></span><span class="glance-end">${count}</span></button>`;
+      return `<button type="button" class="glance-row glance-lane${empty ? ' empty' : ''}" id="glance-lane-${lane.id}" data-glance-lane="${lane.id}">${mark(lane.tone)}<span class="glance-text"><span class="glance-name">${lane.name}</span><span class="glance-detail">${esc(breakdown(lane.id, all))}</span></span><span class="glance-end">${count}</span></button>`;
     }).join('');
     const started = (it) => String(it.builder?.at || it.laneSince || '');
     const building = items.filter((it) => it.lane === 'progress').map((it) => ({ it, state: buildState(it) }))
@@ -131,7 +121,7 @@ BoardView.part((B) => {
       + (landedShown > LANDED_SHOWN && landedAll.length > LANDED_SHOWN ? moreRow('glance-show-less', 'Show less') : '');
     const none = (words) => `<div class="glance-none">${words}</div>`;
     return `<div class="glance"><h3>Lanes</h3><div class="glance-lanes">${lanes}</div>`
-      + `<h3>Building</h3><div class="glance-building">${buildingRows || none('Nothing is building')}</div>`
+      + `<h3>In Progress</h3><div class="glance-building">${buildingRows || none('Nothing in progress')}</div>`
       + `<h3>Done today</h3><div class="glance-landed">${doneRows || none('Nothing done today')}</div></div>`;
   }
 

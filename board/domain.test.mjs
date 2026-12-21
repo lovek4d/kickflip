@@ -842,6 +842,7 @@ test("the board session's pending prompts lead Needs you, each a Prompt line car
   const b = buildBoard({ fromWaves: false, files: [], events: [], prompts: [perm, ask] });
   assert.deepEqual(b.needs.map(({ kind, text, url, prompt }) => [kind, text, url, prompt.id]), [['Prompt', 'Bash: npm test', '', 'p1'], ['Prompt', 'Question: Colour? · Size?', '', 'p2']]);
   assert.equal(b.needsSummary, '2 prompts');
+  assert.equal(b.actionNeeded, 2, 'a prompt is Action needed');
   assert.deepEqual(needsAnswer(b).items, [{ kind: 'Prompt', text: 'Bash: npm test', url: '' }, { kind: 'Prompt', text: 'Question: Colour? · Size?', url: '' }]);
   assert.deepEqual(board({ owner: {}, events: [] }).needs.map((l) => l.kind), ['Tap Ready']);
 });
@@ -850,7 +851,7 @@ test('the needs answer counts open cards by lane and says when a builder works o
   const quiet = needsAnswer(board());
   assert.deepEqual(quiet, {
     items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], working: 0, workingSince: null, summary: '1 draft waiting on Ready',
-    lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null,
+    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null,
   });
   const started = { label: 'Opus builder', started: '2026-10-23T10:00:00Z' };
   const fixing = needsAnswer(board({ pr: { ...greenDraft, isDraft: false }, agents: { A1: { main: started } } }));
@@ -2665,6 +2666,7 @@ test("a held incoming-PR review is in the Auto Review lane, in Needs you and amo
   assert.deepEqual(built.reviews.cards.map((c) => [c.number, c.state, c.touches.map((t) => t.key)]), [[437, 'needs', ['w/A1']]]);
   assert.deepEqual(needsAnswer(built).items.at(-1), { kind: 'Review', text: 'PR #437 One endpoint · review held for you', url: '#review=437' });
   assert.match(built.needsSummary, /1 review held/);
+  assert.equal(needsAnswer(built).actionNeeded, 1, 'a held review is Action needed');
   assert.deepEqual(ownerActions(built).map((a) => a.tag), ['review-437']);
 });
 
