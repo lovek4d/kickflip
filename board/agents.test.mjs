@@ -7,6 +7,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { denialHookSettings, guardedHookSettings, launchAgent } from './agents.mjs';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { runFailure } from '../shared/run-log.mjs';
 
 // A fake agent that records how it ran, prints what it's given, and stays alive until the test process ends when stays.
 function fakeAgent(dir, name, { stdout = '', stderr = '', stays = false } = {}) {
@@ -220,6 +221,22 @@ test('launchAgent goes on without a session id once its session wait runs out, a
     if (launched) process.kill(launched.pid, 'SIGKILL');
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// [A command's result is read from its exit code and JSON](../docs/adr/2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md)
+test("an agent that ends on a signal has it in its log, on a line of its own after a cut one, which runFailure reads", async () => {
+  const dir = tmp('agent-signal-');
+  const ended = async (name, signal) => {
+    const bin = path.join(dir, name);
+    fs.writeFileSync(bin, `#!/bin/sh\nprintf 'panic: a cut line'\nkill -${signal} $$\n`, { mode: 0o755 });
+    const log = path.join(dir, `${name}.log`);
+    await launchAgent({ kind: 'claude', bin, model: 'sonnet', cwd: dir, site: dir, prompt: 'x', log, sessionWait: Infinity });
+    return [fs.readFileSync(log, 'utf8'), runFailure(log)];
+  };
+  try {
+    assert.deepEqual(await ended('trapped', 'TRAP'), ['panic: a cut line\n{"type":"kickflip-exit","signal":"SIGTRAP"}\n', 'its process crashed']);
+    assert.equal((await ended('killed', 'KILL'))[1], 'its process ended without a result');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('launchAgent stops watching the log once it has the session id, so the agent exiting after its log is gone throws nothing', async () => {

@@ -36,7 +36,10 @@ async function ensureBase({ repo, ref, dir }) {
     await git(dir, 'checkout', '--quiet', '--detach', target);
     return { dir, sha: target, made: false, blocked: null };
   } catch (e) {
-    const blocked = [...String(e.stderr || '').matchAll(/^\t(.+)$/gm)].map((m) => m[1].trim());
+    // git moves no file with uncommitted edits, nor over one it doesn't track.
+    const files = async (...args) => (await git(dir, ...args, '-z')).split('\0').filter(Boolean);
+    const [moving, edited, untracked] = await Promise.all([files('diff', '--name-only', '--no-renames', 'HEAD', target), files('diff', '--name-only', '--no-renames', 'HEAD'), files('ls-files', '--others', '--exclude-standard')]);
+    const blocked = moving.filter((f) => edited.includes(f) || untracked.includes(f));
     if (!blocked.length) throw e;
     return { dir, sha: await git(dir, 'rev-parse', 'HEAD'), made: false, blocked };
   }

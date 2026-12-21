@@ -18,7 +18,9 @@ export function runCommand(command, argv, { env = process.env, timeout = 10000 }
 // call goes through run(command, argv, {env, timeout}) → {status, stdout, error}. On any other platform, manager is
 // null, install throws and restart returns why. restart() is for another process (kickflip update, kickflip restart):
 // the manager's SIGTERM has the running hub stop through close() before it starts again. The hub restarts itself by
-// exiting instead (docs/adr/2026-11-17-1357-the-hub-restarts-itself-through-close.md).
+// exiting instead (docs/adr/2026-11-17-1357-the-hub-restarts-itself-through-close.md). launchctl prints a job's state only
+// as text, so matching it is an exception to the rule that no logic reads printed text
+// (docs/adr/2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md).
 // → {manager, item, file, id, restartCommand, definition(), node(), install(), restart(), remove(), status(), notes()}
 export function hubService({ platform = process.platform, home = os.homedir(), uid = process.getuid?.(), env = process.env, run = runCommand } = {}) {
   const exec = (command, argv, options = {}) => {

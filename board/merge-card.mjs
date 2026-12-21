@@ -12,12 +12,14 @@ import { boardConfig } from './files.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { ownerWords } from './owner-words.mjs';
 import { onlyRebased } from './runs.mjs';
-import { fail, needSite, text } from './checks.mjs';
+import { BoardError, fail, needSite, text } from './checks.mjs';
 import { appendMessage, appendStatus, commitRefs, loadItem, prsInputs, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
 
 // The reasons a merge leaves to the owner's judgment, in the owner's words on a tap's refusal.
 const AFTER_APPROVAL = 'commits after the approval';
 const MANUAL_STEPS = 'manual steps';
+// A merge the card or its PRs hold back, which the hub's auto-merge leaves to the session and reports as no fault.
+const notMerged = (why) => { throw Object.assign(new BoardError(`Not merged: ${why}.`), { notMerged: true }); };
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
 // Merges the card's PRs with gh --squash, in the card's order, once GitHub reads every open one approved, green and
@@ -40,7 +42,7 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
   const blocked = blockWordsOf(card);
   if (blocked) {
     if (tapped) await appendStatus(site, key, 'merge-blocked', { blocked });
-    fail(`Not merged: blocked ${blocked}.`);
+    notMerged(`blocked ${blocked}`);
   }
   const repo = boardRepoOf(site, itemFile);
   const prs = cardPRs(item, repo);
@@ -92,7 +94,7 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
   const offered = anyway && !hard && judged.length > 0 && mergeAnywayOf(await readThreadLog(threadFile(site, key)), open.map((p) => p.view)) !== null;
   if (hard || (judged.length && !offered)) {
     if (tapped) await appendStatus(site, key, 'merge-refused', { why: reasons.join('; ') }, hard ? {} : { anyway: open.map((p) => p.view.headRefOid) });
-    fail(`Not merged: ${reasons.join('; ')}.`);
+    notMerged(reasons.join('; '));
   }
   // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md: the squash commit is the
   // PR's title, ending " (<ticket>)" with the card's ticket and not GitHub's " (#<PR>)"

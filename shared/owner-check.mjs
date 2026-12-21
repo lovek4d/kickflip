@@ -36,10 +36,12 @@ const KINDS = {
       : [PACKAGE.test(pkg || '') ? pkg : bad(`"${pkg ?? ''}" isn't an npm package name`), plain(range, 'the version or range')]),
     words: ([pkg, range]) => `${pkg}@${range} on npm`,
     async run([pkg, range], { exec }) {
-      // npm exits 1 with "No match found" while no published version matches the range: not yet.
-      const out = (await exec('npm', ['view', `${pkg}@${range}`, 'version', '--json']).catch((e) => {
-        if (/No match found for version/.test(`${e.stdout ?? ''}${e.stderr ?? ''}`)) return '';
-        throw e;
+      // npm answers E404 both while no published version matches the range (not yet) and for a package it doesn't have,
+      // so the package is read on its own, which fails for one it doesn't have.
+      const out = (await exec('npm', ['view', `${pkg}@${range}`, 'version', '--json']).catch(async (e) => {
+        if (npmCode(e) !== 'E404') throw e;
+        await exec('npm', ['view', pkg, 'version', '--json']);
+        return '';
       })).trim();
       const versions = out ? [JSON.parse(out)].flat() : [];
       const found = versions.sort(byVersion).at(-1);
@@ -130,6 +132,11 @@ export async function execArgv(cmd, args) {
       reject(Object.assign(new Error(`${cmd} ${args[0]} failed: ${said || err.message}`), { stdout, stderr }));
     });
   });
+}
+
+// The error code a failed npm --json call prints on stdout, or undefined when npm never got to answer.
+function npmCode({ stdout }) {
+  try { return JSON.parse(stdout).error?.code; } catch { return undefined; }
 }
 
 function globOf(pattern) {

@@ -67,6 +67,12 @@ test('unreachable is one of the fixed words, never prose', () => {
   assert.match(slackPrompt(batch), /"unreachable": "not-found".*"unreachable": "refused"/);
 });
 
+test("a failure no later try can change carries one of the fixed words as its reason", () => {
+  const args = slackArgs('p');
+  assert.deepEqual(JSON.parse(args[args.indexOf('--json-schema') + 1]).properties.failed.items.properties.reason, { type: 'string', enum: ['message-not-found', 'already-reacted'] });
+  assert.match(slackPrompt(batch), /"reason": "message-not-found".*"reason": "already-reacted".*no "reason" for any other failure/);
+});
+
 test("the call's answer comes back as sent, failed, asks and threads; one whose Slack tools fail keeps what it sent with the fixed word", async () => {
   const was = process.env.KICKFLIP_CLAUDE;
   try {

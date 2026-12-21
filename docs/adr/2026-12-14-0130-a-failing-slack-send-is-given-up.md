@@ -7,8 +7,9 @@ reviewer's DM as the owner (issue lovek4d/kickflip#1630).
 ## Decision
 
 - Every send the hub owes counts its failures, whether it sits in the queue or is derived afresh each run (replies,
-  status reactions, digests, links, PR reactions). After 5 it is given up, and at once on `message_not_found` or
-  `already_reacted`. The counts and the given-up ids are one file, `~/.claude/kickflip/slack-failures.json`, so no
+  status reactions, digests, links, PR reactions). After 5 it is given up, and at once when the connector's
+  answer gives its `reason` as `message-not-found` or `already-reacted`
+  ([a command's result is read from its exit code and JSON](2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md)). The counts and the given-up ids are one file, `~/.claude/kickflip/slack-failures.json`, so no
   board's records need a new field per kind of send. A posted send is forgotten; a queued one given up leaves the queue
   and the file.
 - A failure in a run that answers `unreachable` counts for nothing: the connector failed, not the send.

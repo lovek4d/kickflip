@@ -7,7 +7,8 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('logged-out-'));
 process.env.HOME = home;
-const { loggedOutText, checkLoggedOut, loggedOutRoutes, loggedOutEpisodes } = await import('./logged-out.mjs');
+const { runLoggedOut } = await import('./login-error.mjs');
+const { checkLoggedOut, loggedOutRoutes, loggedOutEpisodes } = await import('./logged-out.mjs');
 const { siteStatus } = await import('./home.mjs');
 
 const NOW = new Date('2026-11-14T12:00:00Z');
@@ -21,9 +22,20 @@ const run = (failedAt = null) => {
   return checkLoggedOut({ manifest, now: NOW, failedAt: () => failedAt, logDir: logs, stateFile, login: () => null, push: async (m, o) => { sent.push([m, o]); } }).then((r) => ({ ...r, sent }));
 };
 
-test('the matcher knows the login prompt and auth errors, not ordinary text', () => {
-  for (const t of ['Not logged in · Please run /login', 'Invalid API key · Please run /login', 'OAuth token has expired', 'API Error: 401 authentication_error']) assert.ok(loggedOutText(t), t);
-  assert.ok(!loggedOutText('All tests pass\n❯ '));
+// The events a run Claude couldn't log in ends on, as its stream-json log holds them.
+const said = (text, fields = {}) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] }, parent_tool_use_id: null, ...fields });
+const loginFailure = [said('Not logged in · Please run /login', { error: 'authentication_failed' }), { type: 'result', is_error: true, result: 'Not logged in · Please run /login' }];
+const jsonl = (events) => events.map((e) => `${JSON.stringify(e)}\n`).join('');
+
+test("a run is logged out by Claude's own error field, never by words that read like the login prompt", () => {
+  const log = path.join(fs.mkdtempSync(path.join(home, 'field-')), 'run.log');
+  const reads = (...events) => { fs.writeFileSync(log, jsonl(events)); return runLoggedOut(log); };
+  assert.equal(reads(...loginFailure), true);
+  assert.equal(reads(said('Login reached its time limit', { error: 'authentication_failed' }), { type: 'result', is_error: true, result: '' }), true, 'whatever the words');
+  assert.equal(reads(said('Not logged in · Please run /login'), { type: 'result', is_error: true, result: 'Not logged in · Please run /login' }), false, 'the words alone');
+  assert.equal(reads(said('Overloaded', { error: 'overloaded' }), { type: 'result', is_error: true, result: 'Overloaded' }), false);
+  assert.equal(reads(loginFailure[0], said('Done'), { type: 'result', is_error: false, result: 'Done' }), false, 'a later turn that worked');
+  assert.equal(reads(said('Working'), { ...loginFailure[0], parent_tool_use_id: 'toolu_1' }, { type: 'result', is_error: true, result: '' }), false, "a subagent's");
 });
 
 test("the hub board's session failing on the login pushes once and holds until a turn works, as any board's does", async () => {
@@ -45,7 +57,7 @@ test("the hub board's session failing on the login pushes once and holds until a
 
 test('a headless run that ended on an auth error pushes once; an old one does not', async () => {
   const log = path.join(logs, 'builder-T-1-x.log');
-  fs.writeFileSync(log, `${JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Please run /login' })}\n`);
+  fs.writeFileSync(log, jsonl(loginFailure));
   fs.utimesSync(log, NOW, NOW);
   const a = await run();
   assert.deepEqual(a.loggedOut, ['headless']);
@@ -65,7 +77,7 @@ test("a board whose open run's log ends on the login error holds the episode und
   fs.mkdirSync(path.join(home, 'app', 'data', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(home, 'app', 'data', 'board.json'), '{}');
   const log = path.join(logs, 'builder-T-9-x.log');
-  fs.writeFileSync(log, `${JSON.stringify({ type: 'result', is_error: true, result: 'Invalid API key · Please run /login' })}\n`);
+  fs.writeFileSync(log, jsonl(loginFailure));
   fs.utimesSync(log, NOW, NOW);
   const record = path.join(home, 'app', 'data', 'agents', 'T9.json');
   fs.writeFileSync(record, JSON.stringify({ started: '2026-11-14T11:00:00Z', session: { log: 'builder-T-9-x.log' } }));

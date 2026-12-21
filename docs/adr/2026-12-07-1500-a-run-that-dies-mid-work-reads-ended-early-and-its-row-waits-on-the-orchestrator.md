@@ -10,6 +10,6 @@ A research run crashed after 3 m 26 s and the board posted "Couldn't start the r
 
 ## Consequences
 
-- A log with no result event reads "its process crashed" only when it shows a crash (a Bun panic's "Trap instruction" or a fatal signal), else "its process ended without a result".
+- A log with no result event reads "its process crashed" only when its launch recorded a fatal signal on it ([a command's result is read from its exit code and JSON](2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md)), else "its process ended without a result".
 - The split covers grill, prototype, research, artifact and reviewer runs (`closeGonePlanners`) and a builder handed back after exiting twice, which posts `planner-ended` beside its `exited-twice` line. A builder's record stays open, so the row's wait is read from the failed line: open until the orchestrator answers it.
 - Landers and rebase runs keep their own lines (`exited-twice`).

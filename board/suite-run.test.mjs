@@ -357,6 +357,9 @@ test("a land passes a run whose failing files fail on the base too, each untouch
   const own = await passTests('/wt', { runTests: run({ 'x.test.mjs': ['a'], 'y.test.mjs': ['a'] }, ['y.test.mjs']), outcome: 'nothing landed', onBaseRun: base({ 'y.test.mjs': ['a'] }) }).catch((e) => e);
   assert.match(own.message, /tests failed in \/wt/);
   assert.equal(own.failsOnBase, undefined, 'x.test.mjs passes on the base, so the change broke it');
+  assert.deepEqual([differs.refusal, own.refusal], ['tests', 'tests'], 'the refusal says a lander can fix it');
+  const hung = await passTests('/wt', { runTests: () => ({ ok: false, hung: { after: '5 min', files: ['x.test.mjs'] } }), outcome: 'nothing landed' }).catch((e) => e);
+  assert.deepEqual([/^tests hung/.test(hung.message), hung.refusal], [true, undefined]);
 });
 
 // docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md

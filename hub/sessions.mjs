@@ -231,7 +231,9 @@ export function sessionOf(manifest, route) {
 
 // `claude --bg` prints `backgrounded · <short id> · <name>`, the short id being the session id's first 8 characters,
 // which a session's record carries as jobId. → {session, confirmed}: expected when the short id is its, else the
-// session whose record names the short id, else expected unconfirmed (null for a start).
+// session whose record names the short id, else expected unconfirmed (null for a start). It prints no JSON, so its line is
+// an exception to the rule that no logic reads printed text
+// (docs/adr/2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md).
 async function startedId(stdout, expected = null) {
   const short = stdout.match(/backgrounded\s*·\s*([0-9a-f]{8})\b/)?.[1] || stdout.match(/\bclaude attach ([0-9a-f]{8})\b/)?.[1];
   if (!short) return { session: expected, confirmed: false };

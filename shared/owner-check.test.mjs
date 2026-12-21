@@ -58,10 +58,23 @@ test('an npm check passes once a matching version is published and waits while n
   assert.deepEqual(many.calls[0], ['npm', 'view', 'kickflip@0.3.*', 'version', '--json']);
   assert.deepEqual(await runCheck(parseCheck('npm kickflip 0.3.1'), fakeExec({ npm: '"0.3.1"' })), { passed: true, found: 'kickflip@0.3.1 is on npm' });
   assert.deepEqual(await runCheck(parseCheck('npm kickflip >=0.4'), fakeExec({ npm: '' })), { passed: false });
-  // What npm 10 prints for a range with no published version.
-  const noMatch = Object.assign(new Error('npm view failed: code E404'), { stderr: 'npm error code E404\nnpm error 404 No match found for version >=0.4\n' });
-  assert.deepEqual(await runCheck(parseCheck('npm kickflip >=0.4'), fakeExec({ npm: noMatch })), { passed: false });
-  await assert.rejects(runCheck(parseCheck('npm nope 1'), fakeExec({ npm: new Error('npm view failed: 404') })), /404/);
+});
+
+test("an npm 404 waits when npm has the package and throws when it doesn't, by npm's error code", async () => {
+  const failure = (code) => Object.assign(new Error(`npm view failed: code ${code}`), { stdout: JSON.stringify({ error: { code, summary: 'any words' } }), stderr: '' });
+  // npm view of the package itself answers with its latest version, or with own when that fails too.
+  const npm = (versioned, own) => {
+    const calls = [];
+    return { calls, exec: async (_, [, spec]) => { calls.push(spec); if (spec.includes('>=')) throw versioned; if (own) throw own; return '"0.3.1"'; } };
+  };
+  const waiting = npm(failure('E404'));
+  assert.deepEqual(await runCheck(parseCheck('npm kickflip >=0.4'), waiting), { passed: false });
+  assert.deepEqual(waiting.calls, ['kickflip@>=0.4', 'kickflip']);
+  await assert.rejects(runCheck(parseCheck('npm nope >=1'), npm(failure('E404'), failure('E404'))), /E404/);
+  const refused = npm(failure('E401'));
+  await assert.rejects(runCheck(parseCheck('npm kickflip >=0.4'), refused), /E401/);
+  assert.deepEqual(refused.calls, ['kickflip@>=0.4'], 'any other code is a failure at once');
+  await assert.rejects(runCheck(parseCheck('npm kickflip >=0.4'), npm(new Error('npm timed out'))), /timed out/);
 });
 
 test('a run check counts only successful runs since the check was attached', async () => {

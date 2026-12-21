@@ -6,16 +6,15 @@ import path from 'node:path';
 import { editJSON, readJSON } from '../board/files.mjs';
 
 export const SLACK_TRIES = 5;
-// Slack's words for a failure no later try can change: no such message, or the reaction is there.
-const HOPELESS = /message_not_found|already_reacted/i;
 
 const failuresFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'slack-failures.json');
 
-// Counts one failure of send id. → whether this one gives it up
-export async function countFailure(id, error) {
+// Counts one failure of send id; final when no later try can change it (slack-connector.mjs SLACK_FINAL). → whether this
+// one gives it up
+export async function countFailure(id, final) {
   return editJSON(failuresFile(), (all) => {
     const tries = (all[id]?.tries || 0) + 1;
-    const gaveUp = tries >= SLACK_TRIES || HOPELESS.test(error);
+    const gaveUp = tries >= SLACK_TRIES || final;
     all[id] = { tries, ...(gaveUp ? { gave_up: true } : {}) };
     return gaveUp;
   });

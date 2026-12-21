@@ -15,6 +15,10 @@ export const fail = (msg, brief) => { throw new BoardError(msg, brief); };
 // A land refused for a branch with nothing on it beyond its base. On a verified build it is no refusal: no commit is
 // made to have one, and the card waits for the owner's Done (finish.mjs waitUnlanded).
 export const nothingToLand = (msg) => { throw Object.assign(new BoardError(msg), { nothingToLand: true }); };
+// A land refused over what its builder can fix, kind saying which: 'conflicts', the rebase onto its base conflicts, or
+// 'tests', its tests fail. A tapped Merge hands it to a lander (finish.mjs landHeld).
+/** @param {'conflicts' | 'tests'} kind @param {string} msg @param {object} [fields] @returns {never} */
+export const landRefusal = (kind, msg, fields) => { throw Object.assign(new BoardError(msg), { refusal: kind, ...fields }); };
 
 export const needSite = (site) => site || fail('this command needs --site <route>');
 export const text = (v, name) => (typeof v === 'string' && v.trim() ? v.trim() : fail(`${name} must be non-empty text`));

@@ -53,7 +53,7 @@ export async function recordSends(sends, answer) {
     const send = byId.get(f.id);
     if (!send) continue;
     failed.push(`posting ${send.what}: ${f.error}`);
-    try { if (await send.fail(f.error, { counts: !answer.unreachable })) dropped.push(`${send.what}: ${f.error}`); } catch (e) { failed.push(`recording ${send.what}'s failure: ${e.message}`); }
+    try { if (await send.fail(f.error, { counts: !answer.unreachable, final: Boolean(f.reason) })) dropped.push(`${send.what}: ${f.error}`); } catch (e) { failed.push(`recording ${send.what}'s failure: ${e.message}`); }
   }
   return { posted, failed, dropped };
 }

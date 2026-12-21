@@ -18,7 +18,7 @@ import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority, readTestsNormalPriority } from '../shared/hub-settings.mjs';
-import { ADAPTERS } from '../shared/run-log.mjs';
+import { ADAPTERS, logExitSignal } from '../shared/run-log.mjs';
 import { inRunDir } from '../shared/run-dir.mjs';
 import { ownsBuild } from './agent-kinds.mjs';
 
@@ -217,6 +217,8 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : backgroundArgv(argv);
   return new Promise((resolve, reject) => {
     const child = spawn(wrapper, wrapped, { cwd, env, detached: true, stdio: ['ignore', out, out] });
+    // A run that outlives this process leaves its signal unread.
+    child.once('exit', (_, signal) => { if (signal) logExitSignal(log, signal); });
     child.once('spawn', async () => {
       fs.closeSync(out);
       onSpawn?.(child.pid);

@@ -43,7 +43,7 @@ test("a land whose test fails on main too, but differently, files main's fix and
   assert.equal((await builtCards(site('orch'))).get('w/A1').land.hold.step, 'blocked');
 });
 
-test("a land whose test fails on main too blocks on an open card whose title names the test, filing none", async () => {
+test("a land whose test fails on main too files main's fix though an open card's title names the test: no title is read", async () => {
   const repo = brokenMain();
   const wave = read(at('waves', 'w', 'wave.json'));
   wave.items.find((i) => i.id === 'ENG-1').title = 'fix: scan.test lists nothing bad on main again';
@@ -51,8 +51,8 @@ test("a land whose test fails on main too blocks on an open card whose title nam
   await built(repo, "export const bad = ['old', 'new'];\n");
   const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(r.code, 0, r.err);
-  assert.equal(read(at('waves', 'w', 'wave.json')).items.length, 2, 'nothing filed');
-  assert.deepEqual(itemOf().deps, ['ENG-1']);
+  assert.equal(asksFiled().length, 1, "one ask for main's fix");
+  assert.deepEqual(itemOf().deps, [asksFiled()[0].id]);
 });
 
 // docs/adr/2026-12-10-0100-a-land-excused-by-mains-own-failing-tests-files-mains-fix.md

@@ -93,6 +93,20 @@ test('prototype base makes the board a worktree on main, moves it to a new tip k
   assert.match(held.out, new RegExp(`^base ${base} at ${tip.slice(0, 7)}, kept: its pages' edits to app/routes.js block the move to main\n`));
   assert.equal(git(base, 'rev-parse', 'HEAD'), tip);
   assert.equal(fs.readFileSync(path.join(base, 'app', 'routes.js'), 'utf8'), 'export default ["look"];\n');
+
+  // main gains a page of the same name as one a round added, which git doesn't track in the base worktree.
+  commit(repo, 'app/proto-look.js', 'main has it\n');
+  const both = await board('prototype', 'base', '--site', 'orch');
+  assert.match(both.out, /, kept: its pages' edits to app\/proto-look\.js, app\/routes\.js block the move to main\n/);
+  assert.equal(fs.readFileSync(path.join(base, 'app', 'proto-look.js'), 'utf8'), 'page');
+
+  // A checkout that fails for any other reason is a failure, not a hold.
+  write(path.join(base, 'app', 'routes.js'), 'export default [1];\n');
+  fs.rmSync(path.join(base, 'app', 'proto-look.js'));
+  write(path.join(repo, '.git', 'worktrees', 'orch-prototypes', 'index.lock'), '');
+  const stuck = await board('prototype', 'base', '--site', 'orch');
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.err, /index\.lock/);
 });
 
 // The listener a served page loads: the take and state from its URL at first, then from each viewer message.

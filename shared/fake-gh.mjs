@@ -26,6 +26,9 @@ const SQUASH_SOURCE = { title: 'feat: the work', body: 'Checked it.', commits: [
 export const writeReady = (dir, n, value) => write(dir, 'ready', n, value);
 // {status, message}: a review request for login fails with GitHub's answer; null lets it go through.
 export const writeReviewRequestFail = (dir, login, value) => write(dir, 'review-request-fail', login, value);
+// [{number, headRefName, isCrossRepository}]: the PRs opened in repo by someone else as gh pr create runs, which fails
+// and leaves them its open PRs (writeOpen).
+export const writeOpenedMeanwhile = (dir, repo, value) => write(dir, 'opened-meanwhile', repo, value);
 // [{number, headRefName, isCrossRepository}]: the open PRs the GraphQL query lists for repo (owner/name).
 export const writeOpen = (dir, repo, value) => write(dir, 'open', repo, value);
 // [{number, title, url, createdAt, author: {login}, assignees: {nodes: [{login}]}}]: the open issues the GraphQL query lists
@@ -296,6 +299,13 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
 }
 // gh pr create --repo <repo> …: answers the new PR's URL, numbered 100 plus the creates before it.
 if (args[0] === 'pr' && args[1] === 'create' && args.includes('--repo')) {
+  const at = (folder) => path.join(dir, folder, args[args.indexOf('--repo') + 1].replace(/[/#]/g, '__') + '.json');
+  if (fs.existsSync(at('opened-meanwhile'))) {
+    fs.mkdirSync(path.dirname(at('open')), { recursive: true });
+    fs.renameSync(at('opened-meanwhile'), at('open'));
+    console.error('gh refuses the create');
+    process.exit(1);
+  }
   const n = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').split('\\n').filter((l) => l.startsWith('["pr","create"')).length;
   console.log('https://github.com/' + args[args.indexOf('--repo') + 1] + '/pull/' + (99 + n));
   process.exit(0);

@@ -629,16 +629,25 @@ test('a send that keeps failing is tried SLACK_TRIES times, then dropped from th
   assert.deepEqual(p.lines.filter((l) => l.includes('gave up')), [`slack: gave up on a test: channel_not_found`]);
 });
 
-for (const error of ['message_not_found', 'already_reacted']) {
-  test(`a send answered ${error} is dropped at once`, async () => {
+for (const reason of ['message-not-found', 'already-reacted']) {
+  test(`a send failed with the reason ${reason} is dropped at once`, async () => {
     const p = await quietPoll();
     const id = await queueSlack({ what: ':eyes: on a message', react: { channel: 'D2', ts: '1.0', name: 'eyes' } });
-    Object.assign(p.world, { failing: [id], error: `An API error occurred: ${error}` });
+    Object.assign(p.world, { failing: [id], reason });
     await p.tick();
     await p.tick();
     assert.deepEqual([handedIds(p), await queuedSlack()], [[id], []]);
   });
 }
+
+test("a failure's words give nothing up: without a reason the send is tried again", async () => {
+  const p = await quietPoll();
+  const id = await queueSlack({ what: ':eyes: on a message', react: { channel: 'D2', ts: '1.0', name: 'eyes' } });
+  Object.assign(p.world, { failing: [id], error: 'An API error occurred: message_not_found' });
+  await p.tick();
+  await p.tick();
+  assert.deepEqual([handedIds(p), (await queuedSlack()).map((s) => s.id)], [[id, id], [id]]);
+});
 
 test("a failure while the connector can't reach Slack doesn't count against the send", async () => {
   const p = await quietPoll();
@@ -670,7 +679,7 @@ test("a task reply that is given up writes one more line on its task, and the th
     await queueSlackReply(site, written.queued.key, written.queued.name, written.queued.thread);
   }
   p.world.failing = ['reply:orch:items/T-1:ea'];
-  p.world.error = 'message_not_found';
+  Object.assign(p.world, { error: 'message_not_found', reason: 'message-not-found' });
   await p.poll.run();
   await p.tick();
   await p.tick();
@@ -686,7 +695,7 @@ test("a task's status reaction that can't find its message is given up once, wit
   const asked = slackFiled(p, { lane: 'done' });
   write(path.join(site, 'data', 'slack-threads.json'), { reactions: { [`D2:${asked}`]: [{ kind: 'received', name: 'eyes' }] } });
   const id = `status:orch:D2:${asked}:white_check_mark`;
-  Object.assign(p.world, { failing: [id], error: 'message_not_found' });
+  Object.assign(p.world, { failing: [id], error: 'message_not_found', reason: 'message-not-found' });
   await p.poll.run();
   await p.tick();
   await p.tick();
@@ -700,7 +709,7 @@ test("a digest header given up takes its link reply with it, so the link never p
   setPRs({ 'o/r#1': pr() });
   await p.poll.run();
   const [header] = (await slackOwed({ boards: anyBoards, now: new Date(START + 60_000) })).sends;
-  Object.assign(p.world, { failing: [header.id], error: 'message_not_found' });
+  Object.assign(p.world, { failing: [header.id], error: 'message_not_found', reason: 'message-not-found' });
   await p.tick();
   await p.tick();
   await p.tick();

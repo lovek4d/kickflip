@@ -412,7 +412,7 @@ async function mergeApproved(board, { p }, view, tried, failed) {
     await appendRecord(board.dir, card, { ...entry, result: 'merged' });
   } catch (err) {
     await appendRecord(board.dir, card, { ...entry, result: 'not merged', reason: `${entry.reason} ${err.message}` });
-    if (!err.message.startsWith('Not merged:')) failed.push(`${board.route}: could not merge ${card} (${err.message})`);
+    if (!err.notMerged) failed.push(`${board.route}: could not merge ${card} (${err.message})`);
   }
 }
 

@@ -19,7 +19,9 @@ and filed another ask in New: one failing test on main filed six in a day, each 
   covered and files nothing.
 - **The failure ends with its task**: a record whose task is closed, cancelled, archived or gone is dropped, and the
   next failure of that file files once again.
-- **The title match stays as the fallback** for a file with no live record, such as a fix card filed by hand.
+- **The title match stayed as the fallback** for a file with no live record, such as a fix card filed by hand, until
+  [a command's result is read from its exit code and JSON](2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md)
+  dropped it: such a file now files one ask, which triage folds into that card.
 - **Only the uncovered files are filed**, in one ask recorded against each of them. A held land
   (`waitOnMainFix`) blocks on every covering task and on the ask it filed.
 - **An excused land leaves one line on each covering task** (`main-still-fails`, blue, with the Filed mark), naming the files it still

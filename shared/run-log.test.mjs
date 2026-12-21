@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
-import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logName, logsDir, providerOf, readTail, runFigures, runLimit, sessionId, subagentsOf } from './run-log.mjs';
+import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logExitSignal, logName, logsDir, providerOf, readTail, runFigures, runLimit, sessionId, subagentsOf } from './run-log.mjs';
 
 const dir = tempDir('run-log-');
 const write = (name, lines) => { const file = path.join(dir, name); fs.writeFileSync(file, lines.join('\n') + '\n'); return file; };
@@ -37,6 +37,9 @@ test("runFigures sums what each result used since the last, never the session's 
     { cost: 1.75, tokens: { input: 30, output: 60, cache_read: 90, cache_write: 120 }, ms: 2000, failure: null, result: true, cwd: '/wt/A1' });
   const none = await figures('none.log', [start]);
   assert.deepEqual([none.cost, none.tokens, none.ms, none.result], [null, null, null, false]);
+  const crashed = write('crashed.log', [start]);
+  logExitSignal(crashed, 'SIGSEGV');
+  assert.equal((await runFigures(crashed)).failure, 'its process crashed');
   // A result that says nothing of its usage leaves the run's cost unknown, not short.
   const part = await figures('part.log', [start, result({ model_usage_since_last_result: used(1) }), result({ is_error: true, result: 'Broke' })]);
   assert.deepEqual([part.cost, part.ms, part.failure], [null, 2000, 'Broke']);
@@ -91,8 +94,10 @@ test("lastSteps reads a Claude log's text and tool calls, oldest first, backward
   assert.equal(await lastSteps(path.join(dir, 'gone.log'), 3), null);
 });
 
-test("lastSteps reads a Codex log's plain text, each non-blank line a step", async () => {
-  assert.deepEqual(await lastSteps(write('codex.log', [...CODEX, '', 'exec bash -lc "npm test"', 'tests pass']), 3, 'codex'), [
+test("lastSteps reads a Codex log's plain text, each non-blank line a step but the launch's exit line", async () => {
+  const codex = write('codex.log', [...CODEX, '', 'exec bash -lc "npm test"', 'tests pass']);
+  logExitSignal(codex, 'SIGKILL');
+  assert.deepEqual(await lastSteps(codex, 3, 'codex'), [
     { at: null, text: 'Build it.' },
     { at: null, text: 'exec bash -lc "npm test"' },
     { at: null, text: 'tests pass' },

@@ -1,16 +1,12 @@
 // Claude Code's login error in a headless run's log (docs/adr/2026-11-14-1500-a-logged-out-claude-shows-red-and-pushes-once.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import { lastResult } from '../shared/run-log.mjs';
+import { lastMatch, lastResult } from '../shared/run-log.mjs';
 
-export const LOGIN_TEXT = /Please run \/login|Not logged in|Invalid API key|OAuth token has expired|authentication_error|Failed to authenticate/i;
-export const loggedOutText = (text) => LOGIN_TEXT.test(text);
-
-// Whether the newest result event in a run's stream-json log is an error that carries the login text.
-export const runLoggedOut = (file) => {
-  const last = lastResult(file);
-  return Boolean(last?.is_error) && loggedOutText(String(last.result ?? ''));
-};
+// Whether a run's stream-json log ends on Claude's own login failure: an error result after an assistant event that
+// carries error "authentication_failed", the field a transcript's entry carries too (session-activity.mjs loginFailedAt).
+export const runLoggedOut = (file) => Boolean(lastResult(file)?.is_error)
+  && lastMatch(file, '"type":"assistant"', (e) => (e?.type === 'assistant' && !e.parent_tool_use_id ? e : null))?.error === 'authentication_failed';
 
 // The logs, by file name, of the open runs recorded in a board's agents directory (data/agents/<id>.json, <id>@<agent>.json).
 export const openRunLogs = (agentsDir) => {

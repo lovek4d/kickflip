@@ -22,13 +22,13 @@ import { recommendDropped, recommendPosted } from '../board/recommend.mjs';
 import { slackPosted, slackPostDropped } from '../board/slack-post.mjs';
 
 // A send as slackOwed hands it out: its record forgets its failures, and its fail counts one when the call reached Slack
-// (counts) and gives the send up once it is out of tries. → fail: whether this failure gave it up
+// (counts) and gives the send up once it is out of tries or the failure is final. → fail: whether this failure gave it up
 const tracked = (send) => ({
   ...send,
   record: async (posted) => { await send.record(posted); await forgetFailures(send.id); },
-  fail: async (error, { counts = true } = {}) => {
+  fail: async (error, { counts = true, final = false } = {}) => {
     await send.fail?.(error);
-    if (!counts || !await countFailure(send.id, error)) return false;
+    if (!counts || !await countFailure(send.id, final)) return false;
     await send.drop?.(error);
     return true;
   },

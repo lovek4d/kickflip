@@ -20,9 +20,11 @@ never ran. The test does depend on every test source, which it reads, so narrowi
   location, duration and stack, the checkout's folder read as `.`, so a change that shifts lines or runs in another
   worktree keys the same, and one that adds a case to the same assertion does not.
 - **Failing on base but differently, the land waits on main's fix** (`finish.mjs` `landCard`, `store.mjs`
-  `waitOnMainFix`). It blocks the card on an open card whose title names one of the failing files, by path or by name
-  less `.mjs` (`temp-dirs.test`), else on an ask it files for the fix (`item add --ask`'s path), related to the card and
-  blocking it, with the full test output's path. The thread says so (hub line `land-held-on-base`). Blocked, the card
+  `waitOnMainFix`). It blocks the card on the open task of the ask an earlier land filed for the failing file
+  ([a land files main's fix once per failure](2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md)), else on an
+  ask it files for the fix (`item add --ask`'s path), related to the card and blocking it, with the full test output's
+  path. No title is read
+  ([a command's result is read from its exit code and JSON](2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md)). The thread says so (hub line `land-held-on-base`). Blocked, the card
   takes no slot ([a blocked In Progress card takes no slot](2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md)),
   and the fix is pulled first.
 - **The verification stays through the block.** The build is handed back and its verification restamped, so after the
@@ -34,4 +36,4 @@ never ran. The test does depend on every test source, which it reads, so narrowi
 ## Consequences
 
 - A land whose own tests fail now pays for a rerun of the failing files on base before it refuses.
-- Only the title is searched for an open fix, so a card that only mentions the test in its notes isn't taken for one.
+- A fix filed by hand isn't found, so the first land failing there files one ask, which triage folds into it.

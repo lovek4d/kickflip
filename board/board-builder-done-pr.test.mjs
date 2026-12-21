@@ -5,7 +5,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { fakeLinear, linearWorld, until } from '../shared/test-helpers.mjs';
 import { opensPRs, settingsOf } from './store.mjs';
-import { fakeGh, writeLimit, writeOpen, calls } from '../shared/fake-gh.mjs';
+import { fakeGh, writeLimit, writeOpen, writeOpenedMeanwhile, calls } from '../shared/fake-gh.mjs';
 import { clock } from '../hub/schedule.mjs';
 import { boardWith, home, at, site, write, read, run, board, wave, git, commit, scratchRepo, boardWorktree as worktree, land, branches, onOrch, launched, record, itemOf, threadOf, remoteBoard, onHome } from './board-fixture.mjs';
 
@@ -253,6 +253,21 @@ test("opening a card's draft PR records the id of the comment it posts on the ca
   const [comment, ...more] = world.issueComments;
   assert.ok(comment.body.startsWith('PR opened: [') && !more.length);
   assert.ok(Object.hasOwn(read(at('kickflip', 'our-posts.json')).linear, comment.id), 'noted as ours for every comment listener');
+});
+
+test("a create gh refuses moves the card to the PR GitHub lists open from the branch by then, whatever gh's words", async () => {
+  const ghDir = path.join(home, 'gh');
+  remoteBoard(() => ({ github: 'owner/project' }));
+  const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
+  const b = (...args) => boardWith(['--site', 'orch', ...args], env);
+  for (const id of ['A1', 'A2']) launched('orch', `w/${id}`);
+  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  writeOpenedMeanwhile(ghDir, 'owner/project', [{ number: 41, headRefName: 'me/orch/a1', isCrossRepository: false }]);
+  const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.equal(r.code, 0, r.err);
+  assert.ok(r.out.includes('draft PR #41 opened'), r.out);
+  assert.deepEqual(itemOf().prs.map((p) => p.number), [41]);
 });
 
 // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md

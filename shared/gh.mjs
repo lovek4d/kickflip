@@ -41,7 +41,9 @@ export function limitedUntil({ account = PRIMARY, budget, now = Date.now(), file
 // The words a refused call fails with.
 export const limitWords = (until, account = PRIMARY, now = new Date()) => `GitHub rate limited${account === PRIMARY ? '' : ` for ${account}`}, resets at ${clock(new Date(until), now)}`;
 
-// GitHub's words for its hourly limit, in REST's message or GraphQL's error; never its secondary limit.
+// GitHub's words for its hourly limit, in REST's message or GraphQL's error; never its secondary limit. gh exits 1 for
+// either, so the words are an exception to the rule that no logic reads printed text
+// (docs/adr/2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md).
 const hitLimit = (output) => /API rate limit (already )?exceeded/i.test(output) && !/secondary rate limit/i.test(output);
 
 // Records each budget rate_limit's answer shows spent, with its reset. → whether one was recorded

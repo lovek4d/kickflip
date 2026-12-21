@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import * as runs from './runs.mjs';
+import { asActor, ORCHESTRATOR } from './actor.mjs';
 import { launchBuilder } from './headless.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
@@ -244,18 +245,31 @@ test("a verified card's lander runs on its own record, resuming the builder's se
   assert.deepEqual(readJSON(path.join(data, 'agents', 'H1.json')), build);
 });
 
-test("readLanders reads a dead lander's run as limited when its log ends on the host-busy refusal, not when it only quoted it", async (t) => {
-  const { site, data } = board([{ id: 'B1', title: 'fix(board): busy', lane: 'progress' }]);
-  const dead = 2 ** 22 + 12345;
-  const refusal = 'Work is held: the host is busy (load high). It starts again when the host eases.';
-  const logOf = (name, content) => { const file = path.join(home, name); fs.writeFileSync(file, JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content, is_error: true, tool_use_id: 'x' }] } }) + '\n'); return file; };
-  fs.writeFileSync(path.join(data, 'landers.json'), JSON.stringify({
-    't/B1': { verified: 'v1', pid: dead, relaunched: 1, log: logOf('refused.log', `Exit code 1\n${refusal}`) },
-    't/B2': { verified: 'v1', pid: dead, relaunched: 1, log: logOf('quoted.log', `// ${refusal}`) },
-  }));
-  const landers = await runs.readLanders(site);
-  assert.equal(landers['t/B1'].limited, true);
-  assert.equal(landers['t/B2'].limited, false);
+// docs/adr/2026-12-01-2300-a-busy-host-refusal-is-not-an-unfinished-lander-exit.md
+test("a lander whose start a busy host refused spends no relaunch, whatever its log says, and one that ends later without a refusal does", async (t) => {
+  const { site, data, repo } = board([{ id: 'B1', title: 'fix(board): busy', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z' } }]);
+  const worktree = path.join(home, 'wt');
+  fs.mkdirSync(worktree);
+  fs.writeFileSync(path.join(data, 'agents', 'B1.json'), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'B1', repo } }));
+  const { launched, launch, gone } = launcher(t);
+  const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, { launch });
+  const machine = (state) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state, reason: state === 'busy' ? 'load high' : null }));
+  const lander = async () => (await runs.readLanders(site))['t/B1'];
+  const start = () => runs.startBuilder(site, 't/B1', { label: 'Lander', kind: 'claude' });
+
+  await tick();
+  machine('busy');
+  await assert.rejects(asActor(ORCHESTRATOR, start), { hold: 'busy' });
+  assert.equal(fs.existsSync(path.join(data, 'held-starts.json')), false, "a refusal outside a run is no run's");
+  await assert.rejects(asActor({ role: 'builder', run: { key: 't/B1', agent: 'lander', label: 'Lander' } }, start), { hold: 'busy' });
+  await gone(launched[0].pid);
+  assert.equal((await lander()).limited, true);
+
+  machine('normal');
+  await tick();
+  assert.deepEqual([launched.length, (await lander()).relaunched], [2, 0], 'relaunched with its one relaunch unspent');
+  await gone(launched[1].pid);
+  assert.equal((await lander()).limited, false, 'the refusal was of the run before');
 });
 
 test('restartLander drops the lander entry so the next tick launches it as a first, and refuses a card with no lander', async (t) => {

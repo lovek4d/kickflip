@@ -20,7 +20,7 @@ import { landRetry, saysSame } from './hub-lines.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
 import { checkClose } from './questions.mjs';
-import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { readJSON, writeJSON } from './files.mjs';
 import { askItem } from './ask-item.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { allowed } from './autonomous.mjs';
@@ -179,9 +179,8 @@ function waitLines(site, key, kind) {
 // test files that failed there.
 const mainFixesFile = (site) => path.join(site, 'data', 'main-fixes.json');
 // Main's fix for test files failing on base, each file covered by an open task other than key: the task its recorded
-// ask became or was folded into (a record whose task closed is dropped), else one whose title names it, by its path
-// or its name less .mjs. The files none covers go in one ask filed in key's item file, saying
-// asking(those files), related to key and, with block, blocking it, recorded with them.
+// ask became or was folded into (a record whose task closed is dropped). The files none covers go in one ask filed in
+// key's item file, saying asking(those files), related to key and, with block, blocking it, recorded with them.
 // → {covering: Map of each open task's key to the files it covers, filed: the ask's key or null}
 async function mainFix(site, key, files, base, asking, { block = false } = {}) {
   const open = await openKeys(site);
@@ -196,15 +195,6 @@ async function mainFix(site, key, files, base, asking, { block = false } = {}) {
     const fix = (await askCardOf(site, ask))?.key ?? routeRecord(links, ask);
     if (live(fix)) for (const file of failing) covered.set(file, fix);
     else delete record[ask];
-  }
-  if (files.some((f) => !covered.has(f))) {
-    const titled = [];
-    for (const s of await itemSources(site)) for (const it of (await readJSON(s.file, null))?.items || []) titled.push([`${s.slug}/${it.id}`, String(it.title || '')]);
-    for (const file of files.filter((f) => !covered.has(f))) {
-      const names = [file, path.posix.basename(file).replace(/\.mjs$/, '')];
-      const fix = titled.find(([k, title]) => live(k) && names.some((n) => title.includes(n)))?.[0];
-      if (fix) covered.set(file, fix);
-    }
   }
   const uncovered = files.filter((f) => !covered.has(f));
   let filed = null;
@@ -326,9 +316,10 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
 
 // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md
 // `board.mjs merge` on a card waiting for the owner's Merge, which the board server runs on the tap (cards.mjs
-// tapMerge records it first): the land, onto the base as it is now. A conflict or failing tests after the rebase go
-// to a headless lander, which fixes them and finishes with the tap as its go; any other refusal is one thread line,
-// and the card's Merge shows again. While another card is landing the tap waits its turn, saying so on the thread.
+// tapMerge records it first): the land, onto the base as it is now. A conflict or failing tests after the rebase
+// (checks.mjs landRefusal) go to a headless lander, which fixes them and finishes with the tap as its go; any other
+// refusal is one thread line, and the card's Merge shows again. While another card is landing the tap waits its turn,
+// saying so on the thread.
 export async function landHeld(site, key, { launch = landByBuilder } = {}) {
   const held = await heldMerge(site, key);
   if (!held?.tapped) fail(`${key} isn't waiting on a Merge tap`);
@@ -343,14 +334,15 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
     const why = e.message.split('\n')[0];
-    if (/^rebasing .+ conflicts in |^tests failed in /.test(why)) {
-      await appendStatus(site, key, 'lander-handoff', { why: why.startsWith('tests failed') ? 'tests failed' : 'rebase conflicts' });
+    const { refusal, pushFailed } = /** @type {any} */ (e);
+    if (refusal) {
+      await appendStatus(site, key, 'lander-handoff', { why: { tests: 'tests failed', conflicts: 'rebase conflicts' }[refusal] });
       await landTo(site, key, 'fixing', { from: 'land', reason: why });
       try { await launch(site, { key, model: await builderModel(site, key) }, { why }); } catch (err) {
         await landTo(site, key, 'failed', { reason: `its lander didn't launch: ${err.message}` });
         await appendStatus(site, key, 'lander-failed', { error: err.message });
       }
-    } else if (!e.pushFailed) await appendStatus(site, key, 'land-failed', { why });
+    } else if (!pushFailed) await appendStatus(site, key, 'land-failed', { why });
     throw e;
   }
 }
@@ -459,13 +451,13 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
     return { said: `pushed ${branch} for its merge`, lines: set.lines };
   }
   const created = ghSync(['pr', 'create', '--draft', '--repo', github, '--base', base, '--head', branch, '--title', title, '--body', body ?? text], { cwd: dir });
-  // A PR an earlier finish opened for the branch is the one the card moves to.
-  const out = `${created.stdout || ''}\n${created.stderr || ''}`;
-  const number = (created.status === 0 || /already exists/.test(out)) && /\/pull\/(\d+)/.exec(out)?.[1];
+  // gh prints the new PR's URL alone on stdout. One gh wouldn't open, since the branch has a PR opened after the read
+  // above, moves the card to that PR.
+  const number = created.status === 0 ? Number(path.posix.basename(created.stdout.trim())) : openPROf(github, branch, dir);
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: GitHub's limit refusing it goes in the card's thread.
   if (created.limited) await appendStatus(site, key, 'gh-limited', { what: 'No PR opened', words: limitWords(created.limited) });
   if (!number) fail(`could not open a draft PR for ${branch}: ${(created.stderr || `gh exited ${created.status}`).trim().split('\n')[0]}`);
-  const set = await setItem(site, key, { pr: Number(number) });
+  const set = await setItem(site, key, { pr: number });
   await appendMessage(site, key, { text });
   await dropPRBody(site, key);
   // The PR is announced on the card's ticket once, when this finish opened it, not when it found one already open.

@@ -23,7 +23,8 @@ verified`, the excused land comes after, and the card goes to Done, so main stay
   setup); telling that apart is left open.
 
 Amended by [a land files main's fix once per failure](2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md):
-it follows the ask it filed through triage and folds, not the title, so a repeat files nothing.
+it follows the ask it filed through triage and folds, not the title, so a repeat files nothing. No title is read at all
+since [a command's result is read from its exit code and JSON](2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md).
 
 Amended by [a land excuses only a main failure whose test reached its checks](2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md):
 a file that failed before its checks, in the run or on base, refuses the land.

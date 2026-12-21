@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile, repoFetchFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
 import { gitReachFault, remoteFromInput, remoteGitEnv } from './repos.mjs';
+import { keychainLocked, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
 import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
@@ -36,7 +37,6 @@ export class BuildError extends Error {
 // (docs/adr/2026-11-13-2215-the-try-manager-settles-and-takes-a-runner.md).
 const execFileAsync = promisify(execFile);
 const gitBy = (run) => async (dir, ...args) => (await run('git', ['-C', dir, ...args], { encoding: 'utf8' })).stdout.trim();
-const KEYCHAIN = /errSecInternalComponent|keychain[^\n]*\blocked\b|\blocked\b[^\n]*keychain/i;
 const TRY_PORTS = { first: 8500, last: 8599 };
 export const isTryPort = (port) => /^\d+$/.test(String(port)) && Number(port) >= TRY_PORTS.first && Number(port) <= TRY_PORTS.last;
 // A card's serve that exits on its own after it was up starts again, up to RESTARTS times in RESTART_WINDOW_MS, and then
@@ -433,7 +433,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     let keychain = false;
     try {
       for await (const line of createInterface({ input: fs.createReadStream(run.logFile), crlfDelay: Infinity })) {
-        keychain ||= KEYCHAIN.test(line);
+        keychain ||= keychainLocked(line);
         if (line.trim()) last = line;
       }
     } catch (e) { last = `could not read the build log: ${e.message}`; }
@@ -653,11 +653,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     update(board, 'main', { serving: undefined });
     await halt(old);
   }
-  // A Main serve's log names the old run's worktree when the tool refused to share the project with it, as next dev
-  // prints the other server's Dir; a serve that exits for its own reasons leaves the old run serving.
+  // A Main serve's log names the old run's worktree when the tool refused to share the project with it; a serve that
+  // exits for its own reasons leaves the old run serving.
   function refusedByOld(board, run) {
     const old = serving.get(board.dir);
-    return Boolean(old) && fs.readFileSync(run.logFile, 'utf8').includes(old.worktree);
+    return Boolean(old) && namesWorktree(fs.readFileSync(run.logFile, 'utf8'), old.worktree);
   }
   // A Main serve that exits before answering after naming the old run's worktree was refused by it: the old run
   // stops and the serve runs once more in the same worktree
@@ -1026,7 +1026,7 @@ async function resetBranch(repo, branch, { run = originGit, on = branch } = {}) 
 // → {from, to, commits}, commits 0 when nothing is new, or null when repo has no origin
 async function pullBranch(repo, branch, { run = originGit } = {}) {
   const git = async (...args) => (await run(...args)).trim();
-  const refuse = (reason) => { throw new Error(`can’t pull: ${reason}`); };
+  const refuse = (reason) => { throw Object.assign(new Error(`can’t pull: ${reason}`), { refused: true }); };
   try { await git(repo, 'config', '--get', 'remote.origin.url'); } catch { return null; }
   try { await git(repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`); }
   catch (e) { refuse(e.killed ? `git fetch timed out after ${ORIGIN_TIMEOUT_MS / 1000} s` : gitReachFault(e.stderr, { repo }).error); }
@@ -1045,7 +1045,7 @@ async function pullBranch(repo, branch, { run = originGit } = {}) {
     } else await git(repo, 'update-ref', `refs/heads/${branch}`, to, from);
     return { from, to, commits };
   } catch (e) {
-    if (e.message.startsWith('can’t pull: ')) throw e;
+    if (e.refused) throw e;
     refuse(String(e.stderr || e.message).trim().split('\n').at(-1));
   }
 }

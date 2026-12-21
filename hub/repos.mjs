@@ -186,7 +186,9 @@ const cloneURL = (repo) => (isRemote(repo) ? repo : `https://github.com/${repo}.
 
 // Why git couldn't reach a board repo's origin with git's own credential, from its stderr: the remote's own line when
 // it sent one ("remote: Repository not found."), else git's last line, and the fix. github is the repo's owner/name,
-// or '' when unknown; remote is a remote board's link. → {error, hint}
+// or '' when unknown; remote is a remote board's link. git exits 128 for every such failure, so its words are an exception
+// to the rule that no logic reads printed text
+// (docs/adr/2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md). → {error, hint}
 const NO_ACCESS = /not found|authentication failed|could not read username|invalid username or password|permission denied|terminal prompts disabled|\b403\b/i;
 export function gitReachFault(stderr, { github = '', remote = '', repo }) {
   const lines = String(stderr || '').split('\n').map((l) => l.trim()).filter(Boolean);

@@ -72,8 +72,8 @@ export const ADAPTERS = {
     pauseWords: (gate) => `Codex is paused: its ${windowWord(gate.codex.window)} usage is at ${Math.round(gate.codex.used)}%, past the ${gate.pause_at}% line. Resumes at ${gate.codex.resets_at}.`,
     subagents: () => [],
     session: (line) => line.match(/^session id: (\S+)/)?.[1] ?? null,
-    // Codex prints no events or times: each non-blank line is a step of text.
-    steps: (line) => (line.trim() ? [{ at: null, text: line.trim().slice(0, STEP_TEXT) }] : []),
+    // Codex prints no events or times: each non-blank line but the launch's exit line is a step of text.
+    steps: (line) => (line.trim() && parse(line)?.type !== EXIT ? [{ at: null, text: line.trim().slice(0, STEP_TEXT) }] : []),
   },
 };
 // The provider a record's kind names: a record written before kind became the provider holds kind opus or sonnet,
@@ -168,21 +168,28 @@ export function sessionId(file) {
   return null;
 }
 
+// The line a launch adds to the log of a run that ended on a signal, whichever its kind (agents.mjs launchAgent).
+const EXIT = 'kickflip-exit';
+export function logExitSignal(file, signal) {
+  // The run's last output may be a cut line, so this starts on one of its own. A log already gone stays gone.
+  if (fs.existsSync(file)) fs.appendFileSync(file, `\n${JSON.stringify({ type: EXIT, signal })}\n`);
+}
+
 // Why a run whose process is gone failed, read from its log: null when its last result event is a clean one, that
 // event's text when it is an error, and words of its own when the log has no result event (the run was killed or
-// crashed, or it is a Codex run) or can't be read: "crashed" only when the log shows a crash (a Bun panic's Trap
-// instruction or a fatal signal), else "ended without a result".
+// crashed, or it is a Codex run) or can't be read: "crashed" when its exit line names a signal a fault raises, else
+// "ended without a result", as for a run whose launching process had gone and wrote no exit line.
 export const NO_RESULT = 'its process ended without a result';
 const CRASHED = 'its process crashed';
-const CRASH = /Trap instruction|SIG(?:SEGV|ABRT|ILL|BUS|TRAP|FPE)/;
+const CRASH_SIGNALS = ['SIGSEGV', 'SIGABRT', 'SIGILL', 'SIGBUS', 'SIGTRAP', 'SIGFPE'];
 export function runFailure(file) {
   const text = readText(file);
-  if (text === null) return NO_RESULT;
-  return failureOf(text, text.split('\n').map(parse).findLast((e) => e?.type === 'result'));
+  return text === null ? NO_RESULT : failureOf(text.split('\n').map(parse));
 }
-const failureOf = (text, result) => {
+const failureOf = (events) => {
+  const result = events.findLast((e) => e?.type === 'result');
   if (result) return result.is_error ? String(result.result || result.subtype || NO_RESULT).split('\n')[0].slice(0, 200) : null;
-  return CRASH.test(text) ? CRASHED : NO_RESULT;
+  return CRASH_SIGNALS.includes(events.findLast((e) => e?.type === EXIT)?.signal) ? CRASHED : NO_RESULT;
 };
 
 // [Every agent run keeps its figures for good](../docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md)
@@ -196,7 +203,7 @@ export async function runFigures(file) {
   let text;
   let stat;
   try { [text, stat] = await Promise.all([fsp.readFile(file, 'utf8'), fsp.stat(file)]); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-  const events = text.split('\n').filter((l) => l.includes('"type":"result"') || l.includes('"subtype":"init"')).map(parse);
+  const events = text.split('\n').filter((l) => l.includes('"type":"result"') || l.includes('"subtype":"init"') || l.includes(`"type":"${EXIT}"`)).map(parse);
   const results = events.filter((e) => e?.type === 'result');
   const used = results.map((r) => r.model_usage_since_last_result);
   const known = used.length > 0 && used.every(Boolean);
@@ -206,7 +213,7 @@ export async function runFigures(file) {
     cost: known && models.every((u) => typeof u.costUSD === 'number') ? sum(models, 'costUSD') : null,
     tokens: known ? { input: sum(models, 'inputTokens'), output: sum(models, 'outputTokens'), cache_read: sum(models, 'cacheReadInputTokens'), cache_write: sum(models, 'cacheCreationInputTokens') } : null,
     ms: results.length ? sum(results, 'duration_ms') : null,
-    ended: stat.mtime.toISOString(), failure: failureOf(text, results.at(-1)), result: results.length > 0,
+    ended: stat.mtime.toISOString(), failure: failureOf(events), result: results.length > 0,
     cwd: events.find((e) => e?.type === 'system' && e.subtype === 'init')?.cwd ?? null,
   };
 }
@@ -286,14 +293,6 @@ export function runLimit(file, now = Date.now()) {
   const at = isoOf(rejected?.resetsAt ?? info.resetsAt);
   return at && Date.parse(at) > now ? at : null;
 }
-
-// Whether a run's log holds a Bash result that is the host-busy refusal of `builder start`: a user event's tool_result
-// whose content is a string that, after an optional "Exit code 1" line, starts "Work is held: the host is busy (". It ends
-// a lander before it began and nothing failed, so the run spends no relaunch. A result that only quotes the phrase
-// inside a file the run read doesn't start with it.
-const BUSY_REFUSAL = /^(Exit code 1\n)?Work is held: the host is busy \(/;
-export const runHeld = (file) => Boolean(lastMatch(file, 'Work is held: the host is busy (', (e) => (
-  e?.type === 'user' && Array.isArray(e.message?.content) && e.message.content.some((c) => c?.type === 'tool_result' && typeof c.content === 'string' && BUSY_REFUSAL.test(c.content)) ? true : null)));
 
 const CHUNK = 256 * 1024;
 // The last n steps of the log at file, a run of kind's (a record's kind, read through adapterOf), oldest first, read

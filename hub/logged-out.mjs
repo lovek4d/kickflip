@@ -13,13 +13,12 @@ import { loggedOutFile, loginRecordFile, readLogin } from './claude-login.mjs';
 import { loginFailedAt } from './session-activity.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 
-export { loggedOutText } from './login-error.mjs';
 export { loggedOutEpisodes, loggedOutRoutes } from './claude-login.mjs';
 const HEADLESS_RECENT_MS = 10 * 60_000;
 const WARN_AHEAD_MS = 24 * 3_600_000;
 
 // Whether a log written in the last HEADLESS_RECENT_MS, other than those in skip (the logs a board's open runs name),
-// ends on an error result that carries the login text.
+// ends on Claude's login failure.
 function headlessLoggedOut(dir, now, skip) {
   let names;
   try { names = fs.readdirSync(dir); } catch { return false; }

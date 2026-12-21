@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { addQuestions, closeGonePlanners } from './store.mjs';
-import { runFailure } from '../shared/run-log.mjs';
+import { logExitSignal, runFailure } from '../shared/run-log.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function world(phase = 'grilling') {
@@ -121,7 +121,11 @@ test('runFailure reads a run log: null after a clean result, the error text afte
   assert.equal(runFailure(write('bad.log', [{ type: 'result', is_error: true, result: 'Credit balance is too low' }])), 'Credit balance is too low');
   assert.equal(runFailure(write('cut.log', [{ type: 'system' }, { type: 'assistant' }])), 'its process ended without a result');
   assert.equal(runFailure(path.join(dir, 'missing.log')), 'its process ended without a result');
-  const panic = path.join(dir, 'panic.log');
-  fs.writeFileSync(panic, `${JSON.stringify({ type: 'system' })}\nBun has crashed: Trap instruction at 0x1\n`);
+  assert.equal(runFailure(write('quoted.log', [{ type: 'user', text: 'Bun has crashed: Trap instruction, SIGTRAP' }])), 'its process ended without a result', "a run that only read a crash's words");
+  const panic = write('panic.log', [{ type: 'system' }]);
+  logExitSignal(panic, 'SIGTRAP');
   assert.equal(runFailure(panic), 'its process crashed');
+  const killed = write('killed.log', [{ type: 'system' }]);
+  logExitSignal(killed, 'SIGKILL');
+  assert.equal(runFailure(killed), 'its process ended without a result', 'a kill is no crash');
 });

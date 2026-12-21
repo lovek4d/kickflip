@@ -319,7 +319,7 @@ export function fakePs(rows) {
 // user, name, text, thread_ts?, ts, files?, bot?}], reactions: [{channel, ts, name}]}. call(batch) posts each send as
 // the owner, in order, a send to a user id in their DM and a thread_of reply in the thread of that send's message; adds
 // each reaction; then answers asks and threads from the world. world.unreachable makes the call throw as one with no
-// working Slack tools does; world.failing [ids] fails those sends. say(message) adds another person's message → its ts.
+// working Slack tools does; world.failing [ids] fails those sends, with world.error and world.reason. say(message) adds another person's message → its ts.
 // calls: each batch handed to it.
 export function fakeConnector(world) {
   const calls = [];
@@ -341,7 +341,7 @@ export function fakeConnector(world) {
     const failed = [];
     const posted = new Map();
     for (const s of batch.sends) {
-      if (world.failing?.includes(s.id)) { failed.push({ id: s.id, error: world.error || 'channel_not_found' }); continue; }
+      if (world.failing?.includes(s.id)) { failed.push({ id: s.id, error: world.error || 'channel_not_found', ...(world.reason ? { reason: world.reason } : {}) }); continue; }
       if (s.react) {
         if (!world.reactions.some((r) => r.channel === s.react.channel && r.ts === s.react.ts && r.name === s.react.name)) world.reactions.push({ ...s.react });
         sent.push({ id: s.id, channel: s.react.channel, ts: s.react.ts });

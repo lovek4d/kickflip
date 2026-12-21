@@ -242,6 +242,8 @@ export interface ThreadLine {
   planner?: boolean;
   agent?: string;
   detail?: string;
+  // A build-refused line's: the hold that refused the start (usage-gate.mjs holdKindOf), absent on any other refusal.
+  hold?: 'manual' | 'usage' | 'busy';
   link?: string;
   log?: string;
   refs?: unknown[];

@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { pauseReason, pauseReasonFor } from '../shared/usage-gate.mjs';
+import { holdKindOf } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
@@ -3647,18 +3647,20 @@ test("a ready Todo card whose refused start is its newest line isn't pulled unti
 
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md
 test("a refusal a hold wrote doesn't stand: the card shows none and the pull takes it", () => {
-  const card = (why) => buildBoard({ fromWaves: false, threads: { 'w/T-1': [{ ts: '2026-11-16T01:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: `Couldn't start implementing: ${why}`, detail: why }] }, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'feat: hi', phase: 'ready' }] } }] }).items.find((i) => i.key === 'w/T-1');
-  for (const gate of [
-    { state: 'normal', machine: { state: 'busy', reason: 'load high' } },
-    { state: 'paused', manual: 'board', resets_at: 'forever' },
-    { state: 'paused', manual: null, window: 'five_hour', used: 91, resets_at: '2026-11-16T06:00:00.000Z' },
-  ]) {
-    const held = card(pauseReason(gate));
-    assert.deepEqual([held.refusal, pullOf([held]).pullable], [null, ['w/T-1']], pauseReason(gate));
+  const card = (why, hold) => buildBoard({ fromWaves: false, threads: { 'w/T-1': [{ ts: '2026-11-16T01:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: `Couldn't start implementing: ${why}`, detail: why, ...(hold ? { hold } : {}) }] }, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'feat: hi', phase: 'ready' }] } }] }).items.find((i) => i.key === 'w/T-1');
+  for (const hold of ['busy', 'manual', 'usage']) {
+    const held = card('any words', hold);
+    assert.deepEqual([held.refusal, pullOf([held]).pullable], [null, ['w/T-1']], hold);
   }
-  const codex = card(pauseReasonFor({ state: 'normal', manual: null, codex: { past: true, window: 'weekly', used: 95, resets_at: 'x' } }, 'codex'));
-  assert.equal(codex.refusal, null);
-  assert.ok(card('leftover').refusal);
+  assert.ok(card('Work is held: words alone are no hold').refusal);
+});
+
+test("a hold's kind is the pause its words name first: the owner's, the agent's usage, then the busy host", () => {
+  const busy = { state: 'normal', manual: null, codex: { past: false }, machine: { state: 'busy', reason: 'load high' } };
+  assert.equal(holdKindOf(busy, 'claude'), 'busy');
+  assert.equal(holdKindOf({ ...busy, state: 'paused' }, 'claude'), 'usage');
+  assert.equal(holdKindOf({ ...busy, codex: { past: true } }, 'codex'), 'usage');
+  assert.equal(holdKindOf({ ...busy, state: 'paused', manual: 'board' }, 'claude'), 'manual');
 });
 
 // docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md

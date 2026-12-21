@@ -27,7 +27,7 @@
 //   null while a hold or a refused claim keeps its launch (docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md).
 // - landers.json {<key>: {verified, at, pid, log, relaunched, limited?}}: the lander of each verification, at
 //   its launch (docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md).
-// - rebases.json {<key>: {conflict, pid, log?, relaunched?, handedBack?, limited?}}: the rebase run of each conflict
+// - rebases.json {<key>: {conflict, at, pid, log?, relaunched?, handedBack?, limited?}}: the rebase run of each conflict
 //   (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
 // - queued-planners.json {<key>#<kind>: {kind, kept?, until?}}: the planners a hold, the usage limit or a refused claim
 //   keeps waiting.
@@ -62,7 +62,8 @@ import { closeStoppedLands } from './stopped-lands.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
-import { ADAPTERS, logsDir, NO_RESULT, providerOf, resumes, runFailure, runHeld, runLimit } from '../shared/run-log.mjs';
+import { ADAPTERS, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
+import { heldStarts, holdError, refuseHeld, stoppedByHold } from './held-starts.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
@@ -115,12 +116,13 @@ export async function trackLaunch(site, key, entry) {
   await editJSON(fileOf(site, TRACKED), (tracked) => { if (entry) tracked[key] = entry; else delete tracked[key]; });
 }
 
-// data/landers.json, each entry read with whether its process lives (alive) and, once gone, whether its run ended on
-// the usage limit or the host-busy refusal (limited), as landStep reads them.
+// data/landers.json, each entry read with whether its process lives (alive) and, once gone, whether the
+// usage limit or a busy host stopped its run (limited, held-starts.mjs), as landStep reads them.
 export async function readLanders(site) {
+  const held = await heldStarts(site);
   return Object.fromEntries(Object.entries(await readJSON(fileOf(site, LANDERS), {})).map(([key, entry]) => {
     const alive = Number.isInteger(entry.pid) && pidAlive(entry.pid);
-    return [key, { ...entry, alive, limited: !alive && (Boolean(entry.limited) || (Boolean(entry.log) && (Boolean(runLimit(entry.log)) || runHeld(entry.log)))) }];
+    return [key, { ...entry, alive, limited: !alive && stoppedByHold(held, key, entry) }];
   }));
 }
 
@@ -571,19 +573,19 @@ async function launchLanders(site, items, stopped, io, pass) {
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
-// The conflict (the PR's head @ the base) each rebase run was started for (rebases.json), so each conflict gets one
-// run, and its process. Each card whose open PR conflicts (due, launchesDue's rebase entries from domain.mjs rebasesDue) gets a headless rebase run in its
-// worktree, or one made from the PR's branch (startRebase). A start or launch that fails leaves a thread line
-// and keeps its conflict, so it isn't retried until the PR's head or base moves; one refused its launch claim starts
-// nothing and stays due. A run takes no implementer slot
+// Each conflict (the PR's head @ the base, rebases.json) gets one rebase run. Each card whose open PR conflicts (due,
+// launchesDue's rebase entries from domain.mjs rebasesDue) gets it headless in its worktree, or one made from the PR's
+// branch (startRebase). A start or launch that fails leaves a thread line and keeps its conflict, so it isn't retried
+// until the PR's head or base moves; one refused its launch claim stays due. A run takes no implementer slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a run whose process has gone with its
-// record still open takes landStep's step for its conflict, as a lander does for its verification: relaunched once as
-// a fresh run when no hold stands, then, exiting again, the exited-twice line and handedBack, so its card reads stopped
-// (alive). A run the orchestrator stopped (stopped) is neither.
+// record still open takes landStep's step for its conflict, as a lander does for its verification: relaunched once
+// when no hold stands, then, exiting again, the exited-twice line and handedBack, so its card reads stopped (alive).
+// A run the orchestrator stopped (stopped) is neither.
 async function launchRebases(site, items, due, stopped, io, pass) {
   const file = fileOf(site, REBASES);
   const sent = await readJSON(file, {});
+  const held = await heldStarts(site);
   const was = JSON.stringify(sent);
   const bump = bumpIn(items);
   const gate = readUsageGate({ dir: site });
@@ -591,7 +593,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     if (!Number.isInteger(run.pid) || run.handedBack || stopped.has(key) || pidAlive(run.pid)) continue;
     const open = items.find((i) => i.key === key)?.agents?.find((a) => a.started && !a.done && a.label === REBASE_LABEL);
     if (!open) continue;
-    const limited = Boolean(run.limited) || (Boolean(run.log) && (Boolean(runLimit(run.log)) || runHeld(run.log)));
+    const limited = stoppedByHold(held, key, run);
     // landStep reads a run's conflict where it reads a lander's verification.
     const step = landStep({ verified: run.conflict, entry: { ...run, verified: run.conflict }, limited, held: launchHeldWords(gate, open.kind ?? 'claude', Boolean(bump(key))) });
     const inputs = { conflict: run.conflict, before: run };
@@ -603,20 +605,20 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       pass.held = true;
       if (limited) sent[key] = { ...run, limited };
     } else {
+      const at = new Date().toISOString();
       try {
         const launched = await landByBuilder(site, { key, kind: open.kind ?? 'claude', model: open.model }, { fresh: step.fresh, launch: io.launch });
         if (!launched) { pass.refused = true; io.log({ call: 'rebase-run', key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs }); continue; }
-        sent[key] = { conflict: run.conflict, pid: launched.pid, log: launched.log, relaunched: step.relaunched };
+        sent[key] = { conflict: run.conflict, at, pid: launched.pid, log: launched.log, relaunched: step.relaunched };
         io.log({ call: 'rebase-run', key, result: 'relaunched', reason: 'Its rebase run exited with its record open, the first time.', inputs });
       } catch (e) {
         io.log({ call: 'rebase-run', key, result: 'failed', reason: `Its rebase run exited with its record open. The launch failed: ${e.message}`, inputs });
         await appendStatus(site, key, 'rebase-launch-failed', { error: e.message });
-        sent[key] = { conflict: run.conflict, pid: null, relaunched: step.relaunched };
+        sent[key] = { conflict: run.conflict, at, pid: null, relaunched: step.relaunched };
       }
     }
   }
   if (!due.length) {
-    // A card's alive reads it.
     if (JSON.stringify(sent) !== was) await writeJSON(file, sent);
     return;
   }
@@ -628,7 +630,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       let won = false;
       await underClaim(site, d.key, 'main', async (claim) => {
         won = true;
-        sent[d.key] = { conflict: d.conflict, pid: null };
+        sent[d.key] = { conflict: d.conflict, at: new Date().toISOString(), pid: null };
         let started;
         try {
           started = await startRebase(site, d.key, { pr: d.pr, conflict: d.conflict, base: d.base }, () => prWorktree(site, id, d.branch));
@@ -1070,9 +1072,6 @@ export async function cardOfWorktree(site, dir) {
 // which takes the stronger model.
 const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', [VISUAL]: 'sonnet', [REVIEWER]: 'opus' };
 
-// A start's refusal by a hold, a pause or a busy host, which a Todo card's pull or Implement tap waits out (leaveReady).
-const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
-
 // A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
 // Every build start but the owner's tap asks that a Todo card read Ready (ready-gate.mjs).
 // dispatch marks the record open before its agent runs: 'tap' for the owner's Build tap, 'hub' for the board
@@ -1145,10 +1144,10 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: each kind is held by its own usage.
   const gate = readUsageGate({ dir: site });
   // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: a start that takes up a dispatched record isn't held, the dispatch was the gate.
-  // A busy host holds no bumped card's start (heldOn), and no planner's or architecture review's (review); a --dir
-  // record has no board card to be bumped.
+  // A busy host holds no bumped card's start (heldOn), planner's or architecture review's (review); a --dir record has no
+  // card to be bumped.
   const planner = review || plans({ kind: k });
-  if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) throw holdError(pauseReasonFor(gate, k));
+  if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) await refuseHeld(site, gate, k);
   const line = asLine && forAgent(asLine, plans({ kind: k }), '--progress');
   if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');
   const takes = ADAPTERS[k]?.model;
@@ -1221,10 +1220,10 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
 }
 
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
-// A start over a finished main or lander record keeps that run beside it as agents/<id>@past-<started ms>.json, so the thread still
-// folds its lines into a section. The copy holds the run's label, kind, model, times, log and summary, so its Builder
-// message stays in the thread (docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md), never its
-// calls, worktree or hand-back, which belong to the open record.
+// A start over a finished main or lander record keeps that run beside it as agents/<id>@past-<started ms>.json, so the
+// thread still folds its lines into a section and keeps its Builder message
+// (docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md). The copy leaves out its calls, worktree and
+// hand-back, which belong to the open record.
 async function keepPastRun(file, before) {
   const [id, agent] = path.basename(file, '.json').split('@');
   if (!before?.started || !before.done || !file.endsWith('.json') || (agent && agent !== LANDER_AGENT)) return;
@@ -1238,8 +1237,8 @@ async function keepPastRun(file, before) {
 // The owner's Build tap, in the board server: it refuses what a build's builder start refuses, in the owner's words,
 // else starts the build as `builder start --kind build --worktree` does, with the record marked dispatched: 'tap', so the
 // card is In Progress reading "starting" until its builder's first status line. A refusal is a status line
-// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. A pause or a busy host refuses no
-// Todo card: it is left ready, for the pull to take once the hold lifts (leaveReady,
+// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. A hold refuses no Todo card: it is
+// left ready, for the pull to take once the hold lifts (leaveReady,
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md). worktree makes the worktree, as
 // builder start's does (board/worktree.mjs boardWorktree). → {key, ref, kind, reason, worktree}, {key, waits: the hold's
 // words}, or null when refused (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md).
@@ -1273,7 +1272,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
     if (stopping()) return await restarting();
-    await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief });
+    await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief }, { hold: /** @type {any} */ (e).hold });
     return null;
   }
 }
@@ -1361,8 +1360,8 @@ export const onlyRebased = (item, approved, head) => {
 };
 
 // The refusals of a build's start that the owner can act on, worded for the card; startBuilder still makes every check.
-// A pause or a busy host refuses only a card past Todo: a Todo card waits it out (hold), unless its title is one
-// builder start would refuse. A busy host holds no bumped card's tap or pull (heldOn), which a pause still does
+// A hold refuses only a card past Todo: a Todo card waits it out, unless its title is one builder start would refuse. A
+// busy host holds no bumped card's tap or pull; a pause does
 // (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
 // A card the owner blocked that hasn't started is no refusal: the tap leaves the block (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md),
 // and nor is a blocked one: the tap bumps it (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
@@ -1372,7 +1371,7 @@ async function tapRefusals(site, key) {
   const gate = readUsageGate({ dir: site });
   const hold = (await heldOn(gate, site, key, 'claude')) ? pauseReason(gate) : null;
   const { item } = await loadItem(site, key);
-  if (hold && leftTodo(item)) fail(hold);
+  if (hold && leftTodo(item)) throw holdError(hold, gate, 'claude');
   const held = item.held ? { held: item.held, pick_up_at: item.pick_up_at, held_at: item.held_at } : null;
   if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Implement.");
   const untitled = hold && startTitleFault(key, item);

@@ -1,7 +1,7 @@
 // A land: a checked worktree's branch squashed, rebased, tested and fast-forwarded into the live repo's base branch, in
 // its turn on the host's land queue (land-queue.mjs), for `board.mjs land` (commands.mjs) and a finish (finish.mjs).
 import fs from 'node:fs';
-import { BoardError, nothingToLand } from './checks.mjs';
+import { BoardError, landRefusal, nothingToLand } from './checks.mjs';
 import { readLandTests } from '../shared/hub-settings.mjs';
 import { releaseVersion, squashMessage, subjectFault } from './commit-message.mjs';
 import { checkRelease, landRelease } from './release.mjs';
@@ -99,7 +99,7 @@ export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, a
     const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
     git(dir, 'rebase', '--abort');
     if (!conflicted.length) fail(`rebasing ${branch} onto ${base} failed: ${rebased.err}`);
-    fail(`rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and ${again}`);
+    landRefusal('conflicts', `rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and ${again}`);
   }
   resetCeilings(dir, onto);
   say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);

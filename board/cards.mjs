@@ -360,19 +360,19 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 export const appendThreadLine = (file, line, options) => appendLine(file, { ...line, actor: actorNow() }, options);
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs; a fault line freshens the queued push.
-// A ticket line's inputs carry the url of the ticket's issue, which the line keeps as ticket {id, url} for the thread to link.
+// A ticket line's inputs carry its issue's url, kept as ticket {id, url} for the thread to link.
 // questions: the ids a questions-added line holds, which colour it.
 // → {line, lines for the CLI to print}
-// wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}, kept for its live line.
+// wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}.
 /**
  * @param {string} site
  * @param {string} key
  * @param {string} kind
  * @param {Object} [inputs] the kind's inputs (hub-lines.mjs HUB_LINES)
- * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, resume?: {from: string, notes_from: number}, anyway?: string[], rereview?: import('./stored.d.ts').ThreadLine['rereview']}} [line]
+ * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, resume?: {from: string, notes_from: number}, anyway?: string[]} & Pick<import('./stored.d.ts').ThreadLine, 'rereview' | 'hold'>} [line]
  * anyway: the open PRs' heads a merge refusal offers Merge anyway for (merge-card.mjs).
  */
-export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, resume, anyway, rereview } = {}) {
+export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, resume, anyway, rereview, hold } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
   // run: the started time of the agent record the line belongs to, which folds it into that run's row.
@@ -381,7 +381,7 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(hold ? { hold } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, fillRefs(text, refs)) : [] };
 }

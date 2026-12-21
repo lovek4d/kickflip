@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { BoardError } from './checks.mjs';
+import { BoardError, landRefusal } from './checks.mjs';
 import { readLandTests, readTestMinutes, readTestsNormalPriority, validMinutes } from '../shared/hub-settings.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { affectedTests, ownTests } from './affected.mjs';
@@ -375,11 +375,11 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
   }
   const log = tests.log ? [`Full test output: ${tests.log}`] : tests.logError ? [tests.logError] : [];
   if (tests.hung) fail([`tests hung past ${tests.hung.after} in ${tests.hung.files.join(', ') || 'the test runner'}; ${outcome}`, ...log].join('\n'));
-  if (!tests.ok) throw Object.assign(new BoardError([
+  if (!tests.ok) landRefusal('tests', [
     `tests failed in ${dir}${tests.fail ? ` (${tests.fail} failing)` : ''}; ${outcome}`,
     ...(tests.failures?.length ? tests.failures : [tests.error || 'test runner failed without test diagnostics']),
     ...unchecked.map((f) => `${f} fails on the base too, but before its checks ran, so it doesn't excuse the change`),
     ...log,
-  ].join('\n')), failsOnBase ? { failsOnBase, log: tests.log } : {});
+  ].join('\n'), failsOnBase ? { failsOnBase, log: tests.log } : {});
   say(tests.passed ?? `tests passed: ${tests.pass}`);
 }
