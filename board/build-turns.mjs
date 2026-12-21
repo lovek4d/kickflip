@@ -2,9 +2,9 @@
 // The hub's build slots, one count for every board on the host: Hub settings' Maximum tasks in progress
 // (hub-settings.mjs readTasksInProgress). Each board server writes its entry in ~/.claude/kickflip/builds/, a file per
 // board, {site, pid, held, wants, granted}: held its cards holding a slot (domain.mjs pullOf held), wants its pullable
-// cards in its own order, each {key, first} with first its bump's time or null, and granted the cards another board's
-// pass handed it, which it takes on its next pass. builds/turn.json {last} names the board the last turn went to. A
-// board whose server is gone counts for nothing.
+// cards in its own order, each {key, first} with first when a bumped one was readied, else null, and granted the cards
+// another board's pass handed it, which it takes on its next pass. builds/turn.json {last} names the board the last
+// turn went to. A board whose server is gone counts for nothing.
 import fs from 'node:fs';
 import path from 'node:path';
 import { withFileLock } from '../hub/locks.mjs';

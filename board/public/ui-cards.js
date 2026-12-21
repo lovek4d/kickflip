@@ -412,22 +412,23 @@
     return `<span class="card-owner-block" title="${esc(title)}">${esc(d ? `blocked until ${heldUntilWords(e.until)}` : 'blocked')}</span>`;
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
-  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey until the owner's Start (triaging,
-  // backlog, discussing, a planner's), orange once staged, green once it can go, purple once merged.
+  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey until the owner's Start, orange once
+  // staged, green once it can go, purple once merged.
   // In Progress shows its phase only as its progress bar, and In Review only draft: its reviewer chips and
-  // Next line say what else it waits on. The word shows whether the card is blocked or not; those words follow it.
+  // Next line say what else it waits on. A card's block follows it.
   const PHASE_LOOK = {
     new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
     draft: ['draft', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };
-  // A triaging card's word names who filed it: a task on this board by its number now, another board's as written.
-  function phaseWord({ kind, lane, phase, ask }, links) {
+  // A triaging card's word names who filed it: a task here by its number now, another board's as written. One of
+  // several ready gives its place (pull-queue.mjs).
+  function phaseWord({ kind, lane, phase, ask, queuePlace: at }, links) {
     const look = PHASE_LOOK[phase];
     if (kind !== 'work' || lane === 'progress' || !look) return '';
     const [word, tone] = look;
     const from = phase === 'triaging' && ask ? `${SEP}<span class="card-from">From ${ask.from ? esc(ask.from.words) : linkText(ask.by, links)}</span>` : '';
-    return `<span class="card-phase ph-${tone}">${word}</span>${from}`;
+    return `<span class="card-phase ph-${tone}">${word}${at?.of > 1 ? ` ${at.n}/${at.of}` : ''}</span>${from}`;
   }
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
   // A paused build's word and cause, which stand in for the block that caused it: "pausing · blocked by #61" in
@@ -439,9 +440,8 @@
     stale: (x) => `<span class="card-stale">${linkText(x.words, links)}</span>`,
     pause: (x) => `<span class="card-${x.paused ? 'paused' : 'pausing'}">${linkText(x.words, links)}</span>`,
   })[e.kind](e, links);
-  // A card's last two rows. The footer: when the card came into its lane (domain.mjs laneSince), then its phase word
-  // (phaseWord),
-  // then the server's footer words (footerWord), then an In Progress card's phase bars
+  // A card's last two rows. The footer: when it came into its lane (domain.mjs laneSince), its phase word (phaseWord),
+  // the server's footer words (footerWord), then an In Progress card's phase bars
   // (docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md). The row under it, drawn only when it has
   // something, in bold: Action needed in orange or the open items in blue, then the unread messages in blue, new
   // questions counting as one (app-cards.js takes the count away when the card opens), then stalled in red, rightmost

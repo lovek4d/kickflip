@@ -1062,13 +1062,13 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (judged && said === undefined) fail(`${key} goes ready from staging on your judgment: pass --text "<what you checked it against on the board>", which goes into its notes`);
   if (phase === 'ready' && !judged && said !== undefined && fromAsk === undefined && !done) fail(`${key} reads ${item.phase || 'no phase'}, not staging, so there is no judgment for --text to record`);
   const readied = phase === 'ready' && item.phase !== 'ready';
-  // The orchestrator's check is the readied line's words; --from-ask's --text is a message of its own.
+  // The orchestrator's check is the readied line's words; --from-ask's --text is its own message.
   const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
   let left = false;
   if (phase !== undefined) {
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
     // planner's phase (grilling, prototyping, researching), or sorted into one from New, the card owes the orchestrator's
-    // brief for its round, which the board launches the planner from.
+    // brief for its round, which the planner launches from.
     if (PLANNED.includes(phase) && item.phase !== phase) owe(item, plannerOfPhase(phase));
     left = leaveNew(item);
     if (phase === 'discussing') phase = conversation(item);
@@ -1077,7 +1077,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     delete item.staged_at;
     delete item.unfiled;
     delete item.filed_held;
-    if (phase === 'ready') item.ready_at = new Date().toISOString(); else delete item.ready_at;
+    if (readied) item.ready_at = new Date().toISOString(); else if (phase !== 'ready') delete item.ready_at;
     if (phase === 'staging') item.staged_at = new Date().toISOString();
     if (triaged) item.triaged = { at: new Date().toISOString(), phase };
   }

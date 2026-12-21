@@ -175,24 +175,14 @@ test('a bump-out pause from before slots counted cards drops once nothing else p
 });
 
 // docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md
-test('a card In Progress blocked by any task takes no slot; its ready blockers pull first, and with none ready the others flow', () => {
+test('a card In Progress blocked by any task takes no slot; its ready blockers wait their turn in the pull', () => {
   const todo = (key, more = {}) => ({ key, lane: 'todo', kind: 'work', title: 'feat: task', buildable: true, phase: 'ready', blocked: false, blockedBy: [], agents: [], ...more });
   const blocked = card('w/B', { blocked: true, blockedBy: [{ key: 'w/T2' }] });
   const running = card('w/R', {});
   const out = pullOf([blocked, running, todo('w/T1'), todo('w/T2')], { cap: 2 });
-  assert.deepEqual([out.free, out.pulls], [1, ['w/T2']], 'the blocker is first in line though w/T1 comes before it');
-  assert.deepEqual(pullOf([blocked, running, todo('w/T1'), todo('w/T2', { phase: 'staging' })], { cap: 2 }).pulls, ['w/T1'], 'a blocker not ready lets another card flow');
+  assert.deepEqual([out.free, out.pulls], [1, ['w/T1']], 'the blocker w/T2 goes after w/T1, which comes before it');
   assert.equal(pullOf([blocked, card('w/T2', {}), todo('w/T1')], { cap: 2 }).free, 1, 'a blocker In Progress changes nothing: the blocked card holds no slot');
   assert.deepEqual(pullOf([{ ...blocked, blocked: false, blockedBy: [] }, running, todo('w/T1')], { cap: 2 }).pulls, [], 'unblocked it holds its slot again');
-});
-
-// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-test('the pull takes bumped cards first, the earliest bump first, ahead of a card blocking one In Progress', () => {
-  const todo = (key, more = {}) => ({ key, lane: 'todo', kind: 'work', title: 'feat: task', buildable: true, phase: 'ready', blocked: false, blockedBy: [], agents: [], ...more });
-  const blocked = card('w/B', { blocked: true, blockedBy: [{ key: 'w/T2' }] });
-  const items = [blocked, todo('w/T1'), todo('w/T2'), todo('w/T3', { bumpedAt: '2026-11-18T11:00:00.000Z' }), todo('w/T4', { bumpedAt: '2026-11-18T10:00:00.000Z' })];
-  assert.deepEqual(pullOf(items, { cap: 5 }).pulls, ['w/T4', 'w/T3', 'w/T2', 'w/T1']);
-  assert.deepEqual(pullOf(items, { cap: 1 }).pulls, ['w/T4'], 'one slot: the earliest bump, not the blocker');
 });
 
 test('paused builds resume bumped first, the earliest bump first, then the oldest pause', () => {

@@ -15,3 +15,5 @@ Status: accepted (#1419, owner 12/04: "there should be a new subsection \"Priori
 - At the defaults, builders and test runs start as before. A hub that had Newest first set pulls the oldest first.
 - A child inherits background priority, and nothing it starts lifts it. So the test runs a Background builder starts itself, its own land included, stay in the background with Test Suites at Normal.
 - At Normal, builders or test suites compete with the board and hub servers for the Mac's CPU; each control's words say the Mac slows.
+
+Superseded in part by [the pull takes the ready task readied first, and its label says its place](2026-12-21-0817-the-pull-takes-the-ready-task-readied-first-and-its-label-says-its-place.md): bumped tasks still go first, the rest by when each was readied, a task blocking one In Progress included.

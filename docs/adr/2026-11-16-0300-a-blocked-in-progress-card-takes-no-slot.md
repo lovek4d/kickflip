@@ -14,3 +14,5 @@ Card #805. With the cap at 3, T-462 sat In Progress blocked by T-469, which sat 
 - A lost launch is a separate card (T-473).
 
 Superseded in part by [a bump goes first in every queue](2026-11-19-0242-a-bump-goes-first-in-every-queue.md): bumped cards pull ahead of the blockers, which go ahead of the rest.
+
+"Ready blockers pull first" is superseded by [the pull takes the ready task readied first, and its label says its place](2026-12-21-0817-the-pull-takes-the-ready-task-readied-first-and-its-label-says-its-place.md): a blocker goes by when it was readied, like any other ready task.

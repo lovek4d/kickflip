@@ -8,7 +8,7 @@
   // (docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md,
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md). Todo, In Progress and In Review list the rest oldest first by sortAt (when the card was made), a card with no
   // time last, the first added to its item file on top, so a New ask joins the bottom, a card keeps its place among the
-  // others as it moves between lanes, and the pull takes the top ready card
+  // others as it moves between lanes; the pull has its own order (board/pull-queue.mjs)
   // (docs/adr/2026-12-03-2348-open-lanes-list-oldest-made-first.md,
   // docs/adr/2026-11-06-0300-a-new-task-lands-at-the-bottom-of-todo-and-flashes-blue.md). Done lists its
   // cards newest first by sortAt, a card with no time last, the last added to its item file on top.

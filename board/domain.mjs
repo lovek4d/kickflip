@@ -44,6 +44,7 @@ import { checksOf, requestedAt } from './board-checks.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { resumeOf, sectionRuns } from './resumed-rows.mjs';
 import { actionNeeded, needsAnswer, needsSummary, promptLines } from './needs.mjs';
+import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -1731,6 +1732,7 @@ export function buildBoard(snapshot) {
   for (const it of items) if (it.kind === 'work') threadViews[it.key] = markWaitStarts(threadViews[it.key], it.waits, topicFor(it.key));
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
+  placeInQueue(items);
 
   // Built again after the sort, so the item topics follow the lanes' order.
   const topicList = topicsOf();
@@ -1849,13 +1851,6 @@ const oldestFirst = (a, b) => (a.since && b.since ? a.since.localeCompare(b.sinc
 
 export { needsAnswer };
 
-// A card ready to build: an unstarted work card with state ready, nothing blocking it, the owner included, and no re-check
-// owed since its block ended. Ready says the rest: it comes only from staging, and a question, a Grill or Prototype
-// tap, or a Reply takes a card out of it (docs/adr/2026-11-07-0700-staging-then-ready.md,
-// docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md).
-// A refusal on the card stays until a later line (builder pick's) clears it, so the pull doesn't retry a refused start.
-const pullableCard = (i) => i.buildable && i.phase === 'ready' && !i.blocked && !i.refusal;
-
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
 const BUSY_CAUSES = { load: 'load', memory: 'memory', both: 'load and memory' };
 const busyWords = (cause) => `Held: this Mac is busy (${BUSY_CAUSES[cause]}). Starts when it's normal.`;
@@ -1897,7 +1892,7 @@ export const reviveSets = (items) => ({
 
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launches due on built items, the one list the server's launch passes launch from (runs.mjs tick and
-// revive, and the pull) and the cards' hold line reads (busyHolds), each run's in bump order (byBump):
+// revive, and the pull) and the cards' hold line reads (busyHolds), each run's in bump order (byBump), the pulls in pullOf's:
 // - planner: a planner a hold, the usage limit or a refused claim queued (queued, queued-planners.json), once its
 //   until has passed: {queuedKey, agent: its kind, kept}.
 // - brief: an agent due from a written brief (briefsDue), {agent: its kind}, a planner unless it builds.
@@ -1936,7 +1931,8 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
       (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
-    ...of('pull', queue.map((key) => ({ key })), (e) => ({ from: byKey.get(e.key).readiedAt })),
+    // pullOf orders the pulls.
+    ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: Boolean(bump(key)), planner: false, from: byKey.get(key).readiedAt })),
   ];
 }
 
@@ -1947,7 +1943,7 @@ const MAX_IMPLEMENTERS = 5;
 // docs/adr/2026-11-02-1754-an-idle-board-pulls-in-its-top-todo-card.md
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-// The one order every queue on the board takes: list's entries whose card is bumped first, the earliest bump first,
+// The one order every queue on the board takes but the pull (pull-queue.mjs): list's entries whose card is bumped first, the earliest bump first,
 // then the rest in the order they came. bumpOf(entry) → its card's bump time, or null. bumpIn(items) is the bumpOf
 // of built items, for a list of their keys; a list of {key} entries passes (e) => bump(e.key).
 export function byBump(list, bumpOf) {
@@ -1964,11 +1960,10 @@ export const bumpIn = (items) => {
 // whatever runs on it, unless a task blocks it or an open owner question waits on it
 // (docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md,
 // docs/adr/2026-11-16-0400-a-card-waiting-on-the-owners-answer-takes-no-slot.md). A card in any other lane takes none.
-// pullable lists the cards ready to build, bumped first and the rest oldest first by creation
-// (docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md, docs/adr/2026-11-03-1631-the-idle-pull-takes-ready-cards-first.md).
+// pullable lists the cards ready to build, in the pull's order (pull-queue.mjs pullQueue).
 // held counts the cards In Progress, and free is the slots left, the cap less held.
 // queue lists the pullable cards the triage doesn't hold, the order the hub's turns take them in (build-turns.mjs), and
-// pulls the ones that fit the free slots, bumped first (byBump), then the ones blocking a card In Progress
+// pulls the first of them, as many as the free slots
 // (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md). helpers lists every requested helper, {key, name}: a card's helpers
 // run on its slot. hold lists the cards an unanswered overnight triage names, which the pull leaves. retitle lists the
 // cards ready to build whose title isn't a Conventional subject, which are left out of pullable until retitled. idle
@@ -1977,9 +1972,7 @@ export const bumpIn = (items) => {
 export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const open = items.filter((i) => !closedLane(i));
   // docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md: a card In Progress blocked by any task takes no
-  // slot, and its blockers are first in line for the slots.
-  const blockedIn = open.filter((i) => i.lane === 'progress' && i.blockedBy?.length);
-  const blockers = new Set(blockedIn.flatMap((i) => i.blockedBy.map((d) => d.key)));
+  // slot.
   // docs/adr/2026-11-16-0400-a-card-waiting-on-the-owners-answer-takes-no-slot.md: nor does one with an open owner
   // question; answered, it counts again and nothing new is pulled past it.
   const inProgress = open.filter(holdsSlot).length;
@@ -1990,13 +1983,12 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const busy = open.some((i) => !i.stalled && (i.agents || []).some((a, _, all) => running(a, all)));
   // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a card whose title its PR can't take waits to be retitled.
   // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: a card's phase alone decides its pull, not a working mark.
-  const ready = open.filter((i) => pullableCard(i));
+  const ready = pullQueue(open).filter(pullableCard);
   const retitle = ready.filter((i) => startTitleFault(i.key, i)).map((i) => i.key);
   const pullable = ready.map((i) => i.key).filter((k) => !retitle.includes(k));
   const helpers = open.flatMap((i) => (i.agents || []).filter((a) => a.kind === HELPER && !a.started && !a.done).map((a) => ({ key: i.key, name: a.name })));
   const free = Math.max(0, cap - inProgress);
-  const fresh = pullable.filter((k) => !hold.includes(k));
-  const queue = byBump([...fresh.filter((k) => blockers.has(k)), ...fresh.filter((k) => !blockers.has(k))], bumpIn(open));
+  const queue = pullable.filter((k) => !hold.includes(k));
   return { idle: !busy && !open.some((i) => i.waitsOn === 'checking'), pullable, retitle, queue, pulls: queue.slice(0, free), helpers, held: inProgress, free };
 }
 

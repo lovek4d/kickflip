@@ -378,7 +378,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { waitsHistory } from './waits-audit.mjs';
@@ -1564,10 +1564,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
     // turns and starts the cards the turns give it. A hold keeps them all from the turns, a busy host only the
-    // unbumped ones (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). A card that already has a builder,
-    // as a pass an instant earlier left it, is not started again.
-    const bump = bumpIn(items);
-    const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.bumped, d.planner)).map(({ key }) => ({ key, first: bump(key) }));
+    // unbumped ones (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). Bumped cards go by when
+    // each was readied (pull-queue.mjs). A card with a builder by now isn't started again.
+    const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.bumped, d.planner)).map(({ key, bumped, from }) => ({ key, first: bumped ? from : null }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
     let pulled = false;
     for (const key of take) {
