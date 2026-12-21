@@ -1076,7 +1076,7 @@ test("an ask that became work or was folded into a card has no row of its own: t
   assert.deepEqual(msgs.map(({ who, text, files, state, moved }) => [who, text, files, state, moved]), [['love', 'Fix the header', [shot], 'answered', undefined], ['claude', 'Building it.', undefined, undefined, undefined]]);
 });
 
-test("a New card asked whether to move waits on the owner in Todo, then a move drops its card, leaving the ask neither unfiled nor an answer, with a line linking to its card on the other board, where it reads as moved from here", () => {
+test("a New card asked whether to move waits on the owner in Todo, then a move drops its card, leaving the ask filed, with a line linking to its card on the other board, where it reads as moved from here", () => {
   const ask = askAt('a1', '2026-10-23T09:00:00Z');
   const owner = { items: [{ id: 'mv', topic: 'item:w/T-1', question: 'Move it?', options: [{ id: 'move', label: 'Move to Audit', recommended: true }, { id: 'keep', label: 'Keep here' }] }] };
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'a1 first line', from_ask: 'a1' }] } }];
@@ -1091,7 +1091,7 @@ test("a New card asked whether to move waits on the owner in Todo, then a move d
   const link = '/audit/#selectedCard=ask%3Ab1';
   const line = { ts: '2026-10-23T09:40:00Z', who: 'claude', kind: 'hub', line: 'ask-moved', text: 'Moved to Audit.', link };
   const moved = buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), files: [], events: [ask, answer], owner, threads: { 'ask:a1': [line] } });
-  assert.deepEqual([moved.items, moved.unfiled, moved.answers], [[], [], []]);
+  assert.deepEqual([moved.items, moved.unfiled], [[], []]);
   assert.deepEqual(threadOf('ask:a1', { events: [ask], lines: [line] }).map(({ who, text, link: l }) => [who, text, l]), [['love', 'a1 first line\nmore', undefined], ['claude', 'Moved to Audit.', link]]);
   const arrived = askAt('b1', '2026-10-23T09:40:00Z', { data: { text: 'Fix the header', from: { route: 'orch', title: 'Orch', id: 'a1' } } });
   const there = buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Fix the header', from_ask: 'b1' }] } }], events: [arrived] }).items[0];
@@ -1187,30 +1187,6 @@ test("the owner's reply on a Done ask's card, sent on the card or the ask's old 
     const item = b.items.find((i) => i.key === 'w/T-1');
     assert.deepEqual([item.lane, item.reopened, item.working, item.threadCount, b.working], ['done', false, true, 2, 1]);
   }
-});
-
-test("the board lists the cards Claude answered before they were sorted, newest Claude line first, leaving out New, sorted and folded asks' cards", () => {
-  const events = [
-    askAt('a1', '2026-10-23T08:00:00Z', { reply: { html: 'No.', at: '2026-10-23T08:10:00Z' } }),
-    askAt('a2', '2026-10-23T09:00:00Z'),
-    askAt('a3', '2026-10-23T09:30:00Z', { reply: { html: 'Building it.', at: '2026-10-23T09:40:00Z' } }),
-    askAt('a4', '2026-10-23T10:00:00Z', { reply: { html: 'On it.', at: '2026-10-23T10:05:00Z' } }),
-    askAt('a5', '2026-10-23T10:30:00Z'),
-  ];
-  const threads = {
-    'ask:a1': [{ ts: '2026-10-23T11:20:00Z', who: 'claude', text: 'More on that.' }, { ts: '2026-10-23T11:30:00Z', who: 'claude', kind: 'status', text: 'Checking' }],
-    'w/T-5': [{ ts: '2026-10-23T10:40:00Z', who: 'claude', text: 'Yes, it is.' }],
-  };
-  const b = buildBoard({
-    fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), events, threads, askLinks: { a4: 'w/A1' },
-    files: [{ slug: 'w', itemFile: { items: [{ id: 'A1', title: 'One', lane: 'progress' },
-      { id: 'T-1', title: 'a1 first line', from_ask: 'a1', answered_at: '2026-10-23T08:10:00Z' }, { id: 'T-2', title: 'a2 first line', from_ask: 'a2' },
-      { id: 'A2', title: 'Two', lane: 'progress', from_ask: 'a3', phase: 'grilling' }, { id: 'T-5', title: 'a5 first line', from_ask: 'a5', answered_at: '2026-10-23T10:40:00Z' }] } }],
-  });
-  assert.deepEqual(b.answers, [
-    { key: 'w/T-1', id: 'T-1', text: 'a1 first line', at: '2026-10-23T11:20:00Z' },
-    { key: 'w/T-5', id: 'T-5', text: 'a5 first line', at: '2026-10-23T10:40:00Z' },
-  ]);
 });
 
 test("with auto-merge off an approved, green, clean PR waits on the owner's Merge, reads merging until Claude writes after it, and with it on waits on monitor", () => {

@@ -1,42 +1,8 @@
-// The answer banner at the top of the board view: asks Claude answered without making work, whose answer came after the
-// card's read mark (domain.mjs answers; docs/adr/2026-10-29-1639-every-ask-is-a-card.md,
-// docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md). An ask merged into another card shows in the New strip
-// (app-asks.js; docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md).
+// The banners at the top of the board view that show what narrows the board: the chain, tag and filter banners.
 // Needs app-core.js.
 BoardView.part((B) => {
-  const { $, state, seen, markSeen, markRead, plural, svg } = B;
-  const { esc, refText } = BoardUI;
-
-  const unseen = (list) => (list || []).filter((a) => seen[a.key] && a.at > seen[a.key]);
-  // Newest first.
-  const unseenAnswers = (d) => unseen(d.answers).sort((a, b) => b.at.localeCompare(a.at));
-
-  function renderBanner(d) {
-    const shown = unseenAnswers(d);
-    const el = $('#answers');
-    el.hidden = !shown.length;
-    if (!shown.length) { el.innerHTML = ''; return; }
-    const head = `<strong>${plural(shown.length, 'answer')}</strong><span class="sep"> · </span>`;
-    const rows = shown.map((a, i) => `<button type="button" class="answer-open" data-answer="${esc(a.key)}">${i ? '' : head}<span class="text">${refText(a.text, B.links(a.key))}</span></button>`);
-    el.innerHTML = `<div class="answer-list">${rows.join('')}</div>
-      <button type="button" class="ghost icon answer-dismiss" aria-label="Dismiss" title="Dismiss">${svg('<path d="M18 6 6 18M6 6l12 12"/>', 16)}</button>`;
-  }
-
-  B.on($('#answers'), 'click', (ev) => {
-    const d = state.board;
-    if (!d) return;
-    // ✕ marks each answer shown read, on every device.
-    if (ev.target.closest('.answer-dismiss')) {
-      markRead(unseenAnswers(d).map((a) => [a.key, a.at]));
-      renderBanner(d);
-      return;
-    }
-    const open = ev.target.closest('[data-answer]');
-    if (!open) return;
-    const key = open.dataset.answer;
-    markSeen(d.items.find((i) => i.key === key));
-    B.openCard(key);
-  });
+  const { $, state, plural, svg } = B;
+  const { esc } = BoardUI;
 
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
   // The chain banner while a card's Linked narrows the board (app-search.js linkedTo): the hub's hold banner
@@ -92,5 +58,5 @@ BoardView.part((B) => {
     if (archive) B.enqueue(B.taggedKey(), { kind: 'tag-archive', fields: { tag: B.taggedName(), on: archive.dataset.tagArchive === 'true' } });
   });
 
-  Object.assign(B, { renderBanner, renderLinked, renderTagBanner, renderFilterBanner });
+  Object.assign(B, { renderLinked, renderTagBanner,renderFilterBanner });
 });

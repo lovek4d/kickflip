@@ -6,6 +6,8 @@ status: superseded by 2026-10-29-1639-the-plus-makes-a-new-card
 
 Superseded by [the + makes a New card, which Claude files, folds or answers](2026-10-29-1639-the-plus-makes-a-new-card.md) on where an ask waits and how it joins work: a New card in Todo replaces the strip, and an ask that becomes work or joins a card shows in that card's thread instead of as a Done item. Done items, their threads and the answer banner below still hold, but the answer no longer pushes ([a push goes out only when something waits on the owner, on the hub's schedule](2026-10-29-1639-pushes-only-when-something-waits-on-the-owner.md)): the banner and the thread's unread mark carry it.
 
+Amended by [an answer shows on its card alone](2026-12-21-0731-an-answer-shows-on-its-card-alone.md): the answer banner is gone.
+
 An ask the owner sends from the + button waits in a "Waiting for Claude" strip above the lanes. Once Claude answers it or links work to it, it is a Done item like any other, unless Claude keeps it open for the owner to finish.
 
 - **While it waits,** the ask is one row in the strip: its whole text, wrapping, then "<time> · Bumped · Waiting" or the orange "Working on it". Bump, edit and delete sit as icons at the row's right ([a pending ask or thread message can be deleted or edited, and a pending ask bumped](2026-10-29-1639-a-pending-ask-can-be-deleted-or-bumped.md)). A row doesn't expand. The strip lists bumped asks first, the latest bump on top, then the rest oldest first, so the top row is the next one taken. It hides when empty.

@@ -419,7 +419,6 @@ BoardView.part((B) => {
       state.openItems.add(key);
       const it = state.board.items.find((i) => i.key === key) || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
       markSeen(it);
-      B.renderBanner(state.board);
       if (it && !el.querySelector('.detail')) { el.insertAdjacentHTML('beforeend', detail(it)); }
       // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: the board's sync keeps every card's thread, so a card
       // opens from it with no request; one it lacks loads.

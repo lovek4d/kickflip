@@ -1744,13 +1744,9 @@ export function buildBoard(snapshot) {
   topicList.sort((a, b) => rankOf(a) - rankOf(b));
   const inProgress = new Set(needs.filter((line) => line.questions && line.progress).map((line) => `item:${line.key}`));
   for (const t of topicList) if (inProgress.has(t.id)) t.progress = true;
-  // The page shows those this browser hasn't seen in the answer banner (docs/adr/2026-10-29-1639-every-ask-is-a-card.md).
-  // A card answered before it was sorted is an answer, at its newest Claude line.
-  const answers = items.flatMap((i) => (i.answered && claudeAt.get(i.key) ? [{ key: i.key, id: i.id, text: i.title, at: claudeAt.get(i.key) }] : []))
-    .sort((a, b) => b.at.localeCompare(a.at));
   merges.sort((a, b) => b.at.localeCompare(a.at));
   // unfiled: the asks with no card yet, for the board server to file (asks.mjs fileAsks).
-  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, itemFiles, items, moved: Object.fromEntries(moved), answers, merges, unfiled, boardAsks: newBoardAsks(events, working, turn), owner: questions, ownerTopics: topicList, reviews, needs, working: workingOn.length, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
+  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, itemFiles, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, working, turn), owner: questions, ownerTopics: topicList, reviews, needs, working: workingOn.length, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
 }
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md

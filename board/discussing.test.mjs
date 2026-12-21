@@ -29,7 +29,6 @@ test("a discussing card stays in Todo, never goes to In Review, and reads the ow
   // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: with no
   // Start mark or question after the reply, it owes nobody anything, so it waits on the orchestrator as limbo.
   assert.deepEqual([c.lane, c.phase, Boolean(c.isNew), c.action, c.waits[0]?.kind], ['todo', 'discussing', false, null, 'limbo']);
-  assert.deepEqual(b.answers, []);
 });
 
 test("an owner's message on a discussing card makes it the orchestrator's turn, and waits on the orchestrator", async () => {

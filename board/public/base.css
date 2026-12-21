@@ -149,16 +149,6 @@ a.hub { display: inline-flex; flex: none; }
 .board-loading-slow { margin: 0; font-size: 13px; color: var(--muted); }
 .board-loading-slow[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .view-board.loading.loading-shown .board-loading, .board-loading-moon { animation: none; } }
-/* INT-28: answer banner */
-.answer-banner { display: flex; align-items: center; gap: 4px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: 10px; padding: 2px 4px 2px 0; margin-bottom: 12px; }
-.answer-banner[hidden] { display: none; }
-.answer-banner .answer-list { flex: 1; min-width: 0; display: grid; }
-.answer-banner .answer-open { min-width: 0; display: flex; align-items: baseline; border: 0; background: transparent; padding: 8px 4px 8px 12px; text-align: left; }
-.answer-banner .answer-open strong { color: var(--accent); flex: none; }
-.answer-banner .sep { flex: none; white-space: pre; }
-.answer-banner .text { min-width: 0; overflow-wrap: anywhere; }
-.answer-banner .answer-dismiss { flex: none; display: inline-flex; padding: 6px; color: var(--muted); }
 /* INT-37: one header row, the title wrapping in its room; the GitHub line's own refresh */
 .top { gap: 8px; }
 .brand { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }

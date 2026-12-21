@@ -46,12 +46,13 @@ test("a Triaging task names who filed it, and an owner's New one names nobody", 
   assert.deepEqual([card(filed).isNew, card(filed).phase, card(filed).ask.by], [false, 'triaging', 'Nightly suite']);
 });
 
-test('an answered card waits in In Review for the owner\'s Done, its close action, a reply holds it on the orchestrator, and the answer shows in the banner', async () => {
+test('an answered card waits in In Review for the owner\'s Done, its close action, and a reply holds it on the orchestrator', async () => {
   const threads = { 'hub/T-1': [{ ts: '2026-11-09T10:05:00Z', who: 'claude', text: 'It jumps because of the sticky bar.' }] };
   const answered = built({ item: { answered_at: '2026-11-09T10:05:00Z' }, threads });
   const c = card(answered);
   assert.deepEqual([c.lane, c.waitsOn, c.action, c.next, Boolean(c.isNew), c.answered], ['review', 'owner', { kind: 'close', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Done' }, 'Tap Done', false, true]);
-  assert.deepEqual(answered.answers.map((a) => [a.key, a.at]), [['hub/T-1', '2026-11-09T10:05:00Z']]);
+  // The answer is on its card alone (docs/adr/2026-12-21-0731-an-answer-shows-on-its-card-alone.md).
+  assert.equal('answers' in answered, false);
   // The settle pass moves it to In Review saying why.
   assert.deepEqual(movesOf(answered).map((m) => [m.key, m.to, m.why]), [['hub/T-1', 'review', 'answered, it waits for your Done']]);
 

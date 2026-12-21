@@ -5982,8 +5982,6 @@ test("a sent ask sits in the New strip above the lanes, never in Todo, reading w
   assert.deepEqual(['a1', 'a2'].map((id) => [entry(id).querySelector('button[data-edit]'), entry(id).querySelector('button[data-withdraw]')?.dataset.withdraw, entry(id).querySelector('[data-dismiss-new]')]), [[null, 'a1', null], [null, 'a2', null]]);
   assert.deepEqual(['a3', 'a4'].map((id) => [entry(id).querySelector('a.new-link').getAttribute('href'), entry(id).querySelector('button[data-edit], button[data-withdraw]'), entry(id).querySelector('button[data-dismiss-new]').getAttribute('aria-label') + '|' + entry(id).querySelector('button[data-dismiss-new]').textContent]),
     [['#selectedCard=w%2FT-7', null, 'Dismiss|'], ['#selectedCard=w%2FT-2', null, 'Dismiss|']]);
-  // The merge is the strip's, not the answer banner's.
-  assert.equal(b.root.querySelector('#answers').hidden, true);
   // Dismiss asks nothing and marks the card read at the ingest, on every device.
   b.page.fire(b.root, 'click', { target: entry('a3').querySelector('button[data-dismiss-new]') });
   b.page.fire(b.root, 'click', { target: entry('a4').querySelector('button[data-dismiss-new]') });
@@ -6584,57 +6582,35 @@ test("a card's count of unread messages ends its time line and stays after the c
 });
 
 // docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md
-test("an open card reads up to the newest message that has shown on screen: opening posts nothing, then the page posts that mark to the board for every device and takes the card's answer off the banner; a redraw with nothing newer posts nothing", async () => {
+test("an open card reads up to the newest message that has shown on screen: opening posts nothing, then the page posts that mark to the board for every device; a redraw with nothing newer posts nothing", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
-  const board = { ...boardOf([workCard('A1', { othersAt: [at(5)] }), workCard('A2', { othersAt: [at(3)], questions: { askedAt: [at(7)] } })]),
-    answers: [{ key: 'w/A1', id: 'A1', text: 'Work A1', at: at(5) }] };
+  const board = boardOf([workCard('A1', { othersAt: [at(5)] }), workCard('A2', { othersAt: [at(3)], questions: { askedAt: [at(7)] } })]);
   const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) }, board, threads: { 'w/A1': [{ ts: at(5), who: 'claude', text: 'Five' }], 'w/A2': [{ ts: at(3), who: 'claude', text: 'Three' }] } });
   await b.settle();
-  const banner = () => b.root.querySelector('#answers');
   const card = (key) => b.root.querySelector(`details.item[data-key="${key}"]`);
   const reads = () => b.posts.filter(([p]) => p.endsWith('/api/read')).map(([, body]) => body);
-  assert.equal(banner().hidden, false);
   card('w/A1').open = true; b.page.fire(b.root, 'toggle', { target: card('w/A1') });
   card('w/A2').open = true; b.page.fire(b.root, 'toggle', { target: card('w/A2') });
   await b.settle();
   assert.deepEqual(reads(), [], 'opening reads nothing');
-  assert.equal(banner().hidden, false);
   b.page.onScreen();
   await b.settle();
-  assert.equal(banner().hidden, true, 'the banner redraws as the lines show');
   assert.deepEqual(reads(), [{ marks: { 'w/A1': at(5) } }, { marks: { 'w/A2': at(7) } }], "a question's ask counts as shown");
   await b.change({ board: { ...board, version: 'v2' } });
   assert.equal(reads().length, 2);
   assert.deepEqual([...b.storage.keys()].filter((k) => /seenThreads|dismissedAnswers/.test(k)), []);
 });
 
-test("the banner's ✕ marks each answer it shows read on the board, so the answers leave it on every device", async () => {
+test("a mark made on another device reaches the page with the board, taking away the card's unread count; old browser marks are dropped", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
-  const board = { ...boardOf([workCard('A1', { othersAt: [at(5)] }), workCard('A2', { othersAt: [at(7)] })]),
-    answers: [{ key: 'w/A2', id: 'A2', text: 'Work A2', at: at(7) }, { key: 'w/A1', id: 'A1', text: 'Work A1', at: at(5) }] };
-  const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) }, board, threads: {} });
-  await b.settle();
-  const banner = b.root.querySelector('#answers');
-  assert.match(banner.textContent, /2 answers/);
-  assert.match(banner.textContent, /Work A2[^]*Work A1/, 'each answer is listed');
-  assert.doesNotMatch(banner.textContent, /and \d+ more/);
-  assert.deepEqual([...banner.querySelectorAll('[data-answer]')].map((el) => el.dataset.answer), ['w/A2', 'w/A1']);
-  b.page.fire(banner, 'click', { target: banner.querySelector('.answer-dismiss') });
-  await b.settle();
-  assert.equal(banner.hidden, true);
-  assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/read')).map(([, body]) => body), [{ marks: { 'w/A2': at(7), 'w/A1': at(5) } }]);
-});
-
-test("a mark made on another device reaches the page with the board, taking away the card's unread count and its answer; old browser marks are dropped", async () => {
-  const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
-  const board = { ...boardOf([workCard('A1', { othersAt: [at(5)] })]), answers: [{ key: 'w/A1', id: 'A1', text: 'Work A1', at: at(5) }] };
+  const board = boardOf([workCard('A1', { othersAt: [at(5)] })]);
   const b = boardOnDom({ seen: { 'w/A1': at(2) }, stored: [['site:board-a:seenThreads', JSON.stringify({ 'w/A1': at(9) })], ['site:board-a:dismissedAnswers', '{}'], ['seenThreads', '{}']], board, threads: {} });
   await b.settle();
   const last = () => b.root.querySelector('details.item[data-key="w/A1"] summary .card-alert')?.textContent ?? null;
-  assert.deepEqual([last(), b.root.querySelector('#answers').hidden], ['1 new message', false], 'the board\'s mark counts, not the browser\'s');
+  assert.equal(last(), '1 new message', 'the board\'s mark counts, not the browser\'s');
   assert.deepEqual([...b.storage.keys()].filter((k) => /seenThreads|dismissedAnswers/.test(k)), []);
   await b.change({ board: { ...board, items: [{ ...board.items[0], readAt: at(5) }], version: 'v2' } });
-  assert.deepEqual([last(), b.root.querySelector('#answers').hidden], [null, true]);
+  assert.equal(last(), null);
   assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/read')), []);
 });
 
@@ -10889,7 +10865,7 @@ test("a joined board's pending prompts show as a strip right under the pause ban
   const b = boardOnDom({ board: { ...boardOf([]), version: 'v1', prompts: [perm, write] }, threads: {}, confirm: true });
   await b.settle();
   const markup = b.root.innerHTML;
-  assert.ok(markup.indexOf('id="pauseBanner"') < markup.indexOf('id="promptStrip"') && markup.indexOf('id="promptStrip"') < markup.indexOf('id="answers"'), 'the strip sits right under the pause banner');
+  assert.ok(markup.indexOf('id="pauseBanner"') < markup.indexOf('id="promptStrip"') && markup.indexOf('id="promptStrip"') < markup.indexOf('id="linkedBanner"'), 'the strip sits right under the pause banner');
   const strip = b.root.querySelector('#promptStrip');
   const row = (id) => strip.querySelector(`li[data-prompt="${id}"]`);
   assert.equal(strip.hidden, false);
