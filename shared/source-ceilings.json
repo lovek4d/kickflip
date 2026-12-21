@@ -1,9 +1,9 @@
 {
   "bin/kickflip-commands.mjs": 59114,
   "board/asks.mjs": 59861,
-  "board/cards.mjs": 168111,
-  "board/commands.mjs": 50539,
-  "board/domain.mjs": 247424,
+  "board/cards.mjs": 168053,
+  "board/commands.mjs": 49959,
+  "board/domain.mjs": 247392,
   "board/public/ui-cards.js": 60911,
   "board/public/view-settings.js": 53811,
   "board/questions.mjs": 77032,

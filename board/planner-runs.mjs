@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { appendStatus, loadItem, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
-import { beside, besideAgent, plans, PLANNER_PHASE, RESEARCH, REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { ANSWER, beside, besideAgent, plans, PLANNER_PHASE, RESEARCH, REVIEWER, VISUAL } from './agent-kinds.mjs';
 import { itemSources, readJSON, writeJSON } from './files.mjs';
 import { ranFor } from './hub-lines.mjs';
 import { briefOn, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
@@ -68,13 +68,14 @@ export async function restoreHeldBeside(site, key) {
   }
 }
 
-// Whether a page (visual add) went on the card's thread since started.
-const placedSince = async (site, key, started) => (await readThreadLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started);
+// Whether a line of one of kinds, a page's (visual add) or a written answer's (answer post), went on the card's thread
+// since started.
+const postedSince = async (site, key, started, kinds) => (await readThreadLog(threadFile(site, key))).some((m) => kinds.includes(m.kind) && String(m.ts) >= started);
 
 // A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open for
 // it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
 // prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A research
-// planner asks nothing: once its report is on the thread (a visual line since it started) its card goes back to
+// planner asks nothing: once its report is on the thread (its written answer or a page, since it started) its card goes back to
 // discussing, and with none it is the fault
 // (docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md). A planner beside the card's work reads
 // and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs runWaits).
@@ -86,14 +87,14 @@ export async function stopPlanner(site, key, flags) {
   // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: a visual agent's page is a visual thread line since its record started.
   if (kind === VISUAL) {
     if (!record.started || record.done) return { file, lines: [] };
-    if (await placedSince(site, key, record.started)) return { file, lines: [] };
+    if (await postedSince(site, key, record.started, [VISUAL])) return { file, lines: [] };
     const { line, lines } = await appendStatus(site, key, 'visual-unplaced', {});
     return { file, lines: [line.text, ...lines] };
   }
   if (record && beside(record)) return { file, lines: [] };
   const { item } = await loadItem(site, key);
   const { phase, gates } = item;
-  if (kind === RESEARCH && phase === PLANNER_PHASE[RESEARCH] && record?.started && !record.done && await placedSince(site, key, record.started)) {
+  if (kind === RESEARCH && phase === PLANNER_PHASE[RESEARCH] && record?.started && !record.done && await postedSince(site, key, record.started, [ANSWER, VISUAL])) {
     await discuss(site, key);
     return { file, lines: [] };
   }

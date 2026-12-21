@@ -20,6 +20,8 @@ import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
 import { PR_COMMANDS } from './pr-commands.mjs';
 import { SLACK_COMMANDS } from './slack-commands.mjs';
 import { LANE_COMMANDS } from './lane-commands.mjs';
+import { POST_COMMANDS } from './post-commands.mjs';
+import { renderCheck } from './page-check.mjs';
 import { REPORT_COMMANDS } from './report-commands.mjs';
 export { BOOLEAN, UsageError } from './command-flags.mjs';
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
@@ -51,10 +53,6 @@ const OUTSIDE = {
   'builder done': ['title'], 'builder verified': ['title'],
 };
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
-// A page check (render-check.mjs, which drives headless Chrome over node:http) loads when a check runs.
-const pageCheck = (name) => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : async (...args) => (await import('./render-check.mjs'))[name](...args));
-const renderCheck = () => pageCheck('checkTakesRender');
-const visualCheck = () => pageCheck('checkVisualReads');
 
 // A reply to an event, queued to post where its message came from when it came from outside the board.
 const replyToEvent = async (...args) => (await import('./reply-to-event.mjs')).replyToEvent(...args);
@@ -93,12 +91,11 @@ function refuseNotesFile(f, instead) {
 
 // name: [positional args, allowed flags (...<flag> may repeat, and run gets its values as a list), run(site, args, flags) → message]
 
-// visual add, and artifact add, its old name.
-const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, visualCheck())];
 export const COMMANDS = {
   ...PR_COMMANDS,
   ...SLACK_COMMANDS,
   ...LANE_COMMANDS,
+  ...POST_COMMANDS,
   ...REPORT_COMMANDS,
   'pr body': [['pr'], ['file', 'force'], async (site, [pr], f) => (await import('./pr-body.mjs')).replacePRBody(site, pr, f)],
   reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', 'keep', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
@@ -141,9 +138,6 @@ export const COMMANDS = {
     } else if (f.ref !== undefined) throw new UsageError('--ref goes with your own words; a comment brought in with --via stays as its author wrote it');
     return withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs }));
   }],
-  'visual add': VISUAL_ADD,
-  'artifact add': VISUAL_ADD,
-  'reviewer post': [['file/id'], ['file'], (site, [key], f) => store.postFindings(site, key, f)],
   'item brief': [['file/id'], ['kind', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
   'question add': [[], ['file', '...ref'], async (site, _, f) => {
     const read = readJSONInput(f.file);

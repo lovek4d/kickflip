@@ -15,7 +15,6 @@ export { startPlanner, startVisual, startReviewer, stopPlanner, closeGonePlanner
 export { recordCall, listCalls } from './judgment-calls.mjs';
 export { checkCallsVerified, handBackCalls } from './hand-back-calls.mjs';
 export { landable } from './landable.mjs';
-export { addVisual, postFindings } from './thread-posts.mjs';
 export { keepPRBody, keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 export { builderResume } from './resume.mjs';
 export { requestHelper, waitHelper, mergeHelperWork } from './helpers.mjs';

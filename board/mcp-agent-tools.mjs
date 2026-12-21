@@ -141,10 +141,15 @@ export const AGENT_TOOLS = {
   }),
   prototype_base: tool('prototype base', "Makes the board's base prototype worktree, a detached checkout of its repo's main, or moves it to main's tip; prints its path, whether its build script is there and the listener a page loads.", {}),
   prototype_list: tool('prototype list', 'One line per recorded prototype.', { read: true }),
-  visual_add: tool('visual add', "Posts a visual agent's page or Markdown report on the task's thread and prints its link. An .html page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.", {
+  visual_add: tool('visual add', "Posts an .html page that draws its answer on the task's thread and prints its link; a written answer is a thread message, not a page. The page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.", {
     args: ['key'],
-    properties: { key: KEY, file: PATH('the page (.html) or report (.md)'), title: TEXT('its title') },
+    properties: { key: KEY, file: PATH('the page (.html)'), title: TEXT('its title') },
     required: ['key', 'file', 'title'],
+  }),
+  answer_post: tool('answer post', "Posts a research or reviewer agent's written answer on the task it runs on as one thread message under the agent's name, whole at any length.", {
+    args: ['key'],
+    properties: { key: KEY, file: PATH('the answer, markdown'), ref: REF },
+    required: ['key', 'file'],
   }),
   reviewer_post: tool('reviewer post', "Posts a reviewer's findings as one Reviewer message on the task's thread, most severe first, from a JSON list of {severity: high|medium|low, at?: \"<file>:<line>\", text}.", {
     args: ['key'],

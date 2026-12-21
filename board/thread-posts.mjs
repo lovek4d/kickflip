@@ -1,28 +1,27 @@
-// What an agent posts to a card's thread from a file: a visual agent's page (visual add) and a reviewer's findings
-// (reviewer post). Neither starts or closes a run, so neither lives in runs.mjs.
+// What an agent posts to a card's thread from a file: a visual agent's page (visual add), a research or reviewer agent's
+// written answer (answer post) and a reviewer's findings (reviewer post). None starts or closes a run, so none lives in
+// runs.mjs.
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { actorNow } from './actor.mjs';
+import { ANSWER, ANSWERS, REVIEWER, VISUAL } from './agent-kinds.mjs';
 import { fail, needSite, pageUrl, text } from './checks.mjs';
-import { appendThreadLine, cardName, loadItem, parseKey, threadFile } from './cards.mjs';
-import { markdownPage } from './markdown-page.mjs';
-import { builderFiles, readRecord } from './runs.mjs';
+import { appendThreadLine, cardName, loadItem, parseKey, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
+import { builderFile, builderFiles, readRecord } from './runs.mjs';
 
-// `visual add <file/id> --file <html or md> --title <t>` (or artifact add, its old name): the visual agent's page,
-// which readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, or a Markdown report drawn into
-// one (markdown-page.mjs), copied to the site's
+// `visual add <file/id> --file <html> --title <t>` (or artifact add, its old name): a page that draws its answer, which
+// readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, copied to the site's
 // public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
 // → {lines: [the page's site-relative link]}
 /** @param {(page: string) => Promise<void>} [readsCheck] */
 export async function addVisual(site, key, { file, title }, readsCheck = async () => {}) {
   needSite(site);
   const name = text(title, '--title');
-  if (typeof file !== 'string' || !/\.(html|md)$/.test(file)) fail('--file takes the page, an .html file, or a report, a .md file');
-  const source = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
-  if (!source.trim()) fail(`--file ${file} is empty`);
-  const html = file.endsWith('.md') ? markdownPage(source, name) : source;
-  if (file.endsWith('.html')) await readsCheck(path.resolve(file));
+  if (typeof file !== 'string' || !file.endsWith('.html')) fail("--file takes an .html page, which draws its answer; a written answer goes in the task's thread as a message: answer post for a research or reviewer agent's, thread for the orchestrator's");
+  const html = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
+  if (!html.trim()) fail(`--file ${file} is empty`);
+  await readsCheck(path.resolve(file));
   await loadItem(site, key);
   const { id } = parseKey(key);
   const dir = path.join(site, 'public', 'visuals', id);
@@ -34,6 +33,23 @@ export async function addVisual(site, key, { file, title }, readsCheck = async (
   const link = `visuals/${id}/${page}`;
   await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
   return { lines: [link] };
+}
+
+// docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
+// `answer post <file/id> --file <answer.md>`: words, the markdown answer of the research or reviewer agent running the
+// command on its own card, as one thread message under that agent's name, whole at any length (the page clamps a long one
+// under Show more), with refs, its --ref values.
+export async function postAnswer(site, key, { words, refs }) {
+  needSite(site);
+  const { run } = actorNow();
+  const record = run?.key === key ? await readRecord(await builderFile(site, key, undefined, run.agent)) : null;
+  if (!ANSWERS.includes(record?.kind)) fail("answer post is a research or reviewer agent's own answer on the task it runs on; the orchestrator writes with thread");
+  const answer = text(words, '--file');
+  refuseLocalPaths([answer], key);
+  await refuseQuestionIds(site, [answer]);
+  await refuseUnborn(site, answer);
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: run.label, kind: ANSWER, text: answer, ...(refs.length ? { refs } : {}) });
+  return { lines: [`${await cardName(site, key)}: the answer is in its thread`] };
 }
 
 // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md

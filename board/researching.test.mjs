@@ -9,7 +9,8 @@ import { buildBoard, PHASES } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { PLANNER_WORD } from './agent-kinds.mjs';
 import { researchBrief } from './agent-briefs.mjs';
-import { board, home, site, read, lines } from './board-fixture.mjs';
+import { stampEnv } from './actor.mjs';
+import { board, boardWith, home, site, read, lines } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);
 const auditEvents = (...events) => fs.appendFileSync(audit('data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
@@ -80,10 +81,10 @@ test("the board's research planner opens from its brief, and its builder done ta
   assert.deepEqual([t1().phase, thread().find((l) => l.line === 'planner-unasked')?.detail], ['researching', 'research']);
 
   assert.equal((await board('builder', 'start', 'audit/T-1', '--kind', 'research', '--site', 'audit')).code, 0);
-  const page = path.join(home, 'report.md');
-  fs.writeFileSync(page, '# CLI timings\n\nTen commands, 80 ms each.\n');
-  const placed = await board('visual', 'add', 'audit/T-1', '--file', page, '--title', 'CLI timings', '--site', 'audit');
-  assert.equal(placed.code, 0, placed.err);
+  const answer = path.join(home, 'answer.md');
+  fs.writeFileSync(answer, '# CLI timings\n\nTen commands, 80 ms each.\n');
+  const posted = await boardWith(['answer', 'post', 'audit/T-1', '--file', answer, '--site', 'audit'], stampEnv('planner', { key: 'audit/T-1', agent: 'main', label: 'Research planner' }));
+  assert.equal(posted.code, 0, posted.err);
   const done = await board('builder', 'done', 'audit/T-1', '--site', 'audit');
   assert.deepEqual([done.code, done.err], [0, '']);
   assert.equal(t1().phase, 'discussing');
@@ -95,7 +96,7 @@ test('the research brief reads and measures without committing, posts its report
   assert.match(brief, /^You are the headless research planner for task #7/);
   assert.match(brief, /builder start w\/A1 --kind research/);
   assert.match(brief, /never commit/i);
-  assert.match(brief, /visual add w\/A1 --file <report\.(?:html|md)> --title/);
+  assert.match(brief, /answer post w\/A1 --file/);
   assert.match(brief, /item notes w\/A1/);
   assert.match(brief, /back to discussing/);
   assert.doesNotMatch(brief, /question add/);

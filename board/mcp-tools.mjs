@@ -559,9 +559,9 @@ export const TOOLS = {
 const CHECK_IN = ['builder_start', 'builder_progress', 'builder_notes', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
 export const ROLES = {
   builder: [...CHECK_IN, 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test'],
-  planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_base', 'prototype_list', 'visual_add'],
+  planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_base', 'prototype_list', 'visual_add', 'answer_post'],
   visual: [...CHECK_IN, 'visual_add'],
-  reviewer: [...CHECK_IN, 'reviewer_post'],
+  reviewer: [...CHECK_IN, 'answer_post', 'reviewer_post'],
   // A session the board never launched, through the hub's endpoint (hub/mcp-hub.mjs): reads alone.
   reader: ['item_thread', 'waits'],
   get orchestrator() { return Object.keys(TOOLS); },

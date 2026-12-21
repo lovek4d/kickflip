@@ -1,5 +1,7 @@
 # A report for the owner goes to a visual, never a local path
 
+Superseded by [a visual is an HTML page, and a written answer is a thread message](2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md): `visual add` takes no Markdown, and a written answer goes in the thread. The local-path guard stays.
+
 A report the owner reads, an audit or a long finding list, belongs on its task as a visual, with a thread line of only a
 summary and the link. A path in the session scratchpad (`/private/tmp/claude-…`), `/tmp` or `~/.claude/jobs` is a file
 the owner's phone can't open (#1068).

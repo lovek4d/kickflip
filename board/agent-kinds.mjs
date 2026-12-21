@@ -37,6 +37,10 @@ export const HELPER = 'helper';
 // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research planner reads and measures on a
 // Todo card and reports, building nothing.
 export const RESEARCH = 'research';
+// docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
+// The thread line kind of an agent's written answer (thread-posts.mjs postAnswer), and the agents that post one.
+export const ANSWER = 'agent-answer';
+export const ANSWERS = [RESEARCH, REVIEWER];
 const PLANNERS = new Set(['grill', 'prototype', RESEARCH, VISUAL, REVIEWER]);
 // The Todo phase each planner works its card in, which its brief moves the card to.
 export const PLANNER_PHASE = { grill: 'grilling', prototype: 'prototyping', [RESEARCH]: 'researching' };

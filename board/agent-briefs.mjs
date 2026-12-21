@@ -270,9 +270,10 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, agen
   ].join('\n');
 }
 
+const answerCommand = (b, key) => `\`${b} answer post ${key} --file <answer.md>\``;
 // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md
 // The brief for a research planner on a Todo card in researching: it reads the code, measures in a scratch folder, and
-// reports, a page on the thread and its findings in the notes, then the board takes the card back to discussing. It
+// reports, its answer on the thread and its findings in the notes, then the board takes the card back to discussing. It
 // changes no code: research never gets a commit, an Implement or a land. card as plannerBrief's.
 export function researchBrief({ route, key, ref, title, notes, agent = 'main', repo, base, brief, rules = [], links = [], text, files = [] }) {
   const b = cli(route);
@@ -288,9 +289,9 @@ export function researchBrief({ route, key, ref, title, notes, agent = 'main', r
     `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossary}, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
     progressStep(b, key, named),
     '4. Answer the research question: read the code, and run what measures it (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where a number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.',
-    `5. Write the report, one page that answers the question with its evidence, outside the repo (an .html page, or an .md report the board renders), and place it with \`${b} visual add ${key} --file <report.html> --title "<what it answers>"\` (or --file <report.md>), which links it on the thread. An .html page must scroll to its end at 390px and 1280px with no dialog, no fixed or sticky parts and no script errors; visual add names each fault it refuses, so fix it and add it again.`,
+    `5. Write the answer in markdown, the conclusion first, then its evidence, in ${DRAFT}, and post it with ${answerCommand(b, key)}, which puts it whole in the thread as your own message. ${REFS} Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} outside the repo, fill it with the drawing, never pages of prose, and place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault visual add names.`,
     `6. Record the findings in the task's notes: write them in ${DRAFT}, then run ${notesCommand(b, key, 'Research (<MM/DD>)')}, which appends them as a section. The notes file is read-only; never write into it. Notes hold what you found and what it means for the code, never quotes of the owner's words, so a build from them later stands on its own.`,
-    `7. Ask no questions and no Implement${own ? '.' : ': once the report is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or Implements it as a build.'}`,
+    `7. Ask no questions and no Implement${own ? '.' : ': once the answer is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or Implements it as a build.'}`,
     // A /research ask's question is its brief already.
     ...(text && text !== brief?.text ? [`   The owner asked, writing: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
@@ -359,7 +360,7 @@ export function reviewerBrief({ route, key, ref, title, notes, thread, repo, age
       ? `3. Review the diff: \`git -C ${worktree} diff ${base}\` (the branch's commits and any uncommitted work against ${base}), and read the code around each change in ${worktree}. Look for bugs, a broken caller, a state the change doesn't handle, a race, a test that doesn't test what it says, and anything the notes ask for that the diff misses or contradicts.`
       : '3. Review the plan: the notes and the thread, against the code they name. Look for a contradiction, a decision left open, a case the plan misses, a step the code makes harder than the plan assumes, and a cheaper way to the same end.',
     '   Verify each finding before you keep it: read the code or run a read-only command that shows it. Drop what you cannot show; a short list of real findings beats a long one.',
-    `4. Write the findings as a JSON list in a file outside the repo, each {"severity": "high" | "medium" | "low", "at": "<file>:<line>", "text": "<the concrete failure, one sentence>"}, "at" left out where no line holds it. Post them with \`${b} reviewer post ${key} --file <findings.json>\`, which ranks them and posts one message in the thread; post an empty list when you find nothing.`,
+    `4. Write the findings as a JSON list in a file outside the repo, each {"severity": "high" | "medium" | "low", "at": "<file>:<line>", "text": "<the concrete failure, one sentence>"}, "at" left out where no line holds it. Post them with \`${b} reviewer post ${key} --file <findings.json>\`, which ranks them and posts one message in the thread; post an empty list when you find nothing. Where you were asked a question, answer it in words with ${answerCommand(b, key)}, your own message in the thread. ${REFS}`,
     '',
     'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',

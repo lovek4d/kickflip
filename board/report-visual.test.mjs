@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home, site, board } from './board-fixture.mjs';
 
-// docs/adr/2026-11-18-2345-a-report-for-the-owner-goes-to-a-visual-never-a-local-path.md
+// docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
 test('a thread line naming a path the owner cannot open is refused, with the visual commands to use', async () => {
   const refused = [
     'report at /private/tmp/claude-501/scratch/report.md',
@@ -26,28 +26,15 @@ test('a thread line naming a path the owner cannot open is refused, with the vis
   }
 });
 
-test('visual add renders a Markdown report into a self-contained page', async () => {
-  const report = path.join(home, 'report.md');
-  fs.writeFileSync(report, '# Findings\n\nTwo **bad** things in `store.mjs`.\n\n| a | b |\n| --- | --- |\n| 1 | <script>x</script> |\n\n- one\n- two\n');
-  const r = await board('--site', 'orch', 'visual', 'add', 'w/A1', '--file', report, '--title', 'Audit findings');
-  assert.deepEqual({ code: r.code, err: r.err, out: r.out }, { code: 0, err: '', out: 'visuals/A1/audit-findings.html\n' });
-  const html = fs.readFileSync(site('orch', 'public', 'visuals', 'A1', 'audit-findings.html'), 'utf8');
-  assert.match(html, /^<!doctype html>/i);
-  assert.match(html, /<title>Audit findings<\/title>/);
-  assert.match(html, /<h1>Findings<\/h1>/);
-  assert.match(html, /<strong>bad<\/strong>/);
-  assert.match(html, /<code>store\.mjs<\/code>/);
-  assert.match(html, /<table>/);
-  assert.match(html, /<li>two<\/li>/);
-  assert.match(html, /prefers-color-scheme/);
-  assert.doesNotMatch(html, /<script>x/);
-});
-
-test('visual add refuses an empty Markdown report and any other kind of file', async () => {
-  const empty = path.join(home, 'empty.md');
-  fs.writeFileSync(empty, '  \n');
-  assert.match((await board('--site', 'orch', 'visual', 'add', 'w/A1', '--file', empty, '--title', 'X')).err, /empty/);
-  const plain = path.join(home, 'notes.txt');
-  fs.writeFileSync(plain, 'hi');
-  assert.match((await board('--site', 'orch', 'visual', 'add', 'w/A1', '--file', plain, '--title', 'X')).err, /\.html .*\.md|\.md/);
+test('visual add takes only an HTML page: a Markdown file is refused, naming the thread message as the place for a written answer', async () => {
+  const add = (name, words) => {
+    fs.writeFileSync(path.join(home, name), words);
+    return board('--site', 'orch', 'visual', 'add', 'w/A1', '--file', path.join(home, name), '--title', 'X');
+  };
+  const report = await add('report.md', '# Findings\n');
+  assert.equal(report.code, 1);
+  assert.match(report.err, /takes an \.html page.*a written answer goes in the task's thread as a message: answer post/);
+  assert.match((await add('notes.txt', 'hi')).err, /takes an \.html page/);
+  assert.match((await add('empty.html', '  \n')).err, /is empty/);
+  assert.ok(!fs.existsSync(site('orch', 'public', 'visuals')), 'nothing is placed');
 });

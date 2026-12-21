@@ -325,9 +325,9 @@
   // Every kind of system line; each leads with a mark, and a test renders each, so a new kind needs an entry in ui.js MARK_ICONS.
   const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'command', 'move', 'hub'];
   const { isMessage } = globalThis.BoardUI;
-  // Only Claude's and GitHub's messages and the board's fault lines are unread, as on the badge (domain.mjs othersAt,
-  // ui-cards.js unreadCount); the orchestrator's answer to a builder's ask never is.
-  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (isMessage(m) && m.kind !== 'builder-answer' && (m.who === 'claude' || m.who === 'external' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
+  // Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are unread, as on the badge
+  // (domain.mjs othersAt, ui-cards.js unreadCount); the orchestrator's answer to a builder's ask never is.
+  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (isMessage(m) && m.kind !== 'builder-answer' && (m.who === 'claude' || m.who === 'external' || m.kind === 'agent-answer' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
   // The window opens from the oldest unread message, at most UNREAD_CAP messages back.
   function threadWindow(lines, { seenAt = null, more = 0, upto = null, from = null }) {
     const counted = lines.flatMap((m, i) => (isMessage(m) && (!upto || String(m.ts) <= upto) ? [i] : []));
