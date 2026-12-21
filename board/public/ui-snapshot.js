@@ -139,8 +139,7 @@
     // (card-block) disables nothing either; its card's Blocked by row draws it put on or taken off at once, and its
     // footer as the board answers.
     const reblocks = new Map();
-    // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell (card-bell) disables
-    // nothing; its card draws with the bell lit or gone at once.
+    // A bell (card-bell) disables nothing; its card draws with the bell lit, or it and any reminder gone, at once.
     const bells = new Map();
     // A card with a failed send in the outbox carries notSent, red on its card (ui-cards.js timeLine).
     const failed = new Set();
@@ -149,7 +148,7 @@
       if (m.failed && key) failed.add(key);
       if (m.kind === 'card-tag' && !m.failed) picks.set(key, [...(picks.get(key) || []), m.fields]);
       if (m.kind === 'card-reviewer' && !m.failed) reviewing.set(key, [...(reviewing.get(key) || []), m.fields]);
-      if (m.kind === 'card-bell' && !m.failed) bells.set(key, m.fields.on ? 'every-stage' : null);
+      if (m.kind === 'card-bell' && !m.failed) bells.set(key, m.fields.on ? { bell: true } : { bell: false, remindWhen: null });
       if (m.kind === 'card-block' && !m.failed) reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
       if (m.kind === 'card-relate' && !m.failed) {
         relink(key, m.fields.other, m.fields.on);
@@ -192,7 +191,7 @@
       const extraReviewers = reviewing.get(it.key)?.reduce(reviewed, it.extraReviewers);
       // An extra taken off leaves the card's reviewers too, as one put on has no PR face to draw until the board answers.
       const reviewers = extraReviewers && it.reviewers.filter((n) => !it.extraReviewers.some((r) => r.name === n) || extraReviewers.some((r) => r.name === n));
-      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...(bells.has(it.key) ? { remindWhen: bells.get(it.key) } : {}) };
+      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...bells.get(it.key) };
       if (!acts) return Object.keys(drawn).length ? { ...it, ...drawn } : it;
       const clears = acts.some((act) => resolves[act] === resolvedByOf(it.action));
       return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null, resolved: it.action } : {}) };

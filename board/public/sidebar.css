@@ -52,9 +52,6 @@ html.sb-dot-busy body.has-sidebar > .top .hub::after, html.sb-dot-busy body.has-
 html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-sidebar > :not(.sidebar) > .top .hub::after { background: var(--color-danger); }
 .sidebar .sb-text { flex: 1; min-width: 0; }
 .sidebar .sb-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.sidebar .sb-moon { display: inline-block; margin-left: 5px; color: var(--muted); vertical-align: -1px; }
-.sidebar .sb-moon svg { display: block; }
-@media (hover: none) { .sidebar .sb-moon { pointer-events: none; } }
 .sidebar .sb-sub { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .sidebar .sb-new { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; }
 .sidebar .sb-starting { color: var(--muted); }

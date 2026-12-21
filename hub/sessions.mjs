@@ -15,8 +15,8 @@
 // orchestrator once a wait needs one (startOrchestrator), resumed while its last turn is inside the prompt cache, else
 // fresh; a deaf session (it runs with no watcher) is stopped first, unless auto-restarts.mjs restartHeld holds it
 // (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md). Each start happens
-// once per outage, and if the board still isn't listening COMEBACK_WAIT later, the owner gets one push; a session that
-// ran deaf and then stopped starts a new outage once that start failed or pushed
+// once per outage, and if the board still isn't listening COMEBACK_WAIT later, its outage reads lost; a session that
+// ran deaf and then stopped starts a new outage once that start failed or was lost
 // (docs/adr/2026-12-04-0100-a-session-that-stopped-after-a-failed-wake-is-wakeable-again.md). A listening board whose
 // session sat idle past its prompt cache is stopped, and the next wait starts it fresh. For a fresh background start the
 // hub joins the board itself, so the session's one step is its watcher
@@ -32,10 +32,9 @@ import { cursorPast, unseen } from '../shared/retention.mjs';
 import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
-import { deliver } from './push.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
-import { lastTurn as transcriptWrite, loginFailedAt } from './session-activity.mjs';
+import { lastTurn as transcriptWrite } from './session-activity.mjs';
 import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
 import { storedPath, watcherCommand } from '../bin/install.mjs';
 import { joinHandshake, setUpBoard } from './board-join.mjs';
@@ -458,7 +457,7 @@ export function clearOutage(route) {
 const landedSince = (mark, cursors) => Boolean(mark && cursors && Object.entries(cursors).some(([f, c]) => cursorPast(c, routeRecord(mark, f))));
 
 // One board's next start step while it isn't listening. entry is its resume-state.json record {down_since, mark?,
-// deaf_since?, deaf_mark?, started_at?, restarted?, error?, pushed_at?}, kept while the board isn't listening; mark is
+// deaf_since?, deaf_mark?, started_at?, restarted?, error?, lost_at?}, kept while the board isn't listening; mark is
 // the watched logs' cursors (boards.mjs watchedCursors) when its session was first seen not running, deaf_since when it
 // was first seen running and not listening (kept after it stops while a start waits to come back) and deaf_mark the
 // cursors then, and restarted marks a start that first stopped a deaf session. counts: the watched logs' cursors now.
@@ -466,8 +465,8 @@ const landedSince = (mark, cursors) => Boolean(mark && cursors && Object.entries
 // whether something holds a deaf session's stop (auto-restarts.mjs restartHeld), asked only once one is due.
 // A board with nothing waiting and no session running ends its outage; one with a wait starts at once, a deaf session
 // once it idles and has been deaf RESTART_AFTER or an event landed since, unless held. Each start is once per outage,
-// and one that doesn't listen within COMEBACK_WAIT, or failed, pushes once.
-// → {action: 'none' | 'start' | 'push', entry: the record to keep, null once it listens, deaf: the start stops a
+// and one that doesn't listen within COMEBACK_WAIT, or failed, is lost: its lost_at stays until the board listens.
+// → {action: 'none' | 'start' | 'lost', entry: the record to keep, null once it listens, deaf: the start stops a
 // running session first, landed: on such a start, whether an event landing made it due}
 export async function orchestratorStep(entry, { listening, live, waiting, counts, idle = false, held = async () => false, now }) {
   if (listening || (!live && !waiting)) return { action: 'none', entry: null };
@@ -478,18 +477,18 @@ export async function orchestratorStep(entry, { listening, live, waiting, counts
     e.deaf_since ??= at;
     if (!e.deaf_mark && counts) e.deaf_mark = counts;
   } else {
-    // A session that ran deaf and has stopped is a new outage once the old one's start failed or pushed. A start still
-    // waiting to come back keeps its record, so it can push.
-    if (e.deaf_since && (e.error || e.pushed_at)) e = { down_since: at };
+    // A session that ran deaf and has stopped is a new outage once the old one's start failed or was lost. A start still
+    // waiting to come back keeps its record.
+    if (e.deaf_since && (e.error || e.lost_at)) e = { down_since: at };
     else if (!e.started_at) {
       delete e.deaf_since;
       delete e.deaf_mark;
     }
     if (!e.mark && counts) e.mark = counts;
   }
-  if (e.pushed_at) return { action: 'none', entry: e };
+  if (e.lost_at) return { action: 'none', entry: e };
   if (e.started_at) {
-    return e.error || now - Date.parse(e.started_at) >= COMEBACK_WAIT ? { action: 'push', entry: { ...e, pushed_at: at } } : { action: 'none', entry: e };
+    return e.error || now - Date.parse(e.started_at) >= COMEBACK_WAIT ? { action: 'lost', entry: { ...e, lost_at: at } } : { action: 'none', entry: e };
   }
   if (!waiting) return { action: 'none', entry: e };
   if (live) {
@@ -531,24 +530,23 @@ async function moveHubBoard(manifest, running, move) {
 // startOrchestrator, and held(board, record) says what holds a deaf session's stop (auto-restarts.mjs restartHeld).
 // While its usage is paused, a board starts only for a line its session hasn't heard that its usage doesn't hold
 // (usage-gate.mjs heldUsageEvent).
-// Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl. loginFailed(board):
-// whether its orchestrator's last turn failed on Claude's login, which its didn't-come-back push then names. loggedOut:
+// Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl. loggedOut:
 // the open logged-out episodes' keys (claude-login.mjs loggedOutRoutes); a board among them, or under 'login', starts nothing.
-// → {started: [route], restarted: [route], stopped: [route], pushed: [route], failed: [message]}
+// → {started: [route], restarted: [route], stopped: [route], lost: [route whose start didn't come back], failed: [message]}
 export async function checkSessions({
   manifest = readManifest(), now = new Date(), live = liveSessions,
   listening = (board, running) => isListening(board, { now: now.getTime(), running }),
   waits = waitsOf, lastTurn = (board) => transcriptWrite(board.owner.repo, board.owner.session),
-  loginFailed = (board) => loginFailedAt(board.owner?.repo, board.owner?.session) !== null, loggedOut = loggedOutRoutes(),
+  loggedOut = loggedOutRoutes(),
   poll, start = (route, options) => startOrchestrator(route, { live, now: now.getTime(), poll, ...options }),
   stop = (board) => withSessionLock(board.route, () => stopSession(sessionOf(readManifest(), board.route), { live })),
   move = (route) => withSessionLock(route, async ({ resume }) => { await stopSession(sessionOf(readManifest(), route), { live }); await resume({ live }); }),
-  push = deliver, held = (board, record) => restartHeld({ dir: board.dir, record }),
+  held = (board, record) => restartHeld({ dir: board.dir, record }),
   gateOf = (board) => readUsageGate({ now, dir: board.dir }),
 } = {}) {
-  const out = { started: [], restarted: [], stopped: [], pushed: [], failed: [] };
+  const out = { started: [], restarted: [], stopped: [], lost: [], failed: [] };
   const running = live();
-  // With ps giving no answer, which sessions run is unknown, so nothing starts, stops or pushes and every outage is kept
+  // With ps giving no answer, which sessions run is unknown, so nothing starts or stops and every outage is kept
   // for the next check.
   if (!running) return out;
   // A move changes what runs, so the rest waits for the next check.
@@ -567,7 +565,7 @@ export async function checkSessions({
     const inputs = { listening: heard, live: isLive, waiting, downSince: was?.down_since ?? null, startedAt: was?.started_at ?? null };
     // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
     const logged = (call, result, reason, options = {}) => audit(boardAudit(board.dir), { call, result, reason, inputs }, { now, ...options });
-    if (heard && was?.restarted && !was.error && !was.pushed_at) logRestart({ board: board.route, what: 'session', why: NOT_LISTENING, outcome: 'back' }, { now });
+    if (heard && was?.restarted && !was.error && !was.lost_at) logRestart({ board: board.route, what: 'session', why: NOT_LISTENING, outcome: 'back' }, { now });
     if (heard && board.owner?.repo) {
       const turn = lastTurn(board);
       const idle = idleStopDue({ busy: record?.status === 'busy', lastTurn: turn, waits: open, now: now.getTime() });
@@ -619,25 +617,11 @@ export async function checkSessions({
         out.failed.push(`${board.route}: could not start its orchestrator (${e.message})`);
         logged(call, 'failed', `${why} ${e.message}`);
       }
-    } else if (action === 'push') {
-      const verb = entry.restarted ? 'restart' : 'start';
-      const login = loginFailed(board);
-      const body = login ? "Claude's login expired: tap Reauth on the hub page"
-        : entry.error ? `The hub couldn't ${verb} its orchestrator: ${entry.error}`
-        : entry.restarted ? "The hub restarted it because it wasn't listening, and it still isn't."
-          : isLive ? "Its session is running but hasn't launched its watcher."
-            : `It still isn't listening after the hub started its orchestrator. Try kickflip resume ${board.route}, or claude agents.`;
-      const why = `Its orchestrator didn't come back after the hub ${verb}ed it: ${body}`;
-      try {
-        await push({ title: `${board.title}'s orchestrator didn't come back`, body, url: login ? '/' : `/${board.route}/`, tag: `resume-${board.route}` }, { kind: 'fault', immediate: true, at: now });
-        if (entry.restarted && !entry.error) logRestart({ board: board.route, what: 'session', why: NOT_LISTENING, outcome: 'not back' }, { now });
-        out.pushed.push(board.route);
-        logged('push', 'sent', why);
-      } catch (e) {
-        entry = { ...entry, pushed_at: undefined };
-        out.failed.push(`${board.route}: could not push that its orchestrator didn't come back (${e.message})`);
-        logged('push', 'not sent', `${why} Not sent: ${e.message}`);
-      }
+    } else if (action === 'lost') {
+      if (entry.restarted && !entry.error) logRestart({ board: board.route, what: 'session', why: NOT_LISTENING, outcome: 'not back' }, { now });
+      out.lost.push(board.route);
+      logged(entry.restarted ? 'session-restart' : 'session-start', 'not back', entry.error
+        ?? (isLive ? "Its session runs but hasn't launched its watcher." : "It isn't listening, and its session isn't running."));
     }
     if (entry) next[board.route] = entry;
   }

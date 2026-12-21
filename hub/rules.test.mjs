@@ -7,7 +7,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { eventLog, freePorts } from '../shared/test-helpers.mjs';
-import { SNOOZE_REFUSED } from './views.mjs';
 import { ruleText, rulesOf, addRule, editRule, removeRule, applyRules, changed, ruleLines, RULE_MAX, RuleError } from './rules.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -164,7 +163,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
   const signal = await serverSignals(t);
   write(path.join(siteDir, 'board.json'), { title: 'Orch', items: 'waves' });
   fs.mkdirSync(path.join(siteDir, 'data'), { recursive: true });
-  write(path.join(web, 'settings.json'), { nightly: '23:59', notifications: { on: true, weekends_off: false, snoozed_until: null }, other_key: 'kept' });
+  write(path.join(web, 'settings.json'), { nightly: '23:59', notifications: { on: true }, other_key: 'kept' });
   write(path.join(web, 'manifest.json'), { version: 1, sites: {
     orch: { dir: siteDir, port: sitePort, cmd: [process.execPath, ...signal.args, path.join(HUB_DIR, '..', 'board', 'server.mjs'), siteDir] },
   } });
@@ -433,40 +432,18 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.deepEqual([own.sites.find((s) => s.route === 'orch').pause.manual], ['board']);
       fs.writeFileSync(boardFile, JSON.stringify(board));
     });
-    const notify = await fetch(`${base}/_hub/settings/notifications`, {
-      method: 'POST', headers: { accept: 'application/json' }, body: 'set=weekends&value=on',
-    });
-    assert.equal(notify.status, 200);
-    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).codexShare, 'always');
-    await t.test('custom snooze refuses past, invalid and over-30-day ends, saves a valid ISO end and ends it', async () => {
-      const postNotification = (body, json = true) => fetch(`${base}/_hub/settings/notifications`, {
-        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(json ? { accept: 'application/json' } : {}) },
-        body: new URLSearchParams(body), redirect: 'manual',
-      });
-      await postNotification({ set: 'weekends' });
-      const before = fs.readFileSync(file, 'utf8');
-      const past = new Date(Date.now() - 60_000).toISOString();
-      for (const snooze of [past, new Date(Date.now() + 31 * 86_400_000).toISOString(), 'invalid']) {
-        const refused = await postNotification({ snooze });
-        assert.equal(refused.status, 400);
-        assert.deepEqual(await refused.json(), { error: SNOOZE_REFUSED });
-        assert.equal(fs.readFileSync(file, 'utf8'), before);
-      }
-      const redirect = await postNotification({ snooze: past }, false);
-      assert.deepEqual([redirect.status, redirect.headers.get('location')], [303, '/_hub/?refused=snooze#notifications']);
-      const until = new Date(Date.now() + 3_600_000).toISOString();
-      const valid = await postNotification({ snooze: until });
-      assert.equal(valid.status, 200);
-      const out = await valid.json();
-      assert.equal(out.snooze, null);
-      assert.match(out.snoozed.title, /^Snoozed until /);
-      assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).notifications.snoozed_until, until);
-      const sidebar = await (await fetch(`${base}/_hub/sidebar.json`)).json();
-      assert.deepEqual(sidebar.notifications, { state: 'held', text: out.snoozed.title });
-      const ended = await postNotification({ snooze: 'off' });
-      assert.equal(ended.status, 200);
-      assert.equal((await ended.json()).snoozed, null);
-      assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).notifications.snoozed_until, null);
+    await t.test('push notifications turn off and on again, keeping the other settings', async () => {
+      const notify = async (body) => {
+        const r = await fetch(`${base}/_hub/settings/notifications`, {
+          method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(body),
+        });
+        assert.equal(r.status, 200);
+        const { notifications, codexShare } = JSON.parse(fs.readFileSync(file, 'utf8'));
+        assert.equal(codexShare, 'always');
+        return [(await r.json()).on.on, notifications, (await (await fetch(`${base}/_hub/sidebar.json`)).json()).notifications];
+      };
+      assert.deepEqual(await notify({}), [false, { on: false }, { state: 'off', text: 'Off' }]);
+      assert.deepEqual((await notify({ value: 'on' })).slice(0, 2), [true, { on: true }]);
     });
   }
 });

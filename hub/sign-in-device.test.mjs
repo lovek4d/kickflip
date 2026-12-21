@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { miniDom } from '../board/mini-dom.mjs';
-import { DEFAULTS, hold, flushAt } from './schedule.mjs';
+import { DEFAULTS } from './schedule.mjs';
 import { settingsView } from './views.mjs';
 
 const load = (context, files) => { for (const file of files) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context); };
@@ -153,7 +153,7 @@ async function devicesSheet(state) {
   load(context, ['ui-hub.js', 'hub-reviewers.js', 'view-hub-settings.js']);
   root.innerHTML = context.HubSettings.markup();
   context.HubSettings.create(root, '/_hub', { view: { hash: '#devices' } });
-  live.paint({ ...settingsView({ now: NOW, st: { settings: DEFAULTS, hold: hold(NOW, DEFAULTS), count: 0, nextFlushAt: flushAt(NOW, DEFAULTS) } }), reviewers: [] });
+  live.paint({ ...settingsView({ now: NOW, st: { settings: DEFAULTS, count: 0, nextFlushAt: null } }), reviewers: [] });
   live.linked(true);
   await settle();
   return { root, calls, click };

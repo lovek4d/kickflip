@@ -295,7 +295,6 @@ const hubClosers = [];
 const poll = async () => (await fetch(`${base}/_hub/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
 const api = async (route) => (await fetch(`${base}/${route}/api/board`)).json();
 const linkState = (links) => Object.fromEntries(links.map((l) => [l.link, l.ok]));
-const pushes = () => device.received.map(({ title, url, tag }) => ({ title, url, tag }));
 const cli = (script, args) => new Promise((resolve) => {
   const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, HOME: home, KICKFLIP_HUB_PORT: String(port) } });
   let stdout = '';
@@ -310,7 +309,7 @@ before(async () => {
   writeUser(home, { login: 'owner' });
   device = await startFakeDevice();
   write(claude('kickflip', 'push', 'subs.json'), [device.subscription]);
-  write(claude('kickflip', 'settings.json'), { nightly: '00:00', notifications: { on: true, weekends_off: false } });
+  write(claude('kickflip', 'settings.json'), { nightly: '00:00', notifications: { on: true } });
   writePR(home, 11, prView());
   writePR(home, 722, prView());
   write(path.join(home, 'bin', 'git'), `#!/bin/sh
@@ -326,7 +325,7 @@ exit 1
 `);
   write(path.join(home, 'bin', 'codex'), '#!/bin/sh\nexit 1\n');
   for (const bin of ['gh', 'git', 'codex']) fs.chmodSync(path.join(home, 'bin', bin), 0o755);
-  // Past DEAF_AFTER, so a board not listening is pushed, but short of ORCHESTRATOR_PUSH_AFTER, so the New task's intake wait isn't.
+  // Past DEAF_AFTER, so a board not listening is an outage, but short of ORCHESTRATOR_PUSH_AFTER, so the New task's intake wait isn't.
   for (const route of ['orch', 'shop']) write(site(route, 'data', 'events.jsonl'), JSON.stringify({ id: `e-${route}`, ts: ago(20), kind: 'ask', data: {} }) + '\n');
   write(site('shop', 'data', '.watch-cursor-s-shop.json'), { 'data/events.jsonl': 0 });
   orchWatcher = sleeper();
@@ -494,7 +493,7 @@ test('the proxy preserves browser origin, fetch metadata and the external host f
   }
 });
 
-test('one check polls each open PR on either board once, writes both checked.json, and pushes once for the board not listening', async () => {
+test('one check polls each open PR on either board once, writes both checked.json, and records the board not listening without a push', async () => {
   const r = await poll();
   assert.deepEqual([r.watched, r.failed, r.changes], [2, [], []]);
   assert.deepEqual([...r.checked].sort(), ['orch', 'shop']);
@@ -503,8 +502,9 @@ test('one check polls each open PR on either board once, writes both checked.jso
   assert.deepEqual([state.prs['o/r#11'].at, state.prs['o/r#722'].at], [r.at, r.at]);
   assert.deepEqual([...state.lastCheck.boards].sort(), ['orch', 'shop']);
   for (const route of ['orch', 'shop']) assert.equal(read(site(route, 'data', 'checked.json')).every, 5);
-  assert.deepEqual(r.deaf.pushed, ['shop']);
-  assert.deepEqual(pushes(), [{ title: "Shop isn't listening", url: '/shop/', tag: 'deaf-shop' }]);
+  assert.deepEqual(r.deaf, ['shop']);
+  assert.ok(read(claude('kickflip', 'deaf-state.json')).shop);
+  assert.deepEqual(device.received, []);
 });
 
 test("a GitHub change goes to every board showing that PR, and pushes alone never wake sessions to build", async () => {
@@ -516,8 +516,8 @@ test("a GitHub change goes to every board showing that PR, and pushes alone neve
   assert.deepEqual(events('shop', 'github-change').map((e) => e.data.prs), [[
     { file: 'shop', id: 'S1', pr: 722, repo: 'o/r', changes: ['ci'] }, { file: 'shop', id: 'S2', pr: 11, repo: 'o/r', changes: ['review'] },
   ]]);
-  assert.deepEqual(r.deaf.pushed, [], 'one push per outage');
-  assert.equal(device.received.length, 1);
+  assert.deepEqual(r.deaf, [], 'recorded once per outage');
+  assert.deepEqual(device.received, []);
 
   write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', prs: [{ number: 722 }] }, { id: 'S2', prs: [{ number: 11 }], install: { url: 'itms-services://x', sha: 'ABC' } }] });
   writePR(home, 11, prView({ reviewDecision: 'APPROVED', head: 'def', pending: 2 }));
@@ -697,25 +697,24 @@ test("the daily wake reaches both boards", async () => {
   assert.deepEqual([...read(claude('kickflip', 'wake-state.json')).last.routes].sort(), ['orch', 'shop']);
 });
 
-test('listening again ends the outage, a watcher whose session is not running does not, and the next one pushes again', async () => {
+test('listening again ends the outage, a watcher whose session is not running does not, and the next one is recorded again', async () => {
   const w = sleeper();
   write(site('shop', 'data', 'watcher.json'), { pid: w.pid, since: ago(0) });
   try {
-    assert.deepEqual((await poll()).deaf.pushed, []);
+    assert.deepEqual((await poll()).deaf, []);
     assert.ok(read(claude('kickflip', 'deaf-state.json')).shop);
     const s = liveSession('s-shop');
     try {
       // While ps gives the hub no answer (a null running), which sessions run is unknown, and the outage stays until a
       // check can tell.
-      assert.deepEqual((await checkListening({ manifest: read(claude('kickflip', 'manifest.json')), running: null })).pushed, []);
+      assert.deepEqual(checkListening({ manifest: read(claude('kickflip', 'manifest.json')), running: null }), []);
       assert.ok(read(claude('kickflip', 'deaf-state.json')).shop, 'a check ps gave no answer for keeps the outage');
-      assert.deepEqual((await poll()).deaf.pushed, []);
+      assert.deepEqual((await poll()).deaf, []);
     } finally { s.kill(); }
   } finally { w.kill(); }
   assert.deepEqual(read(claude('kickflip', 'deaf-state.json')), {});
   write(site('shop', 'data', 'watcher.json'), { pid: w.pid, since: ago(20), exited_at: ago(10) });
-  assert.deepEqual((await poll()).deaf.pushed, ['shop']);
-  assert.equal(device.received.filter((p) => p.tag === 'deaf-shop').length, 2);
+  assert.deepEqual((await poll()).deaf, ['shop']);
 });
 
 test("the sidebar reads a board's listening fresh: a watcher starting or exiting shows on the very next read, with its events link", async () => {
@@ -769,26 +768,25 @@ test("a board whose watcher exited reads listening while its session is busy sin
   }
 });
 
-test('a board whose stopped session the hub can start is asleep, then starting once the hub started it, and pushes nothing; one it cannot wake is deaf and pushes once', async () => {
+test('a board whose stopped session the hub can start is asleep, then starting once the hub started it, and is no outage; one it cannot wake is deaf and recorded', async () => {
   write(site('nap', 'board.json'), { title: 'Nap', items: 'data/items.json' });
   write(site('nap', 'data', 'events.jsonl'), JSON.stringify({ id: 'e-nap', ts: ago(30), kind: 'ask', data: {} }) + '\n');
   const owner = { session: 's-nap', since: NOW_SINCE, repo: home };
   const manifest = (o = owner) => ({ sites: { nap: { dir: site('nap'), port: napPort, cmd: boardCmd('nap'), watch: ['data/events.jsonl'], owner: o } } });
   const [nap] = listBoards(manifest());
-  const napPushes = () => pushes().filter((p) => p.tag === 'deaf-nap');
   // The sessions running, as live.mjs liveSessions reads them: none, or s-nap's.
   const none = new Map();
   const napRuns = new Map([['s-nap', { sessionId: 's-nap', cwd: home }]]);
   assert.equal(listenState(nap, { running: none, wakes: {} }), 'asleep');
-  assert.deepEqual((await checkListening({ manifest: manifest(), running: none, wakes: {} })).pushed, []);
+  assert.deepEqual(checkListening({ manifest: manifest(), running: none, wakes: {} }), []);
   assert.equal(listenState(listBoards(manifest({ ...owner, repo: undefined }))[0], { running: none, wakes: {} }), 'deaf');
   assert.equal(listenState(listBoards(manifest({ repo: home }))[0], { running: none, wakes: {} }), 'asleep', 'a folder with no session yet waits on the start flow');
   const resumed = { nap: { down_since: ago(1), started_at: ago(1) } };
   // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md: a running session on a board that
-  // never had a watcher is its orchestrator booting, through the hub's restart of it too, and pushes nothing.
+  // never had a watcher is its orchestrator booting, through the hub's restart of it too, and is no outage.
   assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'starting');
   assert.equal(listenState(nap, { running: napRuns, wakes: resumed }), 'starting');
-  assert.deepEqual((await checkListening({ manifest: manifest(), running: napRuns, wakes: {} })).pushed, []);
+  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: {} }), []);
   assert.equal(linksOf(nap, { faults: {}, listen: 'starting' }).find((l) => l.link === 'events').ok, true, 'its events reach the orchestrator once it joins');
   write(site('nap', 'data', 'watcher.json'), { pid: 1, exited_at: ago(60) });
   assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'deaf');
@@ -797,30 +795,23 @@ test('a board whose stopped session the hub can start is asleep, then starting o
   // The resume records are passed in rather than written to resume-state.json, which the hub's session check rewrites
   // for the boards in its manifest, nap not among them.
   const heard = (wakes) => linksOf(nap, { faults: {}, listen: listenState(nap, { running: none, wakes }) }).find((l) => l.link === 'events').ok;
-  assert.deepEqual([heard(resumed), (await checkListening({ manifest: manifest(), running: none, wakes: resumed })).pushed], [true, []]);
-  assert.equal(listenState(nap, { running: none, wakes: { nap: { ...resumed.nap, pushed_at: ago(0) } } }), 'deaf');
-  assert.deepEqual((await checkListening({ manifest: manifest(), running: napRuns, wakes: { nap: { ...resumed.nap, restarted: true, pushed_at: ago(0) } } })).pushed, [],
-    'an outage whose restart already pushed that it failed pushes nothing more');
+  assert.deepEqual([heard(resumed), checkListening({ manifest: manifest(), running: none, wakes: resumed })], [true, []]);
+  assert.equal(listenState(nap, { running: none, wakes: { nap: { ...resumed.nap, lost_at: ago(0) } } }), 'deaf');
+  assert.deepEqual(checkListening({ manifest: manifest(), running: napRuns, wakes: { nap: { ...resumed.nap, restarted: true, lost_at: ago(0) } } }), [],
+    "an outage whose restart didn't come back is resume-state.json's");
   const failed = { nap: { down_since: ago(1), started_at: ago(1), error: 'claude --resume failed' } };
   assert.equal(listenState(nap, { running: none, wakes: failed }), 'deaf');
   assert.equal(heard(failed), false);
-  assert.deepEqual((await checkListening({ manifest: manifest(), running: none, wakes: failed })).pushed, ['nap']);
-  assert.deepEqual(napPushes(), [{ title: "Nap isn't listening", url: '/nap/', tag: 'deaf-nap' }]);
+  assert.deepEqual(checkListening({ manifest: manifest(), running: none, wakes: failed }), ['nap']);
   assert.equal(linksOf(nap, { faults: {}, listen: listenState(nap, { running: none }) }).find((l) => l.link === 'events').ok, true);
 });
 
 test("the handshake sends a ping without a push; the board shows its checklist until the session's watcher answers the ping", async () => {
-  const before = device.received.length;
   const r = await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['handshake', 'shop']);
   assert.equal(r.status, 0, r.stderr);
   const { ping } = JSON.parse(r.stdout);
   assert.deepEqual(events('shop', 'ping').map((e) => [e.id, e.data.title]), [[ping, 'Shop']]);
-  // The hub's clock may push at any moment, so only a push the ping could cause counts: the one for an event waiting
-  // on Shop (checkListening), or one naming the ping.
-  const forPing = (p) => p.tag === 'deaf-shop' || JSON.stringify(p).includes(ping);
-  assert.deepEqual(device.received.slice(before).filter(forPing), []);
-  // It does match the push the hub sent for the event waiting on Shop as this file began.
-  assert.ok(device.received.slice(0, before).some(forPing));
+  assert.deepEqual(device.received, []);
   assert.deepEqual((await api('shop')).setup, { events: false, github: true });
   const { ackPing } = await import('../board/store.mjs');
   await assert.rejects(ackPing(site('shop'), 'e-shop'), /no ping event "e-shop"/);
@@ -978,7 +969,7 @@ test("New board validates through HTTP, reports a failed clone with Retry and Di
   } finally { await writeManifestFile(original); fs.rmSync(path.join(reposDir(), 'int180-http-test'), { recursive: true, force: true }); }
 });
 
-test("a board session's permission prompt pushes to the hub page, counts in that board's needs and the badge, and Always allow reaches its hook as a rule for the session", async () => {
+test("a board session's permission prompt pushes, opening its board, counts in that board's needs and the badge, and Always allow reaches its hook as a rule for the session", async () => {
   const input = { session_id: 's-orch', cwd: home, hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test', description: 'Run tests' } };
   const hook = new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(HUB_DIR, 'permission-hook.mjs')], { env: { ...process.env, KICKFLIP_HUB_PORT: String(port) } });
@@ -999,7 +990,7 @@ test("a board session's permission prompt pushes to the hub page, counts in that
   const waiting = await (await fetch(`${base}/_hub/needs.json?fresh=1`)).json();
   assert.equal(waiting.total, waiting.sites.orch.count + waiting.sites.shop.count);
   assert.ok(waiting.sites.orch.count >= 1);
-  assert.deepEqual(pushes().find((x) => x.tag === `prompt-${prompt.id}`), { title: 'Orch wants to run npm test', url: '/orch/', tag: `prompt-${prompt.id}` });
+  assert.deepEqual(device.received.map(({ title, url, tag }) => ({ title, url, tag })), [{ title: 'Orch wants to run npm test', url: '/orch/', tag: `prompt-${prompt.id}` }]);
 
   const r = await fetch(`${base}/_hub/prompts/${prompt.id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ choice: 'always' }) });
   assert.equal(r.status, 200);
@@ -1099,7 +1090,7 @@ test('object property names work as page routes and as new boards through HTTP a
     };
     // The hub's session check, as its tick runs it, with a wait on each board and a start that can't run claude here.
     const { checkSessions } = await import('./sessions.mjs');
-    const result = await checkSessions({ waits: () => [{ kind: 'reply', owed: new Date().toISOString() }], start: async () => { throw new Error('no claude here'); }, push: () => {} });
+    const result = await checkSessions({ waits: () => [{ kind: 'reply', owed: new Date().toISOString() }], start: async () => { throw new Error('no claude here'); } });
     assert.deepEqual(result.failed.filter((line) => routes.some((route) => line.startsWith(`${route}:`))),
       routes.map((route) => `${route}: could not start its orchestrator (no claude here)`));
     assert.deepEqual(downSince(), routes);

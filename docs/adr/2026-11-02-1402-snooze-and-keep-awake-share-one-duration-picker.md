@@ -1,5 +1,7 @@
 # Snooze and Keep awake share one duration picker
 
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): the snooze is gone. The picker serves Pause hub, Pause board and a task's hold.
+
 The owner asked on hub/INT-246 for a Keep awake setting that "runs caffeinate -ims for the duration requested, same format as snooze", off by default and able to run "indefinite … instead of 3 day", and for Snooze to get the same choices: "DRY. 1hr/3hr/6hr/1day/forever/custom".
 
 - **One picker.** Snooze, in the Notifications modal, and Keep awake offer the same six chips in the same three-column grid: **1h**, **3h**, **6h**, **1d**, **Forever** and **Custom**, the native date-and-time picker up to 30 days on. `hub/duration.mjs` holds the chips and when each choice ends; `durationPicker` in `board/public/view-hub-settings.js` lays out both. 3d and Monday go from the chips; `kickflip notifications snooze` still takes `monday`, `tonight`, `morning` and other lengths.

@@ -1,5 +1,7 @@
 # One nightly time replaces quiet hours, and pushes go only unseen
 
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): the snooze and the weekend hold are gone too, and faults push nothing.
+
 Quiet hours (`quiet: {start, end, hold}`, 10:00pm to 8:00am) did two jobs. They held pushes overnight, and their edges timed the overnight work, the daily wake and the review digest. Holding by the time of day was a guess at whether the owner would want a push. The hub already knows better: whether the owner is looking at the board the push is about. The owner asked to push only what they didn't see, and to drop quiet hours. Asked what starts the overnight work once quiet hours are gone, they chose "A fixed nightly time".
 
 This supersedes [the hub checks every minute while you're here, every 5 when away](2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md) in its quiet hours bullet, [quiet hours leave the GitHub check's cadence](2026-11-10-1347-quiet-hours-leave-the-github-checks-cadence.md), and [quiet hours list the overnight work, each job on by default](2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md) where it names the middle and end of quiet hours.

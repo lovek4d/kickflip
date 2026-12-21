@@ -467,7 +467,7 @@
       alert.length && `<div class="line6 sub card-alert">${alert.join(SEP)}</div>`,
       below && `<div class="line6 sub card-alert">${owed}</div>`].filter(Boolean).join('');
   }
-  // The Block sheet's picker (app-cards.js): /api/board's holdChoices, the chips hub/duration.mjs shares with Snooze and
+  // The Block sheet's picker (app-cards.js): /api/board's holdChoices, the chips hub/duration.mjs shares with
   // Pause hub, then Custom. Its .hub-view root takes hub.css's duration picker rules, which view-hub-settings.js
   // durationPicker's markup also uses. Each chip's length (ms, null for Forever) is worded as when it would end if picked
   // at `now`, here rather than on the server, so the board's version doesn't change with the clock

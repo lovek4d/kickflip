@@ -1,5 +1,7 @@
 # The Slack poll backs off while the connector is unreachable
 
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): an outage pushes nothing, so no call is timed to a push.
+
 From 12/10 to 12/14 every connector run failed, nearly all as not-found, and the hub ran a Haiku session about every 45 seconds for a connector Claude didn't have. Only reconnecting Slack in claude.ai mends that, so calling more often does nothing.
 
 ## Decision

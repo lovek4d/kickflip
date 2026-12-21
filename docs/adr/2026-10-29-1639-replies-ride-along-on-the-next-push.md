@@ -4,6 +4,8 @@ status: superseded in part by 2026-10-29-1639-pushes-only-when-something-waits-o
 
 # Replies ride along on the next push; the hub keeps no push log
 
+Superseded by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): a belled task's messages push, and no push counts replies.
+
 Superseded in part by [a push goes out only when something waits on the owner, on the hub's schedule](2026-10-29-1639-pushes-only-when-something-waits-on-the-owner.md): no reply pushes, the answer to an ask that became no work and an answer after a thread's push went included; the thread's unread mark carries them, and `thread` takes no `--answer`. The ride-along count, the queued push's body and having no push log below still hold.
 
 A reply to an ask or a thread message never pushes by itself. There are two exceptions: the answer to an ask that became no work ([asks wait in a strip, then become Done items with their own thread](2026-10-29-1639-every-ask-is-a-card.md), round `site-v17`), and an answer in a thread whose push has already gone ([pushes go out by kind, and each arrives on its own](2026-10-29-1639-pushes-go-by-kind-and-each-arrives-on-its-own.md)). A push that goes out for something else adds "· and N replies" to its body. N counts the replies Claude wrote on that site since the site's previous push.

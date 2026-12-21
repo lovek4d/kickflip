@@ -2,13 +2,12 @@
 // The main CI watch, run on each of the hub's checks (github.mjs checkGitHub): each board's GitHub repo and branch, once
 // however many boards share them, has its push runs read, and the newest finished run of each workflow decides. One
 // failed opens a fault on every board on that repo and branch, with the run's link and its first failing test
-// (../shared/ci-runs.mjs firstFailingTest), and pushes once; a newer failed run takes its place without a push, a run
-// still going leaves the last result standing, and every workflow passing ends it.
+// (../shared/ci-runs.mjs firstFailingTest); a newer failed run takes its place, a run still going leaves the last result
+// standing, and every workflow passing ends it.
 // main-ci.json {<repo>@<branch>: {repo, branch, routes, workflow, url, failure, since}} holds each open fault.
 import os from 'node:os';
 import path from 'node:path';
 import { readJSON, saveJSON } from './boards.mjs';
-import { deliver } from './push.mjs';
 import { execArgv } from '../shared/owner-check.mjs';
 import { RUN_FIELDS, firstFailingTest, runsVerdict } from '../shared/ci-runs.mjs';
 
@@ -19,12 +18,12 @@ export function mainRedRoutes(file = mainCIFile()) {
   return new Map(Object.values(readJSON(file, {})).flatMap((fault) => fault.routes.map((route) => [route, fault])));
 }
 
-// boards: boards.mjs listBoards. failed: the check's failure list. exec: execArgv, or a test's stand-in; push: push.mjs deliver.
+// boards: boards.mjs listBoards. failed: the check's failure list. exec: execArgv, or a test's stand-in.
 /**
  * @param {{route: string, github?: string, branch?: string}[]} boards @param {string[]} failed
- * @param {{exec?: (cmd: string, args: string[]) => Promise<string>, push?: (payload: any, options: any) => Promise<any>, now?: Date, file?: string}} [options]
+ * @param {{exec?: (cmd: string, args: string[]) => Promise<string>, now?: Date, file?: string}} [options]
  */
-export async function runMainCI(boards, failed, { exec = execArgv, push = deliver, now = new Date(), file = mainCIFile() } = {}) {
+export async function runMainCI(boards, failed, { exec = execArgv, now = new Date(), file = mainCIFile() } = {}) {
   const stored = readJSON(file, {});
   const watched = new Map();
   for (const board of boards) {
@@ -52,15 +51,6 @@ export async function runMainCI(boards, failed, { exec = execArgv, push = delive
     const { run } = verdict;
     next[id] = was?.url === run.url ? { ...was, routes }
       : { repo, branch, routes, workflow: run.workflowName, url: run.url, failure: verdict.failure, since: was?.since ?? now.toISOString() };
-    if (was) continue;
-    const fault = next[id];
-    try {
-      await push({
-        title: `${repo}'s ${branch} failed its ${fault.workflow} run`,
-        body: `${fault.failure ? `First failing test: ${fault.failure}.` : 'Its log names no failing test.'} ${fault.url}`,
-        url: `/${routes[0]}/`, tag: `main-ci-${id}`,
-      }, { kind: 'fault', immediate: true, at: now });
-    } catch (e) { failed.push(`${repo}: could not push that ${branch} failed (${e.message})`); }
   }
   if (JSON.stringify(next) !== JSON.stringify(stored)) saveJSON(file, next);
 }

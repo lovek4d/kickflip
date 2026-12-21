@@ -1,5 +1,7 @@
 # A bell on a card pushes at every stage of its task
 
+Superseded by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): the bell is a field of its own beside a reminder, and thread messages push too, all under one tag.
+
 The owner settled a reminder system in a grill and split it into parts. The first part
 ([a "let me know when" reminder pushes once](2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md)) stores one
 reminder per task, set by the orchestrator from the owner's words, waiting on one event. This part is the owner's own

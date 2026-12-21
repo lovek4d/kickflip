@@ -1,5 +1,7 @@
 # A red test run on main is a hub fault, and a release refuses it
 
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): a red main pushes nothing; the sidebar row still reads red.
+
 lovek4d/kickflip#1700. A land runs the full suite on this Mac before it pushes, and GitHub's test.yml runs it again on Linux after the push, but nothing read that second result. main went red at d9e79085 and stayed red for three more pushes; the 0.29.7 release then tagged the red main, and its publish failed (lovek4d/kickflip#1697). The failure depended on the hour: the overnight triage filed a task while a test board's clock was in the night, and the land ran in the day.
 
 - **The hub watches main.** On each of its GitHub checks the hub reads each board repo's push runs on the board's branch (`hub/main-ci.mjs` `runMainCI`), once per repo and branch however many boards share it. The newest finished run of each workflow decides, so a run still going leaves the last result standing. Every push workflow counts, not test.yml by name, so a board on any repo gets the same watch; kickflip's only push workflow on main is test.yml.

@@ -49,7 +49,7 @@ test('Tailscale uses the first failing check and doctor fixes; Notifications ign
   assert.equal(row({ ...tailscale, operator: 'other' }).fix.command, 'sudo tailscale set --operator=$USER');
   assert.equal(row({ ...tailscale, operatorChecked: false }).detail, 'Serving host.ts.net');
   assert.equal(readinessRows({ notifications: { on: true, devices: [] } })[0].missing, 'No device has turned on notifications');
-  assert.equal(readinessRows({ notifications: { on: true, devices: DEVICES.slice(0, 1), snoozed_until: '2099-01-01', weekends_off: true } })[0].detail, 'Pushes on · 1 device');
+  assert.equal(readinessRows({ notifications: { on: true, devices: DEVICES.slice(0, 1) } })[0].detail, 'Pushes on · 1 device');
   const codex = readinessRows({ codex: { usable: false, words: "Codex isn't logged in on the host.", fix: 'codex login' } })[0];
   assert.equal(codex.missing, "Codex isn't logged in on the host.");
   assert.equal(codex.fix.command, 'codex login');
@@ -90,7 +90,7 @@ test('file-backed checks see changes immediately while gh and tailscale stay cac
   write(path.join(home, '.codex', 'auth.json'), {});
   write(path.join(state, 'secrets.json'), { linear: { key: 'secret', workspace: 'Office' } });
   write(path.join(state, 'slack-call.json'), { answered_at: '2026-11-02T16:59:00Z' });
-  write(path.join(state, 'settings.json'), { notifications: { on: true, weekends_off: true, snoozed_until: '2099-01-01T00:00:00Z' } });
+  write(path.join(state, 'settings.json'), { notifications: { on: true } });
   write(path.join(state, 'push', 'subs.json'), [{ endpoint: 'https://push.example/device' }]);
   assert.ok((await r.rows()).every((r) => r.ready));
   write(path.join(state, 'secrets.json'), { linear: { key: 'secret', workspace: 'Office', refused_at: new Date(now).toISOString() } });

@@ -19,12 +19,11 @@ const fileOf = (site) => path.join(site, 'data', 'outside-posts.json');
 // - Went: a reply is stamped posted {source, at, link}; any other post writes nothing.
 // - Failed: the first failure writes one red post-failed line on the task, where and why; a retry while it stands writes
 //   nothing; the post that then goes writes one post-cleared line.
-// → {lines}, the push lines a line written freshened (cards.mjs appendStatus)
 export async function recordPost(site, { key, source, what, ticket, pr, reply, link, error }, at = new Date()) {
   const post = { source, what, ticket, pr };
   const id = hubText('post-cleared', post);
   const failed = error !== undefined;
-  if (!failed && !reply && !(await readJSON(fileOf(site), {})).failing?.[key]?.[id]) return { lines: [] };
+  if (!failed && !reply && !(await readJSON(fileOf(site), {})).failing?.[key]?.[id]) return;
   const stood = await editJSON(fileOf(site), (all) => {
     const standing = { ...all.failing?.[key] };
     const had = Boolean(standing[id]);
@@ -35,8 +34,9 @@ export async function recordPost(site, { key, source, what, ticket, pr, reply, l
     if (!failed && reply) all.posted = { ...all.posted, [reply]: { source, at: at.toISOString(), link } };
     return had;
   });
-  if (failed === stood) return { lines: [] };
-  return failed ? appendStatus(site, key, 'post-failed', { ...post, error: String(error) }) : appendStatus(site, key, 'post-cleared', post);
+  if (failed === stood) return;
+  if (failed) await appendStatus(site, key, 'post-failed', { ...post, error: String(error) });
+  else await appendStatus(site, key, 'post-cleared', post);
 }
 
 // Records that a post of recordPost's was given up: one post-dropped line, and its standing failure is over, so the next
@@ -49,7 +49,7 @@ export async function recordDropped(site, { key, source, what, ticket, pr, error
     delete all.failing?.[key]?.[id];
     if (all.failing?.[key] && !Object.keys(all.failing[key]).length) delete all.failing[key];
   });
-  return appendStatus(site, key, 'post-dropped', { ...post, error: String(error) });
+  await appendStatus(site, key, 'post-dropped', { ...post, error: String(error) });
 }
 
 // The posted stamps of the replies that went, by reply file name.

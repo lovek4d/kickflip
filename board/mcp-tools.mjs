@@ -541,15 +541,13 @@ export const TOOLS = {
     args: ['key'],
     properties: { key: KEY, when: TEXT('done or needs-you'), cancel: FLAG('take the reminder off') },
   }),
-  push: tool('push', "Pushes the owner a fault only they can fix or a reminder they asked for in words; the board pushes everything else, so any other kind is refused.", {
+  push: tool('push', "Pushes the owner a reminder they asked for in words; a belled task's changes push by themselves and anything else goes on the board, so any other kind is refused.", {
     properties: {
-      kind: TEXT('fault or reminder'),
+      kind: TEXT('reminder'),
       title: TEXT('the push\'s title'),
       body: TEXT('its body'),
       url: TEXT('the /route/path it opens'),
       tag: TEXT('a tag a later push replaces it by'),
-      now: FLAG('send at once unless pushes are held'),
-      urgent: FLAG('a production fault only: beats the holds'),
     },
     required: ['kind', 'title'],
   }),

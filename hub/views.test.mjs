@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { miniDom } from '../board/mini-dom.mjs';
-import { DEFAULTS, hold, flushAt } from './schedule.mjs';
+import { DEFAULTS, flushAt } from './schedule.mjs';
 import { durationEnd } from './duration.mjs';
 import { hubView, settingsView, prEmojiView } from './views.mjs';
 import { STANDARD_EMOJI } from './slack.mjs';
@@ -14,9 +14,9 @@ import { usageGate } from '../shared/usage-gate.mjs';
 const CALM_GATE = { pause_at: 90, state: 'normal', manual: null, window: null, used: null, resets_at: null, machine: { state: 'normal', reason: null } };
 
 const t = (h, m = 0, day = 14, s = 0) => new Date(2026, 9, day, h, m, s);
-const ON = { on: true, weekends_off: false, snoozed_until: null };
-const notify = (s, n) => ({ ...s, notifications: { ...ON, ...n } });
-const status = (now, s, count = 0) => ({ settings: s, hold: hold(now, s), count, nextFlushAt: count ? flushAt(now, s) : null });
+const ON = { on: true };
+const notify = (s, notifications) => ({ ...s, notifications });
+const status = (now, s, count = 0) => ({ settings: s, count, nextFlushAt: count ? flushAt(now) : null });
 const plain = (v) => JSON.parse(JSON.stringify(v));
 // The hub views wait on ui.js waitOn and draw its BUSY; board/view.test.mjs tests how a waiting control looks.
 // The sheets' header is the board's own (ui-sheet.js sheetHead), and so is how a live status is drawn
@@ -42,13 +42,11 @@ const NOT_INSTALLED = codexStatus({ installed: false });
 const LOGGED_OUT = codexStatus({ installed: true, home: '/nonexistent' });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test("Pause hub offers the snooze picker's chips, Forever included, then says until when with Resume", () => {
+test("Pause hub offers the duration picker's chips, Forever included, then says until when with Resume", () => {
   const now = t(10);
   const v = settingsView({ now, st: status(now, DEFAULTS) });
   const off = plain(v.pause);
   assert.deepEqual(off, { on: null, summary: 'Off', choices: [['1h', '1h', 'until 11:00am'], ['3h', '3h', 'until 1:00pm'], ['6h', '6h', 'until 4:00pm'], ['1d', '1d', 'until 10:00am tomorrow'], ['forever', 'Forever', 'until you resume']].map(([value, label, until]) => ({ value, label, until })) });
-  const values = (choices) => choices.map((c) => [c.value, c.label]);
-  assert.deepEqual(values(v.pause.choices), values(v.snooze.choices), 'the same set as Snooze');
   assert.deepEqual(plain(settingsView({ now, st: status(now, DEFAULTS), pausedUntil: t(13) }).pause), { on: { title: 'Paused until 1:00pm' }, summary: 'Paused until 1:00pm', choices: null });
   assert.deepEqual(plain(settingsView({ now, st: status(now, DEFAULTS), pausedUntil: 'forever' }).pause), { on: { title: 'Paused until you resume' }, summary: 'Paused · forever', choices: null });
 });
@@ -58,54 +56,40 @@ test('Hub Settings words the Reminders sheet: a group per board, the timed ones 
   const now = t(10);
   const v = (reminders) => plain(settingsView({ now, st: status(now, DEFAULTS), reminders }).reminders);
   assert.deepEqual([v(undefined).summary, v(undefined).groups], ['', []]);
-  const full = v({ boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: '#12', title: 'one', when: 'every-stage' }, { key: 'alpha/T-2', ref: 'T-2', title: 'two', when: 'done' }] },
+  const full = v({ boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: '#12', title: 'one', when: 'bell' }, { key: 'alpha/T-2', ref: 'T-2', title: 'two', when: 'done' }] },
     { route: 'beta', title: 'Beta', rows: [{ key: 'beta/T-4', ref: 'T-4', title: 'four', when: 'needs-you' }] }],
     timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }, { id: 'u2', at: t(9, 0, 15).toISOString(), text: 'renew' }] });
   assert.equal(full.summary, '5 reminders');
   assert.deepEqual(full.groups.map((g) => [g.title, g.rows.map((r) => [r.title, r.sub, r.cancel])]), [
-    ['Alpha', [['#12 one', 'Every stage', { route: 'alpha', key: 'alpha/T-1' }], ['T-2 two', "When it's done", { route: 'alpha', key: 'alpha/T-2' }]]],
+    ['Alpha', [['#12 one', 'Every change', { route: 'alpha', key: 'alpha/T-1' }], ['T-2 two', "When it's done", { route: 'alpha', key: 'alpha/T-2' }]]],
     ['Beta', [['T-4 four', 'When it needs you', { route: 'beta', key: 'beta/T-4' }]]],
     ['Hub', [['call', 'At 4:00pm', { id: 'u1' }], ['renew', 'At 9:00am tomorrow', { id: 'u2' }]]],
   ]);
   assert.equal(v({ boards: [], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] }).summary, '1 reminder');
 });
 
-test('Hub Settings says whether pushes go, when a snooze ends and what each snooze choice would end at', () => {
+test('Hub Settings says whether pushes go and what turning them off drops', () => {
   const now = t(10);
   const v = settingsView({ now, st: status(now, DEFAULTS), rules: [{ id: 'r1', text: 'Be brief' }] });
-  assert.equal(v.snoozed, null);
-  assert.deepEqual(plain(v.on), { on: true, sub: 'On. Turn off to drop every push, urgent ones too.',
-    confirm: 'Turn off notifications? Every push is dropped until you turn them back on, urgent ones too. Action needed and the badge still update.' });
-  assert.deepEqual(plain(v.weekends), { on: false, sub: 'Pushes wait over Saturday and Sunday until Monday. Urgent ones still go.' });
+  assert.deepEqual(plain(v.on), { on: true, sub: 'On. Turn off to drop every push.',
+    confirm: 'Turn off notifications? Every push is dropped until you turn them back on. Action needed and the badge still update.' });
   assert.equal(v.nightly.summary, '2:00am');
   assert.deepEqual(plain(v.nightly.digest), { at: '09:00', title: 'Review digest time', sub: "Reviewers' weekday digest DMs go out from here." });
-  assert.equal(v.device, 'pushes go out after each check');
-  assert.deepEqual(v.snooze.choices.map((c) => [c.value, c.label, c.until]), [['1h', '1h', 'until 11:00am'], ['3h', '3h', 'until 1:00pm'], ['6h', '6h', 'until 4:00pm'],
-    ['1d', '1d', 'until 10:00am tomorrow'], ['forever', 'Forever', 'until you end it']]);
+  assert.equal(v.device, 'pushes go out at once');
   assert.equal(v.awake, undefined);
   assert.deepEqual(plain(v.rules), [{ id: 'r1', text: 'Be brief' }]);
 
-  const snoozed = settingsView({ now, st: status(now, notify(DEFAULTS, { snoozed_until: t(12).toISOString() }), 2) });
-  assert.deepEqual(plain(snoozed.snoozed), { title: 'Snoozed until 12:00pm', summary: 'Snoozed until 12:00pm' });
-  assert.equal(snoozed.snooze, null);
-  assert.equal(snoozed.device, 'snoozed until 12:00pm');
-  assert.match(snoozed.on.confirm, / The 2 queued pushes are dropped now\. /);
+  assert.match(settingsView({ now, st: status(now, DEFAULTS, 2) }).on.confirm, / The 2 queued pushes are dropped now\. /);
 
-  const forever = settingsView({ now, st: status(now, notify(DEFAULTS, { snoozed_until: 'forever' }), 2) });
-  assert.deepEqual(plain(forever.snoozed), { title: 'Snoozed until you end it', summary: 'Snoozed · forever' });
-  assert.equal(forever.snooze, null);
-  assert.equal(forever.device, 'snoozed until you end it');
-
-  const off = settingsView({ now, st: status(now, notify(DEFAULTS, { on: false, snoozed_until: t(12).toISOString() })) });
-  assert.deepEqual([off.snoozed, off.snooze], [null, null]);
-  assert.deepEqual([off.on.on, off.on.sub], [false, 'Off. Every push is dropped, urgent ones too. Action needed and the badge still update.']);
+  const off = settingsView({ now, st: status(now, notify(DEFAULTS, { on: false })) });
+  assert.deepEqual([off.on.on, off.on.sub], [false, 'Off. Every push is dropped. Action needed and the badge still update.']);
   assert.equal(off.device, 'notifications are off');
 });
 
 test("the hub page's Codex share says what each choice means while Codex is usable, why not and what to run while it isn't, and Hub Settings no longer carries it", () => {
   const now = t(10);
   const sidebar = { sites: [], hub: {}, notifications: {}, total: 0, usage: { claude: null, codex: null } };
-  const view = (extra = {}) => hubView({ now, st: status(now, DEFAULTS), sidebar, rows: [], ...extra }).codex;
+  const view = (extra = {}) => hubView({ st: status(now, DEFAULTS), sidebar, rows: [], ...extra }).codex;
   const unusable = (v) => [v.usable, v.tag, v.share, v.choices.find((c) => c.on).value, v.description, v.fix];
   assert.deepEqual(unusable(view()), [false, 'not installed', 'off', 'off', "Codex isn't installed on the host.", process.platform === 'darwin' ? 'brew install --cask codex' : 'npm i -g @openai/codex']);
   assert.deepEqual(unusable(view({ codex: NOT_INSTALLED })), unusable(view()));
@@ -132,7 +116,7 @@ test("the hub page's Codex share says what each choice means while Codex is usab
   assert.deepEqual([settings.codex, settings.codexShare], [undefined, undefined]);
 });
 
-test('Hub settings modals keep summaries, turn this device on, snooze inline through one duration picker and Linear and Slack keys in modals with no summary rows, with no Codex share row or modal', async () => {
+test('Hub settings modals keep summaries, turn this device on, pause the hub inline through the duration picker and hold Linear and Slack keys in modals with no summary rows, with no Codex share row or modal', async () => {
   const document = { documentElement: { dataset: {} } };
   const listeners = [];
   const { Element } = miniDom(class {
@@ -191,9 +175,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
         return { ok: true, json: async () => prEmojiView(slackEmoji()) };
       }
       if (url === '/_hub/settings/notifications') {
-        const choice = opts.body.get('snooze');
-        const end = choice === 'off' ? null : durationEnd(now, choice);
-        return { ok: true, json: async () => data({ ...ON, snoozed_until: end === 'forever' ? end : end?.toISOString() || null }) };
+        return { ok: true, json: async () => data({ on: opts.body.get('value') === 'on' }) };
       }
       if (url === '/_hub/settings/reminders') {
         const [id, key] = [opts.body.get('id'), opts.body.get('key')];
@@ -236,9 +218,8 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   rulesBox.removeAttribute('data-dirty');
   await B.openSettings({ hash: '#notifications' });
   assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Notifications', 'Overnight work', 'Rules for every board', 'Reviewers', 'Closed boards']);
-  assert.deepEqual(root.querySelectorAll('form input[name="set"]').map((input) => input.value), ['on', 'weekends']);
-  assert.deepEqual(root.querySelectorAll('.dur-choices button').map((b) => b.textContent), ['1h', '3h', '6h', '1d', 'Forever']);
-  assert.equal(root.querySelector('.dur-custom .btn').textContent, 'Custom');
+  assert.deepEqual(root.querySelectorAll('form[action="/_hub/settings/notifications"] input').map((el) => [el.id, el.getAttribute('name')]), [['notifyOn', 'value']], 'pushes are on or off, with nothing to snooze them');
+  assert.equal(root.querySelector('.dur-choices'), null);
   assert.equal(root.querySelectorAll('dialog').length, 4, 'the settings modal, and the Reminders, closed board and Delete sheets in it');
   assert.equal(modal.open, true);
   assert.doesNotMatch(modal.textContent, /Pushes wait, then go|Turn off to drop|unlocked and used/);
@@ -274,77 +255,6 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   await submitForm(remindersSheet.querySelectorAll('form')[0]);
   assert.deepEqual([posts.at(-1).opts.body.toString(), remindersSheet.querySelector('.note b').textContent, root.querySelector('[data-reminders-open] .sub')], ['id=u1', 'No reminders', null]);
   assert.deepEqual([remindersSheet.open, modal.open], [true, true]);
-  const endSnooze = async () => {
-    assert.equal(root.querySelector('.dur-chips'), null);
-    const form = root.querySelector('.dur-on form');
-    assert.equal(form.querySelector('button').textContent, 'End');
-    await submitForm(form, form.querySelector('button'));
-    assert.ok(root.querySelector('.dur-chips'));
-  };
-  for (const choice of ['1h', '3h', '6h', '1d', 'forever']) {
-    const form = root.querySelector('.dur-choices');
-    await submitForm(form, form.querySelector(`button[value="${choice}"]`));
-    assert.equal(posts.at(-1).opts.body.toString(), `snooze=${choice}`);
-    assert.match(root.querySelector('.dur-on .title').textContent, /^Snoozed until /);
-    assert.match(root.querySelector('[data-summary=notifications]').textContent, /Snoozed (until|· forever)/);
-    assert.equal(modal.open, true);
-    await endSnooze();
-  }
-  const input = root.querySelector('[data-dur-at]');
-  assert.equal(input.value, '2026-10-14T11:00');
-  assert.equal(input.min, '2026-10-14T10:01');
-  assert.equal(new Date(input.max) - now, 30 * 86_400_000);
-  input.form = root.querySelector('.dur-custom');
-  input.checkValidity = () => true;
-  let saving;
-  input.form.requestSubmit = () => { saving = submitForm(input.form); };
-  input.value = '2026-10-15T15:30';
-  input.focus();
-  const beforeCustom = posts.length;
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'change')) await l.fn({ target: input });
-  assert.equal(posts.length, beforeCustom, 'spinning the wheel does not submit or tear down the picker');
-  assert.equal(root.querySelector('[data-dur-at]'), input);
-  document.activeElement = null;
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: input });
-  await saving;
-  assert.equal(posts.at(-1).opts.body.get('snooze'), t(15, 30, 15).toISOString());
-  assert.equal(root.querySelector('.dur-on .title').textContent, 'Snoozed until 3:30pm tomorrow');
-  await endSnooze();
-  const suggestedInput = root.querySelector('[data-dur-at]');
-  const suggested = suggestedInput.value;
-  suggestedInput.form = root.querySelector('.dur-custom');
-  suggestedInput.checkValidity = () => true;
-  suggestedInput.form.requestSubmit = () => { saving = submitForm(suggestedInput.form); };
-  const beforeSuggested = posts.length;
-  suggestedInput.focus();
-  document.activeElement = null;
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: suggestedInput });
-  assert.equal(posts.length, beforeSuggested, 'tabbing through the suggested time does not snooze');
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'click')) l.fn({ target: suggestedInput });
-  document.activeElement = null;
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: suggestedInput });
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'change')) l.fn({ target: suggestedInput });
-  await saving;
-  assert.equal(posts.length, beforeSuggested + 1);
-  assert.equal(posts.at(-1).opts.body.get('snooze'), new Date(suggested).toISOString());
-  assert.match(root.querySelector('.dur-on .title').textContent, /^Snoozed until /);
-  await endSnooze();
-  const chipInput = root.querySelector('[data-dur-at]');
-  chipInput.form = root.querySelector('.dur-custom');
-  chipInput.checkValidity = () => true;
-  saving = null;
-  chipInput.form.requestSubmit = () => { saving = submitForm(chipInput.form); };
-  const chipForm = root.querySelector('.dur-choices');
-  const chip = chipForm.querySelector('button[value="3h"]');
-  const beforeChip = posts.length;
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'click')) l.fn({ target: chipInput });
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'pointerdown')) l.fn({ target: chip });
-  document.activeElement = null;
-  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: chipInput });
-  await Promise.all([saving, submitForm(chipForm, chip)]);
-  assert.equal(posts.length, beforeChip + 1);
-  assert.equal(posts.at(-1).opts.body.toString(), 'snooze=3h');
-  await endSnooze();
   assert.equal(root.querySelector('[data-summary="nightly"]').textContent, '2:00am');
   // [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)
   await B.openSettings({ hash: '#quiet' });
@@ -352,7 +262,6 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.deepEqual(root.querySelectorAll('input[type="time"]').map((el) => [el.getAttribute('name'), el.value, el.hasAttribute('data-autosave'), el.closest('form').getAttribute('action')]),
     [['at', '02:00', true, '/_hub/settings/nightly'], ['at', '09:00', true, '/_hub/settings/digest']]);
   assert.match(root.querySelector('form[action="/_hub/settings/digest"]').textContent, /Review digest time.*Reviewers' weekday digest DMs go out from here\./);
-  assert.equal(root.querySelector('input[name="set"][value="hold"]'), null);
   assert.equal(root.querySelector('.quiet-hint').textContent, "checks every minute while you're here, every 5 when away");
   assert.deepEqual(root.querySelectorAll('.setting-content .label').map((h) => h.textContent), ['Jobs']);
   assert.match(root.querySelector('.setting-content').textContent, /Nightly time.*Overnight work and the daily wake start here\./);
@@ -373,11 +282,72 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/hub-pause', 'pause=3h']);
   assert.equal(root.querySelector('.dur-on .title').textContent, 'Paused until 1:00pm');
   assert.equal(root.querySelector('[data-summary="pause"]').textContent, 'Paused until 1:00pm');
-  const resume = root.querySelector('.dur-on form');
-  assert.equal(resume.querySelector('button').textContent, 'Resume');
-  await submitForm(resume, resume.querySelector('button'));
-  assert.equal(posts.at(-1).opts.body.toString(), 'pause=off');
-  assert.equal(root.querySelector('[data-summary="pause"]').textContent, 'Off');
+  const resume = async () => {
+    assert.equal(root.querySelector('.dur-chips'), null);
+    const form = root.querySelector('.dur-on form');
+    assert.equal(form.querySelector('button').textContent, 'Resume');
+    await submitForm(form, form.querySelector('button'));
+    assert.equal(posts.at(-1).opts.body.toString(), 'pause=off');
+    assert.equal(root.querySelector('[data-summary="pause"]').textContent, 'Off');
+    assert.ok(root.querySelector('.dur-chips'));
+  };
+  await resume();
+  assert.equal(root.querySelector('.dur-custom .btn').textContent, 'Custom');
+  const input = root.querySelector('[data-dur-at]');
+  assert.equal(input.value, '2026-10-14T11:00');
+  assert.equal(input.min, '2026-10-14T10:01');
+  assert.equal(new Date(input.max) - now, 30 * 86_400_000);
+  input.form = root.querySelector('.dur-custom');
+  input.checkValidity = () => true;
+  let saving;
+  input.form.requestSubmit = () => { saving = submitForm(input.form); };
+  input.value = '2026-10-15T15:30';
+  input.focus();
+  const beforeCustom = posts.length;
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'change')) await l.fn({ target: input });
+  assert.equal(posts.length, beforeCustom, 'spinning the wheel does not submit or tear down the picker');
+  assert.equal(root.querySelector('[data-dur-at]'), input);
+  document.activeElement = null;
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: input });
+  await saving;
+  assert.equal(posts.at(-1).opts.body.get('pause'), t(15, 30, 15).toISOString());
+  assert.equal(root.querySelector('.dur-on .title').textContent, 'Paused until 3:30pm tomorrow');
+  await resume();
+  const suggestedInput = root.querySelector('[data-dur-at]');
+  const suggested = suggestedInput.value;
+  suggestedInput.form = root.querySelector('.dur-custom');
+  suggestedInput.checkValidity = () => true;
+  suggestedInput.form.requestSubmit = () => { saving = submitForm(suggestedInput.form); };
+  const beforeSuggested = posts.length;
+  suggestedInput.focus();
+  document.activeElement = null;
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: suggestedInput });
+  assert.equal(posts.length, beforeSuggested, 'tabbing through the suggested time does not pause');
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'click')) l.fn({ target: suggestedInput });
+  document.activeElement = null;
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: suggestedInput });
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'change')) l.fn({ target: suggestedInput });
+  await saving;
+  assert.equal(posts.length, beforeSuggested + 1);
+  assert.equal(posts.at(-1).opts.body.get('pause'), new Date(suggested).toISOString());
+  assert.match(root.querySelector('.dur-on .title').textContent, /^Paused until /);
+  await resume();
+  const chipInput = root.querySelector('[data-dur-at]');
+  chipInput.form = root.querySelector('.dur-custom');
+  chipInput.checkValidity = () => true;
+  saving = null;
+  chipInput.form.requestSubmit = () => { saving = submitForm(chipInput.form); };
+  const chipForm = root.querySelector('.dur-choices');
+  const chip = chipForm.querySelector('button[value="3h"]');
+  const beforeChip = posts.length;
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'click')) l.fn({ target: chipInput });
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'pointerdown')) l.fn({ target: chip });
+  document.activeElement = null;
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: chipInput });
+  await Promise.all([saving, submitForm(chipForm, chip)]);
+  assert.equal(posts.length, beforeChip + 1);
+  assert.equal(posts.at(-1).opts.body.toString(), 'pause=3h');
+  await resume();
   await B.openSettings({ kind: 'hub' });
   assert.equal(root.querySelector('.dur-choices'), null);
   await B.openSettings({ hash: '#codex' });
@@ -480,7 +450,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(data().slack.retry, false, 'two failures poll at the usual pace, so there is nothing to retry');
 
   // While the poll is backed off the pane says when it tries next, with Retry, which posts and paints the answer.
-  slack = { failed_at: t(9, 55).toISOString(), down_since: t(9).toISOString(), pushed_at: t(9, 10).toISOString(), error: 'not-found', misses: 5 };
+  slack = { failed_at: t(9, 55).toISOString(), down_since: t(9).toISOString(), error: 'not-found', misses: 5 };
   assert.deepEqual([data().slack.retry, data().slack.sub.split('. ')[0]], [true, 'Slack connector not found · next try 10:03am']);
   live.paint(data());
   const retry = slackSlot.querySelector('.slack-status form[action="/_hub/settings/slack-retry"]');
@@ -492,7 +462,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(slackSlot.querySelector('.slack-status form'), null);
 });
 
-test("the hub page's data says what the hub runs, polls and holds, and lists no site", () => {
+test("the hub page's data says what the hub runs and whether pushes go, and lists no site", () => {
   const now = t(19);
   const rows = [
     { route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'beta', title: 'Beta', state: 'up' },
@@ -502,25 +472,18 @@ test("the hub page's data says what the hub runs, polls and holds, and lists no 
     total: 3, sites: rows.map((r) => ({ route: r.route, board: ['alpha', 'beta', 'gone', 'new'].includes(r.route) })),
     hub: { tone: 'down', word: '1 site down', detail: '3 of 5 sites up · 1 link failing' }, notifications: { state: 'on', text: 'On' },
   };
-  const v = hubView({ now, st: status(now, DEFAULTS, 1), sidebar, rows, code: { running: 'abc', onDisk: 'abc' }, host: 'mac.ts.net', version: '0.4.2', rules: [{ text: 'a' }, { text: 'b' }] });
+  const v = hubView({ st: status(now, DEFAULTS, 1), sidebar, rows, code: { running: 'abc', onDisk: 'abc' }, host: 'mac.ts.net', version: '0.4.2', rules: [{ text: 'a' }, { text: 'b' }] });
   assert.equal(v.version, '0.4.2');
   assert.doesNotMatch(JSON.stringify(v), /Alpha|Learn/);
   assert.deepEqual(plain(v.hub), { tone: 'down', word: '1 site down', detail: '3 of 5 sites up · 1 link failing · runs the code in its files (abc)', restart: false });
   const staleHub = { tone: 'wait', word: 'degraded', detail: '3 of 5 sites up · runs older code than its files; restart it' };
-  assert.deepEqual(plain(hubView({ now, st: status(now, DEFAULTS), sidebar: { ...sidebar, hub: staleHub }, rows, code: { running: 'old', onDisk: 'abc' } }).hub), { ...staleHub, restart: true });
+  assert.deepEqual(plain(hubView({ st: status(now, DEFAULTS), sidebar: { ...sidebar, hub: staleHub }, rows, code: { running: 'old', onDisk: 'abc' } }).hub), { ...staleHub, restart: true });
   assert.equal(v.polling, undefined);
-  assert.deepEqual(plain(v.notifications), { on: true, text: 'On', device: 'pushes go out after each check' });
-  assert.equal(v.hold, null);
-  const held = (at, s) => plain(hubView({ now: at, st: status(at, s), sidebar, rows }).hold);
-  assert.deepEqual(held(t(10), notify(DEFAULTS, { snoozed_until: t(15).toISOString() })), { text: 'Notifications snoozed until 3:00pm', end: true });
-  assert.deepEqual(held(t(10), notify(DEFAULTS, { snoozed_until: 'forever' })), { text: 'Notifications snoozed until you end it', end: true });
+  assert.deepEqual(plain(v.notifications), { on: true, text: 'On', device: 'pushes go out at once' });
   assert.deepEqual(plain(v.awake), { on: false, unsupported: null });
-  assert.deepEqual(plain(hubView({ now, st: status(now, DEFAULTS), sidebar, rows, awake: { on: true, unsupported: null } }).awake), { on: true, unsupported: null });
-  assert.deepEqual(held(t(12, 0, 17), notify(DEFAULTS, { weekends_off: true })), { text: 'Notifications held for the weekend until 12:00am Mon Oct 19', end: false });
-  assert.equal(held(t(23), DEFAULTS), null, 'no hold by the time of day');
-  assert.equal(held(t(10), notify(DEFAULTS, { on: false, snoozed_until: t(15).toISOString() })), null);
+  assert.deepEqual(plain(hubView({ st: status(now, DEFAULTS), sidebar, rows, awake: { on: true, unsupported: null } }).awake), { on: true, unsupported: null });
   assert.deepEqual([v.rules, v.host, v.total, v.empty], ['2 rules','mac.ts.net', 3, false]);
-  const none = hubView({ now, st: status(now, DEFAULTS), sidebar: { ...sidebar, sites: [] }, rows: [] });
+  const none = hubView({ st: status(now, DEFAULTS), sidebar: { ...sidebar, sites: [] }, rows: [] });
   assert.deepEqual([none.empty, none.rules], [true, 'None yet']);
 });
 
@@ -592,7 +555,7 @@ test('the hub page shows Health, each integration, and the remembered rules of e
       { id: 'mine', kind: 'Mac', browser: 'Chrome', added: new Date(Date.now() - 2 * 3600_000).toISOString() },
       { id: 'other', kind: 'iPhone', browser: '', added: new Date(Date.now() - 5 * 60_000).toISOString() }] },
   ];
-  const data = hubView({ now, st: status(now, DEFAULTS), integrations,
+  const data = hubView({ st: status(now, DEFAULTS), integrations,
     sidebar: { pause: CALM_GATE, sites: [{ route: 'alpha', board: true }, { route: 'beta', board: true }], hub: { tone: 'wait', word: 'degraded', detail: '2 of 2 sites up · 1 link failing' }, notifications: {}, total: 0,
       usage: { claude: { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null }, codex: null } },
     rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'beta', title: 'Beta', state: 'up' }], code: { running: 'abc', onDisk: 'abc' },
@@ -709,7 +672,7 @@ test("the hub's runs-older-code notice jumps to Restart hub, which confirms, wai
   document.body = root;
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
-  const view = (code) => hubView({ now, st: status(now, DEFAULTS), rows: [], code,
+  const view = (code) => hubView({ st: status(now, DEFAULTS), rows: [], code,
     sidebar: { pause: CALM_GATE, sites: [], hub: { tone: 'wait', word: 'degraded', detail: '0 of 0 sites up · runs older code than its files; restart it' }, notifications: {}, total: 0 } });
   const click = (target) => listeners.find((l) => l.target === root.querySelector('.hub-status') && l.type === 'click').fn({ target });
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -775,7 +738,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
   let sidebarChanges = 0;
   const now = t(19);
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
-  const hub = (codexShare, codex = USABLE) => plain(hubView({ now, st: status(now, DEFAULTS), rows: [], codexShare, codex,
+  const hub = (codexShare, codex = USABLE) => plain(hubView({ st: status(now, DEFAULTS), rows: [], codexShare, codex,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude: reading, codex: codex.usable && codexShare !== 'off' ? reading : null } } }));
   const context = vm.createContext({
     URLSearchParams, document, navigator: {},
@@ -857,7 +820,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, auto_close: false, auto_implement: false, pull_issues: 'off', linear_mirror: false } };
   const AUTO = { '/auto-build': 'auto_build', '/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/auto-close': 'auto_close', '/auto-implement': 'auto_implement', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
   const chosen = [];
-  const hub = (claude = reading) => plain(hubView({ now, st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
+  const hub = (claude = reading) => plain(hubView({ st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude, codex: null } } }));
   const context = vm.createContext({
     URLSearchParams, document, navigator: {},
@@ -989,7 +952,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.deepEqual([selected(), selected('orchestrators')], ['sonnet', 'sonnet']);
 });
 
-test("the hub page leads with a banner while pushes are held or snoozed, and its End snooze lifts a snooze", async () => {
+test("the hub page leads with a banner while the hub is paused, and its Resume ends the pause", async () => {
   const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
@@ -1001,7 +964,7 @@ test("the hub page leads with a banner while pushes are held or snoozed, and its
   let sidebarChanges = 0;
   let settingsCtx;
   const now = t(10);
-  const page = (n) => plain(hubView({ now, st: status(now, notify(DEFAULTS, n)), rows: [], sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0 } }));
+  const page = (pause) => plain(hubView({ st: status(now, DEFAULTS), rows: [], sidebar: { pause, sites: [], hub: {}, notifications: {}, total: 0 } }));
   const context = vm.createContext({
     URLSearchParams, document, navigator: {},
     FormData: class { *[Symbol.iterator]() {} },
@@ -1017,22 +980,17 @@ test("the hub page leads with a banner while pushes are held or snoozed, and its
   context.AppViews.hub.create(root, '/_hub', { sidebarChanged: () => sidebarChanges++ });
   const banner = () => root.querySelector('.hub-status .hold-banner');
 
-  live.paint(page({}));
+  live.paint(page(CALM_GATE));
   assert.equal(banner(), null);
 
-  const weekend = plain(hubView({ now: t(12, 0, 17), st: status(t(12, 0, 17), notify(DEFAULTS, { weekends_off: true })), rows: [], sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0 } }));
-  live.paint(weekend);
-  assert.equal(banner().textContent, 'Notifications held for the weekend until 12:00am Mon Oct 19');
-  assert.equal(banner().querySelectorAll('button, form').length, 0);
+  live.paint(page({ ...CALM_GATE, banner: { kind: 'manual', text: 'Work paused: you paused the hub until {until}.', until: t(15).toISOString() } }));
+  assert.match(banner().textContent, /^Work paused: you paused the hub until Wed 3:00pm\.\s*Resume$/);
   assert.equal(root.querySelector('.hub-status').firstChild, banner());
-
-  live.paint(page({ snoozed_until: t(15).toISOString() }));
-  assert.match(banner().textContent, /^Notifications snoozed until 3:00pm\s*End snooze$/);
   const form = banner().querySelector('form');
   const button = form.querySelector('button');
   await listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form, submitter: { name: button.getAttribute('name'), value: button.value }, preventDefault() {} });
   const { url, opts } = posts.at(-1);
-  assert.deepEqual([url, opts.method, opts.headers.accept, opts.body.toString()], ['/_hub/settings/notifications', 'POST', 'application/json', 'snooze=off']);
+  assert.deepEqual([url, opts.method, opts.headers.accept, opts.body.toString()], ['/_hub/settings/hub-pause', 'POST', 'application/json', 'pause=off']);
   assert.deepEqual([loads, settingsTaken, sidebarChanges], [1, 1, 1]);
 
   settingsCtx.sidebarChanged();
@@ -1112,7 +1070,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
   document.body = root;
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
-  live.paint({ ...hubView({ now, st: status(now, DEFAULTS), rows: [], code: { running: 'abc', onDisk: 'abc' },
+  live.paint({ ...hubView({ st: status(now, DEFAULTS), rows: [], code: { running: 'abc', onDisk: 'abc' },
     sidebar: { pause: CALM_GATE, sites: [], hub: { tone: 'ok', word: 'ok', detail: '' }, notifications: {}, total: 0 } }), version: '0.7.7' });
   const tap = () => listeners.find((l) => l.target === root.querySelector('.hub-foot') && l.type === 'click').fn({ target: root.querySelector('[data-check-update]') });
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -1124,7 +1082,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
   assert.equal(root.querySelector('.hub-foot a[data-check-update]'), null, 'the link is not the update button');
   assert.equal(root.querySelector('[data-auto-update]').hasAttribute('checked'), true);
   assert.equal(note(), null);
-  const paintWith = (update) => live.paint({ ...hubView({ now, st: status(now, DEFAULTS), rows: [], code: { running: 'abc', onDisk: 'abc' },
+  const paintWith = (update) => live.paint({ ...hubView({ st: status(now, DEFAULTS), rows: [], code: { running: 'abc', onDisk: 'abc' },
     sidebar: { pause: CALM_GATE, sites: [], hub: { tone: 'ok', word: 'ok', detail: '' }, notifications: {}, total: 0 }, update }), version: '0.7.7' });
   paintWith({ latest: '0.7.8', auto: false, clone: false });
   assert.equal(root.querySelector('[data-check-update]').textContent, '0.7.7 > 0.7.8 (new)');
@@ -1170,7 +1128,7 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
 // docs/adr/2026-11-16-2345-the-hub-reports-its-pull-and-the-page-reads-it.md
 test("the pull's state is the hub's: a page opened mid-pull, or after a failed one, reads what the tapping page does, and the restart shows the new version with no reload row", async () => {
   const now = t(19);
-  const data = (version, pull) => ({ ...hubView({ now, st: status(now, DEFAULTS), rows: [], code: { running: 'abc', onDisk: 'abc' },
+  const data = (version, pull) => ({ ...hubView({ st: status(now, DEFAULTS), rows: [], code: { running: 'abc', onDisk: 'abc' },
     sidebar: { pause: CALM_GATE, sites: [], hub: { tone: 'ok', word: 'ok', detail: '' }, notifications: {}, total: 0 }, update: { latest: null, auto: true, clone: false, pull } }), version });
   const hub = { up: true, data: null };
   const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((resolve) => setImmediate(resolve)); };
@@ -1285,7 +1243,7 @@ test("the hub page's New strip sits at the top under the prompts waiting on the 
   const now = t(19);
   const row = { id: 'r1', at: now.toISOString(), text: 'checkout', via: 'slack', by: 'Maya', reason: 'shop', to: { route: 'alpha', ref: 'T-1', title: 'Checkout', href: '/alpha/#selectedCard=w%2FT-1' } };
   const sites = [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'page', title: 'Page', state: 'up' }];
-  const view = (routed, rows = sites) => hubView({ now, st: status(now, DEFAULTS), routed, rows,
+  const view = (routed, rows = sites) => hubView({ st: status(now, DEFAULTS), routed, rows,
     sidebar: { pause: CALM_GATE, sites: rows.map((r) => ({ route: r.route, board: r.route === 'alpha' })), hub: { tone: 'ok', word: 'healthy', detail: '' }, notifications: {}, total: 0 },
     code: { running: 'abc', onDisk: 'abc' } });
   assert.deepEqual(plain(view([row]).routed), [row]);
@@ -1346,7 +1304,7 @@ test("the hub page's New task box sends through the page's outbox: its row leads
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
-  live.paint({ ...hubView({ now, st: status(now, DEFAULTS), routed: [],
+  live.paint({ ...hubView({ st: status(now, DEFAULTS), routed: [],
     sidebar: { pause: CALM_GATE, sites: [{ route: 'alpha', board: true }], hub: { tone: 'ok', word: 'healthy', detail: '1 of 1 site up' }, notifications: {}, total: 0 },
     rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }], code: { running: 'abc', onDisk: 'abc' } }), version: '1' });
   // The box is not drawn while it is empty, so the last strip drawn is stale then.

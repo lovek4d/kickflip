@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { routeRecord } from './routes.mjs';
 import { validBuildTarget } from '../board/build-script.mjs';
-import { deliver, readSettings } from './push.mjs';
+import { readSettings } from './push.mjs';
 import { overnightOn } from './overnight.mjs';
 import { SLOWEST_CHECK_MINUTES } from './schedule.mjs';
 import { liveSessions, ps, sessionRecords } from './live.mjs';
@@ -56,7 +56,7 @@ const RELAUNCH_GRACE = 2 * 60_000;
 // After an exit, a session that went busy since still counts as listening, since it is handling what woke the watcher,
 // for at most this long: a session stuck busy (a permission prompt, a rate limit) must not read listening forever.
 const BUSY_GRACE = 20 * 60_000;
-// An event waiting this long while the board isn't listening pushes the owner once (checkListening).
+// An event waiting this long while the board isn't listening is an outage (checkListening).
 const DEAF_AFTER = 15 * 60_000;
 
 export const readJSON = (f, fallback) => {
@@ -341,16 +341,16 @@ export function isListening(board, { now = Date.now(), running = liveSessions(),
 // ever run for the board (no data/watcher.json), a new board's orchestrator booting, even through the hub's restart of
 // it (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md), and the same word while the hub
 // has started its orchestrator for a wait and still waits for it to listen (resume-state.json started_at, with no error
-// or pushed_at yet); 'asleep', its owner session isn't running and the hub starts one when a wait needs it
+// or lost_at yet); 'asleep', its owner session isn't running and the hub starts one when a wait needs it
 // (hub/sessions.mjs checkSessions): a folder is recorded, with or without a session (a New board's before its first
-// start), and no start of this outage has failed or gone unanswered; else 'deaf', as a start that failed or pushed reads. running is live.mjs
+// start), and no start of this outage has failed or gone unanswered; else 'deaf', as a start that failed or never came back reads. running is live.mjs
 // liveSessions' Map and wakes resume-state.json, passed when checking several boards. A null running, ps giving no
-// answer, reads a board with no watcher as asleep, which pushes nothing. ps names the watcher's command (watcherRunning).
+// answer, reads a board with no watcher as asleep. ps names the watcher's command (watcherRunning).
 export function listenState(board, { now = Date.now(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), ps: ask = ps, records = sessionRecords } = {}) {
   if (isListening(board, { now, running, ps: ask, records })) return 'listening';
   const session = board.owner?.session;
   const wake = routeRecord(wakes, board.route);
-  if (!board.owner?.repo || wake?.error || wake?.pushed_at) return 'deaf';
+  if (!board.owner?.repo || wake?.error || wake?.lost_at) return 'deaf';
   if (!session) return 'asleep';
   if (running?.has(session) && !fs.existsSync(path.join(board.dir, 'data', 'watcher.json'))) return 'starting';
   if (wake?.started_at) return 'starting';
@@ -438,16 +438,15 @@ export function oldestUnheard(board) {
   return oldest;
 }
 
-// One push per board per outage when an event has waited DEAF_AFTER while the board is deaf (listenState); an asleep or
-// waking board waits for the hub's wake or restart, which pushes on its own when it fails, and a running session the
-// hub hasn't restarted, since something held it (sessions.mjs checkSessions), gets this push. Its listening again ends the outage (~/.claude/kickflip/deaf-state.json {<route>: {at, since}}). The hub runs it after each
-// GitHub check. wakes is resume-state.json's records. → {pushed: [route], failed: [message]}
-export async function checkListening({ manifest, now = new Date(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}) } = {}) {
+// Records each board's outage once an event has waited DEAF_AFTER while the board is deaf (listenState), until it
+// listens again: ~/.claude/kickflip/deaf-state.json {<route>: {at, since}}. An asleep or waking board waits for the
+// hub's wake or restart, which resume-state.json records. The hub runs it after each GitHub check. wakes is
+// resume-state.json's records. → the routes whose outage it recorded
+export function checkListening({ manifest, now = new Date(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}) } = {}) {
   // With ps giving no answer, no board's listen state is known, so the check waits for the next.
-  if (!running) return { pushed: [], failed: [] };
+  if (!running) return [];
   const state = Object.assign(Object.create(null), readJSON(deafStateFile(), {}));
-  const pushed = [];
-  const failed = [];
+  const deaf = [];
   let dirty = false;
   for (const board of listBoards(manifest)) {
     const listen = listenState(board, { now: now.getTime(), running, wakes });
@@ -455,21 +454,16 @@ export async function checkListening({ manifest, now = new Date(), running = liv
       if (routeRecord(state, board.route)) { delete state[board.route]; dirty = true; }
       continue;
     }
-    // An outage whose wake or restart already pushed that it failed (sessions.mjs checkSessions) pushes nothing more.
-    if (listen === 'asleep' || listen === 'starting' || routeRecord(wakes, board.route)?.pushed_at || routeRecord(state, board.route)) continue;
+    // An outage whose start didn't come back is resume-state.json's (sessions.mjs checkSessions).
+    if (listen === 'asleep' || listen === 'starting' || routeRecord(wakes, board.route)?.lost_at || routeRecord(state, board.route)) continue;
     const since = oldestUnheard(board);
     if (!since || now - Date.parse(since) < DEAF_AFTER) continue;
-    const minutes = Math.round((now - Date.parse(since)) / 60_000);
-    const why = running.has(board.owner.session) ? "no watcher runs. Relaunch it in the board's session." : "its session isn't running, and the hub can't start it.";
-    try {
-      await deliver({ title: `${board.title} isn't listening`, body: `An event has waited ${minutes} min and ${why}`, url: `/${board.route}/`, tag: `deaf-${board.route}` }, { kind: 'fault', immediate: true, at: now });
-      state[board.route] = { at: now.toISOString(), since };
-      dirty = true;
-      pushed.push(board.route);
-    } catch (e) { failed.push(`${board.route}: could not push that it isn't listening (${e.message})`); }
+    state[board.route] = { at: now.toISOString(), since };
+    dirty = true;
+    deaf.push(board.route);
   }
   if (dirty) saveJSON(deafStateFile(), state);
-  return { pushed, failed };
+  return deaf;
 }
 
 // ---------- handshake ----------

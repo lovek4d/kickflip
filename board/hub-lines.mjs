@@ -1,8 +1,8 @@
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md
 // Every line the board (Kickflip) writes to a card's thread is a status line: a mark and a few words, never a message.
 // This table holds each kind of them, its mark (board/public/ui.js MARK_ICONS) and its words from its inputs; cards.mjs
-// appendStatus writes them, and appendMessage the orchestrator's own words. A fault line is red, counts as unread and
-// freshens the queued push; every other one is quiet.
+// appendStatus writes them, and appendMessage the orchestrator's own words. A fault line is red and counts as
+// unread; every other one is quiet.
 //
 // docs/adr/2026-11-12-2350-a-status-line-too-long-is-refused-at-write-through-one-length-rule.md
 // A status line, like a question's text, holds at most BRIEF_LINE_LIMIT characters and a message at most MESSAGE_LIMIT.
@@ -102,11 +102,10 @@ export const HUB_LINES = {
   // ended with its task closed.
   'reminder-set': { tone: 'blue', mark: REMINDER, text: ({ when }) => `Reminder set: one push when ${REMIND_WORDS[when]}`, longest: { when: 'needs-you' } },
   'reminder-cancelled': { tone: 'grey', mark: REMINDER, text: () => 'Reminder cancelled' },
-  // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell ends with its task
-  // done, its last push sent.
-  'reminder-sent': { tone: 'blue', mark: REMINDER, text: ({ when }) => (when === 'every-stage' ? "Bell's last push sent: it's done" : `Reminder sent: ${REMIND_WORDS[when]}`), longest: { when: 'every-stage' } },
+  // [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md):
+  // a bell ends with its task done, its last push sent, or with none on the owner's own Done.
+  'reminder-sent': { tone: 'blue', mark: REMINDER, text: ({ when }) => (when === 'bell' ? "Bell's last push sent: it's done" : `Reminder sent: ${REMIND_WORDS[when]}`), longest: { when: 'bell' } },
   'reminder-dropped': { tone: 'grey', mark: REMINDER, text: () => 'Reminder dropped: it closed without needing you' },
-  // [The owner's Done ends a bell with no push](../docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md)
   'reminder-ended': { tone: 'grey', mark: REMINDER, text: () => 'Bell ended with your Done' },
   'hold-ended': { tone: 'blue', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended`, longest: { at: AT } },
   // No longer written: a ready card stays ready through its block

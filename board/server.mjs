@@ -177,9 +177,9 @@
 //                                card-tag {key, tag, on} and card-reviewer {key, reviewer: id, on} are a pick or × in the
 //                                Tags or Reviewers row, put on the card or taken off with the owner's line and no
 //                                event; one that changes nothing → 400 {error}.
-//                                card-bell {key, on} is a card's Notify me (on) or its lit bell's tap, which sets a
-//                                bell as the task's reminder or takes off the reminder it has, with the owner's Bell on
-//                                or Bell off line and no event; one that changes nothing → 400 {error} (cards.mjs bellItem).
+//                                card-bell {key, on} is a card's Notify me (on) or its lit bell's tap, which sets
+//                                the task's bell or takes off its bell and reminder, with the owner's Bell on or
+//                                Bell off line and no event; one that changes nothing → 400 {error} (cards.mjs bellItem).
 //                                card-block {key, dep, on} or {key, until, on} is a pick or × in the open card's Blocked by
 //                                row: one blocker put on or taken off, or the condition set or cleared, through item
 //                                set's block steps with the owner's line; only a condition put on records the event.
@@ -378,7 +378,8 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { bellStep } from './bell-step.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { waitsHistory } from './waits-audit.mjs';
@@ -1656,7 +1657,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   async function sendOwnPush(push, { key, reason, inputs }) {
     const entry = { call: 'push', key, reason, inputs: { tag: push.tag, title: push.title, ...inputs } };
     try {
-      await sendPush(here, push);
+      await sendPush(push);
       logCall({ ...entry, result: 'sent' });
     } catch (e) {
       if (!(e instanceof BoardError)) throw e;
@@ -1667,9 +1668,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
-  // Each check keeps the tasks' owner waits, then pushes their reminders and bells, and nothing else
-  // (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md). One asked for while
-  // one runs runs after it.
+  // Each check keeps the tasks' owner waits, then pushes their bells and reminders. One asked for during another
+  // runs after it.
   let checkingActions = null;
   let actionsAgain = false;
   function checkActions() {
@@ -1682,41 +1682,44 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     })().finally(() => { checkingActions = null; });
     return checkingActions;
   }
-  // Each one-event reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and
-  // actions (domain.mjs ownerActions): done in Done, needs-you when an action is its own. Each is cleared first
-  // (cards.mjs endReminder), so it fires once, then pushed urgent under reminder-<key>, needs-you as its action reads,
-  // done unseen. A needs-you reminder on a task that closed ends with no push.
+  // Each reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and actions:
+  // done in Done, needs-you when an action is its own. Each is cleared first (cards.mjs endReminder), so
+  // it fires once, then pushed under its task's tag, needs-you as its action reads, done unseen, unless its bell just
+  // pushed the same event. A needs-you reminder on a task that closed ends with no push.
   async function pushReminders(items, actions) {
-    await pushBells(items, actions);
-    for (const it of items.filter((i) => i.remindWhen && i.remindWhen !== EVERY_STAGE)) {
+    const told = await pushBells(items, actions);
+    for (const it of items.filter((i) => i.remindWhen)) {
       const action = actions.find((a) => a.tag === pushTag(it.key));
       const done = it.lane === 'done';
-      if (!done && !(it.remindWhen === 'needs-you' && action)) continue;
-      const sent = it.remindWhen === 'done' || !done;
-      await endReminder(here, it.key, sent ? 'sent' : 'dropped');
-      if (!sent) { logCall({ call: 'push', key: it.key, reason: 'Its needs-you reminder ended: the task closed without needing the owner.', inputs: { when: it.remindWhen }, result: 'dropped' }); continue; }
-      const push = it.remindWhen === 'done' ? { title: `${it.ref} is done`, body: refsIn(it.title, itemRefs(items), it.file), url: `#selectedCard=${encodeURIComponent(it.key)}` } : action;
-      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${it.key}`, urgent: true, unseen: it.remindWhen === 'done' },
-        { key: it.key, reason: it.remindWhen === 'done' ? 'The owner asked to know when it is done, and it is.' : 'The owner asked to know when it needs them, and it does.', inputs: { when: it.remindWhen } });
+      const whenDone = it.remindWhen === 'done';
+      if (!done && (whenDone || !action)) continue;
+      const sent = whenDone || !done;
+      const inputs = { when: it.remindWhen };
+      await endReminder(here, it.key, 'remind_when', sent ? 'sent' : 'dropped');
+      if (!sent) { logCall({ call: 'push', key: it.key, reason: 'Its needs-you reminder ended: the task closed without needing the owner.', inputs, result: 'dropped' }); continue; }
+      if (told.has(it.key)) continue;
+      const push = whenDone ? { title: `${it.ref} is done`, body: refsIn(it.title, itemRefs(items), it.file), url: `#selectedCard=${encodeURIComponent(it.key)}` } : action;
+      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: pushTag(it.key), unseen: whenDone },
+        { key: it.key, reason: whenDone ? 'The owner asked to know when it is done, and it is.' : 'The owner asked to know when it needs them, and it does.', inputs });
     }
   }
-  // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-  // The belled tasks' pushes (domain.mjs bellStep), diffed against data/bell-stages.json, each pushed urgent under
-  // reminder-<key>, so a newer stage replaces an older one on the phone, unseen as bellStep marks. Done ends the bell
-  // (cards.mjs endReminder) before its last push, or with none when the owner's own Done closed the task, its earlier
-  // push withdrawn (hub/push.mjs withdraw).
+  // [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
+  // The belled tasks' pushes (bellStep), diffed against data/bell-stages.json, each under its task's tag. Done ends the
+  // bell before its last push, or with none when the owner's own Done closed the task, its earlier push withdrawn
+  // (hub/push.mjs withdraw). → the keys pushed for an event a reminder waits on too
   async function pushBells(items, actions) {
     const file = path.join(data, 'bell-stages.json');
     const seen = await readJSON(file, {});
     const step = bellStep(items, actions, seen);
-    for (const key of step.quiet) await endReminder(here, key, 'ended');
-    if (step.quiet.length) await withdraw(step.quiet.map((key) => `reminder-${key}`), route);
+    for (const key of step.quiet) await endReminder(here, key, 'bell', 'ended');
+    if (step.quiet.length) await withdraw(step.quiet.map(pushTag), route);
     for (const push of step.pushes) {
-      if (push.last) await endReminder(here, push.key, 'sent');
-      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${push.key}`, urgent: true, unseen: push.unseen },
-        { key: push.key, reason: "The owner's bell is on this task, and its stage changed.", inputs: { when: EVERY_STAGE, was: seen[push.key] ?? null } });
+      if (push.stage === 'done') await endReminder(here, push.key, 'bell', 'sent');
+      await sendOwnPush({ kind: 'bell', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: pushTag(push.key), unseen: push.unseen },
+        { key: push.key, reason: "The owner's bell is on this task, and it changed.", inputs: { stage: push.stage, was: seen[push.key] ?? null } });
     }
     if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await writeJSON(file, step.seen, { told: false });
+    return new Set(step.pushes.filter((p) => ['done', 'question', 'action'].includes(p.stage)).map((p) => p.key));
   }
   async function pushActions() {
     const built = await sharedBoard();

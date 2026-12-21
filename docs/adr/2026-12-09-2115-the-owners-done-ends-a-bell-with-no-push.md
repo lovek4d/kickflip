@@ -1,5 +1,7 @@
 # The owner's Done ends a bell with no push
 
+Superseded by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md), which keeps this rule.
+
 [A bell on a card pushes at every stage of its task](2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md)
 made Done the bell's last push: "<ref> landed" or "<ref> is done". When the owner taps Done themselves, that push tells
 them what they just did. Owner: "moving a task to done should remove it's bell along with the final notification that

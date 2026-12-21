@@ -1,5 +1,7 @@
 # A push goes out only when something waits on the owner, on the hub's schedule
 
+Superseded by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): actions push only on a belled task, and faults push nothing.
+
 A push is one of three kinds, and nothing else pushes:
 - **action**: a card's Action needed appears or changes. That is a question or prototype pick, manual steps, a reviewer's suggestion that needs the owner's call, a draft waiting on Ready, Merge, or an ask waiting on the owner's Done (the `actionOf` kinds in `board/domain.mjs`). A card whose action changes, such as a new question on a card already asking, pushes again under the card's tag, which replaces the notification on the device it reached and alerts again.
 - **prompt**: a background session's permission prompt or `AskUserQuestion` ([a background session's prompts and questions come to the phone](2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md)).

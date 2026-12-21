@@ -31,7 +31,7 @@ test("each answer of the hub page's and Hub settings' data, a save's included, i
   const stamps = [(await get('/_hub/api/hub')).stamp, (await get('/_hub/api/settings')).stamp];
   const saved = await (await post('/_hub/settings/auto-update', { auto_update: 'off' })).json();
   assert.equal(saved.update.auto, false, 'the save answers with the hub page’s own data');
-  stamps.push(saved.stamp, (await (await post('/_hub/settings/notifications', { set: 'weekends', value: 'on' })).json()).stamp, (await get('/_hub/api/hub')).stamp);
+  stamps.push(saved.stamp, (await (await post('/_hub/settings/notifications', { value: 'on' })).json()).stamp, (await get('/_hub/api/hub')).stamp);
   assert.ok(stamps[0] >= from);
   assert.deepEqual(stamps, [...new Set(stamps)].sort((a, b) => a - b));
 
@@ -48,7 +48,7 @@ test("each answer of the hub page's and Hub settings' data, a save's included, i
   };
   await heard('event: sidebar');
   text = '';
-  assert.equal((await post('/_hub/settings/notifications', { snooze: '2000-01-01T00:00:00.000Z' })).status, 400);
+  assert.equal((await post('/_hub/settings/nightly', { at: '25:00' })).status, 400);
   // A board's change goes down the same stream, so whatever the refusal sent would come before the save's.
   await post('/_hub/settings/auto-update', { auto_update: 'on' });
   await heard('event: hub');

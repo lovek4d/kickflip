@@ -511,7 +511,6 @@ test('a remembered match bypasses prompts and push, survives a hub restart, and 
   write(sessionFile, { sessionId: 's1', pid: process.pid, procStart, kind: 'bg' });
   write(web('prompts.json'), { prompts: {}, remembered: {} });
   write(web('push', 'subs.json'), [{ endpoint: 'https://unused.invalid/device', keys: {} }]);
-  write(web('settings.json'), { notifications: { on: true, weekends_off: false, snoozed_until: new Date(Date.now() + 86_400_000).toISOString() } });
   await startHub(t);
   await shopListens(1);
   const post = async (input) => (await (await fetch(`${base}/_hub/prompts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json());

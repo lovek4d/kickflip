@@ -44,7 +44,7 @@ test("the hub board's session failing on the login pushes once and holds until a
   assert.equal(a.sent.length, 1);
   assert.equal(a.sent[0][0].title, 'Claude is logged out: tap Reauth');
   assert.equal(a.sent[0][0].url, '/', "the hub page, whose Claude login row's Reauth logs it back in");
-  assert.equal(a.sent[0][1].kind, 'fault');
+  assert.equal(a.sent[0][1].kind, 'login');
   assert.equal((await run(NOW.getTime())).sent.length, 0);
   assert.deepEqual([...loggedOutRoutes(stateFile)], ['orch']);
   assert.equal(loggedOutEpisodes(stateFile).orch.since, NOW.toISOString(), 'its status line counts from here');
@@ -116,7 +116,7 @@ test('a login that runs out within a day pushes once that it runs out tomorrow, 
   const a = await check({ expires: at(30 * HOUR), now: new Date(NOW.getTime() + 7 * HOUR) });
   assert.deepEqual(a.pushed, ['login-expiry']);
   assert.equal(sent[0][0].title, "Claude's login runs out tomorrow");
-  assert.equal(sent[0][1].kind, 'action');
+  assert.equal(sent[0][1].kind, 'login');
   assert.deepEqual(a.loggedOut, []);
   await check({ expires: at(30 * HOUR), now: new Date(NOW.getTime() + 8 * HOUR) });
   assert.equal(sent.length, 1, 'once per expiry');
@@ -129,7 +129,7 @@ test('a passed expiry reads every board logged out under one push, with no faile
   await check({ expires: at(-HOUR) });
   const a = await check({ expires: at(-HOUR) });
   assert.deepEqual(a.loggedOut, ['login', 'orch']);
-  assert.deepEqual(sent.map(([m, o]) => [m.title, o.kind]), [["Claude's login ran out: tap Reauth", 'fault']]);
+  assert.deepEqual(sent.map(([m, o]) => [m.title, o.kind]), [["Claude's login ran out: tap Reauth", 'login']]);
   assert.deepEqual([...loggedOutRoutes(stateFile)], ['login', 'orch']);
   assert.deepEqual(JSON.parse(fs.readFileSync(loginFile, 'utf8')), { expires_at: at(-HOUR), seen_at: null });
 });

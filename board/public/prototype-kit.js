@@ -93,7 +93,7 @@
     hub: () => ({
       usage: fake.usage(),
       hub: { tone: 'ok', word: 'healthy', detail: '3 of 3 sites up' },
-      settings: [['notifications', 'Notifications', 'Pushes on · Off on weekends · This device on'], ['nightly', 'Overnight work', '2:00am'],
+      settings: [['notifications', 'Notifications', 'Pushes on · This device on'], ['nightly', 'Overnight work', '2:00am'],
         ['codex', 'Codex share', 'Auto'], ['rules', 'Rules for every board', '1 rule'], ['closed', 'Closed boards', 'No closed boards']],
     }),
     items: () => [

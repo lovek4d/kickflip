@@ -53,19 +53,19 @@ test('a wait needs the orchestrator unless it is limbo or in another hand', () =
 test('a board with nothing waiting and no session running stays without an orchestrator, and ends any outage it had', async () => {
   const step = (entry, more = {}) => orchestratorStep(entry, { listening: false, live: false, waiting: false, counts: { 'data/events.jsonl': 0 }, now: T0, ...more });
   assert.deepEqual(await step(undefined), { action: 'none', entry: null });
-  assert.deepEqual(await step({ down_since: ago(MIN), started_at: ago(MIN), error: 'claude --bg failed', pushed_at: ago(0) }), { action: 'none', entry: null });
+  assert.deepEqual(await step({ down_since: ago(MIN), started_at: ago(MIN), error: 'claude --bg failed', lost_at: ago(0) }), { action: 'none', entry: null });
 });
 
-test('a wait starts a board none listens on at once, once per outage, and one that does not come back pushes once', async () => {
+test('a wait starts a board none listens on at once, once per outage, and one that does not come back is lost once', async () => {
   const counts = { 'data/events.jsonl': 3 };
   const step = (entry, ms, more = {}) => orchestratorStep(entry, { listening: false, live: false, waiting: true, counts, now: T0 + ms, ...more });
   const first = await step(undefined, 0);
   assert.deepEqual([first.action, first.deaf, first.entry], ['start', false, { down_since: NOW.toISOString(), mark: counts, started_at: NOW.toISOString() }]);
   assert.equal((await step(first.entry, MIN)).action, 'none', 'one start per outage');
   const late = await step(first.entry, COMEBACK_WAIT);
-  assert.deepEqual([late.action, late.entry.pushed_at], ['push', new Date(T0 + COMEBACK_WAIT).toISOString()]);
-  assert.equal((await step(late.entry, COMEBACK_WAIT + MIN)).action, 'none', 'one push');
-  assert.equal((await step({ ...first.entry, error: 'no folder' }, 15_000)).action, 'push', 'a failed start pushes at once');
+  assert.deepEqual([late.action, late.entry.lost_at], ['lost', new Date(T0 + COMEBACK_WAIT).toISOString()]);
+  assert.equal((await step(late.entry, COMEBACK_WAIT + MIN)).action, 'none', 'lost once');
+  assert.equal((await step({ ...first.entry, error: 'no folder' }, 15_000)).action, 'lost', 'a failed start is lost at once');
   assert.deepEqual(await step(late.entry, COMEBACK_WAIT + MIN, { listening: true }), { action: 'none', entry: null }, 'listening ends the outage');
 });
 
@@ -90,9 +90,9 @@ test("a deaf session is stopped and started only once it idles and has been deaf
   assert.deepEqual([quiet.action, quiet.entry.deaf_since], ['none', NOW.toISOString()], 'nothing waits: left alone, still counted deaf');
 });
 
-test('a session that ran deaf and stopped after its failed start pushed starts a new outage, and one still waiting to come back keeps its record', async () => {
+test('a session that ran deaf and stopped after its failed start was lost starts a new outage, and one still waiting to come back keeps its record', async () => {
   const step = (entry, more = {}) => orchestratorStep(entry, { listening: false, live: false, waiting: true, counts: { 'data/events.jsonl': 1 }, now: T0, ...more });
-  const failed = { down_since: ago(10 * MIN), deaf_since: ago(10 * MIN), started_at: ago(8 * MIN), restarted: true, error: 'claude stop failed', pushed_at: ago(8 * MIN) };
+  const failed = { down_since: ago(10 * MIN), deaf_since: ago(10 * MIN), started_at: ago(8 * MIN), restarted: true, error: 'claude stop failed', lost_at: ago(8 * MIN) };
   assert.equal((await step(failed)).action, 'start');
   const pending = { down_since: ago(3 * MIN), deaf_since: ago(3 * MIN), started_at: ago(MIN), restarted: true };
   const kept = await step(pending);
@@ -120,10 +120,10 @@ test('the check starts each board a wait needs, one that never had a session inc
   const check = (ms = 0) => checkSessions({
     manifest, now: new Date(T0 + ms), live: () => new Map(), listening: () => false, waits: (b) => waits[b.route],
     start: async (route, options) => { started.push([route, options]); if (route === 'broken') throw new Error('claude --bg failed (1): no auth'); return { fresh: route === 'fresh' }; },
-    push: async () => {}, gateOf: () => ({ state: 'normal' }),
+    gateOf: () => ({ state: 'normal' }),
   });
   const out = await check();
-  assert.deepEqual(out, { started: ['shop', 'fresh'], restarted: [], stopped: [], pushed: [], failed: ['broken: could not start its orchestrator (claude --bg failed (1): no auth)'] });
+  assert.deepEqual(out, { started: ['shop', 'fresh'], restarted: [], stopped: [], lost: [], failed: ['broken: could not start its orchestrator (claude --bg failed (1): no auth)'] });
   assert.deepEqual(started.map(([route, o]) => [route, o.deaf, o.mark]), ['shop', 'fresh', 'broken'].map((route) => [route, false, { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 }]));
   const audited = (route) => readAudit(path.join(manifest.sites[route].dir, 'data', 'audit.jsonl'), { now: NOW }).map((e) => [e.call, e.result, e.reason]);
   assert.deepEqual(audited('shop'), [['session-start', 'resumed', 'A wait needed the orchestrator while none listened.']]);
@@ -133,38 +133,26 @@ test('the check starts each board a wait needs, one that never had a session inc
   assert.equal((await check(MIN)).started.length, 0, 'one start per outage');
 });
 
-test("the check stops a running deaf session through the start, logs it to auto-restarts.jsonl, and pushes when it doesn't come back", async () => {
+test("the check stops a running deaf session through the start, logs it to auto-restarts.jsonl, and records it lost when it doesn't come back", async () => {
   const manifest = setup(['deaf']);
   fs.rmSync(path.dirname(autoRestartsFile()), { recursive: true, force: true });
   const started = [];
-  const pushed = [];
   let listening = false;
   const check = (ms) => checkSessions({
     manifest, now: new Date(T0 + ms), live: () => new Map([['s-deaf', { pid: 1, kind: 'bg', status: 'idle' }]]), listening: () => listening,
     waits: () => [wait('intake')], start: async (route, o) => { started.push([route, o.deaf]); return { fresh: false }; },
-    held: async () => null, push: async (msg) => { pushed.push([msg.title, msg.body]); }, gateOf: () => ({ state: 'normal' }),
+    held: async () => null, gateOf: () => ({ state: 'normal' }),
   });
   await check(0);
   assert.deepEqual((await check(RESTART_AFTER)).restarted, ['deaf']);
   assert.deepEqual(started, [['deaf', true]]);
-  await check(RESTART_AFTER + COMEBACK_WAIT);
-  assert.deepEqual(pushed, [["Deaf's orchestrator didn't come back", "The hub restarted it because it wasn't listening, and it still isn't."]]);
+  assert.deepEqual((await check(RESTART_AFTER + COMEBACK_WAIT)).lost, ['deaf']);
+  assert.ok(read(web('resume-state.json')).deaf.lost_at);
+  const last = readAudit(path.join(manifest.sites.deaf.dir, 'data', 'audit.jsonl'), { now: NOW }).at(-1);
+  assert.deepEqual([last.call, last.result, last.reason], ['session-restart', 'not back', "Its session runs but hasn't launched its watcher."]);
   listening = true;
   await check(RESTART_AFTER + COMEBACK_WAIT + MIN);
   assert.deepEqual(readRestarts({ now: NOW }).map((e) => [e.board, e.outcome]), [['deaf', 'restarted'], ['deaf', 'not back']]);
-});
-
-test("a board whose orchestrator's last turn failed on the login pushes that the login expired", async () => {
-  const manifest = setup(['shop']);
-  const pushed = [];
-  const check = (ms) => checkSessions({
-    manifest, now: new Date(T0 + ms), live: () => new Map(), listening: () => false, waits: () => [wait('intake')],
-    start: async () => ({ fresh: false }), loginFailed: (board) => board.route === 'shop',
-    push: /** @type {any} */ (async (msg) => { pushed.push([msg.title, msg.body, msg.url]); }), gateOf: () => /** @type {any} */ ({ state: 'normal' }),
-  });
-  await check(0);
-  await check(COMEBACK_WAIT);
-  assert.deepEqual(pushed, [["Shop's orchestrator didn't come back", "Claude's login expired: tap Reauth on the hub page", '/']]);
 });
 
 test('a logged-out board starts nothing however many wakes queue, and a login resumes it with one prompt', async () => {
@@ -174,7 +162,7 @@ test('a logged-out board starts nothing however many wakes queue, and a login re
   const check = (ms) => checkSessions({
     manifest, now: new Date(T0 + ms), live: () => new Map([['s-deaf', { pid: 1, kind: 'bg', status: 'idle' }]]), listening: () => false,
     waits: () => [wait('intake')], start: async (route, o) => { started.push([route, o.deaf]); return { fresh: false }; }, held: async () => null,
-    loggedOut, push: /** @type {any} */ (async () => {}), gateOf: () => /** @type {any} */ ({ state: 'normal' }),
+    loggedOut, gateOf: () => /** @type {any} */ ({ state: 'normal' }),
   });
   for (const ms of [0, RESTART_AFTER, COMEBACK_WAIT, 60 * MIN, 90 * MIN]) await check(ms);
   assert.deepEqual(started, [], 'no wake queues a prompt while logged out');
@@ -199,7 +187,7 @@ test('the check stops a listening orchestrator idle past its prompt cache, and t
     manifest, now: NOW, live: () => new Map([['s-shop', { status: 'idle' }], ['s-busy', { status: 'busy' }]]),
     listening: () => listening, waits: () => waits, lastTurn: () => T0 - 2 * CACHE_TTL,
     stop: async (b) => { stopped.push(b.route); }, start: async (route) => { started.push(route); return { fresh: true }; },
-    push: async () => {}, gateOf: () => ({ state: 'normal' }),
+    gateOf: () => ({ state: 'normal' }),
   });
   assert.deepEqual((await check()).stopped, ['shop']);
   assert.deepEqual(started, []);
@@ -207,16 +195,16 @@ test('the check stops a listening orchestrator idle past its prompt cache, and t
   assert.deepEqual([audit.call, audit.result, audit.reason], ['session-stop', 'stopped', 'Idle 120 minutes, its prompt cache lapsed; the next wait starts it fresh.']);
   listening = false;
   waits = [wait('reply')];
-  const after = await checkSessions({ manifest, now: NOW, live: () => new Map(), listening: () => false, waits: () => waits, start: async (route) => { started.push(route); return { fresh: true }; }, push: async () => {}, gateOf: () => ({ state: 'normal' }) });
+  const after = await checkSessions({ manifest, now: NOW, live: () => new Map(), listening: () => false, waits: () => waits, start: async (route) => { started.push(route); return { fresh: true }; }, gateOf: () => ({ state: 'normal' }) });
   assert.deepEqual(after.started, ['shop', 'busy']);
 });
 
-test("while ps can't answer, nothing starts, stops or pushes and the outage is kept; a start that couldn't tell is tried again", async () => {
+test("while ps can't answer, nothing starts or stops and the outage is kept; a start that couldn't tell is tried again", async () => {
   const manifest = setup(['unknown']);
   const outage = { unknown: { down_since: ago(MIN), mark: { 'data/events.jsonl': 0 } } };
   write(web('resume-state.json'), outage);
-  const nobody = { start: async () => assert.fail('started'), stop: async () => assert.fail('stopped'), push: async () => assert.fail('pushed'), waits: () => [wait('intake')] };
-  assert.deepEqual(await checkSessions({ manifest, live: () => null, listening: () => false, ...nobody }), { started: [], restarted: [], stopped: [], pushed: [], failed: [] });
+  const nobody = { start: async () => assert.fail('started'), stop: async () => assert.fail('stopped'), waits: () => [wait('intake')] };
+  assert.deepEqual(await checkSessions({ manifest, live: () => null, listening: () => false, ...nobody }), { started: [], restarted: [], stopped: [], lost: [], failed: [] });
   assert.deepEqual(read(web('resume-state.json')), outage);
   const unknown = Object.assign(new Error('unknown'), { reason: 'unknown' });
   const tried = await checkSessions({ manifest, live: () => new Map(), listening: () => false, ...nobody, start: async () => { throw unknown; }, gateOf: () => ({ state: 'normal' }) });
@@ -229,10 +217,10 @@ test('outages are kept and started once for routes named after object properties
   const manifest = setup(routes);
   const started = [];
   const check = (ms, listening = false) => checkSessions({ manifest, now: new Date(T0 + ms), live: () => new Map(), listening: () => listening,
-    waits: () => [wait('intake')], start: async (route) => { started.push(route); return {}; }, push: async () => {}, gateOf: () => ({ state: 'normal' }) });
+    waits: () => [wait('intake')], start: async (route) => { started.push(route); return {}; }, gateOf: () => ({ state: 'normal' }) });
   assert.deepEqual((await check(0)).started, routes);
   assert.deepEqual((await check(1000)).started, []);
-  assert.deepEqual((await check(COMEBACK_WAIT)).pushed, routes);
+  assert.deepEqual((await check(COMEBACK_WAIT)).lost, routes);
   await check(COMEBACK_WAIT + 1000, true);
   assert.deepEqual(read(web('resume-state.json')), {});
   clearOutage('__proto__');

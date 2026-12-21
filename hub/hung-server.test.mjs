@@ -26,7 +26,7 @@ http.createServer((req, res) => res.end('ok')).listen(Number(process.env.PORT), 
   return { dir };
 }
 
-test("a board server that is up but hasn't answered for a minute restarts once no builder is open, once per outage, logged, and pushes only when it doesn't come back", async (t) => {
+test("a board server that is up but hasn't answered for a minute restarts once no builder is open, once per outage, logged, with a line in the hub's log when it doesn't come back", async (t) => {
   const signals = await serverSignals(t);
   const { dir } = await shopSite(signals.args);
   const builder = path.join(dir, 'data', 'agents', 'A1.json');
@@ -64,7 +64,7 @@ test("a board server that is up but hasn't answered for a minute restarts once n
   assert.notEqual(await restarted(1), first);
   assert.deepEqual(readRestarts({ now: new Date(clock.ms) }).map((e) => [e.board, e.what, e.why, e.outcome]), [['shop', 'server', 'not answering', 'restarted']]);
 
-  // The new server doesn't answer either: one restart per outage, then one push once it hasn't come back.
+  // The new server doesn't answer either: one restart per outage, then one log line once it hasn't come back.
   await pass();
   clock.ms += 2 * 60_000;
   await pass();

@@ -2,8 +2,8 @@
 // settingsView's words from GET /_hub/api/settings. Linear's key and Slack open the same modal from the button on their Integrations rows (view-hub.js),
 // with no summary row of their own ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)); Slack's
 // says how Claude's Slack connector answers the hub, with Retry, posting to /_hub/settings/slack-retry, while the Slack poll
-// is backed off, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
-// The Reminders row
+// is backed off, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Push notifications posts to
+// /_hub/settings/notifications. The Reminders row
 // opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
 // nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
 // a key's save to land. The rules editor saves through POST /_hub/settings/rules
@@ -21,24 +21,17 @@
   // The last data, which a return to the view paints at once.
   let last = null;
   const { esc } = HubUI;
-  const ACTION = '/_hub/settings/notifications';
 
   const { durationPicker } = HubKit;
   // Pause hub (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md), gray as every paused status.
   const pauseRow = (p) => durationPicker({ id: 'pauseHub', title: 'Pause hub', icon: HubUI.tile('pause', 'var(--color-quiet)'),
     action: '/_hub/settings/hub-pause', name: 'pause', choices: p.choices, on: p.on, button: 'Resume' });
-  const snoozeRow = (d) => durationPicker({ id: 'snooze', title: 'Snooze', icon: HubUI.tile('snooze', '#a855f7'), action: ACTION, name: 'snooze',
-    choices: d.snooze?.choices, on: d.snoozed, button: 'End' });
-  // The on/off, snooze and weekend rows (docs/adr/2026-10-29-1639-notifications-can-be-off-snoozed-or-off-on-weekends.md).
   function notificationRows(d) {
     const { tile } = HubUI;
-    const toggle = ({ icon, set, title, checked, attrs = '' }) => `<form class="row field" method="post" action="${ACTION}"><input type="hidden" name="set" value="${set}">${icon}<label class="body"><span class="text"><span class="title">${title}</span></span><input type="checkbox" name="value" value="on" class="toggle"${attrs}${checked ? ' checked' : ''}></label></form>`;
-    const onRow = toggle({ icon: tile('power', d.on.on ? '#22c55e' : '#6b7280'), set: 'on', title: 'Push notifications', checked: d.on.on,
-      attrs: ` id="notifyOn" data-confirm="${esc(d.on.confirm)}"` });
-    const weekendRow = toggle({ icon: tile('calendar', 'var(--color-quiet)'), set: 'weekends', title: 'Off on weekends', checked: d.weekends.on, attrs: ' data-submit' });
+    const onRow = `<form class="row field" method="post" action="/_hub/settings/notifications">${tile('power', d.on.on ? '#22c55e' : '#6b7280')}<label class="body"><span class="text"><span class="title">Push notifications</span></span><input type="checkbox" name="value" value="on" class="toggle" id="notifyOn" data-confirm="${esc(d.on.confirm)}"${d.on.on ? ' checked' : ''}></label></form>`;
     const reminders = d.reminders.summary ? `<span class="sub">${esc(d.reminders.summary)}</span>` : '';
     const remindersRow = `<button type="button" class="row" data-reminders-open aria-haspopup="dialog">${tile('clock', 'var(--color-info)')}<span class="body"><span class="text"><span class="title">Reminders</span>${reminders}</span><span class="chev" aria-hidden="true">›</span></span></button>`;
-    return `${onRow}\n${snoozeRow(d)}\n${weekendRow}\n${remindersRow}`;
+    return `${onRow}\n${remindersRow}`;
   }
 
   // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md
@@ -231,7 +224,7 @@
         const summaries = {
           pause: last.pause.summary,
           devices: devices ? `${devices.devices.length} signed in${devices.blocked.length ? ` · ${devices.blocked.length} blocked` : ''}` : devicesOffline ? 'Offline' : 'Loading…',
-          notifications: [last.on.on ? 'Pushes on' : 'Pushes off', last.snoozed?.summary, last.weekends.on ? 'Off on weekends' : '', deviceSummary()].filter(Boolean).join(' · '),
+          notifications: [last.on.on ? 'Pushes on' : 'Pushes off', deviceSummary()].filter(Boolean).join(' · '),
           nightly: last.nightly.summary,
           rules: last.rules.length ? `${last.rules.length} rule${last.rules.length === 1 ? '' : 's'}` : 'None yet',
           reviewers: HubReviewers.summary(last.reviewers),

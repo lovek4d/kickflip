@@ -86,10 +86,7 @@
 //                     endpoint}) into the push log (push.mjs reportPush)
 //   The forms below answer the view's JSON when the request accepts application/json, and redirect back with a 303
 //   otherwise:
-//   /_hub/settings/notifications POST set=on|weekends with value=on (absent for off), or snooze=<push.mjs
-//                     setNotifications choice | off> → /_hub/api/settings's JSON, or 400 {error} when refused
-//                     (303 to ?refused=snooze). Custom posts a UTC ISO date-time; durationEnd refuses an end not
-//                     after now or more than 30 days on.
+//   /_hub/settings/notifications POST value=on (else off) → push notifications on or off, and /_hub/api/settings's JSON
 //   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Notifications › Reminders (its Cancel)
 //   /_hub/settings/keep-awake POST keep_awake=on (else off) → /_hub/api/hub's JSON, or 409 {error} off macOS (awake.mjs)
 //   /_hub/settings/auto-update POST auto_update=on (else off) → /_hub/api/hub's JSON; stored as autoUpdate: false
@@ -202,8 +199,8 @@
 // no `cmd` runs its own server: the hub only probes it, and it reads Down while nothing answers
 // (docs/adr/2026-11-01-1446-a-page-joins-without-a-session.md). Every minute while the owner is present and every 5
 // while away (schedule.mjs nextCheckAt, presence.mjs ownerTracker), and once a minute after it starts, it checks
-// GitHub (github.mjs), fetches and pulls each board's repo, checks each auto-review board's incoming PRs (incoming.mjs), pushes once for each board that is deaf (boards.mjs
-// checkListening, listenState), then sends the queued pushes unless schedule.mjs heldUntil holds them;
+// GitHub (github.mjs), fetches and pulls each board's repo, checks each auto-review board's incoming PRs (incoming.mjs), records each board that is deaf (boards.mjs
+// checkListening, listenState), then sends the queued pushes;
 // one poll never overlaps another, and coming back from away runs one at once
 // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). At the nightly
 // time it wakes each board (github.mjs sendWakes) and runs its tests on main (nightly-suite.mjs), each job unless off
@@ -218,7 +215,7 @@
 // Every 15 seconds it runs the one start flow (sessions.mjs checkSessions;
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md): a board none listens on gets an
 // orchestrator once a wait needs one, a deaf session is stopped first, an orchestrator idle past its prompt cache is
-// stopped, and one that doesn't come back pushes once; restarts of a deaf session and of a board server up but not
+// stopped, and one that doesn't come back is recorded lost; restarts of a deaf session and of a board server up but not
 // answering are logged to auto-restarts.jsonl. It also drops pending prompts whose hook has gone (prompts.mjs expired).
 // It runs caffeinate -s while Keep awake is on; one a stopped hub left, the next takes over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
@@ -253,8 +250,8 @@ import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrc
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedWithoutBoard } from './prompts.mjs';
-import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
-import { capital, hubView, nextStamp, settingsView, SNOOZE_REFUSED } from './views.mjs';
+import { checkEvery, nextCheckAt } from './schedule.mjs';
+import { hubView, nextStamp, settingsView } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -712,9 +709,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md
   // A board server that is up but hasn't answered HTTP (answers) for HUNG_AFTER is restarted, once per outage, unless
-  // auto-restarts.mjs restartHeld holds it. p.hung {since, held?, restartedAt?, pushed?} lasts until the server answers again;
-  // one that hasn't SERVER_COMEBACK after its restart pushes the owner once. Each restart and whether it brought the
-  // server back go to auto-restarts.jsonl.
+  // auto-restarts.mjs restartHeld holds it. p.hung {since, held?, restartedAt?, lost?} lasts until the server answers again;
+  // one that hasn't SERVER_COMEBACK after its restart is lost. Each restart and whether it brought the server back go to
+  // auto-restarts.jsonl.
   const HUNG_AFTER = 60_000;
   const SERVER_COMEBACK = 2 * 60_000;
   const HUNG = 'not answering';
@@ -723,19 +720,15 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const answered = asked && await answers(site.port);
     const restartedAt = p.hung?.restartedAt;
     if (answered) {
-      if (restartedAt && !p.hung.pushed) logRestart({ board: route, what: 'server', why: HUNG, outcome: 'back' }, { now: new Date(clock()) });
+      if (restartedAt && !p.hung.lost) logRestart({ board: route, what: 'server', why: HUNG, outcome: 'back' }, { now: new Date(clock()) });
       p.hung = null;
       return;
     }
     if (restartedAt) {
-      if (p.hung.pushed || clock() - restartedAt < SERVER_COMEBACK) return;
-      p.hung.pushed = true;
+      if (p.hung.lost || clock() - restartedAt < SERVER_COMEBACK) return;
+      p.hung.lost = true;
       logRestart({ board: route, what: 'server', why: HUNG, outcome: 'not back' }, { now: new Date(clock()) });
       log(`${route} still doesn't answer after the hub restarted it`);
-      const title = site.title || route;
-      try {
-        await deliver({ title: `${title}'s server didn't come back`, body: `The hub restarted it because it stopped answering, and it still doesn't. See kickflip logs ${route}.`, url: '/_hub/', tag: `server-${route}` }, { kind: 'fault', immediate: true, at: new Date(clock()) });
-      } catch (e) { log(`${route}: could not push that its server didn't come back (${e.message})`); }
       return;
     }
     if (!asked) { p.hung = null; return; }
@@ -795,7 +788,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const startedAt = new Date();
     polls.startedAt = startedAt.getTime();
     polls.running = track((async () => {
-      const settings = readSettings();
       let result;
       // checked.json's minutes are the away cadence's, the longest the next check can take, so a quiet page never reads late.
       try { result = await checkGitHub({ every: checkEvery({ present: false, remaining: polls.remaining }), manifest: loadManifest() }); }
@@ -815,13 +807,13 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         polls.ticketErrorLoggedAt = clock();
         log(`ticket check: ${result.tickets.failed.length} step${result.tickets.failed.length === 1 ? '' : 's'} failed, first: ${result.tickets.failed[0]} (logged at most hourly)`);
       }
-      try { result.deaf = await checkListening({ manifest: loadManifest() }); }
-      catch (e) { result.deaf = { pushed: [], failed: [e.message] }; }
-      if (result.deaf.pushed.length || result.deaf.failed.length) log(`not listening: pushed ${result.deaf.pushed.join(', ') || 'none'}${result.deaf.failed.length ? `; ${result.deaf.failed.join('; ')}` : ''}`);
+      try {
+        result.deaf = checkListening({ manifest: loadManifest() });
+        if (result.deaf.length) log(`not listening: ${result.deaf.join(', ')}`);
+      } catch (e) { log('listening check failed:', e.message); }
       try { recordLinkFaults(loadManifest()); } catch (e) { log('could not record link faults:', e.message); }
       result.flushed = null;
-      result.held = heldUntil(startedAt, settings) !== null;
-      if (flush && !result.held) {
+      if (flush) {
         try {
           const r = await flushQueue();
           if (r) { result.flushed = { count: r.count, sent: r.sent, ok: r.ok }; log(`push queue: sent ${r.sent} of ${r.count} queued`); }
@@ -892,7 +884,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     // fresh orchestrator gets the poll its own join used to ask for, not waited on.
     sessionCheck.running = checkSessions({ manifest: loadManifest(), poll: () => runPoll({ flush: false }).catch((e) => log('poll failed:', e.message)) }).then((r) => {
       const named = (list) => list.join(', ') || 'none';
-      if (r.started.length || r.restarted.length || r.stopped.length || r.pushed.length || r.failed.length) log(`sessions: started ${named(r.started)}; restarted ${named(r.restarted)}; stopped idle ${named(r.stopped)}; pushed ${named(r.pushed)}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
+      if (r.started.length || r.restarted.length || r.stopped.length || r.lost.length || r.failed.length) log(`sessions: started ${named(r.started)}; restarted ${named(r.restarted)}; stopped idle ${named(r.stopped)}; not back ${named(r.lost)}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
     }).catch((e) => log('session check failed:', e.message))
       .then(() => checkLoggedOut({ manifest: loadManifest() })).then((r) => {
         if (r.pushed.length || r.failed.length) log(`logged out: pushed ${r.pushed.join(', ') || 'none'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
@@ -1186,8 +1178,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }
     const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, mainRedRoutes(), heardSince)
       .map((s) => heldSite(s, gate.state === 'paused', pausedBoards.get(s.route) ?? null));
-    const settings = readSettings();
-    const held = hold(now, settings);
     const data = {
       code: code.running ?? null,
       version: VERSION,
@@ -1196,7 +1186,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       starting,
       usage: readUsage({ codexShare: readCodexShare(readCodex()), pauseAt: gate.pause_at }),
       pause: sidebarPause(gate, now.getTime()),
-      notifications: !held ? { state: 'on', text: 'On' } : held.why === 'off' ? { state: 'off', text: 'Off' } : { state: 'held', text: capital(holdLine(held, now)) },
+      notifications: readSettings().notifications.on ? { state: 'on', text: 'On' } : { state: 'off', text: 'Off' },
       away: !owner.state().present,
     };
     return { data, rows, code };
@@ -1316,7 +1306,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return {
       stamp,
       ...hubView({
-        now, st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
+        st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
         code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), landTests: readLandTests(), testMinutes: readTestMinutes(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
         routed: await routedRows({ manifest: loadManifest() }),
       }),
@@ -1604,18 +1594,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const results = await sendAll({ title: 'Claude', body: 'Test notification from the hub.', url: '/', tag: 'hub-test' });
       return sendJSON(200, { sent: results.filter((r) => r.status >= 200 && r.status < 300).length, results });
     }
-    // set=on|weekends with value=on (absent for off), or snooze=<push.mjs setNotifications choice | off>.
     if (p === '/_hub/settings/notifications' && req.method === 'POST') {
-      const f = new URLSearchParams(await readBody(req));
-      const set = f.get('set');
-      const change = set === 'on' ? { on: f.get('value') === 'on' } : set === 'weekends' ? { weekends_off: f.get('value') === 'on' } : f.has('snooze') ? { snooze: f.get('snooze') } : null;
-      const bad = 'Pass set=on or set=weekends with value=on, or snooze.';
-      if (!change) return json ? sendJSON(400, { error: bad }) : send(400, 'text/plain; charset=utf-8', bad);
-      let r;
-      try { r = await setNotifications(change); } catch (e) {
-        if (e.status !== 400) throw e;
-        return json ? sendJSON(400, { error: SNOOZE_REFUSED }) : redirect(res, '/_hub/?refused=snooze#notifications');
-      }
+      const r = await setNotifications(new URLSearchParams(await readBody(req)).get('value') === 'on');
       if (r.dropped) log(`notifications off: dropped ${r.dropped} queued push${r.dropped === 1 ? '' : 'es'}`);
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
     }
@@ -1807,7 +1787,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (!rec.route) logStartPrompt(input);
       await noteRefusal(input);
       log(`prompt ${rec.id}: ${rec.route ? `/${rec.route}` : rec.cwd} ${rec.tool}${rec.action ? ` (${rec.action})` : ''}`);
-      track(deliver(pushOf(rec), { kind: 'prompt', immediate: true }).catch((e) => log(`prompt ${rec.id}: push failed: ${e.message}`)));
+      track(deliver(pushOf(rec), { kind: 'prompt' }).catch((e) => log(`prompt ${rec.id}: push failed: ${e.message}`)));
       return sendJSON(200, { id: rec.id, deadline: rec.deadline });
     }
     if (p === '/_hub/permission-denied' && req.method === 'POST') {

@@ -85,11 +85,11 @@ function slackParts(now) {
   }).formatToParts(now).map(({ type, value }) => [type, value]));
 }
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-// ~/.claude/kickflip/slack-call.json {answered_at?, read_at?, failed_at?, error?, down_since?, pushed_at?, misses?}: how
+// ~/.claude/kickflip/slack-call.json {answered_at?, read_at?, failed_at?, error?, down_since?, misses?}: how
 // the hub's Slack calls go, which Hub › Integrations › Slack shows: answered_at, the last call the connector answered;
 // read_at, the last that read the owner's DMs; failed_at and error, the last that failed, kept until one answers again;
-// down_since, the first failure since a call answered, pushed_at, when that outage was pushed, and misses, the calls
-// since then that answered unreachable: all three cleared by an answer.
+// down_since, the first failure since a call answered, and misses, the calls since then that answered unreachable: both
+// cleared by an answer.
 const callFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'slack-call.json');
 // → the status above
 export const slackStatus = (home) => read(callFile(home));
@@ -102,20 +102,13 @@ export function recordSlackCall({ at, read: readDMs, error, miss }) {
     : { answered_at: at, ...(readDMs ? { read_at: at } : was.read_at ? { read_at: was.read_at } : {}) });
 }
 // [The Slack poll backs off while the connector is unreachable](../docs/adr/2026-12-14-1338-the-slack-poll-backs-off-while-the-connector-is-unreachable.md)
-export const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
 const BACKOFF_AFTER = 3;
 const SLOWEST_MS = 15 * 60 * 1000;
-// → when the backed-off poll next calls, a time in ms, or null while it calls at the usual pace. An outage not yet
-// pushed is called again no later than its push is due.
-export function slackNextTry({ misses = 0, failed_at, down_since, pushed_at }) {
+// → when the backed-off poll next calls, a time in ms, or null while it calls at the usual pace.
+export function slackNextTry({ misses = 0, failed_at }) {
   if (misses < BACKOFF_AFTER) return null;
-  const last = Date.parse(failed_at);
-  const due = last + Math.min(SLACK_EVERY * 2 ** (misses - BACKOFF_AFTER + 1), SLOWEST_MS);
-  const pushDue = Date.parse(down_since) + DOWN_PUSH_AFTER_MS;
-  return !pushed_at && pushDue > last ? Math.min(due, pushDue) : due;
+  return Date.parse(failed_at) + Math.min(SLACK_EVERY * 2 ** (misses - BACKOFF_AFTER + 1), SLOWEST_MS);
 }
-// Records that the outage in progress was pushed at `at`.
-export const recordSlackPush = (at) => writeCallStatus({ ...slackStatus(), pushed_at: at });
 function writeCallStatus(next) {
   fs.mkdirSync(path.dirname(callFile()), { recursive: true });
   fs.writeFileSync(callFile(), JSON.stringify(next, null, 2) + '\n');

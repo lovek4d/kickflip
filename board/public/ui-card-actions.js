@@ -49,23 +49,23 @@
   // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
   const cardBumpItem = (key, bumped, sending = false) => `<button type="button" role="menuitem" ${bumpAttrs(key, bumped, sending)}>${BUMP}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
-  // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-  // A task's reminder (its remindWhen) as a lit bell on its card row, before the "…": blue and filled, labelled with the
-  // one event an orchestrator's reminder waits on, bare for the owner's bell (every-stage), which pushes at every stage. Its
-  // tap (app-cards.js) sends card-bell {key, on: false}, taking off whichever it is. A card with none draws no bell.
+  // [A bell pushes every change on its task, and little else pushes](docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
+  // A task's bell or reminder (its bell, its remindWhen) as a lit bell on its card row, before the "…": blue and filled,
+  // bare for the owner's bell, else labelled with the one event the reminder waits on. Its tap (app-cards.js) sends
+  // card-bell {key, on: false}, taking off both. A card with neither draws no bell.
   const BELL = iconText('bell', 'current', '');
   const BELL_EVENTS = { done: "when it's done", 'needs-you': 'when it needs you' };
   const bellButton = (it) => {
-    if (!it.remindWhen) return '';
-    const label = BELL_EVENTS[it.remindWhen];
+    if (!it.bell && !it.remindWhen) return '';
+    const label = !it.bell && BELL_EVENTS[it.remindWhen];
     const words = `Bell on${label ? ` · ${label}` : ''} · tap to cancel`;
     return `<button type="button" class="ghost icon card-bell" data-card-bell="${esc(it.key)}" data-on aria-label="${esc(words)}" title="${esc(words)}">${BELL}${label ? `<span class="card-bell-label">${esc(label)}</span>` : ''}</button>`;
   };
-  // The menu's Notify me sets the owner's bell on a card not Done; on a card with a reminder it reads checked, Stop
-  // notifying me, and takes it off as the lit bell does.
+  // The menu's Notify me sets the owner's bell on a card not Done; on a card with a bell or a reminder it reads checked,
+  // Stop notifying me, and takes them off as the lit bell does.
   const bellItem = (it) => {
-    if (it.lane === 'done' && !it.remindWhen) return '';
-    const on = Boolean(it.remindWhen);
+    const on = Boolean(it.bell || it.remindWhen);
+    if (it.lane === 'done' && !on) return '';
     return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
   };
   // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me

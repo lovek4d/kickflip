@@ -73,7 +73,7 @@ test('close and reopen retain the folder and complete manifest entry, close stop
     let starts = 0;
     await checkSessions({ live, waits: () => [{ kind: 'intake', since: new Date().toISOString() }], start: async () => { starts++; } });
     assert.equal(starts, 0, 'a closed board starts nothing');
-    write(web('resume-state.json'), { shop: { down_since: new Date().toISOString(), error: 'old', pushed_at: new Date().toISOString() } });
+    write(web('resume-state.json'), { shop: { down_since: new Date().toISOString(), error: 'old', lost_at: new Date().toISOString() } });
     const reopened = await reopenBoard('shop');
     assert.deepEqual(reopened, { route: 'shop', session: id });
     assert.deepEqual(readManifest().sites.shop, site);

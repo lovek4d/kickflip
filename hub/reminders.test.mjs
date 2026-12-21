@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeDevice } from './fake-device.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { flushQueue } from './push.mjs';
 import { addReminder, readReminders, sendDue, remindersFile, listReminders, cancelReminder } from './reminders.mjs';
 
 let home, device;
@@ -45,8 +46,7 @@ test('a reminder is stored on disk, so a restarted hub still sends it', async ()
   assert.equal(device.received.length, 1);
 });
 
-test('a reminder rings at night and through a snooze, but not while notifications are off', async () => {
-  settings({ notifications: { on: true, weekends_off: false, snoozed_until: at(600).toISOString() } });
+test('a reminder rings at night, but not while notifications are off', async () => {
   const night = new Date(2026, 10, 26, 23);
   await addReminder({ at: new Date(2026, 10, 26, 23, 5).toISOString(), text: 'lock up' }, { now: night, home });
   await run(new Date(2026, 10, 26, 23, 5));
@@ -58,15 +58,15 @@ test('a reminder rings at night and through a snooze, but not while notification
   assert.deepEqual(readReminders(home), []);
 });
 
-test('a reminder no device took stays for the next run', async () => {
+test('a reminder no device took waits in the push queue, and goes once from it', async () => {
   await addReminder({ at: '5m', text: 'later' }, { now: NOON, home });
   subscribe({ ...device.subscription, endpoint: 'https://gone.push.test/device' });
   await run(at(6));
-  assert.equal(readReminders(home).length, 1);
+  assert.deepEqual(readReminders(home), []);
   subscribe(device.subscription);
   await run(at(7));
-  assert.equal(device.received.length, 1);
-  assert.deepEqual(readReminders(home), []);
+  await flushQueue({ home, fetch });
+  assert.deepEqual(seen().map((m) => m.title), ['later']);
 });
 
 test('addReminder refuses empty text and a time that is not ahead or readable', async () => {
@@ -89,7 +89,7 @@ const itemsOf = (board) => JSON.parse(fs.readFileSync(path.join(board.dir, 'item
 
 test('the list holds every board\'s bells and when-reminders by board, and the hub\'s timed ones soonest first', async () => {
   const alpha = fileBoard('alpha', 'Alpha', [
-    { id: 'T-1', title: 'one', lane: 'progress', remind_when: 'every-stage' },
+    { id: 'T-1', title: 'one', lane: 'progress', bell: true },
     { id: 'T-2', title: 'two', lane: 'todo', remind_when: 'done' },
     { id: 'T-3', title: 'no reminder', lane: 'todo' },
   ]);
@@ -99,18 +99,18 @@ test('the list holds every board\'s bells and when-reminders by board, and the h
   await addReminder({ at: '30m', text: 'sooner' }, { now: NOON, home });
   const list = listReminders([alpha, beta, quiet], { home });
   assert.deepEqual(list.boards.map((b) => [b.route, b.title, b.rows.map((r) => [r.key, r.ref, r.title, r.when])]), [
-    ['alpha', 'Alpha', [['alpha/T-1', 'T-1', 'one', 'every-stage'], ['alpha/T-2', 'T-2', 'two', 'done']]],
+    ['alpha', 'Alpha', [['alpha/T-1', 'T-1', 'one', 'bell'],['alpha/T-2', 'T-2', 'two', 'done']]],
     ['beta', 'Beta', [['beta/T-4', 'T-4', 'four', 'needs-you']]],
   ]);
   assert.deepEqual(list.timed.map((r) => r.text), ['sooner', 'later']);
 });
 
 test('Cancel takes a board reminder off its card as the owner\'s Bell off, and a timed one out of the hub\'s file', async () => {
-  const alpha = fileBoard('alpha', 'Alpha', [{ id: 'T-1', title: 'one', lane: 'progress', remind_when: 'done' }, { id: 'T-2', title: 'two', lane: 'progress', remind_when: 'every-stage' }]);
+  const alpha = fileBoard('alpha', 'Alpha', [{ id: 'T-1', title: 'one', lane: 'progress', remind_when: 'done' }, { id: 'T-2', title: 'two', lane: 'progress', bell: true }]);
   const { reminder } = await addReminder({ at: '1h', text: 'call' }, { now: NOON, home });
   await addReminder({ at: '2h', text: 'stay' }, { now: NOON, home });
   assert.equal(await cancelReminder({ route: 'alpha', key: 'alpha/T-1' }, { boards: [alpha], home }), true);
-  assert.deepEqual(itemsOf(alpha).map((it) => [it.id, it.remind_when]), [['T-1', undefined], ['T-2', 'every-stage']]);
+  assert.deepEqual(itemsOf(alpha).map((it) => [it.id, it.remind_when, it.bell]), [['T-1', undefined, undefined], ['T-2', undefined, true]]);
   assert.equal(await cancelReminder({ id: reminder.id }, { boards: [alpha], home }), true);
   assert.deepEqual(readReminders(home).map((r) => r.text), ['stay']);
   assert.equal(await cancelReminder({ id: reminder.id }, { boards: [alpha], home }), false, 'already gone, nothing changes');

@@ -2,7 +2,7 @@
 
 An orchestrator console for Claude Code: a board per project, where Claude orchestrates your work and builders build it in worktrees.
 
-Each project gets a board. You hand it tasks; its Claude session plans them with you, asks the questions only you can answer, starts builders that work in their own worktrees, reviews what they build, and lands it. The board tracks the waits, the reviews, the releases and the Slack threads, so you see what needs you and nothing else. One hub on your machine, a Mac or a Linux box, lists every board in a sidebar and sends a push notification when something waits on you.
+Each project gets a board. You hand it tasks; its Claude session plans them with you, asks the questions only you can answer, starts builders that work in their own worktrees, reviews what they build, and lands it. The board tracks the waits, the reviews, the releases and the Slack threads, so you see what needs you and nothing else. One hub on your machine, a Mac or a Linux box, lists every board in a sidebar and sends a push notification for each task whose bell you turn on.
 
 ## Install
 
@@ -37,7 +37,7 @@ The hub opens only on a signed-in device. Run `kickflip link`, open the address 
 
 ## The hub
 
-The hub lists every board, shows which wait on you, and sends pushes only when something does. Pull requests are checked on GitHub, reviewers are tracked on each board, and the board can post to Slack. Hub and board pages are served from your machine, with nothing else exposed.
+The hub lists every board, shows which wait on you, and pushes only for a task whose bell you turned on, a reminder you asked for, a login that needs you, and a session waiting on your permission. Pull requests are checked on GitHub, reviewers are tracked on each board, and the board can post to Slack. Hub and board pages are served from your machine, with nothing else exposed.
 
 ## Reach it from your phone
 

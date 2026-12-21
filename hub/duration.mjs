@@ -1,4 +1,4 @@
-// The one duration picker Snooze, Pause hub and a card's Hold share (docs/adr/2026-11-09-1200-keep-awake-is-a-toggle-that-holds-the-mac-awake-only-on-ac-power.md):
+// The one duration picker Pause hub, Pause board and a card's Hold share (docs/adr/2026-11-09-1200-keep-awake-is-a-toggle-that-holds-the-mac-awake-only-on-ac-power.md):
 // its chips, and when a choice ends. An end is stored as an ISO time, or FOREVER for on until turned off.
 export const FOREVER = 'forever';
 

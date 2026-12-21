@@ -1,5 +1,7 @@
 # "Remind me to" is a hub-stored one-shot timed push
 
+Amended by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): every push goes at once, so none is marked urgent.
+
 The owner asks the orchestrator "remind me to x at T"; it runs `kickflip remind --at <time> --text "<x>"`.
 
 - The reminder is stored by the hub in `~/.claude/kickflip/reminders.json`, not on a board, so it survives a hub restart and needs no card.

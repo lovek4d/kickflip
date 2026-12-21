@@ -4,6 +4,8 @@ status: superseded in part by 2026-10-29-1639-pushes-only-when-something-waits-o
 
 # Notifications can be off, snoozed, or off on weekends
 
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): the snooze and Off on weekends are gone. Off still drops every push.
+
 Superseded in part by [a push goes out only when something waits on the owner, on the hub's schedule](2026-10-29-1639-pushes-only-when-something-waits-on-the-owner.md): there is no morning digest push. Off, snooze and weekends below still gate every push.
 
 Superseded in part by [snooze is five chips in Notifications](2026-11-01-1256-snooze-is-five-chips-in-notifications.md): Snooze is five inline chips in the Notifications modal, with a native Custom picker and End in its row; the sheet, its choice list and Extend are gone. The 30-day limit still holds.

@@ -2,8 +2,8 @@
 // /_hub/api/settings answer, with every word the hub page and its settings modals show. hub.mjs reads the state
 // these take; integration readiness rows and their words come from readiness.mjs; board/public/view-hub.js and view-hub-settings.js only lay the words out.
 // st is a push.mjs queueStatus(now) result throughout.
-import { clock, holdLine } from './schedule.mjs';
-import { CHOICES as DURATIONS, FOREVER, durationEnd, endOf } from './duration.mjs';
+import { clock } from './schedule.mjs';
+import { CHOICES as DURATIONS, FOREVER, durationEnd } from './duration.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
@@ -16,12 +16,11 @@ let stamp = 0;
 // ([The hub page shows the newest answer by the hub's stamp](../docs/adr/2026-12-18-1810-the-hub-page-shows-the-newest-answer-by-the-hubs-stamp.md)).
 export const nextStamp = (now = Date.now()) => (stamp = Math.max(stamp + 1, now));
 
-export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const timeOfDay = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return clock(d, d); };
 
-// When pushes go now, for the device row.
-const deviceLine = (st, now) => (st.hold ? holdLine(st.hold, now) : 'pushes go out after each check');
+// Whether pushes go, for the device row.
+const deviceLine = (st) => (st.settings.notifications.on ? 'pushes go out at once' : 'notifications are off');
 // The muted hint under Overnight work's time, in the owner's words.
 const CHECK_HINT = "checks every minute while you're here, every 5 when away";
 
@@ -67,9 +66,7 @@ const boardDefaultsView = (model, orchestrator, defaults) => {
 // (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls, merge: a fork's Merge upstream task for latest, {version, key, href}, or null}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel: push.mjs readClaudeModel; orchestratorModel: push.mjs readOrchestratorModel; boardDefaults: hub-settings.mjs readBoardDefaults; landTests: push.mjs readLandTests; tasksInProgress: hub-settings.mjs readTasksInProgress; serves: hub-settings.mjs readServes; testMinutes: hub-settings.mjs readTestMinutes, these drawn in capacity; buildersNormalPriority, testsNormalPriority: hub-settings.mjs readBuildersNormalPriority and readTestsNormalPriority, drawn in priority;
 // codex: a shared/codex.mjs codexStatus; awake: {on: awake.mjs awakeOn, unsupported: awake.mjs awakeUnsupported}, which Health's Keep awake row shows.
 // routed: router.mjs routedRows, the New strip (docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md).
-// hold, for the page's banner, is null unless pushes are held or snoozed; its text matches the sidebar moon's tooltip,
-// and end is true when End can lift it, which only a snooze allows.
-export function hubView({ now, st, sidebar, rows, code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], integrations = [], codexShare = 'off', claudeModel = 'auto', orchestratorModel = 'opus', boardDefaults = BOARD_DEFAULT_BUILT_INS, landTests = MAX_LAND_TESTS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, testMinutes = TEST_MINUTES, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [] }) {
+export function hubView({ st, sidebar, rows, code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], integrations = [], codexShare = 'off', claudeModel = 'auto', orchestratorModel = 'opus', boardDefaults = BOARD_DEFAULT_BUILT_INS, landTests = MAX_LAND_TESTS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, testMinutes = TEST_MINUTES, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [] }) {
   const current = Boolean(code.running && code.running === code.onDisk);
   const codeLine = current ? ` · runs the code in its files (${code.onDisk})` : '';
   return {
@@ -85,8 +82,7 @@ export function hubView({ now, st, sidebar, rows, code = {}, host = '', version,
     capacity: { tasksInProgress, serves, landTests, testMinutes },
     priority: { builders: buildersPriorityView(buildersNormalPriority), testSuites: testSuitesPriorityView(testsNormalPriority) },
     empty: rows.length === 0,
-    notifications: { on: st.settings.notifications.on, text: sidebar.notifications.text, device: deviceLine(st, now) },
-    hold: st.hold && st.hold.why !== 'off' ? { text: `Notifications ${holdLine(st.hold, now)}`, end: st.hold.why === 'snoozed' } : null,
+    notifications: { on: st.settings.notifications.on, text: sidebar.notifications.text, device: deviceLine(st) },
     rules: rules.length ? plural(rules.length, 'rule') : 'None yet',
     host,
     version,
@@ -95,41 +91,30 @@ export function hubView({ now, st, sidebar, rows, code = {}, host = '', version,
   };
 }
 
-export const SNOOZE_REFUSED = 'That snooze ends in the past or more than 30 days on. Pick another time.';
-const SNOOZE_FOREVER = 'until you end it';
-const PAUSE_FOREVER = 'until you resume';
+const untilWords = (end, now) => (end === FOREVER ? 'until you resume' : `until ${clock(end, now)}`);
+// Pause hub's chips, the shared duration picker's (duration.mjs), each with when it would end if chosen at `now`.
+const pauseChoices = (now) => DURATIONS.map(([value, label]) => ({ value, label, until: untilWords(durationEnd(now, value), now) }));
 
-const untilWords = (end, now, forever) => (end === FOREVER ? forever : `until ${clock(end, now)}`);
-// The shared duration picker's chips (duration.mjs), each with when it would end if chosen at `now`.
-const durationChoices = (now, forever) => DURATIONS.map(([value, label]) => ({ value, label, until: untilWords(durationEnd(now, value), now, forever) }));
-const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
-
-// The hub page's hub settings: the on/off, snooze and weekend controls (docs/adr/2026-10-29-1639-notifications-can-be-off-snoozed-or-off-on-weekends.md),
-// the nightly time with Overnight work, hub rules and the Linear key, of which only whether it is set, whether Linear refused it and
+// The hub page's hub settings: push notifications on or off, the nightly time with Overnight work, hub rules and the Linear key, of which only whether it is set, whether Linear refused it and
 // its workspace are shown (tickets/linear.mjs linearStatus; docs/adr/2026-11-01-1436-kickflip-reaches-linear-with-a-key-on-the-mac.md),
-// Snooze's choices are null while notifications are off. Keep awake's toggle (docs/adr/2026-11-09-1200-keep-awake-is-a-toggle-that-holds-the-mac-awake-only-on-ac-power.md) is hubView's awake.
+// and the reminders. Keep awake's toggle (docs/adr/2026-11-09-1200-keep-awake-is-a-toggle-that-holds-the-mac-awake-only-on-ac-power.md) is hubView's awake.
 // overnight is overnight.mjs overnightJobs, the Overnight work modal's job rows.
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off
-// (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): its picker is the snooze picker's.
+// (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
 // slackEmoji is prEmojiView's input, the emoji picks Hub › Slack's rows draw from as it opens.
 export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, slackEmoji = { picks: {}, signOff: SIGN_OFF_DEFAULT, line: '' }, pausedUntil = null, overnight = [], reminders = { boards: [], timed: [] } }) {
   const s = st.settings;
   const n = s.notifications;
-  const until = snoozedUntil(n, now);
   const queued = st.count ? ` The ${st.count} queued push${st.count === 1 ? ' is' : 'es are'} dropped now.` : '';
-  const snoozedTitle = until && `Snoozed ${untilWords(until, now, SNOOZE_FOREVER)}`;
-  const pausedTitle = pausedUntil && `Paused ${untilWords(pausedUntil, now, PAUSE_FOREVER)}`;
+  const pausedTitle = pausedUntil && `Paused ${untilWords(pausedUntil, now)}`;
   return {
-    pause: { on: pausedUntil ? { title: pausedTitle } : null, summary: pausedUntil === FOREVER ? 'Paused · forever' : pausedTitle || 'Off', choices: pausedUntil ? null : durationChoices(now, PAUSE_FOREVER) },
-    snoozed: until ? { title: snoozedTitle, summary: until === FOREVER ? 'Snoozed · forever' : snoozedTitle } : null,
-    device: deviceLine(st, now),
+    pause: { on: pausedUntil ? { title: pausedTitle } : null, summary: pausedUntil === FOREVER ? 'Paused · forever' : pausedTitle || 'Off', choices: pausedUntil ? null : pauseChoices(now) },
+    device: deviceLine(st),
     on: {
       on: n.on,
-      sub: n.on ? 'On. Turn off to drop every push, urgent ones too.' : 'Off. Every push is dropped, urgent ones too. Action needed and the badge still update.',
-      confirm: `Turn off notifications? Every push is dropped until you turn them back on, urgent ones too.${queued} Action needed and the badge still update.`,
+      sub: n.on ? 'On. Turn off to drop every push.' : 'Off. Every push is dropped. Action needed and the badge still update.',
+      confirm: `Turn off notifications? Every push is dropped until you turn them back on.${queued} Action needed and the badge still update.`,
     },
-    snooze: n.on && !until ? { choices: durationChoices(now, SNOOZE_FOREVER) } : null,
-    weekends: { on: n.weekends_off, sub: 'Pushes wait over Saturday and Sunday until Monday. Urgent ones still go.' },
     nightly: nightlyView(s, now, overnight),
     reminders: remindersView(reminders, now),
     rules,
@@ -142,7 +127,7 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
 // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md
 // Notifications › Reminders: reminders.mjs listReminders' rows grouped by board, the hub's timed ones last as the Hub group,
 // each row the card and its kind in words or the text and its time, with what Cancel posts; the row's summary is the count.
-const WHEN_WORDS = { done: "When it's done", 'needs-you': 'When it needs you', 'every-stage': 'Every stage' };
+const WHEN_WORDS = { done: "When it's done", 'needs-you': 'When it needs you', bell: 'Every change' };
 function remindersView({ boards, timed }, now) {
   const groups = [
     ...boards.map((b) => ({ title: b.title, rows: b.rows.map((r) => ({ cancel: { route: b.route, key: r.key }, title: `${r.ref} ${r.title}`, sub: WHEN_WORDS[r.when] })) })),

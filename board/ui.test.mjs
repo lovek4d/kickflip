@@ -395,19 +395,14 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
   assert.match(text(turnOn), /Turn on notifications Off on this device/);
   assert.match(turnOn, /href="\/_hub\/#notifications"/);
   assert.doesNotMatch(turnOn, />Settings</);
-  const weekend = { state: 'held', text: 'Held for the weekend until 8:00am tomorrow' };
-  for (const [device, notifications, status, urgent, moon] of [
-    ['blocked', data.notifications, ' Notifications blocked on this device', true, null],
-    ['on', { state: 'off', text: 'Off' }, ' Notifications off', true, null],
-    ['on', { state: 'held', text: 'Snoozed until 6pm' }, '', false, 'Notifications snoozed until 6pm'],
-    ['on', weekend, '', false, 'Notifications held for the weekend until 8:00am tomorrow'],
-    ['blocked', weekend, ' Notifications blocked on this device', true, 'Notifications held for the weekend until 8:00am tomorrow'],
+  for (const [device, notifications, status, red] of [
+    ['blocked', data.notifications, ' Notifications blocked on this device', true],
+    ['on', { state: 'off', text: 'Off' }, ' Notifications off', true],
+    ['on', { state: 'on', text: 'On' }, '', false],
   ]) {
     const hubRow = utility(ui.sidebar({ ...data, notifications }, { device }));
     assert.equal(text(hubRow), `Hub healthy 4 of 4 sites up${status}`);
-    assert.equal(/class="it it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">Notifications/.test(hubRow), urgent);
-    const mark = /<span class="sb-title">Hub<span class="sb-moon" role="img" aria-label="([^"]*)" title="([^"]*)"><svg /.exec(hubRow);
-    assert.deepEqual(mark && [mark[1], mark[2]], moon && [moon, moon]);
+    assert.equal(/class="it it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">Notifications/.test(hubRow), red);
   }
   for (const here of ['_hub', '_hub/', '_hub/settings', '_hub/settings/polling']) {
     const selected = [...ui.sidebar(data, { here }).matchAll(/<a class="sb-row on" href="([^"]+)" aria-current="page"/g)].map((m) => m[1]);
@@ -3688,25 +3683,28 @@ test("an extra reviewer's pick or × in the outbox draws on its card at once, di
   assert.equal(drawn[0].sending, undefined);
 });
 
-// docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-test("a card with a reminder draws a lit bell on its row before the \"…\", labelled with an orchestrator's one event, and its menu reads Stop notifying me", () => {
+// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
+test("a card with a bell or a reminder draws a lit bell on its row before the \"…\", a reminder's labelled with its one event, and its menu reads Stop notifying me", () => {
   const actions = (it) => workLines({ ...workCard, bumpable: false, ...it }).split('<div class="line1')[0];
-  assert.doesNotMatch(actions({}), /card-bell/, 'no reminder, no bell');
-  const bell = actions({ remindWhen: 'every-stage' });
+  assert.doesNotMatch(actions({}), /card-bell/, 'no bell or reminder, no lit bell');
+  const bell = actions({ bell: true });
   assert.match(bell, /<button type="button" class="ghost icon card-bell" data-card-bell="w\/B5" data-on aria-label="Bell on · tap to cancel" title="Bell on · tap to cancel"><span class="it it-current"><span class="it-i it-bell"/);
   assert.match(bell, /card-bell[^]*data-card-menu/, 'the bell sits before the "…"');
-  assert.doesNotMatch(bell, /card-bell-label/, "the owner's bell, which pushes at every stage, has no label");
+  assert.doesNotMatch(bell, /card-bell-label/, "the owner's bell, which pushes every change, has no label");
+  assert.doesNotMatch(actions({ bell: true, remindWhen: 'done' }), /card-bell-label/, 'nor a bell with a reminder beside it');
   assert.match(actions({ remindWhen: 'done' }), /title="Bell on · when it&#39;s done · tap to cancel">.*<span class="card-bell-label">when it&#39;s done<\/span><\/button>/);
   assert.match(actions({ remindWhen: 'needs-you' }), /<span class="card-bell-label">when it needs you<\/span>/);
-  const menu = ui.cardMenu({ ...workCard, bumpable: false, remindWhen: 'done' });
-  assert.match(menu, /<button type="button" role="menuitemcheckbox" aria-checked="true" data-card-bell="w\/B5" data-on>.*<span>Stop notifying me<\/span><\/button>/);
+  for (const on of [{ bell: true }, { remindWhen: 'done' }]) {
+    assert.match(ui.cardMenu({ ...workCard, bumpable: false, ...on }), /<button type="button" role="menuitemcheckbox" aria-checked="true" data-card-bell="w\/B5" data-on>.*<span>Stop notifying me<\/span><\/button>/);
+  }
 });
 
 test("a bell in the outbox draws its card's bell lit or gone at once, disabling nothing", () => {
-  const items = [{ ...workCard, remindWhen: null }, { ...workCard, key: 'w/B6', remindWhen: 'done' }];
+  const items = [{ ...workCard, bell: false, remindWhen: 'needs-you' }, { ...workCard, key: 'w/B6', bell: true, remindWhen: 'done' }];
+  const lit = (list) => list.map((i) => [i.bell, i.remindWhen, i.sending]);
   const drawn = ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true } }, { key: 'w/B6', kind: 'card-bell', fields: { on: false } }]);
-  assert.deepEqual(drawn.map((i) => [i.remindWhen, i.sending]), [['every-stage', undefined], [null, undefined]]);
-  assert.deepEqual(ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true }, failed: true }]).map((i) => i.remindWhen), [null, 'done'], 'a failed bell draws the board as it is');
+  assert.deepEqual(lit(drawn), [[true, 'needs-you', undefined], [false, null, undefined]]);
+  assert.deepEqual(lit(ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true }, failed: true }])), [[false, 'needs-you', undefined], [true, 'done', undefined]], 'a failed bell draws the board as it is');
 });
 
 test("a menu drawn while the board is narrowed to the card's chain marks the matching Linked item on, whose tap ends it", () => {

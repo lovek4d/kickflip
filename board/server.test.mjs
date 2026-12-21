@@ -135,9 +135,6 @@ const upload = (body, name, type) => fetch(`${base}/api/upload`, { method: 'POST
 
 // The push stub creates its file before it writes its line, so only lines ending in a newline are read.
 const pushes = () => (fs.existsSync(path.join(home, 'push-calls.jsonl')) ? fs.readFileSync(path.join(home, 'push-calls.jsonl'), 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l)) : []);
-// A push's body counts the reply files written since the site's last push, whoever's they are, so a test that reads bodies
-// first takes the push mark to now, leaving earlier tests' replies behind it.
-const markPushNow = () => fs.writeFileSync(path.join(site, 'data', 'push-state.json'), JSON.stringify({ last_push: new Date().toISOString() }));
 const flag = (call, name) => (call.includes(`--${name}`) ? call[call.indexOf(`--${name}`) + 1] : undefined);
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
@@ -2033,8 +2030,7 @@ test('the watcher prints the hub rules, then the board rules, the board settings
 });
 
 test('a reply written after an event\'s Working mark clears it for /api/working and the card, even when its change signal never arrived', async () => {
-  // The marks are backdated so the replies are newer than them at their own time: a reply file stamped ahead of the clock
-  // counts as new in the pushes of whichever test runs as the clock reaches it (cards.mjs repliesSincePush).
+  // The marks are backdated so the replies are newer than them at their own time.
   const at = new Date(Date.now() - 60000).toISOString();
   await putWave(JSON.stringify({ internal: true, items: [{ id: 'R1', title: 'Reply', lane: 'progress' }] }));
   const sent = await (await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/R1', text: 'Question' }) })).json();
@@ -2704,12 +2700,11 @@ test('a symlink in the board\'s public folder that leads outside its roots is no
 });
 
 // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
-test("a task's reminder pushes once through every hold when it needs the owner or is done, then clears", async () => {
+test("a task's reminder pushes once when it needs the owner or is done, then clears", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  markPushNow();
   const before = pushes().length;
   const since = () => pushes().slice(before);
-  const reminders = () => since().filter((c) => flag(c, 'kind') === 'reminder').map((c) => [flag(c, 'tag'), flag(c, 'title'), flag(c, 'body'), c.includes('--urgent')]);
+  const reminders = () => since().filter((c) => flag(c, 'kind') === 'reminder').map((c) => [flag(c, 'tag'), flag(c, 'title'), flag(c, 'body')]);
   const stored = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
   const sent = (id) => (fs.existsSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`)) ? fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8') : '')
     .split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => String(m.line || '').startsWith('reminder')).map((m) => [m.line, m.text]);
@@ -2722,11 +2717,11 @@ test("a task's reminder pushes once through every hold when it needs the owner o
     assert.equal((await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/RD').remindWhen, 'done', 'the card carries its reminder');
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'rn1', topic: 'item:t/RN', question: 'Blue or green?', options: [{ id: 'A', label: 'Blue' }] }] }));
     await heard(ownerFile);
-    assert.deepEqual(reminders(), [['reminder-t/RN', 'RN: Answer 1 question', 'Blue or green?', true]], 'needs you: one urgent push, as its action reads');
+    assert.deepEqual(reminders(), [['item-t/RN', 'RN: Answer 1 question', 'Blue or green?']], 'needs you: one push, as its action reads');
     assert.equal('remind_when' in stored('RN'), false, 'a fired reminder is cleared');
     assert.deepEqual(sent('RN'), [['reminder-sent', 'Reminder sent: it needs you']]);
     await wave({ RN: { ...cards.RN, remind_when: undefined }, RD: { ...cards.RD, ...done }, RC: { ...cards.RC, ...done } });
-    assert.deepEqual(reminders().slice(1), [['reminder-t/RD', 'RD is done', 'Ship the bell', true]], 'done: one urgent push');
+    assert.deepEqual(reminders().slice(1), [['item-t/RD', 'RD is done', 'Ship the bell']], 'done: one push');
     assert.deepEqual(sent('RD'), [['reminder-sent', "Reminder sent: it's done"]]);
     assert.deepEqual(sent('RC'), [['reminder-dropped', 'Reminder dropped: it closed without needing you']], 'a needs-you reminder on a closed task ends with no push');
     assert.equal('remind_when' in stored('RD') || 'remind_when' in stored('RC'), false);
@@ -2739,41 +2734,44 @@ test("a task's reminder pushes once through every hold when it needs the owner o
   }
 });
 
-// docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-test("the owner's bell on a task: one urgent push at each stage change, none while it stands, the last when it's done, and the lit bell's tap takes it off", async () => {
+// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
+test("the owner's bell on a task: one push under one tag at each change, none while it stands, the last when it's done, and the lit bell's tap takes it off", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
   const stored = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
-  markPushNow();
   const before = pushes().length;
-  const bells = () => pushes().slice(before).filter((c) => flag(c, 'kind') === 'reminder').map((c) => [flag(c, 'tag'), flag(c, 'title'), flag(c, 'body'), c.includes('--urgent')]);
+  const bells = () => pushes().slice(before).filter((c) => flag(c, 'kind') === 'bell').map((c) => [flag(c, 'tag'), flag(c, 'title'), flag(c, 'body')]);
   const card = (over = {}) => ({ id: 'WB', title: 'Ring the bell', lane: 'todo', ...stored('WB'), ...over });
   try {
     await putWave(JSON.stringify({ items: [{ id: 'WB', title: 'Ring the bell', lane: 'todo' }, { id: 'WX', title: 'No bell', lane: 'todo' }] }));
     const [status, out] = await post({ kind: 'card-bell', key: 't/WB', on: true, sendId: 'bell-1' });
     assert.equal(status, 200, out.error);
-    assert.equal(out.board.items.find((i) => i.id === 'WB').remindWhen, 'every-stage');
+    assert.equal(out.board.items.find((i) => i.id === 'WB').bell, true);
     assert.deepEqual(await post({ kind: 'card-bell', key: 't/WB', on: true }), [400, { error: 'WB already has its bell or is done, so nothing changed.' }]);
     await heard(path.join(site, 'data', 'items.json'));
     assert.deepEqual(bells(), [], 'setting the bell pushes nothing');
     await putWave(JSON.stringify({ items: [card({ lane: 'progress' }), { id: 'WX', title: 'No bell', lane: 'progress' }] }));
-    assert.deepEqual(bells(), [['reminder-t/WB', 'WB moved to In Progress', 'Ring the bell', true]], 'a lane move; the card with no bell pushes nothing');
+    assert.deepEqual(bells(), [['item-t/WB', 'WB moved to In Progress', 'Ring the bell']], 'a lane move; the card with no bell pushes nothing');
     await putWave(JSON.stringify({ items: [card(), { id: 'WX', title: 'No bell', lane: 'progress' }] }));
-    assert.equal(bells().length, 1, 'no push while its stage stands');
+    assert.equal(bells().length, 1, 'no push while nothing changes');
+    const thread = path.join(site, 'data', 'threads', 't__WB.jsonl');
+    fs.appendFileSync(thread, JSON.stringify({ ts: new Date().toISOString(), who: 'claude', text: 'The chime is louder' }) + '\n');
+    await heard(thread);
+    assert.deepEqual(bells().slice(1), [['item-t/WB', 'WB has a new message', 'The chime is louder']]);
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wb1', topic: 'item:t/WB', question: 'Bell or chime?', options: [{ id: 'A', label: 'Bell' }] }] }));
     await heard(ownerFile);
-    assert.deepEqual(bells().slice(1), [['reminder-t/WB', 'WB asked a question', 'Bell or chime?', true]]);
+    assert.deepEqual(bells().slice(2), [['item-t/WB', 'WB asked a question', 'Bell or chime?']]);
     fs.writeFileSync(ownerFile, '{"items":[]}');
     await heard(ownerFile);
     await putWave(JSON.stringify({ items: [card({ lane: 'done', closed_at: '2026-11-26T10:00:00.000Z', landed_sha: 'abc1234' })] }));
-    assert.deepEqual(bells().slice(2), [['reminder-t/WB', 'WB landed', 'Ring the bell', true]]);
-    assert.equal('remind_when' in stored('WB'), false, "a done task's bell ends");
-    await putWave(JSON.stringify({ items: [{ id: 'WC', title: 'Cancel it', lane: 'progress', remind_when: 'every-stage' }] }));
+    assert.deepEqual(bells().slice(3), [['item-t/WB', 'WB landed', 'Ring the bell']]);
+    assert.equal('bell' in stored('WB'), false, "a done task's bell ends");
+    await putWave(JSON.stringify({ items: [{ id: 'WC', title: 'Cancel it', lane: 'progress', bell: true }] }));
     const [off] = await post({ kind: 'card-bell', key: 't/WC', on: false, sendId: 'bell-2' });
     assert.equal(off, 200);
-    assert.equal('remind_when' in stored('WC'), false);
+    assert.equal('bell' in stored('WC'), false);
     await putWave(JSON.stringify({ items: [{ ...stored('WC'), lane: 'review' }] }));
-    assert.equal(bells().length, 3, 'a bell taken off pushes no more');
+    assert.equal(bells().length, 4, 'a bell taken off pushes no more');
   } finally {
     fs.writeFileSync(ownerFile, '{"items":[]}');
     await putWave(JSON.stringify({ items: [] }));
@@ -2781,7 +2779,26 @@ test("the owner's bell on a task: one urgent push at each stage change, none whi
   }
 });
 
-// docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md
+// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
+test("a reminder on a belled task leaves the bell on, and the event it waits on pushes once", async () => {
+  const ownerFile = path.join(site, 'data', 'owner.json');
+  const stored = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'WR');
+  const before = pushes().length;
+  const sent = () => pushes().slice(before).map((c) => [flag(c, 'kind'), flag(c, 'tag'), flag(c, 'title')]);
+  try {
+    await putWave(JSON.stringify({ items: [{ id: 'WR', title: 'Both on', lane: 'progress', bell: true, remind_when: 'needs-you' }] }));
+    fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wr1', topic: 'item:t/WR', question: 'Which one?', options: [{ id: 'A', label: 'This' }] }] }));
+    await heard(ownerFile);
+    assert.deepEqual(sent(), [['bell', 'item-t/WR', 'WR asked a question']]);
+    assert.deepEqual([stored().bell, stored().remind_when], [true, undefined], 'the reminder ends and the bell stays');
+  } finally {
+    fs.writeFileSync(ownerFile, '{"items":[]}');
+    await putWave(JSON.stringify({ items: [] }));
+    await heard(ownerFile);
+  }
+});
+
+// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
 test("the owner's own Done on a belled task ends its bell with no push and closes the bell's earlier notification", async (t) => {
   const { startFakeDevice } = await import('../hub/fake-device.mjs');
   const device = await startFakeDevice();
@@ -2794,20 +2811,19 @@ test("the owner's own Done on a belled task ends its bell with no push and close
   const stored = (id) => JSON.parse(fs.readFileSync(itemsFile, 'utf8')).items.find((i) => i.id === id);
   const lines = (id) => fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
     .filter((m) => String(m.line || '').startsWith('reminder')).map((m) => [m.line, m.text]);
-  markPushNow();
   const before = pushes().length;
-  const bells = () => pushes().slice(before).filter((c) => flag(c, 'kind') === 'reminder').map((c) => [flag(c, 'tag'), flag(c, 'title')]);
-  await putWave(JSON.stringify({ items: [{ id: 'WD', title: 'Done by hand', lane: 'review', remind_when: 'every-stage' }] }));
+  const bells = () => pushes().slice(before).map((c) => [flag(c, 'tag'), flag(c, 'title')]);
+  await putWave(JSON.stringify({ items: [{ id: 'WD', title: 'Done by hand', lane: 'review', bell: true }] }));
   const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-done', key: 't/WD', sendId: 'done-wd' }) });
   assert.equal(r.status, 200, await r.text());
   await heard(itemsFile);
   assert.equal(stored('WD').lane, 'done');
-  assert.equal('remind_when' in stored('WD'), false, 'its bell ends');
+  assert.equal('bell' in stored('WD'), false, 'its bell ends');
   assert.deepEqual(bells(), [], 'no push: the owner knows it is done');
-  assert.deepEqual(device.received.map((m) => m.close), ['reminder-t/WD'], "the bell's earlier notification closes");
+  assert.deepEqual(device.received.map((m) => m.close), ['item-t/WD'], "the bell's earlier notification closes");
   assert.deepEqual(lines('WD'), [['reminder-ended', 'Bell ended with your Done']]);
   await putWave(fs.readFileSync(itemsFile, 'utf8'));
-  assert.deepEqual(device.received.map((m) => m.close), ['reminder-t/WD'], 'once');
+  assert.deepEqual(device.received.map((m) => m.close), ['item-t/WD'], 'once');
 });
 
 // docs/adr/2026-12-18-1500-a-board-refuses-an-event-meant-for-another-board.md

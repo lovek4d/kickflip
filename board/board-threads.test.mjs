@@ -177,137 +177,51 @@ test('a refusal exits non-zero with one line naming the bad flag, and changes no
   assert.deepEqual(read(at('waves', 'w', 'wave.json')), wave());
 });
 
-test('push adds the replies written since the last push to the body, and records the push only when kickflip push succeeds', async () => {
+test("push hands kickflip push the session's reminder as written, and fails with its exit code", async () => {
   const stub = path.join(home, 'stub.mjs');
   const calls = path.join(home, 'calls.jsonl');
   write(stub, "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(2)) + '\\n'); process.exit(Number(process.env.STUB_EXIT || 0));");
-  const push = (exit, ...args) => boardWith(['push', '--site', 'orch', ...args], { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, stub, 'push']), STUB_CALLS: calls, STUB_EXIT: String(exit) });
-  const state = site('orch', 'data', 'push-state.json');
-  const reply = (id, msAgo, ext = 'md') => {
-    write(site('orch', 'data', 'replies', `${id}.${ext}`), ext === 'md' ? 'Done.' : '<p>Done.</p>');
-    const t = new Date(Date.now() - msAgo);
-    fs.utimesSync(site('orch', 'data', 'replies', `${id}.${ext}`), t, t);
-  };
+  const push = (exit, ...args) => boardWith(['push', '--site', 'orch', '--kind', 'reminder', ...args], { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, stub, 'push']), STUB_CALLS: calls, STUB_EXIT: String(exit) });
 
-  reply('e1', 60_000);
-  assert.equal((await push(0, '--kind', 'fault', '--title', 'Question', '--body', 'Pick one', '--url', '/orch/questions.html')).code, 0);
-  assert.ok(!Number.isNaN(Date.parse(read(state).last_push)));
-
-  write(state, { last_push: new Date(Date.now() - 30_000).toISOString() });
-  reply('e2', 10_000);
-  reply('e3', 5_000, 'html');
-  reply('e3~2', 4_000);
-  const failed = await push(3, '--kind', 'fault', '--title', 'Ready', '--body', 'A1 is green', '--tag', 'ready-A1', '--urgent');
-  assert.equal(failed.code, 3);
-  const kept = read(state).last_push;
-  assert.equal((await push(0, '--kind', 'fault', '--title', 'Ready', '--tag', 'ready-A1')).code, 0);
-  assert.ok(Date.parse(read(state).last_push) > Date.parse(kept));
-  assert.equal((await push(0, '--kind', 'fault', '--title', 'Orch is down')).code, 0);
-  assert.equal((await push(0, '--kind', 'fault', '--title', 'e1 waits on your Done', '--tag', 'ask-e1', '--now')).code, 0);
-  assert.equal((await push(0, '--kind', 'reminder', '--title', 'Everything is done', '--now')).code, 0);
-
+  write(site('orch', 'data', 'replies', 'e1.md'), 'Done.');
+  assert.equal((await push(0, '--title', 'Everything is done', '--body', 'Pick one', '--url', '/orch/questions.html')).code, 0);
+  assert.equal((await push(3, '--title', 'Call back', '--tag', 'call-1')).code, 3);
   assert.deepEqual(lines(calls), [
-    ['push', '--kind', 'fault', '--title', 'Question', '--body', 'Pick one', '--url', '/orch/questions.html?from=push'],
-    ['push', '--kind', 'fault', '--title', 'Ready', '--body', 'A1 is green · and 3 replies', '--tag', 'ready-A1', '--replies', '3', '--urgent'],
-    ['push', '--kind', 'fault', '--title', 'Ready', '--body', 'and 3 replies', '--tag', 'ready-A1', '--replies', '3'],
-    ['push', '--kind', 'fault', '--title', 'Orch is down'],
-    ['push', '--kind', 'fault', '--title', 'e1 waits on your Done', '--tag', 'ask-e1', '--now'],
-    ['push', '--kind', 'reminder', '--title', 'Everything is done', '--now'],
+    ['push', '--kind', 'reminder', '--title', 'Everything is done', '--body', 'Pick one', '--url', '/orch/questions.html?from=push'],
+    ['push', '--kind', 'reminder', '--title', 'Call back', '--tag', 'call-1'],
   ]);
-  assert.equal((await board('push', '--site', 'orch', '--kind', 'fault')).code, 2);
-  assert.equal((await board('push', '--kind', 'fault', '--title', 'No site')).code, 1);
+  assert.equal((await board('push', '--site', 'orch', '--kind', 'reminder')).code, 2);
 });
 
-test("a Claude thread line or reply rewrites its item's queued push to the latest message, and a sent push stays sent", async () => {
-  const board = (...args) => boardWith(args, { KICKFLIP_PUSH_CMD: '' });
-  write(at('kickflip', 'push', 'subs.json'), [{ endpoint: 'https://push.invalid/device', keys: { p256dh: 'x', auth: 'y' }, origin: 'https://hub.invalid' }]);
-  const queueFile = at('kickflip', 'push', 'queue.json');
-  const queue = () => Object.fromEntries(read(queueFile).items.map((i) => [i.tag, i.body]));
-  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'm1', ts: '2026-10-23T10:05:00Z', kind: 'item-message', data: { key: 'w/A1' } }) + '\n');
-  const lastPush = () => write(site('orch', 'data', 'push-state.json'), { last_push: new Date(Date.now() - 60_000).toISOString() });
-  write(site('orch', 'data', 'replies', 'old.html'), '<p>Earlier.</p>');
-
-  assert.equal((await board('push', '--site', 'orch', '--kind', 'fault', '--title', 'e1 waits on your Done', '--body', 'Too early', '--tag', 'ask-e1')).code, 0);
-  lastPush();
-  assert.equal((await board('push', '--site', 'orch', '--kind', 'fault', '--title', 'e1 waits on your Done', '--body', 'First answer', '--tag', 'ask-e1')).code, 0);
-  assert.equal((await board('push', '--site', 'orch', '--kind', 'fault', '--title', 'One needs you', '--body', 'Pick a layout', '--url', '/orch/prototype-layout.html?q=w-layout', '--tag', 'item-w/A1')).code, 0);
-  assert.deepEqual(queue(), { 'ask-e1': 'First answer · and 1 reply', 'item-w/A1': 'Pick a layout' });
-  const urls = () => Object.fromEntries(read(queueFile).items.map((i) => [i.tag, i.url]));
-  assert.equal(urls()['item-w/A1'], '/orch/prototype-layout.html?q=w-layout&from=push');
-
-  assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--text', 'Second answer\nwith more below')).code, 0);
-  assert.deepEqual(queue(), { 'ask-e1': 'Second answer · and 1 reply', 'item-w/A1': 'Pick a layout' });
-  assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--who', 'love', '--via', 'slack', '--text', 'Thanks')).code, 0);
-  assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--who', 'Jamie', '--via', 'github', '--text', 'Looks good')).code, 0);
-  assert.deepEqual(queue(), { 'ask-e1': 'Second answer · and 1 reply', 'item-w/A1': 'Pick a layout' });
-
-  assert.equal((await board('reply', 'e1', '--site', 'orch', '--text', 'Third & final\n\n- Why: long')).code, 0);
-  const long = 'Layout B, because '.repeat(20);
-  assert.equal((await board('reply', 'm1', '--site', 'orch', '--text', long)).code, 0);
-  const bodies = queue();
-  assert.equal(bodies['ask-e1'], 'Third & final · and 1 reply');
-  assert.equal(urls()['item-w/A1'], '/orch/#selectedCard=w%2FA1&reply');
-  assert.ok(bodies['item-w/A1'].length <= 160 && bodies['item-w/A1'].endsWith('…') && long.startsWith(bodies['item-w/A1'].slice(0, -1)));
-
-  // The count is the push's own field: words in its body that read like one are dropped with the rest.
-  assert.equal(read(queueFile).items.find((i) => i.tag === 'ask-e1').replies, 1);
-  write(queueFile, { items: [{ id: 'q1', kind: 'fault', title: 'e1', body: 'Rebased · and 7 replies', url: '/orch/', tag: 'ask-e1' }] });
-  assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--text', 'Fourth answer')).code, 0);
-  assert.equal(queue()['ask-e1'], 'Fourth answer');
-
-  write(queueFile, { items: [] });
-  assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--text', 'After it went out')).code, 0);
-  assert.deepEqual(read(queueFile).items, []);
-});
-
-test('a push without an allowed kind is refused with one line, board.mjs allowing only a fault, and nothing goes', async () => {
+test('a push without an allowed kind is refused with one line, board.mjs allowing only a reminder, and nothing goes', async () => {
   const webTs = (...args) => runAsync(path.join('..', '..', 'bin', 'kickflip.mjs'), ['push', ...args], { KICKFLIP_HUB_PORT: '9' });
   for (const r of [
-    await board('push', '--site', 'orch', '--title', 'Answered: keep it?', '--now'),
-    await board('push', '--site', 'orch', '--kind', 'info', '--title', '2 PRs merged'),
-    await board('push', '--site', 'orch', '--kind', 'action', '--title', 'A1 asks: Which layout?', '--tag', 'item-w/A1'),
-    await board('push', '--site', 'orch', '--kind', 'prompt', '--title', 'Orch wants to run tests'),
+    await board('push', '--site', 'orch', '--title', 'Answered: keep it?'),
+    await board('push', '--site', 'orch', '--kind', 'fault', '--title', 'Orch is down'),
+    await board('push', '--site', 'orch', '--kind', 'bell', '--title', 'A1 asks: Which layout?', '--tag', 'item-w/A1'),
+    await board('push', '--site', 'orch', '--kind', 'login', '--title', 'Claude is logged out'),
   ]) {
     assert.equal(r.code, 2, r.err);
-    assert.match(r.err, /a session pushes only --kind fault/);
+    assert.match(r.err, /a session pushes only --kind reminder/);
     assert.equal(r.err.trim().split('\n\n')[0].split('\n').length, 1, r.err);
-    assert.match(r.err, /\n\n  push --kind fault\|reminder/, 'the one-line refusal, then push\'s usage lines');
+    assert.match(r.err, /\n\n  push --kind reminder/, 'the one-line refusal, then push\'s usage lines');
   }
   for (const r of [
-    await webTs('--title', 'Orch board connected', '--now'),
-    await webTs('--kind', 'info', '--title', 'Morning digest'),
+    await webTs('--title', 'Orch board connected'),
+    await webTs('--kind', 'fault', '--title', 'Orch is down'),
   ]) {
     assert.equal(r.code, 2, r.err);
-    assert.match(r.err, /a push needs --kind action\|prompt\|fault/);
+    assert.match(r.err, /a push needs --kind login\|bell\|reminder/);
     assert.equal(r.err.trim().split('\n').length, 1, r.err);
   }
   assert.equal(fs.existsSync(at('kickflip', 'push', 'queue.json')), false);
-  assert.equal(fs.existsSync(site('orch', 'data', 'push-state.json')), false);
 });
 
-test("after a thread's push has gone, Claude's lines and replies there push nothing; a card whose action changes pushes again under its tag", async () => withDevice(async (b, received) => {
-  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'm1', ts: '2026-10-23T10:05:00Z', kind: 'item-message', data: { key: 'w/A1' } }) + '\n');
-  const seen = () => received.map(({ title, body, url, tag }) => [tag, title, body, url]);
-  const url = '/orch/#selectedCard=w%2FA1';
-
-  assert.equal((await b('push', '--site', 'orch', '--kind', 'fault', '--now', '--title', 'A1 asks: Which layout?', '--body', 'Grid · List', '--url', url, '--tag', 'item-w/A1')).code, 0);
-  assert.equal((await b('thread', 'w/A1', '--site', 'orch', '--text', 'Grid fits the phone')).code, 0);
-  assert.equal((await b('reply', 'm1', '--site', 'orch', '--text', 'Filed as follow-up INT-56')).code, 0);
-  assert.equal((await b('reply', 'e1', '--site', 'orch', '--text', 'Yes, keep it')).code, 0);
-  assert.equal((await b('thread', 'w/A1', '--site', 'orch', '--text', 'Done', '--answer')).code, 2);
-  assert.equal(received.length, 1);
-
-  assert.equal((await b('push', '--site', 'orch', '--kind', 'fault', '--now', '--title', 'A1 asks: Which colour?', '--body', 'Blue · Red', '--url', url, '--tag', 'item-w/A1')).code, 0);
-  assert.deepEqual(seen(), [
-    ['item-w/A1', 'A1 asks: Which layout?', 'Grid · List', `${url}&reply`],
-    ['item-w/A1', 'A1 asks: Which colour?', 'Blue · Red · and 2 replies', `${url}&reply`],
-  ]);
-  assert.deepEqual(read(at('kickflip', 'push', 'queue.json')).items, []);
-}));
-
-test('a reminder the owner asked for goes out as kickflip push sends a fault', async () => withDevice(async (b, received) => {
-  const r = await b('push', '--site', 'orch', '--kind', 'reminder', '--title', 'Everything is done', '--body', 'Orch has nothing in progress', '--url', '/orch/', '--now');
+test("a reminder the owner asked for goes out at once, and a command that writes in a thread sends no push of its own", async () => withDevice(async (b, received) => {
+  const r = await b('push', '--site', 'orch', '--kind', 'reminder', '--title', 'Everything is done', '--body', 'Orch has nothing in progress', '--url', '/orch/');
   assert.equal(r.code, 0, r.err);
+  assert.equal((await b('thread', 'w/A1', '--site', 'orch', '--text', 'Grid fits the phone')).code, 0);
+  assert.equal((await b('reply', 'e1', '--site', 'orch', '--text', 'Yes, keep it')).code, 0);
   assert.deepEqual(received.map(({ title, body }) => [title, body]), [['Everything is done', 'Orch has nothing in progress']]);
 }));
 

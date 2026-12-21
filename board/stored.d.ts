@@ -123,8 +123,10 @@ export interface Item {
   unblock_timed?: boolean;
   unblocked_at?: string;
   pick_up_at?: string;
+  /** the owner's bell: each change on the task pushes (bell-step.mjs bellStep) */
+  bell?: boolean;
+  /** the one event an orchestrator's reminder waits on: done or needs-you */
   remind_when?: string;
-  snoozed_until?: string;
   answered_at?: string;
   last_reopened_at?: string;
   reopened_at?: string;
@@ -146,7 +148,6 @@ export interface Item {
   upstream_merge?: unknown;
   deps_ended?: unknown;
   no_reply?: Record<string, string>;
-  weekends_off?: unknown;
   branch?: string;
   base?: string;
   pushed?: { branch: string; at: string };

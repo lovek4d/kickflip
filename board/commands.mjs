@@ -314,7 +314,8 @@ export const COMMANDS = {
       });
       const out = await r.json();
       if (!r.ok) throw new BoardError(out.error || 'The hub refused the build.');
-      return { lines: ['started', ...(await store.appendStatus(site, key, 'run-words', { words })).lines] };
+      await store.appendStatus(site, key, 'run-words', { words });
+      return { lines: ['started'] };
     } catch (e) {
       if (e instanceof BoardError) throw e;
       throw new BoardError(`Could not start the build: ${e.message}`);
@@ -438,10 +439,10 @@ export const COMMANDS = {
     return (await import('./arch-review.mjs')).fileFindings(site, key);
   }],
   remind: [['file/id'], ['when', 'cancel'], (site, [key], f) => store.remindItem(needSite(site, 'remind'), key, { when: f.when, cancel: f.cancel })],
-  push: [[], ['kind', 'title', 'body', 'url', 'tag', 'urgent', 'now'], (site, _, f) => {
-    if (f.kind !== 'fault' && f.kind !== 'reminder') throw new UsageError(`a session pushes only --kind fault or reminder${f.kind === undefined || f.kind === true ? '' : `, not "${f.kind}"`}: the board server pushes Action needed, and news goes on the board`);
+  push: [[], ['kind', 'title', 'body', 'url', 'tag'], (_site, _, f) => {
+    if (f.kind !== 'reminder') throw new UsageError(`a session pushes only --kind reminder${f.kind === undefined || f.kind === true ? '' : `, not "${f.kind}"`}: the board server pushes a belled task's changes, and anything else goes on the board`);
     if (f.title === undefined) throw new UsageError('push needs --title');
-    return store.sendPush(site, f);
+    return store.sendPush(f);
   }],
 };
 

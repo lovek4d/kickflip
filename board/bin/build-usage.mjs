@@ -209,17 +209,13 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       task as done with the board's Close switch on, and otherwise leaves it waiting for the owner's Done
   remind <file>/<id> --when done|needs-you   a one-shot reminder the owner asked for in words ("let me know when it
       lands", "tell me when it needs me"): stored on the task as remind_when, with a Reminder line in its thread,
-      replacing one it has; refused on a task already done. The board server pushes it once, through a snooze and
-      the weekend, when the task reaches Done (done, unless the owner sees the board) or gains Action needed or a
-      question (needs-you), then clears it; a needs-you one on a task that closes ends with no push
+      replacing one it has; refused on a task already done. The board server pushes it once, when the task
+      reaches Done (done, unless the owner sees the board) or gains Action needed or a question (needs-you), then
+      clears it; a needs-you one on a task that closes ends with no push. The owner's bell on the task stays on, and
+      its push of that same event is the reminder's too
   remind <file>/<id> --cancel   takes the task's reminder off, with a line in its thread
-  push --kind fault|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>] [--now | --urgent]
-      runs kickflip push with these flags, adding "· and N replies" to the body for the replies written since the
-      site's last push through this command (none before its first). A session pushes only a fault, what only the
-      owner can fix, or a reminder the owner asked for in words ("push me when it's all done"): the board server
-      pushes each task's Action needed and the hub a session's prompt, so any other --kind is refused. It records the
-      push in data/push-state.json only when kickflip push succeeds, and exits with kickflip push's code. Without
-      --now it queues until the hub's next check; --now sends at once unless pushes are held (snoozed or the
-      weekend). --urgent: a production fault only; it beats those holds. While notifications are off every push is
-      dropped, urgent too
+  push --kind reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>]
+      runs kickflip push with these flags, and exits with its code. A session pushes only a reminder the owner asked
+      for in words ("push me when it's all done"): the board server pushes a belled task's changes, and anything else
+      goes on the board, so any other --kind is refused. While notifications are off every push is dropped
     KICKFLIP_PUSH_CMD='["<cmd>","<arg>"]' replaces \`node ../../bin/kickflip.mjs push\`; the flags follow it`;

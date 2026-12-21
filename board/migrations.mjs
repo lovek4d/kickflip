@@ -48,6 +48,7 @@ export const MIGRATIONS = [
   { id: 'rereview-asks', scope: 'board', run: ({ site }) => storeRereviews(site) },
   { id: 'backlog', scope: 'board', run: ({ site }) => fileInBacklog(site) },
   { id: 'done-clears-ready', scope: 'board', run: ({ site, archived }) => clearDoneReady(site, archived) },
+  { id: 'bell-field', scope: 'board', run: ({ site }) => bellField(site) },
 ];
 
 // [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)
@@ -100,6 +101,26 @@ async function fileInBacklog(site) {
       return settleConversation(item);
     }).map((item) => item.id), { told: false });
     if (moved.length) lines.push(`${path.basename(file)}: ${moved.join(', ')} to Backlog`);
+  }
+  return lines;
+}
+
+// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
+// The owner's bell, stored as an every-stage reminder, becomes its item's own bell field. → a line per file changed
+async function bellField(site) {
+  const lines = [];
+  for (const { file } of await itemSources(site)) {
+    const belled = (item) => item.remind_when === 'every-stage';
+    if (!(await readPlain(file).catch(() => ({ items: [] }))).items?.some(belled)) continue;
+    const moved = [];
+    await editJSON(file, (itemFile) => {
+      for (const item of itemFile.items.filter(belled)) {
+        item.bell = true;
+        delete item.remind_when;
+        moved.push(item.id);
+      }
+    }, { told: false });
+    lines.push(`${path.basename(file)}: moved the bell of ${moved.join(', ')} to its own field`);
   }
   return lines;
 }

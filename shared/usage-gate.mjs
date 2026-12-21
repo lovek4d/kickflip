@@ -20,7 +20,7 @@ const sameReset = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 300_000;
 const pausedUntil = (stored, now) => (stored === FOREVER || (typeof stored === 'string' && Date.parse(stored) > timeOf(now)) ? stored : null);
 
 // When a Pause hub or Pause board choice made at `now` ends, as it is stored (an ISO time or FOREVER), or null for off:
-// the snooze picker's chips, Forever included, and Custom (hub/duration.mjs). Throws {status: 400} for any other choice.
+// the duration picker's chips, Forever included, and Custom (hub/duration.mjs). Throws {status: 400} for any other choice.
 export function pauseEnd(choice, now = new Date()) {
   if (choice === 'off') return null;
   const end = durationEnd(new Date(timeOf(now)), choice);

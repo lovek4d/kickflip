@@ -4,6 +4,8 @@ status: superseded in part by 2026-11-02-1733-queued-pushes-go-as-one-summary-pe
 
 # Pushes go out by kind, and each arrives on its own
 
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): the kinds are login, bell and reminder, and each goes at once.
+
 Superseded in part by [queued pushes go as one summary per board](2026-11-02-1733-queued-pushes-go-as-one-summary-per-board.md): a board with several queued pushes in one flush gets one summary of what waits on it now, in place of each push on its own.
 
 What pushes, when it goes, and how several arrive together.

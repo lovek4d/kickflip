@@ -603,7 +603,7 @@ test('runClaude settles KICKFLIP_CLAUDE_SETTLE_MS after a claude whose leftover 
   assert.equal(timers(), before, 'neither the time limit nor the settle is left pending');
 });
 
-test("while ps can't answer whether a session runs, the deaf push waits for the next check, and start, resume, stop and hub refuse", async () => {
+test("while ps can't answer whether a session runs, no outage is recorded until the next check, and start, resume, stop and hub refuse", async () => {
   const { stopSession, hubSession } = await import('./sessions.mjs');
   const { checkListening, listenState } = await import('./boards.mjs');
   const dir = path.join(home, 'unknown-board');
@@ -612,9 +612,9 @@ test("while ps can't answer whether a session runs, the deaf push waits for the 
   const m = { sites: { unknown: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-unknown', repo, since: '2026-10-30T00:00:00Z' } } } };
   const board = { route: 'unknown', dir, watch: ['data/events.jsonl'], owner: m.sites.unknown.owner };
   write(web('deaf-state.json'), {});
-  assert.deepEqual(await checkListening({ manifest: m, running: null }), { pushed: [], failed: [] });
+  assert.deepEqual(checkListening({ manifest: m, running: null }), []);
   assert.deepEqual(read(web('deaf-state.json')), {});
-  assert.equal(listenState(board, { running: null, wakes: {} }), 'asleep', 'with no watcher, an unknown session reads asleep, which pushes nothing');
+  assert.equal(listenState(board, { running: null, wakes: {} }), 'asleep', 'with no watcher, an unknown session reads asleep, which is no outage');
   // This process stands for the watcher: its pid runs, and ps names it wait-events.mjs, or gives no answer, which
   // leaves it counted as the watcher.
   write(path.join(dir, 'data', 'watcher.json'), { pid: process.pid, since: new Date().toISOString() });
@@ -704,7 +704,7 @@ test('export bundles a board with its portable entry fields and the three hub se
   write(path.join(dir, 'public', 'prototype-x.html'), '<p>x</p>');
   const entry = { watch: ['data/events.jsonl'], created: '2026-10-29T00:00:00.000Z', title: 'Moving', description: 'Moves', icon: 'server', color: '#f97316', hub: true, github: 'o/r', branch: 'main' };
   write(web('manifest.json'), { sites: { moving: { dir, port: 4999, cmd: boardCmd(dir), ...entry, owner: { session: 's-moving', label: "Love's board", model: 'opus', since: '2026-10-29T00:00:00.000Z', repo }, updated: '2026-11-01T00:00:00.000Z', restart_at: 1 } } });
-  const carried = { notifications: { on: true, weekends_off: true, snoozed_until: null }, nightly: '23:00', codexShare: 'off' };
+  const carried = { notifications: { on: true }, nightly: '23:00', codexShare: 'off' };
   write(web('settings.json'), { ...carried, rules: [{ id: 'r1', text: 'Old rule' }], pauseAt: 80, keepGoing: { until: 'x' } });
   for (const f of ['secrets.json', 'slack.json']) write(web(f), { key: 'secret' });
   const file = path.join(home, 'moving.tgz');

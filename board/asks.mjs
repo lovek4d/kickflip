@@ -24,7 +24,7 @@ import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, 
 import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
-import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
@@ -100,9 +100,8 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   // ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)).
   const { source, thread, issue } = outside || {};
   const queued = posts && !linearMirrored ? { source, key: taskKey, name: path.basename(file, '.md'), ...(thread ? { thread } : {}), ...(issue ? { issue } : {}) } : null;
-  const lines = taskKey ? await freshenPush(site, taskKey, md) : [];
   // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
-  if (card) lines.push(...await resolveAnsweredOn(site, `item:${card.key}`, 'Acted on: replied'));
+  const lines = card ? await resolveAnsweredOn(site, `item:${card.key}`, 'Acted on: replied') : [];
   return { file, lines, queued };
 }
 

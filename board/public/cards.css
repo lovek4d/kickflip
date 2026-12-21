@@ -96,8 +96,8 @@
 .ask-actions { float: right; display: flex; gap: 2px; margin: -6px -6px 0 8px; }
 .ask-actions .icon { padding: 6px; color: var(--muted); }
 .ask-actions .icon:disabled { opacity: .35; }
-/* docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a lit bell is info for the owner,
-   blue and filled; an orchestrator's reminder names its one event beside it. A bumped card's arrow is orange. */
+/* A lit bell is info for the owner, blue and filled
+   (docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md); an orchestrator's reminder names its one event beside it. A bumped card's arrow is orange. */
 .ask-actions .icon.card-bell, .ask-actions .icon.card-bump { color: var(--color-info); display: inline-flex; align-items: center; gap: 4px; }
 .ask-actions .icon.card-bump, .ask-actions .icon.owner-done { color: var(--color-notice); }
 .ask-actions .icon .it-i svg { width: 18px; height: 18px; }

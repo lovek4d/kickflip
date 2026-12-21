@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, NEVER, NIGHT_HOURS, validate, settingsOf, nightAt, inNight, heldUntil, hold, flushAt, wakesDue, localDay, notifications, clock, checkEvery, nextCheckAt, LOW_POINTS, SLACK_EVERY } from './schedule.mjs';
+import { DEFAULTS, NIGHT_HOURS, validate, settingsOf, nightAt, inNight, flushAt, wakesDue, localDay, notifications, clock, checkEvery, nextCheckAt, LOW_POINTS, SLACK_EVERY } from './schedule.mjs';
 import { durationEnd } from './duration.mjs';
 
 const t = (h, m = 0, day = 14, s = 0) => new Date(2026, 9, day, h, m, s);
-const ON = { on: true, weekends_off: false, snoozed_until: null };
+const ON = { on: true };
 const nightly = (at, digest = '09:00') => ({ nightly: at, digest, notifications: ON });
-const notify = (s, n) => ({ ...s, notifications: { ...ON, ...n } });
+const notify = (s, notifications) => ({ ...s, notifications });
 const win = (...pairs) => ({ windows: pairs.map(([from, every_minutes]) => ({ from, every_minutes })), hold_overnight: true, wakes: ['08:00', '09:00'] });
 
 // docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md
@@ -35,7 +35,7 @@ test('settingsOf reads the nightly time, else the 02:00 default, whatever old qu
   assert.deepEqual(settingsOf({ digest: '08:45' }), nightly('02:00', '08:45'));
   assert.deepEqual(settingsOf({ nightly: '03:15', digest: 'x' }), nightly('03:15'));
   assert.deepEqual(settingsOf({ notifications: { on: 'x' } }), DEFAULTS);
-  assert.deepEqual(settingsOf({ notifications: { weekends_off: true } }).notifications, { ...ON, weekends_off: true });
+  assert.deepEqual(settingsOf({ notifications: { weekends_off: true } }).notifications, ON, 'an old weekend setting reads as nothing');
 });
 
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
@@ -98,13 +98,6 @@ test('notifications sends a board\'s one push as it is, keeping the newest of a 
   assert.deepEqual(notifications([]), []);
 });
 
-test('notifications leaves a held question push out, alone or beside others', () => {
-  const question = { id: 'q', title: 'Needs you', url: '/x/questions.html?from=push#q1', tag: 'a', kind: 'action' };
-  assert.deepEqual(notifications([question]), []);
-  const other = { id: 'o', title: 'Allow Bash?', url: '/x/', kind: 'prompt' };
-  assert.deepEqual(notifications([question, other]).map((n) => n.members), [['o']]);
-});
-
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
 test('notifications sends every queued push as itself, the newest of each tag, with no summary of a board or count of what needs the owner', () => {
   const queue = [
@@ -122,53 +115,19 @@ test('notifications sends every queued push as itself, the newest of each tag, w
   ]);
 });
 
-test('heldUntil lets pushes go at any time of day, and flushAt sends a queued push by the next away check or once its hold ends', () => {
-  for (const at of [t(12), t(23), t(3), t(7, 59)]) assert.equal(heldUntil(at, DEFAULTS), null);
-  assert.equal(hold(t(3), DEFAULTS), null);
-  assert.deepEqual(flushAt(t(12), DEFAULTS), t(12, 5));
-  assert.deepEqual(flushAt(t(23), DEFAULTS), t(23, 5));
-  assert.deepEqual(flushAt(t(12, 7), notify(DEFAULTS, { snoozed_until: t(13, 5).toISOString() })), t(13, 5));
+test('a queued push is tried again by the next away check, at any time of day', () => {
+  assert.deepEqual(flushAt(t(12)), t(12, 5));
+  assert.deepEqual(flushAt(t(23)), t(23, 5));
 });
 
-test('heldUntil holds for off, a snooze and the weekend, Saturday and Sunday, carrying a hold into the next one', () => {
-  const [fri, sat, sun, mon] = [16, 17, 18, 19];
-  const off = notify(DEFAULTS, { on: false });
-  assert.equal(heldUntil(t(12), off), NEVER);
-  assert.equal(heldUntil(t(3), off), NEVER);
-  assert.equal(flushAt(t(12), off), NEVER);
-  const snoozed = notify(DEFAULTS, { snoozed_until: t(15).toISOString() });
-  assert.deepEqual(heldUntil(t(12), snoozed), t(15));
-  assert.equal(heldUntil(t(15), snoozed), null);
-  const forever = notify(DEFAULTS, { snoozed_until: 'forever', weekends_off: true });
-  assert.deepEqual([t(12), t(23), t(12, 0, sat)].map((at) => hold(at, forever)), Array(3).fill({ until: 'forever', why: 'snoozed' }));
-  assert.equal(flushAt(t(12), forever), 'forever');
-  const weekends = notify(DEFAULTS, { weekends_off: true });
-  assert.equal(heldUntil(t(23, 59, fri), weekends), null);
-  assert.deepEqual(heldUntil(t(0, 0, sat), weekends), t(0, 0, mon));
-  assert.deepEqual(heldUntil(t(12, 0, sat), weekends), t(0, 0, mon));
-  assert.deepEqual(heldUntil(t(23, 0, sun), weekends), t(0, 0, mon));
-  assert.equal(heldUntil(t(0, 0, mon), weekends), null);
-  assert.equal(heldUntil(t(12, 0, sat), DEFAULTS), null);
-  const intoWeekend = notify(DEFAULTS, { weekends_off: true, snoozed_until: t(1, 0, sat).toISOString() });
-  assert.deepEqual(heldUntil(t(20, 0, fri), intoWeekend), t(0, 0, mon));
-  assert.deepEqual(hold(t(12), snoozed), { until: t(15), why: 'snoozed' });
-  assert.deepEqual(hold(t(12), off), { until: NEVER, why: 'off' });
-  assert.equal(hold(t(12, 0, sat), weekends).why, 'weekend');
-  assert.equal(hold(t(12), DEFAULTS), null);
-});
-
-test('validate defaults the notifications and rejects bad ones', () => {
+test('validate defaults the notifications to on and rejects bad ones', () => {
   assert.deepEqual(DEFAULTS.notifications, ON);
   assert.deepEqual(validate({ nightly: DEFAULTS.nightly }).settings.notifications, ON);
-  const set = { on: false, weekends_off: true, snoozed_until: '2026-10-14T20:00:00.000Z' };
-  assert.deepEqual(validate(notify(DEFAULTS, set)).settings.notifications, set);
-  assert.equal(validate(notify(DEFAULTS, { snoozed_until: 'forever' })).settings.notifications.snoozed_until, 'forever');
+  assert.deepEqual(validate(notify(DEFAULTS, { on: false })).settings.notifications, { on: false });
   assert.match(validate(notify(DEFAULTS, { on: 'no' })).error, /Notifications/);
-  assert.match(validate(notify(DEFAULTS, { weekends_off: 1 })).error, /weekends/);
-  assert.match(validate(notify(DEFAULTS, { snoozed_until: 'soon' })).error, /Snooze/);
 });
 
-test('a snooze ends by durationEnd, which turns a snooze choice into when it ends', () => {
+test('durationEnd turns a pause or hold choice into when it ends', () => {
   assert.deepEqual(durationEnd(t(12), '1h'), t(13));
   assert.deepEqual(durationEnd(t(12), '90m'), t(13, 30));
   assert.deepEqual(durationEnd(t(12), '1d'), t(12, 0, 15));
@@ -178,7 +137,7 @@ test('a snooze ends by durationEnd, which turns a snooze choice into when it end
   assert.equal(durationEnd(t(12), '31d'), null);
 });
 
-test('a snooze ends in weeks or at a chosen time, and takes no words that named quiet hours\' edges', () => {
+test('a duration ends in weeks or at a chosen time, and takes no words that named quiet hours\' edges', () => {
   for (const gone of ['tonight', 'morning', 'monday']) assert.equal(durationEnd(t(12), gone), null);
   assert.deepEqual(durationEnd(t(12), '1w'), t(12, 0, 21));
   assert.equal(durationEnd(t(12), '5w'), null);
@@ -187,7 +146,7 @@ test('a snooze ends in weeks or at a chosen time, and takes no words that named 
   assert.equal(durationEnd(t(12), '2026-10-15'), null);
 });
 
-test('a day snooze is exactly 24 hours across daylight saving changes', () => {
+test('a day is exactly 24 hours across daylight saving changes', () => {
   const before = process.env.TZ;
   try {
     process.env.TZ = 'America/Los_Angeles';

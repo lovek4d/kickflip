@@ -1,4 +1,4 @@
-// The hub page, /_hub/, a view of the app shell (shell.js): a banner while pushes are held or snoozed, the Usage card with Claude model and Codex share, Action needed for the pending
+// The hub page, /_hub/, a view of the app shell (shell.js): the Usage card with Claude model and Codex share, Action needed for the pending
 // prompts of sessions that own no board, Health, Integrations (readiness.mjs words), the New strip, the remembered rules of
 // sessions that own no board, then hub settings summary rows ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)). Health carries the Keep awake toggle, and Linear's and Slack's Integrations rows
 // a button that opens their key modal ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)). The Hub row carries Restart hub while the hub runs older code than its files. Health comes from GET /_hub/api/hub.
@@ -75,7 +75,7 @@
     const word = d.hub.restart
       ? `<button type="button" class="st ${esc(d.hub.tone)}" data-restart-hub${restartingHub ? BoardUI.BUSY : ''}>${esc(d.hub.word)}</button>`
       : `<span class="st ${esc(d.hub.tone)}">${esc(d.hub.word)}</span>`;
-    const top = `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${HubUI.holdBanner(d.hold)}${promptsHtml(d.prompts || [], prompts)}${routedHtml(d.routed || [], unsent, open)}`;
+    const top = `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${promptsHtml(d.prompts || [], prompts)}${routedHtml(d.routed || [], unsent, open)}`;
     return `${top}${usage}<h2 class="label"${top || usage ? '' : ' style="margin-top:4px"'}>Health</h2>
 <div class="group">${row({ icon: tile('power', { ok: '#22c55e', wait: '#f59e0b' }[d.hub.tone] || '#ef4444'), title: 'Hub', sub: `${word} ·${esc(d.hub.detail)}`,
     trail:d.hub.restart ? restartHubButton(restartingHub) : '' })}
@@ -543,7 +543,7 @@ ${BoardNewTask.markup()}`,
       HubKit.forms(B, {
         answers,
         accepts: (action, form) => !pullAsks(action) && (REPAINTS.includes(action) || Boolean(form?.closest?.('.hold-banner'))),
-        // The hold banner's End answers with the settings' JSON, so this page loads its own before the wait ends.
+        // The pause banner's Resume answers with the settings' JSON, so this page loads its own before the wait ends.
         land(out, action) {
           if (REPAINTS.includes(action)) return answers.offer(out);
           settings.B.takeSettings(out);

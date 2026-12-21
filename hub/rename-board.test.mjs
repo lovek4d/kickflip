@@ -102,7 +102,7 @@ test('a rename moves a running board to its new route, stopping its session for 
   write(path.join(web, 'push', 'queue.json'), { items: [{ url: '/shop/#x', body: 'see /shop/' }] });
   write(path.join(web, 'suite-state.json'), { last: { runs: [{ route: 'shop', href: '/shop/#c' }] } });
   write(path.join(web, 'land.turn'), { last: site('shop') });
-  write(path.join(web, 'resume-state.json'), { shop: { down_since: new Date().toISOString(), error: 'old', pushed_at: new Date().toISOString() } });
+  write(path.join(web, 'resume-state.json'), { shop: { down_since: new Date().toISOString(), error: 'old', lost_at: new Date().toISOString() } });
 
   const hub = await inProcessHub(t, { backoff: () => 0 });
   await signal.up();

@@ -10,12 +10,12 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh } from '../shared/gh.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, owesNext, refOf, keyRef, threadNames, implementAsk, outsideOf, liveTags, nextLeft } from './domain.mjs';
 import { askedBy, authorOf, entriesOf, filedFromOf, sortedPhase } from './ask-from.mjs';
 import { PLANNER_PHASE, plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
-import { reviseQueued, pushKindError } from '../hub/push.mjs';
+import { pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from '../tickets/tickets.mjs';
@@ -36,7 +36,7 @@ import { landAsWritten } from './land-state.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
-import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, keptInputs, saysSame, detailOf, timeWords } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptInputs, saysSame, detailOf, timeWords } from './hub-lines.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, markedMerged, parsePRRef, prComments, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
@@ -225,25 +225,6 @@ export async function refuseUnreadEdit(site, ref) {
   fail(`task ${id} was edited at ${edit.ts}, after you read it. Its text now:\n${edit.data.text}\nRead it, then run this again, or change the command if the edit changes the plan.`);
 }
 
-// Replies ride along on the next push (docs/adr/2026-10-29-1639-replies-ride-along-on-the-next-push.md).
-const pushStateFile = (site) => path.join(site, 'data', 'push-state.json');
-
-// Reply files modified after the site's last recorded push and no later than `until`; 0 before its first push.
-export async function repliesSincePush(site, until) {
-  needSite(site);
-  const last = Date.parse((await readJSON(pushStateFile(site), {})).last_push);
-  if (Number.isNaN(last)) return 0;
-  const dir = path.join(site, 'data', 'replies');
-  const names = (await fs.readdir(dir).catch(() => [])).filter((n) => REPLY_EXTS.includes(path.extname(n).slice(1)));
-  const times = await Promise.all(names.map((n) => fs.stat(path.join(dir, n)).then((st) => st.mtimeMs, () => 0)));
-  return times.filter((t) => t > last && t <= until.getTime()).length;
-}
-
-export async function recordPush(site, at) {
-  await writeJSON(pushStateFile(needSite(site)), { last_push: at.toISOString() });
-  return pushStateFile(site);
-}
-
 const KICKFLIP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'kickflip.mjs');
 function pushCommand() {
   if (!process.env.KICKFLIP_PUSH_CMD) return [nodeBin(), KICKFLIP, 'push'];
@@ -254,33 +235,21 @@ function pushCommand() {
   throw new BoardError('KICKFLIP_PUSH_CMD must be a JSON array of strings');
 }
 
-// Runs kickflip push with {kind, title, body?, url?, tag?, urgent?, now?, unseen?}, adding "· and N replies" to the
-// body for replies since the site's last push, and records the push when it succeeds. → {lines}: what it said. A failure throws a BoardError with its exit code, naming why on its last line.
-export async function sendPush(site, f) {
+// Runs kickflip push with {kind, title, body?, url?, tag?, unseen?}. → {lines}: what it said. A failure throws a
+// BoardError with its exit code, naming why on its last line.
+export async function sendPush(f) {
   const refused = pushKindError(f.kind);
   if (refused) fail(refused);
   if (f.title === undefined) fail('push needs --title');
-  const at = new Date();
-  const replies = await repliesSincePush(site, at);
-  const flags = { kind: f.kind, title: f.title, body: withReplies(f.body, replies) || undefined, url: pushUrl(f.url), tag: f.tag, replies: replies ? `${replies}` : undefined };
+  const flags = { kind: f.kind, title: f.title, body: f.body || undefined, url: pushUrl(f.url), tag: f.tag };
   const [cmd, ...pre] = pushCommand();
-  const args = [...pre, ...Object.entries(flags).flatMap(([k, v]) => (v === undefined ? [] : [`--${k}`, v])), ...['urgent', 'now', 'unseen'].filter((k) => f[k]).map((k) => `--${k}`)];
+  const args = [...pre, ...Object.entries(flags).flatMap(([k, v]) => (v === undefined ? [] : [`--${k}`, v])), ...(f.unseen ? ['--unseen'] : [])];
   const r = await new Promise((resolve) => {
     execFile(cmd, args, { encoding: 'utf8' }, (error, stdout, stderr) => resolve({ error, said: `${stdout || ''}${stderr || ''}`.split('\n').filter((l) => l.trim()) }));
   });
   const code = r.error ? (typeof r.error.code === 'number' ? r.error.code : 1) : 0;
-  if (code !== 0) throw Object.assign(new BoardError([...r.said, `kickflip push failed (${typeof r.error.code === 'number' ? `exit ${code}` : r.error.message}); the push was not recorded`].join('\n')), { exitCode: code });
-  await recordPush(site, at);
+  if (code !== 0) throw Object.assign(new BoardError([...r.said, `kickflip push failed (${typeof r.error.code === 'number' ? `exit ${code}` : r.error.message})`].join('\n')), { exitCode: code });
   return { lines: r.said };
-}
-
-const withReplies = (body, n) => [body, n && `and ${n} ${n === 1 ? 'reply' : 'replies'}`].filter(Boolean).join(' · ');
-
-export const PUSH_LINE_MAX = 160;
-// A message's first non-empty line, cut to PUSH_LINE_MAX characters.
-export function pushLine(message) {
-  const line = String(message).split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).find(Boolean) || '';
-  return line.length > PUSH_LINE_MAX ? `${line.slice(0, PUSH_LINE_MAX - 1).trimEnd()}…` : line;
 }
 
 // Where a push lands (docs/adr/2026-10-29-1639-a-push-lands-where-the-owner-answers.md). A card or ask link (#selectedCard=) gains
@@ -294,19 +263,6 @@ export function pushUrl(url) {
   if (/^#(?:selectedCard|item)=[^&]+$/.test(u.hash)) u.hash = `${u.hash}&reply`;
   if (/\/[\w-]+\.html$/.test(u.pathname) && !u.pathname.endsWith('/index.html')) u.searchParams.set('from', 'push');
   return u.pathname + u.search + u.hash;
-}
-const threadUrl = (site, key) => `/${path.basename(site)}/#selectedCard=${encodeURIComponent(key)}&reply`;
-
-// Claude's latest message in a thread becomes the body of that thread's queued push, keeping its "· and N replies",
-// and the push now opens that thread at its reply box, whatever page it first linked. It never sends a push: a line
-// after the push went shows as the thread's unread mark (docs/adr/2026-10-29-1639-pushes-go-by-kind-and-each-arrives-on-its-own.md).
-// → lines for the CLI to print.
-export async function freshenPush(site, key, message) {
-  const line = pushLine(message);
-  if (!line) return [];
-  const tag = pushTag(key);
-  const body = await reviseQueued(tag, (replies) => withReplies(line, replies), threadUrl(site, key));
-  return body === null ? [] : [`queued push ${tag} now reads: ${body}`];
 }
 
 export const hiddenFile = (site) => path.join(site, 'data', 'hidden.json');
@@ -359,10 +315,10 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 /** @type {(file: string, line: ThreadLine, options?: {told?: boolean}) => Promise<void>} */
 export const appendThreadLine = (file, line, options) => appendLine(file, { ...line, actor: actorNow() }, options);
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
-// A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs; a fault line freshens the queued push.
+// A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs.
 // A ticket line's inputs carry its issue's url, kept as ticket {id, url} for the thread to link.
 // questions: the ids a questions-added line holds, which colour it.
-// → {line, lines for the CLI to print}
+// → {line}
 // wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}.
 /**
  * @param {string} site
@@ -383,7 +339,7 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
   const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(hold ? { hold } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
-  return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, fillRefs(text, refs)) : [] };
+  return { line };
 }
 // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md
 // A hold's start line (HOLD_STARTS) is written when none stands open on the task or the newest open one has another
@@ -465,7 +421,7 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
   if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
   await appendThreadLine(file, line);
-  return { file, lines: line.who === 'claude' && !via ? await freshenPush(site, key, fillRefs(line.text, line.refs)) : [] };
+  return { file };
 }
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the words and the flag
 // agree. The orchestrator's reply or thread line asking the owner to tap Start is refused without --implement, and
@@ -525,7 +481,6 @@ export function messageText(body) {
 export async function appendCommand(site, key, { command, text: words = COMMANDS[command], who = 'claude', card, sendId, ts = new Date().toISOString() }) {
   const line = { ts, who, command, text: words, ...(sendId ? { sendId } : {}), ...(card ? { card } : {}) };
   await appendThreadLine(threadFile(site, key), line);
-  return { lines: [] };
 }
 
 // An ask folded into an existing work item: data/ask-links.json ({links: {<ask event id>: <file>/<id>}}) names the item,
@@ -1164,11 +1119,11 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (phase === 'ready' && site) resolved.push(...await resolveAnswered(site, key, "Recorded in the task's notes"));
   if (start) resolved.push(...await resolveAnswered(site, key, 'Acted on: build started'));
   // A message line keeps the words' placeholders with their refs; a command line and the notes get them written out.
-  if (ask) resolved.push(...(await appendMessage(site, key, { text: said, refs })).lines);
+  if (ask) await appendMessage(site, key, { text: said, refs });
   if (lastLine && site) {
-    const written = command ? await appendCommand(site, key, { command, text: lastLine.text && fillRefs(lastLine.text, refs), who })
-      : lastLine.status ? await appendStatus(site, key, ...lastLine.status) : await appendMessage(site, key, { text: lastLine.text, refs });
-    resolved.push(...written.lines);
+    if (command) await appendCommand(site, key, { command, text: lastLine.text && fillRefs(lastLine.text, refs), who });
+    else if (lastLine.status) await appendStatus(site, key, ...lastLine.status);
+    else await appendMessage(site, key, { text: lastLine.text, refs });
   }
   if (done && site) await declineWaitingScript(site, key);
   if (title !== undefined && site && item.lane === 'todo') await clearRefusal(site, key);
@@ -1208,8 +1163,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // The ticket's move goes last: its source can take minutes to answer, and every local step is written by then.
   const moved = target && await moveTicket(await boardSource(site), item, target, { ...options, repo });
   if (moved) {
-    const { line, lines } = await appendStatus(site, key, moved.kind, moved.inputs);
-    resolved.push(...lines, fillRefs(line.text, line.refs));
+    const { line } = await appendStatus(site, key, moved.kind, moved.inputs);
+    resolved.push(fillRefs(line.text, line.refs));
   }
   if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
   if (done && !split) await closeSplitTicket(site, item, { ...options, repo });
@@ -1290,25 +1245,25 @@ export async function remindItem(site, key, { when, cancel }) {
   await appendStatus(site, key, cancel ? 'reminder-cancelled' : 'reminder-set', cancel ? {} : { when });
   return cancel ? { cancelled: true } : { when };
 }
-// docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-// The owner's bell on card key (card-bell {key, on}): on sets its bell as its reminder, remind_when every-stage, replacing a
-// one-event one; off, the lit bell's tap, takes off whichever it has. Each is the owner's Bell on or Bell off line,
-// with the tap's sendId. A Done task takes no bell. → {on}, or null when nothing changed.
+// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
+// The owner's bell on card key (card-bell {key, on}): on sets its item's bell; off, the lit bell's tap, takes off the bell
+// and any reminder. Each is the owner's Bell on or Bell off line, with the tap's sendId. A Done task takes no bell.
+// → {on}, or null when nothing changed.
 export async function bellItem(site, key, on, { sendId } = {}) {
   const { source, itemFile, item } = await loadItem(site, key);
-  if (on ? item.remind_when === EVERY_STAGE || (await shownCard(site, key)).lane === 'done' : !item.remind_when) return null;
-  if (on) item.remind_when = EVERY_STAGE; else delete item.remind_when;
+  if (on ? item.bell || (await shownCard(site, key)).lane === 'done' : !item.bell && !item.remind_when) return null;
+  if (on) item.bell = true; else { delete item.bell; delete item.remind_when; }
   await writeJSON(source.file, itemFile);
   await appendCommand(site, key, { who: 'love', command: on ? 'belled' : 'unbelled', sendId });
   return { on };
 }
-// The end of card key's reminder (server.mjs pushReminders): cleared from its item, with a Reminder line in its
-// thread for how: sent as its push goes out (the line's `when`), dropped, a needs-you reminder on a task that closed,
-// or ended, a bell on a task the owner's own Done closed. Cleared before the push, so a restart can't push it twice.
-export async function endReminder(site, key, how) {
+// The end of card key's bell or its reminder (server.mjs pushReminders): the field cleared from its item, with a line
+// in its thread for how: sent as its push goes out, a reminder dropped on a task that closed without needing the owner,
+// or a bell ended by the owner's own Done. Cleared before the push, so a restart can't push it twice.
+export async function endReminder(site, key, field, how) {
   const { source, itemFile, item } = await loadItem(site, key);
-  const when = item.remind_when;
-  delete item.remind_when;
+  const when = field === 'bell' ? 'bell' : item.remind_when;
+  delete item[field];
   await writeJSON(source.file, itemFile);
   await appendStatus(site, key, `reminder-${how}`, how === 'sent' ? { when } : {});
 }
@@ -1501,12 +1456,14 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     if (!(await isLanding(site, key))) await requestPause(site, key, { cause: 'held', words: 'blocked' });
     await closeBuilders(source.dir, id, false, { held: true });
   }
-  const at = until && timeWords(until);
-  if (data.hold) return appendCommand(site, key, { text: at ? `${COMMANDS.hold} until ${at}` : COMMANDS.hold, who: 'love', command: 'hold' });
+  if (data.hold) {
+    await appendCommand(site, key, { text: COMMANDS.hold + (until ? ` until ${timeWords(until)}` : ''), who: 'love', command: 'hold' });
+    return 'held';
+  }
   const ts = new Date().toISOString();
-  const written = await appendCommand(site, key, { who: 'love', command: 'resume', ts });
+  await appendCommand(site, key, { who: 'love', command: 'resume', ts });
   if (blockEnds && wasHeld && !(await shownCard(site, key)).blocked) await blockEnded(site, key, ts);
-  return written;
+  return 'resumed';
 }
 
 // --check's text → its stored form, or refuses it (shared/owner-check.mjs parseCheck).

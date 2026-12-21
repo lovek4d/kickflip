@@ -984,7 +984,7 @@ test("Board Settings' Reviewers with an empty hub list says so and links Hub set
 });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test("Board Settings opens with Pause board: the snooze picker's chips, Forever included, then until when with Resume, each saved at once", async () => {
+test("Board Settings opens with Pause board: the duration picker's chips, Forever included, then until when with Resume, each saved at once", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
   const markup = page.win.AppViews.settings.markup({}, {});
@@ -1373,7 +1373,7 @@ async function closedBoardsSettings({ answer, confirm }) {
   page.win.document.getElementById = () => true;
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.HubSettings.markup();
-  const d = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] },
+  const d = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] },
     closed: [{ route: 'shop', title: 'The <Shop>', closedAt: '2026-11-01T10:00:00Z', repo: '/Users/me/shop' }] };
   const s = { posts: [], confirms: [], changed: 0, root, page };
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return confirm(text); };
@@ -1478,7 +1478,7 @@ test("a copy of the Hub page's data saved while the page listed its sites paints
   const site = (route, title) => ({ route, title, icon: '', href: `/${route}/`, tone: 'ok', word: 'up · listening · every link passes', lines: [], remembered: [{ session: 's1', rules: ['WebSearch'] }] });
   const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
     groups: [{ label: 'Boards', sites: [site('shop', 'The <Shop>')] }, { label: 'Pages', sites: [site('learn', 'Learn')] }], pause: { state: 'normal', machine: { state: 'normal', reason: null } } };
-  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
+  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
   page.win.fetch = async (url) => ({ ok: true, headers: { get: () => null }, json: async () => structuredClone(url === '/_hub/api/hub' ? hub : settings) });
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.AppViews.hub.markup();
@@ -1494,6 +1494,9 @@ test("a copy of the Hub page's data saved while the page listed its sites paints
   view.unmount();
 });
 
+// A row of Hub settings' Overnight work, as the hub answers it.
+const overnightJob = (on) => ({ id: 'triage', title: 'Triage', icon: 'moon', sub: '', on, last: { tone: 'never', text: 'Never run' } });
+
 // docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md
 test("a Hub page form waits on its tapped control: Codex share's tapped segment spins and the other choices are disabled, the Pause stepper's tapped step spins, and Hub Settings' toggle keeps its face, disabled, with a spinner beside it, until the hub answers", async () => {
   const page = fakePage(memoryStorage().localStorage);
@@ -1505,7 +1508,7 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   const hub = { hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '0 sites', host: 'mac', groups: [],
     usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
     pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } };
-  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [], snooze: { choices: [] } };
+  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(false)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
   const posts = [];
   let answer;
   page.win.fetch = (url, opts = {}) => {
@@ -1515,7 +1518,7 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   };
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.AppViews.hub.markup();
-  const view = page.win.AppViews.hub.create(root, 'https://mac.ts.net/_hub', { view: { kind: 'hub', hash: '#notifications' }, sidebarChanged() {} });
+  const view = page.win.AppViews.hub.create(root, 'https://mac.ts.net/_hub', { view: { kind: 'hub', hash: '#nightly' }, sidebarChanged() {} });
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
   view.mount();
   await settle();
@@ -1540,12 +1543,12 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   await ok();
   assert.deepEqual(looks(step()), ['on', 'on']);
 
-  const weekends = root.querySelector('.settings-modal input[type="checkbox"][data-submit]');
-  weekends.checked = true;
-  submit(weekends.closest('form'), null);
-  assert.deepEqual([weekends.disabled, weekends.getAttribute('aria-busy'), weekends.previousSibling?.getAttribute('class')], [true, 'true', 'try-spin tap-beside']);
-  assert.deepEqual(posts.at(-1), ['/_hub/settings/notifications', 'set=weekends&value=on']);
-  answer({ ok: true, json: async () => structuredClone({ ...settings, weekends: { on: true, sub: '' } }) });
+  const job = root.querySelector('.settings-modal input[type="checkbox"][data-submit]');
+  job.checked = true;
+  submit(job.closest('form'), null);
+  assert.deepEqual([job.disabled, job.getAttribute('aria-busy'), job.previousSibling?.getAttribute('class')], [true, 'true', 'try-spin tap-beside']);
+  assert.deepEqual(posts.at(-1), ['/_hub/settings/overnight', 'job=triage&value=on']);
+  answer({ ok: true, json: async () => structuredClone({ ...settings, nightly: { ...settings.nightly, jobs: [overnightJob(true)] } }) });
   await settle();
   const after = root.querySelector('.settings-modal input[type="checkbox"][data-submit]');
   assert.deepEqual([after.hasAttribute('checked'), after.disabled, after.getAttribute('aria-busy'), root.querySelectorAll('.tap-beside').length], [true, false, null, 0]);
@@ -1557,18 +1560,18 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
 // while held; a save waits in saves for the test to take(), refuse(error) or lose() it.
 function stampedHub() {
   const choices = (on) => ['half', 'auto', 'off'].map((value) => ({ value, label: value, on: value === on }));
-  const state = { awake: false, auto: true, weekends: false };
+  const state = { awake: false, auto: true, overnight: false };
   /** @type {any} */
   const hub = { state, stamp: 1000, held: false, streaming: true, loads: [], saves: [], asked: [], signals: new Set() };
   const answers = {
     '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
       usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
       pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } }),
-    '/_hub/api/settings': () => ({ devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: state.weekends, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [], snooze: { choices: [] } }),
+    '/_hub/api/settings': () => ({ devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(state.overnight)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] }),
   };
   const read = (url) => ({ stamp: ++hub.stamp, ...answers[url]() });
   const reply = (status, body) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => structuredClone(body) });
-  const of = (action) => (action.endsWith('/notifications') ? '/_hub/api/settings' : '/_hub/api/hub');
+  const of = (action) => (action.endsWith('/overnight') ? '/_hub/api/settings' : '/_hub/api/hub');
   hub.read = read;
   hub.fetch = (url, opts = {}) => {
     if (opts.method === 'POST') {
@@ -1614,7 +1617,7 @@ function hubDevice(hub) {
 const HUB_SAVES = [
   { name: 'Keep awake', url: '/_hub/api/hub', box: 'form[action="/_hub/settings/keep-awake"] input[type="checkbox"]', key: 'awake', to: true },
   { name: 'auto update', url: '/_hub/api/hub', box: '[data-auto-update]', key: 'auto', to: false },
-  { name: 'Weekends', url: '/_hub/api/settings', hash: '#notifications', box: '.settings-modal input[type="checkbox"][data-submit][name="value"]', key: 'weekends', to: true },
+  { name: 'Overnight triage', url: '/_hub/api/settings', hash: '#nightly', box: '.settings-modal input[type="checkbox"][data-submit][name="value"]', key: 'overnight', to: true },
 ];
 // The owner's tap on setting's switch: the browser flips it, then the page's own handler saves it.
 function flip({ page }, at, setting) {
@@ -8044,7 +8047,7 @@ test("the right pane's Done today rows and an open Auto Review PR are kept over 
 
 test('a stored link to the old Polling page opens Hub with Overnight work, and modal links and dismissal preserve history', async () => {
   const requests = [];
-  const settings = { on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
+  const settings = { on: { on: true }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
   const { win, doc, page, entries, tap } = await shellPage('/_hub/settings/polling?w=18%3A00&from=push', {
     fetch: async (url) => {
       requests.push(url);
@@ -8104,7 +8107,7 @@ test('legacy hub links open one modal, guard dirty rules on every dismissal, res
   page.win.document.getElementById = () => true;
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.HubSettings.markup();
-  const data = { devices: [], blocked: [], on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
+  const data = { devices: [], blocked: [], on: { on: true }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
   page.win.fetch = async () => ({ ok: true, json: async () => structuredClone(data) });
   page.win.RulesEditor.mount = () => ({ set() {} });
   const baseline = page.left();

@@ -27,7 +27,6 @@ const TIMED = {
   'board/agents.test.mjs': 1,
   'board/board-builder-done.test.mjs': 2,
   'board/board-builder.test.mjs': 1,
-  'board/board-threads.test.mjs': 1,
   'board/domain.test.mjs': 2,
   'board/land-queue.test.mjs': 3,
   'board/orchestrator-stops.test.mjs': 1,

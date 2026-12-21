@@ -88,8 +88,8 @@ export async function stopPlanner(site, key, flags) {
   if (kind === VISUAL) {
     if (!record.started || record.done) return { file, lines: [] };
     if (await postedSince(site, key, record.started, [VISUAL])) return { file, lines: [] };
-    const { line, lines } = await appendStatus(site, key, 'visual-unplaced', {});
-    return { file, lines: [line.text, ...lines] };
+    const { line } = await appendStatus(site, key, 'visual-unplaced', {});
+    return { file, lines: [line.text] };
   }
   if (record && beside(record)) return { file, lines: [] };
   const { item } = await loadItem(site, key);
@@ -100,8 +100,8 @@ export async function stopPlanner(site, key, flags) {
   }
   if (phase !== PLANNER_PHASE[kind] || await hasOpenQuestion(site, key)) return { file, lines: [] };
   if (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key)) return { file, lines: [] };
-  const { line, lines } = await appendStatus(site, key, 'planner-unasked', { kind });
-  return { file, lines: [line.text, ...lines] };
+  const { line } = await appendStatus(site, key, 'planner-unasked', { kind });
+  return { file, lines: [line.text] };
 }
 
 // docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md

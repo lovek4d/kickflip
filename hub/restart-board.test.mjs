@@ -95,7 +95,7 @@ test("Restart stops a board's session, the hub board's too, restarts its server 
     const stranger = await fetch(`${base}/_hub/restart-board`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '100.70.1.4' }, body: JSON.stringify({ route: 'shop' }) });
     assert.deepEqual([stranger.status, await stranger.json()], [403, {}]);
     assert.equal(fs.existsSync(path.join(home, 'calls.jsonl')), false);
-    write(path.join(web, 'resume-state.json'), { shop: { down_since: new Date().toISOString(), started_at: new Date().toISOString(), error: 'claude stop failed', pushed_at: new Date().toISOString() } });
+    write(path.join(web, 'resume-state.json'), { shop: { down_since: new Date().toISOString(), started_at: new Date().toISOString(), error: 'claude stop failed', lost_at: new Date().toISOString() } });
     const r = await restart('shop');
     assert.equal(r.status, 200);
     assert.deepEqual(await r.json(), { route: 'shop', title: 'The Shop' });

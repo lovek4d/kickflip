@@ -27,6 +27,7 @@ import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, wa
 import { ADAPTERS, providerOf } from '../shared/run-log.mjs';
 import { actorWord } from './actor.mjs';
 import { NOT_THE_OWNER, TRIAGING, askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
+import { newestMessage } from './bell-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
@@ -263,8 +264,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const sentAt = Object.fromEntries(Object.entries(prLinks(prSlack, prs)).map(([name, link]) => [name, reviewTime(link.ts)]));
   const inReviewSince = Object.values(sentAt).filter(Boolean).sort()[0] || null;
   const lastTs = [...thread.map((m) => m.ts), ...events.map((e) => e.ts)].sort().pop() || null;
-  // A builder status line is progress, not a message: it is never unread and answers no owner message.
-  const othersAt = [...thread.filter((m) => countsUnread(m)).map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).sort();
+  // A builder status line is progress: it is never unread and answers no owner message.
+  const heard = thread.filter(countsUnread);
+  const othersAt = [...heard.map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).sort();
   // A branch pushed to a plain git remote, which has no PR (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   const pushed = !hasPR(it) && it.pushed?.branch ? { branch: it.pushed.branch, at: it.pushed.at || null, host: remote?.host || null } : null;
   // A verified branch waiting for the owner's Merge (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md).
@@ -381,7 +383,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), newMessage: it.bell ? newestMessage(heard, events) : null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
@@ -1085,7 +1087,6 @@ export const COMMANDS = {
   'reviewer-added': 'Added reviewer', 'reviewer-removed': 'Removed reviewer',
   // docs/adr/2026-12-02-0800-a-tag-archive-tap-records-its-send-id-in-the-thread-of-the-card-it-came-from.md
   'tag-archived': 'Archived tag', 'tag-restored': 'Restored tag',
-  // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell set or taken off.
   belled: 'Bell on', unbelled: 'Bell off',
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker taken off by hand, the line on the
   // blocker's own card, and a condition set or cleared, its line naming it.
@@ -2354,8 +2355,6 @@ export function ownerActions(built) {
   });
   return [...cards, ...topics, ...reviewActions(built.reviews)];
 }
-
-export { EVERY_STAGE, bellStep } from './bell-step.mjs';
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // Every wait an open work card has on the orchestrator, in this order

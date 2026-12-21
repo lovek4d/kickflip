@@ -202,30 +202,27 @@
 //               "<old> > <new>" and restarts the hub; otherwise it prints "no new version available" and leaves the hub running.
 //               --no-restart leaves the hub running on its old code (the hub pulls this way, then restarts itself).
 //               A clone refuses (exit 2); update it with git pull
-//   kickflip push --kind action|prompt|fault|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>]
-//               [--now | --urgent] [--unseen] [--replies <n>]
+//   kickflip push --kind bell|login|reminder|prompt --title <t> [--body <b>] [--url </route/path>] [--tag <tag>] [--unseen]
 //               notify every device that turned on notifications on the Hub page; a tap opens --url.
-//               --replies is the count of replies the body names, kept on a queued push.
-//               --kind says what waits on the owner (../hub/push.mjs PUSH_KINDS): action, a card's Action needed
-//               appearing or changing; prompt, a background session's prompt; fault, something only the owner
-//               can fix; reminder, a push the owner asked for in words. A push without one is refused (exit 2):
-//               news stays on the board.
-//               The push queues, replacing a queued one with the same --tag, and goes out after the hub's next
-//               check. --now sends at once unless snoozed or the weekend; --urgent sends through those, for a
-//               production fault. --unseen drops it while the owner sees the board --url opens. Off drops every
-//               push. Prints "sent", "queued" with the next send time, "seen" or "dropped". Exit 3: no device.
+//               --kind says what the push is (../hub/push.mjs PUSH_KINDS): bell, a change on a task whose bell is on;
+//               login, a login that is out or runs out tomorrow; reminder, a push the owner asked for in words; prompt,
+//               a session's pending prompt. A push without one is refused (exit 2): news stays on the board.
+//               The push goes out at once, replacing on the device one with the same --tag; one no device took
+//               queues and goes out again after the hub's next check. --unseen drops it while the owner sees the
+//               board --url opens. Off drops every push. Prints "sent", "queued" with the next try's time, "seen"
+//               or "dropped". Exit 3: no device.
 //   kickflip remind --at <time> --text "<what>"
 //               stores a one-shot reminder in the hub (../hub/reminders.mjs); at its time the hub's 15 s clock sends one `reminder`
-//               push carrying only the text, through a snooze and the weekend (not while notifications are off), then drops it.
+//               push carrying only the text (none while notifications are off), then drops it.
 //               --at is <n>m, <n>h, <n>d, <n>w or an ISO date and time, at most 30 days on. Prints the id and the time
 //   kickflip push log [--json]
 //               prints the push log (../hub/push.mjs pushLog), oldest first: each push sent to each device, with the
 //               report its service worker posted back on the same line. --json prints the entries as they are stored
 //   kickflip nightly [HH:MM]
-//               sets the nightly time when given; prints {nightly, digest, held, held_until, held_why, notifications}
-//   kickflip notifications [on | off | snooze <length> | unsnooze | weekends on|off]
-//               sets the Hub page's Notifications controls and prints them; off drops the queued pushes.
-//               A snooze length is a hub/duration.mjs durationEnd choice. Without a change it only prints them
+//               sets the nightly time when given; prints {nightly, digest, notifications}
+//   kickflip notifications [on | off]
+//               sets the Hub page's Push notifications toggle and prints it; off drops the queued pushes.
+//               Without a change it only prints it
 //   kickflip codex-share [auto|always|off]
 //               prints the Codex setting in effect for every board; with a value, saves it and prints it.
 //               auto (also when unset): Codex builds and reviews; while Codex is past the pause line or out of usage, Opus

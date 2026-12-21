@@ -81,16 +81,14 @@ answer enough. With --keep the line answers and you still hold the topic, and co
       their flag, as for reply
     [--script <file>]   offers the file's shell script on the task for the owner to run: a card with the whole script,
       "Runs on <host> as <user>", and Run (held) and Decline; --text says what it does and why you couldn't. The task
-      reads Action needed and pushes until the owner runs or declines it; a newer offer replaces it. The board server
+      reads Action needed until the owner runs or declines it; a newer offer replaces it. The board server
       runs it in the board's repo folder, 10 minutes at most, and a script-result event brings back its exit code and
       output tail
     [--who <name> --via github|slack|linear]   brings in a comment written there, in its author's name. Only a
       comment brought in takes --who: the owner's words go quoted in your own line, never in their name. Each line
       records who ran the command as its actor: the agent the board launched, or the orchestrator
     ask:<eventId> in place of <file>/<id> writes in that ask's thread
-    A Claude thread line, or a reply to an ask or item-message, rewrites the body of the thread's
-    queued push (tag ask-<eventId> or item-<file>/<id>) to the message's first line, keeping
-    "· and N replies", and prints the new body. It never pushes: the thread's unread mark carries it
+    The thread's unread mark carries a line written here, and with the task's bell on it pushes under the task's tag
   visual add <file>/<id> --file <page.html> --title <t>
       an .html page that draws its answer (a written answer goes in the thread as a message): it must read to its end at
       390px and 1280px in headless Chrome (it scrolls, opens no modal dialog, runs no wider than the screen and throws
@@ -143,8 +141,7 @@ answer enough. With --keep the line answers and you still hold the topic, and co
     (reask-request): it resolves that one again, noting "Asked again as <new id>", printed as "resolved: <old id>".
     ask names a builder ask the session deferred on the item (builder defer): the question puts it to the
     owner, and while a task's only open questions are such, it waits on them with no Action needed.
-    The board server pushes the new open questions itself, under the task's tag (item-<file>/<id>, or
-    ask-<eventId>) or topic-<topic> off the tasks
+    A new question pushes only while the task's bell is on, or a needs-you reminder waits on it
   question resolve <id> --note <text>   sets resolved and resolved_at. On a prototype question whose
     round no answer settles, the note says why it is moot: the round ends unpicked, and a prototyping task
     left with nothing open goes back to discussing. A question already resolved, such as one an
@@ -188,8 +185,7 @@ ${ITEM_USAGE}
   ask move <eventId> --next <why>   passes a New ask the hub's router filed here, which doesn't fit this board, to the
       next board in Haiku's ranking: a New task there reading "Passed on by /<this board>: <why>" (76 characters at
       most). Past the last board it goes back to the hub, where Haiku answers it. Refuses an ask the router didn't
-      file Then sends the queued pushes, each on its own, unless pushes are held (overnight, snoozed, the weekend or
-      off)
+      file
   handoff (<file>/<id> | <eventId>) --to <route> [--note <t>]
       hands work to another board in the hub's manifest. A New ask, or a task still New from one, moves as ask move
       does. Any other task becomes a New task there: its title and a link to its notes here, "From /<this board> ·
@@ -279,7 +275,7 @@ ${ITEM_USAGE}
       now and recorded nowhere; reply to the task's message with the link it prints, which carries it to Slack
   review record <pr> --state posted|needs --text <markdown> | --file <path>
       the session's review of an incoming PR that was not posted through review post, in data/reviews.json: posted for
-      a PR it chose to say nothing on, needs while it waits on the owner, which puts it in Needs you and pushes. Same
+      a PR it chose to say nothing on, needs while it waits on the owner, which puts it in Needs you. Same
       PRs as review post
   rules list   the hub rules, then with --site the board's, one "<hub|board> <id> <owner|claude> <text>" line each
   rules add --text <t> [--hub] [--by claude]   a rule in board.json, or with --hub in the hub's settings.json for

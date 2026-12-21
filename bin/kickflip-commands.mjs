@@ -37,7 +37,7 @@ for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--')) {
     const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base' || k === 'lean') args[k] = true;
+    if (k === 'fix' || k === 'force' || k === 'json' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base' || k === 'lean') args[k] = true;
     else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
     else args[k] = rest[++i];
   } else args._.push(a);
@@ -882,22 +882,19 @@ const commands = {
     if (refused) fail(refused, 2);
     if (!args.title) fail('push needs --title', 2);
     if (args.url && !args.url.startsWith('/')) fail('--url is a path on the hub, such as /<route>/page.html', 2);
-    const { sendWords, holdLine } = await import(path.join(SKILL, 'hub', 'schedule.mjs'));
-    if (args.now && args.urgent) fail('pass one of --now or --urgent', 2);
-    const r = await deliver(args, { kind: args.kind, urgent: !!args.urgent, immediate: !!args.now, unseen: !!args.unseen });
+    const { clock } = await import(path.join(SKILL, 'hub', 'schedule.mjs'));
+    const r = await deliver(args, { kind: args.kind, unseen: !!args.unseen });
     if (r.noDevice) fail('no device has turned on notifications; open Hub → Notifications (/_hub/#notifications) in the Home Screen app and tap Turn on', 3);
     if (r.dropped) return out('dropped (notifications are off on the Hub page)');
     if (r.seen) return out('seen (the owner is looking at its board)');
     if (r.queued) {
-      const { count, replaced, nextFlushAt, hold, sendFailed } = r.queued;
-      const why = !args.now ? '' : hold ? `${holdLine(hold)}; ` : sendFailed ? 'no device took it now; ' : '';
-      out(`queued (${why}${count} in queue${replaced ? '; replaced the queued push with this tag' : ''}); next send ${sendWords(nextFlushAt)}${nextFlushAt instanceof Date ? ` (${nextFlushAt.toISOString()})` : ''}`);
+      const { count, replaced, nextFlushAt } = r.queued;
+      out(`queued (no device took it now; ${count} in queue${replaced ? '; replaced the queued push with this tag' : ''}); next try ${clock(nextFlushAt)} (${nextFlushAt.toISOString()})`);
       if (!(await hubStatus())) out('warning: the hub is not running, so the queue goes out only once it runs');
       return;
     }
     out(r.sent);
-    if (!r.sent.some((x) => x.status >= 200 && x.status < 300)) fail('every push was refused', 1);
-    out(args.urgent ? 'sent (urgent)' : 'sent');
+    out('sent');
   },
 
   async remind() {
@@ -910,28 +907,19 @@ const commands = {
 
   async nightly() {
     const { readSettings, saveSettings } = await import(path.join(SKILL, 'hub', 'push.mjs'));
-    const { hold } = await import(path.join(SKILL, 'hub', 'schedule.mjs'));
     if (args._[0] !== undefined) {
       try { await saveSettings({ nightly: args._[0] }); } catch (e) { if (e.status === 400) fail(e.message, 2); throw e; }
     }
     const s = readSettings();
-    const h = hold(new Date(), s);
-    out({ nightly: s.nightly, digest: s.digest, held: h !== null, held_until: h ? (h.until instanceof Date ? h.until.toISOString() : h.until) : null, held_why: h?.why ?? null, notifications: s.notifications });
+    out({ nightly: s.nightly, digest: s.digest, notifications: s.notifications });
   },
 
   async notifications() {
     const { setNotifications, readSettings } = await import(path.join(SKILL, 'hub', 'push.mjs'));
-    const [what, value] = args._;
-    const onOff = (v, name) => (v === 'on' ? true : v === 'off' ? false : fail(`${name} takes on or off`, 2));
-    const change = what === undefined ? null
-      : what === 'on' || what === 'off' ? { on: what === 'on' }
-      : what === 'weekends' ? { weekends_off: onOff(value, 'weekends') }
-      : what === 'snooze' ? { snooze: value || fail('snooze takes a length: <n>m, <n>h, <n>d, <n>w, forever or a date and time', 2) }
-      : what === 'unsnooze' ? { snooze: 'off' }
-      : fail('notifications takes on, off, snooze <length>, unsnooze, or weekends on|off', 2);
-    if (!change) return out(readSettings().notifications);
-    let r;
-    try { r = await setNotifications(change); } catch (e) { if (e.status === 400) fail(e.message, 2); throw e; }
+    const [what] = args._;
+    if (what === undefined) return out(readSettings().notifications);
+    if (what !== 'on' && what !== 'off') fail('notifications takes on or off', 2);
+    const r = await setNotifications(what === 'on');
     out(r.dropped ? { ...r.notifications, dropped: r.dropped } : r.notifications);
   },
 

@@ -1,11 +1,11 @@
 // Web Push for every hub site, with no dependencies. The hub serves the
 // subscribe and unsubscribe side (hub.mjs); every push goes through deliver(), which refuses a push that isn't one of PUSH_KINDS and
-// queues one unless it is urgent or immediate, and every push reaches every subscription.
-// The queue goes out through flushQueue() after each of the hub's checks (schedule.mjs), each push as itself
-// (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
+// sends the rest at once to every subscription. One no device took waits in the queue, which flushQueue() sends after
+// each of the hub's checks (schedule.mjs), each push as itself
+// ([A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)).
 // State lives in <home>/.claude/kickflip/push, home being os.homedir() unless a call names one: vapid.json (the signing key),
 // subs.json (one entry per phone or browser that enabled notifications, with
-// the hub origin it subscribed from and its user agent), queue.json (pushes waiting to go) and log.jsonl (the push log,
+// the hub origin it subscribed from and its user agent), queue.json (pushes to try again) and log.jsonl (the push log,
 // pushLog). `notifications` and the nightly time are in ~/.claude/kickflip/settings.json (schedule.mjs). A push marked
 // unseen goes only while the owner isn't looking at its board (seenOnHub)
 // ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
@@ -16,8 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { validate, settingsOf, flushAt, hold, notifications } from './schedule.mjs';
-import { durationEnd, storedEnd } from './duration.mjs';
+import { validate, settingsOf, flushAt, notifications } from './schedule.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 
 const pushFile = (home, name) => path.join(home, '.claude', 'kickflip', 'push', name);
@@ -268,17 +267,20 @@ export function readSettings(home) {
   return settingsOf(readSettingsFile(home));
 }
 
-// Drops the settings that no longer exist: quiet hours, the `polling` windows and `push` block before them, and
-// `autoRestart` and `alerts`. The nightly time stays unset, so a hub that had quiet hours reads the 02:00 default
+// Drops the settings that no longer exist: quiet hours, the `polling` windows and `push` block before them,
+// `autoRestart` and `alerts`, and the notifications' snooze and weekends. The nightly time stays unset, so a hub that
+// had quiet hours reads the 02:00 default
 // ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
 // Returns whether it dropped any.
 export async function migrateSettings(home) {
   let migrated = false;
   await updateSettings((file) => {
-    if (!file.quiet && !file.polling && !file.push && !('autoRestart' in file) && !('alerts' in file)) return file;
     const { quiet, push, polling, autoRestart, alerts, ...rest } = file;
+    const { weekends_off, snoozed_until, ...kept } = rest.notifications ?? {};
+    const held = weekends_off !== undefined || snoozed_until !== undefined;
+    if (!held && Object.keys(rest).length === Object.keys(file).length) return file;
     migrated = true;
-    return rest;
+    return held ? { ...rest, notifications: kept } : rest;
   }, home);
   return migrated;
 }
@@ -292,19 +294,9 @@ export async function saveSettings(input, home = os.homedir()) {
   return settings;
 }
 
-// change: {on}, {weekends_off} or {snooze}, where snooze is a duration.mjs durationEnd choice or 'off' to end one.
-// Turning notifications off drops the queue. Throws {status: 400} on a bad change; returns {notifications, dropped}.
-export async function setNotifications(change, now = new Date(), home = os.homedir()) {
-  const s = readSettings(home);
-  const next = { ...s.notifications };
-  if ('on' in change) next.on = change.on;
-  if ('weekends_off' in change) next.weekends_off = change.weekends_off;
-  if ('snooze' in change) {
-    const end = change.snooze === 'off' ? null : durationEnd(now, change.snooze);
-    if (end === null && change.snooze !== 'off') throw Object.assign(new Error('A snooze must end after now and within 30 days: <n>m, <n>h, <n>d, <n>w or a date and time; or forever or off.'), { status: 400 });
-    next.snoozed_until = end && storedEnd(end);
-  }
-  const { notifications: saved } = await saveSettings({ ...s, notifications: next }, home);
+// Turns push notifications on or off for every device; off drops the queue. → {notifications, dropped}
+export async function setNotifications(on, home = os.homedir()) {
+  const { notifications: saved } = await saveSettings({ notifications: { on } }, home);
   const dropped = saved.on ? 0 : await withQueueLock(home, () => {
     const { items } = readQueue(home);
     if (items.length) writePrivate(queueFile(home), { items: [] });
@@ -336,54 +328,40 @@ async function withQueueLock(home, fn) {
   try { return fn(); } finally { try { fs.rmdirSync(lock); } catch {} }
 }
 
-// { settings, held, hold, count, nextFlushAt } for the settings page and the CLI.
-// held: a poll now would keep the queue; hold says why and until when (schedule.mjs hold). nextFlushAt is null when
-// nothing is queued.
+// { settings, count, nextFlushAt } for the settings page and the CLI. nextFlushAt is null when nothing is queued.
 export function queueStatus(now = new Date(), home = os.homedir()) {
-  const settings = readSettings(home);
   const { items } = readQueue(home);
-  const h = hold(now, settings);
-  return { settings, held: h !== null, hold: h, count: items.length, nextFlushAt: items.length ? flushAt(now, settings) : null };
+  return { settings: readSettings(home), count: items.length, nextFlushAt: items.length ? flushAt(now) : null };
 }
 
-// What a push may be about (docs/adr/2026-10-29-1639-pushes-only-when-something-waits-on-the-owner.md): action, a card's Action
-// needed appearing or changing; prompt, a background session's pending prompt; fault, something only the owner can fix;
-// reminder, a push the owner asked a session for in words (docs/adr/2026-11-03-1842-more-of-the-skill-moves-into-code.md).
-const PUSH_KINDS = ['action', 'prompt', 'fault', 'reminder'];
+// What a push may be about ([A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)):
+// login, a login that ran out or is about to; bell, a change on a task whose bell is on; reminder, a push the owner
+// asked for in words; prompt, a session's pending prompt.
+const PUSH_KINDS = ['login', 'bell', 'reminder', 'prompt'];
 export class PushKindError extends Error {}
 export const pushKindError = (kind) => (PUSH_KINDS.includes(kind) ? null
   : `a push needs --kind ${PUSH_KINDS.join('|')}${kind === undefined || kind === true ? '' : `, not "${kind}"`}; news goes on the board, not in a push`);
 
-// message: as for sendAll, with replies, the count of replies its body names, which a queued push keeps.
-// kind: one of PUSH_KINDS, else it throws a PushKindError and nothing is sent or queued.
-// unseen: news of a board, such as a task done or the board idle, which goes only while the owner isn't looking at it.
+// message: as for sendAll. kind: one of PUSH_KINDS, else it throws a PushKindError and nothing is sent or queued.
+// unseen: news of a board, such as a task done, which goes only while the owner isn't looking at it.
 // Returns {noDevice: true} with nothing sent or queued when no device has subscribed;
 // {dropped: true}, with nothing sent or queued, for any push while notifications are off;
 // {seen: true}, with nothing sent or queued, for an unseen push while the owner looks at its board (seenOnHub);
-// {sent: results} for an urgent push, or for an immediate one that reached a device while pushes aren't held
-// (schedule.mjs heldUntil); else {queued: {count, replaced, nextFlushAt, held, hold, sendFailed}}. A push queued or
+// {sent: results} for one that reached a device; else {queued: {count, replaced, nextFlushAt}}. A push queued or
 // sent replaces a queued one with the same tag. A push sent now, or flushed later, reaches every subscription at that moment.
-export async function deliver(message, { kind, urgent = false, immediate = false, unseen = false, at = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
+export async function deliver(message, { kind, unseen = false, at = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const refused = pushKindError(kind);
   if (refused) throw new PushKindError(refused);
   if (!readSubs(home).length) return { noDevice: true };
   const msg = { title: message.title, body: message.body || '', url: message.url || '/', tag: message.tag || undefined };
-  const h = hold(at, readSettings(home));
-  if (h?.why === 'off') return { dropped: true };
+  if (!readSettings(home).notifications.on) return { dropped: true };
   if (unseen && await seenOnHub(msg.url, fetch)) return { seen: true };
-  const held = h !== null;
-  let sendFailed = false;
-  if (urgent || (immediate && !held)) {
-    const results = await sendTo(readSubs(home), msg, undefined, { home, fetch });
-    if (delivered(results)) {
-      if (msg.tag) await withQueueLock(home, () => writePrivate(queueFile(home), { items: readQueue(home).items.filter((i) => i.tag !== msg.tag) }));
-      return { sent: results };
-    }
-    if (urgent) return { sent: results };
-    sendFailed = true;
+  const results = await sendTo(readSubs(home), msg, undefined, { home, fetch });
+  if (delivered(results)) {
+    if (msg.tag) await withQueueLock(home, () => writePrivate(queueFile(home), { items: readQueue(home).items.filter((i) => i.tag !== msg.tag) }));
+    return { sent: results };
   }
-  const replies = Number(message.replies) || undefined;
-  const item = { id: crypto.randomUUID(), ...msg, kind, replies, queuedAt: at.toISOString() };
+  const item = { id: crypto.randomUUID(), ...msg, kind, queuedAt: at.toISOString() };
   const queued = await withQueueLock(home, () => {
     const q = readQueue(home);
     const kept = item.tag ? q.items.filter((i) => i.tag !== item.tag) : q.items;
@@ -393,32 +371,15 @@ export async function deliver(message, { kind, urgent = false, immediate = false
     return { replaced };
   });
   const status = queueStatus(at, home);
-  return { queued: { ...queued, count: status.count, nextFlushAt: status.nextFlushAt, held, hold: h, sendFailed } };
-}
-
-// Sets the body of the queued push with this tag to revise(its replies count), and its url to `url` when given; sends
-// nothing. Returns the new body, or null when no push with the tag is queued, so a push already sent stays as it went out.
-export async function reviseQueued(tag, revise, url) {
-  const home = os.homedir();
-  if (!tag || !readQueue(home).items.some((i) => i.tag === tag)) return null;
-  return withQueueLock(home, () => {
-    const q = readQueue(home);
-    const item = q.items.find((i) => i.tag === tag);
-    if (!item) return null;
-    item.body = revise(item.replies);
-    if (url) item.url = url;
-    writePrivate(queueFile(home), q);
-    return item.body;
-  });
+  return { queued: { ...queued, count: status.count, nextFlushAt: status.nextFlushAt } };
 }
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
 // Withdraws the pushes with these tags on route's board, which no longer wait on the owner: a queued one is dropped
 // (question ids are unique only within a site, so the shared queue matches the route too), and for a tag with none
 // queued, one already went out, so {close: tag} goes to every subscription now and the service worker closes that
-// tag's notification. A snooze and the weekend don't hold a close, which alerts nothing; while
-// notifications are off nothing is sent. → {dropped, closed}, the tags of each
-export async function withdraw(tags, route, { home = os.homedir(), fetch = globalThis.fetch, at = new Date() } = {}) {
+// tag's notification. While notifications are off nothing is sent. → {dropped, closed}, the tags of each
+export async function withdraw(tags, route, { home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const wanted = new Set(tags);
   const matches = (item) => wanted.has(item.tag) && typeof item.url === 'string' && item.url.startsWith(`/${route}/`);
   const dropped = !readQueue(home).items.some(matches) ? [] : await withQueueLock(home, () => {
@@ -428,7 +389,7 @@ export async function withdraw(tags, route, { home = os.homedir(), fetch = globa
     return [...new Set(gone.map((item) => item.tag))];
   });
   const sent = tags.filter((tag) => !dropped.includes(tag));
-  if (!sent.length || hold(at, readSettings(home))?.why === 'off' || !readSubs(home).length) return { dropped, closed: [] };
+  if (!sent.length || !readSettings(home).notifications.on || !readSubs(home).length) return { dropped, closed: [] };
   for (const tag of sent) await sendTo(readSubs(home), { close: tag }, undefined, { home, fetch });
   return { dropped, closed: sent };
 }

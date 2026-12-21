@@ -29,8 +29,7 @@ const ENG12 = { type: 'linear', project: 'ENG', id: 12 };
 
 test('a posted reply is stamped with where it went, when and its link, and writes no line', async () => {
   board();
-  const r = await recordPost(orch(), { key: 'w/A1', source: 'slack', what: 'a reply', reply: 'm1', link: 'https://acme.slack.com/archives/D2/p2' }, clock('2026-12-09T08:21:00Z'));
-  assert.deepEqual(r.lines, []);
+  await recordPost(orch(), { key: 'w/A1', source: 'slack', what: 'a reply', reply: 'm1', link: 'https://acme.slack.com/archives/D2/p2' }, clock('2026-12-09T08:21:00Z'));
   assert.deepEqual(threadLines(), []);
   const event = await withReply(orch(), { id: 'm1', kind: 'item-message', data: { key: 'w/A1', slack } });
   assert.deepEqual(event.reply.posted, { source: 'slack', at: '2026-12-09T08:21:00.000Z', link: 'https://acme.slack.com/archives/D2/p2' });

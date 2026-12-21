@@ -2,7 +2,8 @@
 // (docs/adr/2026-11-25-1616-a-key-reads-by-its-ref-live-or-archived.md); a CLI refusal keeps the key an agent passes back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tapPlan, bellStep, ownerActions } from './domain.mjs';
+import { tapPlan, ownerActions } from './domain.mjs';
+import { bellStep } from './bell-step.mjs';
 
 // A card stored as w/T-1 that has the ticket number #101.
 const card = (more = {}) => ({ key: 'w/T-1', ref: '#101', kind: 'work', lane: 'todo', storedPhase: 'discussing', phase: 'discussing', version: 'todo/discussing', ...more });
@@ -28,7 +29,7 @@ test("a refused row tap names the other task it names by that task's current num
 
 test("a push body that names another task shows that task's current number", () => {
   const items = [
-    { key: 'w/T-1', file: 'w', ref: '#101', title: 'Fold it into T-2', lane: 'progress', remindWhen: 'every-stage' },
+    { key: 'w/T-1', file: 'w', ref: '#101', title: 'Fold it into T-2', lane: 'progress', bell: true },
     { key: 'w/T-2', file: 'w', ref: '#102', title: 'Other', lane: 'progress' },
   ];
   const first = bellStep(items, [], {});
@@ -37,8 +38,10 @@ test("a push body that names another task shows that task's current number", () 
   const done = bellStep([{ ...items[0], lane: 'done' }, items[1]], [], {});
   assert.deepEqual(done.pushes.map((p) => [p.title, p.body]), [['#101 is done', 'Fold it into #102']]);
   const implement = { tag: 'item-w/T-1', kind: 'implement', title: '#101: Start', body: 'x', url: '#selectedCard=w%2FT-1', questions: [] };
-  const needs = bellStep(items, [implement], { 'w/T-1': { lane: 'progress', action: null, questions: [] } });
+  const needs = bellStep(items, [implement], { 'w/T-1': { lane: 'progress', action: null, questions: [], message: '' } });
   assert.deepEqual(needs.pushes.map((p) => [p.title, p.body]), [['#101: Action needed', 'Start · Fold it into #102']]);
+  const heard = bellStep([{ ...items[0], newMessage: { at: '2026-12-20T10:00:00Z', text: 'It waits on T-2' } }, items[1]], [], first.seen);
+  assert.deepEqual(heard.pushes.map((p) => [p.title, p.body]), [['#101 has a new message', 'It waits on #102']]);
 });
 
 test("a needs-you action's body shows a task named in the task's title by its current number, an archived one's included", () => {

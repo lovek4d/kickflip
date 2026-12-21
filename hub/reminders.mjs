@@ -1,8 +1,8 @@
 // "Remind me to": one-shot timed pushes the owner asks the orchestrator for, stored in the hub, not on a board
 // (docs/adr/2026-11-26-2200-remind-me-to-is-a-hub-stored-one-shot-timed-push.md). They live in <home>/.claude/kickflip/reminders.json
 // as [{id, at: ISO, text}], so a hub restart loses none. The hub's 15 s clock (shared/polls.mjs reminders) runs sendDue:
-// each reminder at or past its time goes once, as a `reminder` push carrying only its text, urgent so the weekend and a
-// snooze don't hold it (notifications off still drops it), and is then removed. One no device took stays for the next run.
+// each reminder at or past its time goes once, as a `reminder` push carrying only its text, and is then removed: one no
+// device took waits in the push queue, and notifications off drops it.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,9 +47,7 @@ export async function addReminder({ at, text }, { now = new Date(), home = os.ho
 export async function sendDue({ now = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const sent = [];
   for (const r of readReminders(home).filter((x) => new Date(x.at) <= now)) {
-    const out = await deliver({ title: r.text, url: '/', tag: `reminder-${r.id}` }, { kind: 'reminder', urgent: true, at: now, home, fetch });
-    // urgent resolves to {sent} even when every device refused; noDevice and dropped are final.
-    if (out.sent && !out.sent.some((x) => x.status >= 200 && x.status < 300)) continue;
+    await deliver({ title: r.text, url: '/', tag: `reminder-${r.id}` }, { kind: 'reminder', at: now, home, fetch });
     sent.push(r.id);
   }
   if (sent.length) await change(home, (list) => list.filter((x) => !sent.includes(x.id)));
@@ -57,14 +55,14 @@ export async function sendDue({ now = new Date(), home = os.homedir(), fetch = g
 }
 
 // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md
-// Every reminder the hub holds, for Hub settings' Reminders sheet: each board's cards with a remind_when (done, needs-you
-// or every-stage, the bell), a board with none left out, and the stored timed ones, soonest first.
+// Every reminder the hub holds, for Hub settings' Reminders sheet: each board's cards with a bell (when: bell) or a
+// remind_when (done or needs-you), a board with none left out, and the stored timed ones, soonest first.
 // boards: listBoards' boards. → {boards: [{route, title, rows: [{key, ref, title, when}]}], timed: [{id, at, text}]}
 export function listReminders(boards, { home = os.homedir() } = {}) {
   return {
     boards: boards.map(({ route, title, files, tickets }) => ({ route, title,
-      rows: files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => it.remind_when)
-        .map((it) => ({ key: `${slug}/${it.id}`, ref: refOf(itemFile, it, tickets), title: it.title, when: it.remind_when }))) })).filter((b) => b.rows.length),
+      rows: files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => it.bell || it.remind_when)
+        .map((it) => ({ key: `${slug}/${it.id}`, ref: refOf(itemFile, it, tickets), title: it.title, when: it.bell ? 'bell' : it.remind_when }))) })).filter((b) => b.rows.length),
     timed: readReminders(home),
   };
 }
