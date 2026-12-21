@@ -1433,7 +1433,6 @@ export function buildBoard(snapshot) {
   const foldedInto = new Map();
   for (const [id, key] of Object.entries(askLinks)) if (asks.has(id)) foldedInto.set(key, [...(foldedInto.get(key) || []), id]);
 
-  const itemFiles = [];
   const items = [];
   const threadStates = new Map();
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: each card's thread as a page shows it, its builders' lines
@@ -1447,7 +1446,6 @@ export function buildBoard(snapshot) {
   const remote = snapshot.github ? null : remoteFromInput(snapshot.remote);
   for (const { slug, itemFile, agents: records = {} } of snapshot.files) {
     const repo = snapshot.github || itemFile.repo || null;
-    itemFiles.push({ slug, title: itemFile.title || slug, status: itemFile.status || null });
     itemFile.items.forEach((it, order) => {
       const key = `${slug}/${it.id}`;
       // An archived card's own ask is linked to it as well (cards.mjs archiveCards), and counts once, as its from_ask.
@@ -1745,7 +1743,7 @@ export function buildBoard(snapshot) {
   for (const t of topicList) if (inProgress.has(t.id)) t.progress = true;
   merges.sort((a, b) => b.at.localeCompare(a.at));
   // unfiled: the asks with no card yet, for the board server to file (asks.mjs fileAsks).
-  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, itemFiles, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, working, turn), owner: questions, ownerTopics: topicList, reviews, needs, working: workingOn.length, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
+  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, working, turn), owner: questions, ownerTopics: topicList, reviews, needs, working: workingOn.length, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
 }
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md

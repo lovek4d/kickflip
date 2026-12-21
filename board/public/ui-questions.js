@@ -5,7 +5,8 @@
   const markdown = (src, links) => globalThis.BoardUI.markdown(src, links);
   // A short id such as A or C2 leads the label; a word id such as "inline" would repeat it.
   const lead = (o) => (/^[A-Z][0-9]?$/i.test(o.id) ? `${o.id}. ` : '');
-  const choiceLabel = (q, id) => { const o = q.options.find((x) => x.id === id); return o ? `${q.multi ? '' : lead(o)}${o.label}` : id || ''; };
+  // The pick's label, or its id while the question's options are still to come (questionCard).
+  const choiceLabel = (q, id) => { const o = q.options?.find((x) => x.id === id); return o ? `${q.multi ? '' : lead(o)}${o.label}` : id || ''; };
   // suggested: the orchestrator's blue line under a suggested option's label, as HTML.
   const option = (o, { type = 'radio', name, checked = false, numbered = true, locked = false, suggested = '', links = {} }) => `<label class="opt"><input type="${type}" name="${esc(name)}" value="${esc(o.id)}" ${checked ? 'checked' : ''}${locked ? ' disabled' : ''}>
         <span><span class="lbl">${numbered ? escText(lead(o)) : ''}${refText(o.label, links)}</span>${o.recommended ? '<span class="rec">recommended</span>' : ''}${o.existing ? '<span class="exist">existing</span>' : ''}${suggested ? `<div class="suggested-why">Orchestrator choice: ${suggested}</div>` : ''}<div class="det">${o.detail ? markdown(o.detail, links) : ''}</div></span></label>`;
@@ -253,6 +254,8 @@
   // settled: an open question's copy that has resolved since it drew (app-questions-sheet.js), drawn as it was with the
   // resolved border and badge, and inert. fresh: one that arrived while the sheet was open, marked new.
   function questionCard(q, { n = 0, draft = {}, links = {}, sending = null, settled = false, fresh = false } = {}) {
+    // A first board's question, whose context and options the sync is still bringing (app-snapshot.js fillBoard).
+    if (!q.options) return `<section class="q${q.urgent ? ' urgent' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}" data-q-loading><h3>${linkText(q.question, links)}</h3><p class="muted">Loading…</p></section>`;
     if (sending) {
       const said = sending.request ? sending.request.data : sending.answer;
       return resolvedCard({ ...q, answers: [...q.answers, { ts: sending.ts, choice: said.choice, note: said.note, files: said.files, uploads: sending.uploads }] }, links, n, sending);

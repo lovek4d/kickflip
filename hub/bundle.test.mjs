@@ -26,14 +26,16 @@ const get = (url, headers = {}) => new Promise((resolve, reject) => {
 });
 
 test("the files app.html lists become one link of each kind, where the first of them was, and the rest of the page stays", () => {
-  const html = '<head>\n<link rel="stylesheet" href="/_hub/colors.css">\n<link rel="stylesheet" href="/_hub/app/base.css">\n<link rel="icon" href="/_hub/kickflip.png">\n</head>\n<script src="/_hub/app/a.js"></script>\n<script src="/_hub/app/b.js"></script>\n<script>go();</script>';
-  assert.equal(linkBundles(html, { js: 'v1', css: 'v2' }),
-    '<head>\n<link rel="stylesheet" href="/_hub/app/bundle.css?v=v2">\n<link rel="icon" href="/_hub/kickflip.png">\n</head>\n<script src="/_hub/app/bundle.js?v=v1"></script>\n<script>go();</script>');
+  const html = '<head>\n<link rel="stylesheet" href="/_hub/colors.css">\n<link rel="stylesheet" href="/_hub/app/base.css">\n<link rel="icon" href="/_hub/kickflip.png">\n</head>\n<script src="/_hub/app/a.js"></script>\n<script src="/_hub/app/later.js" data-late></script>\n<script src="/_hub/app/b.js"></script>\n<script>go();</script>';
+  assert.equal(linkBundles(html, { js: 'v1', css: 'v2', late: 'v3' }),
+    '<head>\n<link rel="stylesheet" href="/_hub/app/bundle.css?v=v2">\n<link rel="icon" href="/_hub/kickflip.png">\n</head>\n<script type="text/plain" id="lateScripts" src="/_hub/app/bundle-late.js?v=v3"></script>\n<script src="/_hub/app/bundle.js?v=v1"></script>\n<script>go();</script>');
 });
 
-test('a bundle holds every script app.html lists and every stylesheet, the colours first, in its order', () => {
+test('the bundles hold every script app.html lists and every stylesheet, the colours first, in its order', () => {
   assert.ok(listed.length > 50);
-  assert.deepEqual(sourcesOf('js').map((f) => f.name), listed);
+  const [now, late] = [sourcesOf('js'), sourcesOf('late')].map((files) => files.map((f) => f.name));
+  assert.deepEqual([now, late], [listed.filter((f) => !late.includes(f)), listed.filter((f) => late.includes(f))]);
+  assert.ok(late.includes('view-settings.js') && late.includes('view-hub.js'));
   assert.deepEqual(sourcesOf('css').map((f) => f.name), [...page.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([\w.-]+)"/g)].map((m) => m[1]));
   assert.equal(sourcesOf('css')[0].name, 'colors.css');
 });
@@ -50,8 +52,9 @@ test('scripts joined, minified or not, share their top-level names as the files 
     const context = vm.createContext({});
     vm.runInContext(text, context);
     assert.equal(context.answer, 42);
-    assert.deepEqual([...context.AppFiles].map(([name]) => name), ['a.js', 'b.js']);
-    const [[, a], [, b]] = context.AppFiles;
+    const starts = context.AppFiles['bundle.js'];
+    assert.deepEqual([...starts].map(([name]) => name), ['a.js', 'b.js']);
+    const [[, a], [, b]] = starts;
     assert.equal(a, 0);
     assert.ok(text.slice(b).startsWith('(function'));
   }
@@ -60,13 +63,13 @@ test('scripts joined, minified or not, share their top-level names as the files 
   assert.match(small, /longName/, 'a stack still names what it ran');
 });
 
-test('the hub serves the page with one script and one stylesheet, each kept for a year under its version and compressed once', async (t) => {
+test('the hub serves the page with one script, one for after it draws and one stylesheet, each kept for a year under its version and compressed once', async (t) => {
   const hub = await inProcessHub(t);
   const shell = (await get(`${hub.base}/`)).body.toString();
-  const links = [...shell.matchAll(/(?:<script src|<link rel="stylesheet" href)="([^"]+)"/g)].map((m) => m[1]);
-  const [css, js] = [appBundle('css'), appBundle('js')];
-  assert.deepEqual(links, [`/_hub/app/bundle.css?v=${css.version}`, `/_hub/app/bundle.js?v=${js.version}`]);
-  for (const [link, bundle, type] of /** @type {const} */ ([[links[0], css, 'text/css'], [links[1], js, 'text/javascript']])) {
+  const links = [...shell.matchAll(/(?:<script[^>]* src|<link rel="stylesheet" href)="([^"]+)"/g)].map((m) => m[1]);
+  const [css, late, js] = [appBundle('css'), appBundle('late'), appBundle('js')];
+  assert.deepEqual(links, [`/_hub/app/bundle.css?v=${css.version}`, `/_hub/app/bundle-late.js?v=${late.version}`, `/_hub/app/bundle.js?v=${js.version}`]);
+  for (const [link, bundle, type] of /** @type {const} */ ([[links[0], css, 'text/css'], [links[1], late, 'text/javascript'], [links[2], js, 'text/javascript']])) {
     const { text, brotli } = await bundle.made;
     const plain = await get(hub.base + link);
     assert.equal(plain.headers['content-type'], `${type}; charset=utf-8`);
@@ -140,7 +143,10 @@ test("a board opens from the bundle: its cards, a card's thread, Board Settings 
   const page = await phone(t, hub);
   await page.open('/shop/');
   await page.shown('details.item[data-key="shop/B1"]');
-  assert.deepEqual(page.requests.filter((p) => /\.(js|css)$/.test(p) && p !== '/sw.js').sort(), ['/_hub/app/bundle.css', '/_hub/app/bundle.js']);
+  await page.shown('head script[src*="bundle-late.js"]');
+  const at = (p) => page.requests.indexOf(p);
+  assert.ok(at('/shop/api/board') < at('/shop/api/sync'), 'the board comes before the rest of its data');
+  assert.deepEqual(page.requests.filter((p) => /\.(js|css)$/.test(p) && p !== '/sw.js'), ['/_hub/app/bundle.css', '/_hub/app/bundle.js', '/_hub/app/bundle-late.js'], 'the late scripts load once, last');
   await page.run(`document.querySelector('details.item[data-key="shop/B1"] > summary').click()`);
   await page.shown('details.item[data-key="shop/B1"][open] [data-composer]');
   await page.open('/shop/settings.html');
@@ -157,7 +163,8 @@ test('the bundle knows its files by name and styles the page as the separate she
   const { errors, open, run } = await phone(t, hub);
   await open('/_hub/');
   assert.deepEqual(errors, []);
-  assert.deepEqual(await run('AppFiles.map(([name]) => name)'), listed);
+  const inBundle = (name) => run(`AppFiles[${JSON.stringify(name)}].map(([name]) => name)`);
+  assert.deepEqual([...await inBundle('bundle.js'), ...await inBundle('bundle-late.js')].sort(), [...listed].sort());
   assert.equal(await run('ClaudeSite.root.replace(location.origin, "")'), '/_hub/app');
   // Each selector's rules in order, from the bundle and from the files one by one: a rule the minifier dropped or moved
   // to another selector shows as a difference.

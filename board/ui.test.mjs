@@ -303,10 +303,10 @@ test("the saved copy keeps the board whole, its change number included, and the 
   const board = { version: 1762400000123, generatedAt: savedAt, items: [{ key: 'w/A', lane: 'todo', changed: 1762400000120 }, { key: 'w/B', lane: 'done', changed: 1762400000123 }] };
   const threads = new Map([['w/B', [{ text: 'b' }]], ['w/A', [{ text: 'a' }]], ['w/gone', [{ text: 'x' }]]]);
   const notes = new Map([['w/A', '# A'], ['w/gone', '# Gone']]);
-  const copy = ui.copyOf(board, threads, notes, { shape: '1', savedAt });
-  assert.deepEqual(plain(copy), { shape: '1', savedAt, board, threads: { 'w/B': [{ text: 'b' }], 'w/A': [{ text: 'a' }] }, notes: { 'w/A': '# A' } });
+  const copy = ui.copyOf(board, threads, notes, { shape: '1', savedAt, owes: ['done'] });
+  assert.deepEqual(plain(copy), { shape: '1', savedAt, board, threads: { 'w/B': [{ text: 'b' }], 'w/A': [{ text: 'a' }] }, notes: { 'w/A': '# A' }, owes: ['done'] });
   const back = plain(ui.readCopy(plain(copy), '1'));
-  assert.deepEqual([back.savedAt, back.board, Object.keys(back.threads), back.notes], [savedAt, board, ['w/B', 'w/A'], { 'w/A': '# A' }]);
+  assert.deepEqual([back.savedAt, back.board, Object.keys(back.threads), back.notes, back.owes], [savedAt, board, ['w/B', 'w/A'], { 'w/A': '# A' }, ['done']]);
 });
 
 test('a stored copy that is damaged, of another shape, undated or holding no change number reads as none', () => {
@@ -321,10 +321,18 @@ test('a stored copy that is damaged, of another shape, undated or holding no cha
   assert.deepEqual(plain(ui.readCopy({ ...good, notes: undefined }, '1').notes), {}, 'a copy saved before notes rode the sync reads as holding none');
 });
 
-// docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md
-test("after a whole board every card's thread loads, Done's and New's too: the open cards' first, then those the page lacks, then those it holds, each in board order", () => {
-  const items = ['review', 'progress', 'todo', 'new', 'done', 'done'].map((lane, n) => ({ key: `w/${n}`, lane }));
-  assert.deepEqual(plain(ui.fillOrder(items, new Set(['w/4']), new Map([['w/0', []], ['w/3', []]]))), { open: ['w/4'], rest: ['w/1', 'w/2', 'w/5', 'w/0', 'w/3'] });
+// docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+test("a board owes the parts it was saved without and any with a card whose thread it lacks, the open cards' first; a part's questions get their context and options where they lack them", () => {
+  const items = ['review', 'todo', 'done', 'done'].map((lane, n) => ({ key: `w/${n}`, lane }));
+  const all = new Map(items.map((i) => [i.key, []]));
+  const without = (key) => new Map([...all].filter(([k]) => k !== key));
+  assert.deepEqual(plain(ui.owedParts({ items }, all, [])), []);
+  assert.deepEqual(plain(ui.owedParts({ items }, all, ['done'])), ['done']);
+  assert.deepEqual(plain(ui.owedParts({ items }, without('w/1'), ['done'])), ['open', 'done']);
+  assert.deepEqual(plain(ui.owedParts({ items }, without('w/3'), [])), ['done']);
+  const board = { items, owner: [{ id: 'q1', question: 'One?' }, { id: 'q2', question: 'Two?', context: 'Newer', options: [] }] };
+  assert.deepEqual(plain(ui.withQuestions(board, { q1: { context: 'Why', options: [{ id: 'A' }] }, q2: { context: 'Older', options: [{ id: 'B' }] } }).owner),
+    [{ id: 'q1', question: 'One?', context: 'Why', options: [{ id: 'A' }] }, { id: 'q2', question: 'Two?', context: 'Newer', options: [] }]);
 });
 
 test('when the catch-up lands on the saved copy, only lines whose text changed or that are new flash', () => {

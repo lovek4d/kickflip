@@ -445,19 +445,21 @@ BoardView.part((B) => {
     }
     if (keys.length) repaintNotes(keys);
   }
-  // After a whole board, which carries no notes, every card's load at once (GET /api/notes?all=1) in place of the cache's.
-  async function fillNotes() {
+  // A sync answer's notes (app-snapshot.js fillBoard), from before it is asked for until end(): take(keys, notes) puts
+  // those of the cards keys in place of the cache's, a card notes lacks having none.
+  function notesFill() {
     const patched = new Set();
     fills.add(patched);
-    try {
-      const r = await fetch(B.site.url('api/notes?all=1'), { cache: 'no-store' });
-      if (!r.ok || !B.alive()) return;
-      const { notes } = await r.json();
-      for (const key of state.notesCache.keys()) if (!(key in notes) && !patched.has(key)) state.notesCache.delete(key);
-      for (const [key, md] of Object.entries(notes)) if (!patched.has(key)) state.notesCache.set(key, md);
-      repaintNotes(Object.keys(notes));
-      B.saveCopySoon?.();
-    } catch {} finally { fills.delete(patched); }
+    return {
+      take(keys, notes) {
+        for (const key of keys) {
+          if (patched.has(key)) continue;
+          if (key in notes) state.notesCache.set(key, notes[key]); else state.notesCache.delete(key);
+        }
+        repaintNotes(keys);
+      },
+      end: () => fills.delete(patched),
+    };
   }
   // ✕, Escape, a swipe, a tap on the dim area: back to the page beneath, and with none the sheet closes.
   function close() {
@@ -495,7 +497,7 @@ BoardView.part((B) => {
   }
   B.keepSheet('reader', sheet, save, reopen);
 
-  Object.assign(B, { takeNotes, refreshNotes, fillNotes, focusNotes, openPage, followCardNotes, leaveCardNotes });
+  Object.assign(B, { takeNotes, refreshNotes, notesFill, focusNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {

@@ -89,7 +89,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   const attachedOf = (q) => BoardAttach.list('q:' + q.id, siteRoot);
   const boxOf = (m, id) => answerBox(m.sendId, id);
   const boxesOf = (m) => Object.keys(m.uploads || {});
-  const pending = () => BoardUI.pendingAnswers(openOf().filter((q) => !entryOf(q.id)), attachedOf);
+  const pending = () => BoardUI.pendingAnswers(openOf().filter((q) => q.options && !entryOf(q.id)), attachedOf);
   const numberOf = (q) => (board().ownerTopics.find((t) => t.id === q.topic)?.questions.indexOf(q.id) ?? -1) + 1;
   const status = (text) => { sheet.querySelector('#qstatus').textContent = text; };
   // While open, the sheet follows the phone's keyboard (dialogs.js fitSheet): its --kb lifts the footer above it.
@@ -110,7 +110,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   const listedCard = (q, links) => {
     const sending = settled.has(q.id) ? null : sendingOf(q);
     if (sending) copies.delete(q.id);
-    else if (q.state === 'open' && !settled.has(q.id)) copies.set(q.id, q);
+    else if (q.state === 'open' && q.options && !settled.has(q.id)) copies.set(q.id, q);
     return questionCard(q, { n: numberOf(q), draft: getDraft(q.id), links, sending, settled: settled.has(q.id), fresh: fresh.has(q.id) });
   };
   const linksOf = () => linkContext(board().items, keyOf(topic), { base: './', offBoard: board().offBoard });
@@ -221,6 +221,12 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     body.querySelector('.qs-body').insertAdjacentHTML('beforeend', arriving.map((q) => listedCard(q, links)).join(''));
     BoardAttach.paintAll();
     updateBar();
+  }
+  // Once the sync has brought the questions' context and options: those drawn as loading draw whole, in place.
+  function filled() {
+    if (!isShowing()) return;
+    for (const sec of body.querySelectorAll('section.q[data-q-loading]')) drawOne(sec.dataset.q);
+    drawResolved({ hold: true });
   }
   const redraw = () => { if (!sheet.open) return; if (openOf().length) draw(); else close(); };
   // After entry m changed in the outbox: each of its questions' cards draws again, or the sheet closes once the board has
@@ -483,7 +489,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // A topic whose questions were all answered while the board was away stays closed.
   const reopen = (s) => { if (board() && questionsOf(s.topic).some((q) => q.state === 'open')) open(s.topic); };
 
-  return { save, reopen, open, shows, redraw, refresh, resend, retry, drop, holds, held, linkChanged, isOpen: () => sheet.open };
+  return { save, reopen, open, shows, redraw, refresh, filled, resend, retry, drop, holds, held, linkChanged, isOpen: () => sheet.open };
 };
 // docs/adr/2026-11-17-2000-the-questions-sheets-send-is-a-fixed-footer.md
 // The sheet's dialog: the reader sheet's head, the cards scrolling in its body, and under them a footer with the status
@@ -512,5 +518,5 @@ BoardView.part((B) => {
     if (button) qs.open(button.dataset.questions);
   });
   B.keepSheet('questions', $('#questionsSheet'), qs.save, qs.reopen);
-  Object.assign(B, { openQuestionsSheet: qs.open, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds, answersHeld: qs.held });
+  Object.assign(B, { openQuestionsSheet: qs.open, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, questionsFilled: qs.filled, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds, answersHeld: qs.held });
 });

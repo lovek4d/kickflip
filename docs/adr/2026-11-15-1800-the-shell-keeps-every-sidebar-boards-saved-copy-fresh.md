@@ -1,5 +1,7 @@
 # The shell keeps every sidebar board's saved copy fresh
 
+Amended by [The board draws first, and the sync fills in the rest](2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md): on app open the other boards sync once the board on screen has all of its own, and a whole board takes two `GET /api/sync` answers.
+
 A board's saved copy (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md) was written only by that board's own page, so a board the owner hadn't opened lately painted old, and a copy saved under an earlier build read as none after a hub update. The shell already holds the hub's one stream, which signals every board's changes, so it keeps the copies (#817, part B of #705).
 
 - **When.** On app open for each sidebar board, and on that board's `change` event from `/_hub/stream`, at most once a minute per board (`shell.js keepFresh`). A change inside the minute is dropped: the next change, or opening the board, catches up by `?since` anyway.

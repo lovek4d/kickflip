@@ -9,7 +9,7 @@ import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
 import { boardCss, desktopCss, outsideDesktopCss } from './board-css.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
-import { freshSync, stamp, patchSince } from './sync.mjs';
+import { freshSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
 
 // The patch the server sends a page holding from once the board reads to, as board/sync.mjs makes it, between the
@@ -22,6 +22,10 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
   const now = stamp(held.sync, to, map(threads.to), notesOf(to, notes.to));
   return { ...patchSince(now.sync, now.board, held.sync.n, map(threads.to), notesOf(to, notes.to)), since: from.version, version: to.version };
 }
+
+// What the server answers GET /api/sync?cards=… (cards) with for a board whose cards' threads and notes are these, by key.
+const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [], ...board },
+  new Map(board.items.map((i) => [i.key, threads[i.key] || []])), new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), cards);
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
@@ -1920,7 +1924,7 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   const left = page.win.BoardView.create(new page.El(), site);
   left.mount();
   await drain(() => left.B.state.board?.version === board.version, 'the first load lands');
-  assert.deepEqual(asked.filter((u) => u.includes('/api/board')), [`${site}/api/board`]);
+  assert.deepEqual(asked.filter((u) => u.includes('/api/board')), [`${site}/api/board?first=1`]);
   left.unmount();
   await drain(() => idb.rows.size === 1, 'the copy saved');
   assert.equal([...idb.rows.values()][0].board.version, board.version);
@@ -1956,7 +1960,7 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   const reshaped = win.BoardView.create(other, site);
   reshaped.mount();
   await drain(() => asked.some((u) => u.includes('/api/board')), 'the load asked');
-  assert.deepEqual([other.dataset.board, asked.filter((u) => u.includes('/api/board'))], [undefined, [`${site}/api/board`]], 'a copy saved under another shape is no copy');
+  assert.deepEqual([other.dataset.board, asked.filter((u) => u.includes('/api/board'))], [undefined, [`${site}/api/board?first=1`]], 'a copy saved under another shape is no copy');
   reshaped.unmount();
 });
 
@@ -1975,7 +1979,7 @@ test("a saved copy the board can't draw is dropped and the whole board loads", a
   const view = win.BoardView.create(root, site);
   view.mount();
   await drain(() => view.B.state.board?.version === 9, 'the whole board lands');
-  assert.deepEqual(asked.filter((u) => u.includes('/api/board')), [`${site}/api/board`]);
+  assert.deepEqual(asked.filter((u) => u.includes('/api/board')), [`${site}/api/board?first=1`]);
   assert.equal(root.dataset.board, 'fresh');
   view.unmount();
 });
@@ -2166,7 +2170,7 @@ test("out of reach with nothing on screen, the board paints the copy another bui
       assert.deepEqual([again.dataset.board, back.B.state.link, again.classList.contains('down')], ['fresh', 'offline', false], 'the older copy paints, out of reach');
       asked.length = 0;
       await back.B.loadBoard();
-      assert.deepEqual(asked, [`${site}/api/board`], 'the next load asks for the whole board');
+      assert.deepEqual(asked, [`${site}/api/board?first=1`], 'the next load asks for the whole board');
     } else {
       assert.deepEqual([again.dataset.board, again.classList.contains('down'), again.classList.contains('loading')], [undefined, false, true],
         'a paint that throws leaves the loading screen, as nothing answered');
@@ -2255,7 +2259,7 @@ test("out of reach, Board Settings shows each part's last answer here, read only
 
 // docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
 // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md
-test("a whole board carries no threads, so every card's thread loads after it, and the saved copy keeps them all; the next mount opens any card from the copy with no request", async () => {
+test("a whole board carries no threads, so once it has drawn one answer brings the open cards' and the next the Done cards', and the saved copy keeps them all; the next mount opens any card from the copy with no request", async () => {
   const { localStorage } = memoryStorage();
   const page = fakePage(localStorage);
   page.win.indexedDB = memoryIndexedDB();
@@ -2264,16 +2268,21 @@ test("a whole board carries no threads, so every card's thread loads after it, a
   const items = lanes.map((lane, n) => ({ key: `w/${n}`, id: String(n), ref: String(n), kind: 'work', lane, title: `Card ${n}`, deps: [], manualSteps: [], othersAt: [] }));
   const board = { title: 'A', version: 1762400000005, generatedAt: '2026-10-29T10:00:00.000Z', items, files: [], needs: [], answers: [], owner: [], ownerTopics: [] };
   const threadOf = (key) => [{ ts: '2026-10-29T09:00:00.000Z', who: 'claude', text: `Thread of ${key}` }];
+  const threads = Object.fromEntries(items.map((i) => [i.key, threadOf(i.key)]));
   const asked = [];
+  /** @type {any} */
+  const leftRoot = new page.El();
   page.win.fetch = async (url) => {
-    asked.push(url);
-    const key = new URL(url).searchParams.get('key');
-    return { ok: true, status: 200, json: async () => (key ? threadOf(key) : board) };
+    const u = new URL(url);
+    asked.push([u.pathname.slice('/board-a/'.length) + u.search, leftRoot.dataset.board]);
+    const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), threads) : board;
+    return { ok: true, status: 200, json: async () => structuredClone(body) };
   };
-  const left = page.win.BoardView.create(new page.El(), site);
+  const left = page.win.BoardView.create(leftRoot, site);
   left.mount();
-  await drain(() => items.every((i) => left.B.state.threadCache.has(i.key)), "every card's thread loads, Done's too");
-  assert.deepEqual(asked.filter((u) => u.includes('/api/thread')).map((u) => new URL(u).searchParams.get('key')).sort(), items.map((i) => i.key));
+  await left.B.synced;
+  assert.deepEqual(asked.filter(([u]) => !u.startsWith('api/drafts')), [['api/board?first=1', undefined], ['api/sync?cards=open', 'fresh'], ['api/sync?cards=done', 'fresh']], 'the board is on screen before the rest is asked for');
+  assert.ok(items.every((i) => left.B.state.threadCache.has(i.key)));
   left.unmount();
 
   asked.length = 0;
@@ -2291,6 +2300,102 @@ test("a whole board carries no threads, so every card's thread loads after it, a
   assert.match(root.querySelector('[data-thread="w/5"]').dataset.sig, /Thread of w\/5/, 'its thread draws from the copy');
   assert.deepEqual(asked.filter((u) => !u.includes('/api/board')), [], 'opening the card asked for nothing');
   back.unmount();
+});
+
+// docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+test("a page closed before the Done cards' answer came saves what it still owes, and its next visit asks for that alone, though the board hasn't changed", async () => {
+  /** @type {any} */
+  const page = fakePage(memoryStorage().localStorage);
+  const idb = memoryIndexedDB();
+  page.win.indexedDB = idb;
+  const site = 'https://mac.ts.net/board-a';
+  const board = { ...boardOf([workCard('A1'), workCard('D1', { lane: 'done' })]), version: 7 };
+  const saved = () => idb.rows.get(`${site}/`);
+  let asked = [];
+  let doneComes = false;
+  page.win.fetch = async (url, opts) => {
+    const u = new URL(url);
+    if (!u.pathname.endsWith('/api/drafts')) asked.push(u.pathname.slice('/board-a/'.length) + u.search);
+    if (u.search === '?cards=done' && !doneComes) return new Promise(() => {});
+    if (opts?.headers?.['if-none-match']) return { ok: false, status: 304 };
+    const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), {}, { 'w/A1': '# Open', 'w/D1': '# Done' }) : board;
+    return { ok: true, status: 200, json: async () => structuredClone(body) };
+  };
+  const left = page.win.BoardView.create(new page.El(), site);
+  left.mount();
+  await drain(() => asked.includes('api/sync?cards=done'), "the open cards' answer came");
+  left.unmount();
+  await left.B.synced;
+  await drain(() => saved(), 'the copy saved');
+  assert.deepEqual([saved().owes, Object.keys(saved().threads), saved().notes], [['done'], ['w/A1'], { 'w/A1': '# Open' }]);
+
+  asked = [];
+  doneComes = true;
+  const back = page.win.BoardView.create(new page.El(), site);
+  back.mount();
+  await back.B.synced;
+  assert.deepEqual(asked, ['api/board?since=7', 'api/sync?cards=done']);
+  back.unmount();
+  await drain(() => saved().owes.length === 0, 'the copy owes nothing');
+  assert.deepEqual(saved().notes, { 'w/A1': '# Open', 'w/D1': '# Done' });
+});
+
+test("an answer asked before a whole board landed is dropped and asked again, and one that crosses a patch keeps the patch's thread and notes", async () => {
+  const said = (text) => ({ ts: '2026-10-30T09:01:00.000Z', who: 'claude', text });
+  const v1 = { ...boardOf([workCard('A1')]), version: 'v1' };
+  /** @type {any} */
+  const b = boardOnDom({ board: v1, threads: { 'w/A1': [said('Old')] }, notes: { 'w/A1': '# Old' } });
+  const fetchAll = b.page.win.fetch;
+  // Each sync answer as the server had it when asked, held until it is let go.
+  const held = [];
+  b.page.win.fetch = async (url, opts) => {
+    const answer = await fetchAll(url, opts);
+    if (String(url).includes('/api/sync')) await new Promise((resolve) => held.push(resolve));
+    return answer;
+  };
+  const { state } = b.view.B;
+  await drain(() => held.length === 1, 'the open answer is asked for');
+  b.view.B.fillBoard({ whole: true });
+  held[0]();
+  await drain(() => held.length === 2, 'it is asked for again');
+  assert.equal(state.threadCache.has('w/A1'), false, 'the first answer was dropped');
+
+  b.server.held = { v1 };
+  b.server.heldThreads = { v1: { 'w/A1': [said('Old')] } };
+  b.server.heldNotes = { v1: { 'w/A1': '# Old' } };
+  await b.change({ board: { ...v1, generatedAt: '2026-10-30T10:00:01.000Z', version: 'v2' }, threads: { 'w/A1': [said('New')] }, notes: { 'w/A1': '# New' } });
+  held[1]();
+  await drain(() => held.length === 3, "the Done cards' answer is asked for next");
+  held[2]();
+  await b.view.B.synced;
+  assert.deepEqual([state.threadCache.get('w/A1').map((m) => m.text), state.notesCache.get('w/A1'), [...state.owes]], [['New'], '# New', []]);
+  b.view.unmount();
+});
+
+test("a question opened before its context and options came shows it is loading, with nothing to send, and draws whole once they are here", async () => {
+  const q = rowQuestion('q1', 'item:w/A1', { context: 'The page has room.', suggested: { option: 'A', reason: 'It fits' } });
+  const whole = { ...boardOf([workCard('A1', { questions: { topic: 'item:w/A1', open: 1, answered: 0 } })]), owner: [q], ownerTopics: [{ id: 'item:w/A1', card: 'w/A1', questions: ['q1'], open: 1, resolved: 0 }] };
+  /** @type {any} */
+  const b = boardOnDom({ board: whole, threads: { 'w/A1': [] } });
+  const fetchAll = b.page.win.fetch;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  b.page.win.fetch = async (url, opts) => {
+    if (String(url).includes('/api/board')) return { ok: true, status: 200, json: async () => structuredClone(firstBoard(whole)) };
+    if (String(url).includes('/api/sync')) await held;
+    return fetchAll(url, opts);
+  };
+  await b.settle();
+  assert.equal(b.view.B.openQuestionsSheet('q1'), true);
+  const card = () => b.root.querySelector('#questionsSheet section.q');
+  assert.match(card().textContent, /Question q1\?\s*Loading…/);
+  assert.equal(b.root.querySelector('#questionsSheet #send').disabled, true, 'its suggested pick waits too');
+  release();
+  await b.view.B.synced;
+  assert.match(card().textContent, /The page has room\./);
+  assert.equal(card().querySelectorAll('input[type="radio"]').length, 2);
+  assert.equal(b.root.querySelector('#questionsSheet #send').disabled, false);
+  b.view.unmount();
 });
 
 test("a patch carries the lines added to a card's thread since the page's number: the open card draws them with the board, a closed card opens with them, and nothing asks for a thread", async () => {
@@ -2356,7 +2461,7 @@ test("where IndexedDB refuses or is missing, the board view loads the whole boar
     const view = page.win.BoardView.create(root, 'https://mac.ts.net/board-a');
     view.mount();
     await drain(() => asked.length > 0, 'the load asked');
-    assert.deepEqual([root.dataset.board, asked.filter((u) => u.includes('/api/board'))], [undefined, ['https://mac.ts.net/board-a/api/board']]);
+    assert.deepEqual([root.dataset.board, asked.filter((u) => u.includes('/api/board'))], [undefined, ['https://mac.ts.net/board-a/api/board?first=1']]);
     view.unmount();
   }
 });
@@ -4086,7 +4191,7 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
       return { ok: true, status: 200, json: async () => structuredClone(patch), text: async () => JSON.stringify(patch) };
     }
     if (u.pathname.endsWith('/api/board')) downloads.push(server.board.version);
-    if (u.pathname.endsWith('/api/notes') && u.searchParams.has('all')) return { ok: true, status: 200, json: async () => structuredClone({ notes: server.notes || {} }) };
+    if (u.pathname.endsWith('/api/sync')) return { ok: true, status: 200, json: async () => structuredClone(syncOf(server.board, u.searchParams.get('cards'), server.threads, server.notes)) };
     // A topic's resolved questions, as board/server.mjs GET /api/questions answers: server.resolvedOf(topic) lists them.
     if (u.pathname.endsWith('/api/questions')) return { ok: true, status: 200, json: async () => ({ questions: server.resolvedOf?.(u.searchParams.get('topic')) ?? [] }) };
     if (u.pathname.endsWith('/api/done')) return { ok: true, status: 200, json: async () => structuredClone(server.done(u.searchParams)) };
@@ -5453,7 +5558,7 @@ test('main paints above the lanes, card failures scroll to their thread and main
       if (!refusal) await new Promise((resolve) => { resolvePost = resolve; });
       return { ok: !refusal, json: async () => refusal ? { error: refusal } : { status: 'started' } };
     }
-    if (url.endsWith('/api/board') && holdBoard) {
+    if (url.includes('/api/board') && holdBoard) {
       holdBoard = false;
       const response = await original(url, opts);
       await new Promise((resolve) => { releaseBoard = resolve; });
@@ -7601,7 +7706,7 @@ async function boardWithNotes(path, width) {
   const board = { ...boardOf([workCard('A1', { lane: 'progress', hasNotes: true }), workCard('B1', { lane: 'progress' })]), questions: [] };
   const fetch = async (url) => {
     const u = new URL(url, 'https://mac.ts.net/');
-    const body = structuredClone(u.pathname.endsWith('/api/board') ? board : u.pathname.endsWith('/api/notes') ? { notes: { 'w/A1': '# The plan\n\nBuild it.' } } : []);
+    const body = structuredClone(u.pathname.endsWith('/api/board') ? board : u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), {}, { 'w/A1': '# The plan\n\nBuild it.' }) : []);
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
   };
   const s = await shellPage(path, { fetch, realBoards: true, width });
@@ -8945,8 +9050,9 @@ test("a card's notes the board's sync carried open in the sheet at once with no 
   b.server.heldNotes = { v1: { 'w/A1': '# Synced\n\nFirst.' } };
   b.page.win.history = { state: { idx: 3 }, pushState(state) { this.state = state; }, replaceState() {}, back() {} };
   await drain(() => b.view.B.state.notesCache.size === 1, 'the whole board loads every card\'s notes');
-  const notesGets = () => b.gets.filter((p) => p.endsWith('/api/notes')).length;
-  assert.equal(notesGets(), 1, 'one request after the whole board, for every card at once');
+  const notesGets = () => b.gets.filter((p) => p.endsWith('/api/notes') || p.endsWith('/api/sync')).length;
+  await b.view.B.synced;
+  assert.equal(notesGets(), 2, "the open cards' answer and the Done cards'");
   const sheet = b.root.querySelector('#readerSheet');
   b.page.fire(b.root, 'click', { target: b.root.querySelector('a[href="notes.html?item=w%2FA1"]'), button: 0 });
   assert.equal(sheet.open, true);
@@ -8954,7 +9060,7 @@ test("a card's notes the board's sync carried open in the sheet at once with no 
   await b.change({ board: v2, notes: { 'w/A1': '# Synced\n\nFirst.\n\n## Build notes' } });
   assert.deepEqual([b.patched, b.view.B.state.board.version], [['v1'], 'v2']);
   assert.equal(sheet.querySelector('.reader-md h2')?.textContent, 'Build notes');
-  assert.equal(notesGets(), 1, 'the patch carried the notes; nothing asked for them');
+  assert.equal(notesGets(), 2, 'the patch carried the notes; nothing asked for them');
   const shown = sheet.querySelector('.reader-md');
   b.page.fire(b.root, 'click', { target: b.root.querySelector('a[href="notes.html?item=w%2FA1"]'), button: 0 });
   assert.equal(sheet.querySelector('.reader-md'), shown, 'the notes already shown, opened again, stay in place');
@@ -10604,9 +10710,8 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   const card = (key, changed) => ({ key, lane: 'todo', changed });
   const answers = {
     'https://mac.ts.net/other/api/board': { title: 'Other', version: 5, generatedAt: '2026-11-15T10:00:00.000Z', items: [card('o/A', 5), card('o/B', 5)], owner: [], ownerTopics: [] },
-    'https://mac.ts.net/other/api/thread?key=o%2FA': [msg(1)],
-    'https://mac.ts.net/other/api/thread?key=o%2FB': [],
-    'https://mac.ts.net/other/api/notes?all=1': { notes: { 'o/A': '# Notes A' } },
+    'https://mac.ts.net/other/api/sync?cards=open': { threads: { 'o/A': [msg(1)], 'o/B': [] }, notes: { 'o/A': '# Notes A' }, questions: {} },
+    'https://mac.ts.net/other/api/sync?cards=done': { threads: {}, notes: {}, questions: {} },
     'https://mac.ts.net/other/api/board?since=5': { since: 5, version: 6, generatedAt: '2026-11-15T10:05:00.000Z', set: {}, unset: [], lists: { items: { set: [card('o/B', 6)], drop: [] } },
       threads: { 'o/A': { from: 1, lines: [msg(2)] } }, notes: { 'o/A': '# Notes A, edited' } },
   };
@@ -10645,6 +10750,62 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   await drain(() => saved().shape === '1', 'an old shape copy is refetched');
   assert.equal(asked.slice(before)[0], 'https://mac.ts.net/other/api/board');
   assert.equal(saved().board.version, 5);
+});
+
+// docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+test("the other boards and the hub page's answers wait until the board on screen has synced, a change event's included; settings opened before their scripts came waits for them", async () => {
+  const shop = { ...boardOf([workCard('A1')]), version: 3 };
+  const asked = [];
+  let finish;
+  const doneAnswer = new Promise((resolve) => { finish = resolve; });
+  const sources = [];
+  class EventSource {
+    static CLOSED = 2;
+    constructor() { this.readyState = 1; this.listeners = new Map(); sources.push(this); }
+    addEventListener(type, fn) { this.listeners.set(type, fn); }
+    close() { this.readyState = EventSource.CLOSED; }
+  }
+  /** @type {any} */
+  const opts = { indexedDB: memoryIndexedDB(), realBoards: true, EventSource, fetch: async (url) => {
+    const u = new URL(url, 'https://mac.ts.net/');
+    asked.push(u.pathname + u.search);
+    if (u.pathname.startsWith('/other/') || u.pathname.startsWith('/_hub/')) return new Promise(() => {});
+    if (u.search === '?cards=done') await doneAnswer;
+    const body = u.pathname.endsWith('/api/board') ? shop : u.pathname.endsWith('/api/sync') ? syncOf(shop, u.searchParams.get('cards')) : {};
+    return { ok: true, status: 200, json: async () => structuredClone(body), text: async () => JSON.stringify(body) };
+  } };
+  /** @type {any} */
+  const { win, doc } = await shellPage('/shop/', opts);
+  const others = () => asked.filter((u) => u.startsWith('/other/') || u.startsWith('/_hub/api/'));
+  await drain(() => asked.includes('/shop/api/sync?cards=done'), "the board on screen asks for its Done cards'");
+  sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  assert.deepEqual(others(), []);
+  finish();
+  await drain(() => others().includes('/other/api/board'), 'then the other board syncs');
+  assert.ok(others().includes('/_hub/api/hub'));
+
+  // As in the bundles, which define the settings view only once the late one has loaded.
+  const { settings } = win.AppViews;
+  delete win.AppViews.settings;
+  const named = doc.body.appendChild(doc.createElement('script'));
+  named.setAttribute('id', 'lateScripts');
+  named.setAttribute('src', '/_hub/app/bundle-late.js?v=1');
+  const toasts = [];
+  win.BoardToasts.create = () => ({ toast: (text) => toasts.push(text), destroy() {} });
+  // The first load, at the first draw, found no bundle to load; a page with one starts afresh.
+  vm.runInContext(fs.readFileSync(new URL('./public/shell.js', import.meta.url), 'utf8'), win);
+  await win.AppShell.start();
+  const scripts = () => doc.head.children.filter((s) => s.src === '/_hub/app/bundle-late.js?v=1');
+  await drain(() => scripts().length === 1, 'the late scripts load once the board shows');
+  win.AppShell.open('/shop/settings.html');
+  assert.equal(doc.querySelector('.view-settings'), null);
+  scripts()[0].onerror();
+  await drain(() => toasts.length, 'a load that fails says so');
+  win.AppShell.open('/shop/settings.html');
+  win.AppViews.settings = settings;
+  scripts()[1].onload();
+  await drain(() => doc.querySelector('.view-settings'), 'settings opens once they are here');
 });
 
 test("a catch-up that finds the saved copy replaced meanwhile, by the board's own view, leaves that copy", async () => {
@@ -11906,7 +12067,7 @@ for (const answer of [200, 304]) {
     const board = { ...boardOf([workCard('A1', { lane: 'progress' })]), version: 1762400000005 };
     win.fetch = async (url) => {
       const u = new URL(url);
-      return { ok: true, status: 200, json: async () => (u.pathname.endsWith('/api/board') ? board : []) };
+      return { ok: true, status: 200, json: async () => (u.pathname.endsWith('/api/board') ? board : u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards')) : []) };
     };
     const left = win.BoardView.create(new page.El(), site);
     left.mount();

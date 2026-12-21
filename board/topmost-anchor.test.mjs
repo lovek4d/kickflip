@@ -35,7 +35,7 @@ function scenario() {
     const p = new URL(url, location.href).pathname;
     if (p.endsWith('/api/board')) return json(board());
     if (p.endsWith('/api/thread')) return json([]);
-    if (p.endsWith('/api/notes')) return json({ notes: {} });
+    if (p.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     return json({});
   };
   window.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
@@ -240,7 +240,7 @@ function linkScenario() {
     const u = new URL(url, location.href);
     if (u.pathname.endsWith('/api/board')) return json(board);
     if (u.pathname.endsWith('/api/thread')) return json([]);
-    if (u.pathname.endsWith('/api/notes')) return json({ notes: {} });
+    if (u.pathname.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     if (u.pathname.endsWith('/api/done')) {
       doneAsks.push(u.search);
       const key = u.searchParams.get('key');
@@ -383,7 +383,7 @@ function followScenario() {
     const p = new URL(String(url), location.href).pathname;
     if (p.endsWith('/api/board')) return json(board());
     if (p.endsWith('/api/thread')) return json([]);
-    if (p.endsWith('/api/notes')) return json({ notes: {} });
+    if (p.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     return json({});
   };
   Object.assign(window, {

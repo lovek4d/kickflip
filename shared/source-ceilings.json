@@ -3,12 +3,12 @@
   "board/asks.mjs": 59714,
   "board/cards.mjs": 164478,
   "board/commands.mjs": 49904,
-  "board/domain.mjs": 242599,
+  "board/domain.mjs": 242470,
   "board/public/ui-cards.js": 60817,
   "board/public/view-settings.js": 53805,
   "board/questions.mjs": 77011,
   "board/runs.mjs": 139609,
-  "board/server.mjs": 151404,
-  "hub/hub.mjs": 143106,
+  "board/server.mjs": 151390,
+  "hub/hub.mjs": 143105,
   "hub/try.mjs": 68962
 }

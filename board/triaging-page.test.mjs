@@ -51,7 +51,7 @@ function mount(answer) {
   if (location.search === '?none') answer.items = answer.items.filter((it) => !it.isNew);
   win.fetch = async (to) => {
     const p = new URL(String(to), location.href).pathname;
-    return json(p.endsWith('/api/board') ? answer : p.endsWith('/api/thread') ? [] : p.endsWith('/api/notes') ? { notes: {} } : { cards: [], left: 0 });
+    return json(p.endsWith('/api/board') ? answer : p.endsWith('/api/thread') ? [] : p.endsWith('/api/sync') ? { threads: {}, notes: {}, questions: {} } : { cards: [], left: 0 });
   };
   win.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
   win.BoardAttach = { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} };

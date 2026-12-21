@@ -25,7 +25,7 @@ window.BoardBoot = (function () {
   const open = focus ? [decodeURIComponent(focus[1])] : [];
   let since = null;
   try { const c = JSON.parse(localStorage.getItem(`site:${route}:copyVersion`) || 'null'); if (c?.shape === document.documentElement.dataset.shape && Number.isInteger(c.version)) since = c.version; } catch {}
-  return { route, board: get('api/board' + (since === null ? '' : '?since=' + since)), threads: new Map(since === null ? open.map((k) => [k, get('api/thread?key=' + encodeURIComponent(k))]) : []) };
+  return { route, board: get('api/board?' + (since === null ? 'first=1' : 'since=' + since)), threads: new Map(since === null ? open.map((k) => [k, get('api/thread?key=' + encodeURIComponent(k))]) : []) };
 })();
 </script>
 <script>try { if (localStorage.getItem('hub:sidebarCollapsed') === '1') document.documentElement.classList.add('sb-collapsed'); } catch {}</script>
@@ -80,17 +80,17 @@ window.BoardBoot = (function () {
 <script src="/_hub/app/toasts.js"></script>
 <script src="/_hub/app/popup.js"></script>
 <script src="/_hub/app/dialogs.js"></script>
-<script src="/_hub/app/tickets-control.js"></script>
+<script src="/_hub/app/tickets-control.js" data-late></script>
 <script src="/_hub/app/prompts.js"></script>
-<script src="/_hub/app/rules-editor.js"></script>
+<script src="/_hub/app/rules-editor.js" data-late></script>
 <script src="/_hub/app/claude.js"></script>
 <script src="/_hub/app/attach.js"></script>
 <script src="/_hub/app/drafts.js"></script>
 <script src="/_hub/app/hub-kit.js"></script>
-<script src="/_hub/app/linear-key.js"></script>
-<script src="/_hub/app/standard-emoji.js"></script>
-<script src="/_hub/app/slack-emoji.js"></script>
-<script src="/_hub/app/hub-reviewers.js"></script>
+<script src="/_hub/app/linear-key.js" data-late></script>
+<script src="/_hub/app/standard-emoji.js" data-late></script>
+<script src="/_hub/app/slack-emoji.js" data-late></script>
+<script src="/_hub/app/hub-reviewers.js" data-late></script>
 <script src="/_hub/app/col-resize.js"></script>
 <script src="/_hub/app/sidebar.js"></script>
 <script src="/_hub/app/app.js"></script>
@@ -111,12 +111,12 @@ window.BoardBoot = (function () {
 <script src="/_hub/app/app-link-hover.js"></script>
 <script src="/_hub/app/app-banner.js"></script>
 <script src="/_hub/app/app-snapshot.js"></script>
-<script src="/_hub/app/overrides.js"></script>
-<script src="/_hub/app/settings-answers.js"></script>
-<script src="/_hub/app/settings-scripts.js"></script>
-<script src="/_hub/app/view-settings.js"></script>
-<script src="/_hub/app/view-hub.js"></script>
-<script src="/_hub/app/view-hub-settings.js"></script>
+<script src="/_hub/app/overrides.js" data-late></script>
+<script src="/_hub/app/settings-answers.js" data-late></script>
+<script src="/_hub/app/settings-scripts.js" data-late></script>
+<script src="/_hub/app/view-settings.js" data-late></script>
+<script src="/_hub/app/view-hub.js" data-late></script>
+<script src="/_hub/app/view-hub-settings.js" data-late></script>
 <script src="/_hub/app/view-frame.js"></script>
 <script src="/_hub/app/router.js"></script>
 <script src="/_hub/app/jank.js"></script>

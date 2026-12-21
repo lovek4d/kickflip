@@ -1080,7 +1080,7 @@ test('object property names work as page routes and as new boards through HTTP a
       assert.equal(side.sites.some((s) => s.route === route), true);
       const data = await get(`/${route}/api/board`);
       assert.equal(data.items.find((it) => it.key === `${route}/constructor`).title, 'Review');
-      assert.deepEqual(data.items.find((it) => it.key === `${route}/constructor`).agents, []);
+      assert.equal(data.items.find((it) => it.key === `${route}/constructor`).builder, null);
       assert.equal((await get(`/${route}/api/thread?key=${route}%2Fconstructor`)).length, 0);
     }
     const checked = await poll();

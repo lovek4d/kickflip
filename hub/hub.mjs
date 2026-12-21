@@ -4,8 +4,8 @@
 //                     the most waiting; a browser's page load of any site's page, such as /<route>/,
 //                     /<route>/settings.html or /learn/, gets the shell too (shell.mjs pageOf)
 //                     (docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md)
-//   /_hub/app/bundle.js, bundle.css
-//                     the shell's scripts and CSS in one file each (bundle.mjs); ?v=<version> caches for a year
+//   /_hub/app/bundle.js, bundle-late.js, bundle.css
+//                     the shell's scripts and CSS (bundle.mjs); ?v=<version> caches for a year
 //   /_hub/app/<file>  one of them, read from ../board/public then ../starter/public
 //   /_hub/stream      the shell's one event stream: `change {route}` for each board's change signal and `sidebar` with
 //                     /_hub/sidebar.json's data when it changes (stream.mjs)

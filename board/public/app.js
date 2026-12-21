@@ -136,8 +136,10 @@ window.BoardView = (function () {
       // Each card's lane as last drawn, to see which cards moved.
       laneOf: new Map(),
       threadCache: new Map(),
-      // Each card's notes by key, which the board's sync keeps (app-reader.js takeNotes, fillNotes).
+      // Each card's notes by key, which the board's sync keeps (app-reader.js takeNotes, notesFill).
       notesCache: new Map(),
+      // The parts of the board's sync still to come (app-snapshot.js fillBoard).
+      owes: [],
       // Main's refresh icon (ui-try.js mainPull): a tap waiting on the server, and the failed pull's reason open on touch.
       mainPull: { open: false },
       // The Done cards Show more paged in from the archive past the board's own (app-lanes.js), and how many older ones
@@ -204,15 +206,25 @@ window.BoardView = (function () {
     const hold = B.later(500, () => B.root.classList.add('loading-shown'));
     const slowLine = B.later(5000, () => { $('#boardLoading .board-loading-slow').hidden = false; });
     const loading = () => B.root.classList.contains('loading');
+    // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+    // What the shell's background work waits for (shell.js): B.painted once the board, its saved copy or the landing
+    // shows, and B.synced once the first load and the sync after it are over, whether they succeeded or not. Leaving
+    // the board ends both waits.
+    let painted;
+    let synced;
+    B.painted = new Promise((resolve) => { painted = resolve; });
+    B.synced = new Promise((resolve) => { synced = resolve; });
+    B.atUnmount(() => { painted(); synced(); });
     function lift() {
       B.root.classList.remove('loading');
       hold();
       slowLine();
+      painted();
     }
 
     // The spinUntil taps waiting for their change to show.
     const showing = new Set();
-    // Renders open threads from state.threadCache, which the board's sync fills (app-threads.js takeThreads, fillThreads).
+    // Renders open threads from state.threadCache, which the board's sync fills (app-threads.js takeThreads, threadsFill).
     function render(load = null) {
       const d = state.board;
       // The cards as the outbox has them (ui-snapshot.js tapped, answered), the lanes and strips drawing from these.
@@ -426,6 +438,7 @@ window.BoardView = (function () {
       state.board = copy.board;
       for (const [key, msgs] of Object.entries(copy.threads)) state.threadCache.set(key, msgs);
       for (const [key, notes] of Object.entries(copy.notes)) state.notesCache.set(key, notes);
+      state.owes = copy.owes;
       state.fresh = { at: copy.savedAt, sig: null };
       B.setView('fresh');
       render();
@@ -445,8 +458,6 @@ window.BoardView = (function () {
     let boot = globalThis.BoardBoot || null;
     globalThis.BoardBoot = null;
     if (boot?.route && boot.route !== B.route) boot = null;
-    // The open cards' loads of the last land's fillThreads, which the load that landed the board waits for.
-    let filling = Promise.resolve();
     // Whatever an earlier visit left unsent goes out once a load has reached the board, though the page opened from its saved
     // copy, which is fresh before that load, so land's first is false and a 304 never lands.
     let resent = false;
@@ -470,11 +481,11 @@ window.BoardView = (function () {
       try {
         const timeout = new AbortController();
         const stopTimer = B.later(B.loadTimeout, () => timeout.abort());
-        const board = await (started?.board || fetch(B.site.url('api/board' + (tag ? '?since=' + encodeURIComponent(tag) : '')), { cache: 'no-store', signal: timeout.signal, ...(tag ? { headers: { 'if-none-match': `"${tag}"` } } : {}) })
+        const board = await (started?.board || fetch(B.site.url('api/board?' + (tag ? 'since=' + encodeURIComponent(tag) : 'first=1')), { cache: 'no-store', signal: timeout.signal, ...(tag ? { headers: { 'if-none-match': `"${tag}"` } } : {}) })
           .then((r) => (r.status === 304 ? null : r.ok ? r.json().catch(() => { throw unanswered(r); }) : Promise.reject(unanswered(r))))
           .finally(stopTimer));
-        if (board && land(board, load)) threads.push(filling);
-        else if (!board) { B.linkUp(); resendOnce(); }
+        if (board) land(board, load);
+        else { B.linkUp(); resendOnce(); }
         boardIn();
         landed = true;
       } catch (e) {
@@ -482,6 +493,7 @@ window.BoardView = (function () {
         B.linkDown();
         if (state.view !== 'fresh' && B.alive()) await showDown(BoardUI.downOf(e.answer || null));
       }
+      B.fillBoard().then(synced);
       await Promise.all(threads);
       if (landed) B.landed();
       if (state.view === 'fresh') B.endFlash();
@@ -533,9 +545,8 @@ window.BoardView = (function () {
     // A board from the server, a load's or an events POST's, or a patch from the board on screen (ui-patch.js). One built
     // before the board on screen leaves it as it is, so a slow load can't undo a newer one; a newer patch from a board
     // no longer on screen, which another answer replaced meanwhile, reloads instead. A patch's threads and notes go into
-    // their caches before the board draws; then the threads the cache lacks load, or after a whole board every card's
-    // thread and notes (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md,
-    // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md). → whether it landed
+    // their caches before the board draws; a whole board, which carries neither, is followed by the answers that do
+    // (app-snapshot.js fillBoard). → whether it landed
     function land(answer, load) {
       if (state.view === 'fresh' && state.board && answer.generatedAt < state.board.generatedAt) return false;
       const board = answer.since === undefined ? answer : BoardUI.applyPatch(state.view === 'fresh' ? state.board : null, answer);
@@ -557,8 +568,7 @@ window.BoardView = (function () {
       try { render(load); } catch (e) { drawFailed(e); return true; }
       B.heldAsks(state.board);
       if (first) resend(); else resendOnce();
-      filling = B.fillThreads({ whole: answer.since === undefined });
-      if (answer.since === undefined) B.fillNotes();
+      if (answer.since === undefined) B.fillBoard({ whole: true });
       if (!loaded) {
         returnToPlace();
         loaded = true;

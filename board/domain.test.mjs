@@ -2049,7 +2049,6 @@ test("a card's review is dated from its PR's posted link", () => {
   assert.equal(card.inReviewSince, '2026-10-24T00:00:00.000Z');
   assert.deepEqual([card.lane, card.stale], ['review', false]);
   assert.equal(Object.hasOwn(card, 'slack'), false);
-  assert.equal(Object.hasOwn(board().itemFiles[0], 'watched'), false);
 });
 
 // docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md

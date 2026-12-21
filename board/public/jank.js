@@ -104,12 +104,12 @@
       frame = requestAnimationFrame(onFrame);
     }
     // The script that ran longest in a long frame, when it is one of the app's own: its file and function, never the
-    // page's address, which a script in the page itself is named by. The app's one script lists where each file starts
+    // page's address, which a script in the page itself is named by. Each of the app's bundles lists where its files start
     // (hub/bundle.mjs joined).
     function causeOf(scripts) {
       const [longest] = [...scripts].sort((a, b) => b.duration - a.duration);
       const loaded = /\/_hub\/app\/([\w-]+\.js)/.exec(longest?.sourceURL ?? '')?.[1];
-      const file = loaded === 'bundle.js' ? globalThis.AppFiles.findLast(([, start]) => start <= longest.sourceCharPosition)?.[0] : loaded;
+      const file = loaded?.startsWith('bundle') ? globalThis.AppFiles[loaded].findLast(([, start]) => start <= longest.sourceCharPosition)?.[0] : loaded;
       return file ? { cause: { file, fn: longest.sourceFunctionName, ms: Math.round(longest.duration) } } : {};
     }
     if (reportsFrames) {

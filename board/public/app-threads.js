@@ -319,7 +319,7 @@ BoardView.part((B) => {
 
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: every card's thread rides the board's sync, so the page
   // holds them all (state.threadCache, saved with the board's copy) and opening a card loads nothing. A board patch's
-  // threads go in through takeThreads; a whole board carries none, so fillThreads loads them. loadThread loads one
+  // threads go in through takeThreads; a whole board carries none, so the sync brings them (threadsFill). loadThread loads one
   // thread: a card the cache doesn't hold (a Done page loaded later, a first load still filling), a thread a patch
   // couldn't line up, and a forced reload after a send.
   // A load while one for the same thread runs shares it, so a card the page inserts open isn't fetched twice; force
@@ -341,11 +341,7 @@ BoardView.part((B) => {
       .then((msgs) => (after ? after.then(() => msgs) : msgs))
       .then((msgs) => {
         if ((shown.get(key) || 0) > n) return;
-        shown.set(key, n);
-        const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
-        for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
-        state.threadCache.set(key, msgs);
-        heldSends(key, have);
+        hold(key, msgs, n);
         renderThread(key, msgs);
         B.checkShown();
         B.saveCopySoon?.();
@@ -356,18 +352,23 @@ BoardView.part((B) => {
     return p;
   }
 
+  // key's thread into the cache as its nth answer, with the taps it shows out of the landed ones and the outbox.
+  function hold(key, msgs, n) {
+    shown.set(key, n);
+    const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
+    for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
+    state.threadCache.set(key, msgs);
+    heldSends(key, have);
+  }
+
   // A board patch's threads (ui-patch.js threadPatch) into the cache, before the board they came with draws them; a
   // thread the cache can't line up with its lines loads whole.
   function takeThreads(threads) {
     const { set, stale } = BoardUI.threadPatch(state.threadCache, threads);
     for (const [key, msgs] of set) {
       const n = ++seq;
-      shown.set(key, n);
       patched.set(key, n);
-      const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
-      for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
-      state.threadCache.set(key, msgs);
-      heldSends(key, have);
+      hold(key, msgs, n);
     }
     for (const key of stale) loadThread(key, { force: true });
   }
@@ -390,18 +391,18 @@ BoardView.part((B) => {
     heldSends(undefined, have);
   }
 
-  // After a board lands, the threads of the cards on it the cache lacks load, or with whole, after a whole board, which
-  // carries no threads, every card's (ui-snapshot.js fillOrder): the open cards' at once, and the rest FILL_AT_ONCE at
-  // a time, those the cache lacks first. → a promise of the open cards' loads.
-  const FILL_AT_ONCE = 4;
-  function fillThreads({ whole = false } = {}) {
-    const lacks = (key) => whole || !state.threadCache.has(key);
-    const order = BoardUI.fillOrder(state.board.items, state.openItems, state.threadCache);
-    const open = order.open.filter(lacks);
-    const rest = order.rest.filter(lacks);
-    const next = () => { const key = rest.shift(); if (key !== undefined && B.alive()) loadThread(key).then(next); };
-    for (let i = 0; i < FILL_AT_ONCE; i++) next();
-    return Promise.all(open.map((key) => loadThread(key)));
+  // Called as a sync answer is asked for (app-snapshot.js fillBoard): → a function that takes the answer's threads into
+  // the cache, leaving each one a patch or a load has brought since.
+  function threadsFill() {
+    const n = ++seq;
+    return (threads) => {
+      for (const [key, msgs] of Object.entries(threads)) {
+        if ((shown.get(key) || 0) > n) continue;
+        hold(key, msgs, n);
+        if (state.openItems.has(key)) renderThread(key, msgs);
+      }
+      B.checkShown();
+    };
   }
 
   // Sends key's outbox in order, one at a time, while the board is in reach: each leaves the outbox once the board has
@@ -646,7 +647,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, takeThreads, fillThreads, resendOutbox, linkChanged, enqueue, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,
+    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },
   });

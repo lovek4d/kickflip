@@ -29,19 +29,38 @@ window.AppShell = (function () {
 
   async function reload() {
     const controller = navigator.serviceWorker?.controller;
-    if (controller) await new Promise((resolve) => {
+    if (controller) await /** @type {Promise<void>} */ (new Promise((resolve) => {
       const channel = new MessageChannel();
       const done = () => { clearTimeout(timer); channel.port1.close(); channel.port2.close(); resolve(); };
       const timer = setTimeout(done, 1000);
       channel.port1.onmessage = done;
       try { controller.postMessage({ forget: 'shell' }, [channel.port2]); } catch { done(); }
-    });
+    }));
     // Only this reload starts at the top: iOS put the old offset back once the page had grown and left that area unpainted until a scroll
     // (docs/adr/2026-11-06-1100-the-shell-turns-off-scroll-restoration.md). pagehide gives ordinary reloads their restore back.
     history.scrollRestoration = 'manual';
     addEventListener('pagehide', () => { history.scrollRestoration = 'auto'; }, { once: true });
     setTimeout(() => location.reload(), 0);
   }
+
+  // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+  // The settings' and the hub page's scripts, those app.html marks data-late, in the bundle hub/bundle.mjs linkBundles
+  // names; a page that lists its files one by one has them already. → a promise of them, shared until a load fails.
+  /** @type {Promise<void> | null} */
+  let late = null;
+  function loadLate() {
+    late ||= /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
+      const named = document.getElementById('lateScripts');
+      if (!named) { resolve(); return; }
+      const script = document.createElement('script');
+      script.src = named.getAttribute('src');
+      script.onload = () => resolve();
+      script.onerror = () => { late = null; reject(new Error('The settings scripts did not load')); };
+      document.head.append(script);
+    }));
+    return late;
+  }
+  const needsLate = (view) => ['settings', 'hub'].includes(view.kind) && !AppViews[view.kind];
 
   // The app shell around this page when it is framed in one.
   function outer() {
@@ -51,8 +70,6 @@ window.AppShell = (function () {
   async function start() {
     // A frame that lands on a view's URL, such as a framed page's link back to its card, shows it in the shell around it.
     if (outer()?.open(location.href, { frames: false })) return;
-    // The same URL and scope as hub-kit.js's push registration, so the one registration and its push subscription stay.
-    navigator.serviceWorker?.register('/sw.js', { scope: '/' }).catch(() => {});
     let data = null;
     try { data = JSON.parse(document.getElementById('sidebarData')?.textContent || 'null'); } catch { data = null; }
     // The board server's copy of the shell, for a load the hub forwards, carries no sidebar data.
@@ -79,18 +96,20 @@ window.AppShell = (function () {
     }
 
     // docs/adr/2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md
-    // Every board the sidebar lists but the shell shows keeps its saved copy current in the background: on app open and
-    // on that board's change event, at most once a minute each. A board on screen saves its own copy. app.html's boot
-    // asks since the number in copyVersion, so that follows the save.
+    // Every board the sidebar lists but the shell shows keeps its saved copy current in the background: on app open, once
+    // the board on screen has all of its own (background), and from then on that board's change event, at most once a
+    // minute each. A board on screen saves its own copy. app.html's boot asks since the number in copyVersion, so that
+    // follows the save.
     const SHAPE = document.documentElement.dataset.shape;
     // The hub page's and its settings' answers, which app open also refills after an update that changes the shape
     // (BoardUI.pageCopy.refill).
     const ui = BoardUI;
     const HUB_PAGES = ['/_hub/api/hub', '/_hub/api/settings'];
     const syncedAt = new Map();
+    let othersTurn = false;
     const getJSON = (url) => fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url} ${r.status}`))));
     async function keepFresh(route) {
-      if (!boards().has(route) || (current?.view.kind === 'board' && current.route === route)) return;
+      if (!othersTurn || !boards().has(route) || (current?.view.kind === 'board' && current.route === route)) return;
       if (Date.now() - (syncedAt.get(route) ?? -Infinity) < 60_000) return;
       syncedAt.set(route, Date.now());
       const key = new URL(`/${encodeURIComponent(route)}/`, location.href).href;
@@ -98,6 +117,20 @@ window.AppShell = (function () {
         const version = await ui.syncCopy(key, SHAPE, getJSON);
         if (version !== null) localStorage.setItem(`site:${route}:copyVersion`, JSON.stringify({ shape: SHAPE, version }));
       } catch { /* the copy stays as it was until the next change */ }
+    }
+    // What readies the device to lose signal, out of the first draw's way: once the first view shows, the service worker,
+    // which saves the shell and its files, and the late scripts; once its board has synced (app.js B.painted, B.synced,
+    // which no other view has), the hub page's answers and the other boards.
+    async function background() {
+      const { B } = current.v;
+      await B.painted;
+      // The same URL and scope as hub-kit.js's push registration, so the one registration and its push subscription stay.
+      navigator.serviceWorker?.register('/sw.js', { scope: '/' }).catch(() => {});
+      loadLate().catch(() => {});
+      await B.synced;
+      othersTurn = true;
+      if (current.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, SHAPE, getJSON);
+      for (const route of boards()) await keepFresh(route);
     }
 
     let es = null;
@@ -299,6 +332,9 @@ window.AppShell = (function () {
     }
     function go(view, href, how, auto = false) {
       if (!AppRouter.mounted(view)) return false;
+      if (needsLate(view)) {
+        return loadLate().then(() => go(view, href, how, auto), () => { current.v.B.toast('That didn’t load. Is the host awake?'); return false; });
+      }
       if (inPane(view)) {
         const ask = paneAsk(view, href, auto);
         const board = { kind: 'board', route: view.route, hash: '' };
@@ -371,6 +407,7 @@ window.AppShell = (function () {
       first = { kind: 'board', route: first.route, hash: '' };
       history.replaceState(history.state, '', AppRouter.urlOf(first));
     }
+    if (needsLate(first)) await loadLate();
     router = AppRouter.listen({ boards, go });
     opener = (url, { replace = false, frames = true, auto = false } = {}) => {
       const view = AppRouter.viewOf(url, { boards: boards() });
@@ -390,8 +427,7 @@ window.AppShell = (function () {
     show(first);
     if (pane) askPane(pane);
     openStream();
-    if (current?.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, SHAPE, getJSON);
-    (async () => { for (const route of boards()) await keepFresh(route); })();
+    background();
     addEventListener('visibilitychange', () => { if (!document.hidden) openStream(); });
     addEventListener('pageshow', openStream);
     // A page kept in the back-forward cache keeps its stream's connection, and a few such pages take every connection

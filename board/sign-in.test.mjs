@@ -55,7 +55,7 @@ test("an owner's tap straight to the board's port needs the sign-in cookie; a pr
 
 test("the board's reads and pages need the sign-in; the agent paths and the app's code and preview files don't", async (t) => {
   await start(t);
-  for (const p of ['/api/board', '/api/thread?key=t%2FA1', '/api/notes?all=1', '/_claude/events', '/uploads/x.png', '/', '/settings.html', '/visual.html']) {
+  for (const p of ['/api/board', '/api/thread?key=t%2FA1', '/api/sync?cards=open', '/_claude/events', '/uploads/x.png', '/', '/settings.html', '/visual.html']) {
     const answer = await fetch(base + p, { headers: { accept: 'text/html', 'sec-fetch-site': 'same-origin' } });
     assert.equal(answer.status, 401, p);
     assert.match(await answer.text(), /Sign in to open this kickflip\./, p);

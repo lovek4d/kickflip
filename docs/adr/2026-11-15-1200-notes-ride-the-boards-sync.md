@@ -1,5 +1,7 @@
 # Notes ride the board's sync, and a failing main's log rides the board
 
+Amended by [The board draws first, and the sync fills in the rest](2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md): after a whole board, notes come with the threads in `GET /api/sync`; `GET /api/notes?all=1` is gone.
+
 Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): there is no Notes page; out of reach, the sheet shows the last answer of notes the board's copy lacks.
 
 The saved copy held the board and every card's thread (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md), but a card's notes were still fetched each time they opened: the reader sheet showed "Loading…" and Notes showed "Loading the notes…" until `GET /api/notes` answered. Main's failure sheet fetched `GET /api/try/main/log` the same way. The owner asked why notes still load when they should be kept in the local copy (#760). They chose notes only for the local copy, with transcripts, logs and Done pages staying on demand, and asked for main's failing-try log to ride the sync while main is failing.

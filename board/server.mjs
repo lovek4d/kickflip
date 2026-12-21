@@ -70,7 +70,8 @@
 //                                (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md), notes each card's notes
 //                                that changed after n, whole, null for none
 //                                (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md); the whole board, with no
-//                                threads or notes, when n is older than the oldest removal kept, or no number this board counted. A card's question
+//                                threads or notes, when n is older than the oldest removal kept, or no number this board counted.
+//                                ?first=1: the whole board as a page first draws it (sync.mjs firstBoard). A card's question
 //                                topic names its card as card and leaves its title to it
 //                                (docs/adr/2026-11-04-0332-the-board-sends-per-card-patches.md)
 //                                Done cards come slim (domain.mjs slimDone), the newest 100 and the ones the Done
@@ -104,9 +105,8 @@
 //                                events whose key is ask:<event id>
 //   GET  /api/notes?item=w/id    {key, ref, title, markdown}: the item's notes file, only a .md inside its item file's
 //                                folder, or with no file its short notes text (questions.mjs readNotes); otherwise 404 {error}
-//   GET  /api/notes?all=1        {notes: {<key>: markdown}}: the notes the board's sync carries for every card on it that
-//                                has them, which a page loads after a whole board, which has none
-//                                (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md)
+//   GET  /api/sync?cards=open|done  what a page loads after a whole board, which lacks it: {threads, notes, questions} of
+//                                its open cards or its Done ones (sync.mjs syncAnswer)
 //   GET  /plan.html?…            redirects to notes.html with the same query: pushes and threads link it
 //   POST /_claude/events         {kind, ...data} → one line in the event log (files.mjs appendEvents); wakes Claude. → {id, board}: the
 //                                event's id and /api/board's answer as the tap left it, so the page draws from one round trip
@@ -366,7 +366,7 @@ import { readRun } from './run-read.mjs';
 import { fromHost } from './on-host.mjs';
 import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
 import { refuse } from '../hub/front-door.mjs';
-import { readSync, writeSync, stamp, patchSince } from './sync.mjs';
+import { readSync, writeSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
 import { createSharedBuild, watcherStamp } from './shared-build.mjs';
 import { archOf, readReviews, repoName, startReview } from './arch-review.mjs';
 import http from 'node:http';
@@ -757,16 +757,15 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // summary and askedAt to its card while the card is on the board: the page names the topic from the card
   // (app-questions-sheet.js), so a card's change patches the card alone (docs/adr/2026-11-04-0332-the-board-sends-per-card-patches.md).
   // It holds nothing of the request's, so every page reads the same board at the same change number. → {board, threads,
-  // notes}: threads maps each card on it to its thread (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md), and
-  // notes to its notes or null (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md), which the board's sync carries
-  // beside it.
+  // notes}: threads maps each card on it to its thread, and notes to its notes or null, carried beside it (sync.mjs).
   async function buildPageBoard(req) {
     if (!['GET', 'HEAD'].includes(req.method)) dataVersion++;
     const { threadViews, cardNotes, ...built } = await board();
     const b = { ...built, doneArchived: await archiveCount(here) };
     b.owner = b.owner.filter((q) => q.state !== 'resolved');
     const marks = await readMarks(here);
-    b.items = b.items.map((i) => ({ ...(i.lane === 'done' ? slimDone(i) : i), readAt: marks[i.key] || null }));
+    // Only the build reads these two.
+    b.items = b.items.map(({ agents, storedLaneAt, ...i }) => ({ ...(i.lane === 'done' ? slimDone(i) : i), readAt: marks[i.key] || null }));
     b.drafts = await readDrafts(here);
     const shown = new Set(b.items.map((i) => i.key));
     b.ownerTopics = b.ownerTopics.map(({ title, summary, askedAt, ...t }) => (shown.has(t.card) ? t : { ...t, title, summary, ...(askedAt ? { askedAt } : {}) }));
@@ -810,12 +809,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // → undefined for a POST /_claude/events?board=0. since: the page's change number; a patch after it (sync.mjs
   // patchSince), else the whole board. onHost (on-host.mjs fromHost) rides beside it.
   async function answerBoard(req, since) {
-    if (new URL(req.url, 'http://site').searchParams.get('board') === '0') return undefined;
+    const asked = new URL(req.url, 'http://site').searchParams;
+    if (asked.get('board') === '0') return undefined;
     const onHost = await fromHost(req);
     const { sync: at, board: b, threads, notes } = await pageBoard(req);
     req.boardRead = true;
     const patch = /^\d+$/.test(since) ? patchSince(at, b, Number(since), threads, notes) : null;
-    return { ...(patch || b), onHost };
+    return { ...(patch || (asked.has('first') ? firstBoard(b) : b)), onHost };
   }
 
   // docs/adr/2026-11-02-1813-the-bulb-runs-an-architecture-review-of-the-boards-repo.md: one review at a time, so a second Run while
@@ -1095,9 +1095,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       }
       if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
       if (p === '/api/thread') return json(res, 200, await thread(String(url.searchParams.get('key') || '')));
-      if (p === '/api/notes' && url.searchParams.has('all')) {
-        const { notes } = await pageBoard(req);
-        return json(res, 200, { notes: Object.fromEntries([...notes].filter(([, markdown]) => markdown !== null)) });
+      if (p === '/api/sync') {
+        const { board: b, threads, notes } = await pageBoard(req);
+        return json(res, 200, syncAnswer(b, threads, notes, url.searchParams.get('cards')));
       }
       if (p === '/api/notes') {
         const key = String(url.searchParams.get('item') || '');

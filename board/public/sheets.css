@@ -127,9 +127,6 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .view-settings .chip { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 14px; border: 1px solid var(--accent); font-size: 14px; }
 .view-settings .chip button { padding: 0 6px; min-height: 0; }
 .view-settings .problem { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border: 1px dashed var(--line); border-radius: 9px; }
-.view-settings .pick-list { max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-.view-settings .pick-list button { text-align: left; }
-.view-settings .pick-list button[aria-pressed="true"] { border-color: var(--accent); }
 .view-settings .who .sub { display: block; margin-top: 2px; }
 .view-settings .replies .reply { margin-top: 8px; }
 .view-settings label.who { gap: 12px; cursor: pointer; }

@@ -133,6 +133,22 @@ export function patchSince(sync, board, since, threads = new Map(), notes = new 
     ...(Object.keys(notesSent).length ? { notes: notesSent } : {}) };
 }
 
+// docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+// The whole board as a page first draws it: board without each question's context and options, which syncAnswer brings.
+export const firstBoard = (board) => ({ ...board, owner: board.owner.map(({ context: _, options: __, ...q }) => q) });
+
+// What a whole board leaves out, for its open cards or its Done ones (cards: 'open' | 'done'), from the same stamped
+// board, threads and notes patchSince reads: {threads: {<key>: messages}, notes: {<key>: markdown}, questions: {<id>:
+// {context, options}}}, a card with no notes left out of notes, and every question's in the open cards' answer.
+export function syncAnswer(board, threads, notes, cards) {
+  const keys = board.items.filter((i) => (i.lane === 'done') === (cards === 'done')).map((i) => i.key);
+  return {
+    threads: Object.fromEntries(keys.map((k) => [k, threads.get(k)])),
+    notes: Object.fromEntries(keys.map((k) => [k, notes.get(k)]).filter(([, markdown]) => markdown !== null)),
+    questions: cards === 'done' ? {} : Object.fromEntries(board.owner.map((q) => [q.id, { context: q.context, options: q.options }])),
+  };
+}
+
 // data/sync.json → the state it holds, or a fresh one starting now when there is none.
 export async function readSync(file) {
   try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (e) {

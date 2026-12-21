@@ -39,15 +39,15 @@ export function pageOf({ method = 'GET', pathname = '/', dest, sites = new Set()
 // The version /_hub/colors.css?v= pins for a year.
 export const colorsVersion = () => { const st = fs.statSync(COLORS); return `${Math.floor(st.mtimeMs).toString(36)}-${st.size.toString(36)}`; };
 
-// app.html, read on each call so an edit is live on the next load, with its scripts and stylesheets linked as the two
+// app.html, read on each call so an edit is live on the next load, with its scripts and stylesheets linked as their
 // bundles (bundle.mjs), each by its version. sidebar is the sidebar's rows and sidebarData their data as JSON for a
 // script; a server with neither leaves the sidebar empty, and shell.js fetches /_hub/sidebar.json. touchIcon is the Home
-// Screen icon's URL. The page's build hashes both versions, so an edit to any file changes it; jank records carry it
+// Screen icon's URL. The page's build hashes their versions, so an edit to any file changes it; jank records carry it
 // (board/public/jank.js).
 export function shellHtml({ sidebar = '', sidebarData = 'null', touchIcon = '/_hub/icon-180.png' } = {}) {
   const page = readPage();
-  const versions = { js: versionOf(sourcesOf('js', page)), css: versionOf(sourcesOf('css', page)) };
-  const build = crypto.createHash('sha1').update(`${versions.js} ${versions.css}`).digest('base64url').slice(0, 16);
+  const versions = { js: versionOf(sourcesOf('js', page)), late: versionOf(sourcesOf('late', page)), css: versionOf(sourcesOf('css', page)) };
+  const build = crypto.createHash('sha1').update(Object.values(versions).join(' ')).digest('base64url').slice(0, 16);
   const fill = { sidebar, sidebarData, touchIcon, build };
   return linkBundles(page, versions).replace(/\{\{(sidebar|sidebarData|touchIcon|build)\}\}/g, (_, k) => fill[k]);
 }

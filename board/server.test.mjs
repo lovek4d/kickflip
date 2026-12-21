@@ -1398,7 +1398,7 @@ test("the board carries the command that joins its orchestrator in a terminal: c
   }
 });
 
-test("the board lists each agent's record on an item, and the item's thread shows when each started and finished among its lines", async () => {
+test("the board reads an item's progress and ETA from its agents' records, and the item's thread shows when each started and finished among its lines", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'A3', title: 'Three', lane: 'progress' }] }));
   const records = [path.join(site, 'data', 'agents', 'A3.json'), path.join(site, 'data', 'agents', 'A3@bench.json'), path.join(site, 'data', 'threads', 't__A3.jsonl')];
   fs.mkdirSync(path.join(site, 'data', 'agents'), { recursive: true });
@@ -1412,7 +1412,6 @@ test("the board lists each agent's record on an item, and the item's thread show
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   await heard(...records);
   const item = (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/A3');
-  assert.deepEqual(item.agents.map((a) => [a.name, a.kind]), [['main', 'claude'], ['bench', 'codex']]);
   assert.deepEqual([item.waitsOn, item.builder.progress, item.eta], ['builder', 'Codex: Running benchmarks', '2026-10-23T16:30:00Z']);
   const thread = (await (await fetch(`${base}/api/thread?key=t%2FA3`)).json()).map((m) => [m.kind || m.who, m.text, m.finished ?? null, m.eta ?? null]);
   assert.deepEqual(thread, [
@@ -2403,7 +2402,7 @@ test("a whole board carries no threads; a patch carries the lines added to each 
 });
 
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md
-test("a whole board carries no notes, /api/notes?all=1 answers every card's on it, and a patch carries a card's notes whole once they change", async () => {
+test("a whole board carries no notes, /api/sync answers those of its cards that have some, and a patch carries a card's notes whole once they change", async () => {
   const get = async (q) => (await fetch(`${base}${q}`)).json();
   const items = path.join(site, 'data', 'items.json');
   const asked = fs.existsSync(items) ? JSON.parse(fs.readFileSync(items, 'utf8')).items.filter((i) => i.from_ask) : [];
@@ -2415,12 +2414,54 @@ test("a whole board carries no notes, /api/notes?all=1 answers every card's on i
   const first = await get('/api/board');
   assert.equal(first.notes, undefined);
   assert.equal(first.cardNotes, undefined);
-  assert.deepEqual((await get('/api/notes?all=1')).notes, { 't/N1': '# N1\n', 't/N2': 'Short text' }, 'a card with no notes, or a notes file that is gone, has none');
+  assert.deepEqual((await get('/api/sync?cards=open')).notes, { 't/N1': '# N1\n', 't/N2': 'Short text' }, 'a card with no notes, or a notes file that is gone, has none');
   fs.writeFileSync(file, '# N1\n\n## Build notes\n');
   await heard(file);
   const patch = await get(`/api/board?since=${first.version}`);
   assert.deepEqual(patch.notes, { 't/N1': '# N1\n\n## Build notes\n' });
   assert.equal((await get(`/api/board?since=${patch.version}`)).notes, undefined, 'unchanged notes ride no patch');
+});
+
+// docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+test("a page's first board leaves out each question's context and options, and two answers bring the rest: the open cards' threads and notes with those, then the Done cards'", async () => {
+  const get = async (q) => (await fetch(`${base}${q}`)).json();
+  const items = path.join(site, 'data', 'items.json');
+  const asked = fs.existsSync(items) ? JSON.parse(fs.readFileSync(items, 'utf8')).items.filter((i) => i.from_ask) : [];
+  const owner = path.join(site, 'data', 'owner.json');
+  const ownerBefore = fs.existsSync(owner) ? fs.readFileSync(owner, 'utf8') : null;
+  const options = [{ id: 'A', label: 'Wide', detail: 'Fills the page' }, { id: 'B', label: 'Narrow' }];
+  try {
+    fs.writeFileSync(owner, JSON.stringify({ topics: [], items: [{ id: 'sy-q1', topic: 'item:t/Y1', question: 'How wide?', context: 'The page has room.', options }] }));
+    await putWave(JSON.stringify({ items: [...asked, { id: 'Y1', title: 'Open', lane: 'todo', phase: 'discussing', notes: 'Open notes' },
+      { id: 'Y2', title: 'Closed', lane: 'done', closed_at: '2026-11-14T10:00:00.000Z', notes: 'Done notes' }] }));
+    await heard(owner);
+    const whole = await get('/api/board');
+    const first = await get('/api/board?first=1');
+    const question = (b) => b.owner.find((q) => q.id === 'sy-q1');
+    assert.deepEqual([question(whole).context, question(whole).options], ['The page has room.', options], 'any other reader gets the question whole');
+    const { context: _, options: __, ...rest } = question(whole);
+    assert.deepEqual(question(first), rest);
+    assert.equal(first.version, whole.version, 'both are the same board');
+
+    const [open, done] = [await get('/api/sync?cards=open'), await get('/api/sync?cards=done')];
+    const lane = (key) => whole.items.find((i) => i.key === key).lane;
+    assert.deepEqual([...Object.keys(open.threads), ...Object.keys(done.threads)].sort(), whole.items.map((i) => i.key).sort(), 'every card is in one of the two');
+    assert.deepEqual(Object.keys(done.threads).filter((k) => lane(k) !== 'done'), []);
+    assert.ok('t/Y2' in done.threads);
+    assert.deepEqual(open.threads['t/Y1'], await get('/api/thread?key=t%2FY1'));
+    assert.deepEqual([open.notes['t/Y1'], done.notes], ['Open notes', { 't/Y2': 'Done notes' }]);
+    assert.deepEqual([open.questions, done.questions], [{ 'sy-q1': { context: 'The page has room.', options } }, {}]);
+  } finally {
+    if (ownerBefore === null) fs.rmSync(owner); else fs.writeFileSync(owner, ownerBefore);
+    await heard(owner);
+  }
+});
+
+test('the board a page reads carries no field the page never reads', async () => {
+  const board = await (await fetch(`${base}/api/board`)).json();
+  assert.ok(board.items.length);
+  assert.deepEqual(board.items.filter((i) => 'agents' in i || 'storedLaneAt' in i), []);
+  assert.equal('itemFiles' in board, false);
 });
 
 test("while main's build is failing, the last 40 lines of its log ride the board's main; once it isn't, main carries none", async () => {

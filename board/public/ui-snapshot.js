@@ -3,22 +3,32 @@
 // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md, docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
 // Needs ui.js.
 (function () {
+  // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+  // The answers that bring what a whole board leaves out (board/sync.mjs syncAnswer), in the order the page asks for them.
+  const SYNC_PARTS = ['open', 'done'];
+  const syncUrl = (part) => `api/sync?cards=${part}`;
+  // The parts a board still needs: those in owes, and any with a card whose thread threads lacks, since an answer brings
+  // every card's of its part.
+  const owedParts = (board, threads, owes) => SYNC_PARTS.filter((part) => owes.includes(part) || board.items.some((i) => (i.lane === 'done') === (part === 'done') && !threads.has(i.key)));
+  // board with the context and options of its questions that lack them, from a sync answer's questions.
+  const withQuestions = (board, questions) => ({ ...board, owner: board.owner.map((q) => (q.options ? q : { ...q, ...questions[q.id] })) });
+
   // threads maps item keys to thread messages (app.js state.threadCache) and notes to their markdown (state.notesCache),
-  // which the board's sync keeps for every card on it. → {shape, savedAt, board, threads, notes} with those of the cards
-  // on the board; shape is the number of the saved data's shape (app.html data-shape), which every copy a page saves
-  // carries ([A saved copy is keyed on its shape's number](../../docs/adr/2026-12-21-0856-a-saved-copy-is-keyed-on-its-shapes-number.md)).
-  const copyOf = (board, threads, notes, { shape, savedAt }) => {
+  // which the board's sync keeps for every card on it. → {shape, savedAt, board, threads, notes, owes} with those of the
+  // cards on the board, and owes the parts that hadn't come when it was saved; shape is the number of the saved data's
+  // shape (app.html data-shape), which every copy a page saves carries ([A saved copy is keyed on its shape's number](../../docs/adr/2026-12-21-0856-a-saved-copy-is-keyed-on-its-shapes-number.md)).
+  const copyOf = (board, threads, notes, { shape, savedAt, owes = [] }) => {
     const onBoard = new Set(board.items.map((i) => i.key));
     const kept = (map) => Object.fromEntries([...map].filter(([key]) => onBoard.has(key)));
-    return { shape, savedAt, board, threads: kept(threads), notes: kept(notes) };
+    return { shape, savedAt, board, threads: kept(threads), notes: kept(notes), owes };
   };
 
-  // → {savedAt, board, threads, notes}, or null for anything copyOf didn't write in this shape: the page may read
-  // another shape wrong.
+  // → {savedAt, board, threads, notes, owes}, or null for anything copyOf didn't write in this shape: the page may read
+  // another shape wrong. A copy from before owes reads as owing nothing.
   function readCopy(s, shape) {
     if (!s || s.shape !== shape || !Array.isArray(s.board?.items) || !Number.isInteger(s.board.version) || typeof s.savedAt !== 'string' || !Number.isFinite(Date.parse(s.savedAt))) return null;
     const entries = (v, ok) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, x]) => ok(x)));
-    return { savedAt: s.savedAt, board: s.board, threads: entries(s.threads, Array.isArray), notes: entries(s.notes, (x) => typeof x === 'string') };
+    return { savedAt: s.savedAt, board: s.board, threads: entries(s.threads, Array.isArray), notes: entries(s.notes, (x) => typeof x === 'string'), owes: s.owes || [] };
   }
 
   // One transaction on a store of the copies' database: 'boards', each board's copy, or 'pages', a side page's answers
@@ -73,9 +83,9 @@
 
   // Catches the saved copy of the board at key up to the hub's board with no page on it (shell.js keepFresh;
   // docs/adr/2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md): by the changes since the copy's
-  // number when it was saved in shape, else whole, with every card's thread and notes loaded beside. get(url) → the answer's
-  // JSON, rejecting on a failed one. → the saved board's number, or null when the copy was replaced meanwhile, which
-  // the board's own page saved and so is no older.
+  // number when it was saved in shape, else whole, then the parts it owes. get(url) → the answer's JSON, rejecting on a
+  // failed one. → the saved board's number, or null when the copy was replaced meanwhile, which the board's own page saved
+  // and so is no older.
   async function syncCopy(key, shape, get) {
     const read = () => copyStore('boards', 'readonly', (store) => store.get(key));
     const was = await read();
@@ -84,33 +94,26 @@
     const patched = copy && answer.since !== undefined;
     const threads = new Map(patched ? Object.entries(copy.threads) : []);
     const notes = new Map(patched ? Object.entries(copy.notes) : []);
-    const board = patched ? globalThis.BoardUI.applyPatch(copy.board, answer) : answer;
-    let stale = board.items.map((i) => i.key);
+    let board = patched ? globalThis.BoardUI.applyPatch(copy.board, answer) : answer;
     if (patched) {
       const patch = globalThis.BoardUI.threadPatch(threads, answer.threads || {});
       for (const [k, msgs] of patch.set) threads.set(k, msgs);
-      stale = patch.stale;
+      for (const k of patch.stale) threads.set(k, await get(`${key}api/thread?key=${encodeURIComponent(k)}`));
       for (const [k, md] of Object.entries(answer.notes || {})) if (md === null) notes.delete(k); else notes.set(k, md);
-    } else {
-      for (const [k, md] of Object.entries((await get(`${key}api/notes?all=1`)).notes)) notes.set(k, md);
     }
-    for (let i = 0; i < stale.length; i += 4) {
-      await Promise.all(stale.slice(i, i + 4).map(async (k) => threads.set(k, await get(`${key}api/thread?key=${encodeURIComponent(k)}`))));
+    for (const part of patched ? owedParts(board, threads, copy.owes) : SYNC_PARTS) {
+      const rest = await get(key + syncUrl(part));
+      for (const [k, msgs] of Object.entries(rest.threads)) {
+        threads.set(k, msgs);
+        if (k in rest.notes) notes.set(k, rest.notes[k]); else notes.delete(k);
+      }
+      board = withQuestions(board, rest.questions);
     }
     const now = await read();
     if (now?.savedAt !== was?.savedAt || now?.shape !== was?.shape) return null;
     await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, threads, notes, { shape, savedAt: board.generatedAt }), key));
     return board.version;
   }
-
-  // The order a whole board's threads load in, since a whole board carries none (app-threads.js fillThreads): → {open,
-  // rest}, open the keys of the open cards, which load at once, and rest every other card's, those held lacks first,
-  // each in board order.
-  const fillOrder = (items, open, held) => {
-    const keys = items.map((i) => i.key);
-    const shut = keys.filter((k) => !open.has(k));
-    return { open: keys.filter((k) => open.has(k)), rest: [...shut.filter((k) => !held.has(k)), ...shut.filter((k) => held.has(k))] };
-  };
 
   // The board's items as this browser's outbox has them drawn
   // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md): a card with a tap in the
@@ -223,5 +226,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.workingWord ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, fillOrder, tapped, answered, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, changedLines, updateSign });
 })();

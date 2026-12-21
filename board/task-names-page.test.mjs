@@ -38,7 +38,7 @@ function scenario() {
     const p = new URL(url, location.href).pathname;
     if (p.endsWith('/api/board')) return json(board());
     if (p.endsWith('/api/thread')) return json(thread);
-    if (p.endsWith('/api/notes')) return json({ notes: {} });
+    if (p.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     if (p.endsWith('/api/questions')) return json({ questions: [done] });
     return json({});
   };

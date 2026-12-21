@@ -5,7 +5,7 @@
 // Needs app-core.js and ui-snapshot.js; app.js paints it.
 BoardView.part((B) => {
   const { $$, state } = B;
-  const { copyOf, boardCopy, copyStore, changedLines, updateSign } = BoardUI;
+  const { copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
   const SHAPE = document.documentElement.dataset.shape;
@@ -23,7 +23,7 @@ BoardView.part((B) => {
     saveTimer?.();
     saveTimer = null;
     if (state.view !== 'fresh' || !state.board) return;
-    const copy = copyOf(state.board, state.threadCache, state.notesCache, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString() });
+    const copy = copyOf(state.board, state.threadCache, state.notesCache, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString(), owes: state.owes });
     try {
       await copies('readwrite', (store) => store.put(copy, KEY));
       B.store.set('copyVersion', { shape: SHAPE, version: copy.board.version });
@@ -32,6 +32,46 @@ BoardView.part((B) => {
   const saveCopySoon = () => { if (!saveTimer) saveTimer = B.later(1000, saveCopy); };
   B.on(window, 'pagehide', () => { if (saveTimer) saveCopy(); });
   B.atUnmount(saveCopy);
+
+  // docs/adr/2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md
+  // After a board lands: the parts it still owes (state.owes, ui-snapshot.js owedParts), one answer at a time, each taken
+  // whole into the caches. whole: a whole board just landed, so every part is owed and an answer still out, asked before
+  // it, is dropped and asked again. A part whose answer fails stays owed until the next load. → a promise of the fill
+  // running, for a caller that finds one too.
+  let landed = 0;
+  let filling = null;
+  function fillBoard({ whole = false } = {}) {
+    if (whole) { landed++; state.owes = SYNC_PARTS; }
+    filling ||= fill().catch(() => {}).finally(() => { filling = null; });
+    return filling;
+  }
+  async function fill() {
+    // The parts this fill took: a card the page still holds that an answer lacks, gone from the server's board since,
+    // leaves its part owed, which the next load's patch settles.
+    const taken = new Set();
+    while (state.view === 'fresh' && !state.oldCopy && B.alive()) {
+      state.owes = owedParts(state.board, state.threadCache, state.owes);
+      const part = state.owes.find((p) => !taken.has(p));
+      if (!part) return;
+      const asked = landed;
+      const takeThreads = B.threadsFill();
+      const notes = B.notesFill();
+      try {
+        const r = await fetch(B.site.url(syncUrl(part)), { cache: 'no-store' });
+        if (!r.ok) return;
+        const answer = await r.json();
+        if (!B.alive()) return;
+        if (asked !== landed) { taken.clear(); continue; }
+        taken.add(part);
+        takeThreads(answer.threads);
+        notes.take(Object.keys(answer.threads), answer.notes);
+        state.board = withQuestions(state.board, answer.questions);
+        state.owes = state.owes.filter((p) => p !== part);
+        B.questionsFilled();
+        saveCopySoon();
+      } finally { notes.end(); }
+    }
+  }
 
   // view is null until a board paints, then 'fresh'; a guarded paint that failed sets it back to null.
   function setView(view) {
@@ -101,5 +141,5 @@ BoardView.part((B) => {
     }
   }
 
-  Object.assign(B, { readCopy, saveCopySoon, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
+  Object.assign(B, { readCopy, saveCopySoon, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
 });

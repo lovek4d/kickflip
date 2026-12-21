@@ -2,6 +2,9 @@
 
 Status: accepted, 2026-12-21 (#1797)
 
+Amended by [The board draws first, and the sync fills in the rest](2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md):
+the settings' and hub page's scripts are a second script, `bundle-late.js`, loaded once the page has drawn.
+
 Amends [One app for the whole hub](2026-10-29-2005-one-app-for-the-whole-hub.md) and
 [The board's stylesheet is six files, linked in one order](2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md)
 on what a browser loads, and [Kickflip ships as a minified npm package](2026-11-01-2247-kickflip-ships-as-a-minified-npm-package.md)
