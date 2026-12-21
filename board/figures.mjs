@@ -2,13 +2,12 @@
 // What the boards' figures, and the owner's devices', come to over a period, by local day or by week, for one board or
 // several: the report the figures command prints. Each of FIGURES is one figure, {name, rows, sum, lines}: rows(site)
 // is everything the board keeps of it, each row with the local day it counts on; sum(rows) is what rows come to, as the
-// JSON holds it; and lines(sum) says that in text, its first line after the figure's name. A new figure is one more
-// entry: the period, the boards and both outputs are this module's.
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { itemSources, readJSON } from './files.mjs';
+// JSON holds it; and lines(sum, whole) says that in text, its first line after the figure's name, whole for the total of
+// all the days. A new figure is one more entry: the period, the boards and both outputs are this module's.
+import { itemSources } from './files.mjs';
 import { ranFor } from './hub-lines.mjs';
 import { storedUsage } from './orchestrator-usage.mjs';
+import { agentRecords, taskRows } from './task-times.mjs';
 import { readJank } from '../hub/jank.mjs';
 import { localDay } from '../shared/retention.mjs';
 
@@ -32,10 +31,8 @@ const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 async function runRows(site) {
   const rows = [];
   for (const source of await itemSources(site)) {
-    const dir = path.join(source.dir, 'agents');
-    for (const name of (await fs.readdir(dir).catch(() => [])).filter((n) => n.endsWith('.json'))) {
-      const record = await readJSON(path.join(dir, name), null).catch(() => null);
-      for (const run of /** @type {RunFigures[]} */ (record?.runs ?? [])) {
+    for (const { record } of await agentRecords(source.dir)) {
+      for (const run of record?.runs ?? []) {
         const at = run.ended ?? run.started;
         if (at) rows.push({ ...run, day: localDay(new Date(at)) });
       }
@@ -73,6 +70,17 @@ const ORCHESTRATOR = {
   lines: (sum) => (sum.calls ? [[`about ${dollars(sum.cost)} (estimate)${sum.cost_unknown ? ` and ${counted(sum.cost_unknown, 'call')} with no known price` : ''}`, counted(sum.calls, 'call'), tokenWords(sum.tokens)].join(' · ')] : []),
 };
 
+// [Each task keeps when it waited on the owner](../docs/adr/2026-12-20-2045-each-task-keeps-when-it-waited-on-the-owner.md)
+// In text a task is under the day or week it closed in, and not again under the total.
+const splitWords = (t) => [`${ranFor(t.ms)} in all`, `${ranFor(t.owner_ms)} waiting on you`, `${ranFor(t.agents_ms)} agents working`, `${ranFor(t.queue_ms)} in a queue`].join(' · ');
+const TASKS = {
+  name: 'tasks',
+  rows: taskRows,
+  sum: (rows) => ({ count: rows.length, ...Object.fromEntries(['ms', 'owner_ms', 'agents_ms', 'queue_ms'].map((k) => [k, total(rows.map((r) => r[k]))])),
+    by_task: rows.map(({ day, ...task }) => task).sort((a, b) => a.closed.localeCompare(b.closed)) }),
+  lines: (sum, whole) => (sum.count ? [`${counted(sum.count, 'task')} closed · ${splitWords(sum)}`, ...(whole ? [] : sum.by_task.map((t) => `${t.key} ${t.title}: ${splitWords(t)}`))] : []),
+};
+
 // [The page records its jumps, slow taps and freezes](../docs/adr/2026-12-18-2245-the-page-records-its-jumps-slow-taps-and-freezes.md)
 // By kind, page (with the sheet open on it) and device, the most frequent first, each with its largest event whole.
 const JANK_KINDS = { jump: ['jump', 'px'], tap: ['slow tap', 'ms'], freeze: ['freeze', 'ms'] };
@@ -95,7 +103,7 @@ const JANK = {
   ] : []),
 };
 
-const FIGURES = [RUNS, ORCHESTRATOR];
+const FIGURES = [TASKS, RUNS, ORCHESTRATOR];
 // What the hub keeps of the owner's devices, on no board: rows(since) reads it from that local day on.
 const DEVICE_FIGURES = [JANK];
 
@@ -135,8 +143,8 @@ export async function figuresReport(boards, { since, until, by }) {
 }
 
 // The figures of one stretch of days as text under its heading, and nothing for one with none.
-function linesOf(figures, heading, sums) {
-  const lines = figures.flatMap((f) => f.lines(sums[f.name]).map((line, i) => (i ? `    ${line}` : `  ${f.name}: ${line}`)));
+function linesOf(figures, heading, sums, whole = false) {
+  const lines = figures.flatMap((f) => f.lines(sums[f.name], whole).map((line, i) => (i ? `    ${line}` : `  ${f.name}: ${line}`)));
   return lines.length ? [heading, ...lines] : [];
 }
 const span = ({ from, to }) => (from === to ? from : `${from} to ${to}`);
@@ -145,11 +153,11 @@ const span = ({ from, to }) => (from === to ? from : `${from} to ${to}`);
 // the owner's devices when they hold any.
 export function figuresLines({ since, until, boards, total: sum, devices }) {
   const days = span({ from: since, to: until });
-  const heldOf = (figures, { periods, total: sums }) => [...periods.flatMap((p) => linesOf(figures, span(p), p)), ...linesOf(figures, 'total', sums)];
+  const heldOf = (figures, { periods, total: sums }) => [...periods.flatMap((p) => linesOf(figures, span(p), p)), ...linesOf(figures, 'total', sums, true)];
   const lines = boards.flatMap((b) => {
     const held = heldOf(FIGURES, b);
     return [`${b.board}, ${days}`, ...(held.length ? held : ['  no figures'])];
   });
   const onDevices = heldOf(DEVICE_FIGURES, devices);
-  return [...lines, ...(boards.length > 1 ? linesOf(FIGURES, 'all boards', sum) : []), ...(onDevices.length ? [`your devices, ${days}`, ...onDevices] : [])];
+  return [...lines, ...(boards.length > 1 ? linesOf(FIGURES, 'all boards', sum, true) : []), ...(onDevices.length ? [`your devices, ${days}`, ...onDevices] : [])];
 }

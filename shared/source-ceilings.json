@@ -8,7 +8,7 @@
   "board/public/view-settings.js": 53811,
   "board/questions.mjs": 78020,
   "board/runs.mjs": 146301,
-  "board/server.mjs": 151642,
+  "board/server.mjs": 151636,
   "hub/hub.mjs": 145666,
   "hub/try.mjs": 69023
 }

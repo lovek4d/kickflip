@@ -425,6 +425,7 @@ import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
+import { keepOwnerWaits } from './owner-waits.mjs';
 import { pageHeaders, touchIcon } from './page-headers.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { dayFile } from '../shared/retention.mjs';
@@ -1668,9 +1669,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
-  // Each check pushes the reminders and bells of the board's tasks (pushReminders). What waits on the owner pushes
-  // nothing else (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md). A check asked
-  // for while one runs runs again after it.
+  // Each check keeps the tasks' owner waits, then pushes their reminders and bells, and nothing else
+  // (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md). One asked for while
+  // one runs runs after it.
   let checkingActions = null;
   let actionsAgain = false;
   function checkActions() {
@@ -1683,7 +1684,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     })().finally(() => { checkingActions = null; });
     return checkingActions;
   }
-  // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
   // Each one-event reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and
   // actions (domain.mjs ownerActions): done in Done, needs-you when an action is its own. Each is cleared first
   // (cards.mjs endReminder), so it fires once, then pushed urgent under reminder-<key>, needs-you as its action reads,
@@ -1722,6 +1722,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   async function pushActions() {
     const built = await sharedBoard();
+    await keepOwnerWaits(here, built.items, now());
     await pushReminders(built.items, ownerActions(built));
   }
 

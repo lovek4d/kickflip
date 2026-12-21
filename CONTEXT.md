@@ -661,6 +661,10 @@ _Avoid_: fold, section
 What one agent run came to: its cost, tokens, working time, start, end and how it ended (finished, failed, stopped or crashed), kept for good on its record once its process is gone. An unknown cost is said to be unknown, never zero. The orchestrator is no run: its cost is an estimate by day. `kickflip board --site <route> figures` reports both ([every agent run keeps its figures for good](docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md)).
 _Avoid_: stats, metrics
 
+**Owner wait**:
+A stretch a task waited on the owner: while its **Action needed** was up, or from a question's asking to its resolving. Each is kept for good, and `kickflip board --site <route> figures` splits a closed task's time into waiting on the owner, agents working and in a queue, which is all the rest ([each task keeps when it waited on the owner](docs/adr/2026-12-20-2045-each-task-keeps-when-it-waited-on-the-owner.md)).
+_Avoid_: blocked time, idle time
+
 **Jank**:
 What felt wrong as the owner used a page, recorded by the page and kept by the hub for good: a **jump** (the page or a part of it scrolled by itself), a **slow tap** (200 ms or more until the screen changed) or a **freeze** (no new frame for 300 ms or more). Each holds its size, the kind of page, the open sheet, the kind of device, the build and the time, never text from the page or its address. It belongs to the owner's devices, not to a board, and `kickflip board --site <route> figures` ends with it ([the page records its jumps, slow taps and freezes](docs/adr/2026-12-18-2245-the-page-records-its-jumps-slow-taps-and-freezes.md)).
 _Avoid_: lag, glitch, telemetry

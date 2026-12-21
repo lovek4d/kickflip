@@ -49,6 +49,14 @@ export interface LandTry {
 // data/main-fixes.json (finish.mjs mainFix): each ask filed for tests failing on a base branch, by its event id.
 export type MainFixes = Record<string, { base: string; files: string[] }>;
 
+// A stretch a task waited on the owner (owner-waits.mjs): on, the kind of its action (ACTION_KIND), and no to while it
+// still waits. A wait on a question's answer is in the question's own times.
+export interface OwnerWait {
+  on: string;
+  from: string;
+  to?: string;
+}
+
 // A card in an item file's items[] (cards.mjs loadItemFile, setItem, addItem).
 export interface Item {
   id: string;
@@ -103,7 +111,10 @@ export interface Item {
   next_on_questions?: boolean;
   owner_step?: string;
   owner_check?: { check: string; since: string; broken?: unknown };
+  /** the orchestrator's mark that it waits on the owner's Implement or Done, until the tap */
   waits_on_owner?: { on: string; at: string };
+  /** every stretch it waited on the owner, oldest first, kept for good */
+  owner_waits?: OwnerWait[];
   block_reason?: string;
   blocked_until?: string;
   unblock_check?: string;
