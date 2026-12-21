@@ -202,9 +202,10 @@ const digestFile = (site) => path.join(needSite(site), 'data', 'review-digests.j
 // each reviewer's thread for each day, posted as postOnce posts: ts is its opener, the digest's header or the header
 // line an earlier build posted, and replies are the digest's. heard is the newest message in the thread the hub has
 // read (docs/adr/2026-11-12-0000-reviewers-ask-the-board-in-the-day-thread.md). The day's digest opens each reviewer's
-// day thread (docs/adr/2026-11-14-0449-one-digest-opens-each-day-thread.md): it is owed from the hub's nightly time on a weekday
-// in the Slack timezone (hub/slack.mjs slackDay), however late the hub gets to it that day, and any day a link is owed to a reviewer whose thread is
-// not open yet (linked); until every message of it is posted.
+// day thread (docs/adr/2026-11-14-0449-one-digest-opens-each-day-thread.md): it is owed from the hub's review digest time on a weekday
+// in the Slack timezone (hub/slack.mjs slackDay), however late the hub gets to it that day, when a PR waiting on the
+// reviewer is new since their last digest, and any day a link is owed to a reviewer whose thread is not open yet
+// (linked); until every message of it is posted.
 export async function reviewDigest(site, { now = new Date() } = {}) {
   needSite(site);
   const cfg = await boardConfig(site);
@@ -245,7 +246,13 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
     }
   }
   const { date, open } = slackDay(now);
-  const today = ((await readJSON(digestFile(site), {})).digests || []).filter((d) => d.date === date);
+  const digests = (await readJSON(digestFile(site), {})).digests || [];
+  const today = digests.filter((d) => d.date === date);
+  // [A weekday digest goes only when it carries a new PR](../docs/adr/2026-12-21-1115-a-weekday-digest-goes-only-when-it-carries-a-new-pr.md)
+  const hasNewPR = (r) => {
+    const carried = new Set(lastDigest(digests, r.name, date)?.replies.filter(held).map((reply) => reply.pr));
+    return r.items.some((item) => !carried.has(item.pr));
+  };
   const waiting = await readiness.waiting('slack');
   for (const sent of today) if (!reviewers.has(sent.reviewer)) reviewers.set(sent.reviewer, { name: sent.reviewer, items: [] });
   for (const r of reviewers.values()) {
@@ -255,7 +262,7 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
   const list = [...reviewers.values()].map((r) => {
     const sent = today.find((d) => d.reviewer === r.name);
     const owed = sent?.replies ? !sent.posting_at && (!sent.ts || sent.replies.some((reply) => !held(reply)))
-      : !sent?.posting_at && ((open && r.items.length > 0) || (!sent?.ts && Boolean(r.linked)));
+      : !sent?.posting_at && ((open && hasNewPR(r)) || (!sent?.ts && Boolean(r.linked)));
     return { ...r, owed, ...(sent ? { sent } : {}) };
   }).filter((r) => r.items.length || r.sent || r.owed);
   return { date, due: !waiting && list.some((r) => r.owed), ...(waiting ? { waiting } : {}), reviewers: list };
@@ -268,10 +275,15 @@ const dayEntry = (date, name) => (all) => (all.digests || []).find((d) => d.date
 // The hub hears a day thread for HEARD_DAYS days, the day it opens included.
 const HEARD_DAYS = 7;
 const heardOn = (thread, date) => (Date.parse(date) - Date.parse(thread.date)) / 86400000 < HEARD_DAYS;
-// The reviewer's entry for date, added when there is none; the file keeps the entries of the days still heard.
+// The reviewer's newest entry before date that holds a digest.
+const lastDigest = (digests, name, date) => digests.filter((d) => d.reviewer === name && d.replies && d.date < date)
+  .sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+// The reviewer's entry for date, added when there is none; the file keeps the entries of the days still heard, and each
+// reviewer's last digest.
 function addDayEntry(all, date, name, fields) {
   if (dayEntry(date, name)(all)) return;
-  all.digests = [...(all.digests || []).filter((d) => heardOn(d, date)), { date, reviewer: name, ...fields }];
+  const kept = (all.digests || []).filter((d, _, digests) => heardOn(d, date) || d === lastDigest(digests, d.reviewer, date));
+  all.digests = [...kept, { date, reviewer: name, ...fields }];
   delete all.last_date;
 }
 
