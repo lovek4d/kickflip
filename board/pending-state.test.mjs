@@ -1,13 +1,13 @@
 // docs/adr/2026-11-16-1900-every-pending-thread-message-reads-its-state-from-one-seam.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBoard, pendingState, ANSWERED } from './domain.mjs';
+import { buildBoard, pendingState, RESOLVED_AS } from './domain.mjs';
 
 const at = (minute) => `2026-11-16T10:${String(minute).padStart(2, '0')}:00.000Z`;
 const card = { id: 'A1', title: 'One', created: at(0), phase: 'discussing', lane: 'todo' };
-// Two questions on the card; Send resolved both, noting Answered, a moment after the owner's submit at minute 5
+// Two questions on the card; Send resolved both, as sent, a moment after the owner's submit at minute 5
 // (store.mjs resolveSentAnswers).
-const sent = { resolved: ANSWERED, resolved_at: '2026-11-16T10:05:00.300Z' };
+const sent = { resolved: 'Answered', resolved_as: RESOLVED_AS.sent,resolved_at: '2026-11-16T10:05:00.300Z' };
 const owner = (resolution = sent) => ({ items: ['q1', 'q2'].map((id) => ({ id, topic: 'item:w/A1', question: `${id}?`, ...resolution })) });
 const answer = (id) => ({ id: `a-${id}`, ts: at(5), kind: 'owner-answer', data: { id, choice: 'A', label: 'A. Yes', note: '', sendId: 's1' }, reply: null });
 const reply = { id: 'm5', ts: at(5), kind: 'item-message', data: { key: 'w/A1', text: 'One more thing' }, reply: null };
@@ -34,6 +34,7 @@ test("a submitted set of answers Send resolved reads waiting, then thinking once
 test("an answer the orchestrator resolved itself is acted on, while Send's Answered resolution leaves it pending", () => {
   const events = [answer('q1')];
   assert.deepEqual(states({ events, resolution: { resolved: 'Going with A', resolved_at: at(6) } }), [['owner-answer', 'answered']]);
+  assert.deepEqual(states({ events, resolution: { resolved: 'Answered', resolved_at: at(6) } }), [['owner-answer', 'answered']], 'its own words, whatever they are');
   assert.deepEqual(states({ events, resolution: sent }), [['owner-answer', 'waiting']]);
 });
 

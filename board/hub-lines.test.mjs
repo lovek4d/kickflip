@@ -106,14 +106,14 @@ test('lineFault is the one length rule of a status line: words fit their room, B
 
 test('a build refused for its title reads the reason first and whole at any title, and its detail keeps the title and the retitle', () => {
   const long = 'x'.repeat(5000);
-  for (const title of [long, `feat: ${long}`, `ask(board): ${long}?`, 'One']) {
-    const inputs = { why: startTitleFault('w/A1', title), brief: startTitleBrief(title) };
+  for (const card of [{ title: long }, { title: `feat: ${long}`, type: 'feat' }, { title: `ask(board): ${long}?`, type: 'ask' }, { title: 'One' }]) {
+    const inputs = { why: startTitleFault('w/A1', card), brief: startTitleBrief(card) };
     const words = hubText('build-refused', inputs);
     assert.ok(!words.includes('…'), words);
     assert.match(words, /^Couldn't start implementing: its title .+; retitle it$/);
     assert.match(detailOf('build-refused', inputs), /; retitle it with item set w\/A1 --title "<type>\(<scope>\): <summary>" before it goes into In Progress$/);
   }
-  const one = { why: startTitleFault('w/A1', 'One'), brief: startTitleBrief('One') };
+  const one = { why: startTitleFault('w/A1', { title: 'One' }), brief: startTitleBrief({ title: 'One' }) };
   assert.equal(hubText('build-refused', one), "Couldn't start implementing: its title isn't <type>(<scope>): <summary>; retitle it");
   assert.equal(detailOf('build-refused', one), one.why);
   // A refusal with no brief reads its reason, shortened only past the room.

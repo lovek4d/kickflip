@@ -70,6 +70,14 @@ test('item triage --parent --split sets the Parent and copies its gates', async 
   assert.deepEqual(messages('T-1'), []);
 });
 
+test("an onboarding ask's task keeps which onboarding task it is through its triage", async () => {
+  auditEvents(ask('a1', 'chore(kickflip): test script for App', { asked: { by: 'onboarding' }, onboarding: 'test' }));
+  const key = await fileAsk('a1');
+  assert.equal(item('T-1').onboarding, 'test');
+  assert.equal((await board('item', 'triage', key, '--title', 'test(board): run the suite', '--phase', 'grilling', '--site', 'audit')).code, 0);
+  assert.deepEqual([item('T-1').onboarding, item('T-1').type], ['test', 'test']);
+});
+
 test('item triage --fold-into merges a duplicate New task into the other task, with a line on both', async () => {
   auditEvents(ask('a1'));
   const key = await fileAsk('a1');
@@ -79,6 +87,7 @@ test('item triage --fold-into merges a duplicate New task into the other task, w
   assert.deepEqual(read(audit('data', 'ask-links.json')), { links: { a1: 'audit/A1' } });
   assert.deepEqual(lines(audit('data', 'threads', 'ask__a1.jsonl')).map((m) => [m.line, m.into]), [['card-merged', 'audit/A1']]);
   assert.deepEqual(messages('A1'), ['Triaged: folded in T-1 "Fix the header"; same as the header work']);
+  assert.equal(lines(audit('data', 'threads', 'audit__A1.jsonl')).find((m) => m.text.startsWith('Triaged:')).triaged, true);
 });
 
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Implement on a New task is one path to
@@ -205,9 +214,16 @@ test('a triaged task owes an investigate wait that item notes ends', async () =>
   assert.equal(investigate(key), undefined);
 });
 
-test('a reply in the thread ends the investigate wait, the Triaged line does not', async () => {
+test("a reply in the thread ends the investigate wait, the triage's own line does not", async () => {
   const key = await triage();
   assert.ok(investigate(key));
+  const said = { ts: new Date().toISOString(), who: 'claude', text: 'Folded in T-9.' };
+  const thread = audit('data', 'threads', 'audit__T-1.jsonl');
+  write(thread, `${JSON.stringify({ ...said, triaged: true })}\n`);
+  assert.ok(investigate(key), 'a line marked triaged is no reply');
+  write(thread, `${JSON.stringify({ ...said, text: 'Triaged: it is the sticky header.' })}\n`);
+  assert.equal(investigate(key), undefined, 'a reply is one whatever its words');
+  fs.rmSync(thread);
   assert.equal((await board('reply', key, '--site', 'audit', '--text', 'It is the sticky header.')).code, 0);
   assert.equal(investigate(key), undefined);
 });

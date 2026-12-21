@@ -1381,7 +1381,7 @@ test("noTakePicked reads each prototype question's chain of rounds on its own: a
 test("a question skipped by an Implement tap ends its prototype chain, so the card is buildable, until a request after the tap prototypes again", () => {
   const proto = (id, more = {}) => ({ id, topic: 'item:w/A1', question: 'Sheet?', url: `prototype-sheet.html?q=${id}`, options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }], ...more });
   const request = (ts) => ({ id: `r${ts}`, ts, kind: 'prototype-request', data: { key: 'w/A1', question: 'sheet', note: 'again' } });
-  const skip = { resolved: 'Skipped: you tapped Implement', resolved_at: '2026-11-14T22:55:00Z' };
+  const skip = { resolved: 'Skipped: you tapped Implement', resolved_as: 'implement', resolved_at: '2026-11-14T22:55:00Z' };
   const unpicked = (items, requests) => noTakePicked(items.map((q) => ownerQuestion(q, [], requests)), 'w/A1');
   // T-154's case: round 1 has the owner's request for another round; round 2's question was skipped by the tap.
   const round1 = proto('sheet', { resolved: 'Prototype requested', resolved_at: '2026-11-14T22:00:00Z' });
@@ -2955,8 +2955,8 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   const answer = { id: 'e1', ts: at, kind: 'owner-answer', data: { id: 'q1', note: 'this' }, reply: null };
   assert.deepEqual(shape(one({}, { owner: { items: [q] }, events: [answer] })), [['w/A1', 'answer', at, null]]);
   assert.deepEqual(one({}, { owner: { items: [q] }, events: [{ ...answer, reply: { at: later } }] }), [], 'replied');
-  // Send resolves the question "Answered" and leaves the wait; the session's next thread line ends it.
-  const folded = { items: [{ ...q, resolved: 'Answered', resolved_at: at }] };
+  // Send resolves the question as sent and leaves the wait; the session's next thread line ends it.
+  const folded = { items: [{ ...q, resolved: 'Answered', resolved_as: 'sent', resolved_at: at }] };
   assert.deepEqual(shape(one({}, { owner: folded, events: [answer] })), [['w/A1', 'answer', at, null]], 'a folded answer still waits');
   assert.deepEqual(one({}, { owner: folded, events: [answer], threads: { 'w/A1': [{ ts: later, who: 'claude', text: 'Acting on it.' }] } }), [], 'a thread line ends it');
   assert.deepEqual(one({}, { owner: { items: [{ ...q, resolved: 'Acted on: replied', resolved_at: at }] }, events: [answer] }), [], 'another resolution is no wait');

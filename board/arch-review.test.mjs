@@ -135,7 +135,7 @@ test("with the Close switch off, arch file files the findings and leaves the aud
   const b = await boardServer(t);
   assert.equal((await b.run()).status, 200);
   const ts = new Date().toISOString();
-  fs.writeFileSync(path.join(b.site, 'data', 'owner.json'), JSON.stringify({ items: [{ id: 'f1', topic: 'item:app/T-1', question: 'Split the store?', options: [{ id: 'A', label: 'Split the store' }, { id: 'skip', label: 'Skip' }], resolved: 'Answered', resolved_at: new Date(Date.parse(ts) + 1000).toISOString() }] }));
+  fs.writeFileSync(path.join(b.site, 'data', 'owner.json'), JSON.stringify({ items: [{ id: 'f1', topic: 'item:app/T-1', question: 'Split the store?', options: [{ id: 'A', label: 'Split the store' }, { id: 'skip', label: 'Skip' }], resolved: 'Answered', resolved_as: 'sent', resolved_at: new Date(Date.parse(ts) + 1000).toISOString() }] }));
   fs.appendFileSync(path.join(b.site, 'data', 'events.jsonl'), JSON.stringify({ id: 'answer-f1', ts, kind: 'owner-answer', data: { id: 'f1', choice: 'A', note: '' } }) + '\n');
   const waits = "T-1 waits for the owner's Done: Close is off in the board's Autonomous settings, so leave it to their tap";
   const said = await archFile(b);
@@ -161,13 +161,13 @@ test('arch file files findings whose answers Send already resolved, and a second
   assert.equal((await b.run()).status, 200);
   const finding = (id, question, label) => ({ id, topic: 'item:app/T-1', question, options: [{ id: 'A', label }, { id: 'skip', label: 'Skip' }] });
   const ts = new Date().toISOString();
-  const sent = (q) => ({ ...q, resolved: 'Answered', resolved_at: new Date(Date.parse(ts) + 1000).toISOString() });
+  const sent = (q) => ({ ...q, resolved: 'Answered', resolved_as: 'sent', resolved_at: new Date(Date.parse(ts) + 1000).toISOString() });
   fs.writeFileSync(path.join(b.site, 'data', 'owner.json'), JSON.stringify({ items: [sent(finding('f1', 'Split the store?', 'Split the store')), sent(finding('f2', 'Merge the readers?', 'Merge the readers'))] }));
   const answer = (id, choice) => fs.appendFileSync(path.join(b.site, 'data', 'events.jsonl'), JSON.stringify({ id: `answer-${id}`, ts, kind: 'owner-answer', data: { id, choice, note: '' } }) + '\n');
   answer('f1', 'A');
   answer('f2', 'skip');
   assert.deepEqual((await archFile(b)).slice(0, 3), ['findings of T-1 filed', 'filed: T-2 from f1', 'skipped: f2']);
-  assert.deepEqual(Object.fromEntries(readJSON(path.join(b.site, 'data', 'owner.json')).items.map((q) => [q.id, q.resolved])), { f1: 'Filed as T-2.', f2: 'Skipped.' });
+  assert.deepEqual(Object.fromEntries(readJSON(path.join(b.site, 'data', 'owner.json')).items.map((q) => [q.id, [q.resolved, q.resolved_as, q.filed]])), { f1: ['Filed as T-2.', undefined, 'app/T-2'], f2: ['Skipped.', undefined, undefined] });
   assert.equal(readJSON(path.join(b.site, 'data', 'items.json')).items.filter((it) => it.parent === 'app/T-1').length, 1);
   assert.deepEqual((await archFile(b)).filter((l) => /^(filed|skipped):/.test(l)), []);
   assert.equal(readJSON(path.join(b.site, 'data', 'items.json')).items.filter((it) => it.parent === 'app/T-1').length, 1);

@@ -357,7 +357,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   return {
     land: null,
     landFrom,
-    key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, storedLane, storedLaneAt: it.lane_at || null,
+    key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, type: it.type, storedLane, storedLaneAt: it.lane_at || null,
     created: it.created || null, reviewSince: (idle && reopenAt) || release && it.release.since || it.review_since || inReviewSince || it.merge_ready?.at || it.pushed?.at || it.created || null, progressSince, closedAt: lane === 'done' ? closed : null,
     repo,
     lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt), answered: Boolean(answeredAt),
@@ -507,10 +507,9 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     // The newest planner run still waiting on the orchestrator's answer (runWaits).
     run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a) })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
-    // A "Triaged:" line is no reply: item triage no longer writes one, but a thread from before still holds it. A task
-    // triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
+    // The line of an ask item triage folded into it is no reply. A task triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
     triagedAt: it.triaged && !it.triaged.investigated_at && it.triaged.phase === it.phase && it.phase !== 'staging'
-      && !thread.some((m) => String(m.ts) > it.triaged.at && m.who === 'claude' && !m.kind && !m.command && !m.line && !String(m.text ?? '').startsWith('Triaged:'))
+      && !thread.some((m) => String(m.ts) > it.triaged.at && m.who === 'claude' && !m.kind && !m.command && !m.line && !m.triaged)
       ? it.triaged.at : null,
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
   };
@@ -629,8 +628,8 @@ const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.acti
 export const picksNoTake = (q, choice) => /^item:/.test(q.topic || '') && PROTOTYPE_URL.test(q.url || '') && !(q.options || []).some((o) => o.id === choice);
 // Whether an answer choosing choice on question q is a card's prototype answer that picks one of its takes.
 export const picksTake = (q, choice) => /^item:/.test(q.topic || '') && PROTOTYPE_URL.test(q.url || '') && (q.options || []).some((o) => o.id === choice);
-// The note a question an Implement tap skipped is resolved with.
-export const IMPLEMENT_SKIPPED = 'Skipped: you tapped Implement';
+// A resolved question's resolved_as: by the owner's Send (questions.mjs resolveSentAnswers) or their Implement tap.
+export const RESOLVED_AS = { sent: 'sent', implement: 'implement' };
 // Card key's answers to its prototype questions and prototype requests on any of its questions (ownerQuestion views)
 // go by chain, a question and the rounds that follow it (round_of). A chain whose newest input is a request or an answer
 // that picks none of the takes leaves the card unready to build
@@ -645,7 +644,7 @@ export function noTakePicked(questions, key) {
   // older than it (docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md).
   const skippedAt = new Map();
   for (const q of mine) {
-    const ended = q.resolved === IMPLEMENT_SKIPPED ? q.resolved_at : q.moot_at;
+    const ended = q.resolved_as === RESOLVED_AS.implement ? q.resolved_at : q.moot_at;
     if (ended) skippedAt.set(chainOf(q), String(ended));
   }
   const again = (q, ts, picksNone) => picksNone && !(String(ts) < (skippedAt.get(chainOf(q)) ?? ''));
@@ -990,12 +989,10 @@ function agentName(a) {
 
 // docs/adr/2026-11-03-1313-an-answer-stops-waiting-once-its-acted-on.md
 // Whether an owner answer at ts is acted on by its question's resolution: resolved, at or after ts when it records when.
-// The note Send resolves an answered question with (questions.mjs resolveSentAnswers): the answer waits on the orchestrator
-// until its next thread line, not on a resolution (docs/adr/2026-11-15-1200-an-answered-question-folds-on-send.md).
-export const ANSWERED = 'Answered';
 const resolvedSince = (q, ts) => Boolean(q.resolved) && (!q.resolved_at || String(q.resolved_at) >= String(ts));
-// Whether the orchestrator acted on an owner answer at ts by resolving its question: Send's ANSWERED is not its act.
-const actedBy = (q, ts) => resolvedSince(q, ts) && q.resolved !== ANSWERED;
+// Whether the orchestrator acted on an owner answer at ts by resolving its question. Send's resolution is not its act: the
+// answer waits until its next thread line (docs/adr/2026-11-15-1200-an-answered-question-folds-on-send.md).
+const actedBy = (q, ts) => resolvedSince(q, ts) && q.resolved_as !== RESOLVED_AS.sent;
 // A question's state: open (no answer yet), answered (waiting for Claude), replied (Claude answered), requested (a
 // prototype was asked for it), resolved (owner.json sets `resolved` and `resolved_at`). An answer newer than
 // `resolved_at` reopens it; without `resolved_at` it stays resolved. Each answer is acted on once the question's
@@ -1317,8 +1314,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
   const asked = new Map((index.questions.get(`item:${key}`) || []).map((q) => [q.id, q]));
   const answers = index.answers.get(`item:${key}`) || [];
   // An answer is acted on, and waits on Claude no more, once its question is resolved after it, a later prototype
-  // round names its question (round_of), or a build starts on the card after it. Send's own resolution (ANSWERED,
-  // questions.mjs resolveSentAnswers) acts on nothing: the answer waits until the orchestrator's next line, as a reply does.
+  // round names its question (round_of), or a build starts on the card after it. Send's own resolution
+  // (questions.mjs resolveSentAnswers) acts on nothing: the answer waits until the orchestrator's next line, as a reply does.
   const rounded = new Set([...asked.values()].map((q) => q.round_of).filter(Boolean));
   const buildsFrom = agentsOf(agents, true).filter(builds).map((a) => String(a.started || '')).filter(Boolean);
   const acted = new Set(answers
@@ -1744,7 +1741,7 @@ export function buildBoard(snapshot) {
   }
   for (const it of items) {
     if (it.kind !== 'work') continue;
-    const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).filter((t) => String(t) < ANSWERS_WAIT_FOR_REPLY_FROM).sort().pop();
+    const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved_as === RESOLVED_AS.sent && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).filter((t) => String(t) < ANSWERS_WAIT_FOR_REPLY_FROM).sort().pop();
     const questioned = (questionsOn.get(`item:${it.key}`) || []).some((q) => ['open', 'requested'].includes(q.state));
     // A rebase run's hand-back, its stale run or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
@@ -2066,7 +2063,7 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a card whose title its PR can't take waits to be retitled.
   // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: a card's phase alone decides its pull, not a working mark.
   const ready = open.filter((i) => pullableCard(i));
-  const retitle = ready.filter((i) => startTitleFault(i.key, i.title)).map((i) => i.key);
+  const retitle = ready.filter((i) => startTitleFault(i.key, i)).map((i) => i.key);
   const pullable = ready.map((i) => i.key).filter((k) => !retitle.includes(k));
   const helpers = open.flatMap((i) => (i.agents || []).filter((a) => a.kind === HELPER && !a.started && !a.done).map((a) => ({ key: i.key, name: a.name })));
   const free = Math.max(0, cap - inProgress);
@@ -2668,7 +2665,7 @@ export function eventWaits(events, { items = [], incoming = null, reviews = {} }
     'arch-review': (e) => {
       const audit = byKey.get(e.data?.key);
       return audit && audit.lane !== 'done' && !audit.questions && { ref: audit.ref, title: `Architecture review of ${e.data.repo}`, link: `#selectedCard=${encodeURIComponent(audit.key)}`,
-        next: `Review ${e.data.repo} on ${e.data.branch} by improve-codebase-architecture's SKILL.md (read it under ~/.claude/skills/)${e.data.scope ? `, staying inside ${e.data.scope.paths.join(', ')} and reading ${e.data.scope.data.join(', ')} for its shapes only` : ''}: the report as ${audit.ref}'s notes, each finding a question on topic item:${audit.key} in one question add, then builder done ${audit.key}; with no findings, close it; as the owner answers, arch file ${audit.key} files each pick` };
+        next: `Review ${e.data.repo} on ${e.data.branch} by improve-codebase-architecture's SKILL.md (read it under ~/.claude/skills/)${e.data.scope ? `, staying inside ${e.data.scope.paths.join(', ')} and reading ${e.data.scope.data.join(', ')} for its shapes only` : ''}: the report as ${audit.ref}'s notes, each finding a question on topic item:${audit.key} in one question add, its Skip option's id skip, then builder done ${audit.key}; with no findings, close it; as the owner answers, arch file ${audit.key} files each pick` };
     },
     'slack-question': (e) => !handled.has(e.id) && { ref: `Slack · ${e.data?.reviewer}`, title: `${e.data?.from === 'owner' ? 'You' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread`, link: '',
       next: e.data?.answer ? `Read slack thread ${e.id}, then slack answer ${e.id} --text <answer>, slack task ${e.id} <file>, or slack skip ${e.id} for a thanks`

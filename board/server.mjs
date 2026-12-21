@@ -1546,8 +1546,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // once, as builder start would, and the refusal stays on the Todo card until it is retitled.
     for (const key of retitle) {
       const card = items.find((i) => i.key === key);
-      const why = startTitleFault(key, card.title);
-      const refusal = { why, brief: startTitleBrief(card.title) };
+      const why = startTitleFault(key, card);
+      const refusal = { why, brief: startTitleBrief(card) };
       if (card.refusal === hubText(BUILD_REFUSED, refusal)) continue;
       await appendStatus(here, key, BUILD_REFUSED, refusal);
       logCall({ call: 'pull', key, result: 'refused', reason: why, inputs: { title: card.title } });

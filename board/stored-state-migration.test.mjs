@@ -1,0 +1,69 @@
+// [A task's state is stored where its sentence is written](../docs/adr/2026-12-20-1636-a-tasks-state-is-stored-where-its-sentence-is-written.md)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { MIGRATIONS } from './migrations.mjs';
+import { at, lines, onHome, read, site, write } from './board-fixture.mjs';
+
+const migrate = () => MIGRATIONS.find((m) => m.id === 'stored-state').run({ site: site('orch') });
+const wave = (items) => write(at('waves', 'w', 'wave.json'), { title: 'W', items });
+const items = () => read(at('waves', 'w', 'wave.json')).items;
+const data = (...p) => site('orch', 'data', ...p);
+const TS = '2026-12-18T10:00:00.000Z';
+
+test("each task gets its title's type and, for the hub's own, which onboarding task it is, and a second run changes nothing", async (t) => {
+  onHome(t);
+  const titles = {
+    'feat(board): one': ['feat', undefined], 'ask(board): why?': ['ask', undefined], 'Fix the header': [undefined, undefined],
+    'chore(kickflip): test script for App': ['chore', 'test'], "chore(kickflip): add the repo's .kickflip/release script": ['chore', 'release'],
+    'chore(kickflip): pick the build target for App': ['chore', 'target'], 'chore(repo): write the first ADR': ['chore', 'docs'],
+  };
+  wave([...Object.keys(titles).map((title, i) => ({ id: `A${i}`, title })), { id: 'kept', title: 'fix: x', type: 'chore' }]);
+  assert.deepEqual(await migrate(), ['wave.json: stored what each title said']);
+  assert.deepEqual(items().map((it) => [it.type, it.onboarding]), [...Object.values(titles), ['chore', undefined]]);
+  const after = items();
+  assert.deepEqual(await migrate(), []);
+  assert.deepEqual(items(), after);
+});
+
+test("a builder's calls get their kind, and a not-caused one the failing checks it names", async (t) => {
+  onHome(t);
+  wave([{ id: 'A1', title: 'fix: one', type: 'fix', fix_run: { pr: 7, fix: 'a:unit', failing: ['unit', 'unit (1/2)', 'lint'], at: TS } }]);
+  const call = (text) => ({ at: TS, text });
+  const file = at('waves', 'w', 'agents', 'A1@fix.json');
+  write(file, { started: TS, calls: [call('Question: keep it?'), call('Not caused by this change: unit (1/2), a flake'), call('Not caused by this change: a slow host'), call('Kept the sheet')] });
+  assert.deepEqual(await migrate(), ['A1@fix.json: stored what each call said']);
+  assert.deepEqual(read(file).calls.map((c) => [c.kind, c.checks]), [['question', undefined], ['not-caused', ['unit (1/2)']], [undefined, undefined], [undefined, undefined]]);
+  assert.deepEqual(await migrate(), []);
+});
+
+test('each question gets how it was resolved and the task its finding was filed as, on the board and in the archive', async (t) => {
+  onHome(t);
+  wave([{ id: 'T-1', title: 'chore: audit', type: 'chore' }, { id: 'T-2', title: 'refactor: split', type: 'refactor', parent: 'w/T-1' }]);
+  const q = (id, resolved) => ({ id, topic: 'item:w/T-1', question: `${id}?`, resolved, resolved_at: TS });
+  const asked = [q('sent', 'Answered'), q('skipped', 'Skipped: you tapped Implement'), q('filed', 'Filed as T-2.'), q('gone', 'Filed as T-9.'), q('own', 'Going with A')];
+  const stored = [['sent', undefined], ['implement', undefined], [undefined, 'w/T-2'], [undefined, undefined], [undefined, undefined]];
+  write(data('owner.json'), { topics: [], items: asked });
+  write(data('done-archive.json'), { cards: [{ slug: 'w', item: { id: 'T-0', title: 'fix: old' }, questions: asked }] });
+  await migrate();
+  const as = (questions) => questions.map((x) => [x.resolved_as, x.filed]);
+  assert.deepEqual(as(read(data('owner.json')).items), stored);
+  const [archived] = read(data('done-archive.json')).cards;
+  assert.deepEqual([archived.item.type, as(archived.questions)], ['fix', stored]);
+  assert.deepEqual(await migrate(), []);
+});
+
+test("a triage's own thread line is marked, and the owner's, a status line and every other line stay as they were", async (t) => {
+  onHome(t);
+  wave([]);
+  const file = data('threads', 'w__A1.jsonl');
+  const thread = [
+    { ts: TS, who: 'claude', text: 'Triaged: folded in T-3 "One"' }, { ts: TS, who: 'love', text: 'Triaged: mine' },
+    { ts: TS, who: 'claude', kind: 'status', text: 'Triaged: a status' }, { ts: TS, who: 'claude', text: 'It was Triaged: before' },
+  ];
+  write(file, thread.map((m) => `${JSON.stringify(m)}\n`).join(''));
+  assert.deepEqual(await migrate(), ["w__A1.jsonl: marked the triage's lines"]);
+  assert.deepEqual(lines(file), [{ ...thread[0], triaged: true }, ...thread.slice(1)]);
+  assert.ok(fs.readFileSync(file, 'utf8').endsWith('}\n'));
+  assert.deepEqual(await migrate(), []);
+});

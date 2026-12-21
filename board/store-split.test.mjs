@@ -54,7 +54,8 @@ const CONCEPTS = {
   'ask-item.mjs': ['askItem'],
   'split.mjs': ['splitItem'],
   'settings.mjs': ['settingsOf', 'saveBoardSettings', 'setBoardSetting', 'readBoardRules', 'pickReviewers', 'readHandshake', 'boardTarget'],
-  'runs.mjs': ['startBuilder', 'startTappedBuild', 'startPlanner', 'closeRecord', 'stopPlanner', 'builderProgress', 'recordCall', 'openBoardBuilders'],
+  'runs.mjs': ['startBuilder', 'startTappedBuild', 'startPlanner', 'closeRecord', 'stopPlanner', 'builderProgress', 'openBoardBuilders'],
+  'judgment-calls.mjs': ['recordCall', 'listCalls'],
   'landable.mjs': ['landable'],
 };
 const MODULES = [...Object.keys(CONCEPTS), 'slack-store.mjs', 'migrations.mjs'];

@@ -212,7 +212,7 @@ async function askFile(site, slug) {
 // request alone: the slash word became it at intake (requests.mjs askIntent). Run under the tickets lock.
 async function newAskCard(site, source, ask, title, events) {
   const created = new Date().toISOString();
-  const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id };
+  const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
   await askLinks(site, item, source.slug, ask.data?.links);
   const words = askText(ask, events);
   const request = ask.data?.request;
@@ -314,14 +314,14 @@ export const dropAskCard = (site, eventId) => ticketWrite(site, async () => {
 // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md
 // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: the orchestrator answers the card an ask became
 // (reply <file>/<id>, or reply <ask event id>), which starts its discussion: md is a message in its thread unless the
-// reply file holds it, title retitles the card, and the card reads discussing in Todo. A discussing card answers again.
+// reply file holds it, and the card reads discussing in Todo. A discussing card answers again.
 const answerable = (item) => [undefined, TRIAGING, 'discussing'].includes(item.phase) && !leftTodo(item) && !hasPR(item);
 // waitsOn (implement | close) marks it waiting on the owner in the phase the answer leaves it in.
 async function markAnswered(site, card, title, waitsOn) {
   const { item, key } = card;
   if (!item.from_ask) fail(`${key} is not a task an ask became; write in its thread with thread ${key} --text`);
   if (!answerable(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so it is work: write in its thread with thread ${key} --text`);
-  if (title !== undefined) item.title = cardTitle(title);
+  if (title !== undefined) Object.assign(item, cardTitle(title));
   leaveNew(item);
   item.phase = 'discussing';
   dropOwed(item, { keepAsked: true });
@@ -370,7 +370,7 @@ export async function answerCard(site, key, md, title, { waitsOn, refs } = {}) {
   return appendMessage(site, key, { text: md, refs });
 }
 
-export async function relateAsk(site, eventId, key, summary, refs) {
+export async function relateAsk(site, eventId, key, summary, refs, triaged) {
   needSite(site);
   domId(eventId, 'the event id');
   const known = (await readEvents(site)).some((e) => e.id === eventId && e.kind === 'ask');
@@ -387,7 +387,6 @@ export async function relateAsk(site, eventId, key, summary, refs) {
   if (card) {
     const moved = await ticketWrite(site, () => dropCard(site, card, key));
     const askThread = threadFile(site, `ask:${eventId}`);
-    // Each moved line keeps the actor it was written with, or none.
     for (const line of moved) await appendLine(askThread, line);
     // The New strip shows the merged card's title (domain.mjs merges).
     await appendThreadLine(askThread, { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: 'card-merged', text: hubText('card-merged', { card: await cardName(site, key) }),
@@ -395,7 +394,7 @@ export async function relateAsk(site, eventId, key, summary, refs) {
   }
   const links = await readAskLinks(site);
   await writeJSON(askLinksFile(site), { links: { ...links, [eventId]: key } });
-  await appendMessage(site, key, { text: summary, refs });
+  await appendMessage(site, key, { text: summary, refs, triaged });
   return askLinksFile(site);
 }
 
@@ -427,7 +426,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
     if ([title, phase, summary, relate, parent, split, deps, ticket, tag, replyOn].some((v) => v !== undefined)) fail('--fold-into closes the task into another; it takes only --text');
     if (!item.from_ask) fail(`${key} is no New task an ask became, so there is nothing to fold; file it with item triage ${key} --title --phase, then mark it waiting on the owner's Done with reply ${key} --close`);
     const folded = `Triaged: folded in ${await cardName(site, key)} "${item.title}"${said === undefined ? '' : `; ${said}`}`;
-    await relateAsk(site, item.from_ask, foldInto, folded, refs);
+    await relateAsk(site, item.from_ask, foldInto, folded, refs, true);
     return { lines: [] };
   }
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Implement stages the task it asked for,

@@ -1,7 +1,7 @@
 // The checks every board command makes on what it is given, and BoardError, the refusal they throw: a command's
 // words refused name what it takes. Each concept module of the board's data (cards, questions, asks, settings, runs)
 // checks its input with these (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
-import { cardTitleFault, cardTitleWords } from './commit-message.mjs';
+import { cardTitleFault, cardTitleWords, titleType } from './commit-message.mjs';
 
 // brief, when a refusal has one, is its reason in a status line's room, for the line a refusal the board meets writes
 // (hub-lines.mjs build-refused); the message is whole.
@@ -27,10 +27,11 @@ export const underNote = (question, note, answer) => {
 };
 export const optional = (v, check) => (v === undefined ? undefined : check(v));
 // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a --title a card takes is a Conventional subject or an ask.
+// → what the card stores of it, {title, type}
 export const cardTitle = (v) => {
   const title = text(v, '--title');
   const fault = cardTitleFault(title);
-  return fault ? fail(`--title "${title}" ${fault}; a task's title is ${cardTitleWords}`) : title;
+  return fault ? fail(`--title "${title}" ${fault}; a task's title is ${cardTitleWords}`) : { title, type: titleType(title) };
 };
 export const PROTOTYPE_PAGE = /^prototype-[\w-]+\.html(?:[?#]\S*)?$/;
 export const VISUAL_PAGE = /^visuals\/[\w-]+\/[\w-]+\.html$/;

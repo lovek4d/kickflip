@@ -441,9 +441,9 @@ export async function readThreadLog(file) {
 /**
  * @param {string} site
  * @param {string} key
- * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, close?: boolean, implement?: boolean, script?: string}} message
+ * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, close?: boolean, implement?: boolean, script?: string, triaged?: boolean}} message
  */
-export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, close, implement, script: scriptFile }) {
+export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, close, implement, script: scriptFile, triaged }) {
   needSite(site);
   if (close && implement) fail('thread takes --implement or --close, not both');
   if ((close || implement) && (who !== 'claude' || via !== undefined)) fail(`thread --${close ? 'close' : 'implement'} is the orchestrator marking a task: it takes no --who or --via`);
@@ -464,7 +464,7 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
     const shown = page.replace(/[?#].*$/, '');
     if ((await readThreadLog(file)).some((m) => m.link?.replace(/[?#].*$/, '') === shown)) fail(`--link names ${shown}, which is already in ${key}'s thread as a line: put it in the questions' url only`);
   }
-  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, script };
+  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, script, triaged };
   if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
   await appendThreadLine(file, line);
@@ -930,7 +930,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     fail(`${key} is an ask no build ran on, so nothing landed to mark Done; post the answer with reply ${key} --text "<answer>" --close (or thread ${key} --close) and it waits in Todo for the owner's Done`);
   }
   const owedBefore = owesNext(item, records);
-  if (title !== undefined) item.title = cardTitle(title);
+  if (title !== undefined) Object.assign(item, cardTitle(title));
   setBuildChoice(item, { size, model });
   if (risk !== undefined) item.risk = risk;
   let changed = { added: [], removed: [] };
@@ -1061,8 +1061,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
     if (open.length) fail(`${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')}; it is ready once the owner has answered ${open.length === 1 ? 'it' : 'them'}`);
     checkSizeAndNotes(key, item);
-    // A title builder start would refuse is caught here, when the orchestrator readies the card, not at the pull.
-    const untitled = startTitleFault(key, item.title);
+    // A title builder start would refuse is caught here, not at the pull.
+    const untitled = startTitleFault(key, item);
     if (untitled) fail(untitled);
   }
   // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md: a staging card goes ready on
@@ -2168,8 +2168,9 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   const { source, itemFile } = await loadItemFile(site, slug);
   if (id !== undefined && itemFile.items.some((it) => it.id === id)) fail(`item file "${slug}" already has an item "${id}"`);
   const created = new Date().toISOString();
-  // An agent's card is titled Conventionally; the board's own (an architecture review's) waits for a retitle before its build.
-  const item = { id, title: intake ? cardTitle(titled) : text(titled, '--title'), created, lane: 'todo', lane_at: created };
+  // An agent's card is titled Conventionally; an architecture review's needs a retitle to build.
+  const item = { id, title: text(titled, '--title'), created, lane: 'todo', lane_at: created };
+  if (intake) Object.assign(item, cardTitle(titled));
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');
   if (split && intake && site) await refuseSplitForm(site, slug, item.parent, stagedSplit);
   // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.

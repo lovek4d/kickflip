@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, refOf, roundOf, roundSettledBy, STAGED_PHASES, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, RESOLVED_AS, ownerQuestion, refOf, roundOf, roundSettledBy, STAGED_PHASES, OWES_IMPLEMENT, markedState } from './domain.mjs';
 import { plans, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside } from './agent-kinds.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -716,7 +716,7 @@ async function endPlanners(site, key) {
   }
   const { owner, asked } = await cardQuestions(site, key);
   const unresolved = asked.filter((q) => q.state !== 'resolved').map((q) => q.id);
-  if (unresolved.length) await markResolved(site, owner, unresolved, IMPLEMENT_SKIPPED);
+  if (unresolved.length) await markResolved(site, owner, unresolved, 'Skipped: you tapped Implement', { resolved_as: RESOLVED_AS.implement });
   // A note's unpicked round is resolved already: mark it moot.
   if (await unpickedPrototype(site, key)) {
     for (const q of owner.items) if (q.topic === `item:${key}`) q.moot_at = now;
@@ -905,28 +905,29 @@ function answeredOnClaude(views) {
   return views.filter((q) => q.state === 'answered' || (q.state === 'requested' && q.request.kind === 'grill-more')).map((q) => q.id);
 }
 
-function setResolved(owner, ids, note, at = new Date().toISOString()) {
-  for (const q of owner.items || []) if (ids.includes(q.id)) Object.assign(q, { resolved: note, resolved_at: at, resolved_by: actorNow() });
+// The board acts on stored, {resolved_as: one of RESOLVED_AS, filed: a task's key}, never on note.
+function setResolved(owner, ids, note, at = new Date().toISOString(), stored = {}) {
+  for (const q of owner.items || []) if (ids.includes(q.id)) Object.assign(q, { resolved: note, resolved_as: undefined, filed: undefined, resolved_at: at, resolved_by: actorNow() }, stored);
 }
 
-async function markResolved(site, owner, ids, note) {
-  setResolved(owner, ids, note);
+async function markResolved(site, owner, ids, note, stored) {
+  setResolved(owner, ids, note, undefined, stored);
   await writeJSON(ownerFile(site), owner);
   return ownerFile(site);
 }
 
-// waitsOn (close | implement) also puts the note in the question's card's thread and marks that card waiting on the owner's
-// Done or Implement, the card marked first so no state between shows Implement
-// (docs/adr/2026-11-13-2030-question-resolve-takes-close-so-implement-never-flashes.md).
-export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, shown } = {}) {
+// waitsOn (close | implement) also puts the note in the card's thread and marks the card waiting on that tap, marked first
+// (docs/adr/2026-11-13-2030-question-resolve-takes-close-so-implement-never-flashes.md). shown: the thread has its line.
+/** @param {any} site @param {string} id @param {any} note @param {{waitsOn?: any, overAnswered?: boolean, shown?: boolean, filed?: string}} [f] */
+export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, shown, filed } = {}) {
   needSite(site);
   const owner = await readOwner(site, { topics: [], items: [] });
   const q = (owner.items || []).find((x) => x.id === id);
   if (!q) fail(`no question "${id}" in owner.json`);
   const { answers, requests } = await ownerEvents(site);
   const view = ownerQuestion(q, answers, requests);
-  // A question Send already resolved ANSWERED still takes --close or --implement, which mark its card waiting, and arch file's filing.
-  if (view.state === 'resolved' && !((waitsOn || overAnswered) && q.resolved === ANSWERED)) return ownerFile(site);
+  // A question Send already resolved still takes --close, --implement and arch file's filing.
+  if (view.state === 'resolved' && !((waitsOn || overAnswered) && q.resolved_as === RESOLVED_AS.sent)) return ownerFile(site);
   // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
   if (view.state === 'requested' && view.request.kind === 'grill-more') fail(`${id} waits on the grill the owner sent it to; the grill's next question add resolves it`);
   if (view.state === 'requested') fail(`${id} waits on the prototype the owner asked for; question add with round_of ${id} resolves it`);
@@ -937,18 +938,15 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, s
   const moot = Boolean(pageTopic(q.url)) && !roundSettled(owner, q, answers);
   if (moot) q.moot_at = new Date().toISOString();
   if (waitsOn) await markWaiting(site, key, waitsOn);
-  const file = await markResolved(site, owner, [id], said);
+  const file = await markResolved(site, owner, [id], said, { filed });
   if (waitsOn) await appendMessage(site, key, { text: said });
-  // A line shows the resolve already when its note went into the thread (waitsOn) or the owner's request has its own (shown).
   else if (key && !shown) await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   await clearWaitedNext(site, q.topic);
-  // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question the orchestrator
-  // closes counts as answered, so the grilling card it leaves with nothing open moves on, as does the prototyping card
-  // whose round it ends as moot.
+  // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question closed here counts as
+  // answered: a grilling card with none left open moves on, as does a prototyping one whose round is moot.
   const phase = key && (await loadItem(site, key).catch(() => null))?.item.phase;
   const moved = phase === 'grilling' || (moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
-  // The mark holds the phase it was set in, so a card the answer moved on is marked again where it still owes it: a
-  // close anywhere, an Implement only where it is owed.
+  // The mark holds the phase it was set in, so a card that moved on is marked again: an Implement only where it is owed.
   if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
   return file;
 }
@@ -1008,12 +1006,12 @@ export async function resolveNoteAnswers(site, answers) {
 
 // docs/adr/2026-11-15-1200-an-answered-question-folds-on-send.md
 // Each owner answer to a card's question that Send leaves unresolved (a gate's is resolved by settleAnswers) resolves
-// its question, noting ANSWERED, so it folds at once; the orchestrator's answer wait ends at its next thread line.
+// its question as sent, so it folds at once; the orchestrator's answer wait ends at its next thread line.
 export async function resolveSentAnswers(site, answers) {
   const { owner, asked } = await topicQuestionsAll(site);
   const sent = new Set(answers.map((a) => String(a.id)));
   const ids = asked.filter((q) => sent.has(q.id) && q.state === 'answered' && cardOfTopic(q.topic) && !Object.keys(GATES).some((f) => q[f])).map((q) => q.id);
-  if (ids.length) await markResolved(site, owner, ids, ANSWERED);
+  if (ids.length) await markResolved(site, owner, ids, 'Answered', { resolved_as: RESOLVED_AS.sent });
 }
 
 // docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
@@ -1085,15 +1083,9 @@ export function setNext(item, next, waitsOnQuestions) {
 async function clearWaitedNext(site, topic) {
   const key = topic.startsWith('item:') && !topic.startsWith('item:ask:') ? topic.slice(5) : null;
   if (!key) return;
-  let loaded;
-  try { loaded = await loadItem(site, key); } catch (e) { if (e instanceof BoardError) return; throw e; }
-  const { source, itemFile, item } = loaded;
-  if (!item.next_on_questions) return;
-  if ((await cardQuestions(site, key)).asked.some((q) => q.state !== 'resolved')) return;
-  delete item.next;
-  delete item.next_at;
-  delete item.next_on_questions;
-  await writeJSON(source.file, itemFile);
+  let item;
+  try { ({ item } = await loadItem(site, key)); } catch (e) { if (e instanceof BoardError) return; throw e; }
+  if (item.next_on_questions && (await cardQuestions(site, key)).asked.every((q) => q.state === 'resolved')) await clearNext(site, key);
 }
 
 // A build's start clears the card's Next, whatever it waits on: the card reads its builder line

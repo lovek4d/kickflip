@@ -28,18 +28,14 @@ export function redOf(item, pr) {
   return { excused, info, next: info ? `CI fails only on checks this change didn't cause: ${failing.join(', ')}` : 'Fix the failing CI' };
 }
 
-// The fix brief's call for a failure the change didn't cause (headless.mjs builderBrief).
-const NOT_CAUSED = 'Not caused by this change: ';
-
-// When the orchestrator verifies calls [{text}] on a card's fix run (item.fix_run {fix: '<head>:<checks>', failing},
-// runs.mjs startFix), the run's failing checks a call names as not caused join item.ci_excused {head, checks}, which
-// starts over on another head. → whether item changed
+// When the orchestrator verifies a card's fix run (item.fix_run {fix: '<head>:<checks>', failing}, runs.mjs startFix), the
+// run's failing checks its calls store as not caused by the change (judgment-calls.mjs recordCall) join item.ci_excused
+// {head, checks}, which starts over on another head. → whether item changed
 export function excuseChecks(item, calls) {
   if (!item.fix_run) return false;
   const { fix, failing } = item.fix_run;
   const head = fix.slice(0, fix.indexOf(':'));
-  const named = calls.map((c) => c.text).filter((t) => t.startsWith(NOT_CAUSED)).map((t) => t.slice(NOT_CAUSED.length));
-  const checks = failing.filter((c) => named.some((n) => n === c || n.startsWith(`${c},`)));
+  const checks = failing.filter((c) => calls.some((x) => x.checks?.includes(c)));
   if (!checks.length) return false;
   const kept = item.ci_excused?.head === head ? item.ci_excused.checks : [];
   item.ci_excused = { head, checks: [...new Set([...kept, ...checks])].sort() };

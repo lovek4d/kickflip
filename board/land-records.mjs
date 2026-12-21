@@ -4,9 +4,14 @@ import { hasPR } from '../shared/card-prs.mjs';
 import { builds, byLatestRun, HELPER } from './agent-kinds.mjs';
 
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
-// A judgment call is one line a builder records as it decides, kept on its record as {at, text}; the session's
-// `builder verified` stamps the record verified {at, note}, which covers every call made before it. land refuses while
-// any record on the card has a call after its stamp. → those calls, or all with no stamp.
+// A judgment call is one line a builder records as it decides (judgment-calls.mjs recordCall), kept on its record as
+// {at, text, kind?, checks?}. The kinds are the calls the board acts on: a question the hand-back's Next asks the
+// orchestrator to answer (runs.mjs handBackCalls), and a fix run's failing checks its change didn't cause (ci-fix.mjs
+// excuseChecks).
+/** @type {Readonly<Record<'question' | 'notCaused', string>>} */
+export const CALL =Object.freeze({ question: 'question', notCaused: 'not-caused' });
+// The session's `builder verified` stamps the record verified {at, note}, which covers every call made before it. land
+// refuses while any record on the card has a call after its stamp. → those calls, or all with no stamp.
 export const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !record.verified || String(c.at) > String(record.verified.at));
 
 // A helper's record never stands for the card's build, however late it ran

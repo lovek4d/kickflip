@@ -84,8 +84,8 @@ function readJSONInput(file) {
   try { return JSON.parse(readInput(file)); } catch (e) { throw new BoardError(`${file}: ${e.message}`); }
 }
 
-// docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board names a card's notes file, so neither
-// item add nor item set takes one.
+// docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board names a card's notes file, so
+// neither takes one.
 function refuseNotesFile(f, instead) {
   const flag = ['notes-file', 'plan'].find((name) => f[name] !== undefined);
   if (flag) throw new UsageError(`--${flag} is gone: the board names a task's notes file, <id>-notes.md, and writes it itself; ${instead}`);
@@ -363,7 +363,7 @@ export const COMMANDS = {
     if (f.file === undefined) throw new UsageError('builder notes needs --file <notes.md>, or --file - for stdin');
     return store.builderNotes(site, key, readInput(f.file), f);
   }],
-  'builder call': [['file/id', '...text'], ['dir', 'agent'], (site, [key, ...words], f) => store.recordCall(site, key, words.join(' '), f)],
+  'builder call': [['file/id', '...text'], ['dir', 'agent', 'kind', '...check'], (site, [key, ...words], f) => store.recordCall(site, key, words.join(' '), f)],
   'builder calls': [['file/id'], ['dir', 'agent'], (site, [key], f) => store.listCalls(site, key, f)],
   'builder ask': [['file/id', '...text'], ['agent'], (site, [key, ...words], f) => store.askOrchestrator(site, key, words.join(' '), f)],
   'builder answer': [['file/id', 'ask'], ['text'], (site, [key, id], f) => store.answerBuilder(site, key, id, f.text)],

@@ -40,6 +40,10 @@ export type MainFixes = Record<string, { base: string; files: string[] }>;
 export interface Item {
   id: string;
   title: string;
+  /** what its title says it is, stored as the title is given (commit-message.mjs titleType): ask, or a commit type */
+  type?: string;
+  /** the onboarding task it is (onboarding.mjs): test, build or release, target, or docs */
+  onboarding?: string;
   lane: string;
   phase?: string;
   /** the Todo phase a card past Todo left, which it takes back when it returns (lane-of.mjs backInTodo) */
@@ -104,7 +108,7 @@ export interface Item {
   merge_ready?: { branch: string; at: string; tapped?: string; stopped?: string };
   rebase_run?: { pr: number; base: string; conflict?: string; at: string };
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
-  fix_run?: { pr: number; fix: unknown; failing: unknown; at: string };
+  fix_run?: { pr: number; fix: string; failing: string[]; at: string };
   // The checks a verified fix run found not caused by the change, on the PR head it ran on (ci-fix.mjs excuseChecks).
   ci_excused?: { head: string; checks: string[] };
   upstream_merge?: unknown;
@@ -156,6 +160,10 @@ export interface Question {
   asked_by?: { role: string };
   answer?: unknown;
   resolved?: unknown;
+  /** how it was resolved, where the board acts on it: the owner's Send or Implement tap (domain.mjs RESOLVED_AS) */
+  resolved_as?: string;
+  /** the task arch file filed from its answer, by key */
+  filed?: string;
   resolved_at?: string;
   resolved_by?: unknown;
   moot_at?: string;
@@ -224,12 +232,18 @@ export interface ThreadLine {
   title?: string;
   waitFor?: string;
   recommend?: { id: string; source: string; url?: string };
+  /** the triage's own line on a task it folded an ask into (asks.mjs triageItem), which is no work on that task */
+  triaged?: boolean;
 }
 
 // A judgment call a builder recorded on its run.
 export interface RunCall {
   at: string;
   text: string;
+  /** a call the board acts on: a question left open, or failing checks the change didn't cause (land-records.mjs CALL) */
+  kind?: string;
+  /** not-caused: the fix run's failing checks it excuses */
+  checks?: string[];
 }
 
 // Tokens by how they are billed.
@@ -283,6 +297,8 @@ export interface OrchestratorUsage {
 export interface RunRecord {
   label: string;
   started: string;
+  /** what builder start printed to the agent that opened the record, by which the SubagentStop hook knows it */
+  start_id?: string;
   kind?: string;
   model?: string;
   done?: string;
@@ -319,7 +335,7 @@ export interface RunRecord {
 export interface CloseFlags {
   dir?: string;
   agent?: string;
-  startedBetween?: number[];
+  startId?: string;
   note?: string;
   next?: string;
   requireNext?: boolean;

@@ -12,7 +12,7 @@ import { samePath } from '../hub/boards.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { readUsageGate, pauseReason, heldFor } from '../shared/usage-gate.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
-import { ANSWERED, unlanded } from './domain.mjs';
+import { RESOLVED_AS, unlanded } from './domain.mjs';
 import { BoardError } from './checks.mjs';
 import { addItem, appendStatus, cardName, loadItem, parseKey, setItem } from './cards.mjs';
 import { markWaiting, resolveQuestion, topicQuestions } from './questions.mjs';
@@ -110,12 +110,12 @@ export async function fileFindings(site, key) {
   const { file, id } = parseKey(key);
   const { asked } = await topicQuestions(site, `item:${key}`);
   const lines = [];
-  // Send resolves an answered question ANSWERED at once, so that counts as answered until filed or skipped.
-  for (const q of asked.filter((x) => x.state === 'answered' || (x.state === 'resolved' && x.resolved === ANSWERED && x.answers.length))) {
+  // Send resolves an answered question at once, so that counts as answered until filed or skipped.
+  for (const q of asked.filter((x) => x.state === 'answered' || (x.state === 'resolved' && x.resolved_as === RESOLVED_AS.sent && x.answers.length))) {
     const answer = q.answers.at(-1);
     const option = q.options.find((o) => o.id === answer.choice);
     if (!option) continue;
-    if (option.id === 'skip' || option.label === 'Skip') {
+    if (option.id === 'skip') {
       await resolveQuestion(site, q.id, 'Skipped.', { overAnswered: true });
       lines.push(`skipped: ${q.id}`);
       continue;
@@ -123,13 +123,13 @@ export async function fileFindings(site, key) {
     const notes = [option.detail, ...(option.practice || []).map((l) => `- ${l}`), answer.note.trim() && `Owner's note: ${answer.note.trim()}`, `From the finding: ${q.question}`].filter(Boolean).join('\n\n');
     const added = await addItem(site, file, { title: option.label, notes, deps: id, parent: key });
     const ref = await cardName(site, added.key);
-    await resolveQuestion(site, q.id, `Filed as ${ref}.`, { overAnswered: true });
+    await resolveQuestion(site, q.id, `Filed as ${ref}.`, { overAnswered: true, filed: added.key });
     lines.push(`filed: ${ref} from ${q.id}`, ...(added.lines || []));
   }
   const left = (await topicQuestions(site, `item:${key}`)).asked.filter((x) => x.state !== 'resolved');
   if (left.length) return { lines: [...lines, `waiting: ${left.map((x) => x.id).join(', ')}`] };
-  const filed = (await topicQuestions(site, `item:${key}`)).asked.filter((x) => /^Filed as /.test(x.resolved || '')).map((x) => x.resolved.slice(9, -1));
-  const settled = { filed: filed.join(', ') };
+  const filed = (await topicQuestions(site, `item:${key}`)).asked.flatMap((x) => x.filed ?? []);
+  const settled = { filed: (await Promise.all(filed.map((k) => cardName(site, k)))).join(', ') };
   const ref = await cardName(site, key);
   if (await allowed(site, 'close')) {
     const closed = await setItem(site, key, { done: true, closing: ['findings-settled', settled] });

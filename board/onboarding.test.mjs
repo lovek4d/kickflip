@@ -23,6 +23,8 @@ test('a new board files its onboarding tasks straight into Todo, grilling and ow
   const cards = onboardingCards({ ...has(), glossary: null, adr: false }, 'My app');
   const items = await onboardingItems(cards, folder, at);
   assert.deepEqual(items.map((it) => [it.id, it.title, it.lane, it.phase, it.briefs]), cards.map((c, i) => [`T-${i + 1}`, c.title, 'todo', 'grilling', [{ kind: 'grill', at: at.toISOString() }]]));
+  assert.deepEqual(items.map((it) => [it.type, it.onboarding]), cards.map((c) => ['chore', c.onboarding]));
+  assert.ok(cards.every((c) => c.onboarding));
   for (const [i, it] of items.entries()) {
     assert.deepEqual([it.created, it.lane_at, it.plan], [at.toISOString(), at.toISOString(), `t-${i + 1}-notes.md`]);
     const notes = fs.readFileSync(path.join(folder, it.plan), 'utf8');
@@ -105,7 +107,7 @@ test("every onboarding title passes the board's card title rule", () => {
 
 test('scriptAsks files the same chore(kickflip) task for each named script, as onboarding does', () => {
   const [build] = onboardingCards(has({ test: true, release: true }), 'App');
-  assert.deepEqual(scriptAsks(['build'], 'App'), [{ text: build.title, notes: build.notes, request: 'grill', asked: { by: 'onboarding' } }]);
+  assert.deepEqual(scriptAsks(['build'], 'App'), [{ text: build.title, notes: build.notes, request: 'grill', asked: { by: 'onboarding' }, onboarding: 'build' }]);
 });
 
 test("kickflipHas reads executable test, build, each build-<target> and release from the site's scripts folder", () => {
@@ -200,7 +202,8 @@ test("refileDropped files a chore task again when main, however it moved, lost a
   assert.deepEqual(await refileDropped(board, d, 'main'), ['release'], 'compared with the main it last saw, across commits');
   assert.deepEqual(await refileDropped(board, d, 'main'), [], 'main has not moved since');
   assert.deepEqual(asks(), ['chore(kickflip): release script for App']);
-  items.push({ title: 'chore(kickflip): test script for App', lane: 'todo' });
+  assert.deepEqual(eventLog(site).map((e) => e.data.onboarding), ['release']);
+  items.push({ title: 'chore(kickflip): retitled by hand', onboarding: 'test', lane: 'todo' });
   commit({}, ['.kickflip/test']);
   assert.deepEqual(await refileDropped(board, d, 'main'), [], 'its task is still open');
   assert.deepEqual(await refileDropped({ ...board, dir: dir() }, d, 'nope'), [], 'no main to see');

@@ -37,6 +37,7 @@
 // run), is in this module too, below the launch passes: opening it at a start, the builder's commands on it (progress,
 // calls, asks, summary, done) and closing it, with the card and question writes those make through cards.mjs and
 // questions.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
@@ -51,7 +52,7 @@ export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
 import { landable } from './landable.mjs';
 import { endLand, landTo, leaveFix, settleLand } from './land-moves.mjs';
-import { handedBackAt, unverifiedCalls } from './land-records.mjs';
+import { CALL, handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
 import { clearStoppedLand, runningLand } from './land-marker.mjs';
@@ -375,7 +376,7 @@ async function launchedBuild(site, key, ref, runner) {
 // - kill: the orchestrator's `builder stop`: the card's board-launched builder, lander or rebase run stops with every
 //   process under it, marked so nothing relaunches it, with the stop's words as a thread line. flags {ps, grace} are
 //   headless.mjs stopRuns' runner. → {lines}
-// - otherwise: closes the agent's record (closeRecord: flags {dir, agent, startedBetween, note, next,
+// - otherwise: closes the agent's record (closeRecord: flags {dir, agent, startId, note, next,
 //   requireNext}), for the SubagentStop hook and a closed board. → the record's file
 export async function stop(site, key, { kill = false, ...flags } = {}) {
   if (!kill) return closeRecord(site, key, flags);
@@ -1112,8 +1113,8 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const restartBlocked = build && agent === 'main' && site && !dir && !marking && (label ?? 'Builder') === 'Builder' && blockWordsOf(await shownCard(site, key));
   if (restartBlocked) fail(`${key} is blocked ${restartBlocked}; its build starts again once nothing blocks it`);
   // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a card goes into In Progress titled as its PR will be.
-  const untitled = marking && startTitleFault(key, was.title);
-  if (untitled) fail(untitled, startTitleBrief(was.title));
+  const untitled = marking && startTitleFault(key, was);
+  if (untitled) fail(untitled, startTitleBrief(was));
   // A record with unverified judgment calls is a build not yet checked: a start on it resumes that build, a
   // dispatched one included (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
   const resumed = before && unverifiedCalls(before).length ? before : null;
@@ -1145,6 +1146,8 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     : k === HELPER ? askedModel ?? before?.model : undefined;
   const record = {
     label: label === undefined ? 'Builder' : text(label, '--label'), ...(k ? { kind: k } : {}), ...(claude ? { model: claude } : {}), started: now,
+    // Printed to the agent that runs the start, so its SubagentStop hook knows the record as its own (bin/builder-stop-hook.mjs).
+    ...(dispatch ? {} : { start_id: randomUUID() }),
     ...(eta === undefined ? {} : { eta: isoTime(eta, '--eta') }), ...(dispatch ? { dispatched: dispatch } : {}),
     ...(resumed ? { calls: resumed.calls, ...(resumed.verified ? { verified: resumed.verified } : {}) } : {}),
     // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a lander's record keeps the verification
@@ -1199,7 +1202,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   if (site && build) await clearNext(site, key);
   return {
     file, kind: k ?? null, model: claude ?? null, reason: pick?.reason ?? null, worktree: wt?.path ?? null,
-    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved],
+    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved],
   };
 }
 
@@ -1358,8 +1361,8 @@ async function tapRefusals(site, key) {
   if (hold && leftTodo(item)) fail(hold);
   const held = item.held ? { held: item.held, pick_up_at: item.pick_up_at, held_at: item.held_at } : null;
   if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Implement.");
-  const untitled = hold && startTitleFault(key, item.title);
-  if (untitled) fail(untitled, startTitleBrief(item.title));
+  const untitled = hold && startTitleFault(key, item);
+  if (untitled) fail(untitled, startTitleBrief(item));
   return { held, blockers: blockerNames(await shownCard(site, key)), hold };
 }
 
@@ -1413,7 +1416,7 @@ export async function markPaused(site, key) {
 // What the board says to the card's own builder or lander after its own command (progress, call, ask, asks --wait): the news
 // waiting for it (takeNews), then, at a stopping point it reached while a pause was asked, the reply that stops it, its
 // record marked paused (markPaused). → its lines, none while neither waits
-async function builderReply(site, key, { dir, agent = 'main' }) {
+export async function builderReply(site, key, { dir, agent = 'main' }) {
   if (!site || dir || !ownsBuild(agent)) return [];
   const news = await takeNews(site, key);
   const pause = await markPaused(site, key);
@@ -1750,16 +1753,6 @@ export async function builderNotes(site, key, notes, { agent = 'main' }) {
   return { file, lines: [] };
 }
 
-export async function recordCall(site, key, call, { dir, agent = 'main' }) {
-  const words = text(call, 'builder call');
-  if (/\n/.test(words)) fail('builder call takes one line; record each call on its own');
-  const file = await builderFile(site, key, dir, agent);
-  const record = await readRecord(file);
-  if (!record?.started || record.done) fail(`builder call needs an open builder record on ${key}; run builder start first`);
-  await writeJSON(file, { ...record, calls: [...(record.calls || []), { at: new Date().toISOString(), text: words }] });
-  return { file, lines: await builderReply(site, key, { dir, agent }) };
-}
-
 // docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md
 // A builder asks the orchestrator mid-build and carries on: the ask is a thread line {kind: builder-ask, ask: ask<n>,
 // agent} written as "<model> builder", and a builder-ask {key, ask, agent, text} event wakes the board's session. The
@@ -1800,7 +1793,7 @@ export async function answerBuilder(site, key, id, reply, { deferred = false } =
   if (deferred) {
     const file = await builderFile(site, key, undefined, ask.agent);
     const record = await readRecord(file);
-    if (record) await writeJSON(file, { ...record, calls: [...(record.calls || []), { at: now, text: `Question: ${ask.text} (deferred to the owner)` }] });
+    if (record) await writeJSON(file, { ...record, calls: [...(record.calls || []), { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` }] });
   }
   return { lines: [] };
 }
@@ -1833,16 +1826,6 @@ export async function checkAskQuestion(site, q, name) {
   const key = q.topic.startsWith('item:') && !q.topic.startsWith('item:ask:') ? q.topic.slice(5) : fail(`${name}.ask goes on a task's question, topic item:<file>/<id>`);
   const ask = (await builderAsks(site, key)).find((a) => a.id === q.ask) || fail(`${name}.ask names no ask "${q.ask}" on ${key}; builder asks ${key} lists them`);
   if (!ask.deferred) fail(`${name}.ask names ${ask.id}, which the orchestrator ${ask.answer ? 'answered' : 'has not deferred'}; only a deferred ask goes to the owner`);
-}
-
-// → {lines}: each call numbered, then whether the session verified them.
-export async function listCalls(site, key, { dir, agent = 'main' }) {
-  const record = await readRecord(await builderFile(site, key, dir, agent));
-  const calls = record?.calls || [];
-  if (!calls.length) return { lines: ['no judgment calls recorded'] };
-  const { verified } = record;
-  const state = !unverifiedCalls(record).length ? `verified ${verified.at}${verified.note ? `: ${verified.note}` : ''}` : 'not verified yet';
-  return { lines: [...calls.map((c, i) => `${i + 1}. ${c.text}`), state] };
 }
 
 // The session's review puts each deferred ask to the owner before it marks the calls verified. A build handed back with
@@ -1973,7 +1956,7 @@ export async function handBackCalls(site, key, { dir, agent = 'main', next }, te
   if (!calls.length) return null;
   if (next !== undefined) fail(`builder done sets ${key}'s Next itself while its record has judgment calls; run it without --next`);
   await tested();
-  const asks = calls.some((c) => c.text.startsWith('Question:')) ? "Answer the builder's questions" : "Verify the builder's judgment calls";
+  const asks = calls.some((c) => c.kind === CALL.question) ? "Answer the builder's questions" : "Verify the builder's judgment calls";
   const set = await setItem(site, key, { handBack: true, next: asks });
   await endLand(site, key);
   return { lines: [`handed back: Next "${asks}"`, ...set.lines] };
@@ -2062,20 +2045,16 @@ export async function takeHoldStopped(site, key) {
 
 // Closes an agent's builder record (stop without kill, finish and agent wait reach it from outside). The
 // record stays, marked done, so the item's thread can show when the agent finished (domain.mjs threadOf).
-// startedBetween [from, to] (ms) leaves a record alone unless it started in that window, so a caller closing an
+// startId leaves a record alone unless that start opened it (startBuilder start_id), so a caller closing an
 // agent's own record never closes one a later agent restarted on the same item. next sets the item's Next. requireNext,
 // for `builder done`, refuses closing the last open record of a card that would then sit In Progress with no Next
 // (docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md); the SubagentStop hook and a board's
 // close stop records whatever the card is left with.
 /** @param {any} site @param {string} key @param {import('./stored.d.ts').CloseFlags} flags */
-export async function closeRecord(site, key, { dir, agent, startedBetween, note, next, requireNext = false, exited = false }) {
+export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
-  if (!record || record.done) return file;
-  if (startedBetween) {
-    const started = Date.parse(record.started);
-    if (!(started >= startedBetween[0] && started <= startedBetween[1])) return file;
-  }
+  if (!record || record.done || (startId && record.start_id !== startId)) return file;
   const { eta, ...rest } = record;
   const done = new Date().toISOString();
   const stopped = { ...rest, done, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}) };
@@ -2173,14 +2152,16 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
 export async function openBoardBuilders(site) {
   const builders = [];
   for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
-    for (const item of itemFile?.items || []) {
-      for (const file of await builderFiles(source.dir, item.id)) {
-        const record = await readRecord(file);
-        if (!record?.started || record.done) continue;
-        const name = path.basename(file, '.json');
-        builders.push({ key: `${source.slug}/${item.id}`, agent: name.slice(String(item.id).length + 1) || 'main', label: record.label || 'Builder', started: record.started, kind: record.kind ?? null, pid: record.session?.pid ?? null });
-      }
+    const ids = new Set(((await readJSON(source.file, null))?.items || []).map((item) => item.id));
+    const dir = path.join(source.dir, 'agents');
+    // The folder is read once and its records together: it holds every run the board kept.
+    const runs = (await fs.readdir(dir).catch(() => [])).filter((n) => n.endsWith('.json')).map((n) => [n, ...n.slice(0, -5).split('@')])
+      .filter(([, id, agent]) => ids.has(id) && !agent?.startsWith('past-'));
+    const records = await Promise.all(runs.map(([n]) => readRecord(path.join(dir, n))));
+    for (const [i, [, id, agent = 'main']] of runs.entries()) {
+      const record = records[i];
+      if (!record?.started || record.done) continue;
+      builders.push({ key: `${source.slug}/${id}`, agent, label: record.label || 'Builder', started: record.started, startId: record.start_id, kind: record.kind ?? null, pid: record.session?.pid ?? null });
     }
   }
   return builders;

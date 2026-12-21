@@ -214,7 +214,7 @@ test("a fix run's brief is the builder's with the PR's failing checks as its nex
   const b = 'kickflip board --site shop';
   const brief = builderBrief({ ...card, fix: { pr: 31, failing: ['lint', 'unit'] } });
   for (const want of [
-    'This run fixes red CI', 'PR #31 is open and failing the checks lint, unit', 'gh run view <run id> --log-failed', 'Not caused by this change',
+    'This run fixes red CI', 'PR #31 is open and failing the checks lint, unit', 'gh run view <run id> --log-failed', '--kind not-caused --check',
     `${b} builder start w/A1 --kind build --label "Fix CI"`, `${b} builder done w/A1 --risk`, 'opens no new PR', 'Never push',
   ]) assert.ok(brief.includes(want), `the fix brief has ${want}`);
   assert.ok(builderBrief({ ...card, fix: { pr: 31, failing: [] } }).includes('failing a check'), 'a PR with no named check');

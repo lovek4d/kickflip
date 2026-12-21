@@ -22,6 +22,7 @@ test('item add, item set --title and reply --title refuse a title that is neithe
   assert.equal((await board('item', 'add', 'w/B2', '--site', 'orch', '--phase', 'discussing', '--text', 'First message.', '--relate', 'w/A1', '--title', 'ask(board): do we still need staging?')).code, 0);
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--title', 'feat: the first')).code, 0);
   assert.deepEqual(items().map((i) => i.title), ['feat: the first', 'feat: later','fix(board): header jumps on scroll', 'ask(board): do we still need staging?']);
+  assert.deepEqual(items().map((i) => i.type), ['feat', undefined, 'fix', 'ask'], 'each title taken stores its type');
 
   // A New card keeps its raw-message title; reply --title retitles it, Conventionally.
   fs.appendFileSync(site('audit', 'data', 'events.jsonl'), JSON.stringify({ id: 'a1', ts: '2026-11-09T10:00:00Z', kind: 'ask', data: { text: 'Fix the header' } }) + '\n');
@@ -32,9 +33,9 @@ test('item add, item set --title and reply --title refuse a title that is neithe
   const bad = await board('reply', 'audit/T-1', '--text', 'It jumps.', '--title', 'Header jumps', '--site', 'audit');
   assert.deepEqual([bad.code, bad.err], [1, `--title "Header jumps" ${shape}; a task's title is ${words}\n`]);
   const t1 = () => read(site('audit', 'data', 'items.json')).items.find((i) => i.id === 'T-1');
-  assert.deepEqual([t1().title, t1().phase], ['fix: the header', 'discussing']);
-  assert.equal((await board('reply', 'audit/T-1', '--text', 'It jumps.', '--title', 'fix(board): header jumps on scroll', '--site', 'audit')).code, 0);
-  assert.equal(t1().title, 'fix(board): header jumps on scroll');
+  assert.deepEqual([t1().title, t1().type, t1().phase], ['fix: the header', 'fix', 'discussing']);
+  assert.equal((await board('reply', 'audit/T-1', '--text', 'It jumps.', '--title', 'feat(board): header holds still on scroll', '--site', 'audit')).code, 0);
+  assert.deepEqual([t1().title, t1().type], ['feat(board): header holds still on scroll', 'feat']);
 });
 
 // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md: a title is a PR's title and a
@@ -59,7 +60,7 @@ test('item add, item set and item triage --title take a --ref, writing it in ful
 });
 
 test("builder start refuses a build of a card whose title isn't a Conventional subject, naming item set --title, and leaves it in Todo", async () => {
-  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', phase: 'ready' }, { id: 'A2', title: 'ask(board): why?', phase: 'ready' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', phase: 'ready' }, { id: 'A2', title: 'ask(board): why?', type: 'ask', phase: 'ready' }] });
   assert.deepEqual(await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build'), { code: 1, out: '',
     err: `w/A1's title "One" ${shape}; retitle it with item set w/A1 --title "<type>(<scope>): <summary>" before it goes into In Progress\n` });
   assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A2', '--kind', 'build')).err, /^w\/A2's title "ask\(board\): why\?" is an ask, which is answered, not built; retitle it/);
@@ -74,7 +75,7 @@ test("builder start refuses a build of a card whose title isn't a Conventional s
 // A title builder start would refuse is caught when the orchestrator readies the card, not when the pull fails.
 test("item set --phase ready refuses a card whose title builder start would refuse, and takes a --title that fixes it in the same call", async () => {
   write(at('waves', 'w', 'a1.md'), '# A1\n');
-  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', plan: 'a1.md', size: 'small', phase: 'ready' }, { id: 'A2', title: 'ask(board): why?', plan: 'a1.md', size: 'small', phase: 'ready' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', plan: 'a1.md', size: 'small', phase: 'ready' }, { id: 'A2', title: 'ask(board): why?', type: 'ask', plan: 'a1.md', size: 'small', phase: 'ready' }] });
   const ready = (key, ...more) => board('item', 'set', key, '--site', 'orch', '--phase', 'ready', ...more);
   assert.deepEqual(await ready('w/A1'), { code: 1, out: '',
     err: `w/A1's title "One" ${shape}; retitle it with item set w/A1 --title "<type>(<scope>): <summary>" before it goes into In Progress\n` });
@@ -86,9 +87,9 @@ test("item set --phase ready refuses a card whose title builder start would refu
 });
 
 test("the pull leaves a ready card whose title isn't a Conventional subject, listing it to retitle", async () => {
-  const built = (title) => buildBoard({ fromWaves: false, events: [], files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title, phase: 'ready' }] } }] });
+  const built = (title, type) => buildBoard({ fromWaves: false, events: [], files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title, type, phase: 'ready' }] } }] });
   assert.deepEqual(['pullable', 'pulls', 'retitle'].map((f) => pullOf(built('Fix the header').items)[f]), [[], [], ['w/T-1']]);
-  assert.deepEqual(['pullable', 'pulls', 'retitle'].map((f) => pullOf(built('ask(board): why?').items)[f]), [[], [], ['w/T-1']]);
+  assert.deepEqual(['pullable', 'pulls', 'retitle'].map((f) => pullOf(built('ask(board): why?', 'ask').items)[f]), [[], [], ['w/T-1']]);
   assert.deepEqual(['pullable', 'pulls', 'retitle'].map((f) => pullOf(built('fix(board): the header').items)[f]), [['w/T-1'], ['w/T-1'], []]);
 });
 

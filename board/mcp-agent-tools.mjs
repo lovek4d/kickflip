@@ -1,5 +1,6 @@
 // The board's MCP tools a headless agent's brief names (mcp-tools.mjs ROLES): a builder's check-in and helpers, and a
 // planner's, visual agent's and reviewer's posts. mcp-tools.mjs merges them into TOOLS ahead of the orchestrator's own.
+import { CALL } from './land-records.mjs';
 import { KEY, AGENT, TEXT, FLAG, LIST, MINUTES, PATH, REF, tool } from './mcp-schema.mjs';
 
 export const AGENT_TOOLS = {
@@ -32,9 +33,14 @@ export const AGENT_TOOLS = {
     },
     required: ['key', 'phase', 'text'],
   }),
-  builder_call: tool('builder call', 'Records one judgment call on the agent\'s open record, as it makes it, for the orchestrator to verify after the build: "Found: …" for a problem outside the task, "Design: …" for a broader design problem, "Missing: …" for a deliverable it could not produce, "Question: …" for a question left open.', {
+  builder_call: tool('builder call', 'Records one judgment call on the agent\'s open record, as it makes it, for the orchestrator to verify after the build: "Found: …" for a problem outside the task, "Design: …" for a broader design problem, "Missing: …" for a deliverable it could not produce. A question left open takes kind question, and a fix run\'s failure the change didn\'t cause takes kind not-caused with each check: the board writes the words those start with.', {
     args: ['key', 'text'],
-    properties: { key: KEY, text: TEXT('the call, one line'), agent: AGENT, dir: PATH('an item file\'s folder off the board') },
+    properties: {
+      key: KEY, text: TEXT('the call, one line'),
+      kind: { type: 'string', enum: Object.values(CALL), description: 'question: the text is a question left open, for the orchestrator to answer; not-caused: the text is why the checks fail without the change' },
+      check: LIST('with kind not-caused: each failing check of the fix run it is about, by its exact name'),
+      agent: AGENT, dir: PATH('an item file\'s folder off the board'),
+    },
   }),
   builder_notes: tool('builder notes', "Keeps the run's notes log: the whole markdown file, sent again each time it grows, which the owner reads live from the run's row in the thread.", {
     args: ['key'],

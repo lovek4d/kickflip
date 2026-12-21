@@ -7,7 +7,7 @@ import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
+import { boardsManifest, boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { orchestratorWaits } from './domain.mjs';
@@ -114,11 +114,12 @@ test('builder call appends a one-line call to the open record, calls prints them
   assert.equal((await board('builder', 'start', 'w/A1')).code, 0);
   assert.deepEqual(await board('builder', 'calls', 'w/A1'), { code: 0, err: '', out: 'no judgment calls recorded\n' });
   assert.match((await board('builder', 'verified', 'w/A1')).err, /no unverified judgment calls/);
-  const said = await board('--site', 'orch', 'builder', 'call', 'w/A1', 'Question: does the land check cover every agent?');
+  const said = await board('--site', 'orch', 'builder', 'call', 'w/A1', 'does the land check cover every agent?', '--kind', 'question');
   assert.deepEqual([said.code, said.out], [0, 'judgment call recorded on A1\n']);
   assert.equal((await board('builder', 'call', 'w/A1', 'Kept', 'the old name')).code, 0);
   assert.match((await board('builder', 'call', 'w/A1', 'two\nlines')).err, /one line/);
-  assert.deepEqual(read(main).calls.map((c) => c.text), ['Question: does the land check cover every agent?', 'Kept the old name']);
+  assert.match((await board('builder', 'call', 'w/A1', 'x', '--kind', 'guess')).err, /--kind takes question or not-caused, not "guess"/);
+  assert.deepEqual(read(main).calls.map((c) => [c.text, c.kind]), [['Question: does the land check cover every agent?', 'question'], ['Kept the old name', undefined]]);
   assert.deepEqual((await board('builder', 'calls', 'w/A1')).out.trim().split('\n'), ['1. Question: does the land check cover every agent?', '2. Kept the old name', 'not verified yet']);
 
   // A hand-back closes the record; a restart of the same agent is that build resumed, its calls and worktree kept.
@@ -168,18 +169,33 @@ test('builder verified on a fix run remembers each check its calls found not cau
     write(at('waves', 'w', 'wave.json'), w);
     const started = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--label', 'Fix CI');
     assert.equal(started.code, 0, started.err);
-    for (const c of calls) assert.equal((await board('--site', 'orch', 'builder', 'call', 'w/A1', c)).code, 0);
+    for (const [words, ...checks] of calls) {
+      const said = await board('--site', 'orch', 'builder', 'call', 'w/A1', words, ...(checks.length ? ['--kind', 'not-caused'] : []), ...checks.flatMap((c) => ['--check', c]));
+      assert.equal(said.code, 0, said.err);
+    }
     write(main, { ...read(main), done: new Date().toISOString(), handed_back: new Date().toISOString() });
     const verified = await board('--site', 'orch', 'builder', 'verified', 'w/A1');
     assert.equal(verified.code, 0, verified.err);
     return item().ci_excused;
   };
-  assert.deepEqual(await fixRun('aaaaaaaaaa', ['format', 'unit (1/2)'], ['Not caused by this change: format, main fails it too', 'Kept the helper']),
-    { head: 'aaaaaaaaaa', checks: ['format'] }, 'only a check a call names as not caused');
-  assert.deepEqual(await fixRun('aaaaaaaaaa', ['unit (1/2)'], ['Not caused by this change: unit (1/2), a flake']),
+  assert.deepEqual(await fixRun('aaaaaaaaaa', ['format', 'unit (1/2)'], [['main fails it too', 'format'], ['Not caused by this change: unit (1/2), in words alone']]),
+    { head: 'aaaaaaaaaa', checks: ['format'] }, "only a check a call's --check names");
+  assert.equal(read(main).calls[0].text, 'Not caused by this change: format, main fails it too');
+  assert.deepEqual(await fixRun('aaaaaaaaaa', ['unit (1/2)'], [['a flake', 'unit (1/2)']]),
     { head: 'aaaaaaaaaa', checks: ['format', 'unit (1/2)'] }, 'another check on the same head joins them');
-  assert.deepEqual(await fixRun('bbbbbbbbbb', ['lint'], ['Not caused by this change: lint, main fails it too']),
-    { head: 'bbbbbbbbbb', checks: ['lint'] }, 'a new head starts over');
+  assert.deepEqual(await fixRun('bbbbbbbbbb', ['lint', 'types'], [['main fails both too', 'lint', 'types']]),
+    { head: 'bbbbbbbbbb', checks: ['lint', 'types'] }, 'a new head starts over');
+});
+
+test('builder call --kind not-caused takes only failing checks of the fix run, and goes with --check', async () => {
+  const w = wave();
+  write(at('waves', 'w', 'wave.json'), { ...w, items: [{ ...w.items[0], fix_run: { pr: 7, fix: 'aaa:lint', failing: ['lint'], at: '2026-12-10T10:00:00Z' } }, ...w.items.slice(1)] });
+  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--label', 'Fix CI')).code, 0);
+  const call = (...args) => board('--site', 'orch', 'builder', 'call', 'w/A1', 'main fails it too', ...args);
+  assert.match((await call('--kind', 'not-caused')).err, /--kind not-caused and --check "<failing check>" go together/);
+  assert.match((await call('--check', 'lint')).err, /go together/);
+  assert.match((await call('--kind', 'not-caused', '--check', 'unit')).err, /--check "unit" is no failing check of w\/A1's fix run, which has "lint"/);
+  assert.equal(record().calls, undefined);
 });
 
 test('builder asks --wait returns once every ask is answered and fails after its timeout while one waits', async (t) => {
@@ -226,7 +242,7 @@ test('builder ask posts to the thread as the builder and wakes the orchestrator,
   assert.deepEqual((await orch('builder', 'asks', 'w/A1')).out.trim().split('\n'), ['ask1. Should Implement stay orange?', '  answered: Go quiet.',
     'ask2. Fold Done on a new device?', '  deferred: Not sure. Carry on with folded; I put it to the owner after review.']);
   // A deferred ask is a question for the owner: the build hands back for it, and the review puts it to the owner.
-  assert.deepEqual(read(main).calls.map((c) => c.text), ['Question: Fold Done on a new device? (deferred to the owner)']);
+  assert.deepEqual(read(main).calls.map((c) => [c.kind, c.text]), [['question', 'Question: Fold Done on a new device? (deferred to the owner)']]);
   assert.match((await orch('builder', 'done', 'w/A1', '--summary', 'Built it.')).out, /handed back: Next "Answer the builder's questions"/);
   assert.match((await orch('builder', 'verified', 'w/A1')).err, /^ask2 on w\/A1 was deferred to the owner; add its question with "ask": "ask2" first\n$/);
   const q = (extra) => ({ id: 'gh-fold', topic: 'item:w/A1', question: 'Fold Done on a new device?', options: [{ id: 'yes', label: 'Folded', recommended: true }, { id: 'no', label: 'Open' }], ...extra });
@@ -372,7 +388,7 @@ test('builder start --worktree makes a worktree on a new branch from main, keeps
   commit(repo, 'landed.txt', 'locally landed');
   const r = await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
   assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, `A1: builder started\nworktree: ${worktree()}\n`);
+  assert.equal(r.out, `A1: builder started\nrecord: ${record().start_id}\nworktree: ${worktree()}\n`);
   assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')).worktree, { path: worktree(), branch: 'A1', repo });
   assert.equal(git(worktree(), 'rev-parse', '--abbrev-ref', 'HEAD'), 'A1');
   assert.equal(git(worktree(), 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main'));
@@ -434,7 +450,7 @@ test('builder start --worktree remakes a leftover worktree that holds no work fr
   commit(repo, 'landed.txt', 'main moved');
   const r = await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
   assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, `A1: builder started\nworktree: ${worktree()}\nRemade the leftover worktree ${worktree()} from main: it held no commits or changes.\n`);
+  assert.equal(r.out, `A1: builder started\nrecord: ${record().start_id}\nworktree: ${worktree()}\nRemade the leftover worktree ${worktree()} from main: it held no commits or changes.\n`);
   assert.equal(git(worktree(), 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main'));
   assert.equal(fs.existsSync(path.join(worktree(), 'node_modules')), false);
   assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')).worktree, { path: worktree(), branch: 'A1', repo });
@@ -636,23 +652,29 @@ test('builder progress and start --progress refuse a missing or unknown phase an
   assert.equal((await board('builder', 'progress', 'w/A1', 'x'.repeat(80), '--phase', 'landing', '--site', 'orch')).code, 0);
 });
 
+// What the builder start of the open record w/<id> printed.
+const startSaid = (id) => `A1: builder started\nrecord: ${record(id).start_id}\n`;
+
 test('the SubagentStop hook closes the builder records its agent started and left open, quietly and any number of times', async () => {
+  boardsManifest();
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'bench')).code, 0);
   assert.equal((await board('builder', 'start', 'audit/A1', '--site', 'audit')).code, 0);
   assert.equal((await board('builder', 'done', 'audit/A1', '--site', 'audit')).code, 0);
   const audit = read(site('audit', 'data', 'agents', 'A1.json'));
   // The transcript's times come from the records' own starts, so how long the commands above took can't move a start
-  // out of its command's window. t1's result, not its command, is what reaches its record.
+  // out of its command's window. What each command printed, never its words, is what reaches its record.
   const main = record('A1').started;
   const minutesBefore = (iso, min) => new Date(Date.parse(iso) - min * 60_000).toISOString();
   const transcript = path.join(home, 'agent.jsonl');
   write(transcript, [
     'not json',
-    toolUse('t1', 'node ~/.claude/skills/kickflip/board/bin/board.mjs --site orch builder start w/A1 --kind build --label "Opus builder"; ls', minutesBefore(main, 5)),
-    toolResult('t1', main),
-    toolUse('t2', 'B="node ~/.claude/skills/kickflip/board/bin/board.mjs --site orch"; eval "$B builder start w/A1 --agent bench --kind codex"', record('A1@bench').started),
+    toolUse('t1', './start-my-build.sh; ls', minutesBefore(main, 5)),
+    toolResult('t1', main, startSaid('A1')),
+    toolUse('t2', 'B="node board.mjs --site orch"; eval "$B builder start w/A1 --agent bench --kind codex"', record('A1@bench').started),
+    toolResult('t2', record('A1@bench').started, startSaid('A1@bench')),
     toolUse('t3', '$B builder start audit/A1 --site audit', audit.started),
+    toolResult('t3', audit.started, `A1: builder started\nrecord: ${audit.start_id}\n`),
   ].join('\n') + '\n');
   for (const _ of [1, 2]) {
     const r = stopHook({ agent_transcript_path: transcript });
@@ -664,14 +686,30 @@ test('the SubagentStop hook closes the builder records its agent started and lef
 });
 
 test('the SubagentStop hook leaves a record another agent restarted on the card after its own start', async () => {
+  boardsManifest();
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'fix')).code, 0);
   const transcript = path.join(home, 'agent.jsonl');
-  write(transcript, [toolUse('t1', 'node board.mjs --site orch builder start w/A1 --agent fix', ago(10 * 60 * 1000)), toolResult('t1', ago(10 * 60 * 1000 - 500))].join('\n'));
+  const own = startSaid('A1@fix');
+  assert.equal((await board('builder', 'done', 'w/A1', '--site', 'orch', '--agent', 'fix')).code, 0);
+  assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'fix')).code, 0);
+  assert.notEqual(startSaid('A1@fix'), own);
+  write(transcript, [toolUse('t1', 'node board.mjs --site orch builder start w/A1 --agent fix', ago(10 * 60 * 1000)), toolResult('t1', ago(10 * 60 * 1000 - 500), own)].join('\n'));
   assert.equal(stopHook({ agent_transcript_path: transcript }).code, 0);
-  assert.equal('done' in read(at('waves', 'w', 'agents', 'A1@fix.json')), false);
+  assert.equal('done' in record('A1@fix'), false);
+});
+
+test('the SubagentStop hook leaves a record whose id the agent only read after it started', async () => {
+  boardsManifest();
+  assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
+  const transcript = path.join(home, 'agent.jsonl');
+  const later = new Date(Date.parse(record().started) + 60_000).toISOString();
+  write(transcript, [toolUse('t1', 'cat agents/A1.json', later), toolResult('t1', later, JSON.stringify(record()))].join('\n'));
+  assert.equal(stopHook({ agent_transcript_path: transcript }).code, 0);
+  assert.equal('done' in record(), false);
 });
 
 test('the SubagentStop hook leaves the records open while background work the agent started still runs, and closes them on its real finish', async () => {
+  boardsManifest();
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
   const transcript = path.join(home, 'agent.jsonl');
   // The transcript's times come from the record's own start, so how long builder start took can't move it out of the window.
@@ -680,7 +718,7 @@ test('the SubagentStop hook leaves the records open while background work the ag
   const launched = (id, toolUseResult) => JSON.stringify({ type: 'user', timestamp: after(500), message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'started' }] }, toolUseResult });
   write(transcript, [
     toolUse('t1', 'node board.mjs --site orch builder start w/A1 --kind build', after(0)),
-    toolResult('t1', after(100)),
+    toolResult('t1', after(100), startSaid('A1')),
     launched('t2', { stdout: '', stderr: '', backgroundTaskId: 'bsuite' }),
     launched('t3', { taskId: 'bmonitor', timeoutMs: 1800000, persistent: false }),
     launched('t4', { isAsync: true, status: 'async_launched', agentId: 'ahelper' }),
@@ -708,8 +746,8 @@ test("a builder's builder start takes up the record the owner's Build tap starte
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Codex builder');
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^A1: builder started\nkind: codex\. The owner's Build tap picked it\.\nmodel: Codex\nref: A1\nworktree: \/w\/A1\n/);
-  const { started, ...record } = read(at('waves', 'w', 'agents', 'A1.json'));
+  assert.match(r.out, /^A1: builder started\nkind: codex\. The owner's Build tap picked it\.\nmodel: Codex\nref: A1\nrecord: \S+\nworktree: \/w\/A1\n/);
+  const { started, start_id: _, ...record } = read(at('waves', 'w', 'agents', 'A1.json'));
   assert.deepEqual(record, { label: 'Codex builder', kind: 'codex', worktree: tapped.worktree });
   assert.ok(started > tapped.started);
   launched('orch', 'w/A1');
@@ -755,7 +793,8 @@ test("builder start --dispatch opens the record before the agent launches, for b
   const taken = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Sonnet builder');
   assert.equal(taken.code, 0, taken.err);
   assert.match(taken.out, new RegExp(`kind: ${open.kind}\\. The session's dispatch picked it\\.`));
-  const { started, ...record } = read(at('waves', 'w', 'agents', 'A1.json'));
+  assert.equal('start_id' in open, false, 'the dispatch is no start of an agent');
+  const { started, start_id: _, ...record } = read(at('waves', 'w', 'agents', 'A1.json'));
   assert.deepEqual(record, { label: 'Sonnet builder', kind: open.kind, ...(open.model ? { model: open.model } : {}) });
   assert.ok(started >= open.started);
   for (const kind of ['prototype', 'grill']) {
@@ -947,7 +986,7 @@ test('builder done on a record with judgment calls hands the card back, its reco
 
   assert.equal((await board('builder', 'verified', 'w/A1', '--site', 'orch')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--label', 'Builder')).code, 0);
-  assert.equal((await board('builder', 'call', 'w/A1', '--site', 'orch', 'Question: keep the old label?')).code, 0);
+  assert.equal((await board('builder', 'call', 'w/A1', '--site', 'orch', 'keep the old label?', '--kind', 'question')).code, 0);
   assert.equal((await board('builder', 'call', 'w/A1', '--site', 'orch', 'Kept the old colour')).code, 0);
   assert.equal((await board('builder', 'done', 'w/A1', '--summary', 'Built it.', '--site', 'orch')).code, 0);
   assert.deepEqual([typeof record().handed_back, item().next], ['string', "Answer the builder's questions"]);

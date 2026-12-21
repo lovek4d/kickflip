@@ -42,7 +42,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
   builder done <file>/<id> [--agent <name>] [--next <t>] [--text <what you checked>]
       marks that agent's record done; the item's thread shows when it started and finished. On a record with
       unverified judgment calls it hands the task back: its records close marked handed back, with Next "Answer the
-      builder's questions" when a call starts "Question:", else "Verify the builder's judgment calls"; --next is
+      builder's questions" when a call is of kind question, else "Verify the builder's judgment calls"; --next is
       refused there. Else, on a board, the main build's record that keeps a worktree finishes the task, as land does,
       --text its closing line: lands it, closes the task and its ticket and, with the board's "Push main after a land"
       on, pushes the branch to origin; on a GitHub board it pushes the task's branch, opens a draft PR and moves the
@@ -135,10 +135,12 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       done
   agent merge <file>/<id> --name <n>   merges a done helper's branch into the task's worktree and removes the helper's
       worktree and branch; on a conflict it names the files: resolve, commit and run it again
-  builder call <file>/<id> <judgment call> [--agent <name>]   appends one line to the agent's open builder record: a
-      judgment call as the builder makes it, or a "Question: …" for the session; refused with no open record. A
-      builder start on a record with unverified calls resumes that build, keeping its calls and worktree. The thread
-      shows them, collapsed
+  builder call <file>/<id> <judgment call> [--kind question|not-caused] [--check <check>]… [--agent <name>]
+      appends one line to the agent's open builder record: a judgment call as the builder makes it; refused with no
+      open record. --kind question makes it a question for the session, read as "Question: …". --kind not-caused, on a
+      fix run, says why each --check, a failing check of the run by its exact name, fails without the change; verified,
+      those checks start no fix run on that head again. A builder start on a record with unverified calls resumes that
+      build, keeping its calls and worktree. The thread shows them, collapsed
   builder notes <file>/<id> --file <notes.md> [--agent <name>]   keeps the open run's notes log: the whole markdown
       file, sent again each time it grows, which the thread's row for the run opens; refused with no open record
   builder calls <file>/<id> [--agent <name>]   prints the record's calls, numbered, then "verified <time>" or "not
@@ -150,7 +152,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
   builder answer <file>/<id> <ask> --text <t>   the session's answer to that ask, a thread line named Orchestrator
       that leaves the task quiet
   builder defer <file>/<id> <ask> --text <t>   the session's deferral of an ask it can't answer confidently: the same
-      thread line, and a "Question: <ask> (deferred to the owner)" call on the asking agent's record. After its review
+      thread line, and a call of kind question, "<ask> (deferred to the owner)", on the asking agent's record. After its review
       the session puts it to the owner as a task question with "ask": "<ask>"; builder verified refuses until then
   builder asks <file>/<id> [--wait] [--timeout <min>]   prints each ask, then its answer, its deferral or "waiting on
       the orchestrator"; --wait blocks until none is waiting, and after --timeout (9) minutes says so and fails: run

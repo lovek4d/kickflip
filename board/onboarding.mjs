@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { buildScriptError, listKickflipTargets, listRepoScripts, scriptsDirOf } from './build-script.mjs';
 import { turnBackOn } from './script-homes.mjs';
 import { appendEvent, editJSON } from './files.mjs';
+import { titleType } from './commit-message.mjs';
 import { glossaryIn, lsTree } from './main-tree.mjs';
 import { askedOriginal, filedNotes, freeNotesName, owe, writeNotesFile } from './questions.mjs';
 
@@ -64,13 +65,14 @@ const SCRIPTS = [
   { name: 'release', part: RELEASE_PART, without: 'the board runs no release check or ship, and refuses a release task' },
 ];
 
-const scriptTask = ({ name, part, without }, board) => ({ title: `chore(kickflip): ${name} script for ${board}`,
+// Each task's onboarding says which it is, kept on its card and its ask: a script's name, target or docs.
+const scriptTask = ({ name, part, without }, board) => ({ onboarding: name, title: `chore(kickflip): ${name} script for ${board}`,
   notes: `This board has no ${name} script: not the repo's \`.kickflip/${name}\`, and none in kickflip. This task writes kickflip's copy with \`board.mjs script set ${name} --file <file>\`, and adds nothing to the repo. Deleting this task leaves the board without one: ${without}.
 
 ${part}` });
 
 // A repo whose scripts give the board several build targets and no plain build: one task to ask which it serves.
-const targetTask = (targets, board) => ({ title: `chore(kickflip): pick the build target for ${board}`,
+const targetTask = (targets, board) => ({ onboarding: 'target', title: `chore(kickflip): pick the build target for ${board}`,
   notes: `This board's scripts build several targets and none is plain \`build\`: ${targets.map((t) => `\`build-${t}\``).join(', ')}. The hub runs one, the board's Build target.
 
 What this task does:
@@ -105,11 +107,11 @@ function cardsFor(has, board) {
   if (!has.build && !has.kickflip.build && targets.length > 1) cards.push(targetTask(targets, board));
   const gaps = [!has.glossary && 'glossary', !has.adr && 'ADR'].filter(Boolean);
   if (gaps.length === 2) {
-    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary and the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This task writes them down.\n\nWhat this task does:\n${CONTEXT_PART}${ADR_PART}- If the repo already has a CONTEXT.md or ADRs, extend them rather than start again.\n` });
+    cards.push({ onboarding: 'docs', title: 'chore(repo): write the CONTEXT.md glossary and the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This task writes them down.\n\nWhat this task does:\n${CONTEXT_PART}${ADR_PART}- If the repo already has a CONTEXT.md or ADRs, extend them rather than start again.\n` });
   } else if (!has.glossary) {
-    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its ADRs; this task writes down the words.\n\nWhat this task does:\n${CONTEXT_PART}` });
+    cards.push({ onboarding: 'docs', title: 'chore(repo): write the CONTEXT.md glossary', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its ADRs; this task writes down the words.\n\nWhat this task does:\n${CONTEXT_PART}` });
   } else if (!has.adr) {
-    cards.push({ title: 'chore(repo): write the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its ${has.glossary}; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of ${has.glossary}.\n` });
+    cards.push({ onboarding: 'docs', title: 'chore(repo): write the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its ${has.glossary}; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of ${has.glossary}.\n` });
   }
   return cards;
 }
@@ -168,14 +170,14 @@ export async function refileDropped(board, repo, ref) {
   seen = await editJSON(seenFile(board.dir), (state) => { const was = state.sha; state.sha = sha; return was; });
   await turnBackOn(board.dir, await listRepoScripts(repo, sha));
   if (!seen || seen === sha) return [];
-  const open = new Set(board.files.flatMap(({ itemFile }) => itemFile.items).filter((it) => it.lane !== 'done').map((it) => it.title));
-  const asks = scriptAsks(droppedScripts(repo, seen, sha, board.dir), board.title).filter((ask) => !open.has(ask.text));
-  for (const ask of asks) await appendEvent(board.dir, 'ask', ask);
-  return asks.map((ask) => /^chore\(kickflip\): (\w+) script/.exec(ask.text)[1]);
+  const open = new Set(board.files.flatMap(({ itemFile }) => itemFile.items).filter((it) => it.lane !== 'done').map((it) => it.onboarding));
+  const names = droppedScripts(repo, seen, sha, board.dir).filter((name) => !open.has(name));
+  for (const ask of scriptAsks(names, board.title)) await appendEvent(board.dir, 'ask', ask);
+  return names;
 }
 
-const askOf = ({ title, notes }) => ({ text: title, notes, request: 'grill', asked: { by: 'onboarding' } });
-// → a new board's cards, each {title, notes}: notes is the body its notes file holds under its title. A card is left
+const askOf = ({ onboarding, title, notes }) => ({ text: title, notes, request: 'grill', asked: { by: 'onboarding' }, onboarding });
+// → a new board's cards, each {onboarding, title, notes}: notes is the body its notes file holds under its title. A card is left
 // out, or its notes narrowed, to what main lacks (docs/adr/2026-11-16-1100-onboarding-cards-cover-only-what-the-repo-lacks.md).
 // board is the board's title.
 export const onboardingCards = (has, board) => cardsFor(has, board);
@@ -188,8 +190,8 @@ export const onboardingCards = (has, board) => cardsFor(has, board);
 export async function onboardingItems(cards, dir, at = new Date()) {
   const created = at.toISOString();
   const items = [];
-  for (const [i, { title, notes }] of cards.entries()) {
-    const item = { id: `T-${i + 1}`, title, created, lane: 'todo', lane_at: created, phase: 'grilling' };
+  for (const [i, { onboarding, title, notes }] of cards.entries()) {
+    const item = { id: `T-${i + 1}`, title, type: titleType(title), onboarding, created, lane: 'todo', lane_at: created, phase: 'grilling' };
     owe(item, 'grill', {}, created);
     item.plan = freeNotesName(dir, item.id);
     await writeNotesFile(path.join(dir, item.plan), filedNotes(title, askedOriginal({ asked: 'Filed by the hub as it made this board; its title', words: title }), notes));

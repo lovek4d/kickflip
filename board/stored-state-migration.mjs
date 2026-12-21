@@ -1,0 +1,99 @@
+// The migration that fills each field a sentence stood in for, and the only code that still reads those sentences
+// ([A task's state is stored where its sentence is written](../docs/adr/2026-12-20-1636-a-tasks-state-is-stored-where-its-sentence-is-written.md)).
+// It fills a field only where it is missing, so a second run changes nothing.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { archiveFile, cardName, ownerFile } from './cards.mjs';
+import { cardTitleFault, titleType } from './commit-message.mjs';
+import { RESOLVED_AS } from './domain.mjs';
+import { editJSON, itemSources, replace } from './files.mjs';
+import { CALL } from './land-records.mjs';
+
+const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8').catch(() => 'null'));
+// Sets field on record to value where it has none. → whether it did
+const fill = (record, field, value) => {
+  if (value === undefined || record[field] !== undefined) return false;
+  record[field] = value;
+  return true;
+};
+// Runs edit on file's JSON once a dry run says it changes something. → its line, or none
+async function edited(file, edit, what) {
+  const value = await readPlain(file);
+  if (!value || !edit(value)) return [];
+  await editJSON(file, edit, { told: false });
+  return [`${path.basename(file)}: stored ${what}`];
+}
+const counted = (list, change) => list.filter(change).length > 0;
+
+// An onboarding task's title as onboarding.mjs writes it, or wrote it before kickflip kept its own copy of the scripts.
+const SCRIPT_TITLE = /^chore\(kickflip\): (?:(test|build|release) script for |add the repo's \.kickflip\/(test|build|release) script$)/;
+const DOCS_TITLES = ['chore(repo): write the CONTEXT.md glossary and the first ADR', 'chore(repo): write the CONTEXT.md glossary', 'chore(repo): write the first ADR'];
+const onboardingOf = (title) => {
+  const script = SCRIPT_TITLE.exec(title);
+  if (script) return script[1] ?? script[2];
+  return title.startsWith('chore(kickflip): pick the build target for ') ? 'target' : DOCS_TITLES.includes(title) ? 'docs' : undefined;
+};
+const fillItem = (item) => {
+  const typed = fill(item, 'type', cardTitleFault(item.title) ? undefined : titleType(item.title));
+  return fill(item, 'onboarding', onboardingOf(item.title)) || typed;
+};
+
+const RESOLVED_WORDS = { Answered: RESOLVED_AS.sent, 'Skipped: you tapped Implement': RESOLVED_AS.implement };
+// filed: {<audit task's key> <filed task's name>: <its key>}
+const fillQuestion = (q, filed) => {
+  const as = fill(q, 'resolved_as', RESOLVED_WORDS[q.resolved]);
+  const ref = /^Filed as (.+)\.$/.exec(q.resolved ?? '')?.[1];
+  return fill(q, 'filed', filed.get(`${q.topic?.slice('item:'.length)} ${ref}`)) || as;
+};
+
+const NOT_CAUSED = 'Not caused by this change: ';
+const fillCall = (call, failing) => {
+  if (call.text.startsWith('Question:')) return fill(call, 'kind', CALL.question);
+  if (!call.text.startsWith(NOT_CAUSED)) return false;
+  const named = call.text.slice(NOT_CAUSED.length);
+  const checks = failing.filter((c) => named === c || named.startsWith(`${c},`));
+  return checks.length > 0 && fill(call, 'kind', CALL.notCaused) && fill(call, 'checks', checks);
+};
+
+// The fold's line in each thread, rewritten in place. A line appended while one is made makes it start over.
+async function markFolds(file) {
+  for (;;) {
+    const text = await fs.readFile(file, 'utf8');
+    if (!text.includes('"Triaged:')) return [];
+    const lines = text.split('\n').map((l) => {
+      if (!l.includes('"Triaged:')) return l;
+      const m = JSON.parse(l);
+      return m.who === 'claude' && !m.kind && !m.command && m.text?.startsWith('Triaged:') && fill(m, 'triaged', true) ? JSON.stringify(m) : l;
+    });
+    const next = lines.join('\n');
+    if (next === text) return [];
+    if ((await fs.stat(file)).size !== Buffer.byteLength(text)) continue;
+    await replace(file, next, { told: false });
+    return [`${path.basename(file)}: marked the triage's lines`];
+  }
+}
+
+// → a line per file changed
+export async function storeState(site) {
+  const lines = [];
+  const filed = new Map();
+  for (const { slug, dir, file } of await itemSources(site)) {
+    const items = (await readPlain(file))?.items ?? [];
+    for (const it of items) if (it.parent) filed.set(`${it.parent} ${await cardName(site, `${slug}/${it.id}`)}`, `${slug}/${it.id}`);
+    lines.push(...await edited(file, (itemFile) => counted(itemFile.items ?? [], fillItem), 'what each title said'));
+    const failing = new Map(items.map((it) => [it.id, it.fix_run?.failing ?? []]));
+    const agents = path.join(dir, 'agents');
+    const records = (await fs.readdir(agents).catch(() => [])).filter((n) => n.endsWith('.json'));
+    const fillCalls = (n) => (record) => counted(record.calls ?? [], (c) => fillCall(c, failing.get(n.slice(0, -5).split('@')[0]) ?? []));
+    lines.push(...(await Promise.all(records.map((n) => edited(path.join(agents, n), fillCalls(n), 'what each call said')))).flat());
+  }
+  const fillQuestions = (questions) => counted(questions ?? [], (q) => fillQuestion(q, filed));
+  lines.push(...await edited(ownerFile(site), (owner) => fillQuestions(owner.items), 'how each question was resolved'));
+  lines.push(...await edited(archiveFile(site), (archive) => counted(archive.cards ?? [], (c) => {
+    const item = fillItem(c.item);
+    return fillQuestions(c.questions) || item;
+  }), "what each archived task's title and questions said"));
+  const threads = path.join(site, 'data', 'threads');
+  const names = (await fs.readdir(threads).catch(() => [])).filter((n) => n.endsWith('.jsonl'));
+  return [...lines, ...(await Promise.all(names.map((n) => markFolds(path.join(threads, n))))).flat()];
+}
