@@ -541,13 +541,13 @@ const WRITES = {
   thread: (site, [key], f) => ((f.who ?? 'claude') === 'claude' ? [key] : []),
 };
 
-// The command a call's leading words name: the longest of up to three that is one.
+// The command a call's leading words name, the longest of up to three.
 export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(' ')).find((key) => routeRecord(COMMANDS, key));
 
 // Runs the command name with its positional args and flags ({<name>: [value, …] | true}, as argv's --<name> gives
 // them) on the board at route (none: the waves), or on the board in the folder site, as its own server calls it.
-// Refuses bad arguments with UsageError and what the board won't take with BoardError. options are the run's own
-// (a test's clock or runner). → the lines it prints: the one naming the card and what it did (SAID), then the command's own
+// Refuses bad arguments with UsageError and what the board refuses with BoardError. options: a test's
+// clock or runner. → the lines it prints: the one naming the card and what it did (SAID), then its own
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: the commands that build, land or call the
 // hub, which a board copied under another HOME refuses (settings.mjs copyLine).
 const COPY_REFUSES = new Set(['build', 'install', 'builder start', 'builder done', 'builder verified', 'land', 'lander', 'merge']);
@@ -571,11 +571,12 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   const writes = routeRecord(WRITES, name);
   if (site && writes) await store.refuseInIntake(site, await writes(site, args, opts));
   const acts = routeRecord(ACTS, name);
-  if (site && !NO_STORE.has(name)) await store.refuseLeaving(site, name, args, opts, acts);
+  const began = site && !NO_STORE.has(name) && new Date().toISOString();
+  if (began) await store.refuseLeaving(site, name, args, opts, acts);
   const result = await run(site, args, opts, options);
   const actedOn = site && acts ? await acts(site, args, opts, result) : [];
   if (actedOn.length) await store.markActedOn(site, actedOn);
-  if (site && !NO_STORE.has(name)) await store.topicAfter(site, name, args, opts, actedOn);
+  if (began) await store.topicAfter(site, name, args, opts, actedOn, began);
   const said = routeRecord(SAID, name);
   const line = said && await said(site, args, opts, result);
   return [line, ...((typeof result === 'object' && result?.lines) || [])].filter(Boolean);

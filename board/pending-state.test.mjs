@@ -68,17 +68,15 @@ test("a builder's unverified judgment calls read the calls wait: waiting, then t
 });
 
 // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
-test("an answered message names the first orchestrator line after it was handed over, which it draws above; one cleared without a line names none", () => {
-  const answeredBy = (snapshot) => thread(snapshot).filter((m) => m.eventId).map((m) => [m.state, m.answeredBy]);
-  const delivered = stamps([reply.id], 8);
-  const lines = [line(7), { ...line(9), kind: 'status' }, line(10), line(12)];
-  assert.deepEqual(answeredBy({ events: [reply], delivered, threads: lines }), [['answered', at(10)]], 'a line before the handover and a status line answer nothing');
-  assert.deepEqual(answeredBy({ events: [reply], delivered, threads: [line(7)] }), [['working', undefined]]);
-  const cleared = buildBoard({ now: Date.parse(at(59)), owner: owner(), events: [reply], threads: {}, working: {}, delivered, actedOn: { 'w/A1': at(11) },
-    files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card] } }] }).threadViews['w/A1'];
-  assert.deepEqual(cleared.filter((m) => m.eventId).map((m) => [m.state, m.answeredBy]), [['answered', undefined]], 'acted on with no line');
+test('a message is placed when its card was taken up, the same while thinking and once answered, and one with no such stamp at its handover', () => {
+  const placed = (snapshot) => thread(snapshot).filter((m) => m.eventId).map((m) => [m.state, m.placed]);
+  const handed = stamps([reply.id], 6);
+  const taken = { ...handed, taken: { [reply.id]: at(9) } };
+  assert.deepEqual(placed({ events: [reply] }), [['waiting', null]]);
+  assert.deepEqual(placed({ events: [reply], delivered: taken }), [['working', at(9)]]);
+  assert.deepEqual(placed({ events: [reply], delivered: taken, threads: [line(10)] }), [['answered', at(9)]]);
+  assert.deepEqual(placed({ events: [reply], delivered: handed, threads: [line(10)] }), [['answered', at(6)]], 'handed over before the board kept the stamp');
   const submit = [answer('q1'), answer('q2')];
-  assert.deepEqual(answeredBy({ events: submit, delivered: stamps(submit.map((e) => e.id), 6), threads: [line(7)] }), [['answered', at(7)]], 'a folded submit');
-  const slack = { ...reply, data: { ...reply.data, via: 'slack', slack: { channel: 'C1', ts: '1.1' } } };
-  assert.deepEqual(thread({ events: [slack], delivered, threads: [line(10)] }).filter((m) => m.eventId).map((m) => m.answeredBy), [undefined], 'a line answers no Slack message');
+  const both = stamps(submit.map((e) => e.id), 6);
+  assert.deepEqual(placed({ events: submit, delivered: { ...both, taken: { 'a-q1': at(8), 'a-q2': at(8) } }, threads: [line(9)] }), [['answered', at(8)]], 'a folded submit');
 });

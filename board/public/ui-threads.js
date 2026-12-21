@@ -66,19 +66,19 @@
   // and to: who it answered, '' for the owner's own (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md,
   // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
   // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
+  // docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
   // The order lines draw in, each keeping its own ts: an owner message the orchestrator hasn't picked up (a PICK_UP state
-  // but working) is last, under everything; one it is thinking on is where it was picked up (threadOf's handed, not the
-  // thinking count's since, which is when the card became its topic); an answered one is just above what answered it,
-  // its first reply or the line threadOf names (answeredBy); every other line is at its ts. Each line's place, a string
-  // that sorts in that order, is what the window's top edge is kept as.
+  // but working) is last, under everything; from then on, thinking or answered, it is where it was taken up (takenAtOf);
+  // every other line is at its ts. Each line's place, a string that sorts in that order, is what the window's top edge is
+  // kept as.
   // What waits on the orchestrator: the owner's message, or an external session's (domain.mjs threadOf's who).
   const waits = (m) => m.who === 'love' || m.who === 'external';
   const isUnseen = (m) => waits(m) && m.state !== 'working' && Object.hasOwn(PICK_UP, m.state);
-  // A tap's line that starts a wait (domain.mjs markWaitStarts) has no handover of its own, so it stays at its ts.
-  const seenAtOf = (m) => String((waits(m) && m.state === 'working' && m.handed) || m.ts);
   const repliesOf = (a) => (a.eventId && a.reply ? (a.replies?.length ? a.replies : [a.reply]) : []);
-  const answeredAt = (m) => (waits(m) && ['answered', 'replied'].includes(m.state)
-    ? [m.answeredBy, ...(m.answers || [m]).flatMap(repliesOf).map((r) => r.at)].filter(Boolean).map(String).sort()[0] : undefined);
+  // When the orchestrator started on a message (threadOf's placed, not the thinking count's since, which can be before the
+  // message was sent), or its first reply when that came sooner. One with neither, such as a tap's line that starts a
+  // wait (domain.mjs markWaitStarts), stays at its ts.
+  const takenAtOf = (m) => String((waits(m) && [m.placed,...(m.answers || [m]).flatMap(repliesOf).map((r) => r.at)].filter(Boolean).map(String).sort()[0]) || m.ts);
   const LAST = '~';
   // A window's top edge as it is kept: a line drawn at its own time is that time alone, any other its whole place.
   const edgeOf = (place) => { const [at, ts] = place.split(' '); return at === ts ? at : place; };
@@ -87,7 +87,7 @@
     // A folded submit's other answers each reply quoting their own block; a reply to its first answer is the whole
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => {
-      const own = { m, last: isUnseen(m), at: answeredAt(m) || seenAtOf(m), i, part: 0 };
+      const own = { m, last: isUnseen(m), at: takenAtOf(m), i, part: 0 };
       return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
     });
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);

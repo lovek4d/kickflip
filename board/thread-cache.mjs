@@ -40,7 +40,7 @@ function sharedKey(key, { lines = [], index, working = {}, delivered = {}, acted
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
   const own = [key, ...askIds.map((id) => `ask:${id}`)].flatMap((k) => index.byKey.get(k) || []).sort((a, b) => index.order.get(a) - index.order.get(b));
   const events = [...own, ...(index.answers.get(`item:${key}`) || []), ...askIds.map((id) => index.asks.get(id)).filter(Boolean)];
-  const marks = events.map((e) => [routeRecord(working, e.id), routeRecord(delivered.events || {}, e.id)]);
+  const marks = events.map((e) => [routeRecord(working, e.id), routeRecord(delivered.events || {}, e.id), routeRecord(delivered.taken || {}, e.id)]);
   return JSON.stringify([key, lines.map(lineKey), [...waitsOver(lines)], events, marks, delivered.since,
     (index.questions.get(`item:${key}`) || []).map(questionKey), index.scripts.get(key), events.map((e) => [index.edits.get(e.id), index.editFiles.get(e.id)]),
     cardsKey, actedAt, clearedAt, noReply, fromAsk, sorted, links, moved]);

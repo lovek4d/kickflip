@@ -158,6 +158,63 @@ test('item set --working "<what>" takes the card with what it does, and --workin
   assert.deepEqual(topic(), {});
 });
 
+// docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
+const deliveredFile = () => site('orch', 'data', 'delivered.json');
+const marks = () => read(deliveredFile());
+const sent = (id, kind, data) => fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id, ts: new Date().toISOString(), kind, data }) + '\n');
+
+test("a card's messages are taken up when the orchestrator takes it, not when a read of every card hands them over", async () => {
+  write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { old: '2026-10-23T10:00:00.000Z' } });
+  sent('old', 'item-message', { key: 'w/A1', text: 'Long ago' });
+  sent('m1', 'item-message', { key: 'w/A1', text: 'First' });
+  sent('m2', 'item-message', { key: 'w/A1', text: 'Second' });
+  sent('n1', 'item-message', { key: 'w/ENG-1', text: 'Elsewhere' });
+  await ok('inbox', 'read');
+  assert.deepEqual([marks().taken.m1, marks().taken.n1], [null, null], 'handed over, no card taken');
+
+  const before = new Date().toISOString();
+  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  const { taken, events } = marks();
+  assert.ok(taken.m1 >= before && taken.m1 > events.m1);
+  assert.equal(taken.m2, taken.m1, 'taken up together');
+  assert.equal(taken.n1, null, 'the other card still waits');
+  assert.equal(Object.hasOwn(taken, 'old'), false, 'a message handed over before the board kept the stamp gets none');
+  await ok('item', 'set', 'w/A1', '--untag', 'ui');
+  assert.equal(marks().taken.m1, taken.m1, 'a later command moves nothing');
+
+  // Read while the card is the topic, a message is thought about from its handover.
+  sent('m3', 'item-message', { key: 'w/A1', text: 'Third' });
+  await ok('inbox', 'read');
+  await ok('thread', 'w/A1', '--text', 'All three done.');
+  assert.equal(marks().taken.m3, marks().events.m3);
+});
+
+test('a line that answers a card never taken takes its messages up before the line, and so does a planner’s', async () => {
+  write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: {} });
+  for (const [id, env] of Object.entries({ p1: {}, p2: PLANNER })) {
+    sent(id, 'item-message', { key: 'w/A1', text: 'Which blue?' });
+    await ok('inbox', 'read');
+    assert.equal((await boardTurn(['thread', 'w/A1', '--site', 'orch', '--text', 'The dark one.'], env)).code, 0);
+    const line = fs.readFileSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((l) => l.text === 'The dark one.');
+    assert.ok(marks().taken[id] >= marks().events[id] && marks().taken[id] <= line.ts, id);
+  }
+});
+
+test("a reply to an answer or an ask is on its question's or its task's card: it takes the message up and releases the topic", async () => {
+  const wave = read(at_('waves', 'w', 'wave.json'));
+  write(at_('waves', 'w', 'wave.json'), { ...wave, items: [...wave.items, { id: 'T-9', title: 'Asked', from_ask: 'a9', phase: 'discussing', lane: 'todo', created: '2026-10-23T10:00:00Z' }] });
+  write(site('orch', 'data', 'owner.json'), { topics: [], items: [question('q9', { resolved: 'Answered', resolved_at: '2026-10-23T10:00:00Z' })] });
+  sent('a9', 'ask', { text: 'Fix it' });
+  sent('o9', 'owner-answer', { id: 'q9', choice: 'A' });
+  write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { a9: at(0), o9: at(0) }, taken: { a9: null, o9: null } });
+  for (const [id, key] of [['o9', 'w/A1'], ['a9', 'w/T-9']]) {
+    write(topicFile(), { key, since: at(1) });
+    await ok('reply', id, '--text', 'Done.');
+    assert.equal(marks().taken[id], at(1), 'when the card was taken');
+    assert.deepEqual(topic(), {}, key);
+  }
+});
+
 const at = (minute) => new Date(Date.parse('2026-12-10T10:00:00.000Z') + minute * 60000).toISOString();
 const ITEMS = [{ id: 'A1', title: 'One', created: at(0), lane: 'progress', phase: 'ready' }, { id: 'A2', title: 'Two', created: at(0), lane: 'review' }];
 /** @param {{topic?: object, watcher?: object, events?: object[], working?: object, delivered?: object}} o */

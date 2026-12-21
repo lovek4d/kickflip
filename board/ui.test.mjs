@@ -2882,9 +2882,10 @@ test('a message the orchestrator has not seen draws last, under every later line
   assert.deepEqual(drawn([tap, wrote(2, 'calls', { kind: 'calls', state: 'waiting', calls: [] }), wrote(3, 'A line')]), ['calls', 'A line', 'Grill requested']);
 });
 
-test('a thinking message draws when the orchestrator picked it up, with later lines below it', () => {
-  // since is when the card became the orchestrator's topic, which can be before the message was sent: handed is the pick-up.
-  const thinking = said(2, 'Mine', { state: 'working', handed: clock(4), since: clock(1) });
+test('a thinking message draws when the orchestrator started on it, with later lines below it', () => {
+  // since is when the card became the orchestrator's topic, which can be before the message was sent; handed, when the
+  // words were read, can be long before the card's turn.
+  const thinking = said(2, 'Mine', { state: 'working', handed: clock(2), placed: clock(4), since: clock(1) });
   const msgs = [wrote(1, 'Topic taken'), thinking, wrote(3, 'Before pick-up'), wrote(5, 'After pick-up')];
   assert.deepEqual(drawn(msgs), ['Topic taken', 'Before pick-up', 'Mine', 'After pick-up']);
   assert.equal(ui.withReplies(msgs)[2].ts, clock(2));
@@ -2894,13 +2895,23 @@ test('a thinking message draws when the orchestrator picked it up, with later li
   assert.deepEqual(drawn([tap, wrote(2, 'A line')]), ['Resumed', 'A line']);
 });
 
-test('an answered message draws just above what answered it, with its own time; one cleared without a line keeps its place', () => {
-  const msgs = [said(1, 'Asked', { state: 'answered', answeredBy: clock(5) }), said(2, 'Also', { state: 'answered', answeredBy: clock(5) }), wrote(3, 'Before'), wrote(5, 'Answer'), wrote(6, 'After')];
-  assert.deepEqual(drawn(msgs), ['Before', 'Asked', 'Also', 'Answer', 'After']);
-  assert.equal(ui.withReplies(msgs)[1].ts, clock(1));
-  assert.deepEqual(drawn([said(1, 'Acted on', { state: 'answered' }), wrote(3, 'Later')]), ['Acted on', 'Later']);
-  // A reply wins over a line between the handover and it, and every later reply stays at its own time.
-  const replied = said(1, 'Why?', { state: 'replied', reply: { md: 'Because', at: clock(4) }, replies: [{ md: 'Because', at: clock(4) }, { md: 'Also', at: clock(8) }] });
+test('a message stays where the orchestrator took it up once answered, with its own time, several taken up together in the order sent', () => {
+  const thread = (state, extra) => [said(1, 'Asked', { state, placed: clock(4), ...extra }), said(2, 'Also', { state, placed: clock(4), ...extra }), wrote(3, 'Before'), wrote(5, 'Builder reading', { kind: 'status' }), wrote(6, 'Answer')];
+  for (const state of ['working', 'answered']) assert.deepEqual(drawn(thread(state)), ['Before', 'Asked', 'Also', 'Builder reading', 'Answer'], state);
+  assert.equal(ui.withReplies(thread('answered'))[1].ts, clock(1));
+  // A reply that lines or messages came between quotes its message.
+  const reply = { md: 'Because', at: clock(7) };
+  const replied = ui.withReplies(thread('replied', { reply }));
+  assert.deepEqual(replied.map((m) => m.text ?? `re: ${m.quote}`), ['Before', 'Asked', 'Also', 'Builder reading', 'Answer', 're: Asked', 're: Also']);
+});
+
+test('a message never draws below its own reply, and one never handed over draws above its first reply, else at its own time', () => {
+  const reply = { md: 'Because', at: clock(4) };
+  // Another agent's reply can come before the orchestrator starts on the message.
+  assert.deepEqual(drawn([said(1, 'Why?', { state: 'replied', reply, placed: clock(6) }), wrote(2, 'Looking'), wrote(5, 'Later')]), ['Looking', 'Why?', 'Because', 'Later']);
+  assert.deepEqual(drawn([said(1, 'Acted on', { state: 'answered', placed: null }), wrote(3, 'Later')]), ['Acted on', 'Later']);
+  // Every later reply stays at its own time.
+  const replied = said(1, 'Why?', { state: 'replied', reply, replies: [reply, { md: 'Also', at: clock(8) }] });
   assert.deepEqual(drawn([replied, wrote(2, 'Looking'), wrote(6, 'Between')]), ['Looking', 'Why?', 'Because', 'Between', 'Also']);
   // A reply with no time follows its message.
   assert.deepEqual(drawn([said(1, 'Old', { state: 'replied', reply: { md: 'Yes' } }), wrote(2, 'Line')]), ['Old', 'Yes', 'Line']);
@@ -2919,12 +2930,12 @@ test('the window opens at a waiting message without hiding it once it is answere
   const read = { seenAt: clock(59), more: 0, upto: clock(6) };
   assert.deepEqual(words(ui.threadMessages(msgs, {}, read)), ['Three', 'Five', 'Six']);
   const from = ui.threadFrom(msgs, read);
-  const answered = [...msgs.slice(0, 2), { ...msgs[2], state: 'answered', answeredBy: clock(7) }, ...msgs.slice(3), wrote(7, 'Seven')];
+  const answered = [...msgs.slice(0, 2), { ...msgs[2], state: 'answered', placed: clock(7) }, ...msgs.slice(3), wrote(8, 'Seven')];
   const after = words(ui.threadMessages(answered, {}, { ...read, from }));
   assert.deepEqual(after.slice(after.indexOf('Three')), ['Three', 'Seven', 'Five', 'Six']);
   assert.ok(!after.includes('One') && !after.includes('Two'));
-  // Picked up, it moves up to its pick-up time, still inside the window.
-  const seen = [...msgs.slice(0, 2), { ...msgs[2], state: 'working', handed: clock(7) }, ...msgs.slice(3), wrote(8, 'Seven')];
+  // Taken up, it moves up to that time, still inside the window.
+  const seen = [...msgs.slice(0, 2), { ...msgs[2], state: 'working', placed: clock(7) }, ...msgs.slice(3), wrote(8, 'Seven')];
   assert.deepEqual(words(ui.threadMessages(seen, {}, { ...read, from })), ['Three', 'Seven', 'Five', 'Six']);
 });
 

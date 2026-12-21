@@ -27,6 +27,9 @@ export async function markWorking(site, eventIds) {
 // (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md); since is the board's
 // first stamp, written by a watcher's start with no events, so an event sent before it counts as handed when sent
 // (domain.mjs handedAt).
+// docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
+// Its taken, {<event id>: ts or null}, is when the event's card was taken up with it, where its thread draws it: null
+// from the handover until then (topic.mjs topicAfter, markTaken). An event handed over before the board kept it has none.
 const deliveredFile = (site) => path.join(site, 'data', 'delivered.json');
 export async function readDelivered(site) {
   return readJSON(deliveredFile(site), {});
@@ -36,8 +39,17 @@ export async function markDelivered(site, eventIds) {
   if (!eventIds.length && (await readDelivered(site)).since) return;
   await editJSON(deliveredFile(site), (file) => {
     const events = file.events ||= {};
-    for (const id of eventIds) events[id] = routeRecord(events, id) || at;
+    const taken = file.taken ||= {};
+    for (const id of eventIds) if (!routeRecord(events, id)) { events[id] = at; taken[id] = null; }
     file.since ||= at;
+  });
+}
+// Stamps each event taken up at its time, [[event id, ts]], or at its handover when that came later: words handed over
+// while their card is already the topic are thought about from then.
+export async function markTaken(site, stamps) {
+  if (!stamps.length) return;
+  await editJSON(deliveredFile(site), (file) => {
+    for (const [id, at] of stamps) file.taken[id] ||= [at, file.events[id]].sort().pop();
   });
 }
 

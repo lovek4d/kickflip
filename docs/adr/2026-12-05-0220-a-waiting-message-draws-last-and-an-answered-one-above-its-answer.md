@@ -9,6 +9,10 @@ Amended (#1689): the owner narrowed what stays at the bottom: "Messages should o
 while waiting, thinking should place it in a location as the orchestrator has “seen” it". A thinking message no longer
 stays last.
 
+Amended by [a message stays in the thread where it was read](2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md)
+(lovek4d/kickflip#1802): a message moves once, to when its card was taken up, so the thinking, answered and cleared
+placements below, and `answeredBy`, are gone.
+
 A card's thread draws in this order:
 
 - A message of the owner's the orchestrator hasn't picked up (sending, held for the host, not sent or waiting) is last,

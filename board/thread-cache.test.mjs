@@ -51,6 +51,7 @@ test('a rebuild with nothing changed computes no thread, and a change to one car
     'a new event on the card': (s) => { s.events.push({ id: 'e2', ts: at(5), kind: 'item-message', data: { key: 'w/A1', text: 'And' }, reply: null }); },
     'a Working mark': (s) => { s.working = { e1: at(3) }; },
     'a delivery stamp': (s) => { s.delivered = { since: at(0), events: { e1: at(3) } }; },
+    'the stamp its card was taken up at': (s) => { s.delivered = { since: at(0), events: {}, taken: { e1: at(4) } }; },
     "the orchestrator's command on the card": (s) => { s.actedOn = { 'w/A1': at(6) }; },
     'a builder record': (s) => { s.files[0].agents = { A1: { main: { kind: 'claude', started: at(7) } } }; },
     "the card's close and reopening": (s) => {
