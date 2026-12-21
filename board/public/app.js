@@ -21,9 +21,8 @@ window.BoardView = (function () {
   // starts with none.
   const places = new Map();
 
-  // Every board shares the hub's one origin, so each keeps its keys under site:<route>:; app.html's preload reads
-  // openItems by the same key. Thread drafts from before drafts lived on the server (drafts.js) are per card and keep
-  // their own keys.
+  // Every board shares the hub's one origin, so each keeps its keys under site:<route>:. Thread drafts from before
+  // drafts lived on the server (drafts.js) are per card and keep their own keys.
   function storeFor(route) {
     const keyOf = (k) => (/^draft:(?!ask$)/.test(k) ? k : `site:${route}:${k}`);
     // The keys boards kept unprefixed move once, to the first board opened; a key whose new name is taken stays.
@@ -36,7 +35,9 @@ window.BoardView = (function () {
       // The board filter is kept until reload, not on the device (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
       for (const k of old.filter((k) => /^(site:[\w-]+:)?boardFilter$/.test(k))) localStorage.removeItem(k);
       for (const k of old.filter((k) => k === 'boardSnapshots' || k.startsWith('boardSnapshot:'))) localStorage.removeItem(k);
-      for (const k of old.filter((k) => /^(openItems|wave|lanes|draft:ask|foldOpen:.+)$/.test(k))) {
+      // Open cards live only in the page (docs/adr/2026-12-21-0123-open-cards-live-only-in-the-page.md), so a stored set goes.
+      for (const k of old.filter((k) => /^(site:[\w-]+:)?openItems$/.test(k))) localStorage.removeItem(k);
+      for (const k of old.filter((k) => /^(wave|lanes|draft:ask|foldOpen:.+)$/.test(k))) {
         if (localStorage.getItem(keyOf(k)) != null) continue;
         localStorage.setItem(keyOf(k), localStorage.getItem(k));
         localStorage.removeItem(k);
@@ -46,14 +47,6 @@ window.BoardView = (function () {
       get(k, d) { try { const v = localStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
       set(k, v) { try { localStorage.setItem(keyOf(k), JSON.stringify(v)); } catch {} },
       remove(k) { try { localStorage.removeItem(keyOf(k)); } catch {} },
-      // Writes only this card's key into the stored openItems, so another tab's open cards survive this tab's toggle.
-      setOpen(key, open) {
-        try {
-          const keys = new Set(JSON.parse(localStorage.getItem(keyOf('openItems')) ?? '[]'));
-          if (open) keys.add(key); else keys.delete(key);
-          localStorage.setItem(keyOf('openItems'), JSON.stringify([...keys]));
-        } catch {}
-      },
     };
   }
 
@@ -138,11 +131,10 @@ window.BoardView = (function () {
     const state = {
       board: null,
       fresh: null,
-      openItems: new Set(store.get('openItems', [])),
+      // The open cards, by key.
+      openItems: new Set(place?.openItems),
       // Each card's lane as last drawn, to see which cards moved.
       laneOf: new Map(),
-      // The cards open when the page loaded: Done hides those past their cap until the owner opens one in this page.
-      restored: new Set(place ? place.restored : store.get('openItems', [])),
       threadCache: new Map(),
       // Each card's notes by key, which the board's sync keeps (app-reader.js takeNotes, fillNotes).
       notesCache: new Map(),
@@ -167,7 +159,7 @@ window.BoardView = (function () {
       if (B.alive()) return;
       begin();
       // Copies, as a fetch the left board still has out fills its own.
-      keep(() => ({ restored: [...state.restored], found: { ...state.found, cards: [...state.found.cards] },
+      keep(() => ({ openItems: [...state.openItems], found: { ...state.found, cards: [...state.found.cards] },
         archived: { ...state.archived, cards: [...state.archived.cards], linked: [...state.archived.linked] } }));
       B.drafts = BoardDrafts.create(B);
       // The questions' unsent picks and notes (ui-questions.js questionDrafts) save as a box loses focus and as the page hides.
@@ -233,14 +225,13 @@ window.BoardView = (function () {
         if (named) named.nodeValue = d.title; else title.insertAdjacentHTML('afterbegin', BoardUI.esc(d.title));
       }
       if (d.title && document.title !== d.title) document.title = d.title;
-      // An open card that changed lane since the last paint closes in its new lane, and the board forgets it as open,
+      // An open card that changed lane since the last paint closes in its new lane, and leaves state.openItems,
       // before steady picks its anchor, so the page keeps on a card still where it was.
       // A card whose thread's box has focus stays open, Done included, and the page follows the box (steady anchors the
       // field typed in; docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md).
       const typing = document.activeElement?.closest?.('form[data-reply]')?.dataset.reply;
       const moved = new Set(items.filter((i) => i.key !== typing && state.openItems.has(i.key) && state.laneOf.get(i.key) !== undefined && state.laneOf.get(i.key) !== i.lane).map((i) => i.key));
       for (const key of moved) state.openItems.delete(key);
-      for (const key of moved) store.setOpen(key, false);
       state.laneOf = new Map(items.map((i) => [i.key, i.lane]));
       steady(() => {
         B.renderHeader(d);
@@ -353,7 +344,6 @@ window.BoardView = (function () {
         return;
       }
       state.openItems.add(it.key);
-      state.restored.delete(it.key);
       const s = store.get('lanes', {}); s[it.lane] = true; store.set('lanes', s);
       render();
       const el = $(`details.item[data-key="${CSS.escape(it.key)}"]`);

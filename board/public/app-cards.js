@@ -401,8 +401,8 @@ BoardView.part((B) => {
     drawn = true;
   }
 
-  // A card the owner opens is the URL's selected card. A card restored open on load fires toggle too, so the tap is
-  // what counts, not the toggle.
+  // A card the owner opens is the URL's selected card. A card drawn open fires toggle too, so the tap is what counts,
+  // not the toggle.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
     if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-confirm]')) return;
@@ -417,7 +417,6 @@ BoardView.part((B) => {
     const key = el.dataset.key;
     if (el.open) {
       state.openItems.add(key);
-      state.restored.delete(key);
       const it = state.board.items.find((i) => i.key === key) || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
       markSeen(it);
       B.renderBanner(state.board);
@@ -431,7 +430,6 @@ BoardView.part((B) => {
       // Collapsing the card the URL selects drops its selectedCard, so a reload doesn't reopen it.
       if (AppRouter.fragmentOf(location.hash).selectedCard === key) B.saveFragment({ selectedCard: null });
     }
-    store.setOpen(key, el.open);
   }, true);
 
   B.on(B.root, 'click', async (ev) => {

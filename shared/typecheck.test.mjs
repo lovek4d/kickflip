@@ -89,7 +89,7 @@ const CEILINGS = {
   'board/manual-clock.mjs': 1,
   'board/mcp.mjs': 1,
   'board/migration-ledger.test.mjs': 9,
-  'board/open-across-reload.test.mjs': 21,
+  'board/open-cards.test.mjs': 13,
   'board/open-items-order.test.mjs': 1,
   'board/outside-deps.test.mjs': 2,
   'board/outside-posts.test.mjs': 12,

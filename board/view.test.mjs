@@ -2285,8 +2285,8 @@ test("a patch carries the lines added to a card's thread since the page's number
 
 // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: only a whole board's load fetches the open threads beside it.
 test("an open card's thread that answers before its whole board waits for that board to land, so a Created ticket line and the ticket badge draw together", async () => {
-  const page = fakePage(memoryStorage([['site:board-a:openItems', JSON.stringify(['hub/T-2'])]]).localStorage);
-  const site = 'https://mac.ts.net/board-a';
+  const page = fakePage(memoryStorage().localStorage);
+  const site ='https://mac.ts.net/board-a';
   const item = (ticket) => ({ key: 'hub/T-2', id: 'T-2', ref: ticket || 'T-2', ticket: ticket ? { id: ticket } : null, lane: 'todo', title: 'Two', kind: 'work' });
   const boardOf = (version, ticket) => ({ title: 'A', version, generatedAt: `2026-11-12T23:3${version}:00.000Z`, items: [item(ticket)], files: [], needs: [], answers: [], owner: [], ownerTopics: [] });
   const made = [{ ts: '2026-11-12T23:34:09.229Z', who: 'claude', kind: 'hub', line: 'ticket-made', mark: 'Created ticket', words: 'Created ticket', card: 'hub/T-2', text: 'Created ticket #631', link: '#selectedCard=hub%2FT-2' }];
@@ -2301,6 +2301,7 @@ test("an open card's thread that answers before its whole board waits for that b
   };
   const view = page.win.BoardView.create(new page.El(), site);
   view.mount();
+  view.B.state.openItems.add('hub/T-2');
   const loading = drain(() => view.B.state.board?.version === 2, 'the board lands');
   await drain(() => threadAnswered, 'the thread answered');
   await new Promise((resolve) => setImmediate(resolve));
@@ -2327,7 +2328,7 @@ test("where IndexedDB refuses or is missing, the board view loads the whole boar
 });
 
 test("two boards' stores never share a key: the old shared keys move to the first board opened, a New task draft among them, and a card's old draft keeps its key", () => {
-  const { storage, localStorage } = memoryStorage([['draft:ask', JSON.stringify('old draft')], ['openItems', JSON.stringify(['w/A1'])], ['draft:w/A1', JSON.stringify('a reply')]]);
+  const { storage, localStorage } = memoryStorage([['draft:ask', JSON.stringify('old draft')], ['lanes', JSON.stringify({ done: true })], ['draft:w/A1', JSON.stringify('a reply')]]);
   const page = fakePage(localStorage);
   const open = (route) => {
     const root = new page.El();
@@ -2337,11 +2338,10 @@ test("two boards' stores never share a key: the old shared keys move to the firs
   };
   const a = open('board-a');
   const b = open('board-b');
-  assert.deepEqual([a.store.get('draft:ask'), JSON.parse(JSON.stringify(a.store.get('openItems')))], ['old draft', ['w/A1']]);
-  assert.deepEqual([b.store.get('draft:ask', null), b.store.get('openItems', null)], [null, null]);
+  assert.deepEqual([a.store.get('draft:ask'), JSON.parse(JSON.stringify(a.store.get('lanes')))], ['old draft', { done: true }]);
+  assert.deepEqual([b.store.get('draft:ask', null), b.store.get('lanes', null)], [null, null]);
 
-  for (const { root } of [a, b]) page.fire(root, 'toggle', { target: { matches: (s) => s === 'details.item', dataset: { key: 'w/A2' }, open: false } });
-  for (const { view } of [a, b]) view.unmount();
+  for (const { view, store } of [a, b]) { store.set('lanes', {}); view.unmount(); }
 
   const keys = [...storage.keys()].filter((k) => k !== 'draft:w/A1');
   const of = (route) => keys.filter((k) => k.startsWith(`site:${route}:`));
@@ -4012,7 +4012,7 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
 // streaming: {open}, the shell's change stream as the view reads it (BoardView.create's streaming), or null for a board
 // outside the shell.
 function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, threads, notes = undefined, confirm = false, realDialogs = false, send = null, width = 390, streaming = null, pause = null, restart = null }) {
-  const { storage, localStorage } = memoryStorage([['site:board-a:openItems', JSON.stringify(open)], ...stored]);
+  const { storage, localStorage } = memoryStorage(stored);
   const page = fakePage(localStorage);
   page.win.innerWidth = width;
   const { Element } = miniDom(page.Target, page.win.document);
@@ -4068,6 +4068,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   let signalled = null;
   const view = page.win.BoardView.create(root, 'https://mac.ts.net/board-a', { signal: (fn) => { signalled = fn; return () => {}; }, ...(streaming ? { streaming: () => streaming.open } : {}), ...(pause ? { pause: () => pause.now } : {}), ...(restart ? { restart: () => restart.now } : {}) });
   view.mount();
+  // open: the cards the owner has already opened in this page.
+  for (const key of open) view.B.state.openItems.add(key);
   // The board filter starts with every box checked; filter names the unchecked ones the owner already set.
   if (filter) view.B.state.boardFilter = filter;
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
@@ -6006,7 +6008,7 @@ test("a link to a task still in New opens its row in the New strip, tinted, and 
   await follow('#selectedCard=w%2Fa1');
   const row = b.root.querySelector('#newStrip .new-entry[data-new="a1"]');
   assert.deepEqual([scrolled, row.classList.contains('tint')], [['new:a1'], true]);
-  assert.equal(JSON.parse(b.storage.get('site:board-a:openItems') || '[]').includes('w/a1'), false, 'no card opens for it');
+  assert.equal(b.view.B.state.openItems.has('w/a1'), false, 'no card opens for it');
   scrolled.length = 0;
   await b.change({ board: boardOf([{ ...newAsk('a1', '2026-10-30T09:00:00.000Z'), isNew: false, phase: 'grilling' }, workCard('T1')]) });
   await follow('#selectedCard=w%2FT1');
@@ -6878,8 +6880,8 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   // shapes), so the line is shorter here; the real .mark is a fixed 18x12 box, so the line's pixel height is the same.
   // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
   // the open card's Tags, Related to and Blocked by rows (each its dt, dd and add chip) 6px more each.
-  assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, b.page.win.localStorage.getItem('site:board-a:openItems'), view.scrolls],
-    ['done', false, '[]', [-122]]);
+  assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems], view.scrolls],
+    ['done', false, [], [-122]]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };
@@ -6918,7 +6920,7 @@ test("Done tapped with the card's thread field focused moves the card to Done st
   b.page.fire(b.root, 'submit', { target: card().querySelector('form[data-reply="w/a1"]'), submitter: card().querySelector('form[data-reply="w/a1"] [data-confirm="finish"]') });
   await b.settle();
   await b.change({ board });
-  assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, b.page.win.localStorage.getItem('site:board-a:openItems')], ['done', true, '["w/a1"]']);
+  assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems]], ['done', true, ['w/a1']]);
 });
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
@@ -7726,7 +7728,7 @@ test("switching to another board through the sidebar and back returns to the pag
     const body = u.pathname.endsWith('/api/board') ? boardOf([askCard('a1', 'progress'), askCard('b1', 'progress'), newAsk('n1', '2026-10-30T09:00:00.000Z', 'waiting', 'Fix the header')]) : threads[u.searchParams.get('key')] || [];
     return { ok: true, json: async () => structuredClone(body) };
   };
-  const storage = memoryStorage([['site:shop:openItems', JSON.stringify(['w/a1', 'w/b1'])]]);
+  const storage = memoryStorage();
   const { win, doc, page, tap } = await shellPage('/shop/', { fetch, storage, realBoards: true });
   let desktop = true;
   win.matchMedia = (query) => Object.assign(new page.Target(), { matches: query === '(hover: hover) and (pointer: fine)' && desktop });
@@ -7746,6 +7748,12 @@ test("switching to another board through the sidebar and back returns to the pag
   const focused = (el) => (el?.closest('form[data-reply]') ? 'reply' : null);
   const shown = () => [win.location.pathname, win.scrollY, focused(doc.activeElement)];
 
+  for (const key of ['w/a1', 'w/b1']) {
+    const card = $(`details.item[data-key="${key}"]`);
+    card.open = true;
+    page.fire(card.closest('.view-board'), 'toggle', { target: card });
+  }
+  await settle();
   page.fire(doc.querySelector('.view-board'), 'click', { target: $('[data-thread="w/b1"] [data-thread-more]') });
   assert.deepEqual(lines(), ['Line 1', 'Line 2', 'Line 3', 'Line 4', 'Line 5']);
   const reply = () => $('form[data-reply="w/a1"] textarea');
@@ -7952,7 +7960,8 @@ test('each sheet open as the board is left is open again on the return, over the
   const main = { kind: 'web', state: 'failed', log: ['stopped'], slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' };
   const shop = { ...boardOf([workCard('A1', { holdable: true })]), main, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }], links: [], arch: { repo: 'org/shop', last: null, waits: null },
     orchestratorWaits: [{ key: 'w/A1', ref: 'A1', what: 'reply', kind: 'reply', since: new Date(NOW - 60_000).toISOString(), at: new Date(NOW - 60_000).toISOString() }] };
-  const s = await twoBoards({ shop, stored: [['site:shop:openItems', JSON.stringify(['w/A1'])]] });
+  const s = await twoBoards({ shop });
+  await s.toggle(s.$('details.item[data-key="w/A1"]'), true);
   const button = (attrs) => { const b = s.doc.createElement('button'); for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v); return b; };
   // A button the board draws only in some states, put where it draws it.
   const press = async (host, attrs, on = host) => { const b = host.appendChild(button(attrs)); s.page.fire(on, 'click', { target: b }); await s.settle(); b.remove(); };
@@ -7996,7 +8005,8 @@ test('each sheet open as the board is left is open again on the return, over the
 
 test("a Block sheet opened from the thread box still sends the box's text after a switch away and back", async () => {
   const shop = { ...boardOf([workCard('P1', { lane: 'progress', holdable: true })]), holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }] };
-  const s = await twoBoards({ shop, stored: [['site:shop:openItems', JSON.stringify(['w/P1'])], ['site:shop:lanes', JSON.stringify({ progress: true })]] });
+  const s = await twoBoards({ shop, stored: [['site:shop:lanes', JSON.stringify({ progress: true })]] });
+  await s.toggle(s.$('details.item[data-key="w/P1"]'), true);
   const box = () => s.$('form[data-reply="w/P1"] textarea');
   box().value = 'pausing';
   s.page.fire(s.root(), 'input', { target: box() });
@@ -8185,7 +8195,7 @@ test('answered asks sit in the one Done list among the work cards by time, 10 sh
   const work = Array.from({ length: 12 }, (_, n) => workCard(`D${n}`, { lane: 'done', sortAt: day(2 * n) }));
   const asks = Array.from({ length: 11 }, (_, n) => ({ ...askCard(`a${n}`, 'done'), sortAt: day(2 * n + 1) }));
   const all = [...work, ...asks].sort((x, y) => y.sortAt.localeCompare(x.sortAt));
-  const b = boardOnDom({ open: ['w/a10'], board: boardOf([...work, ...asks]), threads: {} });
+  const b = boardOnDom({ board: boardOf([...work, ...asks]), threads: {} });
   await b.settle();
   const lane = (id) => b.root.querySelector(`#lanes details.lane[data-lane="${id}"]`);
   const keys = (id) => lane(id).querySelectorAll('details.item').map((el) => el.dataset.key);
@@ -8205,23 +8215,28 @@ test('answered asks sit in the one Done list among the work cards by time, 10 sh
   assert.deepEqual([keys('done'), more('done')], [all.map((c) => c.key), null]);
 });
 
-test('a Done card open from before a reload and past the first 10 comes in collapsed when Show more loads it, and a card opened this visit stays open', async () => {
+test('a Done card the owner has open past the first 10 stays shown', async () => {
   const day = (n) => `2026-10-${String(30 - n).padStart(2, '0')}T08:00:00.000Z`;
   const work = Array.from({ length: 25 }, (_, n) => workCard(`D${n}`, { lane: 'done', sortAt: day(n) }));
-  const b = boardOnDom({ open: ['w/D3', 'w/D15'], board: boardOf(work), threads: {} });
+  const b = boardOnDom({ open: ['w/D15'], board: boardOf(work), threads: {} });
   await b.settle();
-  const lane = () => b.root.querySelector('#lanes details.lane[data-lane="done"]');
-  const card = (id) => lane().querySelector(`details.item[data-key="w/${id}"]`);
-  const more = () => lane().querySelector('[data-lane-more]');
-  assert.deepEqual([card('D3').open, card('D15')], [true, null]);
-  b.page.fire(b.root, 'click', { target: more() });
-  await b.settle();
-  assert.deepEqual([card('D3').open, card('D15').open, b.page.win.localStorage.getItem('site:board-a:openItems')], [true, false, '["w/D3"]']);
-  card('D12').open = true;
-  b.page.fire(card('D12'), 'toggle');
-  b.page.fire(b.root, 'click', { target: more() });
-  await b.settle();
-  assert.deepEqual([card('D12').open, card('D15').open, card('D22').open], [true, false, false]);
+  const lane = b.root.querySelector('#lanes details.lane[data-lane="done"]');
+  assert.deepEqual([lane.querySelectorAll('details.item').length, lane.querySelector('details.item[data-key="w/D15"]').open], [16, true]);
+});
+
+// docs/adr/2026-12-21-0123-open-cards-live-only-in-the-page.md
+test('a fresh load opens every task collapsed and forgets the stored open set, a link opens only its task, and a board switch and back keeps what was opened', async () => {
+  const shop = boardOf([workCard('A1'), workCard('A2'), workCard('A3')]);
+  const open = (s) => s.root().querySelectorAll('#lanes details.item').filter((el) => el.hasAttribute('open')).map((el) => el.dataset.key);
+  const stored = () => [['site:shop:openItems', JSON.stringify(['w/A1'])], ['site:shop:lanes', JSON.stringify({ todo: true })]];
+  const s = await twoBoards({ shop, stored: stored() });
+  assert.deepEqual([open(s), s.win.localStorage.getItem('site:shop:openItems')], [[], null]);
+
+  const linked = await twoBoards({ shop, path: '/shop/#selectedCard=w%2FA2', stored: stored() });
+  assert.deepEqual(open(linked), ['w/A2']);
+  await linked.toggle(linked.$('details.item[data-key="w/A3"]'), true);
+  await linked.away();
+  assert.deepEqual(open(linked), ['w/A2', 'w/A3']);
 });
 
 test("a finished wave's cards sit in Done's one newest-first list, and Done draws no fold", async () => {
@@ -10797,7 +10812,7 @@ test('an open card whose lane changes in a repaint comes back closed and forgott
   await b.change({ board: { ...boardOf([workCard('A1', { lane: 'progress' }), workCard('A2', { lane: 'todo' })]), version: 'v2' } });
   await b.settle();
   assert.deepEqual([lane('A1'), card('A1').open, lane('A2'), card('A2').open], ['progress', false, 'todo', true]);
-  assert.equal(b.page.win.localStorage.getItem('site:board-a:openItems'), '["w/A2"]');
+  assert.deepEqual([...b.view.B.state.openItems], ['w/A2']);
   assert.equal(b.page.win.location.hash, '#selectedCard=w%2FA1');
   card('A1').open = true;
   b.page.fire(b.root, 'toggle', { target: card('A1') });

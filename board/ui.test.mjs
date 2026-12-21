@@ -1249,7 +1249,7 @@ test("collapsing the card the URL selects drops its selectedCard; collapsing any
   const saved = [];
   const handlers = {};
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on: (_, type, fn) => { (handlers[type] ||= []).push(fn); }, later() {}, root: {},
-    store: { set() {}, setOpen() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '',
+    store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '',
     links: (key) => app.BoardUI.linkContext([], key), saveFragment: (changes) => saved.push(changes) };
   app.BoardView = { part: (fn) => fn(B) };
   app.AppRouter = { fragmentOf: () => ({ selectedCard: 'w/A' }) };

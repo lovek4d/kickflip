@@ -11,8 +11,9 @@ of view state comes with a test that leaves the board and returns.
 
 - **Search, tag and Linked chain** come back with their bar or banner, and the archive's matches with them. A search left
   before its first matches came asks for them again.
-- **Done** keeps its Show more taps, the archive pages loaded, and which open cards date from before a reload, so a card
-  opened since stays shown past the cap. The right pane's Done today rows and the open Auto Review PRs are kept too.
+- **Open cards** come back open ([Open cards live only in the page](2026-12-21-0123-open-cards-live-only-in-the-page.md)).
+- **Done** keeps its Show more taps and the archive pages loaded, and an open card stays shown past the cap. The right
+  pane's Done today rows and the open Auto Review PRs are kept too.
 - **Folds** are remembered page-wide (ui.js `openDetails`), now by board, so one board's fold never opens another's. A lane
   is left out: its open state is the board's stored `lanes`, and a repaint reads it from the markup.
 - **Every sheet** of the board's own markup reopens, in stack order, as in
@@ -23,7 +24,7 @@ of view state comes with a test that leaves the board and returns.
   nothing about the filter and don't scroll to the card. A fresh link, from a tap or a notification, still opens and lands
   on its card, and asks to reset the filters when they hide it. The shell tells the two apart by how the view was reached.
 
-A reload still starts fresh, but for what the board stores (open cards, lanes).
+A reload still starts fresh, but for what the board stores (lanes).
 
 Storing the place in localStorage was rejected: a reload is the owner's way to start fresh, and a tab opened later would
 inherit another's search.

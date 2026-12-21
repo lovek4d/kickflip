@@ -15,22 +15,18 @@ BoardView.part((B) => {
   const cardsHtml = (cards) => cards.map((it) => B.card(it)).join('');
   // docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md
   // A capped lane shows STEP cards, and each Show more tap adds STEP more, kept in memory per lane and over a switch to
-  // another board and back. A card the owner opened in this page stays shown past the cap; one open from before a reload does not (state.restored), and when Show more reaches one past the first STEP it comes in collapsed. Show more says how many are left (docs/adr/2026-10-29-1639-lists-never-cut-silently.md).
+  // another board and back. An open card stays shown past the cap. Show more says how many are left
+  // (docs/adr/2026-10-29-1639-lists-never-cut-silently.md).
   // older is how many cards wait past `cards` in the archive; the tap that would show past `cards` fetches them first.
   const STEP = 10;
   const moreTaps = new Map(B.place?.lanes.moreTaps);
   function shownCount(laneId, cards) {
-    const lastOpen = cards.findLastIndex((it) => state.openItems.has(it.key) && !state.restored.has(it.key));
+    const lastOpen = cards.findLastIndex((it) => state.openItems.has(it.key));
     return Math.max(STEP * (1 + (moreTaps.get(laneId) || 0)), lastOpen + 1);
   }
   function cappedRows(laneId, cards, older = 0) {
     const shown = shownCount(laneId, cards);
     const left = Math.max(0, cards.length - shown);
-    // A card open from before a reload that Show more reaches past the first STEP comes in collapsed.
-    const closed = cards.slice(STEP, shown).filter((it) => state.restored.has(it.key) && state.openItems.has(it.key));
-    if (closed.length) {
-      for (const it of closed) { state.openItems.delete(it.key); store.setOpen(it.key, false); }
-    }
     const n = left + (older || 0);
     const words = `${n} older task${n === 1 ? '' : 's'}`;
     const fetches = older !== 0 && shown + STEP > cards.length;
@@ -282,22 +278,6 @@ BoardView.part((B) => {
       }
       moreTaps.set(more.dataset.laneMore, (moreTaps.get(more.dataset.laneMore) || 0) + 1);
       B.render();
-    }
-  });
-
-  // Another tab's toggle: this tab's open cards follow the stored set. A card Done shows past its first STEP joins
-  // state.restored, collapsed, so it never stretches Done past its cap.
-  B.on(window, 'storage', (ev) => {
-    if (ev.key !== `site:${B.route}:openItems`) return;
-    const next = new Set(JSON.parse(ev.newValue ?? '[]'));
-    const changed = [...next].filter((k) => !state.openItems.has(k)).concat([...state.openItems].filter((k) => !next.has(k)));
-    state.openItems = next;
-    for (const key of changed) {
-      const el = B.root.querySelector(`details.item[data-key="${CSS.escape(key)}"]`);
-      if (!el) continue;
-      const lane = el.closest('details.lane');
-      if (next.has(key) && lane?.dataset.lane === 'done' && [...lane.querySelectorAll('details.item')].indexOf(el) >= STEP) { state.restored.add(key); continue; }
-      el.open = next.has(key);
     }
   });
 
