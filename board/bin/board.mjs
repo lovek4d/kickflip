@@ -336,6 +336,10 @@ ${ITEM_USAGE}
       user. Pass "" to clear it
   settings set build-target <target>|default   the script the hub runs for each task and main: build-<target>, or
       build with default (unset). Board Settings' Build target picks it
+  settings set release-status on|off   on: the board's release script, the repo's or kickflip's, has a status step,
+      which the hub runs on each check to read a landed release's state, in place of GitHub's tag runs and npm. off
+      (the default): it is never run with status. Turn it on only once the script that has status is on main or saved
+      with script set, and off when it loses it: a script without the step may take status for ship
   script show <name>   prints the board's kickflip-held script <name>: build, build-<target>, release or test
   script set <name> --file <script>|-   replaces the board's kickflip-held script <name> with the file, mode 0700,
       which from then on runs over the repo's .kickflip/<name>, one copy for every task and main, in the run's

@@ -136,14 +136,16 @@ export const storedTickets = (value) => { try { return value ? ticketSource(valu
 // (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md), and test_minutes_land and
 // test_minutes_nightly, the minutes its test script runs in a land, a PR push or `board.mjs test`, and in the nightly
 // suite, each absent for Hub settings' Test time limit
-// ([A board sets its own test script limits](../docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md)).
+// ([A board sets its own test script limits](../docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md)),
+// and release_status, that its release script has a status step, absent when it is off
+// ([A release script reports its release's state](../docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md)).
 export const settingsOf = (cfg, board, defaults = readBoardDefaults()) => {
   const tickets = storedTickets(cfg?.tickets);
   const auto = (k) => (boardDefaultValue(k, cfg?.[k]) ? cfg[k] : defaults[k]);
   return { auto_merge: auto('auto_merge'), auto_build: auto('auto_build'), auto_review: auto('auto_review'),
     stage_splits: auto('stage_splits'), auto_close: auto('auto_close'), auto_implement: auto('auto_implement'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: board?.hub ? cfg?.prs === true : cfg?.prs !== false,
     ...(tickets ? { tickets } : {}), ...(validGithubLogin(cfg?.github_login) ? { github_login: cfg.github_login } : {}),
-    ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}),
+    ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}), ...(cfg?.release_status === true ? { release_status: true } : {}),
     ...Object.fromEntries(TEST_MINUTES_KEYS.filter((k) => validMinutes(cfg?.[k])).map((k) => [k, cfg[k]])) };
 };
 const TEST_MINUTES_KEYS = ['test_minutes_land', 'test_minutes_nightly'];
@@ -240,11 +242,11 @@ export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.l
 
 // changes {auto_merge?: boolean | null, auto_build?: boolean | null, auto_review?: boolean | null, stage_splits?: boolean | null, auto_close?: boolean | null, auto_implement?: boolean | null,
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
-// linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, build_target?: target | null, test_minutes_land?: minutes | null, test_minutes_nightly?: minutes | null} → {file, settings, changed}; changed lists the keys whose value moved.
+// linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, release_status?: boolean, build_target?: target | null, test_minutes_land?: minutes | null, test_minutes_nightly?: minutes | null} → {file, settings, changed}; changed lists the keys whose value moved.
 // PRs off on a board on GitHub that builds from its shared clone needs its Push main switch on, since each land there
 // then pushes main (permissions.mjs pushMain).
 export async function saveBoardSettings(site, changes) {
-  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'auto_close', 'auto_implement', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target', ...TEST_MINUTES_KEYS], 'the settings');
+  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'auto_close', 'auto_implement', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'release_status', 'build_target', ...TEST_MINUTES_KEYS], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
   changes = { ...changes };
   for (const [k, v] of Object.entries(changes)) {
@@ -303,7 +305,7 @@ export async function fallBackFromLinear() {
 export async function setBoardSetting(site, name, value) {
   const key = String(name).replace(/-/g, '_');
   if (AUTONOMOUS_KEYS.includes(key)) fail(`${name} is an Autonomous switch, which only the owner changes, in Board settings' Overrides or Hub settings' Autonomous`);
-  const names = ['pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'github_login', 'tickets', 'build_target', ...TEST_MINUTES_KEYS];
+  const names = ['pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'github_login', 'tickets', 'release_status', 'build_target', ...TEST_MINUTES_KEYS];
   if (!names.includes(key)) fail(`no board setting "${name}"; settings are ${names.map((k) => k.replace(/_/g, '-')).join(', ')}`);
   if (key === 'tickets') {
     let tickets;

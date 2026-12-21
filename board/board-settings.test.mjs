@@ -393,12 +393,14 @@ test("settings prints the board's settings as JSON, off when absent, and setting
   const cfg = () => read(site('orch', 'board.json'));
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', rules: [{ id: 'r1', text: 'Ask first', by: 'owner', at: 'x' }] });
   assert.deepEqual(await board('settings', '--site', 'orch'), { code: 0, out: '{"auto_merge":false,"auto_build":false,"auto_review":false,"stage_splits":true,"auto_close":false,"auto_implement":false,"pull_issues":"off","linear_mirror":false,"skip_draft":false,"prs":true}\n', err: '' });
-  // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md
-  for (const name of ['skip-draft']) {
+  // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md,
+  // docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md
+  for (const name of ['skip-draft', 'release-status']) {
     const before = cfg();
     for (const value of ['on', 'off']) {
       assert.deepEqual(await board('settings', 'set', name, value, '--site', 'orch'), { code: 0, out: `${name} ${value}\n`, err: '' });
       assert.deepEqual(cfg(), { ...before, [name.replace('-', '_')]: value === 'on' });
+      assert.equal(JSON.parse((await board('settings', '--site', 'orch')).out)[name.replace('-', '_')] === true, value === 'on');
     }
   }
 

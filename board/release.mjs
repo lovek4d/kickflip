@@ -5,7 +5,13 @@
 // box is on. The script is the board's site's scripts/release when it holds one, else the commit's executable
 // `.kickflip/release` (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
 // Land has no release of its own: a release on a board with no script is refused.
+// On a board whose release-status setting is on, the script also takes `<release> status <version> <commit>`, which the
+// hub's release watch runs to learn the landed release's state
+// (docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md).
+import fs from 'node:fs';
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { execArgv } from '../shared/owner-check.mjs';
 import { BoardError } from './checks.mjs';
 import { releaseVersion } from './commit-message.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf, scriptShownOf } from './build-script.mjs';
@@ -43,6 +49,32 @@ function runScript(site, dir, verb, version, commit) {
   if (r.error) return { ok: false, output: [`${shown} ${verb} could not run: ${r.error.message}`, printed].filter(Boolean).join('\n') };
   if (r.status !== 0) return { ok: false, output: [`${shown} ${verb} exited ${r.status ?? r.signal}`, printed].filter(Boolean).join('\n') };
   return { ok: true, output: printed };
+}
+
+// The states a script reports. A card's fourth, untagged, is the land's to write.
+const REPORTED_STATES = ['publishing', 'published', 'failed'];
+
+// Whether the board's release script has a status step: board.json release_status, set by `board.mjs settings set
+// release-status on`. Off, the script is never run with status: one whose last branch is ship would ship.
+export const reportsStatus = (site) => JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8')).release_status === true;
+
+// Runs `<release> status <version> <commit>` in dir. exec: execArgv, or a test's stand-in.
+// → {state, url?, failure?}, the one JSON line it printed; throws when the script can't run, exits non-zero or prints
+// anything else.
+export async function releaseStatus(site, dir, version, commit, { exec = execArgv } = {}) {
+  const file = scriptFileOf(site, 'release', dir);
+  const shown = scriptShownOf(site, 'release');
+  const invalid = buildScriptError(file);
+  if (invalid) fail(invalid.replace(/^Build script/, shown));
+  const printed = (await exec(file, ['status', version, commit], { cwd: dir })).trim();
+  if (!printed) fail(`${shown} status printed nothing`);
+  let said;
+  try { said = JSON.parse(printed); } catch { fail(`${shown} status printed no JSON line: ${printed.slice(0, 200)}`); }
+  if (!REPORTED_STATES.includes(said?.state)) fail(`${shown} status printed no state of ${REPORTED_STATES.join(', ')}: ${printed.slice(0, 200)}`);
+  const { state, url, failure } = said;
+  if (url != null && !(typeof url === 'string' && /^https?:\/\//.test(url))) fail(`${shown} status printed a url that isn't a web address: ${url}`);
+  if (failure != null && typeof failure !== 'string') fail(`${shown} status printed a failure that isn't text: ${JSON.stringify(failure)}`);
+  return { state, ...(url ? { url } : {}), ...(state === 'failed' && failure ? { failure } : {}) };
 }
 
 // Before landing commit, checked out in dir: refuses a release on a board with no script, or one its script refuses.

@@ -118,15 +118,16 @@ export function runCheck({ name, args }, { since, exec = execArgv, fetchImpl = f
 
 // No shell: the command and its arguments go to execFile as they are, gh through GitHub's limit gate (shared/gh.mjs). A
 // non-zero exit throws its stderr's first line, with stdout and stderr on the error. The hub's release watch runs its
-// gh and npm reads through it too (hub/release-watch.mjs).
-export async function execArgv(cmd, args) {
+// gh and npm reads and a release script's status through it too (hub/release-watch.mjs), the script in its checkout, cwd.
+/** @param {string} cmd @param {string[]} args @param {{cwd?: string}} [options] */
+export async function execArgv(cmd, args, { cwd } = {}) {
   if (cmd === 'gh') {
     const r = await gh(args, { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status === 0) return r.stdout;
     throw Object.assign(new Error(`gh ${args[0]} failed: ${r.stderr.trim().split('\n').find(Boolean) || `exit ${r.status}`}`), { stdout: r.stdout, stderr: r.stderr });
   }
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: 60_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, timeout: 60_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout);
       const said = String(stderr || '').trim().split('\n').find(Boolean)?.replace(/^npm error /, '');
       reject(Object.assign(new Error(`${cmd} ${args[0]} failed: ${said || err.message}`), { stdout, stderr }));

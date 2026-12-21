@@ -150,6 +150,13 @@ test("a broken owner-step check says to fix or drop it and write one thread line
   assert.equal(ON_CARD['owner-check-broken']('A1', event('owner-check-broken', { key: 'w/A1', error: 'no such repo' })), "A1's owner-step check can't run: no such repo; fix it with item set --check, or drop it with --check \"\", and write one thread line saying which");
 });
 
+// docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md
+test("a failed release's line gives its reason, and its link when it has one", () => {
+  const line = (data) => ON_CARD['release-failed']('A1', event('release-failed', { key: 'w/A1', version: '3.0.0', ...data }));
+  assert.equal(line({ failure: 'App Review rejected it' }), "A1's release 3.0.0 failed: App Review rejected it. Fix it and ship a patch release; if it publishes after all, its card says so");
+  assert.equal(line({ url: 'https://x.dev/1' }), "A1's release 3.0.0 failed (https://x.dev/1). Fix it and ship a patch release; if it publishes after all, its card says so");
+});
+
 // docs/adr/2026-12-11-1700-the-nightly-suite-tells-a-board-its-main-passed.md
 test("the nightly suite's pass wakes the session, which acts on it only under a board rule", () => {
   const e = event('suite-passed', { key: 'w/A1', sha: 'abc1234', night: '2026-12-11' });

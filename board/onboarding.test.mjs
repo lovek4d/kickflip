@@ -64,6 +64,8 @@ test("each script's task carries its contract and what to do", () => {
   assert.match(build.notes, /set this board's Build target/);
   assert.match(release.notes, /`<release> check <version> <commit>` before landing/);
   assert.match(release.notes, /`<release> ship <version> <commit>` once main reached origin, while the board's Run release script box is on/);
+  assert.match(release.notes, /`<release> status <version> <commit>` on each of the hub's checks/);
+  assert.match(release.notes, /`board\.mjs settings set release-status on`/);
   for (const { notes } of [testTask, build, release]) assert.match(notes, /overrides the repo's/);
 });
 

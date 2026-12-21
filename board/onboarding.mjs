@@ -48,11 +48,13 @@ const RELEASE_PART = `### Release script
 A release task is one whose commit subject is \`chore(release): <version>\`. When the board has a release script, the board's \`release\` in kickflip, which overrides the repo's \`.kickflip/release\`, land runs it for each release task, with no shell (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md):
 - \`<release> check <version> <commit>\` before landing: a non-zero exit refuses the land, and what it printed goes in the land's line.
 - \`<release> ship <version> <commit>\` once main reached origin, while the board's Run release script box is on: a non-zero exit says the release didn't ship, and the land stands.
+- \`<release> status <version> <commit>\` on each of the hub's checks until the release is published, in the checkout ship ran in: it only reads, within 60 seconds, and prints one JSON line, \`{"state": "publishing" | "published" | "failed", "url"?, "failure"?}\`, the url a web address to follow it at and the failure why it failed. A non-zero exit leaves the task as it is. The hub runs it only while the board's release-status setting is on, \`board.mjs settings set release-status on\`, run once the script with status is on main or saved in kickflip; off, the default, it reads the tag's push runs on GitHub, and npm for a repo with a package.json name (docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md).
 - Like the build script, the file is a regular file, executable, writable by no one but its owner.
 
 What this task does:
 - Look at how the repo releases: a tag CI publishes from, a package registry, an app store, a deploy.
 - If it releases, write \`release\` whose check confirms the version is ready (the version in the repo's manifest at <commit>, the tag or release not taken) and whose ship does the release (for example, tags <commit> and pushes the tag).
+- If no GitHub workflow runs on the tag's push, give it status too, and have the orchestrator turn release-status on once it is in: without both the release task reads publishing for good.
 - If it has no release, say so and write no release script.
 `;
 

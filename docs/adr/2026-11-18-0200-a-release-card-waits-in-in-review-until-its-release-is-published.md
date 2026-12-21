@@ -1,5 +1,8 @@
 # A release card waits in In Review until its release is published
 
+Amended by [a release script reports its release's state](2026-12-21-0720-a-release-script-reports-its-releases-state.md):
+the watch reads the tag's runs and npm only while the board's release-status setting is off.
+
 Card #1005 (T-662). Owner (11/17): "Release failed? Should release tasks wait in in review until it is confirmed and
 then flag for user done?" #977 (release 0.19.0) went Done once its land passed and v0.19.0 was pushed. The tag's GitHub
 release run then failed at its tests, so nothing reached npm, and nothing on the board watched the run.

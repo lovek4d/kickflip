@@ -9,17 +9,20 @@ const home = tempDir('release-watch-');
 process.env.HOME = home;
 const { runReleaseWatch } = await import('./release-watch.mjs');
 const { firstFailingTest } = await import('../shared/ci-runs.mjs');
+const { execArgv } = await import('../shared/owner-check.mjs');
 
-// A board on GitHub repo o/r whose item file holds items, and an exec standing in for gh and npm: runs by tag gives
-// gh run list's JSON per tag, npm the versions npm view finds, logs gh run view --log-failed's text by run id.
-function releaseBoard(route, items) {
+// A board on GitHub repo o/r, or github's, whose item file holds items, and an exec standing in for gh and npm: runs by
+// tag gives gh run list's JSON per tag, npm the versions npm view finds, logs gh run view --log-failed's text by run id.
+// A board's own release script runs for real; status is the board's release-status setting.
+function releaseBoard(route, items, { github = 'o/r', status = false } = {}) {
   const dir = path.join(home, route);
   const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
-  write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: 'r' });
-  write(path.join(dir, 'data/items.json'), { repo: 'o/r', items });
+  write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: 'r', ...(status ? { release_status: true } : {}) });
+  write(path.join(dir, 'data/items.json'), { ...(github ? { repo: github } : {}), items });
   const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
   const world = { runs: {}, npm: [], logs: {}, calls: [] };
-  const exec = async (cmd, args) => {
+  const exec = async (cmd, args, options) => {
+    if (path.basename(cmd) === 'release') return execArgv(cmd, args, options);
     world.calls.push([cmd, ...args].join(' '));
     if (cmd === 'gh' && args[0] === 'run' && args[1] === 'list') return JSON.stringify(world.runs[args[args.indexOf('--branch') + 1]] || []);
     if (cmd === 'gh' && args[0] === 'run' && args[1] === 'view') return world.logs[args[2]] || '';
@@ -28,10 +31,11 @@ function releaseBoard(route, items) {
   };
   const itemFile = () => JSON.parse(fs.readFileSync(path.join(dir, 'data/items.json'), 'utf8'));
   return {
+    dir,
     world,
     watch: async () => {
       const failed = [];
-      await runReleaseWatch([{ route, dir, kind: 'board', github: 'o/r', files: [{ slug: 'r', itemFile: itemFile() }] }], failed, { exec });
+      await runReleaseWatch([{ route, dir, kind: 'board', github, files: [{ slug: 'r', itemFile: itemFile() }] }], failed, { exec });
       return failed;
     },
     item: (id) => itemFile().items.find((i) => i.id === id),
@@ -140,4 +144,110 @@ test('an untagged release stays untagged until its tag shows a run, then it is w
   await board.watch();
   assert.equal(board.item('U1').release.state, 'publishing');
   assert.deepEqual(board.thread('r/U1').map((l) => [l.line, l.text]), [['release-publishing', 'Release 0.20.0 publishing: its tag has a run']]);
+});
+
+// docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md
+// Writes a release script at file: it logs each run's folder and arguments, then prints what says() last set, or exits 1
+// saying why on stderr when that is {exit}.
+function releaseScript(file) {
+  const log = `${file}.log`, out = `${file}.out`, err = `${file}.err`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `#!/bin/sh\necho "$(pwd -P) $*" >> '${log}'\n[ -f '${err}' ] && { cat '${err}' >&2; exit 1; }\ncat '${out}'\n`);
+  fs.chmodSync(file, 0o700);
+  return {
+    says: (said) => {
+      fs.rmSync(err, { force: true });
+      if (said.exit) fs.writeFileSync(err, said.exit);
+      else fs.writeFileSync(out, typeof said === 'string' ? said : `${JSON.stringify(said)}\n`);
+    },
+    runs: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []),
+  };
+}
+const scripted = { version: '3.0.0', tag: 'v3.0.0', since: '2026-12-20T20:00:00Z' };
+
+test("a release script's status moves its card from publishing to published, reading no GitHub run, on a board with no GitHub repo too", async () => {
+  for (const [route, github] of [['status-gh', 'o/r'], ['status-plain', '']]) {
+    const board = releaseBoard(route, [{ id: 'S1', lane: 'done', landed_sha: 'abc123', release: { ...scripted, pkg: '@o/kit', state: 'publishing' } }], { github, status: true });
+    const script = releaseScript(path.join(board.dir, 'scripts/release'));
+    script.says({ state: 'publishing' });
+    assert.deepEqual(await board.watch(), []);
+    assert.equal(board.item('S1').release.state, 'publishing');
+    assert.deepEqual(board.thread('r/S1'), []);
+    script.says({ state: 'published', url: 'https://example.com/3.0.0' });
+    assert.deepEqual(await board.watch(), []);
+    const { state, url } = board.item('S1').release;
+    assert.deepEqual({ state, url }, { state: 'published', url: 'https://example.com/3.0.0' });
+    assert.deepEqual(board.thread('r/S1').map((l) => [l.line, l.text, l.link]), [['release-published', 'Published 3.0.0', 'https://example.com/3.0.0']]);
+    await board.watch();
+    assert.deepEqual(script.runs().map((r) => r.split(' ').slice(1).join(' ')), ['status 3.0.0 abc123', 'status 3.0.0 abc123'], 'a published release is watched no more');
+    assert.deepEqual(board.world.calls, []);
+  }
+});
+
+test("a release script's failed status marks the card red with its reason and link once, with a link or none, and publishing again says so", async () => {
+  const board = releaseBoard('status-failed', [{ id: 'S2', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'publishing' } }], { status: true });
+  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  script.says({ state: 'publishing', url: 'https://example.com/build' });
+  await board.watch();
+  script.says({ state: 'failed', failure: 'App Review rejected it' });
+  await board.watch();
+  await board.watch();
+  const { state, url, failure } = board.item('S2').release;
+  assert.deepEqual({ state, url, failure }, { state: 'failed', url: 'https://example.com/build', failure: 'App Review rejected it' });
+  assert.deepEqual(board.thread('r/S2').map((l) => [l.line, l.text]), [['release-failed', 'Release 3.0.0 failed: App Review rejected it']]);
+  assert.equal(board.events().length, 1, 'the orchestrator wakes once');
+  script.says({ state: 'publishing' });
+  await board.watch();
+  assert.deepEqual(board.thread('r/S2').slice(1).map((l) => [l.line, l.text]), [['release-publishing', 'Release 3.0.0 publishing: its release script says so']]);
+  assert.equal(board.item('S2').release.failure, undefined);
+});
+
+test("a status that exits non-zero or prints anything but a release state leaves the card as it is, said in failed", async () => {
+  const board = releaseBoard('status-bad', [{ id: 'S3', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'publishing' } }], { status: true });
+  assert.match((await board.watch())[0], /scripts\/release|\.kickflip\/release/, 'the setting is on and the board has no script it can run');
+  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  const bad = [[{ exit: 'no network' }, /no network/], ['nearly there\n', /nearly there/], ['', /printed nothing/], ['null', /null/], [{ state: 'untagged' }, /untagged/],
+    [{ state: 'failed', url: 'javascript:alert(1)' }, /javascript/], [{ state: 'failed', failure: 3 }, /failure/]];
+  for (const [said, why] of /** @type {[any, RegExp][]} */ (bad)) {
+    script.says(said);
+    const failed = await board.watch();
+    assert.equal(failed.length, 1, JSON.stringify(said));
+    assert.match(failed[0], /^status-bad: could not read r\/S3's release 3\.0\.0: /);
+    assert.match(failed[0], why);
+    assert.deepEqual(board.item('S3').release, { ...scripted, state: 'publishing' });
+  }
+  assert.deepEqual(board.world.calls, [], 'it never falls back to GitHub');
+});
+
+test("with the board's release-status setting off its release script is never run, and the release is read from GitHub", async () => {
+  const board = releaseBoard('no-status', [{ id: 'S4', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'publishing' } }]);
+  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  board.world.runs['v3.0.0'] = [{ databaseId: 9, workflowName: 'release', status: 'completed', conclusion: 'success', url: 'u9', createdAt: '2026-12-20T20:01:00Z' }];
+  assert.deepEqual(await board.watch(), []);
+  assert.equal(board.item('S4').release.state, 'published');
+  assert.deepEqual(script.runs(), []);
+});
+
+test("an untagged release stays untagged while its script says publishing with no link, and publishes once it says so", async () => {
+  const board = releaseBoard('status-untagged', [{ id: 'S5', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'untagged' } }], { status: true });
+  const script = releaseScript(path.join(board.dir, 'scripts/release'));
+  script.says({ state: 'publishing' });
+  await board.watch();
+  assert.equal(board.item('S5').release.state, 'untagged');
+  script.says({ state: 'published' });
+  await board.watch();
+  assert.equal(board.item('S5').release.state, 'published');
+});
+
+test("a repo's own .kickflip/release status runs in the checkout the land ships from", async () => {
+  const board = releaseBoard('status-repo', [{ id: 'S6', lane: 'done', landed_sha: 'abc123', release: { ...scripted, state: 'publishing' } }], { github: '', status: true });
+  const repo = path.join(home, 'status-repo-checkout');
+  const script = releaseScript(path.join(repo, '.kickflip/release'));
+  const manifest = path.join(home, '.claude/kickflip/manifest.json');
+  fs.mkdirSync(path.dirname(manifest), { recursive: true });
+  fs.writeFileSync(manifest, JSON.stringify({ sites: { 'status-repo': { dir: board.dir, cmd: ['node', 'board/server.mjs'], port: 1, local: true, owner: { repo } } } }));
+  script.says({ state: 'published' });
+  assert.deepEqual(await board.watch(), []);
+  assert.equal(board.item('S6').release.state, 'published');
+  assert.deepEqual(script.runs(), [`${fs.realpathSync(repo)} status 3.0.0 abc123`]);
 });
