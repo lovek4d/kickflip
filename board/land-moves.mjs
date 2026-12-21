@@ -41,12 +41,13 @@ export const endLand = (site, key) => changeLand(site, key, dropLand);
 // The card's land once no land of it runs, as its run records leave it: a build whose run was stopped failed, one that
 // runs or waits on the board to resume it is fixing what the land hit (reason), a verified one that closed is verified,
 // to land again, and any other has no land. A build still at work with no land has none yet. A land another process runs,
-// a landed one and a card in Done stay as they are, and so does a land already in that state.
-export async function settleLand(site, key, reason = 'its land stopped before it finished') {
+// a landed one and a card in Done stay as they are, and so does a land already in that state. marked {file, record}
+// settles it as though the record at file already read so, ahead of the write (build-resume.mjs markRerun).
+export async function settleLand(site, key, reason = 'its land stopped before it finished', marked) {
   const running = runningLand(await cardName(site, key));
   if (running && running.pid !== process.pid) return;
   const { source, item: { id } } = await loadItem(site, key);
-  const records = (await Promise.all((await builderFiles(source.dir, id)).map((f) => readRecord(f)))).filter(Boolean);
+  const records = (await Promise.all((await builderFiles(source.dir, id)).map((f) => (f === marked?.file ? marked.record : readRecord(f))))).filter(Boolean);
   const build = records.find((r) => r.started && builds(r) && ![HELPER, 'install'].includes(r.kind) && (!r.done || r.rerun));
   await changeLand(site, key, (item) => {
     const land = readLand(item);

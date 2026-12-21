@@ -54,12 +54,15 @@ export async function newsBuild(site, key) {
   return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun) ? main : null;
 }
 
+// record with news {from, text} waiting on it.
+export const withNews = (record, { from, text: said }) => ({ ...record, news: [...(record.news || []), { at: new Date().toISOString(), from, text: said }] });
+
 // Adds news for the card's builder, when it has a running or handed-back build. → whether it did
-export async function passNews(site, key, { from, text: said }) {
+export async function passNews(site, key, news) {
   const build = await newsBuild(site, key);
   if (!build) return false;
   const { file, record } = build;
-  await writeJSON(file, { ...record, news: [...(record.news || []), { at: new Date().toISOString(), from, text: said }] });
+  await writeJSON(file, withNews(record, news));
   if (!record.done && record.session?.id) await writeJSON(newsPointer(site, record.session.id), { key });
   return true;
 }

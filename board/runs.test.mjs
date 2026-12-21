@@ -9,6 +9,7 @@ import * as runs from './runs.mjs';
 import { launchBuilder } from './headless.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
+import { tellOnWrite } from './files.mjs';
 import { testedThenNews } from './builder-done.mjs';
 import { builderResume, handBackCalls, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 
@@ -451,7 +452,44 @@ test('a failed land on a blocked card is no try: it marks no resume, and the car
   assert.equal(b.record().rerun, undefined);
 });
 
-const PAUSE = { cause: 'blocked', words: 'blocked by ENG-1', at: '2026-12-02T10:00:00.000Z', paused: '2026-12-02T10:01:00.000Z' };
+// The board server takes the mark from any pass that reads it, so what the card holds as the record first reads marked
+// is what the resumed builder may start with. → {news, land} at that moment, or null when the record never read marked
+async function atFirstMark(b, resume) {
+  const items = path.join(b.data, 'items.json');
+  const file = readJSON(items);
+  file.items[0].land = { state: 'verified', since: new Date().toISOString() };
+  fs.writeFileSync(items, JSON.stringify(file));
+  let seen = null;
+  const untell = tellOnWrite(b.site, (written) => {
+    if (seen || written !== b.file || !b.record().rerun) return;
+    seen = { news: (b.record().news ?? []).map((n) => [n.from, n.text]), land: b.item().land?.state };
+  });
+  try { await resume(); } finally { untell(); }
+  return seen;
+}
+
+async function handedBackVerified(t) {
+  const b = await runningBuild(t);
+  await recordCall(b.site, 't/R1', 'Kept the sheet', {});
+  await handBackCalls(b.site, 't/R1', {});
+  await verifyCalls(b.site, 't/R1', {});
+  await b.gone(b.pid);
+  return b;
+}
+
+test("builder resume never shows its rerun mark without its words, nor with the land still verified", async (t) => {
+  const b = await handedBackVerified(t);
+  assert.deepEqual(await atFirstMark(b, () => builderResume(b.site, 't/R1', 'Make it a button')),
+    { news: [['orchestrator', 'Make it a button']], land: 'fixing' });
+});
+
+test("a failed land never shows its rerun mark without what it hit, nor with the land still verified", async (t) => {
+  const b = await handedBackVerified(t);
+  assert.deepEqual(await atFirstMark(b, () => runs.landFailed(b.site, 't/R1', LAND_FAILED)),
+    { news: [['land', LAND_FAILED]], land: 'fixing' });
+});
+
+const PAUSE = { cause: 'blocked',words: 'blocked by ENG-1', at: '2026-12-02T10:00:00.000Z', paused: '2026-12-02T10:01:00.000Z' };
 const pauseIt = (b) => fs.writeFileSync(b.file, JSON.stringify({ ...b.record(), pause: PAUSE }));
 
 test('a cleared pause whose claim is held keeps its pause and writes no line, and resumes once the claim is free', async (t) => {
