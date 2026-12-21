@@ -1808,6 +1808,33 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
   assert.match(b.runs[1].prompt, /Now the review lane\./);
 });
 
+// docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
+test("a typed grill, prototype or research on an In Progress task launches from its brief beside the live build, whose record, lane and phase stay, and a Done task refuses it in words", async (t) => {
+  const kinds = [['grill-more', 'grill'], ['prototype-request', 'prototype'], ['research-request', 'research']];
+  const b = oneLaunchBoard(t, [...kinds.map(([, kind], i) => ({ id: `B${i}`, title: `Build with a ${kind}`, lane: 'progress', phase: 'building' })), { id: 'D1', title: 'Shipped', lane: 'done' }]);
+  fs.mkdirSync(path.join(b.data, 'agents'), { recursive: true });
+  const build = { kind: 'claude', model: 'opus', started: new Date().toISOString(), worktree: { path: b.clone } };
+  kinds.forEach((_, i) => fs.writeFileSync(path.join(b.data, 'agents', `B${i}.json`), JSON.stringify(build)));
+  const { send, brief } = await b.start();
+  // The board's start sets each build's phase from its own lines, reading with none.
+  assert.deepEqual(kinds.map((_, i) => b.item(`B${i}`).phase), kinds.map(() => 'reading'));
+  for (const [i, [request, kind]] of kinds.entries()) {
+    await send(request, { key: `t/B${i}`, text: 'Look at the races' });
+    assert.deepEqual([b.item(`B${i}`).lane, b.item(`B${i}`).phase, b.item(`B${i}`).briefs.map((x) => x.kind)], ['progress', 'reading', [kind]], kind);
+    await brief(`B${i}`, kind, 'Cover the land queue.');
+    assert.equal(b.runs.length, i + 1, `the ${kind} launches beside the build`);
+    const { prompt } = b.runs[i];
+    const agent = new RegExp(`--agent (${kind}-\\d+)`).exec(prompt)[1];
+    assert.match(prompt, /Cover the land queue\.[^]*Look at the races/);
+    const run = b.record(`B${i}@${agent}`);
+    assert.deepEqual([run.kind, run.beside, run.dispatched, Boolean(run.session?.log)], [kind, true, 'hub', true]);
+    assert.deepEqual(b.record(`B${i}`), build, "the build's record is untouched");
+    assert.deepEqual([b.item(`B${i}`).lane, b.item(`B${i}`).phase, b.item(`B${i}`).briefs], ['progress', 'reading', undefined]);
+    assert.match((await send(request, { key: 't/D1' })).error, /is Done, so nothing can run on it/);
+  }
+  assert.deepEqual([b.item('D1').briefs, b.runs.length], [undefined, kinds.length]);
+});
+
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 test("a helper's brief gives it the task as its own agent, in its worktree when it writes, read-only otherwise, and has it hand back with done --text", () => {
   const b = 'kickflip board --site shop';

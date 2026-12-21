@@ -100,8 +100,8 @@ A topic still held when your turn ends reads thinking… in grey until you take 
     --file <draft.md>   MCP only: the CLI refuses it, call the item_brief MCP tool. The orchestrator's brief for the task's next agent of that kind: what the discussion
       settled, what is still open, what the questions, takes, report, page or review should cover and the files that
       matter. Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from
-      nothing else. A grill, prototype or research brief moves the Todo task to grilling, prototyping or researching.
-      A research planner reads and measures, posts its report on the thread and its findings in the notes, and
+      nothing else. A grill, prototype or research brief moves a Todo task to grilling, prototyping or researching;
+      past Todo its agent runs beside the build and moves nothing. A research planner reads and measures, posts its report on the thread and its findings in the notes, and
       commits nothing; its task goes back to discussing for the owner's Done, another round, or Implement
   question add --file <json>   one question or an array of them:
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],

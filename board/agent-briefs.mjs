@@ -23,6 +23,7 @@ const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // a draft.
 const DRAFT = 'a draft .md of your own outside the board\'s data folder (such as in /tmp)';
 const notesCommand = (b, key, heading) => `\`${b} item notes ${key} --heading "${heading}" --file <draft.md>\``;
+const ORCHESTRATORS_RULES = "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:";
 const ruleLines = (rules, heading = 'Rules from the hub and this board:') => (rules.length ? [heading, ...rules.map((r) => `- ${r}`), ''] : []);
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md: the cards the card links (briefFacts' links).
 const linkLines = (links) => (links.length ? [
@@ -207,6 +208,13 @@ function orchestratorsBrief(brief, what) {
   return [`Start from the orchestrator's brief, its notes section "${brief.heading}": what the discussion settled, what is still open, and what your ${what} should cover, with the files that matter. Read it before the thread and the notes:`, '', brief.text, ''];
 }
 
+// docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
+const progressStep = (b, key, named) => `3. Report progress with \`${b} builder progress ${key}${named} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`;
+// What a planner's brief says of its run: named the flag its commands carry, none for main's, and past the lines for one
+// beside a task past Todo.
+const runOf = (agent) => (agent === 'main' ? { own: false, named: '', past: [] } : { own: true, named: ` --agent ${agent}`,
+  past: ["The task is past Todo and its build may be running: you run beside it, and the task keeps its lane and phase, so set neither, and never touch the build's worktree or commands. When you finish, the orchestrator reads what you found and passes what changes the build to its builder.", ''] });
+
 // One of the owner's prototype requests as a line of the planner's brief: for the owner's Prototype on one question, question
 // (its id), note and choice; else the owner's text and files (uploads, {name, path}).
 function requestLine({ text, files = [], question, note, choice }) {
@@ -222,24 +230,26 @@ function requestLine({ text, files = [], question, note, choice }) {
 // prototype is the card's kept prototype answer (briefFacts), which the grill then never asks
 // (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md). A grill ends with no Implement ask and never on a
 // question offering one; a kept yes moves the card to prototyping (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md).
-export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo, base, brief, rules = [], links = [], text, files = [], asks = [], prototype = null }) {
+export function plannerBrief({ route, key, ref, title, notes, thread, kind, agent = 'main', repo, base, brief, rules = [], links = [], text, files = [], asks = [], prototype = null }) {
   const b = cli(route);
+  const { own, named, past } = runOf(agent);
   const glossary = glossaryName(repo, base);
   const grill = kind === 'grill';
   return [
     `You are the headless ${grill ? 'grill' : 'prototype'} planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person: the owner answers on the board, and a later planner or builder picks up from their answers. Read and run in ${repo}; write no output code ${grill ? 'there' : `in ${repo} itself`}, never restart the hub or a board server, and never push.`,
     '',
+    ...past,
     ...orchestratorsBrief(brief, grill ? 'questions' : 'takes'),
-    `1. Run \`${b} builder start ${key} --kind ${kind}\`. If it refuses, stop.`,
-    notesStep(b, key),
+    `1. Run \`${b} builder start ${key} --kind ${kind}${named}\`. If it refuses, stop.`,
+    notesStep(b, key, own && agent),
     `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossary}, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
-    `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
+    progressStep(b, key, named),
     grill
       ? `4. Find every decision the task leaves open: read the code it touches and answer what the code answers yourself. Post each decision left as a question for the owner with \`${b} question add --file <json>\` on topic item:${key}, one per decision, your recommendation first. ${STANDALONE} ${REFS} Each question reaches the owner as you add it, so add one once it is final; the orchestrator settles any the board already answers.`
         + ' Invoke the grilling skill with the Skill tool and run it as one round: its questions go to the board with question add, never into the chat, and you never wait for an answer; after the round, finish. (With no Skill tool, follow this step as written.)'
         + ` When the code shows the task has separable parts, each a build of its own, propose splitting it into smaller tasks as one question: its options "Split as proposed" and "Keep as one task", your recommendation first. Slice it as ~/.claude/skills/to-tickets/SKILL.md step 3, "Draft vertical slices", says (read that step; you can't invoke the skill, and skip its quiz and publish steps). The first task is the thinnest end-to-end path. The question's context lists each proposed task with its title, its scope, the files it touches and the earlier proposed tasks it waits on, or none: a task waits on an earlier one only when it builds on that task or shares its seam (the same function, component, CLI command or doc paragraph); sharing only a file waits on nothing. Write the same breakdown in your notes section. On Split the orchestrator files the tasks when the task stages; never file them yourself.`
-        + (prototype === 'yes'
-          ? " The task keeps the owner's answer to its prototype question, yes, so end with no Implement ask: once every question you ask is answered, or as you finish when you ask none, the board moves the task to prototyping."
+        + (own ? " End the round with no Implement ask: never run thread --implement. The orchestrator passes the owner's answers to the build." : prototype === 'yes'
+          ?" The task keeps the owner's answer to its prototype question, yes, so end with no Implement ask: once every question you ask is answered, or as you finish when you ask none, the board moves the task to prototyping."
           : " End the round with no Implement ask: never run thread --implement. Once the owner has answered every question the board returns the task to discussing owing the orchestrator's review of the answers, which offers Implement or asks more, and only the owner's Implement tap stages it. No question offers Implement: question add refuses one with an Implement option.")
         + " Never ask whether to make a ticket: the board makes a task's ticket when it goes ready."
       : `4. Draw each prototype as its own round, all at once: each prototype the orchestrator's brief names, which the owner picked from its suggestions, and each of the owner's requests below, one round each. When the brief names none and no request names a question, find the design questions worth seeing yourself, one round each. Before any round is drawn, give each its own topic, in a-z, 0-9 and "-", that no other round and no prototype \`${b} prototype list\` shows uses. Then launch one sub-agent per round with the Agent tool, all in one message so they draw in parallel, each on your own model (give it no model), a lone round too. Brief each sub-agent with its topic, what its round shows, the request it answers and the rest of this step, which it does for its topic alone; wait for them all, then go on to step 5 yourself. A sub-agent never runs \`${b} builder progress\`: you alone report progress, and the board shows each sub-agent from the run's log.`
@@ -248,13 +258,13 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo
     ...(grill && files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     ...(!grill && asks.length ? ["   The owner's requests, one round each:", ...asks.map(requestLine)] : []),
     `5. Record what you learned in the task's notes, naming each answered question's id: write it in ${DRAFT}, then run ${notesCommand(b, key, `${grill ? 'Grill' : 'Prototype'} (<MM/DD>)`)}, which appends it as a section. The notes file is read-only; never write into it. Notes hold what you found and decided, never quotes of the owner's words: they stay in the thread. Anything you leave open becomes a question with question add, never only a line in the notes, so the task can't go ready past it. A question's text is one line of at most ${BRIEF_LINE_LIMIT} characters (question add refuses a longer one); put the detail in its context and the options' details, which take markdown.`,
-    ...(grill ? [
+    ...(grill && !own ? [
       `6. Where the owner asked for prototypes, or a rule here wants a UI prototype first, end the task \`${b} item set ${key} --phase prototyping\` instead and skip the Implement ask. Otherwise ${prototype === 'yes' ? 'the board' : "the owner's Implement tap"} is what moves the task on: never set it ready yourself, and never leave a Next that asks the owner to mark it ready.`,
     ] : []),
     '',
     ...linkLines(links),
-    ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
-    `To finish, run \`${b} builder done ${key}\`.`,
+    ...ruleLines(rules, ORCHESTRATORS_RULES),
+    `To finish, run \`${b} builder done ${key}${named}\`.`,
     '',
     'Never push.',
   ].join('\n');
@@ -264,28 +274,30 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo
 // The brief for a research planner on a Todo card in researching: it reads the code, measures in a scratch folder, and
 // reports, a page on the thread and its findings in the notes, then the board takes the card back to discussing. It
 // changes no code: research never gets a commit, an Implement or a land. card as plannerBrief's.
-export function researchBrief({ route, key, ref, title, notes, repo, base, brief, rules = [], links = [], text, files = [] }) {
+export function researchBrief({ route, key, ref, title, notes, agent = 'main', repo, base, brief, rules = [], links = [], text, files = [] }) {
   const b = cli(route);
+  const { own, named, past } = runOf(agent);
   const glossary = glossaryName(repo, base);
   return [
     `You are the headless research planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}, but change nothing there: never commit, never edit a tracked file, never restart the hub or a board server, and never push.`,
     '',
+    ...past,
     ...orchestratorsBrief(brief, 'report'),
-    `1. Run \`${b} builder start ${key} --kind research\`. If it refuses, stop.`,
-    notesStep(b, key),
+    `1. Run \`${b} builder start ${key} --kind research${named}\`. If it refuses, stop.`,
+    notesStep(b, key, own && agent),
     `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossary}, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
-    `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
+    progressStep(b, key, named),
     '4. Answer the research question: read the code, and run what measures it (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where a number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.',
     `5. Write the report, one page that answers the question with its evidence, outside the repo (an .html page, or an .md report the board renders), and place it with \`${b} visual add ${key} --file <report.html> --title "<what it answers>"\` (or --file <report.md>), which links it on the thread. An .html page must scroll to its end at 390px and 1280px with no dialog, no fixed or sticky parts and no script errors; visual add names each fault it refuses, so fix it and add it again.`,
     `6. Record the findings in the task's notes: write them in ${DRAFT}, then run ${notesCommand(b, key, 'Research (<MM/DD>)')}, which appends them as a section. The notes file is read-only; never write into it. Notes hold what you found and what it means for the code, never quotes of the owner's words, so a build from them later stands on its own.`,
-    "7. Ask no questions and no Implement: once the report is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or Implements it as a build.",
+    `7. Ask no questions and no Implement${own ? '.' : ': once the report is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or Implements it as a build.'}`,
     // A /research ask's question is its brief already.
     ...(text && text !== brief?.text ? [`   The owner asked, writing: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     '',
     ...linkLines(links),
-    ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
-    `To finish, run \`${b} builder done ${key}\`.`,
+    ...ruleLines(rules, ORCHESTRATORS_RULES),
+    `To finish, run \`${b} builder done ${key}${named}\`.`,
     '',
     'Never push.',
   ].join('\n');
@@ -319,7 +331,7 @@ export function visualBrief({ route, key, ref, title, notes, thread, repo, agent
     'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',
     ...linkLines(links),
-    ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
+    ...ruleLines(rules, ORCHESTRATORS_RULES),
     `To finish, run \`${b} builder done ${key} --agent ${agent}\`.`,
     '',
     'Never push.',
@@ -352,7 +364,7 @@ export function reviewerBrief({ route, key, ref, title, notes, thread, repo, age
     'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',
     ...linkLines(links),
-    ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
+    ...ruleLines(rules, ORCHESTRATORS_RULES),
     `To finish, run \`${b} builder done ${key} --agent ${agent}\`.`,
     '',
     'Never push.',
@@ -382,7 +394,7 @@ export function helperBrief({ route, key, ref, ticket = null, title, notes, thre
     `   ${threadLine(b, key)}`,
     '',
     ...linkLines(links),
-    ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
+    ...ruleLines(rules, ORCHESTRATORS_RULES),
     `To finish, run \`${b} builder done ${key} --agent ${agent} --text "<your hand-back: what you did or found, ${writes ? 'what you committed, ' : ''}and any decision you made>"\`.`,
     '',
     'Never push.',

@@ -93,7 +93,7 @@ export const TOOLS = {
     },
     required: ['key'],
   }),
-  item_brief: tool('item brief', "Writes the orchestrator's brief for the task's next agent of a kind, appended to its notes as \"Brief for <kind> round N\"; the board launches that agent from it alone. A grill, prototype or research brief moves the Todo task to that phase.", {
+  item_brief: tool('item brief', "Writes the orchestrator's brief for the task's next agent of a kind, appended to its notes as \"Brief for <kind> round N\"; the board launches that agent from it alone. A grill, prototype or research brief moves a Todo task to that phase; past Todo its agent runs beside the build and moves nothing.", {
     args: ['key'],
     properties: {
       key: KEY,

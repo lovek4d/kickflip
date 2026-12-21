@@ -146,20 +146,20 @@
 //                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
 //                                PROTOTYPE_WAIT with no prototype agent running on the card (prototype-waits.mjs).
-//                                Either one on a Todo card owes the orchestrator's brief for its planner, an
-//                                orchestrator wait, and on a discussing, ready or staging card first moves the card
-//                                to grilling or prototyping (questions.mjs planAgain).
+//                                Either one owes the orchestrator's brief for its planner, an orchestrator
+//                                wait, and first moves a discussing or ready Todo card to grilling or
+//                                prototyping (questions.mjs planAgain).
 //                                visual-request {key, text?, files?, question?, note?, choice?} asks for a visual, of one question too: it owes the orchestrator's
 //                                visual brief, the card's phase as it is. Once the orchestrator writes a brief (item
-//                                brief), the server launches its agent, a planner while no other agent but a visual
-//                                one works on the card, a visual agent beside any other once no other visual runs
-//                                there (runs.mjs tick; docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md)
+//                                brief), the server launches its agent, a Todo card's planner once no build or planner
+//                                runs on it, any other beside the build once none of its kind runs there
+//                                (runs.mjs tick; docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md)
 //                                review-request {key, text?, files?} is /review in a task's thread: it owes the orchestrator's
 //                                reviewer brief on any open card, and once written the server launches a reviewer beside
 //                                any other agent once no other reviewer runs there
 //                                (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md)
-//                                research-request {key, text?, files?} is /research in a task's thread: on a Todo card it
-//                                owes the orchestrator's research brief and moves a discussing or ready card to
+//                                research-request {key, text?, files?} is /research in a task's thread: it owes the
+//                                orchestrator's research brief and moves a discussing or ready Todo card to
 //                                researching (questions.mjs planAgain;
 //                                docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md)
 //                                reask-request {key?, question} asks the session to ask a resolved question again from the

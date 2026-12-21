@@ -54,7 +54,8 @@ const CONCEPTS = {
   'ask-item.mjs': ['askItem'],
   'split.mjs': ['splitItem'],
   'settings.mjs': ['settingsOf', 'saveBoardSettings', 'setBoardSetting', 'readBoardRules', 'pickReviewers', 'readHandshake', 'boardTarget'],
-  'runs.mjs': ['startBuilder', 'startTappedBuild', 'startPlanner', 'closeRecord', 'stopPlanner', 'builderProgress', 'openBoardBuilders'],
+  'runs.mjs': ['startBuilder', 'startTappedBuild', 'closeRecord', 'builderProgress', 'openBoardBuilders'],
+  'planner-runs.mjs': ['startPlanner', 'stopPlanner', 'closeGonePlanners'],
   'judgment-calls.mjs': ['recordCall', 'listCalls'],
   'landable.mjs': ['landable'],
 };

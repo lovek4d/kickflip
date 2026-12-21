@@ -9,7 +9,7 @@ import { readJSON } from './files.mjs';
 import { launchLives, pidAlive } from './headless.mjs';
 import { UsageError } from './command-flags.mjs';
 import { LANDER } from './domain.mjs';
-import { ownsBuild } from './agent-kinds.mjs';
+import { beside, ownsBuild } from './agent-kinds.mjs';
 import { parseKey, setItem } from './cards.mjs';
 import { pageFiles } from './affected.mjs';
 import { endLand } from './land-moves.mjs';
@@ -55,7 +55,8 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
 
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
 // Whether `builder done` from agent finishes the card (finish.mjs finishCard): the main build's or lander's open record
-// that keeps a worktree. Refuses while another agent's record on the card is open, other than an install build, since
+// that keeps a worktree. Refuses while another agent's record on the card is open, other than an install build or a
+// planner beside the build (agent-kinds.mjs beside), since
 // finishing closes every record: the other build's (main or lander) whose run still lives (its process, or its launch
 // claim) holds the card, and this run stops ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md));
 // any other is closed with its own builder done.
@@ -67,7 +68,7 @@ async function finishesCard(site, key, { agent = 'main' }) {
   const { id } = parseKey(key);
   for (const other of await runs.builderFiles(path.dirname(path.dirname(file)), id)) {
     const r = other === file ? null : await readJSON(other, null);
-    if (!r?.started || r.done || r.kind === 'install') continue;
+    if (!r?.started || r.done || r.kind === 'install' || beside(r)) continue;
     const name = path.basename(other, '.json').slice(String(id).length + 1) || 'main';
     const pid = r.session?.pid;
     if (ownsBuild(name) && (pidAlive(pid) || launchLives(site, key, name))) {

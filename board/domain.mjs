@@ -33,6 +33,7 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { briefsDue, STAGED_PHASES } from './briefs-due.mjs';
 import { handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { landingOf } from './landing-line.mjs';
@@ -346,7 +347,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A reviewer's owed brief is the orchestrator's wait alone: the card's status line stays what its work says.
   const owed = BRIEF_KINDS.filter((k) => k !== REVIEWER).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
   const briefing = owed?.kind ?? null;
-  const drawing = agents.find((a) => a.kind === VISUAL && a.started && !a.done);
+  const drawing = agents.find((a) => PLANNER_WORD[a.kind] && beside(a) && a.started && !a.done);
   // What holds the card's land (land-step.mjs shownLand), read from the server's lander for it (landers {<key>:
   // {...entry, alive, limited}}), what holds a launch of its kind (landHeld {<kind>: words}, a bumped card's from
   // landHeld.bumped) and what landable.mjs skips it for (landSkips {<key>: skip}). buildBoard takes it once it knows what
@@ -407,9 +408,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     grilling: planningOf('grill', events, agents, askedAt), prototyping: planningOf('prototype', events, agents, askedAt), researching: planningOf(RESEARCH, events, agents, askedAt),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, the kind whose brief the orchestrator owes (briefing), and the card's blue status word for them:
-    // the brief's while it is owed, else generating visual while a visual agent draws.
+    // the brief's while it is owed, else the word of the visual agent or planner running beside its work.
     briefs: it.briefs || [], briefing,
-    planning: owed ? BRIEF_WORD[briefing] : drawing ? PLANNER_WORD[VISUAL] : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
+    planning: owed ? BRIEF_WORD[briefing] : drawing ? PLANNER_WORD[drawing.kind] : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the running reviewer's grey row, what it
     // reviews (diff or plan) and since when.
     reviewer: reviewerOf(agents),
@@ -741,13 +742,14 @@ const started = (storedLane, agents) => (storedLane ? storedLane !== 'todo' : ag
 // An In Progress card shows its builder line while a builder record is open, else its Next. buildBoard gives one with
 // neither this as its Next; owesNext is cards.mjs's check before a write that would leave one so.
 export const NO_NEXT = 'none set yet';
-// Whether a work item's item file entry and builder records leave its card started with no open record and no Next, where
+// Whether a work item's item file entry and builder records leave its card started with no open record (one beside the
+// work, agent-kinds.mjs beside, is none) and no Next, where
 // nothing else gives it a line or places it: a PR or pushed branch (GitHub or the owner's merge words most of those,
 // and buildBoard's gap the rest), a hand-back, a hold, or Done.
 export function owesNext(item, records) {
   const agents = records.filter((r) => r?.started);
   if (item.next || hasPR(item) || item.pushed || item.held || item.lane === 'done' || handedBackAt(agents)) return false;
-  return !agents.some((r) => !r.done) && started(item.lane, agents);
+  return !agents.some((r) => !r.done && !beside(r)) && started(item.lane, agents);
 }
 
 // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
@@ -794,7 +796,7 @@ function agentsOf(records = {}, withPast = false) {
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
-    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}),
+    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.beside ? { beside: true } : {}),
   })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
 }
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
@@ -2041,40 +2043,17 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
 // For built items: the open work cards whose PR in the card's repo, draft or ready, GitHub reads CONFLICTING, with no
-// agent running on them and no hand-back waiting, each keyed on the PR's head and the base it conflicts with
+// agent but those beside the work running on them and no hand-back waiting, each keyed on the PR's head and the base it conflicts with
 // ({key: conflict} in sent is the run already started for it); baseOf(key) is the card's base, its own or the board's
 // (worktree.mjs builderRepo). → [{key, pr, branch, base, conflict}], branch the PR's head branch
 export function rebasesDue(items, sent, baseOf) {
-  return items.filter((i) => i.kind === 'work' && !closedLane(i) && i.waitsOn !== 'checking' && !(i.agents || []).some((a) => a.started && !a.done)).flatMap((i) => {
+  return items.filter((i) => i.kind === 'work' && !closedLane(i) && i.waitsOn !== 'checking' && !(i.agents || []).some((a) => a.started && !a.done && !beside(a))).flatMap((i) => {
     const p = (i.prs || []).find((v) => v.state === 'OPEN' && v.mergeable === 'CONFLICTING' && v.repo === i.repo && v.headRefOid);
     if (!p) return [];
     const base = baseOf(i.key);
     const conflict = `${p.headRefOid}@${base}`;
     return routeRecord(sent, i.key) !== conflict ? [{ key: i.key, pr: p.number, branch: p.headRefName, base, conflict }] : [];
   });
-}
-
-// docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// For built items: the agents due to launch, one per open card and kind with a written brief: a grill or prototype on a
-// Todo card while no agent other than a visual or reviewer runs there, a visual or reviewer beside anything but another
-// of its kind (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md,
-// docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md), so a card's visuals, and its reviews, run one
-// after another. Such an agent is named <kind>-<its brief's time in ms>. → [{key, kind}]
-// The Todo phases where the card is staged or ready to build: no planner or visual starts there, as its planner buttons disable.
-export const STAGED_PHASES = ['staging', 'ready'];
-const UNBRIEFED = [TRIAGING, ...STAGED_PHASES];
-export const besideAgent = (kind, brief) => `${kind}-${Date.parse(brief.at)}`;
-export function briefsDue(items) {
-  const out = [];
-  for (const it of items.filter((i) => i.kind === 'work' && !closedLane(i) && !(i.lane === 'todo' && UNBRIEFED.includes(i.storedPhase)))) {
-    const running = (it.agents || []).filter((a) => a.started && !a.done);
-    for (const kind of BRIEF_KINDS) {
-      if (!(it.briefs || []).some((b) => b.kind === kind && b.brief)) continue;
-      const busy = beside({ kind }) ? running.some((a) => a.kind === kind) : it.lane !== 'todo' || running.some((a) => !beside(a));
-      if (!busy) out.push({ key: it.key, kind });
-    }
-  }
-  return out;
 }
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md
@@ -2387,6 +2366,9 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
   // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md: a typed /grill, /prototype, /visual
   // or /review on a staged card is refused as its buttons are disabled; only Cancel and the orchestrator's review move it.
+  // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md: nothing launches on a Done card, so a request
+  // there is refused rather than left as a line nothing follows.
+  if (card && closedLane(card)) return { refuse: { status: 409, words: `${ref} is Done, so nothing can run on it. Reopen it to ask for one; nothing changed.` } };
   if (card?.lane === 'todo' && card.storedPhase === 'staging') return { refuse: { status: 409, words: `${ref} is staged, so only your Cancel or my review moves it; nothing changed.` } };
   const ask = {
     ...(body.text ? { text: String(body.text) } : {}),

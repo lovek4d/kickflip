@@ -45,8 +45,9 @@ import path from 'node:path';
 import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
-import { besideAgent, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
-import { beside, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
+import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, VISUAL } from './agent-kinds.mjs';
+import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
@@ -73,7 +74,7 @@ import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
-import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement } from './questions.mjs';
+import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, restoreBrief, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
@@ -271,13 +272,14 @@ async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) 
   if (kept && !queuedKey) await queuePlanner(site, key, kind, { kept });
 }
 
-// A visual agent or reviewer, headless in the board's repo beside whatever else runs on the card
-// (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startVisual). One that can't
+// An agent beside the card's work (agent-kinds.mjs runsBeside), headless in the board's repo
+// (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startBeside). One that can't
 // start or launch leaves a thread line and its record, if any, closed.
+const goesBeside = async (site, key, kind) => runsBeside(kind, (await shownCard(site, key)).lane);
 async function launchBeside(site, key, kind, io) {
   const named = kind === VISUAL ? 'visual agent' : kind;
   try {
-    const started = await (kind === VISUAL ? startVisual : startReviewer)(site, key);
+    const started = await startBeside(site, key, kind);
     if (!started) return;
     try { await launchBuilder(site, started, { launch: io.launch }); } catch (e) {
       await abandonPlanner(site, key, ['planner-failed', { kind: named, error: e.message }], started.agent);
@@ -309,8 +311,8 @@ async function launchHelper(site, key, name, io) {
 // Starts a run of kind on the card and launches it:
 // - build: the build's record (startTappedBuild, dispatched by io.dispatch, 'hub' unless a tap's, full when
 //   the tap found In Progress full) and its builder. → the start ({key, kind, model, worktree, bumped?}) or null when refused.
-// - grill or prototype: the planner from its brief, or io.kept (a Block's stopped briefs entry).
-// - visual or reviewer: the agent beside the card's other runs.
+// - grill, prototype or research on a Todo card: the planner from its brief, or io.kept (a Block's stopped briefs entry).
+// - any of them past Todo, a visual or a reviewer: the agent beside the card's other runs.
 // - helper: the helper io.name.
 // → {held, started?}
 export async function start(site, key, kind, io) {
@@ -323,7 +325,7 @@ export async function start(site, key, kind, io) {
   }
   io.stale();
   if (kind === 'helper') await launchHelper(site, key, io.name, io);
-  else if (beside({ kind })) await launchBeside(site, key, kind, io);
+  else if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io);
   else await launchPlanner(site, key, kind, io.kept ?? null, io, pass);
   return pass;
 }
@@ -332,9 +334,14 @@ export async function start(site, key, kind, io) {
 // An unblocked card (the owner's Unblock, or its pick-up time) gets back the run its block stopped, with no session: a grill
 // or prototype launches again, and a build starts afresh as the pull starts one. A card whose block stopped nothing is
 // the pull's. A lander or rebase run is left to tick. A start the board refuses is its thread line, and a card left with
-// nothing running is the orchestrator's wait (domain.mjs orchestratorWaitOf). → {held}
+// nothing running is the orchestrator's wait (domain.mjs orchestratorWaitOf). The runs beside the work that the block
+// stopped launch again after it (restoreHeldBeside), so none is taken for the work a build's restart waits on. → {held}
 export async function resume(site, key, io) {
-  io = ioOf(io);
+  const resumed = await resumeHeld(site, key, ioOf(io));
+  await restoreHeldBeside(site, key);
+  return resumed;
+}
+async function resumeHeld(site, key, io) {
   const run = await takeHoldStopped(site, key);
   if (!run) return { held: false };
   io.log({ call: 'resume', key, result: run.kind, reason: 'Its hold stopped this run.', inputs: run });
@@ -470,7 +477,8 @@ async function launchQueuedPlanners(site, due, io, pass) {
     const { queuedKey, key, agent: kind, kept } = d;
     if (await heldNow(site, pass, d)) return;
     io.log({ call: 'planner-queued', key, result: 'launching', reason: 'What it waited on has lifted.', inputs: { kind } });
-    if (beside({ kind })) {
+    // A planner queued on a Todo card that has started since goes beside its build.
+    if (await goesBeside(site, key, kind)) {
       await dropQueued(site, queuedKey);
       await restoreBrief(site, key, kept);
     } else await launchPlanner(site, key, kind, kept, io, pass, queuedKey);
@@ -479,8 +487,8 @@ async function launchQueuedPlanners(site, due, io, pass) {
 }
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// Each agent due from a written brief (due, launchesDue's brief entries), the bumped cards' first, launches: a grill or prototype
-// planner, or a visual agent or reviewer beside whatever else runs on the card, so an agent's finish, which changes its record, brings in the
+// Each agent due from a written brief (due, launchesDue's brief entries), the bumped cards' first, launches: a Todo card's
+// planner, or an agent beside whatever else runs on the card, so an agent's finish, which changes its record, brings in the
 // card's next brief. Passes on a site run one at a time, and the starts read the card again, so a brief opens one record
 // however stale items is.
 const briefsPasses = new Map();
@@ -494,7 +502,7 @@ async function launchBriefed(site, due, io, pass) {
     const { key, agent: kind } = d;
     if (await heldNow(site, pass, d)) return;
     io.stale();
-    if (beside({ kind })) await launchBeside(site, key, kind, io);
+    if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io);
     else await launchPlanner(site, key, kind, null, io, pass);
   }
 }
@@ -525,7 +533,7 @@ async function launchLanders(site, items, stopped, io, pass) {
     if (!entry.pid || entry.alive || stopped.has(key) || status[key] === 'checking') continue;
     if (status[key] !== 'landing') { delete kept[key]; continue; }
     // The entry's pid is the launched process; a lander resumed beside it (its own session) may still be landing.
-    if ((await openRuns(site, key)).some((r) => Number.isInteger(r.pid) && pidAlive(r.pid))) continue;
+    if ((await openRuns(site, key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid))) continue;
     await relaunchLander(site, key);
     io.log({ call: 'lander', key, result: 'handed back again', reason: 'Its lander exited with its record still open.', inputs: kept[key] });
   }
@@ -733,7 +741,7 @@ async function resumeFor(site, key, io, pass, { entry, take, agent, record, kind
 // (resumeFor). A session's own builder is the orchestrator's to resume: its pause comes off and builder-resume wakes it.
 async function resumeBuild(site, key, io, pass) {
   // A builder whose hard stop got no answer from ps may still run: the pause stays until its process is gone.
-  if (hasBuilder((await openRuns(site, key)).filter((r) => r.pid))) return;
+  if (hasBuilder((await openRuns(site, key)).filter((r) => r.pid && builds(r)))) return;
   const open = await openBuild(site, key);
   const pause = open?.record.pause;
   if (!pause?.paused) return;
@@ -801,10 +809,10 @@ export async function tick(site, built, io, due) {
   return pass;
 }
 
-// Whether a pull may start the card: no open build record that may still run, and no tracked builder whose process lives.
+// Whether a pull may start the card: no open record of its work that may still run, and no tracked builder whose process lives.
 export async function unstarted(site, key) {
   const tracked = (await readJSON(fileOf(site, TRACKED), {}))[key];
-  return !hasBuilder(await openRuns(site, key)) && !(tracked?.pid && pidAlive(tracked.pid));
+  return !hasBuilder((await openRuns(site, key)).filter((r) => !beside(r))) && !(tracked?.pid && pidAlive(tracked.pid));
 }
 
 // docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md
@@ -1086,7 +1094,8 @@ const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
 // → {file, lines, kind, model, reason, worktree}: model is the Claude model or null, reason the pick's, worktree the path or null;
 // {file, alreadyOpen: its dispatched, lines: []} for a session's dispatch on a record the tap or pull opened.
 const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
-export async function startBuilder(site, key, { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, review = false }) {
+/** @param {any} site @param {string} key @param {any} flags */
+export async function startBuilder(site, key, { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, ownRecord = false, review = false }) {
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
   const asLine = optional(progress, (v) => progressLine(site, phase, v, '--progress'));
   const file = await builderFile(site, key, dir, agent);
@@ -1103,8 +1112,11 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
   const boardBuild = build && ownsBuild(agent) && site && !dir;
   if (boardBuild && !['hub', 'tap'].includes(dispatch) && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
-  // A visual agent, a reviewer or a helper runs beside any other, the tap's record included.
-  if (agent !== 'main' && !beside({ kind: given }) && given !== HELPER && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Implement tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
+  // ownRecord marks a grill, prototype or research beside the card's work (startBeside), whose own start keeps the mark.
+  // An agent beside the work, or a helper, runs beside any other, the tap's record included.
+  const besideWork = ownRecord || Boolean(before?.beside);
+  const alongside = beside({ kind: given, beside: besideWork }) || given === HELPER;
+  if (agent !== 'main' && !alongside && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Implement tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
   const takeUp = before?.dispatched && !before.done ? before : null;
   const was = build && !dir ? (await loadItem(site, key)).item : undefined;
   const marking = build && !dir && !(await shownCard(site, key)).finished && was.lane !== 'progress';
@@ -1157,6 +1169,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     ...(launchedSession(before) ? { session: before.session } : {}),
     // A planner's or visual agent's record keeps the brief the board launched it from (startPlanner, startVisual).
     ...((brief ?? takeUp?.brief) && plans({ kind: k }) ? { brief: brief ?? takeUp.brief } : {}),
+    ...(besideWork ? { beside: true } : {}),
     // A reviewer's record keeps what it reviews, diff or plan (startReviewer).
     ...((target ?? takeUp?.target) && k === REVIEWER ? { target: target ?? takeUp.target } : {}),
     // A helper's record keeps what agent launch asked of it.
@@ -1199,7 +1212,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   }
   if (remade && site) await appendStatus(site, key, 'worktree-remade');
   if (line) await statusToThread(site, key, agent, record, line, now);
-  const resolved = beside({ kind: given }) || given === HELPER ? [] : await resolveAnswered(site, key, 'Acted on: builder started');
+  const resolved = alongside ? [] : await resolveAnswered(site, key, 'Acted on: builder started');
   if (site && build) await clearNext(site, key);
   return {
     file, kind: k ?? null, model: claude ?? null, reason: pick?.reason ?? null, worktree: wt?.path ?? null,
@@ -1469,12 +1482,12 @@ export async function recordSession(site, key, id, pid, agent = 'main', log = nu
 }
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// The card's open builder records, each as {kind, pid, at}: the process the board launched (null for an agent a
+// The card's open builder records, each as {kind, beside?, pid, at}: the process the board launched (null for an agent a
 // session started) and when its session was recorded.
 export async function openRuns(site, key) {
   const { source } = await loadItem(site, key);
   const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map(readRecord));
-  return records.filter((r) => r?.started && !r.done).map((r) => ({ kind: r.kind ?? null, pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
+  return records.filter((r) => r?.started && !r.done).map((r) => ({ kind: r.kind ?? null, ...(r.beside ? { beside: true } : {}), pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
 }
 // The orchestrator's stop of the card's run (build, land), on each open build record as stopped {run, at}: the card
 // reads the stop's words, and the server relaunches neither its builder nor its lander.
@@ -1540,50 +1553,10 @@ export async function isLanding(site, key) {
 // closed, or onto a record no run has started, as a lander's first launch is.
 const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started ?? '');
 
-// The board server's start of a planner, kind grill or prototype, on a card: the main record opens, dispatched: 'hub',
-// as builder start --kind <kind> does, from the card's oldest written brief of that kind, which moves onto the record
-// (brief, the card's briefs entry: the record is written once with it, then the card drops it), or from kept, the entry a run the Block stopped had. A card with neither is refused
-// (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md).
-// → {key, kind, model, brief, ...a grill's ask, or a prototype's asks}, or null while an agent already works on the
-// card's main record.
-export async function startPlanner(site, key, kind, kept = null) {
-  const file = await builderFile(site, key);
-  const open = await readRecord(file);
-  if (open && !open.done) return null;
-  if (!kept && !(await briefOn(site, key, kind))) await noBrief(site, key, kind);
-  const entry = kept ?? await briefOn(site, key, kind);
-  const started = await startBuilder(site, key, { kind, dispatch: 'hub', brief: entry });
-  if (!kept) await dropBrief(site, key, kind);
-  const asked = kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.ask;
-  return { key, kind, model: started.model, brief: entry.brief, ...asked };
-}
-
-// docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-// docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-// The board server's start of the visual agent or reviewer (kind) for the card's oldest written brief of that kind
-// (domain.mjs briefsDue): its own record, agent <kind>-<the brief's time in ms>, opens dispatched 'hub' beside any other
-// agent on the card, and the brief moves onto it. A reviewer reviews the diff while the card's newest worktree is on
-// disk, else the plan, and its record keeps which as target. → {key, kind, model, agent, brief, target?, ...its ask}, or
-// null while one of its kind runs on the card; a card with no brief of the kind is refused.
-async function startBeside(site, key, kind) {
-  const { source } = await loadItem(site, key);
-  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
-  if (records.some((r) => r?.kind === kind && r.started && !r.done)) return null;
-  const waiting = await briefOn(site, key, kind) ?? await noBrief(site, key, kind);
-  const agent = besideAgent(kind, waiting.brief);
-  const worktree = records.filter((r) => r?.worktree?.path).sort((a, b) => String(a.started || '').localeCompare(String(b.started || ''))).at(-1)?.worktree.path;
-  const target = kind === REVIEWER ? (worktree && existsSync(worktree) ? 'diff' : 'plan') : undefined;
-  const started = await startBuilder(site, key, { kind, agent, dispatch: 'hub', brief: waiting, target });
-  await dropBrief(site, key, kind);
-  return { key, kind, model: started.model, agent, brief: waiting.brief, ...(target ? { target } : {}), ...waiting.ask };
-}
-export const startVisual = (site, key) => startBeside(site, key, VISUAL);
-export const startReviewer = (site, key) => startBeside(site, key, REVIEWER);
-
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
-// A helper's name: lowercase words joined by "-", never main nor a visual agent's or reviewer's.
-export const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(name) && !ownsBuild(name) &&!name.startsWith(`${VISUAL}-`) && !name.startsWith(`${REVIEWER}-`) ? name
-  : fail('--name takes a short lowercase name such as tests or docs-pass: letters, digits and "-", not main, visual-… or reviewer-…'));
+// A helper's name: lowercase words joined by "-", never main nor a run's beside the build (agent-kinds.mjs besideAgent).
+export const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(name) && !ownsBuild(name) && !BRIEF_KINDS.some((kind) => name.startsWith(`${kind}-`)) ? name
+  : fail(`--name takes a short lowercase name such as tests or docs-pass: letters, digits and "-", not main, ${BRIEF_KINDS.map((kind) => `${kind}-…`).join(', ').replace(/, (?=[^,]*$)/, ' or ')}`));
 // The worktree the card's build works in, its main record's, else the one the card got on entering In Progress, while
 // it is on disk; null when it has none.
 export async function cardWorktree(site, key) {
@@ -1895,11 +1868,11 @@ export async function relaunchLander(site, key) {
   await settleLand(site, key);
 }
 
-// Whether any agent record on the card is open (started, not done).
+// Whether a build's record on the card is open (started, not done).
 export async function hasOpenRecord(site, key) {
   const { source, item } = await loadItem(site, key);
   const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)));
-  return records.some((r) => r?.started && !r.done);
+  return records.some((r) => r?.started && !r.done && builds(r));
 }
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
@@ -1944,7 +1917,7 @@ export async function verifiedFinish(site, key) {
   const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).filter(Boolean);
   if (!handedBackAt(records)) return { held: "the build hasn't handed back; run builder done first" };
   if (records.some((r) => unverifiedCalls(r).length)) return { held: 'a builder record still has unverified judgment calls' };
-  if (records.some((r) => r.started && !r.done && r.kind !== 'install')) return { held: 'a builder record is still open' };
+  if (records.some((r) => r.started && !r.done && r.kind !== 'install' && !beside(r))) return { held: 'a builder record is still open' };
   const tree = await recordedWorktree(site, key);
   if (!tree || !existsSync(tree.path)) return { held: "the build's worktree is gone" };
   return { waits: (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id) };
@@ -1958,16 +1931,18 @@ export async function builderFiles(fileDir, id) {
     .map((n) => path.join(dir, n));
 }
 
-// Closes the card's open builder records, an install build only with the card finished. handedBack marks each record it
+// Closes the card's open builder records: an install build only with the card finished, and an agent beside the build
+// (agent-kinds.mjs beside) only then or when held, so a hand-back or a handover leaves it running. handedBack marks each record it
 // closes as handed back at that time (land-records.mjs handedBackAt); endHandBack takes the mark off every record, so the
-// hand-back ends. held marks each started record it closes hold_stopped, for the Unblock that relaunches it (takeHoldStopped),
+// hand-back ends. held marks each started record it closes hold_stopped, for the Unblock that relaunches it (takeHoldStopped, restoreHeldBeside),
 // and leaves open a build a pause rides on (requestPause).
+/** @param {string} fileDir @param {string} id @param {boolean} cardFinished @param {{handedBack?: string, endHandBack?: boolean, held?: boolean}} [opts] */
 export async function closeBuilders(fileDir, id, cardFinished, { handedBack, endHandBack = false, held = false } = {}) {
   const now = new Date().toISOString();
   for (const file of await builderFiles(fileDir, id)) {
     const record = await readRecord(file);
     if (!record) continue;
-    if (record.done || (record.kind === 'install' && !cardFinished)) {
+    if (record.done || (!cardFinished && (record.kind === 'install' || (beside(record) && !held)))) {
       if (endHandBack && record.handed_back) { const { handed_back, ...rest } = record; await writeJSON(file, rest); }
       continue;
     }
@@ -2018,7 +1993,7 @@ export async function takeHoldStopped(site, key) {
 // record stays, marked done, so the item's thread can show when the agent finished (domain.mjs threadOf).
 // startId leaves a record alone unless that start opened it (startBuilder start_id), so a caller closing an
 // agent's own record never closes one a later agent restarted on the same item. next sets the item's Next. requireNext,
-// for `builder done`, refuses closing the last open record of a card that would then sit In Progress with no Next
+// for `builder done`, refuses closing the last open record of a card's work that would then sit In Progress with no Next
 // (docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md); the SubagentStop hook and a board's
 // close stop records whatever the card is left with.
 /** @param {any} site @param {string} key @param {import('./stored.d.ts').CloseFlags} flags */
@@ -2039,7 +2014,7 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
     setNext(item || fail(`${key} has no item to set --next on`), next, await hasOpenQuestion(site, key));
     if (site) await checkNextDeps(site, key, item, item.next);
   }
-  if (requireNext && item && owesNext(item, records)) {
+  if (requireNext && !beside(record) && item && owesNext(item, records)) {
     fail(`builder done closes ${key}'s last open builder, which leaves it In Progress with no Next; pass --next "<what happens next>", or record a judgment call with builder call ${key} or land`);
   }
   await writeJSON(file, stopped);
@@ -2047,77 +2022,6 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
   if (next !== undefined) await writeJSON(source.file, itemFile);
   if (site && !dir && ownsBuild(agent ?? 'main') && item?.land?.state === 'fixing') await leaveFix(site, key, item.land);
   return file;
-}
-
-// Whether a page (visual add) went on the card's thread since started.
-const placedSince = async (site, key, started) => (await readThreadLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started);
-
-// A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open for
-// it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
-// prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A research
-// planner asks nothing: once its report is on the thread (a visual line since it started) its card goes back to
-// discussing, and with none it is the fault
-// (docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md).
-// → {file, lines}
-export async function stopPlanner(site, key, flags) {
-  const record = await readRecord(await builderFile(site, key, undefined, flags.agent));
-  const kind = record?.kind;
-  const file = await closeRecord(site, key, flags);
-  // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: a visual agent's page is a visual thread line since its record started.
-  if (kind === VISUAL) {
-    if (!record.started || record.done) return { file, lines: [] };
-    if (await placedSince(site, key, record.started)) return { file, lines: [] };
-    const { line, lines } = await appendStatus(site, key, 'visual-unplaced', {});
-    return { file, lines: [line.text, ...lines] };
-  }
-  const { item } = await loadItem(site, key);
-  const { phase, gates } = item;
-  if (kind === RESEARCH && phase === PLANNER_PHASE[RESEARCH] && record?.started && !record.done && await placedSince(site, key, record.started)) {
-    await discuss(site, key);
-    return { file, lines: [] };
-  }
-  if (phase !== PLANNER_PHASE[kind] || await hasOpenQuestion(site, key)) return { file, lines: [] };
-  if (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key)) return { file, lines: [] };
-  const { line, lines } = await appendStatus(site, key, 'planner-unasked', { kind });
-  return { file, lines: [line.text, ...lines] };
-}
-
-// docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md
-// Each open planner record (grill, prototype, visual) of a process the board launched, which alive(record) says is gone,
-// closes now. failure(record) is the words its run failed with, or null for a clean end: a failure closes as
-// planner-failed (abandonPlanner); a clean grill, prototype or visual as `builder done` closes it (stopPlanner, so
-// planner-unasked when no question came, visual-unplaced when no page did). A run the usage limit stopped, which
-// limited(record) says with the limit's reset (else null), closes with no line, for the server to relaunch after the
-// reset. → [{key, kind, failed, limited?: {until, brief}}]
-export async function closeGonePlanners(site, { alive, failure, limited = () => null }) {
-  const closed = [];
-  for (const source of await itemSources(site)) {
-    // Only the records of the cards the board builds with theirs: a Done card's are finished, and an archived card's
-    // (gone from the item file) were finished before it was archived.
-    const items = (await readJSON(source.file, null))?.items;
-    const open = new Set(Array.isArray(items) ? items.filter((it) => it.lane !== 'done').map((it) => it.id) : []);
-    const files = (await fs.readdir(path.join(source.dir, 'agents')).catch(() => []))
-      .filter((n) => n.endsWith('.json') && !n.includes('@past-') && open.has(n.slice(0, -'.json'.length).split('@')[0]));
-    for (const name of files) {
-      const [id, ...named] = name.slice(0, -'.json'.length).split('@');
-      const file = path.join(source.dir, 'agents', name);
-      const record = await readRecord(file);
-      if (!record?.started || record.done || !plans(record) || !record.session?.pid || alive(record)) continue;
-      const key = `${source.slug}/${id}`;
-      const agent = named.join('@') || 'main';
-      const until = limited(record);
-      if (until) {
-        await closeRecord(site, key, { agent });
-        closed.push({ key, kind: record.kind, failed: null, limited: { until, brief: record.brief ?? null } });
-        continue;
-      }
-      const failed = failure(record);
-      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === VISUAL ? 'visual agent' : record.kind, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
-      else await stopPlanner(site, key, { agent });
-      closed.push({ key, kind: record.kind, failed });
-    }
-  }
-  return closed;
 }
 
 export async function openBoardBuilders(site) {

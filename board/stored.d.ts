@@ -355,6 +355,8 @@ export interface RunRecord {
   dispatched?: string;
   requested?: string;
   target?: string;
+  // A grill, prototype or research launched past Todo, which runs beside the build (agent-kinds.mjs beside).
+  beside?: boolean;
   task?: string;
   writes?: boolean;
   // A helper whose process ended without its done, closed by agent wait (helpers.mjs waitHelper).

@@ -1,6 +1,6 @@
 // The cards the board's land pass may land, read from their stored land.
 import { existsSync } from 'node:fs';
-import { HELPER, byLatestRun } from './agent-kinds.mjs';
+import { HELPER, builds, byLatestRun } from './agent-kinds.mjs';
 import { cardName } from './cards.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { runningLand } from './land-marker.mjs';
@@ -30,12 +30,12 @@ export async function landable(site) {
       const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).filter(Boolean);
       if (!landRests(item, records) || records.some((r) => unverifiedCalls(r).length)) continue;
       const key = `${source.slug}/${item.id}`;
-      const builds = records.filter((r) => r.kind !== HELPER).sort(byLatestRun);
-      const newest = builds.findLast((r) => r.worktree?.path);
+      const own = records.filter((r) => builds(r) && r.kind !== HELPER).sort(byLatestRun);
+      const newest = own.findLast((r) => r.worktree?.path);
       const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
         : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' }
         : runningLand(await cardName(site, key)) ? { step: 'running' } : null;
-      const built = newest ?? builds.at(-1);
+      const built = newest ?? own.at(-1);
       out.push({ key, land, verified: landRound(records), kind: providerOf(built?.kind), model: built?.model, skip });
     }
   }

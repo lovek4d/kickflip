@@ -1,3 +1,4 @@
+import { builds } from './agent-kinds.mjs';
 import { pidAlive } from './headless.mjs';
 import { appendStatus, cardName } from './cards.mjs';
 import { takeStoppedLand } from './land-marker.mjs';
@@ -24,7 +25,7 @@ export async function closeStoppedLands(site, items, io) {
     await appendStatus(site, item.key, 'land-failed', { why: `its land stopped with its caller (process ${marker.pid} is gone); land it again with builder verified or land` });
     let handed = false;
     if (marker.merge) await stopHeldMerge(site, item.key);
-    else if (await hasOpenRecord(site, item.key) && !(await openRuns(site, item.key)).some((r) => Number.isInteger(r.pid) && pidAlive(r.pid))) {
+    else if (await hasOpenRecord(site, item.key) && !(await openRuns(site, item.key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid))) {
       await relaunchLander(site, item.key);
       handed = true;
     }

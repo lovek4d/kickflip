@@ -16,10 +16,16 @@ export const VISUAL = 'visual';
 // A reviewer is a planner too: the owner's /review has it attack the card's diff, or its plan before there is one, and
 // post its findings in the thread, beside whatever else runs on the card, moving nothing.
 export const REVIEWER = 'reviewer';
-// The kinds that run beside a card's work rather than as it: not the card's status line, no hold on its grill, one of
-// each at a time per card.
+// The runs beside a card's work rather than as it, one of each kind at a time per card: not the card's status line, no
+// hold on its grill, its build, its land or its rebase. A visual agent or reviewer always is one; a grill, prototype or
+// research run is one when it was launched past Todo, which its record keeps as beside: true
+// ([A planner past Todo runs beside the build](../docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md)).
 const BESIDE = new Set([VISUAL, REVIEWER]);
-export const beside = (agent) => BESIDE.has(agent.kind);
+export const beside = (agent) => BESIDE.has(agent.kind) || Boolean(agent.beside);
+// Whether a run of kind goes beside the work on a card in lane.
+export const runsBeside = (kind, lane) => beside({ kind }) || lane !== 'todo';
+// Its agent name, from its written brief ({at}).
+export const besideAgent = (kind, brief) => `${kind}-${Date.parse(brief.at)}`;
 
 // data/queued-planners.json keys a waiting agent by its card and kind, so a reviewer and a grill on one card both wait.
 export const queuedPlannerKey = (card, kind) => `${card}#${kind}`;

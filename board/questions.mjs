@@ -5,8 +5,9 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, RESOLVED_AS, ownerQuestion, refOf, roundOf, roundSettledBy, STAGED_PHASES, OWES_IMPLEMENT, markedState } from './domain.mjs';
-import { plans, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside } from './agent-kinds.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, RESOLVED_AS, ownerQuestion, refOf, roundOf, roundSettledBy, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { STAGED_PHASES } from './briefs-due.mjs';
+import { plans, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside, runsBeside } from './agent-kinds.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
@@ -808,16 +809,15 @@ export function dropOwed(item, { keepAsked = false } = {}) {
   item.briefs = item.briefs.filter((b) => b.brief || (keepAsked && b.tap));
   if (!item.briefs.length) delete item.briefs;
 }
-// The owner's Grill or Prototype tap (kind grill or prototype) on a Todo card: the card owes the orchestrator's brief for
-// it, and a discussing or ready card moves to grilling or prototyping; a staged card is left as it is
-// (docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md). A Visual or Review tap (kind visual or
-// reviewer) owes that agent's brief on any open card and moves no phase.
+// The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a
+// discussing or ready Todo card moves to a planner's phase; a staged card is left as it is
+// (docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md). One that runs beside the card's
+// work (agent-kinds.mjs runsBeside) moves no phase.
 export async function planAgain(site, key, kind, ask = {}) {
   const { source, itemFile, item } = await loadItem(site, key);
-  const card = await shownCard(site, key);
-  if (card.finished || (!beside({ kind }) && card.lane !== 'todo')) return;
-  if (item.phase === 'staging') return;
-  if (!beside({ kind }) && ['discussing', 'ready'].includes(item.phase)) {
+  const { lane } = await shownCard(site, key);
+  if (lane === 'done' || item.phase === 'staging') return;
+  if (!runsBeside(kind, lane) && ['discussing', 'ready'].includes(item.phase)) {
     item.phase = PLANNER_PHASE[kind];
     delete item.staged_at;
   }
@@ -833,16 +833,15 @@ export async function oweBrief(site, key, kind) {
 // `item brief <key> --kind grill|prototype|research|visual|reviewer --file <draft.md>`: the orchestrator's brief for the card's
 // next agent of that kind, appended to its notes as "Brief for <kind> round N" and set on the kind's owed entry, or on a
 // new one when the orchestrator briefs an agent nobody asked for. A planner's brief (grill, prototype, research) moves
-// the Todo card to its phase (PLANNER_PHASE); the board server launches the agent from it. → {heading, lines}
+// a Todo card to its phase (PLANNER_PHASE) and no other; the board server launches the agent from it. → {heading, lines}
 export async function writeBrief(site, key, { kind, file }) {
   needSite(site);
   if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, ${RESEARCH}, ${VISUAL} or ${REVIEWER}`);
   if (file === undefined) fail('item brief needs --file <draft.md>: what the discussion settled, what is still open, what the agent should cover and the files that matter');
   const name = await cardName(site, key);
   const card = await shownCard(site, key);
-  if (card.finished) fail(`${name} is done; there is nothing to brief`);
+  if (card.lane === 'done') fail(`${name} is done; there is nothing to brief`);
   if (card.lane === 'todo' && STAGED_PHASES.includes(card.storedPhase)) fail(`${name} is ${card.storedPhase}, so it gets no ${kind} brief until it is back to discussing`);
-  if (!beside({ kind }) && card.lane !== 'todo') fail(`${name} is past Todo, so it gets no ${kind}`);
   const body = (await refuseCardNotes(site, file, '--file', () => `${DRAFT_HINT}, holding only the brief`)).trim();
   if (!body) fail(`${file} is empty`);
   const heading = await placeBrief(site, key, kind, body);
@@ -860,7 +859,7 @@ export async function placeBrief(site, key, kind, body) {
   const tapped = (briefed.briefs || []).some((b) => b.kind === kind && !b.brief && b.tap);
   if (!(briefed.briefs || []).some((b) => b.kind === kind && !b.brief)) owe(briefed, kind, {}, at);
   briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, brief: { heading, text: body, at } } : b));
-  if (!beside({ kind }) && briefed.phase !== PLANNER_PHASE[kind]) {
+  if (!runsBeside(kind, (await shownCard(site, key)).lane) && briefed.phase !== PLANNER_PHASE[kind]) {
     leaveNew(briefed);
     briefed.phase = PLANNER_PHASE[kind];
     delete briefed.staged_at;

@@ -1,7 +1,7 @@
 // What a card's run records say of its build's hand-back, verification and land. It imports no module that reads or
 // writes files: domain.mjs, runs.mjs and the modules of a land read it.
 import { hasPR } from '../shared/card-prs.mjs';
-import { builds, byLatestRun, HELPER } from './agent-kinds.mjs';
+import { beside, builds, byLatestRun, HELPER } from './agent-kinds.mjs';
 import { openLand } from './land-state.mjs';
 
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
@@ -30,7 +30,7 @@ export function handedBackAt(agents) {
 
 // docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
 // When the card's verified build closed though nothing marked it handed back: an In Progress card (item) whose
-// newest build closed without the mark, verified with no call since, and no record of it open, as a builder resumed to
+// newest build closed without the mark, verified with no call since, and no record open but one beside the build, as a builder resumed to
 // fix its land and closed with builder done --next leaves it. A PR or pushed branch handed over since that
 // verification (handed_over_at) finished the land: it went to review
 // ([A land handed to review isn't left in Landing](../docs/adr/2026-12-16-0409-a-land-handed-to-review-isnt-left-in-landing.md)).
@@ -40,7 +40,7 @@ function landLeftAt(item, agents) {
   const newest = newestBuild(agents);
   if (!newest?.done || newest.handed_back || !newest.verified) return null;
   if (String(item.handed_over_at || '') > String(newest.verified.at)) return null;
-  const open = agents.some((a) => a?.started && !a.done && a.kind !== 'install');
+  const open = agents.some((a) => a?.started && !a.done && a.kind !== 'install' && !beside(a));
   return open || agents.some((a) => unverifiedCalls(a).length) ? null : newest.done;
 }
 

@@ -55,8 +55,12 @@ test('builder done on a build that keeps a worktree finishes the card: it needs 
 
   write(path.join(worktree(), 'broken.test.mjs'), "import test from 'node:test';\ntest('fixed', () => {});\n");
   git(worktree(), 'commit', '--quiet', '-am', 'fix: fixed\n\nRefs: A1');
+  // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md: a grill open beside the build doesn't hold it.
+  const grill = at('waves', 'w', 'agents', 'A1@grill-1.json');
+  write(grill, { kind: 'grill', beside: true, started: new Date().toISOString() });
   const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built the work; left the docs out.', '--text', 'Checked it.');
   assert.equal(r.code, 0, r.err);
+  assert.equal(typeof read(grill).done, 'string', 'the finished task closes it');
   assert.ok(r.out.includes('\nA1: landed and done\n'), r.out);
   assert.equal(record().summary, 'Built the work; left the docs out.');
   assert.notEqual(git(repo, 'rev-parse', 'main'), main);

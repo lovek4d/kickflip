@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { briefsDue } from './briefs-due.mjs';
 import { landStep } from './land-step.mjs';
 import { prototypeWaits } from './prototype-waits.mjs';
 import { fixesDue } from './ci-fix.mjs';
@@ -2219,7 +2220,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
 });
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-test("briefsDue names each open card's agent due from a written brief: a grill or prototype on a Todo card nothing but a visual runs on, a visual beside anything but another visual, and nothing from an owed brief", () => {
+test("briefsDue names each open card's agent due from a written brief: a grill or prototype on a Todo card nothing but a visual runs on or beside the build past Todo, a visual beside anything but another visual, and nothing from an owed brief", () => {
   const at = (m) => `2026-11-12T10:${String(m).padStart(2, '0')}:00.000Z`;
   const briefed = (kind) => ({ kind, at: at(1), brief: { heading: `Brief for ${kind} round 1`, text: 'What to cover', at: at(2) } });
   const card = (key, briefs, more = {}) => ({ key, lane: 'todo', kind: 'work', phase: 'grilling', agents: [], briefs, ...more });
@@ -2237,7 +2238,7 @@ test("briefsDue names each open card's agent due from a written brief: a grill o
     card('w/S1', [briefed('visual')], { storedPhase: 'staging' }),
     card('w/S2', [briefed('grill')], { storedPhase: 'ready' }),
   ];
-  assert.deepEqual(briefsDue(items), [{ key: 'w/G1', kind: 'grill' }, { key: 'w/P1', kind: 'prototype' }, { key: 'w/V1', kind: 'visual' }]);
+  assert.deepEqual(briefsDue(items), [{ key: 'w/G1', kind: 'grill' }, { key: 'w/P1', kind: 'prototype' }, { key: 'w/X1', kind: 'grill' }, { key: 'w/V1', kind: 'visual' }]);
 });
 
 test("a card owing a brief reads the brief's word, blue, and waits on the orchestrator to write it, whatever it asks of the owner; a written one or a drawing visual reads its agent's word", () => {
