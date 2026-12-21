@@ -283,7 +283,7 @@ test('quiet hours are dropped once, leaving the nightly time unset, so the hub r
 test("withdrawing a gone push drops its queued copy on that board, and closes one already sent on every device, at night too, never while notifications are off", async () => {
   const mac = addDevice('mac');
   write(pushFile('subs.json'), [device.subscription, mac.subscription]);
-  await deliver({ title: 'A1: Tap Implement', url: '/orch/#selectedCard=w%2FA1', tag: 'item-w/A1' }, { kind: 'action', at: NOON });
+  await deliver({ title: 'A1: Tap Start', url: '/orch/#selectedCard=w%2FA1', tag: 'item-w/A1' }, { kind: 'action', at: NOON });
   await deliver({ title: 'Other board', url: '/learn/', tag: 'item-w/A2' }, { kind: 'action', at: NOON });
   const queued = await push.withdraw(['item-w/A1', 'item-w/A2'], 'orch', { home, fetch, at: NIGHT });
   assert.deepEqual(queued, { dropped: ['item-w/A1'], closed: ['item-w/A2'] }, 'the queued one drops; the one not queued went out, so it is closed');

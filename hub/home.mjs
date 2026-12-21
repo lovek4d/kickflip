@@ -46,7 +46,7 @@ export function siteStatus({ state, since, working, workingSince, building, buil
   if (working) return status('orange', 'working', workingSince, 'pulse');
   if (listen === 'starting') return status('orange', 'starting', heardSince);
   if (listen === 'asleep') return status('grey', 'asleep');
-  if (building) return status('orange', 'implementing', buildingSince);
+  if (building) return status('orange', 'working', buildingSince);
   if (lessons) return status('green', `${lessons} lesson${lessons === 1 ? '' : 's'}`);
   return null;
 }

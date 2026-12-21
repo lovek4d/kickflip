@@ -301,22 +301,22 @@ test("a headless planner's brief names its card and its notes so far, spells its
   }
   assert.match(proto, /write no output code in .*?\/r\/shop itself/);
   assert.ok(grill.includes('write no output code there'));
-  // docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a grill ends with no Implement
-  // ask, and no question offers Implement.
-  assert.ok(grill.includes('End the round with no Implement ask: never run thread --implement.'));
-  assert.ok(grill.includes("owing the orchestrator's review of the answers, which offers Implement or asks more, and only the owner's Implement tap stages it"));
+  // docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a grill ends with no Start
+  // ask, and no question offers Start.
+  assert.ok(grill.includes('End the round with no Start ask: never run thread --implement.'));
+  assert.ok(grill.includes("owing the orchestrator's review of the answers, which offers Start or asks more, and only the owner's Start tap stages it"));
   assert.ok(!grill.includes('--implement --text'));
-  assert.ok(grill.includes('No question offers Implement'));
+  assert.ok(grill.includes('No question offers Start'));
   for (const brief of [grill, proto]) assert.ok(!brief.includes('next_gate') && !brief.includes('What next, given these answers?') && !brief.includes('Keep discussing'));
   assert.ok(!grill.includes('prototype_gate') && !grill.includes('Prototype round first?'));
   // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a kept yes moves the card to prototyping with no
-  // Implement ask; a kept no or ran ends with no ask as any grill does.
+  // Start ask; a kept no or ran ends with no ask as any grill does.
   const yes = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', prototype: 'yes' });
-  assert.ok(yes.includes("The task keeps the owner's answer to its prototype question, yes, so end with no Implement ask: once every question you ask is answered, or as you finish when you ask none, the board moves the task to prototyping."));
+  assert.ok(yes.includes("The task keeps the owner's answer to its prototype question, yes, so end with no Start ask: once every question you ask is answered, or as you finish when you ask none, the board moves the task to prototyping."));
   assert.ok(!yes.includes('--implement'));
   for (const prototype of ['no', 'ran']) {
     const kept = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', prototype });
-    assert.ok(kept.includes('End the round with no Implement ask: never run'), prototype);
+    assert.ok(kept.includes('End the round with no Start ask: never run'), prototype);
   }
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: the grill never asks about a ticket, and says so.
   assert.ok(!grill.includes('ticket_gate') && !grill.includes('Create a ticket') && !proto.includes('ticket_gate'));
@@ -329,9 +329,9 @@ test("a headless planner's brief names its card and its notes so far, spells its
   assert.ok(grill.includes('only when it builds on that task or shares its seam'));
   assert.ok(!grill.includes('which tasks build side by side'));
   assert.ok(!proto.includes('Split as proposed'));
-  // A grill sets no ready itself: the owner's Implement tap moves the card; the owner asking for prototypes ends it prototyping.
-  assert.ok(grill.includes(`end the task \`${b} item set w/A1 --phase prototyping\` instead and skip the Implement ask`));
-  assert.ok(grill.includes("Otherwise the owner's Implement tap is what moves the task on"));
+  // A grill sets no ready itself: the owner's Start tap moves the card; the owner asking for prototypes ends it prototyping.
+  assert.ok(grill.includes(`end the task \`${b} item set w/A1 --phase prototyping\` instead and skip the Start ask`));
+  assert.ok(grill.includes("Otherwise the owner's Start tap is what moves the task on"));
   assert.ok(grill.includes('never set it ready yourself'));
   assert.ok(grill.includes('never leave a Next that asks the owner to mark it ready'));
   assert.ok(!proto.includes('--phase ready'));
@@ -1284,7 +1284,7 @@ test('a launch a busy host holds never launches and reads the hold on its card f
   assert.deepEqual(await holds(), [['P1', null], ['R1', null], ['S1', null]]);
 });
 
-test('an Implement tap a busy host leaves ready gets one held line, and one held-ended line when it launches', async (t) => {
+test('a Start tap a busy host leaves ready gets one held line, and one held-ended line when it launches', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'R2', title: 'feat: tapped', phase: 'staging', size: 'large' }]);
   hostBusy(b.home);
   const { board, send } = await b.start();
@@ -1304,7 +1304,7 @@ test('an Implement tap a busy host leaves ready gets one held line, and one held
 
 const readyAndUnrefused = (b, id) => assert.deepEqual([b.item(id).lane, b.item(id).phase, b.thread(id).filter((m) => m.line === 'build-refused')], ['todo', 'ready', []], id);
 
-test('on a busy host an Implement tap starts a bumped task and leaves an unbumped one ready, which the pull takes once the host eases', async (t) => {
+test('on a busy host a Start tap starts a bumped task and leaves an unbumped one ready, which the pull takes once the host eases', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'S1', title: 'feat: unbumped', phase: 'staging', size: 'large' }, { id: 'S2', title: 'feat: bumped', phase: 'staging', size: 'large' }]);
   bumpedBefore(b.data, 'S2');
   hostBusy(b.home);
@@ -1325,12 +1325,12 @@ test('on a busy host an Implement tap starts a bumped task and leaves an unbumpe
 const pauseBoard = (site) => fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't', paused_until: 'forever' }));
 const resumeBoard = (site) => fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
 
-test("a pause leaves a bumped task's Implement tap ready, busy host or not, and clears an earlier refusal", async (t) => {
+test("a pause leaves a bumped task's Start tap ready, busy host or not, and clears an earlier refusal", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'U1', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
   pauseBoard(b.site);
   bumpedBefore(b.data, 'U1');
   hostBusy(b.home);
-  fs.writeFileSync(path.join(b.data, 'threads', 't__U1.jsonl'), `${JSON.stringify({ ts: '2026-11-01T00:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: leftover" })}\n`);
+  fs.writeFileSync(path.join(b.data, 'threads', 't__U1.jsonl'), `${JSON.stringify({ ts: '2026-11-01T00:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start: leftover" })}\n`);
   const { send } = await b.start();
   await send('card-build', { key: 't/U1' });
   assert.equal(b.runs.length, 0);
@@ -1352,7 +1352,7 @@ test('the pull refuses a ready task for its title once, whatever its refusal lin
   assert.equal(b.runs.length, 0);
 });
 
-test('a bad title still refuses an Implement tap on a busy host', async (t) => {
+test('a bad title still refuses a Start tap on a busy host', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'T1', title: 'Untitled work', phase: 'staging', size: 'large' }]);
   hostBusy(b.home);
   const { send } = await b.start();
@@ -1462,7 +1462,7 @@ test('a bumped ready task waits for a slot on a busy host when In Progress is at
 });
 
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md
-test('an Implement tap on a busy host with In Progress at the cap leaves the task ready and bumped, which starts first once a slot frees, busy host or not', async (t) => {
+test('a Start tap on a busy host with In Progress at the cap leaves the task ready and bumped, which starts first once a slot frees, busy host or not', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'C1', title: 'feat: holds the slot', lane: 'progress' }, { id: 'C2', title: 'feat: tapped', phase: 'staging', size: 'large' }]);
   fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tasksInProgress: 1 }));
   hostBusy(b.home);
@@ -1537,7 +1537,7 @@ test('a build whose builder fails to launch goes back to Todo with the reason, a
   assert.equal(tapped.id, null);
   const last = b.thread('F1').at(-1);
   assert.equal(last.line, 'build-refused');
-  assert.match(last.text, /^Couldn't start implementing: the launch failed: .*ENOENT/);
+  assert.match(last.text, /^Couldn't start: the launch failed: .*ENOENT/);
   assert.equal(b.item('F1').lane, 'todo', 'back in Todo');
   assert.ok(b.record('F1').done, 'its builder record is closed');
   assert.ok(!b.events().includes('card-build'));
@@ -1773,7 +1773,7 @@ test("a visual agent's brief has it start as its own agent, read the card and th
   assert.ok(fs.existsSync(VISUAL_SHELL), 'the shell it names is in the repo');
   assert.ok(!brief.includes('question add') && !brief.includes('item set'), 'a visual posts no question and moves no task');
   assert.doesNotMatch(brief, /artifact/i, 'it says visual, not artifact');
-  assert.ok(!brief.includes('--implement') && !brief.includes('final visual') && !brief.includes('final artifact'), 'a visual marks no Implement (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
+  assert.ok(!brief.includes('--implement') && !brief.includes('final visual') && !brief.includes('final artifact'), 'a visual marks no Start (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
   assert.ok(brief.indexOf('visual add') < brief.indexOf(`${b} builder done`));
   assert.doesNotMatch(visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1' }), /The owner wrote/, 'with no text from the owner, the orchestrator\'s brief says what to draw');
 });

@@ -965,7 +965,7 @@ test("a builder's judgment calls follow its lines in the thread, as one entry wi
     ['agent', '2026-10-23T10:10:00Z'], ['calls', '2026-10-23T10:10:00Z'], ['Handed back.', '2026-10-23T10:10:30Z'], ['calls', '2026-10-23T10:11:00Z'],
   ]);
   const [mine, theirs] = msgs.filter((m) => m.kind === 'calls');
-  assert.deepEqual([mine.text, mine.calls, mine.verified], ['Claude Opus implementer', ['Question: every agent?', 'Kept the old name'], { at: '2026-10-23T10:12:00Z', note: 'Fine.' }]);
+  assert.deepEqual([mine.text, mine.calls, mine.verified], ['Claude Opus agent', ['Question: every agent?', 'Kept the old name'], { at: '2026-10-23T10:12:00Z', note: 'Fine.' }]);
   assert.deepEqual([theirs.calls, theirs.verified], [['Left the cap'], null]);
 });
 
@@ -1427,10 +1427,10 @@ test("noTakePicked reads each prototype question's chain of rounds on its own: a
 });
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-test("a question skipped by an Implement tap ends its prototype chain, so the card is buildable, until a request after the tap prototypes again", () => {
+test("a question skipped by a Start tap ends its prototype chain, so the card is buildable, until a request after the tap prototypes again", () => {
   const proto = (id, more = {}) => ({ id, topic: 'item:w/A1', question: 'Sheet?', url: `prototype-sheet.html?q=${id}`, options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }], ...more });
   const request = (ts) => ({ id: `r${ts}`, ts, kind: 'prototype-request', data: { key: 'w/A1', question: 'sheet', note: 'again' } });
-  const skip = { resolved: 'Skipped: you tapped Implement', resolved_as: 'implement', resolved_at: '2026-11-14T22:55:00Z' };
+  const skip = { resolved: 'Skipped: you tapped Start', resolved_as: 'implement', resolved_at: '2026-11-14T22:55:00Z' };
   const unpicked = (items, requests) => noTakePicked(items.map((q) => ownerQuestion(q, [], requests)), 'w/A1');
   // T-154's case: round 1 has the owner's request for another round; round 2's question was skipped by the tap.
   const round1 = proto('sheet', { resolved: 'Prototype requested', resolved_at: '2026-11-14T22:00:00Z' });
@@ -2523,7 +2523,7 @@ test('a planner\'s agent and status lines in the thread are marked planner and n
   const lines = [{ ts: '2026-10-23T10:05:00Z', who: 'claude', kind: 'status', text: 'Reading: the notes', planner: true }, { ts: '2026-10-23T10:06:00Z', who: 'claude', kind: 'status', text: 'Building: the page' }];
   const msgs = threadOf('w/A1', { lines, agents });
   assert.deepEqual(msgs.map((m) => [m.text, Boolean(m.planner)]), [
-    ['Claude Sonnet prototype started', true], ['Claude Opus grill started', true], ['Claude Opus implementer started', false],
+    ['Claude Sonnet prototype started', true], ['Claude Opus grill started', true], ['Claude Opus agent started', false],
     ['Reading: the notes', true], ['Building: the page', false], ['Claude Sonnet prototype finished', true],
   ]);
 });
@@ -2540,7 +2540,7 @@ test("a thread's status line names the agent it belongs to: the newest started o
   const got = threadOf('w/A1', { lines, agents }).filter((m) => m.kind === 'status').map((m) => [m.ts.slice(11, 16), m.run || null, m.running ?? null]);
   assert.deepEqual(got, [['09:00', null, null], ['10:05', '2026-10-23T10:00:00Z', false], ['10:16', '2026-10-23T10:15:00Z', true], ['10:25', '2026-10-23T10:20:00Z', true], ['10:26', '2026-10-23T10:15:00Z', true]]);
   const ends = threadOf('w/A1', { lines, agents }).filter((m) => m.kind === 'agent').map((m) => [m.text.split(' ').pop(), m.run, m.agent]);
-  assert.deepEqual(ends.filter(([, run]) => run === '2026-10-23T10:00:00Z'), [['started', '2026-10-23T10:00:00Z', 'Claude Opus implementer'], ['finished', '2026-10-23T10:00:00Z', 'Claude Opus implementer']]);
+  assert.deepEqual(ends.filter(([, run]) => run === '2026-10-23T10:00:00Z'), [['started', '2026-10-23T10:00:00Z', 'Claude Opus agent'], ['finished', '2026-10-23T10:00:00Z', 'Claude Opus agent']]);
   // A line's own run id wins over the time guess: this one falls in both runs' time but names the older.
   const tagged = threadOf('w/A1', { lines: [{ ...status('2026-10-23T10:25:00Z'), run: '2026-10-23T10:00:00Z' }], agents }).find((m) => m.kind === 'status');
   assert.deepEqual([tagged.run, tagged.running], ['2026-10-23T10:00:00Z', false]);
@@ -2548,7 +2548,7 @@ test("a thread's status line names the agent it belongs to: the newest started o
 
 // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
-test("a card's bare Grill and Prototype taps are muted request entries in its thread carrying their command key, one with text is the owner's message with the request as its footer status, an answer's status is answers submitted, and a quick ask has no Implementation requested line", () => {
+test("a card's bare Grill and Prototype taps are muted request entries in its thread carrying their command key, one with text is the owner's message with the request as its footer status, an answer's status is answers submitted, and a quick ask has no request line", () => {
   const ev = (id, kind, data, ts) => ({ id, ts, kind, data: { key: 'w/A1', ...data }, reply: null });
   const events = [
     { id: 'a1', ts: '2026-10-23T09:00:00Z', kind: 'ask', data: { text: 'Add a badge', quick: true }, reply: null },
@@ -2568,11 +2568,11 @@ test("a card's bare Grill and Prototype taps are muted request entries in its th
 });
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-test("a thread message's footer names Implement when that sent it; a Reply, being the default message, and a one-button box's message have none", () => {
+test("a thread message's footer names Start when that sent it; a Reply, being the default message, and a one-button box's message have none", () => {
   const ev = (id, data) => ({ id, ts: `2026-10-23T10:0${id.slice(1)}:00Z`, kind: 'item-message', data: { key: 'w/A1', ...data }, reply: null });
   const events = [ev('m1', { text: 'Use the blue', intent: 'build' }), ev('m2', { text: 'Just a reply', intent: 'reply' }), ev('m3', { text: 'Sent' })];
   const shown = (opts) => threadOf('w/A1', { events, ...opts }).map((m) => [m.text, m.status || null, Boolean(m.request)]);
-  assert.deepEqual(shown({}), [['Use the blue', 'Implement', false], ['Just a reply', null, false], ['Sent', null, false]]);
+  assert.deepEqual(shown({}), [['Use the blue', 'Start', false], ['Just a reply', null, false], ['Sent', null, false]]);
 });
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
@@ -2601,7 +2601,7 @@ test('only a running build keeps the board from being idle: a running planner le
 });
 
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
-test('every card In Progress takes one implementer slot until it lands, whatever runs on it; the pull fills the rest, bumped first', () => {
+test('every card In Progress takes one task slot until it lands, whatever runs on it; the pull fills the rest, bumped first', () => {
   const at = '2026-11-13T10:00:00Z';
   const run = (kind, more = {}) => ({ name: 'main', kind, started: at, done: null, ...more });
   const card = (key, more = {}) => ({ key, title: 'feat: task', lane: 'todo', kind: 'work', buildable: true, phase: 'ready', blockedBy: [], questions: null, grilling: false, working: false, held: false, agents: [], ...more });
@@ -2990,7 +2990,7 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   const staged = { phase: 'staging', staged_at: at };
   const stagedLine = { 'w/A1': [{ ts: later, who: 'claude', command: 'staged', text: 'Marked as staged' }, { ts: later, who: 'claude', command: 'related', text: 'Related to', card: 'w/A2' }] };
   assert.deepEqual(shape(one(staged, { threads: stagedLine })), [['w/A1', 'staging', at, null]], 'a board command line is no pick-up');
-  assert.deepEqual(waitsStep([], orchestratorWaits(built({ items: [{ id: 'A1', title: 'One', ...staged }], threads: stagedLine })), new Date(later)).added, ['w/A1'], 'an Implement tap wakes the orchestrator');
+  assert.deepEqual(waitsStep([], orchestratorWaits(built({ items: [{ id: 'A1', title: 'One', ...staged }], threads: stagedLine })), new Date(later)).added, ['w/A1'], 'a Start tap wakes the orchestrator');
 
   // An open builder ask, until it is answered.
   const ask = { ts: at, who: 'Claude Opus builder', kind: 'builder-ask', ask: 'ask1', agent: 'main', text: 'Which file?' };
@@ -3027,10 +3027,10 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   assert.deepEqual(one({ lane: 'progress' }, { agents: quiet, threads: { 'w/A1': [{ ts: '2026-11-04T10:55:00Z', who: 'claude', kind: 'status', text: 'Testing: x' }] } }), [], 'recent progress');
 
   // A ready card the pull refused.
-  const refused = { 'w/A1': [{ ts: at, who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: no repo" }] };
+  const refused = { 'w/A1': [{ ts: at, who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start: no repo" }] };
   const refusal = one({ phase: 'ready' }, { threads: refused });
   assert.deepEqual(shape(refusal), [['w/A1', 'refused', at, null]]);
-  assert.equal(refusal[0].next, "Couldn't start implementing: no repo: fix what refused the build and start it, or say on the task why it waits");
+  assert.equal(refusal[0].next, "Couldn't start: no repo: fix what refused the build and start it, or say on the task why it waits");
 
   // A card past Todo whose block ended waits until the session writes on it.
   const unblocked = { lane: 'review', unblocked_at: at };
@@ -3391,7 +3391,7 @@ test("a lander's started, status and finished lines carry the run of the build i
   const build = '2026-11-07T10:00:00Z';
   assert.deepEqual(got, [
     ['Claude Opus grill started', '2026-11-07T09:00:00Z'], ['Grilling: y', '2026-11-07T09:00:00Z'], ['Claude Opus grill finished', '2026-11-07T09:00:00Z'],
-    ['Claude Opus implementer started', build], ['Building: x', build], ['Claude Opus implementer finished', build],
+    ['Claude Opus agent started', build], ['Building: x', build], ['Claude Opus agent finished', build],
     ['Landing: rebasing onto main and landing', build],
     ['Claude Opus lander started', build], ['Landing: rebasing', build],
   ]);
@@ -3410,7 +3410,7 @@ test("a card with a past run's record shows only its live agents, while the thre
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md
 test("the board's status lines carry their kind's mark; only a fault is unread, and none answers like a message is drawn", () => {
   const threads = { 'w/A1': [
-    { ts: '2026-10-23T10:02:00Z', who: 'claude', kind: 'hub', line: 'pulled', text: 'Pulled in: an implementer slot was free.' },
+    { ts: '2026-10-23T10:02:00Z', who: 'claude', kind: 'hub', line: 'pulled', text: 'Pulled in: a task slot was free.' },
     { ts: '2026-10-23T10:03:00Z', who: 'claude', kind: 'hub', line: 'host-busy', text: 'Host is busy, work will resume when the host recovers' },
     { ts: '2026-10-23T10:04:00Z', who: 'claude', kind: 'hub', line: 'relaunch-failed', text: "Couldn't relaunch the builder headless: spawn ENOENT" },
   ] };
@@ -3509,7 +3509,7 @@ test('a card lists every wait it has on the orchestrator, so one never hides ano
   assert.deepEqual(kinds(both), [['w/A1', 'answer', '2026-11-04T09:45:00Z'], ['w/A1', 'calls', at]]);
   assert.deepEqual([both.items[0].waits.map((w) => w.kind)], [['answer', 'calls']]);
   // In Todo the brief is owed, and a refusal beside it still lists.
-  const refused = { 'w/A1': [{ ts: at, who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: no repo" }] };
+  const refused = { 'w/A1': [{ ts: at, who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start: no repo" }] };
   const todo = buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: refused, working: {},
     files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', phase: 'ready', briefs: stray }] } }] });
   assert.deepEqual(kinds(todo), [['w/A1', 'brief', '2026-11-04T08:00:00Z'], ['w/A1', 'refused', at]]);
@@ -3641,7 +3641,7 @@ test("a card's Tap Done is an owner action like any other", () => {
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md
 test("a ready Todo card whose refused start is its newest line isn't pulled until a later line clears it", () => {
   const card = (lines) => buildBoard({ fromWaves: false, threads: { 'w/T-1': lines }, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'feat: hi', phase: 'ready' }] } }] }).items.find((i) => i.key === 'w/T-1');
-  const refused = { ts: '2026-11-16T01:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: leftover" };
+  const refused = { ts: '2026-11-16T01:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start: leftover" };
   assert.deepEqual(pullOf([card([])]).pullable, ['w/T-1']);
   assert.deepEqual(pullOf([card([refused])]).pullable, []);
   assert.deepEqual(pullOf([card([refused, { ...refused, ts: '2026-11-16T01:05:00.000Z', line: 'refusal-cleared', text: 'Cleared' }])]).pullable, ['w/T-1']);
@@ -3649,7 +3649,7 @@ test("a ready Todo card whose refused start is its newest line isn't pulled unti
 
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md
 test("a refusal a hold wrote doesn't stand: the card shows none and the pull takes it", () => {
-  const card = (why, hold) => buildBoard({ fromWaves: false, threads: { 'w/T-1': [{ ts: '2026-11-16T01:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: `Couldn't start implementing: ${why}`, detail: why, ...(hold ? { hold } : {}) }] }, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'feat: hi', phase: 'ready' }] } }] }).items.find((i) => i.key === 'w/T-1');
+  const card = (why, hold) => buildBoard({ fromWaves: false, threads: { 'w/T-1': [{ ts: '2026-11-16T01:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: `Couldn't start: ${why}`, detail: why, ...(hold ? { hold } : {}) }] }, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'feat: hi', phase: 'ready' }] } }] }).items.find((i) => i.key === 'w/T-1');
   for (const hold of ['busy', 'manual', 'usage']) {
     const held = card('any words', hold);
     assert.deepEqual([held.refusal, pullOf([held]).pullable], [null, ['w/T-1']], hold);
@@ -3716,7 +3716,7 @@ const tapCard = (more = {}) => ({ key: 'w/A1', ref: '#1', kind: 'work', lane: 't
 const EVENT = { do: 'event' };
 const IN_DONE = '#1 is already in Done, so its item file stays as it is.';
 
-test('tapPlan refuses a tap drawn from a version of the card it has moved from, and a bare Implement it has had, naming where it is', () => {
+test('tapPlan refuses a tap drawn from a version of the card it has moved from, and a bare Start it has had, naming where it is', () => {
   const rows = [
     // [card, kind, body, the refusal's words or null]
     [tapCard({ lane: 'progress', version: 'progress/new', storedPhase: null }), 'card-done', { version: 'todo/ready' }, '#1 is already in progress, so nothing changed.'],
@@ -3727,17 +3727,17 @@ test('tapPlan refuses a tap drawn from a version of the card it has moved from, 
     [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'item-message', { intent: 'build' }, '#1 is already ready, so nothing changed.'],
     [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'item-message', { intent: 'build', version: 'todo/discussing' }, '#1 is already ready, so nothing changed.'],
     [tapCard({ lane: 'progress', storedPhase: null, version: 'progress/new' }), 'item-message', { intent: 'build', version: 'todo/prototyping' }, '#1 is already in progress, so nothing changed.'],
-    // A drawn version that matches, an Implement with words, a plain message, no version, or no card: nothing refused.
+    // A drawn version that matches, a Start with words, a plain message, no version, or no card: nothing refused.
     [tapCard(), 'card-done', { version: 'todo/discussing' }, null],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { intent: 'build', text: 'and add a test' }, null],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { text: '' }, null],
-    // An Implement drawn before a prototype pick moved the card on, to discussing or back to prototyping: it has had
-    // no Implement yet, so the tap stands.
+    // A Start drawn before a prototype pick moved the card on, to discussing or back to prototyping: it has had
+    // no Start yet, so the tap stands.
     [tapCard(), 'item-message', { intent: 'build', version: 'todo/prototyping' }, null],
     [tapCard({ storedPhase: 'prototyping', version: 'todo/prototyping' }), 'item-message', { intent: 'build', version: 'todo/discussing' }, null],
     [tapCard({ version: 'todo/discussing' }), 'card-hold', { hold: true }, null],
     [undefined, 'card-done', { key: 'w/A1', version: 'todo/new' }, null],
-    // Only a card tap or an Implement carries a version.
+    // Only a card tap or a Start carries a version.
     [tapCard(), 'grill-more', { key: 'w/A1', version: 'todo/new' }, null],
   ];
   for (const [card, kind, body, words] of rows) {
@@ -3746,14 +3746,14 @@ test('tapPlan refuses a tap drawn from a version of the card it has moved from, 
   }
 });
 
-test("tapPlan stages an Implement or a Reply on a Todo card by its phase, and an owner's message on any card clears what it ends", () => {
+test("tapPlan stages a Start ora Reply on a Todo card by its phase, and an owner's message on any card clears what it ends", () => {
   const rows = [
     // [card, body, effects]
-    // A bare Implement on a Todo card, or a ready card, is staged as it is, with no event.
+    // A bare Start on a Todo card, or a ready card, is staged as it is, with no event.
     [tapCard(), { intent: 'build' }, [{ do: 'stage', as: 'asIs' }]],
     [tapCard({ phase: 'grilling', storedPhase: 'grilling', version: 'todo/grilling' }), { intent: 'build', files: [] }, [{ do: 'stage', as: 'asIs' }]],
     [tapCard({ lane: 'progress', ready: true, version: 'progress/new' }), { text: '' }, [{ do: 'stage', as: 'asIs' }]],
-    // An Implement with words is recorded, then staged.
+    // A Start with words is recorded, then staged.
     [tapCard(), { intent: 'build', text: 'go' }, [EVENT, { do: 'stage', as: 'implement' }]],
     [tapCard(), { intent: 'build', files: ['a.png'] }, [EVENT, { do: 'stage', as: 'implement' }]],
     // A Reply on a ready Todo card stages it again; one on a discussing card is a message.
@@ -3786,7 +3786,7 @@ test('tapPlan writes a Block, Unblock, Done, Reopen or Cancel before its event, 
     [tapCard({ lane: 'progress', landing: true }), 'card-done', {}, [record(IN_DONE, false), { do: 'clearOwnerWait' }, EVENT]],
     [undefined, 'card-done', {}, [record(IN_DONE.replace('#1', 'w/A1'), true), { do: 'clearOwnerWait' }, EVENT]],
     [tapCard({ lane: 'done' }), 'card-reopen', {}, [record('#1 isn’t in Done, so there is nothing to reopen.', false), EVENT]],
-    [tapCard({ storedPhase: 'ready' }), 'card-cancel', {}, [record('#1 isn’t staged or ready, so there is no Implement to cancel.', false), EVENT]],
+    [tapCard({ storedPhase: 'ready' }), 'card-cancel', {}, [record('#1 isn’t staged or ready, so there is no Start to cancel.', false), EVENT]],
   ];
   for (const [card, kind, body, effects] of rows) assert.deepEqual(tapPlan(card, kind, { key: 'w/A1', ...body }), effects, `${kind} ${JSON.stringify(card ?? null)}`);
 });

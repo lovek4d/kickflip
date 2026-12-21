@@ -186,7 +186,7 @@ export const COMMANDS = {
     }
     if (f.by !== undefined) throw new UsageError('--by names who asked, with --ask');
     if (f.request !== undefined) throw new UsageError('--request names the agent an ask is for, with --ask');
-    if (f.implement && f.phase !== 'discussing') throw new UsageError('--implement goes with --phase discussing and --text: the first message is the Implement ask');
+    if (f.implement && f.phase !== 'discussing') throw new UsageError('--implement goes with --phase discussing and --text: the first message is the Start ask');
     store.refuseUnflaggedTap(f.text, f);
     if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
@@ -495,7 +495,7 @@ const SAID = {
   'schedule add': (site, [id], f, { schedules: list }) => `schedule ${id} added: ${f.cadence}, first fire ${list.find((s) => s.id === id).due_at}`,
   'schedule set': (site, [id], f, { schedules: list }) => `schedule ${id} changed: ${list.find((s) => s.id === id).cadence}, next fire ${list.find((s) => s.id === id).due_at}`,
   'schedule rm': (site, [id]) => `schedule ${id} removed`,
-  'builder start': async (site, [key], f, { alreadyOpen: by }) => `${await card(site, key)}: ${by ? `already open: the ${by === 'hub' ? 'hub opened its record and is starting its headless builder; launch no agent' : 'Implement tap opened its record; launch the agent, whose own builder start takes it up'}` : `${builderOf(f)} started`}`,
+  'builder start': async (site, [key], f, { alreadyOpen: by }) => `${await card(site, key)}: ${by ? `already open: the ${by === 'hub' ? 'hub opened its record and is starting its headless builder; launch no agent' : 'Start tap opened its record; launch the agent, whose own builder start takes it up'}` : `${builderOf(f)} started`}`,
   'builder progress': async (site, [key]) => `progress line on ${await card(site, key)}`,
   'builder done': async (site, [key], f, result) => `${await card(site, key)}: ${result?.said ?? `${builderOf(f)} done${f['owner-step'] === undefined ? '' : `; owner step "${f['owner-step'].trim()}"`}`}`,
   'builder notes': async (site, [key]) => `notes log kept on ${await card(site, key)}`,

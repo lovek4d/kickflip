@@ -73,7 +73,7 @@ test("a reply to the owner's answers goes under their submission, each --note qu
   await refused(['a2', '--text', 'Prose only.'], /every note in these answers needs its own --note "<question id>: <answer>"; unanswered: q1 "Which\?" \(note "why not both\?"\); q2 "How\?" \(note "line one\\nline two"\)/);
   await refused(['a1', '--text', 'x', '--note', 'q1: y'], /unanswered: q2 "How\?" \(note "line one\\nline two"\)$/m);
   // The words in a --note are checked as the reply's text is.
-  await refused(['a1', '--note', 'q1: Tap Implement to build it.', '--note', 'q2: y'], /pass --implement/);
+  await refused(['a1', '--note', 'q1: Tap Start to build it.', '--note', 'q2: y'], /pass --implement/);
   await refused(['a2', '--text', 'x', '--note', 'q3: y'], /q3 has no note in this submission; its notes are on q1, q2/);
   await refused(['a2', '--text', 'x', '--note', 'no colon'], /--note takes "<question id>: <answer>"/);
   await refused(['e1', '--text', 'x', '--note', 'q1: y'], /--note answers a note in the owner's answers; "e1" is not one/);

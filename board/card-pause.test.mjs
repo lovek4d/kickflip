@@ -163,7 +163,7 @@ test("a pause the auto pass would drop stands unless a fresh read drops it too: 
 });
 
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
-test('a paused build keeps its card\'s implementer slot, since the card stays In Progress', () => {
+test('a paused build keeps its card\'s task slot, since the card stays In Progress', () => {
   const paused = card('w/A', {}, { pause: { cause: 'blocked', at: now(), paused: now() } });
   const pausing = card('w/B', {}, { pause: { cause: 'held', at: now() } });
   assert.equal(pullOf([paused, pausing], { cap: 2 }).free, 0);

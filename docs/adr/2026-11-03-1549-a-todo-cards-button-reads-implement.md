@@ -5,6 +5,8 @@ status: superseded in part by 2026-11-03-1850-a-tap-waits-for-the-server-to-reco
 
 Superseded in part by [a tap waits for the server to record it](2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md): Implement waits with a spinner while the board server starts it, in place of "Starting…".
 
+Amended by [the Todo button reads Start, and what follows is working](2026-12-21-1230-the-todo-button-reads-start.md): Implement reads Start, implementing reads working and an implementer reads agent. Build, Serve and Install still mean only the package.
+
 Build meant two things on the board: the Todo card's button that starts an agent on the card, and the button and badge that build or serve a worktree or main with the **build script**. Owner-facing words now keep Build for the package and call work on a card implementing:
 
 - **The Todo card's button reads Implement** (`board/public/ui-cards.js` `buildButton`), "Starting…" while the board server starts it. Its confirms read "Implement #92? Claude starts its implementer now with the notes as they stand.", "Unhold and implement #92?" and, on a blocked card, "Implement #92 once #53 is done? It waits in In Progress until then." (`board/public/app-cards.js`).

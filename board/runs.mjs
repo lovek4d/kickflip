@@ -576,7 +576,7 @@ async function launchLanders(site, items, stopped, io, pass) {
 // Each conflict (the PR's head @ the base, rebases.json) gets one rebase run. Each card whose open PR conflicts (due,
 // launchesDue's rebase entries from domain.mjs rebasesDue) gets it headless in its worktree, or one made from the PR's
 // branch (startRebase). A start or launch that fails leaves a thread line and keeps its conflict, so it isn't retried
-// until the PR's head or base moves; one refused its launch claim stays due. A run takes no implementer slot
+// until the PR's head or base moves; one refused its launch claim stays due. A run takes no task slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a run whose process has gone with its
 // record still open takes landStep's step for its conflict, as a lander does for its verification: relaunched once
@@ -1115,7 +1115,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // An agent beside the work, or a helper, runs beside any other, the tap's record included.
   const besideWork = ownRecord || Boolean(before?.beside);
   const alongside = beside({ kind: given, beside: besideWork }) || given === HELPER;
-  if (agent !== 'main' && !alongside && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Implement tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
+  if (agent !== 'main' && !alongside && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Start tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
   const takeUp = before?.dispatched && !before.done ? before : null;
   const was = build && !dir ? (await loadItem(site, key)).item : undefined;
   const marking = build && !dir && !(await shownCard(site, key)).finished && was.lane !== 'progress';
@@ -1243,7 +1243,7 @@ async function keepPastRun(file, before) {
 // builder start's does (board/worktree.mjs boardWorktree). → {key, ref, kind, reason, worktree}, {key, waits: the hold's
 // words}, or null when refused (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md).
 // A card an unfinished dep blocks is bumped instead, with no record and no worktree (bumpBlocked), and so is a tap with
-// every implementer slot taken (full, domain.mjs pullOf), a held one left ready too, for the pull to take first once one
+// every task slot taken (full, domain.mjs pullOf), a held one left ready too, for the pull to take first once one
 // frees. → {key, ref, bumped: [what it waits on], line} (docs/adr/2026-11-05-0802-todo-has-no-queue.md,
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // dispatch 'hub' is a pull the board server starts itself, or a resume on a card already In Progress.
@@ -1254,11 +1254,11 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
   try {
     if (stopping()) return await restarting();
     const { held, blockers, hold } = await tapRefusals(site, key);
-    // The owner's Implement lifts their own block to start the build it held, so no block-ended step follows.
+    // The owner's Start lifts their own block to start the build it held, so no block-ended step follows.
     if (held) await recordOwnerTap(site, 'card-hold', { key, hold: false }, { blockEnds: false });
     if (blockers.length) return await bumpBlocked(site, key, blockers);
     const waiting = hold ? await leaveReady(site, key, hold) : null;
-    if (full) return await bumpBlocked(site, key, ['a free implementer slot']);
+    if (full) return await bumpBlocked(site, key, ['a free task slot']);
     if (waiting) return waiting;
     try {
       const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch, pull });
@@ -1373,14 +1373,14 @@ async function tapRefusals(site, key) {
   const { item } = await loadItem(site, key);
   if (hold && leftTodo(item)) throw holdError(hold, gate, 'claude');
   const held = item.held ? { held: item.held, pick_up_at: item.pick_up_at, held_at: item.held_at } : null;
-  if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Implement.");
+  if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Start.");
   const untitled = hold && startTitleFault(key, item);
   if (untitled) fail(untitled, startTitleBrief(item));
   return { held, blockers: blockerNames(await shownCard(site, key)), hold };
 }
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
-// A bare Implement, in the board server with no event: the card staged as an Implement with text stages it
+// A bare Start, in the board server with no event: the card staged as a Start with text stages it
 // (stageImplement), for the orchestrator's review before it goes ready. "Marked as staged" is the thread's whole
 // answer to the tap (docs/adr/2026-11-12-1100-an-implement-tap-reads-only-marked-as-staging.md).
 export async function implementAsIs(site, key, sendId) {
@@ -1388,7 +1388,7 @@ export async function implementAsIs(site, key, sendId) {
 }
 
 // docs/adr/2026-11-05-0802-todo-has-no-queue.md
-// An Implement on a card that can't start while blockers (their names) are unfinished: the card is bumped to the top of
+// A Start on a card that can't start while blockers (their names) are unfinished: the card is bumped to the top of
 // Todo (card-bump), where the pull takes it once nothing blocks it, and its thread says so. → {key, ref, bumped, line}.
 async function bumpBlocked(site, key, blockers) {
   const names = blockers.join(', ');

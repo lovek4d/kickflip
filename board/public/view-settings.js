@@ -163,7 +163,7 @@
     // The sheet's active work, a line per open PR and running builder.
     let active = [];
     const ACTIVE_HEAD = 'This board still has active work';
-    const ACTIVE_FATE = 'Running implementers will be stopped with a note. PRs stay open on GitHub; this board stops polling them.';
+    const ACTIVE_FATE = 'Running agents will be stopped with a note. PRs stay open on GitHub; this board stops polling them.';
     const closureURL = `/_hub/close-board/${encodeURIComponent(route)}`;
     const paintClosure = (d) => {
       closure = d;

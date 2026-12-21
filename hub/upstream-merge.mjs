@@ -3,7 +3,7 @@
 // origin is another repo (bin/fork.mjs makes one) never pulls from npm. For each newer release npm serves, the hub
 // fetches upstream's tag v<x.y.z> into the checkout and files a Merge upstream task (board/cards.mjs
 // fileUpstreamMerge) on the board working in it, titled kickflip: ready while the auto update box is on, else in Todo for
-// the owner's Implement. The board's data/upstream-merges.json, {<version>: {key, at}}, keeps each version's task, so
+// the owner's Start. The board's data/upstream-merges.json, {<version>: {key, at}}, keeps each version's task, so
 // a version is filed once, however often the hub checks or restarts.
 import fs from 'node:fs';
 import path from 'node:path';

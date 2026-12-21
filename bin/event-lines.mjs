@@ -121,8 +121,8 @@ const slackLine = (c, e) => (namesKickflip(e.data?.text) ? `${slackWriter(c, e)}
 // The kinds whose line names the card the event is on.
 export const ON_CARD = {
   // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-  'item-message': (c, e) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Implement asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
-    : e.data?.intent === 'build' ? `Implement asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`),
+  'item-message': (c, e) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Start asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
+    : e.data?.intent === 'build' ? `Start asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`),
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
   'card-bump': (c) => `${c} bumped: handle its waits lines first; with none, leave it`,
   'ask-edited': (c) => `${c} edited: use the new text, and say what changed if you had started`,
@@ -158,7 +158,7 @@ export const ON_CARD = {
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: c is the New or Triaging card the board
   // filed for the ask; its waits line carries its key and the cards it likely relates to.
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
-  // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: a schedule's fire comes with Implement.
+  // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: a schedule's fire comes with Start.
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: so does any quick ask.
   // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research ask is sorted as it is filed.
   ask: (c, e) => (e.data?.request === RESEARCH
@@ -199,7 +199,7 @@ export async function signalLine(dir, e) {
   // An ask from outside the board is one a Slack @kickflip filed.
   const slack = e.kind === 'ask' ? outsideOf(e) : null;
   const what = e.kind === 'ask' ? `new ask${slack ? ` from ${slack.by || 'someone'} via Slack` : ''}` : e.kind === 'ask-edited' ? 'ask edited'
-    : e.data?.intent === 'build' ? 'Implement asked' : e.data?.slack?.by ? `new reply from ${e.data.slack.by} via Slack` : 'new reply';
+    : e.data?.intent === 'build' ? 'Start asked' : e.data?.slack?.by ? `new reply from ${e.data.slack.by} via Slack` : 'new reply';
   return `${what} on ${card}: inbox read${key ? ` ${key}` : ''}`;
 }
 // Whether owner-words event e was read: stamped in delivered.json, which only inbox read stamps for these, or sent

@@ -56,7 +56,7 @@ before(async () => {
 });
 after(() => board.close());
 
-test("the board keeps a wait for Implement and Merge until the owner's tap, and leaves a question's times to the question", async () => {
+test("the board keeps a wait for Start and Merge until the owner's tap, and leaves a question's times to the question", async () => {
   assert.deepEqual([waitsOf('I1'), waitsOf('M1'), waitsOf('Q1')], [[{ on: 'implement', from: at(2) }], [{ on: 'merge', from: at(3) }], undefined]);
   clock = at(20);
   const tap = (body) => fetch(`http://127.0.0.1:${board.server.address().port}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

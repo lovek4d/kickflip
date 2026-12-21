@@ -133,7 +133,7 @@ test("a New task's intake wait lists the live tags, most carried first, each wit
   ], { archivedTags: ['Old'] });
   assert.match(next, / Tags \(add --tag <name>, repeatable, only when one obviously fits a tag the owner made; most tasks get none\): "phone" \(on "feat: T-4", "feat: T-5", "feat: T-6"\); "perf" \(on "feat: T-2"\)\.$/);
   assert.doesNotMatch(next, /"old"/, 'an archived tag is never listed');
-  assert.match(intakeNext([carrier('T-2', ['perf'])], { data: { quick: true } }), /the owner tapped Implement.* Tags \(add --tag/, "an Implement ask's triage lists them too");
+  assert.match(intakeNext([carrier('T-2', ['perf'])], { data: { quick: true } }), /the owner tapped Start.* Tags \(add --tag/, "a Start ask's triage lists them too");
 });
 
 test('an intake wait on a board with no live tag says nothing about tags', () => {

@@ -19,7 +19,7 @@ import { tailnetOn, adapter } from '../shared/tailnet.mjs';
 const GATES = { slack: 'Reviewer DMs and digests wait on this.' };
 const INTEGRATIONS = [
   ['github', 'GitHub', 'GitHub polling and PR reports wait on this.'],
-  ['codex', 'Codex', 'Codex implementing and reviewing wait on this; Codex share stays Off.'],
+  ['codex', 'Codex', 'Codex working on tasks and reviewing them wait on this; Codex share stays Off.'],
   ['linear', 'Linear', null],
   ['slack', 'Slack', null],
   ['tailscale', 'Tailnet', 'Try builds wait on this.'],

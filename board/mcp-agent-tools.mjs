@@ -71,7 +71,7 @@ export const AGENT_TOOLS = {
       dir: PATH('an item file\'s folder off the board'),
     },
   }),
-  agent_launch: tool('agent launch', "Asks the board for a helper on the task: an agent it launches headless with the task as its brief, on the task's implementer slot. One that writes gets its own worktree off the task's branch. Wait for it with agent_wait.", {
+  agent_launch: tool('agent launch', "Asks the board for a helper on the task: an agent it launches headless with the task as its brief, on the task's slot. One that writes gets its own worktree off the task's branch. Wait for it with agent_wait.", {
     args: ['key'],
     properties: {
       key: KEY,
@@ -99,7 +99,7 @@ export const AGENT_TOOLS = {
     properties: { dir: PATH('the worktree'), base: TEXT('the branch the change is measured from, main by default') },
     required: ['dir'],
   }),
-  item_thread: tool('item thread', "Prints the task's thread in order: the owner's messages, their Implement and Reply words and answers (each love, with its event id), and the board's and agents' lines. The owner's record, which the notes never copy.", {
+  item_thread: tool('item thread', "Prints the task's thread in order: the owner's messages, their Start and Reply words and answers (each love, with its event id), and the board's and agents' lines. The owner's record, which the notes never copy.", {
     args: ['key'], properties: { key: KEY }, read: true,
   }),
   ask: tool('ask', "Asks another board's orchestrator a one-line question, when this repo doesn't explain why something is the way it is and that board owns it; only boards on this hub. Prints its id: carry on, and read the answer with asks.", {

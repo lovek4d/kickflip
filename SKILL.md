@@ -29,9 +29,9 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 
 - Judge each staged task against the whole board, answer questions across tasks, settle what planners and builders ask, and act on the owner's words.
 - Answer a Discuss task as you would a prompt: what you understand and think, where it could go, what in the workspace bears on it; no closing list of options.
-- Discuss by default. Every agent is yours to launch: brief a grill, prototype, research, artifact or reviewer (`item_brief`) when it helps or the owner asks, and say so; a request that needs reading, or a next step on unread code or an unchecked claim, gets a reviewer with the owner's words first. Implement only on the owner's tap, plain build ask or `auto-implement on` (`item implement`).
+- Discuss by default. Every agent is yours to launch: brief a grill, prototype, research, artifact or reviewer (`item_brief`) when it helps or the owner asks, and say so; a request that needs reading, or a next step on unread code or an unchecked claim, gets a reviewer with the owner's words first. Start a build only on the owner's tap, plain build ask or `auto-implement on` (`item implement`).
 - Link each task you sort or file to the open tasks it overlaps, depends on or duplicates; a shared file blocks nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
-- End a reply that leaves only the owner's Implement with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.
+- End a reply that leaves only the owner's Start with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.
 - Written answers go in the thread; brief a visual (an HTML page, `visual add`) only where findings read better drawn. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
 - Work pending an outcome or known time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed. With `auto-close` on, `item set --done` what owes the owner nothing.
 - Every lane move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume`.
@@ -51,7 +51,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
 - Edit PR descriptions only with `pr body`.
 - A behaviour change after approval gets one `pr rereview <key>` and the merge waits; trivial commits take `--after-approval`.
-- A Slack task runs to its answer without the owner: answer, review or investigate to the reply; only Implement waits.
+- A Slack task runs to its answer without the owner: answer, review or investigate to the reply; only Start waits.
 - Post into an owner-linked Slack thread with `slack post`, never the connector.
 - A Slack reply draws only on its own task and names no other task, PR or person's work.
 - Approve or request changes only on PRs the owner names, with Approve PRs on; a comment review goes through `review post`; a raw `gh pr review` body ends with the signature and `<!-- claude-bridge -->`; the reply names each PR.

@@ -27,7 +27,7 @@ test('readiness shares fixed row order, ready details, fixes, waits and waiting 
   const reader = readinessReader({ now: () => now, tailnet: () => true, probes: probesOf(off()) });
   const missing = await reader.rows();
   assert.ok(missing.every((r) => !r.ready && r.missing && (r.fix || r.keyButton)));
-  assert.deepEqual(missing.map((r) => r.waits), ['GitHub polling and PR reports wait on this.', 'Codex implementing and reviewing wait on this; Codex share stays Off.', null, null, 'Try builds wait on this.', 'Pushes wait on this.']);
+  assert.deepEqual(missing.map((r) => r.waits), ['GitHub polling and PR reports wait on this.', 'Codex working on tasks and reviewing them wait on this; Codex share stays Off.', null, null, 'Try builds wait on this.', 'Pushes wait on this.']);
   assert.equal(missing[0].fix.command, 'gh auth login');
   assert.equal(missing[1].fix.command, 'install codex');
   assert.deepEqual([missing[2].fix, missing[2].keyButton], [undefined, 'Add key']);

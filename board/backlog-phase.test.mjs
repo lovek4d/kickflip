@@ -69,7 +69,7 @@ test('words on a task past Todo bring it back to Discussing, and leave the phase
   assert.deepEqual([item('B1').phase, item('B1').todo_phase], ['building', 'discussing']);
 });
 
-test('a cancelled Implement goes back to the phase it came from, its Implement owed again', async () => {
+test('a cancelled Start goes back to the phase it came from, its Start owed again', async () => {
   put({ id: 'B1', phase: 'staging', staged_at: AT }, { id: 'B2', phase: 'ready', ready_at: AT, talked_at: AT });
   process.env.HOME = home;
   for (const [id, phase] of [['B1', 'backlog'], ['B2', 'discussing']]) {
@@ -93,7 +93,7 @@ test('item set --phase discussing never puts a task the owner has said nothing o
   assert.deepEqual([item('B1').phase, item('B2').phase], ['backlog', 'discussing']);
 });
 
-test("a Backlog task offers its Implement, and a tap drawn before the owner's words moved it still counts", () => {
+test("a Backlog task offers its Start, and a tap drawn before the owner's words moved it still counts", () => {
   const build = (phase) => buildBoard({ now: Date.parse(AT), events: [], working: {}, files: [{ slug: 'w', agents: {}, itemFile: { items: [
     { id: 'B1', title: 'feat: one', lane: 'todo', phase, waits_on_owner: { on: 'implement', at: AT, phase, lane: 'todo' } }] } }] }).items[0];
   const [before, after] = [build('backlog'), build('discussing')];

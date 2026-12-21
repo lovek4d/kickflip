@@ -1,6 +1,6 @@
-// docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no question offers Implement. A grill ends its round
-// with no Implement ask; the card goes back to discussing once every question is answered, owing the orchestrator's
-// review, which offers Implement (docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md);
+// docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no question offers Start. A grill ends its round
+// with no Start ask; the card goes back to discussing once every question is answered, owing the orchestrator's
+// review, which offers Start (docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md);
 // only the owner's tap stages it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const other = (id = 'q-other') => ({ id, topic: 'item:t/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }] });
 const oldNext = (id = 'q-next') => ({ id, topic: 'item:t/A1', question: 'What next, given these answers?', options: [{ id: 'implement', label: 'Implement' }, { id: 'prototype', label: 'Prototype first' }, { id: 'discuss', label: 'Keep discussing' }], next_gate: true });
 const oldGate = (id = 'q-gate') => ({ id, topic: 'item:t/A1', question: 'Prototype round first?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], prototype_gate: true });
-const ASK = 'Answer the questions, then tap Implement when the plan reads right.';
+const ASK = 'Answer the questions, then tap Start when the plan reads right.';
 
 function world(fields = {}) {
   const site = tempDir('implement-ask-');
@@ -42,16 +42,16 @@ function world(fields = {}) {
   return { site, data, answer, read, owner, resolved, thread, published, grill };
 }
 
-test('question add refuses next_gate as an unknown field, and an Implement option on any question', async () => {
+test('question add refuses next_gate as an unknown field, and a Start option on any question', async () => {
   const { site } = world();
   await assert.rejects(addQuestions(site, oldNext()), /next_gate/);
   const asks = (options) => ({ ...other(), options });
-  await assert.rejects(addQuestions(site, asks([{ id: 'implement', label: 'Build it' }, { id: 'a', label: 'A' }])), /Implement option.*card's Implement tap.*thread t\/A1 --implement/);
-  await assert.rejects(addQuestions(site, asks([{ id: 'go', label: 'Implement as shown' }])), /Implement option/);
-  await addQuestions(site, asks([{ id: 'a', label: 'Implementation notes first' }]));
+  await assert.rejects(addQuestions(site, asks([{ id: 'implement', label: 'Build it' }, { id: 'a', label: 'A' }])), /Start option.*card's Start tap.*thread t\/A1 --implement/);
+  for (const label of ['Start', 'start ', 'Implement as shown']) await assert.rejects(addQuestions(site, asks([{ id: 'go', label }])), /Start option/, label);
+  await addQuestions(site, asks([{ id: 'a', label: 'Implementation notes first' }, { id: 'b', label: 'Start over' }]));
 });
 
-test("a grill's card goes back to discussing once every question is answered, owing no tap until the orchestrator offers Implement, unstaged", async () => {
+test("a grill's card goes back to discussing once every question is answered, owing no tap until the orchestrator offers Start, unstaged", async () => {
   const w = world();
   await addQuestions(w.site, [other(), other('q-two')]);
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
@@ -66,7 +66,7 @@ test("a grill's card goes back to discussing once every question is answered, ow
   assert.equal(w.read().waits_on_owner, undefined);
 });
 
-test("a grilling card's last answer leaves it discussing with no Implement ask, its answers waiting on the orchestrator; thread --implement then lights Implement", async () => {
+test("a grilling card's last answer leaves it discussing with no Start ask, its answers waiting on the orchestrator; thread --implement then lights Start", async () => {
   const w = world();
   await addQuestions(w.site, other());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
@@ -85,7 +85,7 @@ test('a grill that asks nothing and ends still faults, its card staying in grill
   assert.ok(w.thread().some((l) => l.line === 'planner-unasked'));
 });
 
-test("an open old prototype question's no is not Implement: the card returns to discussing owing the orchestrator's review, unstaged", async () => {
+test("an open old prototype question's no is not Start: the card returns to discussing owing the orchestrator's review, unstaged", async () => {
   const w = world();
   w.published(oldGate());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-gate', 'no')]), { prototype: [] });
@@ -94,7 +94,7 @@ test("an open old prototype question's no is not Implement: the card returns to 
 });
 
 // docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md
-test('an Implement on a held card stages it and keeps the block and its pick-up time, with no Unblocked line; Unblock still lifts it', async () => {
+test('a Start on a held card stages it and keeps the block and its pick-up time, with no Unblocked line; Unblock still lifts it', async () => {
   const w = world({ phase: 'discussing', held: true, pick_up_at: '2026-11-18T00:00:00.000Z' });
   await stageImplement(w.site, 't/A1', { text: '' });
   assert.equal(w.read().phase, 'staging');

@@ -79,7 +79,7 @@ test('with auto update on, a new release fetches its tag and files one ready Mer
   assert.equal(items().length, 1);
 });
 
-test('with auto update off the task waits in Todo for the owner\'s Implement', async () => {
+test('with auto update off the task waits in Todo for the owner\'s Start', async () => {
   const { root, manifest, items } = fork();
   await upstreamMerger({ root, manifest: () => manifest, ready: () => false })('0.5.0');
   const [item] = items();

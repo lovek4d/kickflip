@@ -35,7 +35,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       until item triage sorts it (an answered one leaves In Review for Todo). discussing is a conversation in its
       thread, which reads backlog until the owner writes on the task. Like --title, --ticket and --new-ticket, refused on an ask edited after you read it, as reply is.
       Refused on a task in another lane, whose phase the board sets, and as --state, its old name. Staging is the
-      board's, set by the owner's Implement or their Reply on a ready task, so --phase staging is refused. ready
+      board's, set by the owner's Start or their Reply on a ready task, so --phase staging is refused. ready
       refuses a task not staging or ready, a Quick build ask's too, which item triage stages; and a task with an open
       question, and a task without --size or a notes file, since a builder starts from it; it resolves the task's
       answered questions. grilling, prototyping or researching on a discussing, staging or ready task owes your
@@ -134,8 +134,8 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       own form, linking it with --relate in the same call. Never ready: a task goes ready only from staging
     [--text <t>]   with --phase discussing, required: the task's first thread line, after Created from, in the same
       write; it reads the owner's turn
-    [--implement]   with --phase discussing and --text: the first message is the Implement ask, as thread --implement
-      marks it. A --text that asks the owner to tap Implement is refused without it
+    [--implement]   with --phase discussing and --text: the first message is the Start ask, as thread --implement
+      marks it. A --text that asks the owner to tap Start is refused without it
     [--from-ask <eventId> --text <t>]   files the task from that ask in this one command, as item set's --from-ask,
       refusing an ask that is already a task, and a Quick build ask: no grill starts before the ask is on the task,
       which takes the ask's place in Todo. Needs --phase On a board --phase is required, so no task an agent adds
@@ -148,12 +148,12 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       task as Done, "Split into" those, each open task waiting on it moving to wait on them. --chain blocks each slice by the one before. Every notes file is
       read before any slice is filed. Prints "<file>/<id> split into <keys>"
   item implement <file>/<id> [--quote <event id>]
-      stages a Todo task as the owner's Implement tap does, on their words on it plainly asking for a build ("build
+      stages a Todo task as the owner's Start tap does, on their words on it plainly asking for a build ("build
       it", "go ahead and implement", a conditional one too: set its block first with item set). --quote names that
       message of theirs on the task, by the id item thread prints after "love", and any other is refused. Writes
-      "Implement on your words" in the thread. With no --quote,
-      only while the owner has Auto implement on (settings: auto_implement), stages any task you judge ready, and
-      writes a line naming the switch; refused on a task with an open question, or whose Implement the owner cancelled
+      "Start on your words" in the thread. With no --quote,
+      only while the owner has Auto start on (settings: auto_implement), stages any task you judge ready, and
+      writes a line naming the switch; refused on a task with an open question, or whose Start the owner cancelled
       with nothing written since. Both leave an implement-override record (audit <key>), are refused on a task already
       staged, ready or past Todo, or still New or Triaging, and keep a blocked task's block; open questions don't refuse --quote
   item reopen <file>/<id> --text "<why>"   takes a Done task back to In Review and reopens its ticket, as the owner's
@@ -165,7 +165,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       and closes the record of a build you stopped; the worktree stays, so builder resume can take the task back.
       Refuses while a build runs or is about to resume, is handed back or waits to land, and a task with a PR or a
       pushed branch. Both moves and builder resume are the orchestrator's own, with no switch
-  item thread <file>/<id>   prints the task's thread in order, one line each: the owner's messages, Implement and
+  item thread <file>/<id>   prints the task's thread in order, one line each: the owner's messages, Start and
       Reply words and answers, each "love (<event id>):" for a command that names one, and the board's and agents' lines. The owner's record: notes never copy it
   item notes <file>/<id> --heading <h> (--file <draft.md> | --from <file>/<id>)
       appends "## <h>" and the draft to the task's notes, making its <id>-notes.md when it has none; the only way to
@@ -181,7 +181,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, researching, or
       visual, which files as discussing does for the visual's brief) and the links as item set's and item add's, which sorts the New
       or Triaging task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
-      reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Implement, from New
+      reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Start, from New
       task or on its New card) takes no --phase but staging: it lands staging with a Marked as staged line, the tap
       kept, and you judge it as any staged task Refuses a task already sorted, and an ask edited after you read it, as
       reply does

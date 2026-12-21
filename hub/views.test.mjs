@@ -111,14 +111,14 @@ test("the hub page's Codex share says what each choice means while Codex is usab
   assert.deepEqual(unusable(view({ codex: NOT_INSTALLED })), unusable(view()));
   assert.deepEqual(unusable(view({ codex: LOGGED_OUT })), [false, 'not logged in', 'off', 'off', "Codex isn't logged in on the host.", 'codex login']);
   const meanings = {
-    always: 'Codex implements and reviews. Work pauses when it runs out.',
-    auto: "Codex implements and reviews, and Claude takes over while it's out.",
-    off: 'Claude implements and reviews.',
+    always: 'Codex works on tasks and reviews them. Work pauses when it runs out.',
+    auto: "Codex works on tasks and reviews them, and Claude takes over while it's out.",
+    off: 'Claude works on tasks and reviews them.',
   };
   // The Claude model names who takes over: the forced model, or Claude under Auto.
   for (const [claudeModel, word] of [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['auto', 'Claude']]) {
-    assert.equal(view({ codexShare: 'auto', codex: USABLE, claudeModel }).description, `Codex implements and reviews, and ${word} takes over while it's out.`);
-    assert.equal(view({ codexShare: 'off', codex: USABLE, claudeModel }).description, `${word} implements and reviews.`);
+    assert.equal(view({ codexShare: 'auto', codex: USABLE, claudeModel }).description, `Codex works on tasks and reviews them, and ${word} takes over while it's out.`);
+    assert.equal(view({ codexShare: 'off', codex: USABLE, claudeModel }).description, `${word} works on tasks and reviews them.`);
   }
   for (const [codexShare, description] of Object.entries(meanings)) {
     const v = view({ codexShare, codex: USABLE });
@@ -816,13 +816,13 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
   }
 
   live.paint(hub('off'));
-  assert.match(codex().textContent, /^CodexAlways onAutoOffClaude implements and reviews\./);
+  assert.match(codex().textContent, /^CodexAlways onAutoOffClaude works on tasks and reviews them\./);
   assert.equal(codex().querySelector('.u-asof'), null);
   assert.equal(codex().querySelectorAll('.u-bar, .u-share-fix, [disabled], [aria-disabled]').length, 0);
   assert.equal(selected(), 'off');
   assert.deepEqual(codex().querySelectorAll('.segments button').map((b) => b.textContent), ['Always on', 'Auto', 'Off']);
   assert.equal(codex().querySelector('.segments').getAttribute('aria-label'), 'Codex share');
-  assert.equal(codex().querySelector('.u-share-desc').textContent, 'Claude implements and reviews.');
+  assert.equal(codex().querySelector('.u-share-desc').textContent, 'Claude works on tasks and reviews them.');
   assert.deepEqual(root.querySelectorAll('.usage .u-head .title').map((el) => el.textContent), ['Claude', 'Codex']);
 
   for (const value of ['auto', 'always', 'off']) {
@@ -832,7 +832,7 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
     assert.equal(selected(), value);
     assert.equal(codex().querySelector('.u-share-desc').textContent, hub(value).codex.description);
     assert.equal(codex().querySelectorAll('.u-bar').length, value === 'off' ? 0 : 2);
-    assert.match(codex().textContent, value === 'off' ? /^CodexAlways onAutoOffClaude implements and reviews\./ : /^Codexread [^]*?Always onAutoOff[^]*?(?:runs out|it's out)\.5-hour42% · resets/);
+    assert.match(codex().textContent, value === 'off' ? /^CodexAlways onAutoOffClaude works on tasks and reviews them\./ : /^Codexread [^]*?Always onAutoOff[^]*?(?:runs out|it's out)\.5-hour42% · resets/);
   }
   assert.equal(sidebarChanges, 3);
   refused = true;
@@ -911,7 +911,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   const autonomous = root.querySelector('section.autonomous');
   assert.equal(defaults().nextSibling, autonomous);
   assert.equal(autonomous.querySelector('h2').textContent, 'Autonomous');
-  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto implement']);
+  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto start']);
   assert.match(autonomous.textContent, /Only you change these, here or in a board’s Board settings, which can override each\.$/);
   assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
   assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);
@@ -942,7 +942,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('stage_splits'), desc('stage_splits')],
     ['/_hub/settings/stage-splits', 'value=off', 'off', 'Each split of a task you approved lands in Todo as Discuss.']);
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: off until the owner turns it on.
-  assert.deepEqual([selected('auto_implement'), desc('auto_implement')], ['off', 'A task is staged only on your Implement or your build words, and staged splits.']);
+  assert.deepEqual([selected('auto_implement'), desc('auto_implement')], ['off', 'A task is staged only on your Start or your build words, and staged splits.']);
   await submit('on', 'auto_implement');
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('auto_implement')], ['/_hub/settings/auto-implement', 'value=on', 'on']);
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: Off, Assigned only or All; turning it

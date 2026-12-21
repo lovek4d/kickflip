@@ -312,7 +312,7 @@
     // Merging keeps the colour the action gave, which is gone by then.
     return `<button class="${it.merging || BoardUI.resolvedByOf(it.action) === BUTTON.merge ? 'resolves' : 'primary'}" data-confirm="merge" data-key="${esc(it.key)}"${why}${it.merging ? BoardUI.SENDING : ''}>Merge${it.mergeAnyway ? ' anyway' : ''}</button>`;
   }
-  // A builder reads "starting" until its first status line, from the Implement tap or the session's dispatch on, and
+  // A builder reads "starting" until its first status line, from the Start tap or the session's dispatch on, and
   // ends with how long ago that line was set. One whose process is gone leads with stopped; one whose live process
   // is silent keeps its words and colour (domain.mjs builderOf; docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md).
   // One the orchestrator stopped reads the stop's words and how long ago it stopped
@@ -412,7 +412,7 @@
     return `<span class="card-owner-block" title="${esc(title)}">${esc(d ? `blocked until ${heldUntilWords(e.until)}` : 'blocked')}</span>`;
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
-  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey until the owner's Implement (triaging,
+  // A Todo, In Review or Done card's phase as a word: blue for a New card, grey until the owner's Start (triaging,
   // backlog, discussing, a planner's), orange once staged, green once it can go, purple once merged.
   // In Progress shows its phase only as its progress bar, and In Review only draft: its reviewer chips and
   // Next line say what else it waits on. The word shows whether the card is blocked or not; those words follow it.

@@ -90,16 +90,16 @@ test('item triage --fold-into merges a duplicate New task into the other task, w
   assert.equal(lines(audit('data', 'threads', 'audit__A1.jsonl')).find((m) => m.text.startsWith('Triaged:')).triaged, true);
 });
 
-// docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Implement on a New task is one path to
+// docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Start on a New task is one path to
 // staging, kept through triage, and the orchestrator then judges it as any staged task, at any size.
 const thread = (id) => (!fs.existsSync(audit('data', 'threads', `audit__${id}.jsonl`)) ? [] : lines(audit('data', 'threads', `audit__${id}.jsonl`)));
-test("item triage on a Quick build ask refuses any phase but staging, and lands it staging with the owner's Implement kept", async () => {
+test("item triage on a Quick build ask refuses any phase but staging, and lands it staging with the owner's Start kept", async () => {
   auditEvents(ask('a1', 'Pin the header', { quick: true }));
   const key = await fileAsk('a1');
   for (const phase of ['discussing', 'grilling', 'prototyping', 'visual', 'ready']) {
     const r = await board('item', 'triage', key, '--title', 'fix(board): pin the header', '--phase', phase, '--site', 'audit');
     assert.equal(r.code, 1, phase);
-    assert.equal(r.err, `${key} came with the owner's Implement, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why\n`, phase);
+    assert.equal(r.err, `${key} came with the owner's Start, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why\n`, phase);
   }
   assert.deepEqual([item('T-1').phase, thread('T-1')], [undefined, []], 'a refusal writes nothing');
   const r = await board('item', 'triage', key, '--title', 'fix(board): pin the header', '--relate', 'A1', '--site', 'audit');
@@ -121,13 +121,13 @@ test("item triage on a Quick build ask refuses any phase but staging, and lands 
   assert.equal(item('T-1').phase, 'ready');
 });
 
-test('item triage takes --phase staging on a Quick build ask, and an Implement on its New card stages it the same way; a Slack ask and a Discuss ask take a phase as before', async () => {
+test('item triage takes --phase staging on a Quick build ask, and a Start on its New card stages it the same way; a Slack ask and a Discuss ask take a phase as before', async () => {
   const routed = { reason: 'the header is this board', via: 'slack', by: 'Ann', at: '2026-11-15T06:59:00Z', slack: { channel: 'D1', thread_ts: '1.1', ts: '1.1' } };
   auditEvents(ask('a1', 'Pin the header', { quick: true }), ask('a2', 'Pin the footer'), { id: 'i2', ts: '2026-11-15T07:01:00Z', kind: 'item-message', data: { key: 'ask:a2', text: '', intent: 'build' } },
     ask('a3', 'Ann: @kickflip pin the sidebar', { routed }), { id: 'i3', ts: '2026-11-15T07:01:00Z', kind: 'item-message', data: { key: 'ask:a3', text: '', intent: 'build' } }, ask('a4', 'Pin the nav'));
   const [k1, k2, k3, k4] = [await fileAsk('a1'), await fileAsk('a2'), await fileAsk('a3'), await fileAsk('a4')];
   assert.equal((await board('item', 'triage', k1, '--title', 'fix(board): pin the header', '--phase', 'staging', '--site', 'audit')).code, 0);
-  assert.match((await board('item', 'triage', k2, '--title', 'fix(board): pin the footer', '--phase', 'discussing', '--site', 'audit')).err, /came with the owner's Implement, which stages it/);
+  assert.match((await board('item', 'triage', k2, '--title', 'fix(board): pin the footer', '--phase', 'discussing', '--site', 'audit')).err, /came with the owner's Start, which stages it/);
   assert.equal((await board('item', 'triage', k2, '--title', 'fix(board): pin the footer', '--site', 'audit')).code, 0);
   assert.deepEqual([item('T-1').phase, item('T-2').phase], ['staging', 'staging']);
   // docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md: a Slack ask discusses first.
@@ -187,7 +187,7 @@ test("a Quick build ask's intake wait asks for item triage with no phase, which 
     files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Pin the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1' }] } }],
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
-  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Implement, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
+  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
   assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why\.$/);
   assert.doesNotMatch(wait.next, /--phase discussing\|/);
 });

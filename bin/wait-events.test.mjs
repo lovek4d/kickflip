@@ -80,7 +80,7 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md: the owner's words
   // arrive as a signal naming the card; inbox read hands them over.
   assert.match(out.stdout, /^new reply on A1: inbox read w\/A1$/m);
-  assert.match(out.stdout, /^Implement asked on A1: inbox read w\/A1$/m);
+  assert.match(out.stdout, /^Start asked on A1: inbox read w\/A1$/m);
   assert.doesNotMatch(out.stdout, /"kind":"item-message"|Use the blue/);
   // A builder's ask wakes the session while usage is paused: the builder is mid-build.
   assert.match(out.stdout, /^event data\/events.jsonl .*"kind":"builder-ask".*\nask1 from A1's builder: Stay orange\? \(builder answer it, or builder defer it\)$/m);

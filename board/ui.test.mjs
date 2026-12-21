@@ -1182,7 +1182,7 @@ test('with a keyboard Enter presses the first send button and Shift+Enter none; 
 });
 
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
-test("the open card's details list ends with Notes, Install and GitHub links in order, omitting links that do not apply; Notes has no summary or button, and a ready card's Implement is filled orange", () => {
+test("the open card's details list ends with Notes, Install and GitHub links in order, omitting links that do not apply; Notes has no summary or button, and a ready card's Start is filled orange", () => {
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const clicks = [], later = [];
@@ -1500,7 +1500,7 @@ test("the Merge button keeps its colour from idle through the tap and the merge"
 });
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-test("an open card's action row has no Implement, which lives in a Todo card's thread box, nor Grill or Prototype; a card the owner blocked shows Unblock", () => {
+test("an open card's action row has no Start, which lives in a Todo card's thread box, nor Grill or Prototype; a card the owner blocked shows Unblock", () => {
   assert.equal(ui.buildButton, undefined);
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
@@ -1655,7 +1655,7 @@ test("a bare tap's line reads its words and time, then sending…, waiting… or
   assert.equal(words(ui.threadMessages([board()])), `Prototype requested · ${at} · waiting… (3h)`);
   assert.ok(ui.threadMessages([board({ state: 'working', since: ago(1) })]).includes(`· ${ui.esc(at)} · ${ui.counted('thinking', 'thinking…', ago(1))}`));
   assert.equal(words(ui.threadMessages([board({ state: 'answered' })])), `Prototype requested · ${at}`);
-  // A Block, Unblock, Done, Reopen or bare Implement's line is the board's own, which no session picks up.
+  // A Block, Unblock, Done, Reopen or bare Start's line is the board's own, which no session picks up.
   assert.equal(words(ui.threadMessages([{ ts: sent, who: 'love', kind: 'command', command: 'hold', request: true, mark: 'Blocked', text: 'Blocked until 3:00 PM' }])), `Blocked until 3:00 PM · ${at}`);
   // docs/adr/2026-11-18-0500-a-sending-tap-spins-in-its-status-line.md: a tap's line spins in its mark's place only while it reads sending….
   assert.match(ui.threadMessages([queued()]), /<span class="mark" aria-hidden="true"><span class="try-spin" role="status" aria-label="sending"><\/span><\/span>/);
@@ -1735,10 +1735,10 @@ test("a run the orchestrator stopped reads the stop's words as its status, plain
   assert.match(review, /<div class="line3 sub"><span data-since="[^"]+" data-word="[^"]+">land stopped by orchestrator \(\d+m\)<\/span><\/div>/);
 });
 
-test("a refused Implement's reason takes the card's status line, in place of its next step", () => {
-  const reason = "Couldn't start implementing: it's blocked. Unblock it, then tap Implement.";
+test("a refused Start's reason takes the card's status line, in place of its next step", () => {
+  const reason = "Couldn't start: it's blocked. Unblock it, then tap Start.";
   const html = workLines({ ...workCard, lane: 'todo', builder: null, next: 'Grill the notes', refusal: reason, refusedAt: ago(1) });
-  assert.match(html, /<div class="line3 sub refused"><span data-since="[^"]+" data-word="[^"]+">Couldn&#39;t start implementing: it&#39;s blocked\. Unblock it, then tap Implement\. \(1h\)<\/span><\/div>/);
+  assert.match(html, /<div class="line3 sub refused"><span data-since="[^"]+" data-word="[^"]+">Couldn&#39;t start: it&#39;s blocked\. Unblock it, then tap Start\. \(1h\)<\/span><\/div>/);
   assert.doesNotMatch(html, /Next: /);
 });
 
@@ -1861,7 +1861,7 @@ test("a card idle on the orchestrator reads waiting for orchestrator with how lo
   assert.doesNotMatch(ui.threadMessages([{ ts: '2020-01-01T10:00:00Z', who: 'love', kind: 'item-message', text: 'x', eventId: 'e1', state: 'working' }]), /paused/);
   ui.usagePause = null;
   assert.deepEqual(status({ lane: 'todo', refusal: 'Couldn’t start', waits: [{ ...waiting, kind: 'refused' }] }), ['in-todo waiting-gray', 'waiting for orchestrator (14m)']);
-  // docs/adr/2026-11-05-0802-todo-has-no-queue.md: an Implement message's card waits like any other.
+  // docs/adr/2026-11-05-0802-todo-has-no-queue.md: a Start message's card waits like any other.
   assert.deepEqual(status({ lane: 'progress', waits: [{ ...waiting, kind: 'implement' }] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
   // A running builder keeps its own line while its ask waits.
   assert.deepEqual(status({ lane: 'progress', builder: { progress: 'Building · x', words: 'Building · x', phase: 'building', at: minutes(2) }, waits: [{ ...waiting, kind: 'ask' }] }),
@@ -2464,10 +2464,10 @@ test('a builder status line, and an agent starting or finishing, reads as one li
   ]);
   assert.match(planner, /<div class="msg status-line agent started planner"><span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"><\/span><\/span><\/span>Claude Sonnet prototype started/);
   assert.match(planner, /<div class="msg status-line builder-status planner"><span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span><\/span>Reading: the notes/);
-  // A bare Grill or Prototype tap, and a New task sent with Implement, are a muted request entry, not a message from the
+  // A bare Grill or Prototype tap, and a New task sent with Start, are a muted request entry, not a message from the
   // owner, led by its icon in the same box as the dots; a Full person's names them
   // (docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md). A request's event line reads
-  // waiting… after its time until a session picks it up; the board's own Implement line has no state
+  // waiting… after its time until a session picks it up; the board's own Start line has no state
   // (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md).
   const requests = ui.threadMessages([
     { ts: ago(2), who: 'love', via: 'site', kind: 'grill-more', request: true, text: 'Grill requested', eventId: 'g1', state: 'waiting', files: [] },
@@ -3117,8 +3117,8 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const hub = context.HubUI;
   const card = hub.usageCard({ claude: reading, codex: reading }, null, pause);
   assert.match(text(card), /Codex .*Pause work at 10% buffer − 90% \+/);
-  assert.match(text(card), /Claude’s new work waits.*Codex hands its work to Claude implementers/);
-  for (const builder of ['Opus', 'Sonnet']) assert.match(text(hub.usageCard({ claude: reading }, null, pause, { model: builder.toLowerCase(), builder, builders: buildersView(builder.toLowerCase()), orchestrators: orchestratorsView('opus') })), new RegExp(`Codex hands its work to ${builder} implementers`));
+  assert.match(text(card), /Claude’s new work waits.*Codex hands its work to Claude agents/);
+  for (const builder of ['Opus', 'Sonnet']) assert.match(text(hub.usageCard({ claude: reading }, null, pause, { model: builder.toLowerCase(), builder, builders: buildersView(builder.toLowerCase()), orchestrators: orchestratorsView('opus') })), new RegExp(`Codex hands its work to ${builder} agents`));
   assert.equal([...card.matchAll(/class="ub-mark" style="left:90%"/g)].length, 4);
   assert.match(card, /form class="segments ub-step" method="post" action="\/_hub\/settings\/pause-at"/);
   assert.match(card, /value="85" aria-label="Pause 5% sooner"/);
@@ -3412,7 +3412,7 @@ test("a card waiting on its owner step reads the step as its orange Next, with D
 });
 
 // docs/adr/2026-11-24-2330-a-cards-top-right-offers-the-owners-next-in-one-tap.md
-test("a card's top right holds one bare glyph that follows the card's action: Implement or Done's check, never questions", () => {
+test("a card's top right holds one bare glyph that follows the card's action: Start or Done's check, never questions", () => {
   const slot = (it) => (workLines(it).match(/<div class="ask-actions">(<button[^]*?<\/button>)?<button type="button" class="ghost icon card-more"/) || [])[1] || '';
   const step = 'Add the npm trusted publisher';
   const done = { ...workCard, lane: 'review', action: { kind: 'close', url: '#', label: step, step }, bumpable: false };
@@ -3426,7 +3426,7 @@ test("a card's top right holds one bare glyph that follows the card's action: Im
     if (want) assert.match(got, new RegExp(`data-confirm="${want}" data-key="w/B5"`), kind);
     else assert.equal(got, '', kind);
   }
-  assert.match(slot(withAction('implement')), /^<button type="button" class="ghost icon owner-done" data-confirm="implement" data-key="w\/B5" aria-label="Implement" title="Implement"/);
+  assert.match(slot(withAction('implement')), /^<button type="button" class="ghost icon owner-done" data-confirm="implement" data-key="w\/B5" aria-label="Start" title="Start"/);
   // Open questions take no slot.
   const open = { questions: { open: 2, answered: 0, replied: 0, first: 'q1' } };
   assert.doesNotMatch(workLines({ ...done, ...open }), /data-questions/);
@@ -3794,18 +3794,18 @@ test('a ↗ written in a question, its context and its options draws as the arro
   assert.equal(html.split('class="link-arrow"').length - 1, 4);
 });
 
-test("a Todo thread message's footer leads with an icon for Implement, a Reply's has none, and a bare Implement's line with Implement's", () => {
+test("a Todo thread message's footer leads with an icon for Start, a Reply's has none, and a bare Start's line with Start's", () => {
   const html = ui.threadMessages([
     { ts: ago(2), who: 'love', via: 'site', kind: 'item-message', text: 'hello', eventId: 'm1', state: 'waiting', files: [] },
-    { ts: ago(1), who: 'love', via: 'site', kind: 'item-message', text: 'go', status: 'Implement', eventId: 'm2', state: 'waiting', files: [] },
+    { ts: ago(1), who: 'love', via: 'site', kind: 'item-message', text: 'go', status: 'Start', eventId: 'm2', state: 'waiting', files: [] },
     { ts: ago(0.5), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'orange' },
   ]);
   assert.equal(html.split('class="foot-status"').length - 1, 1);
-  assert.match(ui.MARK_ICONS.Implement, /^<span class="it it-current"><span class="it-i it-code"/);
-  assert.ok(html.includes(`<span class="foot-status"><span class="mark" aria-hidden="true">${ui.MARK_ICONS.Implement}</span>Implement</span>`));
-  assert.equal(ui.MARK_ICONS['Marked as staged'], ui.MARK_ICONS.Implement);
+  assert.match(ui.MARK_ICONS.Start, /^<span class="it it-current"><span class="it-i it-code"/);
+  assert.ok(html.includes(`<span class="foot-status"><span class="mark" aria-hidden="true">${ui.MARK_ICONS.Start}</span>Start</span>`));
+  assert.equal(ui.MARK_ICONS['Marked as staged'], ui.MARK_ICONS.Start);
   assert.equal(ui.MARK_ICONS['Implementation requested'], ui.MARK_ICONS['Marked as staged']);
-  assert.ok(html.includes(`<div class="msg status-line request tone-orange"><span class="mark" aria-hidden="true">${ui.MARK_ICONS.Implement}</span>Marked as staged`));
+  assert.ok(html.includes(`<div class="msg status-line request tone-orange"><span class="mark" aria-hidden="true">${ui.MARK_ICONS.Start}</span>Marked as staged`));
 });
 
 test('a ↗ in a card title, a card details line, a thread line and a question draws as the arrow icon, never the character', () => {
@@ -3828,7 +3828,7 @@ test("a bare visual request is a request line led by the image mark, and the age
   const [page, request] = html.split(/(?=<div class="msg )/);
   assert.match(request, /^<div class="msg status-line request">/);
   assert.ok(request.includes(ui.MARK_ICONS['Visual requested']), 'led by the image mark');
-  assert.notEqual(ui.MARK_ICONS['Visual requested'], ui.MARK_ICONS.Implement);
+  assert.notEqual(ui.MARK_ICONS['Visual requested'], ui.MARK_ICONS.Start);
   // docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
   for (const old of ['Artifact requested', 'Artifact started']) assert.equal(ui.MARK_ICONS[old], ui.MARK_ICONS['Visual requested'], `a stored "${old}" line keeps the image mark`);
   assert.match(page, /^<div class="msg status-line link visual">/);
@@ -3953,13 +3953,13 @@ test("one helper draws every card reference: its current ref, linked to the card
 
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
 test("a run's section reads finished or running by its newest line, so a finished build that lands reads running again with its finished line kept in place", () => {
-  const r = { agent: 'Claude implementer', run: 'build' };
+  const r = { agent: 'Claude agent', run: 'build' };
   const l = (n, extra) => ({ ts: ago(10 - n), who: 'claude', ...extra, ...r });
   const lines = [l(1, { kind: 'agent', text: 'started', finished: false }), l(2, { kind: 'status', text: 'Building: x' }), l(3, { kind: 'agent', text: 'finished', finished: true })];
   assert.match(ui.threadMessages(lines), /class="msg status-line run-row finished"/);
   const landing = ui.threadMessages([...lines, l(4, { kind: 'status', text: 'Landing: rebasing' })]);
   assert.match(landing, /class="msg status-line run-row running"/);
-  assert.match(text(landing), /^Claude implementer · running/);
+  assert.match(text(landing), /^Claude agent · running/);
   assert.match(text(ui.runLines([...lines, l(4, { kind: 'status', text: 'Landing: rebasing' })], {})), /finished · \S.* Landing: rebasing/, 'its finished line kept in place in its notes');
   const relanded = ui.threadMessages([...lines, l(4, { kind: 'agent', text: 'lander started', finished: false }), l(5, { kind: 'agent', text: 'lander finished', finished: true })]);
   assert.match(relanded, /class="msg status-line run-row finished"/);

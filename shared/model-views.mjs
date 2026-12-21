@@ -54,9 +54,9 @@ const AUTO = {
     off: 'Only your Done closes a task.',
   }],
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md
-  auto_implement: ['Auto implement', {
-    on: 'The orchestrator stages any task it judges ready, without your Implement.',
-    off: 'A task is staged only on your Implement or your build words, and staged splits.',
+  auto_implement: ['Auto start', {
+    on: 'The orchestrator stages any task it judges ready, without your Start.',
+    off: 'A task is staged only on your Start or your build words, and staged splits.',
   }],
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   pull_issues: ['Pull in issues', {

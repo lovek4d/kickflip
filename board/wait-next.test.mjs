@@ -23,12 +23,12 @@ test("a staged task's wait lists the checks against the whole board, and asks fo
 });
 
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md
-test("an Implement ask's intake wait asks for the same checks a staged task gets before ready, and to check its related cards, not hunt", () => {
+test("a Start ask's intake wait asks for the same checks a staged task gets before ready, and to check its related cards, not hunt", () => {
   const next = wait('intake', {
     events: [{ id: 'a1', ts: at(1), kind: 'ask', data: { text: 'Fix the header jumping on scroll', quick: true }, reply: null }],
     items: [card({ id: 'T-1', title: 'Fix the header jumping on scroll', from_ask: 'a1' }), card({ id: 'T-2', title: 'feat(board): the header stays pinned on scroll', phase: 'discussing' })],
   });
-  assert.match(next, /the owner tapped Implement, so item triage w\/T-1 .* stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task already covers it .*\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size/);
+  assert.match(next, /the owner tapped Start, so item triage w\/T-1 .* stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task already covers it .*\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size/);
   assert.match(next, /Likely related \(check them, don't hunt\): w\/T-2 /);
 });
 
@@ -53,8 +53,8 @@ test("the owner's word last on a card waits to be answered in the thread or acte
   assert.equal(next, "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it");
 });
 
-test('a card owing nobody names the Implement ask command', () => {
-  assert.equal(wait('limbo', { items: [card({ phase: 'discussing' })] }), 'A1 owes nobody anything: ask Implement (reply w/A1 --implement), ask questions, or close it');
+test('a card owing nobody names the Start ask command', () => {
+  assert.equal(wait('limbo', { items: [card({ phase: 'discussing' })] }), 'A1 owes nobody anything: ask for Start (reply w/A1 --implement), ask questions, or close it');
 });
 
 test('an unblock past Todo says a thread line ends its wait', () => {
@@ -62,8 +62,8 @@ test('an unblock past Todo says a thread line ends its wait', () => {
 });
 
 test("a refused build's wait says to fix it and start it, or say why it waits", () => {
-  const refused = { 'w/A1': [{ ts: at(5), who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: no repo" }] };
-  assert.equal(wait('refused', { items: [card({ phase: 'ready' })], threads: refused }), "Couldn't start implementing: no repo: fix what refused the build and start it, or say on the task why it waits");
+  const refused = { 'w/A1': [{ ts: at(5), who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start: no repo" }] };
+  assert.equal(wait('refused', { items: [card({ phase: 'ready' })], threads: refused }), "Couldn't start: no repo: fix what refused the build and start it, or say on the task why it waits");
 });
 
 test('a prototype brief wait says each prototype, and each owner request, is a round of its own', () => {
@@ -84,7 +84,7 @@ test("a routed ask's intake wait says to pass it on down the Router's ranking wh
   assert.doesNotMatch(plain, /ask move/);
 });
 
-test("a posted review's limbo wait says a review or audit task ends on its report and Done, never Implement", () => {
+test("a posted review's limbo wait says a review or audit task ends on its report and Done, never Start", () => {
   const next = wait('limbo', { items: [card({ phase: 'discussing' })], agents: { A1: { reviewer: { kind: 'reviewer', started: at(4), done: at(8) } } } });
   assert.match(next, /^A1's reviewer posted its findings: fold them into the notes, then reply w\/A1\. A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing \(File as a task or Skip\), file each pick as its own task, and end on thread w\/A1 --close, never --implement$/);
 });

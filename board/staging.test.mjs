@@ -26,7 +26,7 @@ test('ready comes only from staging, or a card already ready; staging to ready c
   const ready = () => board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', ...(item().phase === 'staging' ? [] : ['--size', 'small']), ...(item().phase === 'staging' ? ['--text', 'No other task covers it.'] : []));
   for (const from of [undefined, 'grilling', 'prototyping']) {
     setState({ phase: from });
-    assert.deepEqual(await ready(), { code: 1, out: '', err: `w/A1 reads ${from || 'new'}, not staging; a task goes ready only from staging, which the board sets on the owner's Implement or Reply\n` });
+    assert.deepEqual(await ready(), { code: 1, out: '', err: `w/A1 reads ${from || 'new'}, not staging; a task goes ready only from staging, which the board sets on the owner's Start or Reply\n` });
     assert.equal(item().phase, from);
   }
   setState({ phase: 'staging', staged_at: '2026-11-06T10:00:00.000Z', size: 'large' });
@@ -71,7 +71,7 @@ test('staging to ready refuses a --text the readied line can\'t hold whole, nami
 // ask's card is staged by item triage alone.
 test('item add files a card discussing, grilling or prototyping, never ready, with --from-ask too', async () => {
   addEvents({ id: 'ed', ts: '2026-11-06T10:01:00Z', kind: 'ask', data: { text: 'Rethink the footer' } });
-  const refused = "item add files a task discussing, grilling, prototyping or researching; a task goes ready only from staging, which the board sets on the owner's Implement or Reply\n";
+  const refused = "item add files a task discussing, grilling, prototyping or researching; a task goes ready only from staging, which the board sets on the owner's Start or Reply\n";
   assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--relate', 'w/A1', '--title', 'fix: quick', '--phase', 'ready', '--size', 'small'), { code: 1, out: '', err: refused });
   assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--title', 'fix: q1', '--from-ask', 'ed', '--text', 'Filed.', '--phase', 'ready', '--size', 'small', '--notes', 'Fit it.'), { code: 1, out: '', err: refused });
   assert.equal(item('Q1'), undefined);
@@ -82,12 +82,12 @@ test('item add files a card discussing, grilling or prototyping, never ready, wi
   assert.ok(lines(site('orch', 'data', 'threads', 'w__D1.jsonl')).some((m) => m.text === 'Filed.'));
 });
 
-test("item add and item set --from-ask refuse a Quick build ask, or one with an Implement on its New card, at any phase: item triage stages its card", async () => {
+test("item add and item set --from-ask refuse a Quick build ask, or one with a Start on its New card, at any phase: item triage stages its card", async () => {
   write(at('waves', 'w', 'a1.md'), '# A1\n');
   addEvents({ id: 'eq', ts: '2026-11-06T10:00:00Z', kind: 'ask', data: { text: 'Fix the header', quick: true } },
     { id: 'eb', ts: '2026-11-06T10:01:00Z', kind: 'ask', data: { text: 'Fix the footer' } },
     { id: 'ei', ts: '2026-11-06T10:02:00Z', kind: 'item-message', data: { key: 'ask:eb', text: '', intent: 'build' } });
-  const refused = (ask) => `ask "${ask}" came with the owner's Implement, which stages its task: item triage stages its New card, never a --from-ask filing\n`;
+  const refused = (ask) => `ask "${ask}" came with the owner's Start, which stages its task: item triage stages its New card, never a --from-ask filing\n`;
   for (const phase of ['ready', 'grilling']) {
     assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--title', 'fix: q1', '--from-ask', 'eq', '--text', 'Filed.', '--phase', phase, '--size', 'small', '--notes', 'Fit it.'), { code: 1, out: '', err: refused('eq') });
     assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--from-ask', 'eb', '--text', 'Filed.', '--phase', phase, '--size', 'small'), { code: 1, out: '', err: refused('eb') });
@@ -96,7 +96,7 @@ test("item add and item set --from-ask refuse a Quick build ask, or one with an 
 });
 
 // docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md
-test('an ask routed from a Slack @kickflip always discusses first, even with an Implement on it, until the owner stages it', async () => {
+test('an ask routed from a Slack @kickflip always discusses first, even with a Start on it, until the owner stages it', async () => {
   write(at('waves', 'w', 'a1.md'), '# A1\n');
   const routed = { reason: 'the header is this board', via: 'slack', by: 'Ann', at: '2026-11-06T09:59:00Z', slack: { channel: 'D1', thread_ts: '1.1', ts: '1.1' } };
   addEvents({ id: 'es', ts: '2026-11-06T10:00:00Z', kind: 'ask', data: { text: 'Ann: @kickflip fix the header', routed } },

@@ -49,7 +49,7 @@ test("the owner's answer to the prototype question becomes the card's gates.prot
   assert.equal((await briefFacts(world().site, 't/A1')).prototype, null);
 });
 
-test('a decided no sends a regrill to discussing once its own questions are answered, no Implement ask, with no prototype question', async () => {
+test('a decided no sends a regrill to discussing once its own questions are answered, no Start ask, with no prototype question', async () => {
   const w = world({ gates: { prototype: 'no' } });
   await addQuestions(w.site, other());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });

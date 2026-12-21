@@ -189,13 +189,13 @@ test("a builder that died with its record open reads failed in its line", () => 
   const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Builder ended after 4 m: its process ended without a result' };
   const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended] }));
   assert.equal(html.match(/run-row/g).length, 1);
-  assert.match(textOf(rowOf(html)), /^Claude Opus implementer · failed · notes · \d/);
+  assert.match(textOf(rowOf(html)), /^Claude Opus agent · failed · notes · \d/);
 });
 
 test('runsOf gives each run of a thread its lines and state, oldest first', () => {
   const agents = { 'research-1': research({ started: at(2), done: at(3), notes: 'w__A1-2.md' }), main: { kind: 'claude', model: 'opus', started: at(4) } };
   const runs = ui.runsOf(threadOf('w/A1', { agents, lines: [{ ts: at(5), who: 'claude', kind: 'status', text: 'Testing' }] }));
-  assert.deepEqual(JSON.parse(JSON.stringify(runs.map((r) => [r.run, r.agent, r.state]))), [[at(2), 'Claude Opus research', 'finished'], [at(4), 'Claude Opus implementer', 'running']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(runs.map((r) => [r.run, r.agent, r.state]))), [[at(2), 'Claude Opus research', 'finished'], [at(4), 'Claude Opus agent', 'running']]);
 });
 
 test('builder notes keeps the open run its notes log, named for the card and run, and refuses a run that is not open', async (t) => {

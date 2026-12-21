@@ -69,12 +69,12 @@ A topic still held when your turn ends reads thinking… in grey until you take 
     [--close]   for a reply that leaves only the owner's Done: marks the task waiting to be closed, so its Done goes
       orange and it reads Action needed until the owner taps Done or writes in its thread (thread <task> --close does
       the same)
-    [--implement]   for a reply that ends at "tap Implement": marks the task ready to implement, so its Implement goes
-      orange and it reads Action needed until the owner taps Implement or writes in its thread. The mark lasts while
-      the task keeps its phase and lane. Text asking the owner to tap Implement is refused without --implement, and
+    [--implement]   for a reply that ends at "tap Start": marks the task ready to implement, so its Start goes
+      orange and it reads Action needed until the owner taps Start or writes in its thread. The mark lasts while
+      the task keeps its phase and lane. Text asking the owner to tap Start is refused without --implement, and
       text asking them to tap Done without --close
   thread <file>/<id> --text <t> [--link <url>]   one line in the item's thread
-    [--implement | --close]   marks the task waiting on the owner's Implement or Done, as reply --implement or --close
+    [--implement | --close]   marks the task waiting on the owner's Start or Done, as reply --implement or --close
       does, for any ticket; --implement is refused on a task already staged, ready or past Todo. The tap words need
       their flag, as for reply
     [--script <file>]   offers the file's shell script on the task for the owner to run: a card with the whole script,
@@ -104,7 +104,7 @@ A topic still held when your turn ends reads thinking… in grey until you take 
       matter. Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from
       nothing else. A grill, prototype or research brief moves a Todo task to grilling, prototyping or researching;
       past Todo its agent runs beside the build and moves nothing. A research planner reads and measures, posts its answer on the thread and its findings in the notes, and
-      commits nothing; its task goes back to discussing for the owner's Done, another round, or Implement
+      commits nothing; its task goes back to discussing for the owner's Done, another round, or Start
   question add --file <json>   one question or an array of them:
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],
     source?, context?, url?, urgent?, round_of?, reask_of?, ask?, suggested?, prototype_gate?}; topic is a task's, item:<file>/<id> (an ask's
@@ -132,11 +132,11 @@ A topic still held when your turn ends reads thinking… in grey until you take 
     and printed as "replaced: <old id>". round_of names the question on the same topic whose
     prototype-request this answers; the question needs a prototype url, takes the next round
     number, and resolves that one, noting "Followed by prototype round N".
-    No question offers Implement: an option with id implement or a label starting "Implement" is
-    refused. Implement is only the task's tap; end a round with thread <task> --implement.
+    No question offers Start: an option with id implement, or labelled just "Start", is
+    refused. Start is only the task's tap; end a round with thread <task> --implement.
     prototype_gate: true marks an older task's closing "Prototype round first?" question (options yes,
     no): once no question on the task is left open the board moves it to prototyping on yes, and on no
-    returns it to discussing waiting on the task's Implement tap. The answer stays on the task as its gates.prototype, so a regrill never asks it again.
+    returns it to discussing waiting on the task's Start tap. The answer stays on the task as its gates.prototype, so a regrill never asks it again.
     reask_of names a resolved question on the same topic that the owner asked to ask again
     (reask-request): it resolves that one again, noting "Asked again as <new id>", printed as "resolved: <old id>".
     ask names a builder ask the session deferred on the item (builder defer): the question puts it to the
@@ -148,8 +148,8 @@ A topic still held when your turn ends reads thinking… in grey until you take 
     left with nothing open goes back to discussing. A question already resolved, such as one an
     answer with a note and no option resolved, is left as it is
     [--close | --implement]   for a card's question: in the same write the note goes into the card's thread and the
-      card is marked waiting on the owner's Done or Implement (as thread --close or --implement does), so no state
-      between reads Implement
+      card is marked waiting on the owner's Done or Start (as thread --close or --implement does), so no state
+      between reads Start
   question settle <id> --answered-by <T-N|commit|notes heading> --note <text>
       a task's open question the board already answers
     resolves "Settled by the orchestrator, answered in <where>: <text>", and the answer goes into the task's

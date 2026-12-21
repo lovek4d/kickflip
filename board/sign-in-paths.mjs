@@ -17,7 +17,7 @@ export const agentPath = (method, p) => AGENT_PATHS.has(`${method} ${p}`) || (me
 // needs the sign-in still (the static branch refuses it).
 export const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
 // The event kinds only the owner's page posts: the owner's taps on a card (domain.mjs TAP_KINDS; a thread message is
-// one when it carries Reply's or Implement's intent, while the hub's Slack intake posts a plain one), a script's Run
+// one when it carries Reply's or Start's intent, while the hub's Slack intake posts a plain one), a script's Run
 // or Decline, a recommended reply's Dismiss or Send, answers, a held review's Post it or Skip, and the reviewers Save.
 const OWNER_KINDS = new Set([SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, ...RECOMMEND_TAPS.keys(), 'owner-answer', 'owner-answers', 'review-answer', 'reviewers']);
 export const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) && (kind !== 'item-message' || Boolean(body.intent)));

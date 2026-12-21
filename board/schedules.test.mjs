@@ -87,7 +87,7 @@ test('a due fire files a staged-to-build ask from the schedule, skips while its 
   const first = await fireSchedules(audit(),cards(), now);
   const [ask] = asks();
   assert.deepEqual([ask.data.text, ask.data.quick, ask.data.asked, ask.data.links], ['Summarise the news on the page', true, { by: 'schedule', schedule: 'news' }, undefined]);
-  // An Implement ask, so triage stages it and the orchestrator judges and sizes it.
+  // A Start ask, so triage stages it and the orchestrator judges and sizes it.
   assert.equal(implementAsk(asks(), ask.id), true);
   const card = items().find((it) => it.from_ask === ask.id);
   const key = `audit/${card.id}`;

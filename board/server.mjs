@@ -116,12 +116,12 @@
 //                                ask, item-message and owner-answer may carry files: [upload]
 //                                ask may carry request: 'prototype', 'grill', 'visual' or 'reviewer', the New task box's Prototype,
 //                                Grill, Visual or Review: its filed card owes that kind's brief, with the task's text and files.
-//                                item-message may carry intent: 'reply' or 'build', a Todo card's Reply or Implement.
+//                                item-message may carry intent: 'reply' or 'build', a Todo card's Reply or Start.
 //                                any kind may carry sendId, the page's id for a reply-box tap: one the board holds
 //                                (recordedSend) answers 200 with the recorded event's id (null for a thread line) and
 //                                records nothing. So does an item-message or ask with no sendId whose text, author and
 //                                card match one recorded in the last 30 seconds.
-//                                Implement with no text or files on a Todo or ready card writes no line of its own
+//                                Start with no text or files on a Todo or ready card writes no line of its own
 //                                and stages the card for the orchestrator's review, with no event
 //                                (runs.mjs implementAsIs). One with text or files on a Todo card stages it
 //                                there, its open questions skipped and (questions.mjs stageImplement),
@@ -210,7 +210,7 @@
 //                                refusal leaves its reason in the card's thread, a pause or a busy host leaves a Todo
 //                                card ready with none, and a launch that fails puts the card back in Todo with the
 //                                reason (runs.mjs abandonLaunch).
-//                                On a card an unfinished dep blocks, or with every implementer slot taken (domain.mjs
+//                                On a card an unfinished dep blocks, or with every task slot taken (domain.mjs
 //                                pullOf), the tap bumps the card instead (card-bump, a thread line), leaving it in Todo
 //                                for the pull (runs.mjs bumpBlocked; docs/adr/2026-11-05-0802-todo-has-no-queue.md,
 //                                docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
@@ -226,7 +226,7 @@
 //                                line, and a Done unblocks blocked cards (cards.mjs recordOwnerTap); an Unblock relaunches
 //                                the run its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it
 //                                moves the card back to In Review before its event (cards.mjs recordOwnerTap),
-//                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: moves the card back to its conversation before its event, its Implement owed again, the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
+//                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: moves the card back to its conversation before its event, its Start owed again, the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
 //                                grill-more, prototype-request, visual-request or research-request
 //                                (docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md); one whose item
 //                                file couldn't be written, or whose card is merged or dropped, → 400 or 500 {error}
@@ -242,7 +242,7 @@
 //                                {key, id, exit, output, timedOut, ms, log} when the script ends
 //                                (docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md).
 //                                An owner-answer stays in the thread, and one that leaves an unstarted
-//                                card with nothing open goes to discussing, its Implement ask waiting (questions.mjs settleAnswers).
+//                                card with nothing open goes to discussing, its Start ask waiting (questions.mjs settleAnswers).
 //                                What waits on the owner (domain.mjs ownerActions) pushes nothing: the page and the
 //                                app badge show it
 //                                (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
@@ -1119,7 +1119,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const kind = String(body.kind || 'message').slice(0, 64);
         delete body.kind;
         if (!owner && ownerKind(kind, body)) return refuse(req, res, 'signed-out');
-        // An Implement with no sign-in is dropped: the ask is a plain New task.
+        // A Start with no sign-in is dropped: the ask is a plain New task.
         if (!owner && kind === 'ask' && body.quick && !(await implementOnRecord(body))) delete body.quick;
         // The version of the board the page holds, so the answer's board is a patch from it.
         const since = String(body.since || '');
@@ -1127,7 +1127,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md,
         // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md: the page resends a
         // reply-box tap whose answer it never saw, so one already recorded under its sendId answers as recorded.
-        // Any kind, a bare Implement's staged line and an answer set's events included
+        // Any kind, a bare Start's staged line and an answer set's events included
         // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
         const sendId = body.sendId ? String(body.sendId) : null;
         // A second copy of a send waits while the first is being recorded, then reads as recorded
@@ -1492,7 +1492,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
   // The Auto jobs, run on every board change and once at start: the landers, rebase runs and resumes on cards already
-  // holding their slot, triage, then the pull, then a review. The pull fills every free implementer slot with Todo's
+  // holding their slot, triage, then the pull, then a review. The pull fills every free task slot with Todo's
   // top ready cards, bumped first, whatever else runs (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md); triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the

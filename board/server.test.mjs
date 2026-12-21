@@ -575,7 +575,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
   const hubSettings = path.join(home, '.claude', 'kickflip', 'settings.json');
   fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
   await putWave(JSON.stringify({ items: [
-    { id: 'B1', title: 'feat: tapped', lane: 'todo', next: 'Implement' }, { id: 'B2', title: 'feat: held', lane: 'todo', held: true, pick_up_at: '2099-01-01T00:00:00.000Z' }, { id: 'B3', title: 'feat: blocked', lane: 'todo', deps: ['B4'] }, { id: 'B4', title: 'feat: dep', lane: 'todo' },
+    { id: 'B1', title: 'feat: tapped', lane: 'todo', next: 'Start' }, { id: 'B2', title: 'feat: held', lane: 'todo', held: true, pick_up_at: '2099-01-01T00:00:00.000Z' }, { id: 'B3', title: 'feat: blocked', lane: 'todo', deps: ['B4'] }, { id: 'B4', title: 'feat: dep', lane: 'todo' },
     { id: 'B5', title: 'feat: held and blocked', lane: 'todo', deps: ['B4'], held: true }, { id: 'B6', title: 'feat: leftover worktree', lane: 'todo' }, { id: 'B7', title: 'feat: leftover work', lane: 'todo' },
     { id: 'B8', title: 'feat: held and unstarted', lane: 'todo', held: true }, { id: 'B9', title: 'feat: held and waiting', lane: 'todo', held: true }, { id: 'B10', title: 'Held and grilled', lane: 'todo', held: true },
     { id: 'B11', title: 'Ready', lane: 'todo', phase: 'ready' }, { id: 'B12', title: 'Grilling', lane: 'todo', phase: 'grilling', unfiled: true }, { id: 'B13', title: 'Leftover work, prototyping', lane: 'todo', phase: 'prototyping' },
@@ -606,7 +606,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.equal(JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items[1].pick_up_at, undefined);
     assert.deepEqual(thread('B2').map((m) => [m.who, m.text.replace(/ in .*/, '')]), [['love', 'Unblocked'], ['claude', 'Moved to In Progress: a build started']]);
     assert.deepEqual(log().slice(before).map((e) => e.kind), []);
-    // docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md: a held card that has an unstarted status is unheld by Implement too.
+    // docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md: a held card that has an unstarted status is unheld by Start too.
     for (const id of ['B8', 'B9']) {
       await ok200(post({ kind: 'card-build', key: `t/${id}` }));
       const resumed = await card(id);
@@ -637,7 +637,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     await ok200(post({ kind: 'card-build', key: 't/B4' }));
     const leftover = await card('B4');
     // A status line holds 100 characters, so a long path reads by its last part (board/hub-lines.mjs fit).
-    assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', "Couldn't start implementing: --worktree: …/B4 already exists; land or remove it first"]);
+    assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', "Couldn't start: --worktree: …/B4 already exists; land or remove it first"]);
     assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['grill-more', 'card-bump'].includes(k)), []);
 
     // A leftover worktree holding no work is remade from the board's fetched main; one holding work still refuses.
@@ -657,7 +657,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.deepEqual(thread('B6').map((m) => [m.who, m.text]), [['claude', 'Moved to In Progress: a build started'], ['claude', 'Remade its leftover worktree: it held no commits or changes']]);
     await ok200(post({ kind: 'card-build', key: 't/B7' }));
     const kept = await card('B7');
-    assert.deepEqual([kept.lane, kept.storedLane, kept.refusal], ['todo', 'todo', "Couldn't start implementing: --worktree: …/B7 holds 1 changed file; land or remove it first"]);
+    assert.deepEqual([kept.lane, kept.storedLane, kept.refusal], ['todo', 'todo', "Couldn't start: --worktree: …/B7 holds 1 changed file; land or remove it first"]);
 
     // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md: with every slot taken by a card In
     // Progress, the tap starts nothing: the card stays in Todo, bumped to the top for the pull.
@@ -673,11 +673,11 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
       fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
     }
 
-    // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: an empty Implement on a card
+    // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: an empty Start on a card
     // still grilling writes its keyed status line and stages the card, with no event and no build.
     const events = log().length;
     // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: on a ready card,
-    // which has had its Implement, it answers 409 and the card stays ready.
+    // which has had its Start, it answers 409 and the card stays ready.
     const ready = await post({ kind: 'item-message', key: 't/B11', text: '', intent: 'build' });
     assert.equal(ready.status, 409);
     assert.equal(wave().items.find((i) => i.id === 'B11').phase, 'ready');
@@ -702,9 +702,9 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
 });
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
-test("an Implement message stages a Todo card where it is, its words left out of the notes and its open questions skipped; a Reply stages a ready card and leaves any other", async () => {
+test("a Start message stages a Todo card where it is, its words left out of the notes and its open questions skipped; a Reply stages a ready card and leaves any other", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'IMP1', title: 'Implement', held: true }, { id: 'IMPR1', title: 'Reply', phase: 'grilling' }, { id: 'IMPR2', title: 'Ready reply', phase: 'ready' }, { id: 'IMPG1', title: 'Ready grill', phase: 'ready' }, { id: 'IMPP1', title: 'Staged prototype', phase: 'staging' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'IMP1', title: 'Start', held: true }, { id: 'IMPR1', title: 'Reply', phase: 'grilling' }, { id: 'IMPR2', title: 'Ready reply', phase: 'ready' }, { id: 'IMPG1', title: 'Ready grill', phase: 'ready' }, { id: 'IMPP1', title: 'Staged prototype', phase: 'staging' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'impq1', topic: 'item:t/IMP1', question: 'Which?', options: [{ id: 'A', label: 'This' }] }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const item = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
@@ -716,14 +716,14 @@ test("an Implement message stages a Todo card where it is, its words left out of
     const staged = item('IMP1').staged_at;
     assert.ok(staged);
     assert.deepEqual([card.lane, card.ownerBlock !== null, card.staging, item('IMP1').held, item('IMP1').phase, item('IMP1').plan], ['todo', true, true, true, 'staging', undefined]);
-    assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items[0].resolved, 'Skipped: you tapped Implement');
+    assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items[0].resolved, 'Skipped: you tapped Start');
     assert.deepEqual(log().filter((e) => e.kind === 'item-message').at(-1).data, { key: 't/IMP1', text: 'Use the blue', intent: 'build' });
-    assert.deepEqual(await footer('t/IMP1'), [['Use the blue', 'Implement']]);
+    assert.deepEqual(await footer('t/IMP1'), [['Use the blue', 'Start']]);
     // The message comes first in the thread; the lines its tap caused follow it.
     const order = (await (await fetch(`${base}/api/thread?key=t%2FIMP1`)).json()).map((m) => m.text);
     assert.equal(order[0], 'Use the blue');
     assert.ok(order.length > 1);
-    // A second Implement while it is staging keeps the first time, and adds its words.
+    // A second Start while it is staging keeps the first time, and adds its words.
     await post({ kind: 'item-message', key: 't/IMP1', text: 'And the red', intent: 'build' });
     assert.equal(item('IMP1').staged_at, staged);
     assert.equal(item('IMP1').plan, undefined, 'the owner\'s words are in the thread, never copied into notes');
@@ -746,7 +746,7 @@ test("an Implement message stages a Todo card where it is, its words left out of
 });
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-test("an Implement tap on a card with a running grill, prototype or visual stops it and stages the card, its questions skipped and its chain ended", async () => {
+test("a Start tap on a card with a running grill, prototype or visual stops it and stages the card, its questions skipped and its chain ended", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const kinds = { IWG: 'grill', IWP: 'prototype', IWV: 'visual' };
   await putWave(JSON.stringify({ items: Object.keys(kinds).map((id) => ({ id, title: id, phase: { grill: 'grilling', prototype: 'prototyping', visual: 'discussing' }[kinds[id]] })) }));
@@ -767,12 +767,12 @@ test("an Implement tap on a card with a running grill, prototype or visual stops
       const sent = await post({ kind: 'item-message', key: `t/${id}`, text: '', intent: 'build' });
       assert.deepEqual([sent.board.items.find((i) => i.id === id).staging, item(id).phase], [true, 'staging'], id);
       const record = JSON.parse(fs.readFileSync(path.join(site, 'data', 'agents', `${id}.json`), 'utf8'));
-      assert.deepEqual([Boolean(record.done), record.note], [true, 'Stopped by your Implement tap'], id);
+      assert.deepEqual([Boolean(record.done), record.note], [true, 'Stopped by your Start tap'], id);
       if (children[id].exitCode === null && children[id].signalCode === null) await new Promise((resolve) => children[id].once('exit', resolve));
       assert.equal(gone(children[id].pid), true, `${id}'s planner process stopped`);
     }
     const owner = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
-    assert.equal(owner.items[0].resolved, 'Skipped: you tapped Implement');
+    assert.equal(owner.items[0].resolved, 'Skipped: you tapped Start');
   } finally {
     for (const child of Object.values(children)) try { process.kill(-child.pid, 'SIGKILL'); } catch {}
     fs.writeFileSync(ownerFile, '{"items":[]}');
@@ -781,7 +781,7 @@ test("an Implement tap on a card with a running grill, prototype or visual stops
 });
 
 // docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md
-test("a Prototype, Grill or Visual tap ends the orchestrator's Implement or Close mark on a card", async () => {
+test("a Prototype, Grill or Visual tap ends the orchestrator's Start or Close mark on a card", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'OW1', title: 'One' }, { id: 'OW2', title: 'Two' }, { id: 'OW3', title: 'Three' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const itemsFile = path.join(site, 'data', 'items.json');
@@ -801,7 +801,7 @@ test("a Prototype, Grill or Visual tap ends the orchestrator's Implement or Clos
 });
 
 // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md
-test("a thread message sent again with the same send id records once: the resend answers with the first event's id, and an Implement resent stages once", async () => {
+test("a thread message sent again with the same send id records once: the resend answers with the first event's id, and a Start resent stages once", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'SID1', title: 'Resent' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const log = () => eventLog(site).filter((e) => e.kind === 'item-message' && e.data.key === 't/SID1');
@@ -895,8 +895,8 @@ test("an owner tap carries the card version it was drawn from: one whose card ha
   await putWave(JSON.stringify({ items: [{ id: 'VT1', title: 'Readied', phase: 'ready', held: true }] }));
 });
 
-// The original fault (#735): a ready card's bare Implement staged it again. Implement on a ready card changes nothing.
-test("a bare Implement on a ready card answers 409, already ready, and leaves it ready with no staged line", async () => {
+// The original fault (#735): a ready card's bare Start staged it again. Start on a ready card changes nothing.
+test("a bare Start on a ready card answers 409, already ready, and leaves it ready with no staged line", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'VT2', title: 'Ready', phase: 'ready', held: true }] }));
   const item = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'VT2');
   const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/VT2', text: '', intent: 'build', version: 'todo/ready', sendId: 'v-2' }) });
@@ -907,7 +907,7 @@ test("a bare Implement on a ready card answers 409, already ready, and leaves it
   assert.ok(!fs.existsSync(thread) || !/staged/.test(fs.readFileSync(thread, 'utf8')));
 });
 
-test("a bare Implement on a staged card answers 409, already staged, and writes no second staged line", async () => {
+test("a bare Start on a staged card answers 409, already staged, and writes no second staged line", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'VT3', title: 'Staged', phase: 'staging', staged_at: '2026-11-01T00:00:00.000Z' }] }));
   const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/VT3', text: '', intent: 'build', sendId: 'v-3' }) });
   assert.equal(r.status, 409);
@@ -938,7 +938,7 @@ test("a resend of anything the board recorded under its sendId answers 200 and w
     await ok200(post(answers));
     assert.deepEqual(events().slice(before).map((e) => [e.kind, e.data.sendId]), [['item-message', 'vt4-reply'], ['owner-answer', 'vt4-answers']]);
     assert.deepEqual([await sent('vt4-reply'), await sent('vt4-answers'), await sent('vt4-other', 't/VT4')], [true, true, false]);
-    // A bare Implement writes no event, only its staged line, which carries the sendId.
+    // A bare Start writes no event, only its staged line, which carries the sendId.
     const implement = { kind: 'item-message', key: 't/VT4', text: '', intent: 'build', sendId: 'vt4-implement' };
     await ok200(post(implement));
     await ok200(post(implement));
@@ -952,7 +952,7 @@ test('what waits on the owner pushes nothing', async () => {
   const before = pushes().length;
   const mark = { on: 'implement', at: '2026-11-15T00:25:16Z', phase: 'discussing', lane: 'todo' };
   await putWave(JSON.stringify({ items: [{ id: 'CL1', title: 'Closed', phase: 'discussing', waits_on_owner: mark }] }));
-  assert.deepEqual(pushes().slice(before).filter((c) => flag(c, 'kind') === 'action'), [], 'Tap Implement pushes nothing');
+  assert.deepEqual(pushes().slice(before).filter((c) => flag(c, 'kind') === 'action'), [], 'Tap Start pushes nothing');
   await putWave(JSON.stringify({ items: [] }));
 });
 
@@ -1172,14 +1172,14 @@ test("a Cancel on a staged or ready Todo card moves it back to backlog, or to di
     const stored = JSON.parse(fs.readFileSync(wave, 'utf8')).items.find((i) => i.id === id);
     assert.deepEqual([stored.phase, stored.staged_at, stored.ready_at], [phase, undefined, undefined]);
     const thread = fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.ok(thread.some((m) => m.text === 'Cancelled Implement'));
+    assert.ok(thread.some((m) => m.text === 'Cancelled Start'));
     assert.ok(cancelled().some((e) => e.data.key === `t/${id}`));
     assert.equal(stored.waits_on_owner.on, 'implement');
     assert.deepEqual([stored.waits_on_owner.phase, stored.waits_on_owner.lane], [phase, 'todo']);
   }
   await board.settled();
   const before = cancelled().length;
-  assert.deepEqual(await post({ kind: 'card-cancel', key: 't/CA3' }), [400, { error: 'CA3 isn’t staged or ready, so there is no Implement to cancel.' }]);
+  assert.deepEqual(await post({ kind: 'card-cancel', key: 't/CA3' }), [400, { error: 'CA3 isn’t staged or ready, so there is no Start to cancel.' }]);
   assert.equal(cancelled().length, before);
 });
 
@@ -1196,7 +1196,7 @@ test("a Done, Block, Unblock, Reopen or Cancel with the thread box's text posts 
     { id: 'BX4', title: 'Four', lane: 'todo', phase: 'staging', staged_at: stamp, lane_at: stamp },
     { id: 'BX5', title: 'Five', lane: 'progress', lane_at: stamp },
   ] }));
-  const taps = /** @type {[string, any, string][]} */ ([['BX1', { kind: 'card-done' }, 'Marked done'], ['BX2', { kind: 'card-hold', hold: true }, 'Blocked'], ['BX3', { kind: 'card-reopen' }, 'Reopened'], ['BX4', { kind: 'card-cancel' }, 'Cancelled Implement']]);
+  const taps = /** @type {[string, any, string][]} */ ([['BX1', { kind: 'card-done' }, 'Marked done'], ['BX2', { kind: 'card-hold', hold: true }, 'Blocked'], ['BX3', { kind: 'card-reopen' }, 'Reopened'], ['BX4', { kind: 'card-cancel' }, 'Cancelled Start']]);
   for (const [id, tap, line] of taps) {
     const [status, out] = await post({ ...tap, key: `t/${id}`, text: `note for ${id}`, files: ['u/a.png'] });
     assert.equal(status, 200, out.error);
@@ -1419,12 +1419,12 @@ test("the board lists each agent's record on an item, and the item's thread show
   assert.deepEqual([item.waitsOn, item.builder.progress, item.eta], ['builder', 'Codex: Running benchmarks', '2026-10-23T16:30:00Z']);
   const thread = (await (await fetch(`${base}/api/thread?key=t%2FA3`)).json()).map((m) => [m.kind || m.who, m.text, m.finished ?? null, m.eta ?? null]);
   assert.deepEqual(thread, [
-    ['agent', 'Claude Opus implementer started', false, null],
+    ['agent', 'Claude Opus agent started', false, null],
     ['status', 'Planning', null, null],
-    ['agent', 'Codex implementer started', false, '2026-10-23T16:30:00Z'],
+    ['agent', 'Codex agent started', false, '2026-10-23T16:30:00Z'],
     ['status', 'Codex: Running benchmarks', null, null],
     ['claude', 'Halfway.', null, null],
-    ['agent', 'Claude Opus implementer finished', true, null],
+    ['agent', 'Claude Opus agent finished', true, null],
   ]);
 });
 

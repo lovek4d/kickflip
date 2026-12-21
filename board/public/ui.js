@@ -132,7 +132,7 @@
   const requestOf = (button) => (button.hasAttribute('data-proto') ? 'prototype' : button.hasAttribute('data-grill') ? 'grill' : button.hasAttribute('data-review') ? 'review' : 'visual');
   // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
   // A thread status line's leading mark, its icon or dot centred in one fixed box so every line's text starts at the
-  // same place: a command line's icon by its words (domain.mjs COMMANDS: the request's eye, fire or image, Implement's
+  // same place: a command line's icon by its words (domain.mjs COMMANDS: the request's eye, fire or image, Start's
   // code brackets, Block's barred circle, Unblock's play, Done's circled check), Reply's arrow, answers' check, a Questions added line's plain question mark, a builder's dot.
   // Each is ui-icon-text.js's shape in the line's own colour (iconText 'current').
   const shape = (name) => globalThis.BoardUI.iconText(name, 'current', '');
@@ -153,7 +153,7 @@
     visual: shape('image'),
     'ask-link': shape('arrow'),
     move: shape('move'),
-    'Marked as discussing': shape('chat'), 'Cancelled Implement': shape('chat'),
+    'Marked as discussing': shape('chat'), 'Cancelled Start': shape('chat'),
     // The board's hub lines (board/hub-lines.mjs BUILD) still draw as "Implementation requested", with staging's icon.
     'Marked as staged': shape('code'),
     'Implementation requested': shape('code'),
@@ -177,7 +177,7 @@
     'Added reviewer': shape('person'), 'Removed reviewer': shape('person'),
     Reminder: shape('bell'), 'Bell on': shape('bell'), 'Bell off': shape('bell'),
     Reply: shape('reply'),
-    Implement: shape('code'),
+    Start: shape('code'),
     'answers submitted': shape('check'),
     'judgment calls': shape('chevron'),
     'status lines': shape('chevron'),

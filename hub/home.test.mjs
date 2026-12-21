@@ -56,7 +56,7 @@ test("a needs answer passes on when its work began, and drops a start that isn't
   assert.ok(!('buildingSince' in read));
 });
 
-test('the status word is the most urgent of down, not listening, starting, working, asleep and implementing, every word lowercase', () => {
+test('the status word is the most urgent of down, not listening, starting, working and asleep, every word lowercase, and an agent at work reads working as the orchestrator does', () => {
   const up = { state: 'up', working: 1, count: 2, lanes: { review: 1, progress: 0, todo: 0 }, building: true };
   const word = (s) => siteStatus(s)?.word ?? null;
   assert.equal(word({ ...up, state: 'down', listen: 'deaf' }), 'down');
@@ -73,7 +73,7 @@ test('the status word is the most urgent of down, not listening, starting, worki
   assert.equal(word(up), 'working');
   assert.equal(word({ state: 'stopped', count: 3 }), 'stopped', 'Action needed is a chip, so it no longer hides starting or stopped');
   assert.equal(word({ ...up, count: 0 }), 'working');
-  assert.equal(word({ ...up, working: 0, count: 0 }), 'implementing');
+  assert.equal(word({ ...up, working: 0, count: 0 }), 'working');
   assert.equal(word({ ...up, working: 0, count: 0, building: false }), null);
   assert.equal(word({ state: 'up' }), null);
   const look = (s) => `${s.shape} ${s.colour}`;

@@ -189,7 +189,7 @@ BoardView.part((B) => {
   // server is stuck or down; the page waits out the restart as it does any (ui.js fetchJSON).
   async function restartBoard() {
     const { title } = B.restart();
-    if (restarting || !(await B.confirm(`This stops ${title}’s session mid-task, along with any implementer it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart ${title}?`))) return;
+    if (restarting || !(await B.confirm(`This stops ${title}’s session mid-task, along with any agent it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart ${title}?`))) return;
     restarting = true;
     renderJoin();
     let said;

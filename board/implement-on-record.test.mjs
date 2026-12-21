@@ -1,4 +1,4 @@
-// An ask's Implement (quick) counts only when the owner signed in for it: on the page's own post, or on a request the
+// An ask's Start (quick) counts only when the owner signed in for it: on the page's own post, or on a request the
 // hub's signed-in New task queued, which its router files, and its boards pass on, with no cookie.
 import { home } from '../shared/scratch-home.mjs';
 import { test } from 'node:test';
@@ -39,7 +39,7 @@ async function boards(t, ...routes) {
 const ranked = (...routes) => async () => ({ ranking: routes.map((route) => ({ route, reason: `${route} might` })) });
 const fromHub = (text, fields) => queueRequest({ text, ...(fields ? { fields } : {}), from: { via: 'hub', by: 'love' } });
 
-test("an ask a process posts with quick is filed as a plain New task, which goes ready only on the owner's Implement", async (t) => {
+test("an ask a process posts with quick is filed as a plain New task, which goes ready only on the owner's Start", async (t) => {
   const { shop } = await boards(t, 'shop');
   const { id } = await shop.post({ text: 'Fix the basket', quick: true });
   const [ask] = asks(shop.site);
@@ -47,16 +47,16 @@ test("an ask a process posts with quick is filed as a plain New task, which goes
   assert.equal(implementAsk(asks(shop.site), id), false);
   const card = cardOf(shop.site, id);
   assert.deepEqual([card.lane, card.phase], ['todo', undefined]);
-  await assert.rejects(setItem(shop.site, `shop/${card.id}`, { phase: 'ready' }), /goes ready only from staging, which the board sets on the owner's Implement/);
+  await assert.rejects(setItem(shop.site, `shop/${card.id}`, { phase: 'ready' }), /goes ready only from staging, which the board sets on the owner's Start/);
 });
 
-test("the owner's own New task keeps its Implement", async (t) => {
+test("the owner's own New task keeps its Start", async (t) => {
   const { shop } = await boards(t, 'shop');
   const { id } = await shop.post({ text: 'Fix the basket', quick: true }, { cookie: 'owner' });
   assert.equal(implementAsk(asks(shop.site), id), true);
 });
 
-test("a New task sent with Implement from the hub page keeps it on the board it is routed to, passed on to, moved to and placed on", async (t) => {
+test("a New task sent with Start from the hub page keeps it on the board it is routed to, passed on to, moved to and placed on", async (t) => {
   const { a, b, c } = await boards(t, 'a', 'b', 'c');
   await fromHub('Fix the basket', { quick: true });
   const { failed } = await drainRoutes({ ask: ranked('a', 'b'), paused: () => false });
@@ -76,7 +76,7 @@ test("a New task sent with Implement from the hub page keeps it on the board it 
   assert.deepEqual([asks(a.site).at(-1).data.from.route, asks(a.site).at(-1).data.quick], ['c', true]);
 });
 
-test("naming someone else's request carries no Implement: not one that isn't there, one with other words or one sent to discuss", async (t) => {
+test("naming someone else's request carries no Start: not one that isn't there, one with other words or one sent to discuss", async (t) => {
   const { shop, other } = await boards(t, 'shop', 'other');
   const implement = await fromHub('Fix the basket', { quick: true });
   const discuss = await fromHub('Look at the basket');

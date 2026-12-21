@@ -37,7 +37,7 @@ function closedTasks() {
   write(site('audit', 'data', 'done-archive.json'), { cards: [{ key: 'audit/A3', file: 'audit', closed_at: at(6, '2026-12-09'), asks: [],
     item: { id: 'A3', title: 'fix: three', lane: 'done', created: at(0, '2026-12-09'), closed_at: at(6, '2026-12-09') },
     questions: [question('A3', { asked_at: at(1, '2026-12-09'), resolved: 'Sent', resolved_at: at(2, '2026-12-09') }), question('A3', { asked_at: at(3, '2026-12-09'), resolved: 'An old one' })] }] });
-  // The question overlaps the Implement wait by an hour.
+  // The question overlaps the Start wait by an hour.
   write(site('audit', 'data', 'owner.json'), { topics: [], items: [question('A1', { asked_at: at(2), resolved: 'Sent', resolved_at: at(4) })] });
   write(site('audit', 'data', 'agents', 'A1.json'), { label: 'Builder', started: at(5), done: at(8), runs: [run(5, 7), run(7, null)] });
   // A record from before runs were kept.

@@ -122,7 +122,7 @@ test("a caller's labels name the buttons; Enter on the focused Cancel answers no
 test('a repeat of the Enter that opened the card answers nothing; a fresh Enter does', { skip: !chromeInstalled }, async () => {
   const p = await load();
   try {
-    await p.run(`ask('Implement T-1149?')`);
+    await p.run(`ask('Start T-1149?')`);
     await p.repeatEnter();
     await p.settle();
     assert.ok(await p.card(), 'still open');
@@ -135,7 +135,7 @@ test('a repeat of the Enter that opened the card answers nothing; a fresh Enter 
 test('an aborted signal closes the open card as a no, and one already aborted answers no without asking', { skip: !chromeInstalled }, async () => {
   const p = await load();
   try {
-    await p.run(`window.controller = new AbortController(); ask('Implement T-1149?', { signal: controller.signal })`);
+    await p.run(`window.controller = new AbortController(); ask('Start T-1149?', { signal: controller.signal })`);
     assert.ok(await p.card());
     await p.run('controller.abort()');
     await p.settle();

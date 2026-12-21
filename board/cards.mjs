@@ -468,13 +468,13 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
   return { file, lines: line.who === 'claude' && !via ? await freshenPush(site, key, fillRefs(line.text, line.refs)) : [] };
 }
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the words and the flag
-// agree. The orchestrator's reply or thread line asking the owner to tap Implement is refused without --implement, and
+// agree. The orchestrator's reply or thread line asking the owner to tap Start is refused without --implement, and
 // one asking them to tap Done without --close: the flag marks the card, so the board owes the tap and pushes it.
-const TAP_WORDS = /\btap\s+(implement|done)\b/i;
+const TAP_WORDS = /\btap\s+(start|implement|done)\b/i;
 export function refuseUnflaggedTap(words, { implement, close }) {
   const asked = TAP_WORDS.exec(String(words ?? ''))?.[1];
   if (!asked) return;
-  const flag = asked.toLowerCase() === 'implement' ? 'implement' : 'close';
+  const flag = asked.toLowerCase() === 'done' ? 'close' : 'implement';
   if (!(flag === 'implement' ? implement : close)) fail(`the text asks the owner to tap ${asked}: pass --${flag}, which marks the task so its card owes that tap, or reword it`);
 }
 function scriptOf(file) {
@@ -737,7 +737,7 @@ function checkPhase(phase, state) {
   if (phase !== undefined && !AGENT_PHASES.includes(phase)) fail(`--phase takes ${AGENT_PHASE_LIST}`);
 }
 const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later';
-const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Implement or Reply";
+const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start or Reply";
 // A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
 const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
 // docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md: each --pr adds a PR, owner/repo#n or a bare number in the
@@ -862,7 +862,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
-  // Staging is the board's: here, item triage keeping the owner's Implement (triageItem).
+  // Staging is the board's: here, item triage keeping the owner's Start (triageItem).
   checkPhase(triaged && phase === 'staging' ? undefined : phase, state);
   if (splitInto !== undefined && said !== undefined) fail('--split-into writes the closing line; drop --text');
   const split = splitInto === undefined ? null : await splitPlan(site, key, splitInto);
@@ -1441,7 +1441,7 @@ export function archiveTag(site, name, archived) {
 // or a row's pick or × (row-taps.mjs, and card-block {key, dep or until, on}), recorded in the item file with a thread
 // line; a Done closes the card as any close does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
-// blocking the card ends its block (blockEnded), unless blockEnds is false: the owner's Implement, whose build is what the
+// blocking the card ends its block (blockEnded), unless blockEnds is false: the owner's Start, whose build is what the
 // block held. A Reopen reopens the card's ticket too, ctx its calls. → the item set result, or null when there is nothing
 // to write.
 export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: boolean, run?: Function, linearFetch?: Function}} */ { blockEnds = true, ...ctx } = {}) {
@@ -1472,7 +1472,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     await reopenCardTicket(site, key, ctx);
     return moved;
   }
-  // A staged or ready Todo card's Cancel takes it back to its conversation, its Implement owed again, its ticket kept;
+  // A staged or ready Todo card's Cancel takes it back to its conversation, its Start owed again, its ticket kept;
   // any other card has nothing to cancel.
   if (kind === 'card-cancel') {
     if (item.lane !== 'todo' || !['staging', 'ready'].includes(item.phase)) return null;
@@ -2033,7 +2033,7 @@ export const fileIssues = (site, slug, pick) => ticketWrite(site, async () => {
 // A fork's hub (hub/upstream-merge.mjs) files the task that merges upstream's release tag v<version>, already fetched
 // into the checkout, as a large task in item file slug, marked upstream_merge: v<version> so its land keeps the merge
 // commit (commitRefs). ready (the hub's auto update box): it is staged and readied at once, so the pull builds it;
-// otherwise it waits in backlog on the owner's Implement. → its key
+// otherwise it waits in backlog on the owner's Start. → its key
 export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite(site, async () => {
   const tag = `v${version}`;
   const notes = [

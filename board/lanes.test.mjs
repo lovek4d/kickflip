@@ -122,7 +122,7 @@ test("a settle move checks its snapshot under the item file's lock, so a tap wri
     const waiting = lockWaited(file);
     moved = moveCard(dir, move.key, move.to, move.why, move.phase, move.from);
     await waiting;
-    // The owner's Implement, as store.mjs stage writes it.
+    // The owner's Start, as store.mjs stage writes it.
     write(file, { ...wave(), items: [{ id: 'T3', title: 'New', phase: 'staging', staged_at: '2026-11-09T22:11:49.491Z' }] });
   });
   assert.equal(await moved, null);

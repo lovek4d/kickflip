@@ -19,7 +19,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       On a record the tap or pull opened it changes nothing, printing "already open"; it refuses as a start
       does. --agent <other name> refuses while the tap's main record is open and not taken
       up. On a Todo task, every start but a planner's, a reviewer's or a read-only helper's refuses until the task reads
-      ready, which follows the owner's Implement or Reply, saying what to run instead. A build's start clears the task's Next. A build (--kind build, claude or codex) on a task not done and not
+      ready, which follows the owner's Start or Reply, saying what to run instead. A build's start clears the task's Next. A build (--kind build, claude or codex) on a task not done and not
       In Progress moves it to In Progress first, refusing what item set's build start refuses; Prints "ref: <ref>",
       the task's label, which commits name in a "Refs: <ref>" trailer. Resolves the task's answered questions, noting
       "Acted on: builder started"
@@ -86,7 +86,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
   item stall <file>/<id> --reason "<why>"   the orchestrator's flag on a stale task it can't restart: the task stays
       in its lane reading red "stalled", an Action needed "stalled: <why>" with one push, waiting on nobody else; its
       run stops as builder stop stops it (nothing to stop when it is gone), its record stays open and stopped and its
-      worktree stays, and it keeps its implementer slot. Its thread reads "stalled by orchestrator: <why>". A message
+      worktree stays, and it keeps its slot. Its thread reads "stalled by orchestrator: <why>". A message
       on the task clears it. Refuses a reason that names a wait for a condition (waiting for, until, once the host is
       quiet): that is item set <key> --blocked-until "<condition>", which waits on nobody and lights no Reply
   item recommend <file>/<id> <message id> (--text <md> | --file <path>)   a Slack, GitHub or Linear message on the
@@ -126,7 +126,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
   agent launch <file>/<id> --name <n> --task <t> [--writes] [--model <opus|sonnet>]
       any session's helper on an open task, an agent the board server launches headless with the task as its brief,
       under its own name (lowercase, "-", not main, visual-… or reviewer-…), its record <id>@<name> requested until
-      then. It launches at once, on its task's implementer slot; one with --writes works in its own worktree, branch
+      then. It launches at once, on its task's slot; one with --writes works in its own worktree, branch
       <id>-<name> from the task's, so it needs the task's worktree. --model else builder pick's Claude model. Its
       lines carry its name. Launch board work and code writers this way; an Agent-tool subagent shares your folder,
       so it only reads.

@@ -97,7 +97,7 @@ test('a finishing dep records unblocked_at on a staging card', async () => {
 
 // docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md,
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
-test("a landed dep ends a staged card's block, its Implement tap kept, and it can go ready", async (t) => {
+test("a landed dep ends a staged card's block, its Start tap kept, and it can go ready", async (t) => {
   const oldHome = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = oldHome; });
@@ -109,7 +109,7 @@ test("a landed dep ends a staged card's block, its Implement tap kept, and it ca
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1'));
   const unblocked = threadOf().find((l) => l.line === 'unblocked-done');
   assert.deepEqual([itemOf().phase, itemOf().staged_at, itemOf().unblocked_at], ['staging', '2026-11-16T10:00:00.000Z', unblocked.ts]);
-  assert.equal(events().some((e) => e.kind === 'card-unbump'), false, 'its Implement tap stays');
+  assert.equal(events().some((e) => e.kind === 'card-unbump'), false, 'its Start tap stays');
   const judged = await onOrch('item', 'set', 'w/A1', '--phase', 'ready', '--text', 'Re-judged against ENG-1: nothing stale.');
   assert.equal(judged.code, 0, judged.err);
   assert.equal(itemOf().phase, 'ready');

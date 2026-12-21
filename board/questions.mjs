@@ -270,8 +270,8 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     if (VISUAL_PAGE.test(q.url ?? '')) await pageServed(site, q.url, `${name}.url`);
     optional(q.urgent, (v) => bool(v, `${name}.urgent`));
     checkOptions(q.options, name);
-    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md
-    if (q.options.some((o) => o.id === 'implement' || /^implement\b/i.test(o.label))) fail(`${name} has an Implement option; Implement is only the card's Implement tap: end the round with thread ${q.topic.startsWith('item:') ? q.topic.slice(5) : '<task>'} --implement --text "<what to answer, then tap Implement>"`);
+    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: Start alone, since "Start over" is a real answer.
+    if (q.options.some((o) => o.id === 'implement' || /^(implement\b|start$)/i.test(o.label.trim()))) fail(`${name} has a Start option; Start is only the card's Start tap: end the round with thread ${q.topic.startsWith('item:') ? q.topic.slice(5) : '<task>'} --implement --text "<what to answer, then tap Start>"`);
     for (const flag of Object.keys(GATES)) if (q[flag] !== undefined && checkGate(flag, q, `${name}.${flag}`)) await checkGateFact(site, q, flag, name);
     optional(q.suggested, (v) => checkSuggested(v, q.options, `${name}.suggested`));
     await checkPrototype(site, q, name);
@@ -405,7 +405,7 @@ async function resolveGate(site, key, kind, note) {
 // docs/adr/2026-11-07-0700-staging-then-ready.md, docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md
 // The owner's Send acted on with no orchestrator step. A gate question resolves and its answer becomes the card's gate
 // fact (keepGate). A prototype yes while another of its card's questions is open has a thread line say the card waits
-// for them. A no marks the card waiting on its Implement ask. The answers stay in the thread (docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md),
+// for them. A no marks the card waiting on its Start ask. The answers stay in the thread (docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md),
 // and the card moves on once nothing is left open (moveOnAnswered).
 // → {prototype: [keys]}: the cards whose prototype planner the server starts.
 export async function settleAnswers(site, answers) {
@@ -420,7 +420,7 @@ export async function settleAnswers(site, answers) {
     const card = await loadItem(site, key).catch(() => null);
     if (!card) continue;
     await keepGate(site, key, flag, a.choice, said);
-    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a no is not Implement; the card goes back to
+    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a no is not Start; the card goes back to
     // discussing once nothing is open (moveOnAnswered), owing the orchestrator's review.
     if (GATES[flag].keeps[a.choice].prototype === 'yes' && card.item.phase === 'grilling' && await hasOpenQuestion(site, key)) {
       await appendStatus(site, key, 'prototype-after');
@@ -449,7 +449,7 @@ export async function settleAnswers(site, answers) {
 // A card moves on once none of its questions is open: a grilling card whose gates.prototype is yes to prototyping, with
 // a thread line, the yes then spent as ran (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md); a
 // prototyping or discussing card back to the conversation, discussing (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md);
-// a grilling card back to discussing, its answers waiting on the orchestrator's review with no Implement ask, and never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md); a
+// a grilling card back to discussing, its answers waiting on the orchestrator's review with no Start ask, and never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md); a
 // take pick leaves the card discussing too, owing nothing: the picked take is the design the build follows
 // (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md). The move to prototyping owes the orchestrator's prototype brief.
 // → 'prototyping', 'discussing' or null when the card stays.
@@ -467,14 +467,14 @@ export async function moveOnAnswered(site, key, take) {
     return 'prototyping';
   }
   if (!(await stageable(site, key))) return null;
-  // A card the owner's Implement already staged keeps its place: the pick is in its notes.
+  // A card the owner's Start already staged keeps its place: the pick is in its notes.
   if (take && ['staging', 'ready'].includes(item.phase)) return null;
   if (take || ['prototyping', 'discussing'].includes(item.phase)) {
     await discuss(site, key);
     return 'discussing';
   }
   if (item.phase !== 'grilling') return null;
-  // The answers wait on the orchestrator's review, which offers Implement or asks more.
+  // The answers wait on the orchestrator's review, which offers Start or asks more.
   await discuss(site, key);
   return 'discussing';
 }
@@ -703,8 +703,8 @@ export async function discuss(site, key) {
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-// An Implement wins over whatever is in flight on the card: open planner records close, owed briefs and unresolved
-// questions go ("Skipped: you tapped Implement"), and every prototype chain ends (domain.mjs noTakePicked).
+// A Start wins over whatever is in flight on the card: open planner records close, owed briefs and unresolved
+// questions go ("Skipped: you tapped Start"), and every prototype chain ends (domain.mjs noTakePicked).
 // → the closed planners' {pid, at}, for the board server to stop.
 async function endPlanners(site, key) {
   const { source, item } = await loadItem(site, key);
@@ -713,12 +713,12 @@ async function endPlanners(site, key) {
   for (const file of await builderFiles(source.dir, item.id)) {
     const record = await readJSON(file, null);
     if (!record?.started || record.done || !plans(record)) continue;
-    await writeJSON(file, { ...record, done: now, note: 'Stopped by your Implement tap' });
+    await writeJSON(file, { ...record, done: now, note: 'Stopped by your Start tap' });
     stopped.push({ pid: record.session?.pid ?? null, at: record.session?.at ?? null });
   }
   const { owner, asked } = await cardQuestions(site, key);
   const unresolved = asked.filter((q) => q.state !== 'resolved').map((q) => q.id);
-  if (unresolved.length) await markResolved(site, owner, unresolved, 'Skipped: you tapped Implement', { resolved_as: RESOLVED_AS.implement });
+  if (unresolved.length) await markResolved(site, owner, unresolved, 'Skipped: you tapped Start', { resolved_as: RESOLVED_AS.implement });
   // A note's unpicked round is resolved already: mark it moot.
   if (await unpickedPrototype(site, key)) {
     for (const q of owner.items) if (q.topic === `item:${key}`) q.moot_at = now;
@@ -732,7 +732,7 @@ async function endPlanners(site, key) {
   return stopped;
 }
 
-// An Implement on a Todo card, before its event: it ends the card's planners (endPlanners) and stages it; a blocked card
+// A Start on a Todo card, before its event: it ends the card's planners (endPlanners) and stages it; a blocked card
 // stays blocked (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md). → the closed planners.
 export async function stageImplement(site, key, message) {
   await clearOwnerWait(site, key);
@@ -743,16 +743,16 @@ export async function stageImplement(site, key, message) {
   return stopped;
 }
 // docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md
-// An owner's Implement, Done, Prototype, Grill or Visual tap, or message, on a card ends the orchestrator's waits_on_owner mark (implement or close).
+// An owner's Start, Done, Prototype, Grill or Visual tap, or message, on a card ends the orchestrator's waits_on_owner mark (implement or close).
 export async function clearOwnerWait(site, key) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (!item.waits_on_owner) return;
   delete item.waits_on_owner;
   await writeJSON(source.file, itemFile);
 }
-// thread <card> --implement or --close: marks a card waiting on the owner's Implement, or (a work card) only on their Done (docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md).
+// thread <card> --implement or --close: marks a card waiting on the owner's Start, or (a work card) only on their Done (docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md).
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the mark holds the phase
-// and lane it was set in, and the board reads it only while the card keeps both (domain.mjs ownerWaitOf). Implement is
+// and lane it was set in, and the board reads it only while the card keeps both (domain.mjs ownerWaitOf). Start is
 // refused on a card already staged, ready or past Todo, which has had it.
 export async function markWaiting(site, key, on) {
   const { source, itemFile, item } = await loadItem(site, key);
@@ -761,7 +761,7 @@ export async function markWaiting(site, key, on) {
   await writeJSON(source.file, itemFile);
 }
 export const ownerMark = (item, on) => ({ on, at: new Date().toISOString(), ...markedState(item) });
-// The word for what raw item already had of Implement (staged, ready or past Todo), or undefined while it owes one.
+// The word for what raw item already had of Start (staged, ready or past Todo), or undefined while it owes one.
 const hadImplement = (item) => {
   const { phase, lane } = markedState(item);
   return HAD_IMPLEMENT[lane === 'todo' ? phase : lane];
@@ -769,7 +769,7 @@ const hadImplement = (item) => {
 export const owesImplement = (item) => !hadImplement(item);
 function refuseImplementOwed(key, item) {
   const had = hadImplement(item);
-  if (had) fail(`${key} is already ${had}, so it owes no Implement: write in its thread without --implement`);
+  if (had) fail(`${key} is already ${had}, so it owes no Start: write in its thread without --implement`);
 }
 // The readied line's words: "Marked as ready · " and the orchestrator's check whole, which item set refuses when the
 // line can't hold it (lineFault), for the orchestrator to rewrite; it is never cut.
@@ -891,7 +891,7 @@ export async function restoreBrief(site, key, entry) {
 export const briefOn = async (site, key, kind) => ((await loadItem(site, key)).item.briefs || []).find((b) => b.kind === kind && b.brief) ?? null;
 export const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
 // A question published on a ready card leaves the owner something to decide, so the card is grilling until
-// the answer's Send returns it to discussing, its Implement ask waiting.
+// the answer's Send returns it to discussing, its Start ask waiting.
 async function grillAgain(site, key) {
   const loaded = await loadItem(site, key).catch(() => null);
   if (!loaded || loaded.item.phase !== 'ready' || leftTodo(loaded.item)) return;
@@ -946,7 +946,7 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, s
   // answered: a grilling card with none left open moves on, as does a prototyping one whose round is moot.
   const phase = key && (await loadItem(site, key).catch(() => null))?.item.phase;
   const moved = phase === 'grilling' || (moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
-  // The mark holds the phase it was set in, so a card that moved on is marked again: an Implement only where it is owed.
+  // The mark holds the phase it was set in, so a card that moved on is marked again: a Start only where it is owed.
   if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
   return file;
 }

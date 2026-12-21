@@ -58,14 +58,14 @@ export const TOOLS = {
     properties: { key: KEY, message: TEXT("the message's event id, or the PR comment's id, as its wait names it"), text: TEXT('the reply you recommend, markdown'), file: PATH('the reply, markdown, in place of text'), ref: REF },
     required: ['key', 'message'],
   }),
-  reply: tool('reply', "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New or an ask edited since you read it. Text asking the owner to tap Implement or Done is refused without implement or close; kickflip board --site <route> reply --help has every rule.", {
+  reply: tool('reply', "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New or an ask edited since you read it. Text asking the owner to tap Start or Done is refused without implement or close; kickflip board --site <route> reply --help has every rule.", {
     args: ['event'],
     properties: {
       event: TEXT('the ask\'s event id, or the task, <file>/<id>'),
       text: TEXT('the reply, markdown'),
       file: PATH('the reply, markdown, in place of text'),
       title: TEXT('retitles the discussing task the ask became'),
-      implement: FLAG('the reply ends at "tap Implement": marks the task waiting on the owner\'s Implement'),
+      implement: FLAG('the reply ends at "tap Start": marks the task waiting on the owner\'s Start'),
       close: FLAG('the reply leaves only the owner\'s Done: marks the task waiting on it'),
       questions: PATH('questions to ask after the message, a JSON file in question_add\'s shape; refused beside implement or close'),
       'no-reply': FLAG('a Slack message handled with no words back (a thanks, or one naming no kickflip): ends its wait and posts nothing'),
@@ -76,7 +76,7 @@ export const TOOLS = {
     },
     required: ['event'],
   }),
-  thread: tool('thread', "Writes one line in the task's thread (ask:<eventId> in place of the key writes in an ask's). With implement or close it marks the task waiting on the owner's Implement or Done, and the tap words need their flag; with script it offers a shell script for the owner to Run or Decline.", {
+  thread: tool('thread', "Writes one line in the task's thread (ask:<eventId> in place of the key writes in an ask's). With implement or close it marks the task waiting on the owner's Start or Done, and the tap words need their flag; with script it offers a shell script for the owner to Run or Decline.", {
     args: ['key'],
     properties: {
       key: KEY,
@@ -84,7 +84,7 @@ export const TOOLS = {
       link: TEXT('a url the line links'),
       who: TEXT('the author of a comment brought in with via; the owner\'s words go quoted in your own line, never in their name'),
       via: TEXT('github, slack or linear: where a comment brought in was written'),
-      implement: FLAG('mark the task waiting on the owner\'s Implement; refused on a task already staged, ready or past Todo'),
+      implement: FLAG('mark the task waiting on the owner\'s Start; refused on a task already staged, ready or past Todo'),
       close: FLAG('mark the task waiting on the owner\'s Done'),
       questions: PATH('questions to ask after the line, a JSON file in question_add\'s shape'),
       script: PATH('a shell script the board server runs in the repo on the owner\'s Run; text says what it does and why you couldn\'t'),
@@ -102,13 +102,13 @@ export const TOOLS = {
     },
     required: ['key', 'kind', 'file'],
   }),
-  question_resolve: tool('question resolve', "Resolves a question with a note; on a prototype question no answer settles, the note says why it is moot and the round ends unpicked. With close or implement, on a card's question, the note goes into its thread and the card waits on the owner's Done or Implement.", {
+  question_resolve: tool('question resolve', "Resolves a question with a note; on a prototype question no answer settles, the note says why it is moot and the round ends unpicked. With close or implement, on a card's question, the note goes into its thread and the card waits on the owner's Done or Start.", {
     args: ['id'],
     properties: {
       id: TEXT('the question\'s id'),
       note: TEXT('why it is resolved'),
       close: FLAG('mark the card waiting on the owner\'s Done'),
-      implement: FLAG('mark the card waiting on the owner\'s Implement'),
+      implement: FLAG('mark the card waiting on the owner\'s Start'),
     },
     required: ['id', 'note'],
   }),
@@ -188,7 +188,7 @@ export const TOOLS = {
       'notes-from': PATH('a draft of its triage notes, outside the board\'s data'),
       phase: TEXT('discussing, grilling, prototyping or researching (staging only for a split while stage-splits is on); never ready'),
       text: TEXT('with phase discussing, its first thread line, required; with from-ask, the item\'s first line'),
-      implement: FLAG('with phase discussing and text: the first message is the Implement ask'),
+      implement: FLAG('with phase discussing and text: the first message is the Start ask'),
       relate: TEXT('tasks it touches, "<id>,<file>/<id>"'),
       parent: TEXT('the task it came from, <file>/<id>'),
       split: FLAG('with parent, a split of that task'),
@@ -515,9 +515,9 @@ export const TOOLS = {
     args: ['key'], properties: { key: KEY },
   }),
   land_queue: tool('land queue', "Prints the host's land queue in order: the land running, then each waiting, \"(bumped)\" on a bumped one.", { read: true }),
-  item_implement: tool('item implement', "Stages a Todo task as the owner's Implement tap does, on their words on it plainly asking for a build (quote; a conditional one too: set the block first with item_set), or with no quote, only while the owner has Auto implement on, any task you judge ready. Writes a thread line and an audit record. Refuses a quote that isn't a message of theirs there, and a task already staged, ready or past Todo; with no quote, also one with an open question.", {
+  item_implement: tool('item implement', "Stages a Todo task as the owner's Start tap does, on their words on it plainly asking for a build (quote; a conditional one too: set the block first with item_set), or with no quote, only while the owner has Auto start on, any task you judge ready. Writes a thread line and an audit record. Refuses a quote that isn't a message of theirs there, and a task already staged, ready or past Todo; with no quote, also one with an open question.", {
     args: ['key'],
-    properties: { key: KEY, quote: TEXT("the event id of the owner's message on the task that asks for the build, as item_thread prints it; leave out to stage on Auto implement") },
+    properties: { key: KEY, quote: TEXT("the event id of the owner's message on the task that asks for the build, as item_thread prints it; leave out to stage on Auto start") },
     required: ['key'],
   }),
   item_bump: tool('item bump',"Bumps the task's land ahead of every land not bumped, as the owner's Bump does, without stopping the one running.", {

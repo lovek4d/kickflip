@@ -445,7 +445,7 @@ const answersOwner = (m) => m.who === 'claude' && !m.command && !['status', 'age
 const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'))
   .map((m) => ({ ...m, kickflip: namesKickflip(m.text) }));
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
-  ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Implement`;
+  ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Start`;
 const SLACK_NEXT = (s, it) => (s.kickflip
   ? `Handle ${s.by || 'the owner'}'s Slack message, which names kickflip: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${s.id} --no-reply when it needs no words (a thanks)`
   : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply${RECOMMEND(it.key, s.id)}; ${UNNAMED}`);
@@ -529,7 +529,7 @@ function installOf(install, pr) {
 }
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
-// The phases a Todo card owes the owner's Implement from; a staged or ready one has had it.
+// The phases a Todo card owes the owner's Start from; a staged or ready one has had it.
 export const OWES_IMPLEMENT = ['new', ...CONVERSATION];
 // The orchestrator's mark on raw item it (implement or close), or null: a mark holds the phase and lane it was set in
 // (questions.mjs ownerMark) and stands only while the card keeps both. An item with no phase or lane yet reads new in
@@ -558,11 +558,11 @@ function actionOf(it, questionById, autoMerge) {
   if (it.stalled) return { kind: ACTION_KIND.stalled, url: thread, label: `stalled: ${it.stalled}` };
   if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' };
   const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
-  if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: `${thread}&reply`, label: 'Tap Implement' };
+  if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: `${thread}&reply`, label: 'Tap Start' };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
   // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: the owner's Done waits until the card's questions settle.
   if ((it.ownerWait === 'close' || it.doneWait) && !asking(it)) return closeOf(it);
-  // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md: past Implement and Done, a blocked card has no
+  // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md: past Start and Done, a blocked card has no
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
   if (it.blocked) return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
   if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
@@ -630,7 +630,7 @@ const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.acti
 export const picksNoTake = (q, choice) => /^item:/.test(q.topic || '') && PROTOTYPE_URL.test(q.url || '') && !(q.options || []).some((o) => o.id === choice);
 // Whether an answer choosing choice on question q is a card's prototype answer that picks one of its takes.
 export const picksTake = (q, choice) => /^item:/.test(q.topic || '') && PROTOTYPE_URL.test(q.url || '') && (q.options || []).some((o) => o.id === choice);
-// A resolved question's resolved_as: by the owner's Send (questions.mjs resolveSentAnswers) or their Implement tap.
+// A resolved question's resolved_as: by the owner's Send (questions.mjs resolveSentAnswers) or their Start tap.
 export const RESOLVED_AS = { sent: 'sent', implement: 'implement' };
 // Card key's answers to its prototype questions and prototype requests on any of its questions (ownerQuestion views)
 // go by chain, a question and the rounds that follow it (round_of). A chain whose newest input is a request or an answer
@@ -642,7 +642,7 @@ export function noTakePicked(questions, key) {
   const mine = questions.filter((q) => q.topic === `item:${key}`);
   const byId = new Map(mine.map((q) => [q.id, q]));
   const chainOf = (q) => (byId.has(q.round_of) ? chainOf(byId.get(q.round_of)) : q.id);
-  // An Implement tap's skip of a chain's question, or a close of one as moot (question resolve), ends the chain's inputs
+  // A Start tap's skip of a chain's question, or a close of one as moot (question resolve), ends the chain's inputs
   // older than it (docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md).
   const skippedAt = new Map();
   for (const q of mine) {
@@ -935,21 +935,21 @@ export function confirmedDrops(drops, fresh, opts) {
 const MODEL_NAMES = { opus: 'Claude Opus', sonnet: 'Claude Sonnet', codex: 'Codex' };
 export const modelName = ({ model, kind }) => MODEL_NAMES[model] || MODEL_NAMES[kind] || MODEL_NAMES[ADAPTERS[kind]?.model] || null;
 
-// "Claude Opus implementer", "Claude Sonnet implementer", "Codex benchmarks": the model once, never "Claude Opus · Opus
-// implementer" (owner, question int42-agents-look; owner ask on #89). A label's builder reads implementer, since Build
-// means the package (docs/adr/2026-11-03-1549-a-todo-cards-button-reads-implement.md). A planner with a model is named by its
+// "Claude Opus agent", "Claude Sonnet agent", "Codex benchmarks": the model once, never "Claude Opus · Opus agent"
+// (owner, question int42-agents-look; owner ask on #89). A label's builder or implementer reads agent, since Build
+// means the package (docs/adr/2026-12-21-1230-the-todo-button-reads-start.md). A planner with a model is named by its
 // kind: "Claude Sonnet prototype", "Claude Opus grill". A kind that is no model keeps its own word ("Prototype sketch").
 function agentName(a) {
   // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the owner's prototype pick names it Reviewer.
   if (a.kind === REVIEWER) return 'Reviewer';
   const model = modelName(a);
   const { kind } = a;
-  const label = a.label?.replace(/\bbuilder\b/, 'implementer').replace(/\bBuilder\b/, 'Implementer');
+  const label = a.label?.replace(/\b(?:builder|implementer)\b/, 'agent').replace(/\b(?:Builder|Implementer)\b/, 'Agent');
   const lower = (t) => t[0].toLowerCase() + t.slice(1);
   if (model && plans(a)) return `${model} ${kind}`;
-  if (model) return `${model} ${lower(label?.replace(/^(?:claude\s+)?(?:opus|sonnet|codex)\b\s*/i, '') || 'implementer')}`;
+  if (model) return `${model} ${lower(label?.replace(/^(?:claude\s+)?(?:opus|sonnet|codex)\b\s*/i, '') || 'agent')}`;
   const k = kind ? kind[0].toUpperCase() + kind.slice(1) : '';
-  if (!k) return label || 'Implementer';
+  if (!k) return label || 'Agent';
   if (!label) return k;
   return label.toLowerCase().includes(kind.toLowerCase()) ? label : `${k} ${lower(label)}`;
 }
@@ -1063,14 +1063,14 @@ function ownerTopics(topics, questions, closed = new Set()) {
 // icon). The orchestrator reads the key when the card has no clearly defined next step.
 // A Grill, Prototype or Visual tap with nothing typed, or a resolved question's re-ask, is such an entry from its event;
 // the session builds the planner's prompt from the event (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
-// A bare Implement, a Block, Unblock or Done, and a New task sent with Implement are such lines from the thread file or ask.
+// A bare Start, a Block, Unblock or Done, and a New task sent with Start are such lines from the thread file or ask.
 // A request with text, a question's prototype, grill or visual request (its question, pick and note), a New task sent
 // with a request and an answer are the owner's messages, with the tap's words as their footer's status
 // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
 export const COMMANDS = {
   prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', [REVIEWER]: 'Review requested', [RESEARCH]: 'Research requested',
   'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Visual started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
-  reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Implement',
+  reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Start',
   discussing: 'Marked as discussing', staged: 'Marked as staged', readied: 'Marked as ready',
   related: 'Related to', unrelated: 'Unrelated from', followup: 'Follow-up', 'followup-of': 'Follow-up of', filed: 'Filed',
   created: 'Created ticket', 'created-from': 'Created from', 'blocked-by': 'Blocked by', unblocks: 'Unblocks',
@@ -1108,10 +1108,10 @@ export const REQUEST_COMMANDS = { ...REQUEST_BRIEFS, 'reask-request': 'reask' };
 export const ACTION_LABELS = { 'mark-ready': 'Mark ready', ...Object.fromEntries(Object.entries(REQUEST_COMMANDS).map(([kind, key]) => [kind, COMMANDS[key]])) };
 export const ANSWERS_SUBMITTED = 'answers submitted';
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-// A Todo card's thread box sends with Reply (intent: 'reply') or Implement (intent: 'build'), and its message's footer
-// names that button. A bare Implement records no event: the board server writes its status line. A one-button box's
+// A Todo card's thread box sends with Reply (intent: 'reply') or Start (intent: 'build'), and its message's footer
+// names that button. A bare Start records no event: the board server writes its status line. A one-button box's
 // message carries no intent and has no footer.
-export const INTENT_LABELS = { build: 'Implement' };
+export const INTENT_LABELS = { build: 'Start' };
 const intentLabel = (e) => INTENT_LABELS[e.data.intent];
 const actionText = (e, asked) => {
   if (!REQUEST_EVENTS.includes(e.kind) || !asked.has(e.data.question)) return e.data.text || (e.data.files?.length ? '' : routeRecord(ACTION_LABELS, e.kind)) || '';
@@ -2088,9 +2088,9 @@ function tagsLine(items, it, archived) {
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
 const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|researching|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
-// docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: whether ask id came with the owner's Implement, the
+// docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: whether ask id came with the owner's Start, the
 // New task sheet's (quick) or one tapped on its New card, which item triage turns into staging. A Slack @kickflip
-// discusses first, Implement or not (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
+// discusses first, Start or not (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
 export function implementAsk(events, id) {
   const ask = events.find((e) => e.kind === 'ask' && e.id === id);
   if (!ask || ask.data?.routed?.via === 'slack') return false;
@@ -2098,7 +2098,7 @@ export function implementAsk(events, id) {
 }
 const candidatesLine = (cards) => (cards.length ? ` Likely related (check them, don't hunt): ${cards.map((c) => `${c.key} "${c.title}"`).join(', ')}.` : '');
 // docs/adr/2026-11-07-0700-staging-then-ready.md: what a task is checked against before it goes ready, staged or filed
-// from an Implement ask.
+// from a Start ask.
 const STAGING_CHECKS = "check that no open or merged task already covers it or overlaps its files, that the tasks it depends on or that should land first are linked (item set --blocked-by), that a related task's settled answers don't contradict it, that its size and model fit what its notes now ask, and that nothing it asks is left as a question for the owner";
 // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: the default next step for a
 // task a builder or planner filed.
@@ -2110,7 +2110,7 @@ const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: whe
 const TRIAGE_TASK_NEXT = (key, e) => `The overnight triage of ${e.data.asked.date} filed this as its task: item triage ${key} --title "${e.data.text}" --phase discussing ${TRIAGE_SUMMARY}, then run the overnight triage, its questions on ${key}.`;
 const INTAKE_NEXT = {
   ask: (key, hints, e, events) => e.data?.asked?.by === 'triage' ? TRIAGE_TASK_NEXT(key, e) : ROUTED(e) + (implementAsk(events, e.id)
-    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Implement'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${hints}`
+    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Start'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${hints}`
     : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${hints}`),
   'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${hints}`,
 };
@@ -2231,7 +2231,7 @@ function moveWhy(i, to) {
   return i.next || 'it waits on review';
 }
 
-// Where a card is that has had its Implement, in words: its phase in Todo, else its lane.
+// Where a card is that has had its Start, in words: its phase in Todo, else its lane.
 export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in progress', review: 'in review', done: 'done' };
 // The taps that move a card, each carrying the version of the card the page drew it from.
 const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
@@ -2245,8 +2245,8 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'ca
 // for none): {refuse: {status, words}}, which changes nothing, or the effects to run in order (server.mjs applyTap):
 //   {do: 'event'}                    the tap's event is recorded here; a plan without one records none
 //   {do: 'clearStall'}, {do: 'clearOwnerWait'}
-//   {do: 'stage', as}                staged as is (a bare Implement), as an Implement, or again after a Reply (reply);
-//                                    an Implement stops the planners it ends
+//   {do: 'stage', as}                staged as is (a bare Start), as a Start, or again after a Reply (reply);
+//                                    a Start stops the planners it ends
 //   {do: 'record', nothing, stops}   the tap written to the item file (cards.mjs recordOwnerTap); one with nothing to
 //                                    write refuses with nothing; stops: the agents the write closed are stopped
 //   {do: 'resume'}                   the run a Block stopped starts again
@@ -2262,8 +2262,8 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   const ref = card?.ref || key;
   const bare = !String(body.text || '').trim() && !(Array.isArray(body.files) && body.files.length);
   // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: a tap drawn from a
-  // version of the card it has moved from changes nothing; nor does a bare Implement on a staged or ready card, which
-  // has had its Implement (a ready one the pull starts). An Implement drawn before the card moved stands while the card
+  // version of the card it has moved from changes nothing; nor does a bare Start on a staged or ready card, which
+  // has had its Start (a ready one the pull starts). A Start drawn before the card moved stands while the card
   // has still had none, as when a prototype pick moved it on a moment before the tap
   // (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md).
   const implement = kind === 'item-message' && body.intent === 'build';
@@ -2281,9 +2281,9 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     // orchestrator stalled clears the stall, and reaches the orchestrator as any message does.
     // docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md: the message waits on the
     // orchestrator, which relays what belongs in a running build (builder resume --quote); the builder hears nothing.
-    // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a message clears the Implement or close mark.
+    // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a message clears the Start or close mark.
     const before = [card.stalled && { do: 'clearStall' }, card.ownerWait && { do: 'clearOwnerWait' }].filter(Boolean);
-    // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: a bare Implement stages the
+    // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: a bare Start stages the
     // card as it is, with no event.
     if (bare && (card.ready || card.lane === 'todo')) return [...before, { do: 'stage', as: 'asIs' }];
     // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md,
@@ -2304,7 +2304,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   if (kind === 'card-done') return [{ do: 'record', nothing: inDone, stops: !card?.landing }, { do: 'clearOwnerWait' }, event];
   // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
   if (kind === 'card-reopen') return [{ do: 'record', nothing: `${ref} isn’t in Done, so there is nothing to reopen.`, stops: false }, event];
-  if (kind === 'card-cancel') return [{ do: 'record', nothing: `${ref} isn’t staged or ready, so there is no Implement to cancel.`, stops: false }, event];
+  if (kind === 'card-cancel') return [{ do: 'record', nothing: `${ref} isn’t staged or ready, so there is no Start to cancel.`, stops: false }, event];
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
   // a Merge records no event, so no session wakes.
   if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
@@ -2326,7 +2326,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
   }
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
-  // brief, and ends an Implement or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
+  // brief, and ends a Start or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
   // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
   const settle = body.question && SETTLING_REQUESTS.includes(kind) ? [{ do: 'settle' }] : [];
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request names its task, so one naming none, as from an
@@ -2528,9 +2528,9 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
       it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
       it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it.key) },
       // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: a sorted
-      // Todo card still owing Implement, with no mark, question, brief or planner, owes nobody anything.
+      // Todo card still owing Start, with no mark, question, brief or planner, owes nobody anything.
       // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: a posted review is folded in first.
-      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? REVIEW_POSTED(it) : `${it.ref} owes nobody anything: ask Implement (reply ${it.key} --implement), ask questions, or close it` },
+      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? REVIEW_POSTED(it) : `${it.ref} owes nobody anything: ask for Start (reply ${it.key} --implement), ask questions, or close it` },
     ]),
   ];
   const open = waits.filter((wait) => wait?.since && !(it.blocked && HELD_BY_BLOCK.has(wait.kind)));

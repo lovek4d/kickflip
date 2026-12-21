@@ -22,7 +22,7 @@ test('every build start refuses a Todo task that is not ready, saying what makes
     for (const flags of starts) {
       const r = await onOrch('builder', 'start', 'w/A1', ...flags);
       assert.equal(r.code, 1, `${phase} ${flags.join(' ')}`);
-      assert.match(r.err, phase === 'staging' ? /^w\/A1 reads staging, not ready, so no build starts on it: check it, then run item set w\/A1 --phase ready --text / : new RegExp(`^w/A1 reads ${phase ?? 'new'}, not ready, so no build starts on it: ask for the owner's Implement with thread w/A1 --text ".*" --implement`));
+      assert.match(r.err, phase === 'staging' ? /^w\/A1 reads staging, not ready, so no build starts on it: check it, then run item set w\/A1 --phase ready --text / : new RegExp(`^w/A1 reads ${phase ?? 'new'}, not ready, so no build starts on it: ask for the owner's Start with thread w/A1 --text ".*" --implement`));
     }
     assert.deepEqual([itemOf(), fs.existsSync(at('waves', 'w', 'agents'))], [before, false]);
   }

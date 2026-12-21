@@ -232,7 +232,7 @@ test('with auto implement on the board starts and launches the build of the top 
   assert.ok(logged.indexOf(pick) < logged.indexOf(pull), 'the pick is recorded as the start makes it, the pull once the start returns');  // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a ready card whose title its PR can't take is refused
   // once, naming the retitle, and stays in Todo.
   assert.equal(thread('A8').length, 1);
-  assert.equal(thread('A8')[0], "Couldn't start implementing: its title isn't <type>(<scope>): <summary>; retitle it");
+  assert.equal(thread('A8')[0], "Couldn't start: its title isn't <type>(<scope>): <summary>; retitle it");
   const [refusal] = lines(path.join(dataDir, 'threads', 't__A8.jsonl'));
   assert.match(refusal.detail, /; retitle it with item set t\/A8 --title "<type>\(<scope>\): <summary>" before it goes into In Progress$/);
   assert.deepEqual(records('A8').map((e) => [e.call, e.result]), [['pull', 'refused']]);

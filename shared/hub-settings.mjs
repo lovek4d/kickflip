@@ -154,7 +154,7 @@ export async function setServes(value, home = os.homedir()) {
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 // Hub settings' Board defaults: Auto serve, Auto review, Auto-merge, Automatically stage split
-// tickets, Close, Auto implement, Pull in issues and Mirror Linear issues, settings.json's boardDefaults keyed as board.json keys them. A board
+// tickets, Close, Auto start, Pull in issues and Mirror Linear issues, settings.json's boardDefaults keyed as board.json keys them. A board
 // takes each unless its board.json sets that key (board/settings.mjs settingsOf). A key unset here reads its built-in:
 // stage_splits on (docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md), pull_issues off
 // (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md), linear_mirror off

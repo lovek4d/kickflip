@@ -221,14 +221,14 @@ test('builder ask posts to the thread as the builder and wakes the orchestrator,
   launched('orch', 'w/A1');
   assert.equal((await orch('builder', 'start', 'w/A1', '--kind', 'claude', '--model', 'opus')).code, 0);
   assert.match((await board('builder', 'ask', 'w/A1', 'Stay orange?')).err, /needs --site/);
-  const asked = await orch('builder', 'ask', 'w/A1', 'Should Implement stay', 'orange?');
+  const asked = await orch('builder', 'ask', 'w/A1', 'Should Start stay', 'orange?');
   assert.deepEqual([asked.code, asked.out], [0, 'A1: asked the orchestrator, ask1\n']);
   assert.match((await orch('builder', 'ask', 'w/A1', 'two\nlines')).err, /one line/);
   const [line] = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind === 'builder-ask');
-  assert.deepEqual([line.who, line.text, line.ask], ['Claude Opus builder', 'Should Implement stay orange?', 'ask1']);
+  assert.deepEqual([line.who, line.text, line.ask], ['Claude Opus builder', 'Should Start stay orange?', 'ask1']);
   const event = eventLog(site('orch')).at(-1);
-  assert.deepEqual([event.kind, event.data], ['builder-ask', { key: 'w/A1', ask: 'ask1', agent: 'main', text: 'Should Implement stay orange?' }]);
-  assert.deepEqual((await orch('builder', 'asks', 'w/A1')).out, 'ask1. Should Implement stay orange?\n  waiting on the orchestrator\n');
+  assert.deepEqual([event.kind, event.data], ['builder-ask', { key: 'w/A1', ask: 'ask1', agent: 'main', text: 'Should Start stay orange?' }]);
+  assert.deepEqual((await orch('builder', 'asks', 'w/A1')).out, 'ask1. Should Start stay orange?\n  waiting on the orchestrator\n');
 
   const answered = await orch('builder', 'answer', 'w/A1', 'ask1', '--text', 'Go quiet.');
   assert.deepEqual([answered.code, answered.out], [0, 'A1: ask1 answered\n']);
@@ -239,7 +239,7 @@ test('builder ask posts to the thread as the builder and wakes the orchestrator,
   assert.equal((await orch('builder', 'ask', 'w/A1', 'Fold Done on a new device?')).code, 0);
   const deferred = await orch('builder', 'defer', 'w/A1', 'ask2', '--text', 'Not sure. Carry on with folded; I put it to the owner after review.');
   assert.deepEqual([deferred.code, deferred.out], [0, 'A1: ask2 deferred to the owner\n']);
-  assert.deepEqual((await orch('builder', 'asks', 'w/A1')).out.trim().split('\n'), ['ask1. Should Implement stay orange?', '  answered: Go quiet.',
+  assert.deepEqual((await orch('builder', 'asks', 'w/A1')).out.trim().split('\n'), ['ask1. Should Start stay orange?', '  answered: Go quiet.',
     'ask2. Fold Done on a new device?', '  deferred: Not sure. Carry on with folded; I put it to the owner after review.']);
   // A deferred ask is a question for the owner: the build hands back for it, and the review puts it to the owner.
   assert.deepEqual(read(main).calls.map((c) => [c.kind, c.text]), [['question', 'Question: Fold Done on a new device? (deferred to the owner)']]);
@@ -827,7 +827,7 @@ test("--dispatch on a record the Build tap opened leaves it alone and says it's 
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'build', '--worktree');
   assert.equal(r.code, 0, r.err);
-  assert.equal(r.out, "A1: already open: the Implement tap opened its record; launch the agent, whose own builder start takes it up\n");
+  assert.equal(r.out, "A1: already open: the Start tap opened its record; launch the agent, whose own builder start takes it up\n");
   assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')), tapped);
 });
 
@@ -859,7 +859,7 @@ test('builder start under another agent name refuses while the Build tap opened 
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', 'bench', '--kind', 'bench');
   assert.equal(r.code, 1);
-  assert.match(r.err, /the Implement tap opened w\/A1's main builder record and no agent has taken it up; run builder start w\/A1 without --agent first/);
+  assert.match(r.err, /the Start tap opened w\/A1's main builder record and no agent has taken it up; run builder start w\/A1 without --agent first/);
   assert.equal(fs.existsSync(at('waves', 'w', 'agents', 'A1@bench.json')), false);
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', 'bench', '--kind', 'bench')).code, 0);

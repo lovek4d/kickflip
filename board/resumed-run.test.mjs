@@ -33,7 +33,7 @@ const worked = [status(5, 'Writing the test'), status(9, 'Handed back')];
 test('a resume with nothing between keeps adding to its own row', () => {
   const html = ui.threadMessages(threadOf('w/A1', { agents: build, lines: [...worked, rerun(12, { from: 'land', notes_from: 4 }), status(14, 'Fixing the fold')] }));
   assert.equal(rows(html).length, 1);
-  assert.match(textOf(rows(html)[0]), /^Claude Opus implementer · running \(26m\) · notes · /);
+  assert.match(textOf(rows(html)[0]), /^Claude Opus agent · running \(26m\) · notes · /);
   assert.equal(ui.runsOf(threadOf('w/A1', { agents: build, lines: [...worked, rerun(12, { from: 'land' })] })).length, 1);
 });
 
@@ -43,8 +43,8 @@ test("a resume after the owner's message opens a new row reading resumed and why
   const html = ui.threadMessages(msgs);
   const [first, second] = rows(html);
   assert.equal(rows(html).length, 2);
-  assert.match(textOf(first), /^Claude Opus implementer · finished · notes · /);
-  assert.match(textOf(second), /^Claude Opus implementer · resumed · land failed · running \(18m\) · notes · /);
+  assert.match(textOf(first), /^Claude Opus agent · finished · notes · /);
+  assert.match(textOf(second), /^Claude Opus agent · resumed · land failed · running \(18m\) · notes · /);
   assert.ok(html.indexOf(first) < html.indexOf('Check the bursts too') && html.indexOf('Check the bursts too') < html.indexOf(second), 'the new row draws below the message');
   assert.deepEqual(plain(ui.runsOf(msgs).map((r) => [r.run, r.section, r.state, r.lines.length])), [[at(4), null, 'finished', 3], [at(4), at(12), 'running', 2]]);
 });
@@ -78,7 +78,7 @@ test("a lander on the builder's run, after other lines, opens a resumed row to l
   agents.main = { ...build.main, done: at(9) };
   const verified = { ts: at(10), who: 'claude', text: 'Verified.' };
   const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [...worked, verified] }));
-  assert.deepEqual(rows(html).map((r) => textOf(r).split(' · notes')[0]), ['Claude Opus implementer · finished', 'Claude Opus implementer · resumed · to land · finished']);
+  assert.deepEqual(rows(html).map((r) => textOf(r).split(' · notes')[0]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · to land · finished']);
   assert.equal(rows(ui.threadMessages(threadOf('w/A1', { agents, lines: worked }))).length, 1, 'right after its build');
 });
 

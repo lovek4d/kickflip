@@ -13,7 +13,7 @@ test('a refused Done, Reopen, Cancel or staged-card request names the task by it
   assert.equal(nothing(tapPlan(card(), 'card-done', { key: 'w/T-1' })), '#101 is already in Done, so its item file stays as it is.');
   assert.equal(nothing(tapPlan(card(), 'card-hold', { key: 'w/T-1', hold: true })), '#101 is already in Done, so its item file stays as it is.');
   assert.equal(nothing(tapPlan(card(), 'card-reopen', { key: 'w/T-1' })), '#101 isn’t in Done, so there is nothing to reopen.');
-  assert.equal(nothing(tapPlan(card(), 'card-cancel', { key: 'w/T-1' })), '#101 isn’t staged or ready, so there is no Implement to cancel.');
+  assert.equal(nothing(tapPlan(card(), 'card-cancel', { key: 'w/T-1' })), '#101 isn’t staged or ready, so there is no Start to cancel.');
   const staged = /** @type {any} */ (tapPlan(card({ storedPhase: 'staging' }), 'grill-more', { key: 'w/T-1' }));
   assert.match(staged.refuse.words, /^#101 is staged/);
 });
@@ -36,16 +36,16 @@ test("a push body that names another task shows that task's current number", () 
   assert.deepEqual(moved.pushes.map((p) => [p.title, p.body]), [['#101 moved to In Review', 'Fold it into #102']]);
   const done = bellStep([{ ...items[0], lane: 'done' }, items[1]], [], {});
   assert.deepEqual(done.pushes.map((p) => [p.title, p.body]), [['#101 is done', 'Fold it into #102']]);
-  const implement = { tag: 'item-w/T-1', kind: 'implement', title: '#101: Implement', body: 'x', url: '#selectedCard=w%2FT-1', questions: [] };
+  const implement = { tag: 'item-w/T-1', kind: 'implement', title: '#101: Start', body: 'x', url: '#selectedCard=w%2FT-1', questions: [] };
   const needs = bellStep(items, [implement], { 'w/T-1': { lane: 'progress', action: null, questions: [] } });
-  assert.deepEqual(needs.pushes.map((p) => [p.title, p.body]), [['#101: Action needed', 'Implement · Fold it into #102']]);
+  assert.deepEqual(needs.pushes.map((p) => [p.title, p.body]), [['#101: Action needed', 'Start · Fold it into #102']]);
 });
 
 test("a needs-you action's body shows a task named in the task's title by its current number, an archived one's included", () => {
   const built = {
     needs: [], owner: [], reviews: { cards: [] }, offBoard: { 'w/T-9': '#109' },
     items: [
-      { key: 'w/T-1', file: 'w', ref: '#101', title: 'Follow T-2 and T-9', lane: 'progress', it: 1, questions: { topic: 'item:w/T-1' }, action: { kind: 'implement', label: 'Implement', url: '#x' } },
+      { key: 'w/T-1', file: 'w', ref: '#101', title: 'Follow T-2 and T-9', lane: 'progress', it: 1, questions: { topic: 'item:w/T-1' }, action: { kind: 'implement', label: 'Start', url: '#x' } },
       { key: 'w/T-2', file: 'w', ref: '#102', title: 'Other', lane: 'progress' },
     ],
   };

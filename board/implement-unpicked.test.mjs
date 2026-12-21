@@ -27,7 +27,7 @@ function noTakePicked(fields = {}) {
 const ready = () => board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', '--text', 'Checked.');
 const pulls = async () => pullOf((await builtBoard(orch())).items, { cap: 3 }).pulls;
 
-test('Implement on a task whose prototype round has no take picked skips the round, so once readied it is pulled', async (t) => {
+test('Start on a task whose prototype round has no take picked skips the round, so once readied it is pulled', async (t) => {
   onHome(t);
   noTakePicked();
   await stageImplement(orch(), 'w/A1', {});

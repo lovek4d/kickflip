@@ -4,20 +4,20 @@
   const { esc, iconText, ACTION_KIND, SENDING } = globalThis.BoardUI;
 
   // A card's top right holds one bare orange glyph for the owner's next, before its "…", following the card's action (the
-  // action flag): Implement while the orchestrator's offer is open (the action is Tap Implement), which confirms, then sends
+  // action flag): Start while the orchestrator's offer is open (the action is Tap Start), which confirms, then sends
   // the card's build (app-cards.js confirmTap); else Done's check when the action is close (its owner step or a published
   // release among them, docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md), which confirms, then sends card-done
   // (docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md,
   // docs/adr/2026-11-24-2330-a-cards-top-right-offers-the-owners-next-in-one-tap.md).
   const glyph = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
   const CHECK = glyph('<path d="M20 6 9 17l-5-5"/>');
-  const IMPLEMENT = glyph('<path d="M8 5v14l11-7z"/>');
+  const START = glyph('<path d="M8 5v14l11-7z"/>');
   const ownerNext = (it, links) => {
     const sending = (act) => (it.sending?.includes(act) ? SENDING : '');
     const button = (attrs, label, title, icon) => `<button type="button" class="ghost icon owner-done" ${attrs} aria-label="${label}" title="${esc(title)}">${icon}</button>`;
     // A tapped action the page cleared while its tap sends (ui-snapshot.js tapped) keeps its glyph, disabled.
     const action = it.action ?? it.resolved;
-    if (action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Implement', 'Implement', IMPLEMENT);
+    if (action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Start', 'Start', START);
     if (action?.kind === ACTION_KIND.close) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', action.step ? `Done: ${globalThis.BoardUI.refWords(action.step, links)}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
     return '';
   };

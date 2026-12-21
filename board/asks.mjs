@@ -413,7 +413,7 @@ export async function refuseInIntake(site, keys) {
     const card = name.includes('/') ? { key: name, ...(await loadItem(site, name)) } : await askCardOf(needSite(site), name);
     if (!card) continue;
     const { key, item } = card;
-    if (inIntake(item)) fail(`${key} is still ${item.phase ? 'Triaging' : 'in New'}: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASES.join('|')} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Implement (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
+    if (inIntake(item)) fail(`${key} is still ${item.phase ? 'Triaging' : 'in New'}: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASES.join('|')} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Start (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
   }
 }
 // refs are the agent's --ref values: the fold's line keeps them, and the summary, a notes section, has each placeholder
@@ -430,7 +430,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
     await relateAsk(site, item.from_ask, foldInto, folded, refs, true);
     return { lines: [] };
   }
-  // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Implement stages the task it asked for,
+  // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Start stages the task it asked for,
   // so its triage takes no phase but staging, and the orchestrator judges it from there as any staged task.
   const implement = item.from_ask !== undefined && implementAsk(await readEvents(site), item.from_ask);
   if (implement && ((phase ?? 'staging') !== 'staging' || title === undefined)) fail(IMPLEMENT_STAGES(key));
@@ -454,8 +454,8 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   await leadNotes(site, key, { original: askedOriginal(asked || { asked: 'Added by an agent, with no ask; its title', words: item.title }), summary: fillRefs(summary, refs, refLink) });
   return sorted;
 }
-const IMPLEMENT_STAGES = (key) => `${key} came with the owner's Implement, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why`;
-export const IMPLEMENT_NOT_FILED = (ask) => `ask "${ask}" came with the owner's Implement, which stages its task: item triage stages its New card, never a --from-ask filing`;
+const IMPLEMENT_STAGES = (key) => `${key} came with the owner's Start, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why`;
+export const IMPLEMENT_NOT_FILED = (ask) => `ask "${ask}" came with the owner's Start, which stages its task: item triage stages its New card, never a --from-ask filing`;
 
 // Moves a folded ask back out of the card it was folded into, to a card of its own.
 export async function unfoldAsk(site, eventId) {

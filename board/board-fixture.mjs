@@ -29,7 +29,7 @@ export const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').
 // The launch claim the board takes when it launches the card's agent (headless.mjs launchLives), held by this test's
 // process, so a build's builder start on the board at route has a launch to take up.
 export const launched = (route, key, agent = 'main') => write(site(route, 'data', 'launches', encodeURIComponent(`${key}~${agent}`)), { owner: process.pid });
-// Puts the card on the wave w or the audit board at Ready, as the owner's Implement and the orchestrator's check leave it.
+// Puts the card on the wave w or the audit board at Ready, as the owner's Start and the orchestrator's check leave it.
 export const readied = (key) => {
   const [slug, id] = key.split('/');
   const file = slug === 'audit' ? site('audit', 'data', 'items.json') : at('waves', slug, 'wave.json');

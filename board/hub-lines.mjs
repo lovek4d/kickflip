@@ -132,13 +132,13 @@ export const HUB_LINES = {
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
   // docs/adr/2026-12-12-0219-the-owners-build-words-stage-a-task.md: the words item implement staged the task on.
-  'implement-words': { tone: 'orange', mark: BUILD, text: ({ words }) => fit('Implement on your words: “', words, '”') },
+  'implement-words': { tone: 'orange', mark: BUILD, text: ({ words }) => fit('Start on your words: “', words, '”') },
   // [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
   // the owner's message a session's run of the build script, or a merge past manual steps, went on.
   'run-words': { tone: 'orange', mark: BUILD, text: ({ words }) => fit('Running on your words: “', words, '”') },
   'steps-words': { tone: 'green', mark: DONE, text: ({ words }) => fit('Manual steps done on your words: “', words, '”') },
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: a staging on the switch.
-  'implement-switch': { tone: 'orange', mark: BUILD, text: () => 'Implement by Auto implement: the orchestrator judged this task ready' },
+  'implement-switch': { tone: 'orange', mark: BUILD, text: () => 'Start by Auto start: the orchestrator judged this task ready' },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => fit('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },
   'arch-review': { tone: 'orange', mark: BUILD, text: ({ card }) => fit('Started an architecture review of ', card, '; its report becomes the notes') },
   'prototype-after': { tone: 'blue', mark: PROTOTYPE, text: () => 'Prototype round asked: it moves to prototyping once every question is answered' },
@@ -262,7 +262,7 @@ export const HUB_LINES = {
   // Faults.
   'ticket-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ ticket, source, to, why, comment, reopen }) => fit(`${comment ? `Couldn't comment on ${ticket}` : to ? `Couldn't move ${ticket} to ${to}` : `Couldn't ${reopen ? 'reopen' : 'close'} ${ticket}`} on ${SOURCES[source]}: `, why), longest: { ticket: TICKET, source: 'linear', to: 'In Progress' } },
   // brief, when the refusal has one, is its reason in a line's room (commit-message.mjs startTitleBrief); why is whole.
-  'build-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why, brief }) => fit("Couldn't start implementing: ", brief ?? why) },
+  'build-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why, brief }) => fit("Couldn't start: ", brief ?? why) },
   // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: auto mode refused one of an agent's calls
   // (tool and input, its PermissionDenied hook's), for the classifier's reason. A headless agent's run takes these words
   // as its red status line, with the same detail (denials.mjs recordDenial). whole: that detail is never cut, so the call

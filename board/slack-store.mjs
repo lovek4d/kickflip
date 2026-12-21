@@ -323,7 +323,7 @@ export const markSlackThreadHeard = (site, thread, ts) => editJSON(slackThreadsF
 export const queueSlackReply = (site, key, name, thread) => editJSON(slackThreadsFile(site), (all) => { all.replies = { ...all.replies, [name]: { key, ...(thread ? { thread } : {}) } }; });
 // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
 // Whether a Slack-filed card waits on the owner as its requester sees it, in its messages' ✋: only while it has an open
-// question. The owner's own steps (a close or Implement mark, Merge, Run script, a stall) stay on the board.
+// question. The owner's own steps (a close or Start mark, Merge, Run script, a stall) stay on the board.
 const waitsOnOwner = (card) => card.questions?.open > 0;
 // What the hub posts to each Slack-filed task's thread: [{key, channel, thread_ts, replies: [{name, text}]}],
 // its replies not yet posted, one entry per task and thread however many of its asks name the thread, so each reply

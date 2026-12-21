@@ -1,5 +1,5 @@
 // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a Discuss task gets a reply, not a grill. The card stays in
-// Todo reading discussing, whose turn it is shows on it, and grill, prototype, visual and Implement lead out of it.
+// Todo reading discussing, whose turn it is shows on it, and grill, prototype, visual and Start lead out of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,7 +27,7 @@ test("a discussing card stays in Todo, never goes to In Review, and reads the ow
   const b = built({ item: { phase: 'discussing' }, threads: { 'hub/T-1': [reply] } });
   const c = card(b);
   // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: with no
-  // Implement mark or question after the reply, it owes nobody anything, so it waits on the orchestrator as limbo.
+  // Start mark or question after the reply, it owes nobody anything, so it waits on the orchestrator as limbo.
   assert.deepEqual([c.lane, c.phase, Boolean(c.isNew), c.action, c.waits[0]?.kind], ['todo', 'discussing', false, null, 'limbo']);
   assert.deepEqual(b.answers, []);
 });
@@ -194,7 +194,7 @@ test("a planner's or visual agent's record is written once, so no read of it sho
   assert.ok(visual.every(Boolean), 'the visual record always has its brief');
 });
 
-test("the owner's Grill or Prototype tap on a discussing card moves it to that planner's phase; an Implement stages it", async () => {
+test("the owner's Grill or Prototype tap on a discussing card moves it to that planner's phase; a Start stages it", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
@@ -277,18 +277,18 @@ test("item add --phase discussing writes --text as the card's first thread line,
 });
 
 // docs/adr/2026-11-17-1900-item-add-implement-marks-the-first-message-as-the-implement-ask.md
-test('item add --implement marks the first message as the Implement ask, and a first message asking for the tap without it is refused', async () => {
+test('item add --implement marks the first message as the Start ask, and a first message asking for the tap without it is refused', async () => {
   await store();
   const add = (id, ...rest) => board('item', 'add', `audit/${id}`, '--relate', 'audit/A1', '--title', 'feat: talk it', '--site', 'audit', ...rest);
   const found = (id) => read(audit('data', 'items.json')).items.find((i) => i.id === id);
-  const unflagged = await add('D4', '--phase', 'discussing', '--text', 'Tap Implement to build it.');
+  const unflagged = await add('D4', '--phase', 'discussing', '--text', 'Tap Start to build it.');
   assert.notEqual(unflagged.code, 0);
   assert.match(unflagged.err, /pass --implement/);
   assert.equal(found('D4'), undefined);
-  const r = await add('D4', '--phase', 'discussing', '--text', 'Tap Implement to build it.', '--implement');
+  const r = await add('D4', '--phase', 'discussing', '--text', 'Tap Start to build it.', '--implement');
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.equal(found('D4').waits_on_owner.on, 'implement');
-  assert.deepEqual(lines(audit('data', 'threads', 'audit__D4.jsonl')).filter((l) => !l.command).map((l) => l.text), ['Tap Implement to build it.']);
+  assert.deepEqual(lines(audit('data', 'threads', 'audit__D4.jsonl')).filter((l) => !l.command).map((l) => l.text), ['Tap Start to build it.']);
   assert.equal((await add('D5', '--phase', 'discussing', '--text', 'Opening message.')).code, 0);
   assert.equal(found('D5').waits_on_owner, undefined);
   assert.match((await add('D6', '--phase', 'grilling', '--implement')).err, /--implement goes with --phase discussing/);

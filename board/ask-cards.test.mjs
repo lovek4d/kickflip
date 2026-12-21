@@ -241,7 +241,7 @@ test("a Quick build ask's New card is staged by item triage, then goes ready fro
   const notes = path.join(home, 'n.md');
   fs.writeFileSync(notes, 'Pin the header.');
   // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md: triage sorts a New card; a reply does not.
-  assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /still in New: sort it first with item triage audit\/T-1 .*; the owner's Implement \(a Quick build ask\) takes item triage audit\/T-1 --title with no --phase, which stages it/);
+  assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /still in New: sort it first with item triage audit\/T-1 .*; the owner's Start \(a Quick build ask\) takes item triage audit\/T-1 --title with no --phase, which stages it/);
   assert.equal((await board('item', 'triage', 'audit/T-1', '--title', 'fix(board): pin the header', '--site', 'audit')).code, 0);
   assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1').phase, 'staging');
   assert.equal((await board('item', 'notes', 'audit/T-1', '--heading', 'Scope', '--file', notes, '--site', 'audit')).code, 0);

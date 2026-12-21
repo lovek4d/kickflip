@@ -11,7 +11,7 @@ BoardView.part((B) => {
   // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
   // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
   // Every card's reply box sends with Reply (intent: 'reply'), the second button of its pair beside it on ⌥↵: a Todo
-  // card's Implement (intent: 'build'), its build action, while the card owes it, a quiet Cancel once it is staged or ready (it takes the card back to discussing); an In
+  // card's Start (intent: 'build'), its build action, while the card owes it, a quiet Cancel once it is staged or ready (it takes the card back to discussing); an In
   // Progress card's Block, quiet, which opens the Block sheet, or orange Unblock while the owner's block is on; an In Review
   // card's Done (ui-threads.js doneButton), in its tone; a Done card's Reopen, quiet. A card with no second button (one
   // not yet read from the board) has Reply alone. A pair wraps onto its own line under the row. Reply is orange while
@@ -31,7 +31,7 @@ BoardView.part((B) => {
     const busy = (act) => (item?.sending?.includes(act) ? BoardUI.SENDING : '');
     const card = (label, act, cls = '') => sendButton(label, 1, `${cls ? ` class="${cls}"` : ''} data-confirm="${act}" data-key="${esc(item.key)}"${busy(act)}`);
     const second = kind.startsWith('todo-') ? card('Cancel', 'cancel')
-      : kind.startsWith('todo') ? sendButton('Implement', 1, ` class="build${kind.includes('implement-resolves') ? ' resolves' : ''}" data-intent="build"${busy('build')}`)
+      : kind.startsWith('todo') ? sendButton('Start', 1, ` class="build${kind.includes('implement-resolves') ? ' resolves' : ''}" data-intent="build"${busy('build')}`)
       : kind.startsWith('review') ? doneButton(item)
       : kind.startsWith('progress-blocked') ? card('Unblock', 'resume', 'unblock')
       : kind.startsWith('progress') ? card('Block', 'hold')
@@ -46,7 +46,7 @@ BoardView.part((B) => {
     const kind = sendsOf(item);
     if (at.dataset.sends !== kind) { at.insertAdjacentHTML('afterend', sends(kind, item)); at.remove(); }
     // The row is built once and a card moves lanes without a rebuild, so its words follow the card's lane here: hidden
-    // outside New and Todo (threads.css), disabled while Implement or its own request sends (ui.js SENDING) and once the
+    // outside New and Todo (threads.css), disabled while Start or its own request sends (ui.js SENDING) and once the
     // card is staged or ready.
     el.dataset.requestWords = requestShown(item) ? 'shown' : 'hidden';
     for (const b of el.querySelectorAll('.request-row button')) {
@@ -160,10 +160,10 @@ BoardView.part((B) => {
   // The line a tap draws until the board's own takes its place, in the board's words (domain.mjs COMMANDS, ACTION_LABELS,
   // INTENT_LABELS): with text or files the owner's message with the tap in its footer, else the tap's status line. waits:
   // whether a session picks the board's line up, so it reads waiting… once the board has it; the board applies a Block,
-  // Unblock, Done, Reopen, Bump, Unbump, tag, reviewer or link pick or ×, bell and bare Implement itself. A Merge's line is the board's on a held card; on a
+  // Unblock, Done, Reopen, Bump, Unbump, tag, reviewer or link pick or ×, bell and bare Start itself. A Merge's line is the board's on a held card; on a
   // card with a PR its own words stand until a thread load after the answer.
   const requested = (m) => requestBy('event', m.kind)?.words;
-  const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Implement', 'card-merge': (m) => (m.fields?.anyway ? 'Merge anyway requested' : 'Merge requested'),
+  const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Start', 'card-merge': (m) => (m.fields?.anyway ? 'Merge anyway requested' : 'Merge requested'),
     'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
     'card-reviewer': (m) => `${m.fields.on ? 'Added' : 'Removed'} reviewer ${m.fields.name}`,
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
@@ -171,7 +171,7 @@ BoardView.part((B) => {
     'card-block': (m) => (m.fields.until !== undefined ? (m.fields.on ? `Blocked until ${m.fields.until.trim()}` : 'Cleared blocked until')
       : `${m.fields.on ? 'Blocked by' : 'Removed blocker'} ${state.board?.items.find((i) => i.key === m.fields.dep)?.ref || m.fields.dep}`) };
   function tapOf(m) {
-    if (m.text || m.files.length || m.uploads) return { status: requested(m) || (m.intent === 'build' ? 'Implement' : null), waits: true };
+    if (m.text || m.files.length || m.uploads) return { status: requested(m) || (m.intent === 'build' ? 'Start' : null), waits: true };
     return { words: requested(m) || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(requested(m)) };
   }
   // landed: the board has it and the thread hasn't loaded its own line yet.
@@ -566,7 +566,7 @@ BoardView.part((B) => {
     const text = flag ? slashOf(ta.value).text : ta.value.trim();
     const id = f.dataset.composer;
     const attached = hasFiles(id);
-    // An empty box still sends Implement, the card's build action: the board server stages the card for the
+    // An empty box still sends Start, the card's build action: the board server stages the card for the
     // orchestrator's review (docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md).
     const intent = flag ? null : button.dataset.intent || null;
     if (!flag && !text && !attached && intent !== 'build') return;

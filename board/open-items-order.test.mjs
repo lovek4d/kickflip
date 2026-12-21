@@ -12,7 +12,7 @@ test('open questions alone are open items, and each action a card owes shows ahe
   const alone = built({});
   assert.deepEqual([alone.action.kind, alone.action.label, alone.questions.open], ['questions', 'Answer 1 question', 1]);
   const owed = [
-    ['implement', { waits_on_owner: { on: 'implement', at: at(2), phase: 'discussing', lane: 'todo' } }, 'Tap Implement'],
+    ['implement', { waits_on_owner: { on: 'implement', at: at(2), phase: 'discussing', lane: 'todo' } }, 'Tap Start'],
   ];
   for (const [kind, item, label] of owed) {
     const card = built(item);

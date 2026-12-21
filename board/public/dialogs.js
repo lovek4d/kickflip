@@ -319,7 +319,7 @@
       if (!edited) draft.name = place.folder.split('/').at(-1);
       next.hidden = true;
       const lands = place.github || place.remote ? `lands fast-forward ${place.branch} in this folder` : `lands fast-forward ${place.branch} and never push`;
-      content.innerHTML = `${back()}${stepTwo('Board details')}<div class="nb-selected"><strong>${esc(place.folder)}</strong><span class="nb-help">${foundLine(place)}</span></div><label class="nb-field"><span>Default branch for this board</span><select name="branch"${place.git ? '' : ' disabled'}>${place.branches.map((b) => `<option value="${esc(b)}"${b === draft.branch ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select><span class="nb-help" data-branch-help>${place.git ? `Read from the folder. New implementers branch from ${esc(draft.branch)}.` : 'A new repo starts on main.'}</span></label>${detailFields()}<p class="nb-next">On this board, ${lands}. Implementers work in worktrees off this folder.</p>`;
+      content.innerHTML = `${back()}${stepTwo('Board details')}<div class="nb-selected"><strong>${esc(place.folder)}</strong><span class="nb-help">${foundLine(place)}</span></div><label class="nb-field"><span>Default branch for this board</span><select name="branch"${place.git ? '' : ' disabled'}>${place.branches.map((b) => `<option value="${esc(b)}"${b === draft.branch ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select><span class="nb-help" data-branch-help>${place.git ? `Read from the folder. New agents branch from ${esc(draft.branch)}.` : 'A new repo starts on main.'}</span></label>${detailFields()}<p class="nb-next">On this board, ${lands}. Agents work in worktrees off this folder.</p>`;
       mountTickets();
       start.hidden = false;
       sync();
@@ -344,7 +344,7 @@
       if (!edited) draft.name = nameOf(repo).split('/').at(-1);
       next.hidden = true;
       const shared = repo.shared.map((b) => b.title).join(', ');
-      content.innerHTML = `${back()}${stepTwo('Board details')}<div class="nb-selected"><strong>${esc(nameOf(repo))}</strong><span class="nb-help">${esc(access(repo))}</span><p>${repo.cloned ? shared ? `Shared with ${esc(shared)}` : 'Already cloned' : 'Clones to'}<code class="nb-clone">${esc(repo.clone)}</code></p></div><label class="nb-field"><span>Default branch for this board</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help" data-branch-help></span></label><p class="nb-next">Each board’s implementers work in separate worktrees off this clone. Sharing the clone doesn’t share their working files.</p>${detailFields()}<p class="nb-next">The hub ${repo.cloned ? 'reuses the clone' : 'clones the repo'} and starts your board. You can keep using your other boards.</p>`;
+      content.innerHTML = `${back()}${stepTwo('Board details')}<div class="nb-selected"><strong>${esc(nameOf(repo))}</strong><span class="nb-help">${esc(access(repo))}</span><p>${repo.cloned ? shared ? `Shared with ${esc(shared)}` : 'Already cloned' : 'Clones to'}<code class="nb-clone">${esc(repo.clone)}</code></p></div><label class="nb-field"><span>Default branch for this board</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help" data-branch-help></span></label><p class="nb-next">Each board’s agents work in separate worktrees off this clone. Sharing the clone doesn’t share their working files.</p>${detailFields()}<p class="nb-next">The hub ${repo.cloned ? 'reuses the clone' : 'clones the repo'} and starts your board. You can keep using your other boards.</p>`;
       mountTickets();
       start.hidden = false;
       sync();
@@ -356,7 +356,7 @@
         named('branch').innerHTML = d.branches.map((b) => `<option value="${esc(b)}"${b === draft.branch ? ' selected' : ''}>${esc(b)}${b === d.defaultBranch ? ' (repo default)' : ''}</option>`).join('');
         named('branch').value = draft.branch;
         named('branch').disabled = false;
-        el.querySelector('[data-branch-help]').textContent = draft.branch ? `New implementers branch from ${draft.branch}.` : 'This repo has no branches yet.';
+        el.querySelector('[data-branch-help]').textContent = draft.branch ? `New agents branch from ${draft.branch}.` : 'This repo has no branches yet.';
         sync();
       } catch (e) { fail(e); }
     }
@@ -386,7 +386,7 @@
       if (field?.handle(e)) return;
       if (e.target.getAttribute('name') === 'branch') {
         draft.branch = e.target.value;
-        el.querySelector('[data-branch-help]').textContent = `New implementers branch from ${draft.branch}.`;
+        el.querySelector('[data-branch-help]').textContent = `New agents branch from ${draft.branch}.`;
         sync();
       }
     });
@@ -428,7 +428,7 @@
     let sending = false, closed = false;
     const el = BoardUI.makeSheet({
       id: 'branchSheet', labelledBy: 'branchSheetTitle',
-      html: `<form class="nb-form">${BoardUI.sheetHead({ id: 'branchSheetTitle', title: 'Change branch', close: 'data-cancel-branch', focus: true })}<div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New implementers branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" disabled>Use branch</button></div></div></form>`,
+      html: `<form class="nb-form">${BoardUI.sheetHead({ id: 'branchSheetTitle', title: 'Change branch', close: 'data-cancel-branch', focus: true })}<div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New agents branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" disabled>Use branch</button></div></div></form>`,
       closed: () => {
         closed = true;
         controller.abort();

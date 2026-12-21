@@ -11,12 +11,12 @@ const card = (item = {}) => ({ id: 'A1', title: 'One', created: at(0), phase: 'd
 const find = (items) => built(items).items.find((i) => i.key === 'w/A1');
 const mark = { on: 'implement', at: at(5), phase: 'discussing', lane: 'todo' };
 
-test('a blocked Todo card owing Implement or Done keeps its action', () => {
+test('a blocked Todo card owing Start or Done keeps its action', () => {
   const blocker = { id: 'B1', title: 'Blocker', created: at(0), lane: 'progress', phase: 'ready' };
   const closeMark = { on: 'close', at: at(5), phase: 'discussing', lane: 'todo' };
   const cases = [['blocked until', { blocked_until: '2026-12-01' }], ["the owner's block", { held: true }], ['unfinished dep', { deps: ['B1'] }]];
   for (const [name, block] of cases) {
-    assert.equal(find([card({ waits_on_owner: mark, ...block }), blocker]).action?.label, 'Tap Implement', name);
+    assert.equal(find([card({ waits_on_owner: mark, ...block }), blocker]).action?.label, 'Tap Start', name);
     assert.equal(find([card({ waits_on_owner: closeMark, ...block }), blocker]).action?.label, 'Tap Done', `${name}, a close mark`);
     assert.equal(find([card({ ...block }), blocker]).action, null, `${name}, no mark`);
   }

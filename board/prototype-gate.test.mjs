@@ -98,7 +98,7 @@ test("a remaining question the orchestrator resolves counts as answered: the gri
   assert.equal(prototyping.card(), 'prototyping', 'a task not grilling keeps its phase');
 });
 
-// docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no is not Implement; the card goes back to discussing owing the orchestrator's review.
+// docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no is not Start; the card goes back to discussing owing the orchestrator's review.
 test("no returns the card to discussing owing the review once its other questions are answered, in either order, unstaged", async () => {
   const first = world();
   await addQuestions(first.site, [other, gate]);
@@ -240,7 +240,7 @@ test("a take pick on a prototyped card leaves it discussing and owes no brief: t
   assert.equal(none.read().briefs, undefined);
 });
 
-test('a take pick on a card Implement already staged or readied keeps it there', async () => {
+test('a take pick on a card Start already staged or readied keeps it there', async () => {
   const take = { id: 'q-take', topic: 'item:t/A1', question: 'Which take?', url: 'prototype-look.html?q=q-take', options: [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot' }] };
   for (const phase of ['staging', 'ready']) {
     const held = world(phase);

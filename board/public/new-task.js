@@ -8,7 +8,7 @@ globalThis.BoardNewTask = (function () {
     ${globalThis.BoardUI.sheetHead({ id: 'sheetTitle', title: 'New task', close: 'id="sheetClose"' })}
     ${BoardUI.dropZone(`<textarea id="askText" rows="4" maxlength="${BoardDraftBox.CAP}" placeholder="Ask a question or give me a task…" autofocus></textarea>`)}
     <div class="note-tools"><div class="pending-files" data-files></div>${BoardUI.requestRow('ask')}</div>
-    <div class="send-actions">${BoardUI.sendButton('Implement', 1, ' data-intent="quick"')}${BoardUI.sendButton('Discuss', 0, ' data-intent="discuss"')}</div>
+    <div class="send-actions">${BoardUI.sendButton('Start', 1, ' data-intent="quick"')}${BoardUI.sendButton('Discuss', 0, ' data-intent="discuss"')}</div>
   </form>
 </dialog>`;
 
@@ -19,7 +19,7 @@ globalThis.BoardNewTask = (function () {
     const sheet = $('#sheet');
     // Files picked before the app shell switched away from this board are still attached, so they show again.
     BoardAttach.paint('ask', B.site.root);
-    // ↵ sends the ask as Discuss and ⌥↵ as Implement (ui.js keyedSend).
+    // ↵ sends the ask as Discuss and ⌥↵ as Start (ui.js keyedSend).
     B.on($('#askText'), 'keydown', (ev) => {
       const request = BoardUI.keyedRequest(ev, $('#askForm'));
       if (request) { ev.preventDefault(); request.click(); return; }
@@ -74,7 +74,7 @@ globalThis.BoardNewTask = (function () {
     B.on(sheet, 'click', (ev) => { if (BoardUI.onBackdrop(ev, sheet) && BoardUI.outsideBox(ev, sheet)) closeSheet(); });
     B.atUnmount(BoardUI.swipeToDismiss(sheet));
     B.on(sheet, 'cancel', (ev) => { ev.preventDefault(); closeSheet(); });
-    // Discuss has the session reply to the task, starting its discussion; Implement sends the ask with quick: true, and
+    // Discuss has the session reply to the task, starting its discussion; Start sends the ask with quick: true, and
     // the session marks the card ready (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md).
     // docs/adr/2026-11-14-2350-a-new-task-shows-at-once-in-the-new-strip-as-sending.md: a send closes the box at once
     // and the task goes through the outbox (app-threads.js enqueue), its New strip row reading sending… until the board
@@ -83,7 +83,7 @@ globalThis.BoardNewTask = (function () {
     // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md: the Grill, Prototype, Visual and Review under the box send
     // the task at once with request visual, grill, prototype or reviewer, as /visual, /grill, /prototype or /review in its
     // text does on either button; a Review's reviewer brief is the orchestrator's next step
-    // (docs/adr/2026-11-19-0930-review-sits-in-every-request-row.md); a request takes the place of Implement's quick, as a thread's request takes the place of its intent.
+    // (docs/adr/2026-11-19-0930-review-sits-in-every-request-row.md); a request takes the place of Start's quick, as a thread's request takes the place of its intent.
     async function sendAsk(button, flag = null) {
       $('#askText').blur();
       const slash = BoardUI.slashOf($('#askText').value);

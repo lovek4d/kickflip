@@ -113,7 +113,7 @@ export interface Item {
   next_on_questions?: boolean;
   owner_step?: string;
   owner_check?: { check: string; since: string; broken?: unknown };
-  /** the orchestrator's mark that it waits on the owner's Implement or Done, until the tap */
+  /** the orchestrator's mark that it waits on the owner's Start or Done, until the tap */
   waits_on_owner?: { on: string; at: string };
   /** every stretch it waited on the owner, oldest first, kept for good */
   owner_waits?: OwnerWait[];
@@ -192,7 +192,7 @@ export interface Question {
   asked_by?: { role: string };
   answer?: unknown;
   resolved?: unknown;
-  /** how it was resolved, where the board acts on it: the owner's Send or Implement tap (domain.mjs RESOLVED_AS) */
+  /** how it was resolved, where the board acts on it: the owner's Send or Start tap (domain.mjs RESOLVED_AS) */
   resolved_as?: string;
   /** the task arch file filed from its answer, by key */
   filed?: string;

@@ -13,7 +13,7 @@ const built = (item, { events = [], thread = [], questions = [] } = {}) => build
 const close = (minute, phase, lane) => ({ waits_on_owner: { on: 'close', at: at(minute), phase, lane } });
 const owes = (card) => [card.action?.kind ?? null, card.ownerNext ?? null];
 
-test('a message clears the close mark as it clears an Implement mark', () => {
+test('a message clears the close mark as it clears a Start mark', () => {
   const card = (ownerWait) => ({ kind: 'work', key: 'w/A1', lane: 'review', storedPhase: 'new', phase: 'new', ownerWait });
   for (const wait of ['close', 'implement']) {
     assert.deepEqual(tapPlan(card(wait), 'item-message', { key: 'w/A1', text: 'a thought' }), [{ do: 'clearOwnerWait' }, { do: 'event' }], wait);

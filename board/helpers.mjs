@@ -10,7 +10,7 @@ import { appendStatus, cardName, shownCard } from './cards.mjs';
 import { builderFile, cardWorktree, closeRecord, helperName, readRecord, refuseUnforced } from './runs.mjs';
 
 // `agent launch <file/id> --name <n> --task <t> [--writes] [--model opus|sonnet]`: any session asks for a helper on an
-// open card, which the board server launches headless (server.mjs launchHelpers) at once, on its card's implementer
+// open card, which the board server launches headless (server.mjs launchHelpers) at once, on its card's task
 // slot (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md). Its record,
 // agents/<id>@<name>.json, opens requested: {kind: helper, label: name, task, writes, model?, requested}, with no
 // start until the server's. --model is a Claude model, refused when the hub's Claude model rules it out; without one

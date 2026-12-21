@@ -122,14 +122,14 @@ test('a build refused for its title reads the reason first and whole at any titl
     const inputs = { why: startTitleFault('w/A1', card), brief: startTitleBrief(card) };
     const words = hubText('build-refused', inputs);
     assert.ok(!words.includes('…'), words);
-    assert.match(words, /^Couldn't start implementing: its title .+; retitle it$/);
+    assert.match(words, /^Couldn't start: its title .+; retitle it$/);
     assert.match(detailOf('build-refused', inputs), /; retitle it with item set w\/A1 --title "<type>\(<scope>\): <summary>" before it goes into In Progress$/);
   }
   const one = { why: startTitleFault('w/A1', { title: 'One' }), brief: startTitleBrief({ title: 'One' }) };
-  assert.equal(hubText('build-refused', one), "Couldn't start implementing: its title isn't <type>(<scope>): <summary>; retitle it");
+  assert.equal(hubText('build-refused', one), "Couldn't start: its title isn't <type>(<scope>): <summary>; retitle it");
   assert.equal(detailOf('build-refused', one), one.why);
   // A refusal with no brief reads its reason, shortened only past the room.
-  assert.equal(hubText('build-refused', { why: "it's held" }), "Couldn't start implementing: it's held");
+  assert.equal(hubText('build-refused', { why: "it's held" }), "Couldn't start: it's held");
 });
 
 test('every mark a status line kind names has an icon in ui.js MARK_ICONS', () => {

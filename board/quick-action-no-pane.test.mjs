@@ -1,4 +1,4 @@
-// A quick action on a card's summary (Implement, Done) opens only its confirm modal: the summary click that selects a
+// A quick action on a card's summary (Start, Done) opens only its confirm modal: the summary click that selects a
 // card and follows its notes into the right pane skips every button in the summary, as the More and bell buttons do.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

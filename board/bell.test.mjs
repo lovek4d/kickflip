@@ -54,7 +54,7 @@ test("a card-bell tap is written to the item file with no event, refused with wh
 
 // A built card with its bell and its action as domain.mjs ownerActions reads it.
 const belled = (over = {}) => ({ key: 'w/A1', ref: '#7', title: 'Ship the bell', lane: 'progress', remindWhen: 'every-stage', ...over });
-const implement = { tag: 'item-w/A1', kind: 'implement', title: '#7: Implement', body: 'Ship the bell', url: '#selectedCard=w%2FA1', questions: [] };
+const implement = { tag: 'item-w/A1', kind: 'implement', title: '#7: Start', body: 'Ship the bell', url: '#selectedCard=w%2FA1', questions: [] };
 const asking = (...ids) => ({ tag: 'item-w/A1', kind: 'questions', title: `#7: Answer ${ids.length} question`, body: 'Which colour?', url: '#questions=w%2FA1',
   questions: ids.map((id) => ({ id, question: `Question ${id}?` })) });
 
@@ -79,13 +79,13 @@ test('bellStep pushes once at each stage change: a lane move, Action needed, a q
   };
   assert.deepEqual(step(belled()), [['#7 moved to In Progress', 'Ship the bell', '#selectedCard=w%2FA1', false, true]]);
   assert.deepEqual(step(belled()), [], 'unchanged');
-  assert.deepEqual(step(belled(), [implement]), [['#7: Action needed', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]]);
+  assert.deepEqual(step(belled(), [implement]), [['#7: Action needed', 'Start · Ship the bell', '#selectedCard=w%2FA1', false, false]]);
   assert.deepEqual(step(belled(), [implement]), [], 'the same wait');
   assert.deepEqual(step(belled(), [asking('q1')]), [['#7 asked a question', 'Question q1?', '#questions=w%2FA1', false, false]]);
   assert.deepEqual(step(belled(), [asking('q1', 'q2')]), [['#7 asked a question', 'Question q2?', '#questions=w%2FA1', false, false]], 'each new question');
   assert.deepEqual(step(belled(), [asking('q2')]), [], 'an answer is no stage');
   assert.deepEqual(step(belled(), []), [], 'a wait ending is no stage');
-  assert.deepEqual(step(belled({ lane: 'review' }), [implement]), [['#7: Action needed', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]], 'several changes at once push the one that asks most of the owner');
+  assert.deepEqual(step(belled({ lane: 'review' }), [implement]), [['#7: Action needed', 'Start · Ship the bell', '#selectedCard=w%2FA1', false, false]], 'several changes at once push the one that asks most of the owner');
   assert.deepEqual(step(belled({ lane: 'done', commit: { sha: 'abc1234' } })), [['#7 landed', 'Ship the bell', '#selectedCard=w%2FA1', true, true]]);
   assert.deepEqual(seen, {}, "a done task's bell is gone");
 });

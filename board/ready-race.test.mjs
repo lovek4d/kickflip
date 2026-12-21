@@ -10,9 +10,9 @@ const file = () => at('waves', 'w', 'wave.json');
 const card = () => read(file()).items[0];
 const thread = () => { try { return lines(site('orch', 'data', 'threads', 'w__A1.jsonl')); } catch { return []; } };
 
-// The owner's Cancel Implement holds the item file's lock while the ready mark waits for it, so it lands after the mark
+// The owner's Cancel Start holds the item file's lock while the ready mark waits for it, so it lands after the mark
 // read the card staged: the mark reads the card again under that lock, refuses, and the cancel stands.
-test("a ready mark refuses a card whose Implement was cancelled after its first read, and the cancel stands", async () => {
+test("a ready mark refuses a card whose Start was cancelled after its first read, and the cancel stands", async () => {
   write(at('waves', 'w', 'a1.md'), '# A1\n');
   const staged = { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'staging', staged_at: '2026-12-10T09:10:34.244Z', size: 'small', plan: 'a1.md' }] };
   write(file(), staged);

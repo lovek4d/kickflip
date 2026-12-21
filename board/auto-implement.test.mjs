@@ -1,5 +1,5 @@
-// The Auto implement switch: while the owner has it on, `item implement <key>` with no --quote stages a task the
-// orchestrator judges ready ([Auto implement stages any task the orchestrator judges ready](../docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md)).
+// The Auto start switch: while the owner has it on, `item implement <key>` with no --quote stages a task the
+// orchestrator judges ready ([Auto start stages any task the orchestrator judges ready](../docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,30 +29,30 @@ async function task(phase = 'discussing') {
   return key;
 }
 
-test('with Auto implement off, item implement without a quote is refused and writes nothing', async () => {
+test('with Auto start off, item implement without a quote is refused and writes nothing', async () => {
   const key = await task();
   const before = stored(key);
   const r = await implement(key);
-  assert.match(r.err, /Auto implement is off[^\n]*--quote/);
+  assert.match(r.err, /Auto start is off[^\n]*--quote/);
   assert.equal(stored(key), before);
 });
 
-test('with Auto implement on, a task is staged, with a line naming the switch and a record on the task', async () => {
+test('with Auto start on, a task is staged, with a line naming the switch and a record on the task', async () => {
   turn(true);
   const key = await task();
-  await cli('thread', key, '--text', 'Tap Implement.', '--implement');
+  await cli('thread', key, '--text', 'Tap Start.', '--implement');
   const r = await implement(key);
   assert.deepEqual([r.code, r.err], [0, '']);
-  assert.match(r.out, /staged by Auto implement/);
+  assert.match(r.out, /staged by Auto start/);
   const t = item(key);
   assert.deepEqual([t.phase, t.lane ?? 'todo', t.waits_on_owner], ['staging', 'todo', undefined]);
   const [named, staged] = threadLines(key).filter((m) => m.line === 'implement-switch' || m.command === 'staged');
-  assert.equal(named.text, 'Implement by Auto implement: the orchestrator judged this task ready');
+  assert.equal(named.text, 'Start by Auto start: the orchestrator judged this task ready');
   assert.equal(staged.ts, t.staged_at, 'Marked as staged stays the newest');
   const record = threadLines(key).find((m) => m.call === 'implement-override');
   assert.deepEqual([record.result, record.inputs], ['staged', { switch: 'implement' }]);
   assert.match((await cli('audit', key)).out, /implement-override[^\n]*staged/);
-  assert.match((await implement(key)).err, /is already staged, so it owes no Implement/);
+  assert.match((await implement(key)).err, /is already staged, so it owes no Start/);
   turn(false);
 });
 

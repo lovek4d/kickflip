@@ -604,7 +604,7 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.equal($('#overrides').tagName, 'DETAILS');
   assert.equal($('#overrides').open, false, 'collapsed');
   assert.equal($('#overrides summary').textContent, 'Overrides · 1');
-  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto implement']);
+  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto start']);
   // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous switches come last,
   // under their own head, which sits right above Auto serve.
   const head = $('#overrideRows h2');
@@ -2977,7 +2977,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     assert.equal(field('branch').value, 'trunk');
     assert.equal(start.disabled, true, 'Start is off while Description is empty');
     assert.match(sheet.textContent, /Clones to.*\/clone\/.repos\/owner\/project/);
-    assert.match(sheet.textContent, /implementers work in separate worktrees/);
+    assert.match(sheet.textContent, /agents work in separate worktrees/);
     field('name').value = '';
     page.fire(form, 'input', { target: field('name') });
     assert.equal(start.disabled, true);
@@ -3406,7 +3406,7 @@ test('a path in the source field suggests folders as you type, shows what the hu
   assert.equal(again.querySelector('[data-folder-line]').textContent, 'Git repo · github.com/acme/shop · trunk');
   page.fire(again.querySelector('form'), 'click', { target: again.querySelector('[data-nb-next]') });
   assert.deepEqual([...again.querySelectorAll('[name="branch"] option')].map((o) => o.value), ['trunk', 'alpha']);
-  assert.match(again.textContent, /Read from the folder\. New implementers branch from trunk\..*On this board, lands fast-forward trunk in this folder\./s);
+  assert.match(again.textContent, /Read from the folder\. New agents branch from trunk\..*On this board, lands fast-forward trunk in this folder\./s);
   assert.notEqual(again.querySelector('[data-tk-source="github"]').getAttribute('aria-disabled'), 'true', 'a GitHub clone can file GitHub issues');
   page.fire(again.querySelector('form'), 'click', { target: again.querySelector('[data-back-repos]') });
   await tick(); await tick();
@@ -4283,14 +4283,14 @@ test("the thread's Prototype and Grill send their request at once: nothing typed
 });
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-test("a Todo card's Implement is in its thread box: enabled while the card owes it; once it is staged or ready it is a quiet Cancel that sends card-cancel at once with no confirm, following each board load; its action row has none", async () => {
+test("a Todo card's Start is in its thread box: enabled while the card owes it; once it is staged or ready it is a quiet Cancel that sends card-cancel at once with no confirm, following each board load; its action row has none", async () => {
   const asking = { buildable: false, questions: { first: 'q7', open: 1, state: 'open' }, action: { kind: 'questions', url: 'questions.html#q7', label: 'Answer 1 question' } };
   const cards = [workCard('Q1', asking), workCard('S1', { staging: true }), workCard('R1', { buildable: true, ready: true })];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: { 'w/Q1': [], 'w/S1': [], 'w/R1': [] }, confirm: true });
   await b.settle();
   const second = (key) => b.root.querySelector(`form[data-reply="${key}"] button[type="submit"]`);
   const shape = (key) => [second(key).textContent.replace(/⌥↵$/, ''), second(key).getAttribute('class') || '', second(key).disabled];
-  assert.deepEqual([shape('w/Q1'), shape('w/S1'), shape('w/R1')], [['Implement', 'build', false], ['Cancel', '', false], ['Cancel', '', false]]);
+  assert.deepEqual([shape('w/Q1'), shape('w/S1'), shape('w/R1')], [['Start', 'build', false], ['Cancel', '', false], ['Cancel', '', false]]);
   assert.ok(b.root.querySelector('form[data-reply="w/R1"] button[data-intent="reply"]'));
   assert.equal(b.root.querySelector('.actions [data-confirm="card-build"]'), null);
   const form = b.root.querySelector('form[data-reply="w/S1"]');
@@ -4303,7 +4303,7 @@ test("a Todo card's Implement is in its thread box: enabled while the card owes 
   b.view.unmount();
 });
 
-test("a thread's request words show only while its card is in Todo, disabled with Implement once it is staged or ready", async () => {
+test("a thread's request words show only while its card is in Todo, disabled with Start once it is staged or ready", async () => {
   const cards = [workCard('T1'), workCard('S1', { staging: true }), workCard('P1', { lane: 'progress' }), workCard('R1', { lane: 'review' })];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: { 'w/T1': [], 'w/S1': [], 'w/P1': [], 'w/R1': [] } });
   await b.settle();
@@ -4318,12 +4318,12 @@ test("a thread's request words show only while its card is in Todo, disabled wit
 });
 
 // docs/adr/2026-11-04-2343-each-text-box-sends-its-intent-from-a-key.md
-test('the New task sheet has two buttons and no Send: Discuss (↵) sends the ask and Implement (⌥↵) sends it with quick: true; ⌘↵ and Ctrl+↵ send as ↵ does', async () => {
+test('the New task sheet has two buttons and no Send: Discuss (↵) sends the ask and Start (⌥↵) sends it with quick: true; ⌘↵ and Ctrl+↵ send as ↵ does', async () => {
   const b = boardOnDom({ board: boardOf([]), threads: {} });
   await b.settle();
   const form = b.root.querySelector('#askForm');
   const buttons = () => [...form.querySelectorAll('button[type="submit"]')].map((el) => [el.dataset.intent, el.textContent]);
-  assert.deepEqual(buttons(), [['quick', 'Implement⌥↵'], ['discuss', 'Discuss↵']]);
+  assert.deepEqual(buttons(), [['quick', 'Start⌥↵'], ['discuss', 'Discuss↵']]);
   assert.equal(form.querySelector('.ask-seg'), null);
   const send = async (text, submitter) => {
     b.root.querySelector('#askText').value = text;
@@ -4418,7 +4418,7 @@ test("a New task sent with a request reads that request in its New strip row fro
   b.view.unmount();
 });
 const recorded = (id, at, text, sendId) => { const it = newAsk(id, at, 'waiting', text); return { ...it, ask: { ...it.ask, askedAt: at, sendId } }; };
-test("Implement or Discuss in the New task box closes it at once, its button never waiting, and the task joins the end of the New strip reading <time> · sending…; tasks go one at a time in order under send ids, and the board's own row, matched by its send id, takes each one's place reading <time> · waiting…", async () => {
+test("Start or Discuss in the New task box closes it at once, its button never waiting, and the task joins the end of the New strip reading <time> · sending…; tasks go one at a time in order under send ids, and the board's own row, matched by its send id, takes each one's place reading <time> · waiting…", async () => {
   const sends = heldSends();
   const older = newAsk('a0', '2026-11-13T09:00:00.000Z');
   const b = boardOnDom({ board: boardOf([older]), threads: {}, send: sends.send });
@@ -5029,16 +5029,16 @@ test("a message the board never recorded survives a reload: the page shows it as
 
 // docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md,
 // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
-test("a tapped Implement is disabled, with no spinner, while its send is in the outbox, so a second tap can't send it again", async () => {
+test("a tapped Start is disabled, with no spinner, while its send is in the outbox, so a second tap can't send it again", async () => {
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send: sends.send });
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/T1"]');
   const second = () => form().querySelector('button[type="submit"]').textContent.replace(/⌥↵$/, '');
-  assert.equal(second(), 'Implement');
+  assert.equal(second(), 'Start');
   b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-intent="build"]') });
   await b.settle();
-  assert.equal(second(), 'Implement');
+  assert.equal(second(), 'Start');
   assert.deepEqual(waitState(form().querySelector('button[data-intent="build"]')), [true, false, null]);
   assert.equal(sentNoIds(b).filter(([, d]) => d.intent === 'build').length, 1);
   b.view.unmount();
@@ -5075,7 +5075,7 @@ test("a Done with the box's text that the board refuses as moved (409) puts the 
 });
 
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
-test("Implement shows its line at once and its button is disabled from the tap: an empty box's line reads Marked as staged · sending…, and the board's line, matched by sendId, takes its place; with text the message's footer reads Implement · sending…", async () => {
+test("Start shows its line at once and its button is disabled from the tap: an empty box's line reads Marked as staged · sending…, and the board's line, matched by sendId, takes its place; with text the message's footer reads Start · sending…", async () => {
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf([workCard('T1'), workCard('T2')]), threads: { 'w/T1': [], 'w/T2': [] }, send: sends.send });
   await b.settle();
@@ -5083,7 +5083,7 @@ test("Implement shows its line at once and its button is disabled from the tap: 
   const implement = (key) => form(key).querySelector('button[data-intent="build"]');
   const tap = async (key, text) => { form(key).querySelector('textarea').value = text; b.page.fire(b.root, 'submit', { target: form(key), submitter: implement(key) }); await b.settle(); };
   await tap('w/T1', 'Use the blue');
-  assert.deepEqual([form('w/T1').querySelector('textarea').value, threadLines(b, 'w/T1'), waitState(implement('w/T1'))], ['', ['Use the blue (Implement · sending…)'], [true, false, null]]);
+  assert.deepEqual([form('w/T1').querySelector('textarea').value, threadLines(b, 'w/T1'), waitState(implement('w/T1'))], ['', ['Use the blue (Start · sending…)'], [true, false, null]]);
   assert.equal(b.sent[0][1].intent, 'build');
   await tap('w/T2', '');
   assert.deepEqual([threadLines(b, 'w/T2'), waitState(implement('w/T2'))], [['Marked as staged · sending…'], [true, false, null]]);
@@ -5098,12 +5098,12 @@ test("Implement shows its line at once and its button is disabled from the tap: 
 
 // docs/adr/2026-11-04-2343-each-text-box-sends-its-intent-from-a-key.md
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-test("a Todo card's thread box has Reply (↵) and Implement (⌥↵), which send the message with intent: 'reply' or 'build'; an In Progress card's has Block (⌥↵) and Reply, and the box follows the card's lane", async () => {
+test("a Todo card's thread box has Reply (↵) and Start (⌥↵), which send the message with intent: 'reply' or 'build'; an In Progress card's has Block (⌥↵) and Reply, and the box follows the card's lane", async () => {
   const b = boardOnDom({ open: ['w/T1', 'w/P1'], board: boardOf([workCard('T1'), workCard('P1', { lane: 'progress' })]), threads: { 'w/T1': [], 'w/P1': [] } });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
   const buttons = (key) => [...form(key).querySelectorAll('button[type="submit"]')].map((el) => [el.dataset.intent ?? null, el.textContent]);
-  assert.deepEqual(buttons('w/T1'), [['build', 'Implement⌥↵'], ['reply', 'Reply↵']]);
+  assert.deepEqual(buttons('w/T1'), [['build', 'Start⌥↵'], ['reply', 'Reply↵']]);
   assert.deepEqual(buttons('w/P1'), [[null, 'Block⌥↵'], ['reply', 'Reply↵']]);
   const send = async (key, text, intent) => {
     form(key).querySelector('textarea').value = text;
@@ -5116,7 +5116,7 @@ test("a Todo card's thread box has Reply (↵) and Implement (⌥↵), which sen
   assert.deepEqual(sentNoIds(b), [
     ['item-message', { key: 'w/T1', text: 'Use the blue', intent: 'build' }], ['item-message', { key: 'w/T1', text: 'Just a reply', intent: 'reply' }], ['item-message', { key: 'w/P1', text: 'Later', intent: 'reply' }],
   ]);
-  // An empty box still sends Implement, bare: the board server readies the card and builds at once.
+  // An empty box still sends Start, bare: the board server readies the card and builds at once.
   await send('w/T1', '', 'build');
   assert.deepEqual(sentNoIds(b).at(-1), ['item-message', { key: 'w/T1', text: '', intent: 'build' }]);
   const pressed = [];
@@ -5171,7 +5171,7 @@ test("Done is in the ticket actions of a work card in every lane, right of Block
   assert.deepEqual(sends('w/S1'), ['Done⌥↵', 'Reply↵']);
   assert.deepEqual(sends('w/a1'), ['Done⌥↵', 'Reply↵']);
   assert.deepEqual(sends('w/P1'), ['Block⌥↵', 'Reply↵']);
-  assert.deepEqual(sends('w/T1'), ['Implement⌥↵', 'Reply↵']);
+  assert.deepEqual(sends('w/T1'), ['Start⌥↵', 'Reply↵']);
   assert.equal(form('w/R1').querySelector('[data-confirm="finish"]').getAttribute('class'), 'closes');
   assert.equal(form('w/a1').querySelector('[data-confirm="finish"]').getAttribute('class'), 'closes');
   // A card waiting only on Done flags every Done button, in the ticket actions as in the thread actions.
@@ -6178,7 +6178,7 @@ const SENDING_TAPS = [
   { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true },
   { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: '.detail .actions [data-confirm="finish"]', clears: true },
   { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, action: { ...CLOSE, label: 'Deploy it', step: 'Deploy it' } }), button: '.owner-done', clears: true },
-  { name: 'Implement', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Implement' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true },
+  { name: 'Start', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Start' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true },
   { name: 'Cancel', card: workCard('S1', { staging: true }), button: 'form[data-reply] [data-confirm="cancel"]', submit: true },
   { name: 'Block', card: workCard('P1', { lane: 'progress', holdable: true }), button: 'form[data-reply] [data-confirm="hold"]', submit: true, sheet: true },
   { name: 'Unblock', card: workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }), button: '.detail .actions [data-confirm="resume"]' },
@@ -6413,7 +6413,7 @@ test("every owner action kind the board derives makes exactly one of the open ca
       { id: 'P', title: 'Pick' }, { id: 'Q', title: 'Questions' }, { id: 'R', title: 'Ready', prs: [{ number: 1 }] },
       { id: 'S', title: 'Steps', prs: [{ number: 2 }], manual_steps: ['Run the backfill'] }, { id: 'M', title: 'Merge', prs: [{ number: 3 }] }, { id: 'G', title: 'Grill' },
       { id: 'X', title: 'Stalled', lane: 'progress', stalled: { reason: 'Crashed twice', at: '2026-10-30T09:00:00Z' } },
-      { id: 'I', title: 'Implement', phase: 'discussing', waits_on_owner: { on: 'implement', at: '2026-10-30T09:00:00Z', phase: 'discussing', lane: 'todo' } },
+      { id: 'I', title: 'Start', phase: 'discussing', waits_on_owner: { on: 'implement', at: '2026-10-30T09:00:00Z', phase: 'discussing', lane: 'todo' } },
       { id: 'C', title: 'Close', waits_on_owner: { on: 'close', at: '2026-10-30T09:00:00Z', phase: 'new', lane: 'todo' } },
       { id: 'Z', title: 'Script', lane: 'progress' },
       { id: 'Y', title: 'Respond', recommends: [{ id: 'r1', source: 'slack', at: '2026-10-30T09:00:00Z', url: 'https://acme.slack.com/x', message: 's1', channel: 'D2', thread_ts: '1.1' }] },
@@ -8520,7 +8520,7 @@ function stackHistory(page, start, moves = []) {
 
 // A card with a running script, whose Live output links its log, and a run whose notes log the page reads.
 function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
-  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet implementer', text: 'Claude Sonnet implementer started', finished: false };
+  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet agent', text: 'Claude Sonnet agent started', finished: false };
   const script = { ts: '2026-10-30T09:01:00.000Z', who: 'claude', text: 'Run this.', script: { id: 's1', state: 'running', host: 'mac', user: 'love', body: 'npm test', sha: 'x', log: 'builder-A1-1.log' } };
   const card = workCard('A1', { lane: 'progress', hasNotes: true });
   const b = boardOnDom({ open: ['w/A1'], width, board: topics ? { ...questionsBoard(topics, []), items: [card] } : boardOf([card]), threads: { 'w/A1': [launch, script] }, notes });
@@ -8602,9 +8602,9 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   assert.deepEqual(JSON.parse(JSON.stringify(r.moves)), [], 'the sheet makes no history entry');
   assert.deepEqual(r.gets.filter((g) => /api\/run\b/.test(g)), ['/board-a/api/run?key=w%2FA1&run=r1'], 'it reads the run by card and start');
   assert.deepEqual([...r.inSheet('.reader-tools').querySelectorAll('[data-view]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Notes', 'true'], ['Activity', 'false']], 'a run with notes opens on Notes');
-  assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-ref').textContent], ['notes', 'Claude Sonnet implementer notes']);
+  assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-ref').textContent], ['notes', 'Claude Sonnet agent notes']);
   assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
-  assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet implementer started/, "the run's own lines follow its notes");
+  assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet agent started/, "the run's own lines follow its notes");
   assert.equal(r.inSheet('.reader-live').hidden, false, 'the dot pulses while the run works');
   assert.equal(r.inSheet('.reader-end'), null);
   assert.equal(r.inSheet('.reader-new').hidden, true);
@@ -8622,7 +8622,7 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   body.scrollTop = 0;
   r.page.fire(body, 'scroll', { target: body });
   r.runNotes.markdown += '- Ran it\n\n## Next\n';
-  r.threadIs([r.launch, { ts: '2026-10-30T09:02:00.000Z', who: 'claude', kind: 'status', run: 'r1', agent: 'Claude Sonnet implementer', text: 'Testing' }, r.script]);
+  r.threadIs([r.launch, { ts: '2026-10-30T09:02:00.000Z', who: 'claude', kind: 'status', run: 'r1', agent: 'Claude Sonnet agent', text: 'Testing' }, r.script]);
   r.page.runTimers(3000);
   await r.settle();
   assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden, r.inSheet('.reader-new').textContent], [0, false, '↓ 3 new lines']);
@@ -8638,7 +8638,7 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   assert.equal(r.inSheet('.reader-raw'), null);
 
   // The run's end closes its notes, and they are read no more.
-  r.threadIs([r.launch, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet implementer finished', finished: true }, r.script]);
+  r.threadIs([r.launch, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet agent finished', finished: true }, r.script]);
   r.page.runTimers(3000);
   await r.settle();
   assert.equal(r.inSheet('.reader-end').textContent, 'Run finished · notes are complete');
@@ -8665,7 +8665,7 @@ test("a run with no notes yet opens on Activity: its latest steps, each tool cal
   const views = () => [...r.inSheet('.reader-tools').querySelectorAll('[data-view]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
   assert.deepEqual(views(), [['Notes', 'false'], ['Activity', 'true']]);
   assert.equal(r.inSheet('[data-reader="source"]'), null, 'Activity has no Source');
-  assert.equal(r.inSheet('.reader-ref').textContent, 'Claude Sonnet implementer activity');
+  assert.equal(r.inSheet('.reader-ref').textContent, 'Claude Sonnet agent activity');
   assert.deepEqual([...r.inSheet('.reader-activity').querySelectorAll('.act-step')].map((s) => s.textContent), ['Reading the notes first.', 'Bash npm test <all>']);
   assert.equal(r.inSheet('.reader-live').hidden, false);
 
@@ -8679,9 +8679,9 @@ test("a run with no notes yet opens on Activity: its latest steps, each tool cal
 
   r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-view="notes"]') });
   assert.deepEqual(views(), [['Notes', 'true'], ['Activity', 'false']]);
-  assert.equal(r.inSheet('.reader-ref').textContent, 'Claude Sonnet implementer notes');
+  assert.equal(r.inSheet('.reader-ref').textContent, 'Claude Sonnet agent notes');
   assert.equal(r.inSheet('.reader-empty').textContent, 'Nothing in its notes yet.');
-  assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet implementer started/);
+  assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet agent started/);
   r.runNotes.markdown = '# Run notes\n';
   r.page.runTimers(3000);
   await r.settle();
@@ -10166,7 +10166,7 @@ test("the board menu's Restart sits below Pause, confirms, posts the board's own
   assert.match($('#boardMenu').textContent, /Pause[\s\S]*Restart[\s\S]*Settings/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
   await b.settle();
-  assert.deepEqual(b.confirms, ['This stops Shop <A>’s session mid-task, along with any implementer it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart Shop <A>?']);
+  assert.deepEqual(b.confirms, ['This stops Shop <A>’s session mid-task, along with any agent it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart Shop <A>?']);
   assert.deepEqual(b.posts, [], 'cancel posts nothing');
   b.answers.confirm = true;
   openMenu();
@@ -11702,7 +11702,7 @@ test('the open questions sheet draws the ring of a card a question names in that
 });
 
 // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
-test("a reply or an Implement with no answer in 15 s that the board holds ends as sent, never not sent; one it doesn't hold reads not sent, and clears once a load of its thread shows its sendId, the send behind it going out meanwhile", async () => {
+test("a reply or a Start with no answer in 15 s that the board holds ends as sent, never not sent; one it doesn't hold reads not sent, and clears once a load of its thread shows its sendId, the send behind it going out meanwhile", async () => {
   let send = () => new Promise(() => {});
   const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf([workCard('T1'), workCard('T2')]), threads: { 'w/T1': [], 'w/T2': [] }, send: (...args) => send(...args) });
   await b.settle();
@@ -11725,7 +11725,7 @@ test("a reply or an Implement with no answer in 15 s that the board holds ends a
   await late();
   assert.deepEqual([threadLines(b, 'w/T2'), notSent('w/T2')], [['Marked as staged · not sent'], true], 'the board holds nothing under it yet');
   await tap('w/T2', 'Behind', 'reply');
-  assert.deepEqual([outbox(), b.sent.at(-1)[1].text], [[['build', true], ['Behind', false]], 'Behind'], 'the reply goes out behind the failed Implement');
+  assert.deepEqual([outbox(), b.sent.at(-1)[1].text], [[['build', true], ['Behind', false]], 'Behind'], 'the reply goes out behind the failed Start');
 
   await b.change({ threads: { ...b.server.threads, 'w/T2': [{ ts: '2026-10-30T10:06:00.000Z', who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', sendId: staged }] } });
   assert.deepEqual([outbox(), notSent('w/T2')], [[['Behind', false]], false], "the thread's staged line clears it");

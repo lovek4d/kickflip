@@ -1,5 +1,5 @@
 // `item implement <key> --quote <event id>`: the owner's plain words on a task asking for a build stage it as their
-// Implement tap does, once the id names a message of theirs there
+// Start tap does, once the id names a message of theirs there
 // ([The owner's build words stage a task](../docs/adr/2026-12-12-0219-the-owners-build-words-stage-a-task.md)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,14 +35,14 @@ async function task(words = 'Rethink the footer', { phase = 'discussing' } = {})
 test("the owner's message stages the task, with a line carrying its words and a record on the task", async () => {
   const { key } = await task();
   const id = said(key, 'Looks right.\nGo ahead and  implement it.');
-  await cli('thread', key, '--text', 'Tap Implement.', '--implement');
+  await cli('thread', key, '--text', 'Tap Start.', '--implement');
   const r = await implement(key, id);
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.match(r.out, /staged on the owner's words/);
   const t = item(key);
   assert.deepEqual([t.phase, t.lane ?? 'todo', t.waits_on_owner], ['staging', 'todo', undefined]);
   const [words, staged] = threadLines(key).filter((m) => m.line === 'implement-words' || m.command === 'staged');
-  assert.equal(words.text, 'Implement on your words: “Looks right. Go ahead and implement it.”');
+  assert.equal(words.text, 'Start on your words: “Looks right. Go ahead and implement it.”');
   assert.equal(staged.ts, t.staged_at, 'Marked as staged stays the newest, at the moment it staged');
   const record = threadLines(key).find((m) => m.call === 'implement-override');
   assert.deepEqual([record.result, record.inputs], ['staged', { message: id, words: 'Looks right.\nGo ahead and  implement it.' }]);
@@ -111,11 +111,11 @@ test('a message the owner wrote before their Cancel no longer stages the task, a
   assert.equal((await implement(key, said(key, 'build it', {}, 2000))).code, 0);
 });
 
-test('a task that has had its Implement, or is still in New, is refused', async () => {
+test('a task that has had its Start, or is still in New, is refused', async () => {
   const { key, ask } = await task('Build it');
   assert.equal((await implement(key, ask)).code, 0);
   const staged = stored(key);
-  assert.match((await implement(key, ask)).err, /is already staged, so it owes no Implement/);
+  assert.match((await implement(key, ask)).err, /is already staged, so it owes no Start/);
   assert.equal(stored(key), staged);
 
   const fresh = await task('Build it', { phase: null });

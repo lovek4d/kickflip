@@ -390,7 +390,7 @@ test('on a device that stacks same-tag notifications, a push leaves only its own
 test("a close push closes the notification with its tag, leaving the others; it shows a silent one under the tag first, which iOS needs of every push, and closes that too", async () => {
   const w = worker();
   const push = (msg) => w.dispatch('push', { data: { json: () => msg } });
-  await Promise.all((await push({ title: 'A1: Tap Implement', url: '/orch/#selectedCard=w%2FA1', tag: 'item-w/A1' })).waits);
+  await Promise.all((await push({ title: 'A1: Tap Start', url: '/orch/#selectedCard=w%2FA1', tag: 'item-w/A1' })).waits);
   await Promise.all((await push({ title: 'B2: Merge', url: '/orch/#selectedCard=w%2FB2', tag: 'item-w/B2' })).waits);
   await Promise.all((await push({ close: 'item-w/A1' })).waits);
   assert.deepEqual(w.showing.map((n) => n.tag), ['item-w/B2']);

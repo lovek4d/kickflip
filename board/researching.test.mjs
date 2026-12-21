@@ -91,7 +91,7 @@ test("the board's research planner opens from its brief, and its builder done ta
   assert.equal(thread().filter((l) => l.line === 'planner-unasked').length, 1, 'a posted report leaves no fault');
 });
 
-test('the research brief reads and measures without committing, posts its report on the thread and its findings in the notes, and asks for no Implement', () => {
+test('the research brief reads and measures without committing, posts its report on the thread and its findings in the notes, and asks for no Start', () => {
   const brief = researchBrief({ route: 'shop', key: 'w/A1', ref: '#7', title: 'perf: the CLI', notes: '/n/A1.md', kind: 'research', repo: '/r/shop', brief: { heading: 'Brief for research round 1', text: 'Time the CLI.' } });
   assert.match(brief, /^You are the headless research planner for task #7/);
   assert.match(brief, /builder start w\/A1 --kind research/);

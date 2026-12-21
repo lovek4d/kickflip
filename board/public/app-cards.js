@@ -287,7 +287,7 @@ BoardView.part((B) => {
     finish: (it, ref) => (it.action?.step ? `Done with "${it.action.step}"? ${ref} moves to Done and its ticket closes.`
       : it.release ? `Done ${ref}? Release ${it.release.version} reads ${it.release.state}; ${ref} moves to Done and its ticket closes.`
       : `Done ${ref}? It moves to Done and Claude stops work on it.${openPRs(it).length ? ` Its PR${openPRs(it).length > 1 ? 's stay' : ' stays'} open on GitHub.` : it.pushed ? ` Its branch stays on ${it.pushed.host || 'the remote'}.` : ''}`),
-    implement: (it, ref) => `Implement ${ref}? Claude takes it from here and stages it for the orchestrator's review.`,
+    implement: (it, ref) => `Start ${ref}? Claude takes it from here and stages it for the orchestrator's review.`,
     // docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md
     reopen: (it, ref) => `Reopen ${ref}? It moves back to In Review.`,
   };
@@ -310,7 +310,7 @@ BoardView.part((B) => {
     // The ticket actions row: a work card's Done, right of Block, in every lane but Done. An In Review card's Done is
     // also among its thread actions (app-threads.js; docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md).
     const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', BoardUI.doneTone(it) ? 'resolves' : '') : '';
-    // A Todo card's Implement is in its thread box (app-threads.js; docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md).
+    // A Todo card's Start is in its thread box (app-threads.js; docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md).
     return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${tryButton(it)}${questionsButton(it)}${mergeButton(it, links(it.key))}`)}</div>`;
   }
 
