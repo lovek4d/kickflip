@@ -24,10 +24,14 @@ async function load({ width = 390, height = 760, modal = true } = {}) {
 <link rel="stylesheet" href="${pub}style.css"><style>*, ::backdrop { animation: none !important; }</style></head><body><button id="board" style="position:fixed;left:10px;top:200px">board</button>
 ${SHEET('a', 'b')}${SHEET('b', 'c')}${SHEET('c', 'a')}
 <dialog id="m" class="settings-modal"><div class="sheet-head"><h2>Settings</h2></div><p>body</p></dialog>
+<dialog id="n" class="settings-modal"><div class="sheet-head"><h2>Sign in a device</h2></div><p>pin</p></dialog>
 <script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script><script>
 const later = (ms, fn) => fn();
 const open = (el, opts) => BoardUI.openSheet(el, { modal: ${modal}, ...opts });
-m.addEventListener('cancel', (ev) => { ev.preventDefault(); BoardUI.closeSheet(m, later); });
+for (const el of [m, n]) {
+  el.addEventListener('cancel', (ev) => { ev.preventDefault(); BoardUI.closeSheet(el, later); });
+  el.addEventListener('click', (ev) => { if (BoardUI.onBackdrop(ev, el) && BoardUI.outsideBox(ev, el)) BoardUI.closeSheet(el, later); });
+}
 for (const el of [a, b, c]) {
   el.addEventListener('cancel', (ev) => { ev.preventDefault(); BoardUI.closeSheet(el, later); });
   el.querySelector('button').addEventListener('click', (ev) => open(document.getElementById(ev.target.dataset.to)));
@@ -133,7 +137,7 @@ test('at 390, the sheets beneath show as peek strips above the top one, scaled b
     assert.ok(bc.top - ba.top >= 24, 'the strips have room to read');
     assert.ok(ba.width < bb.width && bb.width < bc.width, `deeper is scaled further back: ${ba.width} < ${bb.width} < ${bc.width}`);
     assert.equal(ba.top, alone.top, 'the bottom sheet stands where it stood alone');
-    assert.equal(await p.run(`getComputedStyle(c, '::backdrop').backgroundColor`), 'rgba(0, 0, 0, 0)', 'only the bottom sheet dims the board, so the strips aren’t dimmed');
+    for (const id of ['a', 'b', 'c']) assert.equal(await p.run(`getComputedStyle(${id}, '::backdrop').backgroundColor`), 'rgba(0, 0, 0, 0.35)', `${id} dims what is beneath it`);
     await p.tapAt(ba.left + ba.width / 2, ba.top + 4);
     assert.deepEqual((await p.state()).open, ['a'], 'the tap on a’s strip closed b and c');
     assert.deepEqual(await p.box('a'), alone, 'alone again, a has no strip and stands as before');
@@ -195,7 +199,21 @@ test('from 900px a centred modal opens over the pane: the sheet beneath stays op
   } finally { await p.close(); }
 });
 
-test('a sheet opened over a centred modal stacks on it: one backdrop, the modal a peek strip', { skip: !chromeInstalled }, async () => {
+// The sign-in PIN over hub settings: a settings modal over another, at each width.
+for (const width of [390, 1280]) {
+  test(`at ${width}, a modal over a centred modal dims it, and a tap on the dim closes only the top one`, { skip: !chromeInstalled }, async () => {
+    const p = await load({ width });
+    try {
+      await p.run('BoardUI.openSheet(m, { centred: true })');
+      await p.run('BoardUI.opening("stack", () => BoardUI.openSheet(n, { centred: true }))');
+      assert.equal(await p.run(`getComputedStyle(n, '::backdrop').backgroundColor`), 'rgba(0, 0, 0, 0.4)', 'the top modal dims the one beneath');
+      await p.tapAt(5, 5);
+      assert.deepEqual((await p.state()).open, ['m']);
+    } finally { await p.close(); }
+  });
+}
+
+test('a sheet opened over a centred modal stacks on it: the modal a peek strip',{ skip: !chromeInstalled }, async () => {
   const p = await load({ width: 1280, modal: false });
   try {
     await p.run('BoardUI.openSheet(m, { centred: true })');
@@ -203,7 +221,7 @@ test('a sheet opened over a centred modal stacks on it: one backdrop, the modal 
     assert.deepEqual((await p.state()).open, ['m', 'b']);
     const flag = (id, name) => p.run(`document.getElementById('${id}').hasAttribute('${name}')`);
     assert.equal(await flag('m', 'data-under'), true, 'the modal is a peek strip');
-    assert.equal(await flag('b', 'data-over'), true, 'the sheet has no backdrop of its own');
+    assert.equal(await flag('b', 'data-over'), true, 'the sheet stands over the modal');
     assert.equal(await flag('b', 'data-under'), false);
   } finally { await p.close(); }
 });

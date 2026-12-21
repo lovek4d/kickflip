@@ -104,12 +104,16 @@ window.ready = true;
   return { run, tap, escape, state: () => run('state()'), close: () => tab.close() };
 }
 
-test('on a phone, a sheet opened from settings stacks on it: one backdrop, settings a peek strip, Escape back to settings', { skip: !chromeInstalled }, async () => {
+// Whether the top sheet's own backdrop dims what is beneath it.
+const DIMS = `getComputedStyle([...document.querySelectorAll('dialog[data-over]')].at(-1), '::backdrop').backgroundColor !== 'rgba(0, 0, 0, 0)'`;
+
+test('on a phone, a sheet opened from settings stacks on it: dims it, settings a peek strip, Escape back to settings', { skip: !chromeInstalled }, async () => {
   const page = await load(390);
   try {
     for (const [button, top] of [['#toBranch', 'branchSheet'], ['#toChoose', 'sheet choose-sheet'], ['#toKey', 'linearKeyModal']]) {
       await page.tap(button);
       assert.deepEqual(await page.state(), [{ id: 'settings', over: false, under: true }, { id: top, over: true, under: false }], top);
+      assert.equal(await page.run(DIMS), true, `${top} dims settings`);
       await page.escape();
       assert.deepEqual(await page.state(), [{ id: 'settings', over: false, under: false }], `${top} closed back to settings`);
     }
@@ -121,7 +125,8 @@ test('on a desktop, a sheet opened from the centred settings opens over it and l
   try {
     for (const [button, top] of [['#toBranch', 'branchSheet'], ['#toChoose', 'sheet choose-sheet'], ['#toKey', 'linearKeyModal']]) {
       await page.tap(button);
-      assert.deepEqual(await page.state(), [{ id: 'settings', over: false, under: true }, { id: top, over: true, under: false }], `${top}: one backdrop, settings a peek strip`);
+      assert.deepEqual(await page.state(), [{ id: 'settings', over: false, under: true }, { id: top, over: true, under: false }], `${top}: settings a peek strip`);
+      assert.equal(await page.run(DIMS), true, `${top} dims settings`);
       await page.escape();
       assert.deepEqual((await page.state()).map((s) => s.id), ['settings'], `${top} closed back to settings`);
     }

@@ -87,7 +87,7 @@
   // Each sheet shows at its topmost layer: from the first one out of that order, each shows again, in order, its
   // scroll kept. A non-modal sheet stacks by its --layer (sheets.css .reader-sheet). Each one beneath the top is a peek
   // strip (data-under, --depth its count from the top), and each one over another stands below the strips (data-over,
-  // --below the count beneath it), only the bottom one dimming the board.
+  // --below the count beneath it). Each modal one's backdrop dims what is beneath it.
   function restack() {
     const order = layers.map((l) => l.sheet).filter((sheet, i, all) => all.lastIndexOf(sheet) === i);
     for (const sheet of shown) {

@@ -89,7 +89,7 @@ test('while the pane is collapsed the reader family stands on the bottom edge in
   const sheet = wide.match(/\n  html\.pane-collapsed \.sheet\.reader-sheet \{[^}]*\}/)?.[0] ?? '';
   assert.match(sheet, /inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;/);
   assert.match(sheet, /border-radius: 16px 16px 0 0/);
-  assert.match(wide, /html\.pane-collapsed \.reader-sheet:not\(\[data-over\]\)::backdrop \{ background: rgba\(0,0,0,calc\(\.35/);
+  assert.match(wide, /html\.pane-collapsed \.reader-sheet::backdrop \{ background: rgba\(0,0,0,calc\(\.35/);
   assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\[open\] \{ animation: sheet-in/);
   assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\.closing \{ animation: sheet-out/);
 });

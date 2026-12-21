@@ -45,6 +45,8 @@ html:has(.view-hub) { scrollbar-gutter: stable; }
 .sheet[open]::backdrop { animation: fade-in .22s ease-out; }
 .sheet.closing { animation: sheet-out .18s ease-in forwards; }
 .sheet.closing::backdrop { animation: fade-in .18s ease-in reverse forwards; }
+.settings-modal[open]::backdrop { animation: fade-in .22s ease-out; }
+.settings-modal.closing::backdrop { animation: fade-in .18s ease-in reverse forwards; }
 @media (max-width: 699px) {
   /* iOS's reported bottom edge can sit above the visible bottom; the form scrolls so the dialog can paint past it. */
   .sheet.keyboard-sheet { max-width: none; overflow: visible; padding: 0; max-height: none;
@@ -68,7 +70,7 @@ html:has(.view-hub) { scrollbar-gutter: stable; }
   .sheet form { padding-bottom: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet[open], .sheet.reader-sheet[open], .sheet[open]::backdrop, .sheet.closing, .sheet.reader-sheet.closing, .sheet.closing::backdrop { animation: none; }
+  .sheet[open], .sheet.reader-sheet[open], .sheet[open]::backdrop, .sheet.closing, .sheet.reader-sheet.closing, .sheet.closing::backdrop, .settings-modal[open]::backdrop, .settings-modal.closing::backdrop { animation: none; }
 }
 .view-settings.down .settings-body > :not(.down-landing) { display: none; }
 /* The sheet of what waits on the orchestrator (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md; ui-waits.js). */
@@ -183,15 +185,14 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 }
 /* A stack reads as stacked (ui-sheet.js restack): each sheet beneath the top one is a peek strip, its top edge --peek above
    the sheet over it, scaled back and fainter by its --depth, its head's title drawn up into the strip and its buttons
-   hidden. Each sheet over another stands that much lower by its --below. Only the bottom sheet dims the board, so the
-   strips show undimmed. */
+   hidden. Each sheet over another stands that much lower by its --below. Each modal layer's backdrop dims what is
+   beneath it, so the board and the strips grow darker the deeper they are. */
 :root { --peek: 24px; }
 .sheet, .settings-modal { transform-origin: 50% 0; transition: transform .2s ease-out, opacity .2s ease-out; }
 .sheet[data-under], .settings-modal[data-under] { transform: scale(calc(1 - var(--depth, 0) * .05)); opacity: calc(1.12 - var(--depth, 0) * .12); }
 :is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) { align-items: flex-start; padding-top: 4px; }
 :is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) button { visibility: hidden; }
 .sheet[data-under] > .sheet-body { padding-top: 0; }
-.sheet[data-over]::backdrop, .settings-modal[data-over]::backdrop { background: transparent; }
 @media (max-width: 899px) {
   .sheet.reader-sheet[data-over], .sheet.arch-sheet[data-over], .settings-modal[data-over] {
     height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
@@ -298,7 +299,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
   html.pane-collapsed .sheet.reader-sheet[data-over] { height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
   html.pane-collapsed .sheet.reader-sheet[open] { animation: sheet-in .22s ease-out; }
   html.pane-collapsed .sheet.reader-sheet.closing { animation: sheet-out .18s ease-in forwards; }
-  html.pane-collapsed .reader-sheet:not([data-over])::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); }
+  html.pane-collapsed .reader-sheet::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); }
   /* A card page in the reader sheet (app-reader.js openPage) takes the same width, the lanes still beside it; a wide visual
      scrolls inside its frame. */
 }

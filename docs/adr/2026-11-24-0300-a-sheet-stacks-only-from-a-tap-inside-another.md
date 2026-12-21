@@ -18,7 +18,7 @@ The owner picked peek strips. `restack` marks each sheet beneath the top `data-u
 
 - A sheet beneath shows `--peek` (24px) of its top above the sheet over it, scaled back 5% and fainter for each step down. Its head's title is drawn up into the strip, and its buttons are hidden.
 - A standard sheet over another stands lower by its `--below` strips: a shorter height on a phone, a lower top in the desktop pane, where stacked panes also get a top border and corner.
-- Only the bottom sheet's backdrop dims the board, so the strips show undimmed.
+- Each modal layer's backdrop dims what is beneath it ([each layer of a stack dims what is beneath it](2026-12-21-0616-each-layer-of-a-stack-dims-what-is-beneath-it.md)).
 - A tap on a strip closes the sheets above that one.
 
 The strips show each sheet's own head, without the auto or by-hand chip the visual drew to explain the flags. A small sheet (hold, links, pause) stands at its own height, so under a full-height sheet it shows no strip.
