@@ -10,7 +10,8 @@ import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
 import { BoardError } from './checks.mjs';
-import { cardName, readThreadLog, threadFile } from './cards.mjs';
+import { archiveFile, archiveWrite, cardName, readArchive, readThreadLog, threadFile, writeArchive } from './cards.mjs';
+import { clearReady } from './blockers.mjs';
 import { settleConversation, talk } from './lane-of.mjs';
 import { shownEvents } from './snapshot.mjs';
 import { ownerTalk } from './talked.mjs';
@@ -46,7 +47,35 @@ export const MIGRATIONS = [
   { id: 'stored-state', scope: 'board', run: ({ site }) => storeState(site) },
   { id: 'rereview-asks', scope: 'board', run: ({ site }) => storeRereviews(site) },
   { id: 'backlog', scope: 'board', run: ({ site }) => fileInBacklog(site) },
+  { id: 'done-clears-ready', scope: 'board', run: ({ site, archived }) => clearDoneReady(site, archived) },
 ];
+
+// [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)
+// Every card stored Done, in an item file or the Done archive, loses its ready and staged state and its blockers. → a
+// line per file changed. archived is the start-up passes' one read of the archive (cards.mjs archiveReader), changed in
+// place so it stays what the file holds.
+async function clearDoneReady(site, archived = () => readArchive(site)) {
+  const lines = [];
+  // Clears the cards of list, their entries or item file items, that are Done. → the ids that changed
+  const clear = (list) => list.filter((item) => {
+    if (item.lane !== 'done') return false;
+    const was = JSON.stringify(item);
+    clearReady(item);
+    return JSON.stringify(item) !== was;
+  }).map((item) => item.id);
+  const report = (file, ids) => { if (ids.length) lines.push(`${path.basename(file)}: cleared the ready state of ${ids.join(', ')}`); };
+  for (const { file } of await itemSources(site)) {
+    const items = (await readPlain(file).catch(() => ({ items: [] }))).items ?? [];
+    if (clear(items).length) report(file, await editJSON(file, (itemFile) => clear(itemFile.items), { told: false }));
+  }
+  await archiveWrite(site, async () => {
+    const archive = await archived();
+    const ids = clear(archive.map((entry) => entry.item));
+    if (ids.length) await writeArchive(site, archive);
+    report(archiveFile(site), ids);
+  });
+  return lines;
+}
 
 // [A filed task waits in Backlog until the owner writes on it](../docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md)
 // Each open task the owner wrote on, or whose planner's round took it back to discussing (its thread's command line),

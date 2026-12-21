@@ -98,7 +98,7 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--clear-next')).code, 0);
   const { lane_at, closed_at, review_since: _r, handed_over_at: _o, held_at: _h, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
   assert.equal(closed_at, lane_at);
-  assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }], todo_phase: 'ready' });
+  assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }] });
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'audit', '--blocked')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--phase', 'shipped')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--pr', 'abc')).code, 1);

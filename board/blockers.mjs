@@ -10,12 +10,13 @@ import { builtCards } from './snapshot.mjs';
 import { appendCommand, appendStatus, blockEnded, cardName, depKey, loadItem, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
 
 // docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
-// → a "related ready: <key>" line for each open Todo task, ready or staged, that key relates to, blocks or is blocked
-// by: their briefs may need what key's close changed, which the orchestrator updates. From the stored relations.
-export async function nearby(site, key) {
+// → a "related ready: <key>" line for each open Todo task, ready or staged, that key relates to, blocks or was blocked
+// by (waitedOn, which its close cleared): their briefs may need what key's close changed, which the orchestrator
+// updates. From the stored relations.
+export async function nearby(site, key, waitedOn) {
   const cards = await builtCards(site);
   const card = cards.get(key);
-  const near = new Set([...card.related.map((c) => c.key), ...card.blocks.map((c) => c.key), ...card.blockers.filter((b) => !b.url).map((b) => b.key)]);
+  const near = new Set([...card.related.map((c) => c.key), ...card.blocks.map((c) => c.key), ...waitedOn]);
   return [...near].filter((k) => cards.get(k)?.lane === 'todo' && !cards.get(k).finished && ['ready', 'staging'].includes(cards.get(k).storedPhase)).sort().map((k) => `related ready: ${k}`);
 }
 
@@ -30,6 +31,14 @@ export function setDeps(item, slug, { list, ended }) {
   if (Object.keys(ended).length) item.deps_ended = ended; else delete item.deps_ended;
   const now = list.map((d) => nameOf(slug, d));
   return { added: now.filter((d) => !was.includes(d)), removed: was.filter((d) => !now.includes(d)) };
+}
+
+// [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)
+// Takes item's ready and staged state and every blocker off it, for the caller to write. No blocker lines: a task
+// that is Done waits on nothing.
+export function clearReady(item) {
+  for (const field of ['todo_phase', 'ready_at', 'staged_at', 'blocked_until', 'block_reason']) delete item[field];
+  setDeps(item, '', { list: [], ended: {} });
 }
 
 // The lines of a change setDeps made to card key: a Blocked by or Removed blocker line on key for each blocker, and, for

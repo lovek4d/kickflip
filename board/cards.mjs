@@ -47,7 +47,7 @@ import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, 
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
-import { setDeps, announceBlockers, moveWaiters, nearby } from './blockers.mjs';
+import { setDeps, announceBlockers, moveWaiters, nearby, clearReady } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, planPath } from './questions.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
@@ -655,8 +655,8 @@ export async function checkAsk(site, eventId, name = '--from-ask') {
 }
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-// A card's stored lane (todo, progress, review, done), written only here, with lane_at. A move to Done writes closed_at
-// and drops the briefs still owed; one out of it writes reopened_at, which the next close clears.
+// A card's stored lane (todo, progress, review, done), written only here, with lane_at. A move to Done writes closed_at,
+// drops the briefs owed and clears the ready state; one out of it writes reopened_at, which the next close clears.
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md: its phase is written with the lane (setPhase), the one given, else:
 // back in Todo the phase it left (todo_phase), staying there its own, a build's start reading, a close merged when a PR
 // of its merged or it landed (landed), else closed; In Review's waits for the settle pass (domain.mjs movesOf).
@@ -669,7 +669,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   setPhase(item, to, phase);
   item.lane = to;
   item.lane_at = now;
-  if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; delete item.nothing_landed_at; dropOwed(item); }
+  if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; delete item.nothing_landed_at; dropOwed(item); clearReady(item); }
   else if (from === 'done') { item.reopened_at = now; delete item.owner_closed; }
   markRework(item, from, to);
   return from;
@@ -719,7 +719,7 @@ export async function shownCard(site, key) {
   await loadItem(site, key);
   return (await builtCards(site)).get(key);
 }
-// The keys of the open cards the board draws: not finished (domain.mjs workItem's finished).
+// The keys of the open cards the board draws: unfinished (domain.mjs workItem's finished).
 export const openKeys = async (site) => new Set([...(await builtCards(site)).values()].filter((c) => !c.finished).map((c) => c.key));
 // Whether the card has left Todo: it is stored in another lane. A command writing the card's stored lane reads it; a
 // guard on the lane reads shownCard.
@@ -884,7 +884,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (ask) await refuseFiled(site, ask, key);
   if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
   const { source, itemFile, item } = await loadItem(site, key);
-  // The card as the board draws it before this write: the guards read its lane, blockedBy and finished.
+  // The card as drawn before this write, for the guards.
   const shown = await shownCard(site, key);
   const file = parseKey(key).file;
   const before = { parent: item.parent, deps: depCards(file, item.deps), wasNew: inIntake(item) };
@@ -1139,7 +1139,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     if (!['staging', 'ready'].includes(at)) fail(`${key} reads ${at || 'new'} now, not staging: the owner's Cancel or another change came in while it was being marked ready, so it stays as it is`);
   };
   await writeJSON(source.file, itemFile, { check: phase === 'ready' ? stillStaged : undefined });
-  // The card as the board draws it after this write, for what a block or its end does.
+  // The card as drawn after this write, for what a block or its end does.
   const after = touchesBlock ? await shownCard(site, key) : null;
   const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';
   await writeReply();
@@ -1213,7 +1213,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   }
   if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
   if (done && !split) await closeSplitTicket(site, item, { ...options, repo });
-  return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...(closes ? await nearby(site, key) : []), ...resolved] };
+  return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...(closes ? await nearby(site, key, before.deps) : []), ...resolved] };
 }
 
 // --size and --model, which builder pick reads while the hub's Claude model is Auto: a small card gets Sonnet, and a
