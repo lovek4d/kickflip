@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
+import { joined } from '../hub/bundle.mjs';
 
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const skip = !chromeInstalled;
@@ -37,12 +38,14 @@ const HELPERS = () => {
   w.slideOut = () => sliding(() => w.BoardUI.closeSheet(w.sheet, (_ms, done) => w.sheet.addEventListener('animationend', done, { once: true })));
 };
 const SLOW = 'function slowWork() { busy(400); }\ndocument.querySelector("#slow").addEventListener("click", slowWork);';
+// The slow script as the app loads its own: in the middle of one script, which lists where each of its files starts.
+const BUNDLE = joined('js', [{ name: 'before.js', text: 'window.before = 1;' }, { name: 'slow.js', text: SLOW }, { name: 'after.js', text: 'window.after = 1;' }]);
 const PAGE = `<!doctype html><html data-build="b1"><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/_hub/app/style.css"><style>html { overflow-anchor: auto !important; } body { margin: 0; } #tall { height: 4000px; } #part { height: 200px; overflow-y: auto; } #part div { height: 2000px; }</style></head><body>
 <button id="slow" style="display:block;width:200px;height:60px">Slow</button><div id="part"><div></div></div><div id="top"></div><div id="tall"><p style="padding-top:1500px"><button id="far">Far</button></p></div><input id="field">
 <dialog class="sheet" id="readerSheet"><h2>Sheet</h2></dialog>
 <script src="/_hub/app/ui-icon-text.js"></script><script src="/_hub/app/ui-requests.js"></script><script src="/_hub/app/ui.js"></script><script src="/_hub/app/ui-sheet.js"></script><script src="/_hub/app/jank.js"></script>
-<script>(${HELPERS})();</script><script src="/_hub/app/slow.js"></script></body></html>`;
+<script>(${HELPERS})();</script><script src="/_hub/app/bundle.js"></script></body></html>`;
 
 // The app's own page on the board /orch/, no board server behind it, its build telling its posts from the other page's.
 const APP = fs.readFileSync(path.join(pub, 'app.html'), 'utf8').replace('{{build}}', 'app')
@@ -68,7 +71,7 @@ before(async () => {
     }
     if (req.url === '/orch/') { res.setHeader('content-type', 'text/html'); res.end(APP); return; }
     if (req.url === '/') { res.setHeader('content-type', 'text/html'); res.end(PAGE); return; }
-    if (name === 'slow.js') { res.setHeader('content-type', 'text/javascript'); res.end(SLOW); return; }
+    if (name === 'bundle.js') { res.setHeader('content-type', 'text/javascript'); res.end(BUNDLE); return; }
     const file = name === 'claude.js' ? fileURLToPath(new URL('../starter/public/claude.js', import.meta.url)) : path.join(pub, name);
     if (!fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
     res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
@@ -171,7 +174,7 @@ test('a jump after a tap keeps what was going on: the open sheet, its slide and 
 
 test('a slow tap counts once, and the freeze behind it names its script', { skip }, () => recording(async ({ run, touch, seen }) => {
   // The click and the frame its script froze: on a busy host the press before it, or a frame of the load, is slow too.
-  const reported = run(`new Promise((resolve) => { const got = new Set(); const look = (list) => { for (const e of list.getEntries()) if (e.name === 'click' || e.scripts?.some((s) => s.sourceURL.endsWith('/slow.js'))) got.add(e.entryType); if (got.size === 2) resolve(true); };
+  const reported = run(`new Promise((resolve) => { const got = new Set(); const look = (list) => { for (const e of list.getEntries()) if (e.name === 'click' || e.scripts?.some((s) => s.sourceURL.endsWith('/bundle.js'))) got.add(e.entryType); if (got.size === 2) resolve(true); };
     new PerformanceObserver(look).observe({ type: 'event', durationThreshold: 200 }); new PerformanceObserver(look).observe({ type: 'long-animation-frame' }); })`);
   await touch('touchStart', [100, 30]);
   await touch('touchEnd');

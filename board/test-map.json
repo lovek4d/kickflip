@@ -32,6 +32,11 @@
       "starter/public/",
       "shared/colors.css"
     ],
+    "hub/bundle.mjs": [
+      "board/public/",
+      "starter/public/claude.js",
+      "shared/colors.css"
+    ],
     "hub/shell.mjs": [
       "board/public/",
       "shared/colors.css",

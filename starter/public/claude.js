@@ -71,5 +71,6 @@ window.ClaudeSite = (function () {
   }
 
   const src = (document.currentScript && document.currentScript.src) || location.href;
-  return site(src.replace(/\/claude\.js(?:[?#].*)?$/, ''));
+  // The app loads this file inside its one script, bundle.js.
+  return site(src.replace(/\/(?:claude|bundle)\.js(?:[?#].*)?$/, ''));
 })();

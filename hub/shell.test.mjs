@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { pageOf, versionAppAssets } from './shell.mjs';
+import { pageOf } from './shell.mjs';
 import { hubStream } from './stream.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -73,12 +73,6 @@ test("the hub serves the shell for a page load of exactly the URLs the app's rou
     const routed = mounted(viewOf(`https://mac.ts.net${p}`, { boards, base: 'https://mac.ts.net/' }));
     assert.equal(pageOf({ pathname: p, dest: 'document', sites }) === 'shell', routed, p);
   }
-});
-
-test("the shell's /_hub/app/ links name each file's version, and a file with none keeps its plain link", () => {
-  const html = '<link rel="stylesheet" href="/_hub/app/style.css"><script src="/_hub/app/app.js"></script><script src="/_hub/app/gone.js"></script><link href="colors.css">';
-  assert.equal(versionAppAssets(html, (f) => (f === 'gone.js' ? null : `v-${f}`)),
-    '<link rel="stylesheet" href="/_hub/app/style.css?v=v-style.css"><script src="/_hub/app/app.js?v=v-app.js"></script><script src="/_hub/app/gone.js"></script><link href="colors.css">');
 });
 
 function fakeBoard(port = 0) {

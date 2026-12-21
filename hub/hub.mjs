@@ -4,8 +4,9 @@
 //                     the most waiting; a browser's page load of any site's page, such as /<route>/,
 //                     /<route>/settings.html or /learn/, gets the shell too (shell.mjs pageOf)
 //                     (docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md)
-//   /_hub/app/<file>  the shell's scripts and CSS, read from ../board/public then ../starter/public on each request;
-//                     ?v=<version> caches for a year
+//   /_hub/app/bundle.js, bundle.css
+//                     the shell's scripts and CSS in one file each (bundle.mjs); ?v=<version> caches for a year
+//   /_hub/app/<file>  one of them, read from ../board/public then ../starter/public
 //   /_hub/stream      the shell's one event stream: `change {route}` for each board's change signal and `sidebar` with
 //                     /_hub/sidebar.json's data when it changes (stream.mjs)
 //   /_hub/, /_hub/settings, /_hub/settings/polling
@@ -77,7 +78,7 @@
 //                     the Home Screen app and its service worker (scope /), which shows pushes and keeps the shell
 //                     and its files to open while the host can't be reached; the shell's response carries
 //                     X-App-Shell: 1, and a request with X-App-Shell: 1 is a page load (shell.mjs destOf)
-//   /_hub/colors.css  ../shared/colors.css, the colours the shell and the down page link; ?v=colorsVersion() caches for a year
+//   /_hub/colors.css  ../shared/colors.css, the colours, which the down page links; ?v=colorsVersion() caches for a year
 //   /_hub/kickflip.png the header's image and every page's tab icon (/favicon.ico redirects to it), and /_hub/hub.css the down page's CSS, read from ../board/public
 //   /_hub/push/key    GET the VAPID public key; /_hub/push/subscribe (→ {count, id}), /_hub/push/forget ({id}, from a Remove in Integrations), /_hub/push/unsubscribe ({endpoint}, from a
 //                     page whose device lost that subscription) and /_hub/push/test take POSTs from the hub views (push.mjs);
@@ -284,7 +285,8 @@ import { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard 
 import { renameBoard, renameCheck } from './rename-board.mjs';
 import { restartBoard, restartable } from './restart-board.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
-import { BOARD_PUBLIC, appFile, colorsVersion, destOf, fileVersion, pageOf, shellHtml } from './shell.mjs';
+import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
+import { colorsVersion, destOf, pageOf, shellHtml } from './shell.mjs';
 import { hubStream } from './stream.mjs';
 import { usageReader, checkUsagePause, contextReading } from './usage.mjs';
 import { readUsageGate, setPauseAt, setKeepGoing, setHubPause, boardPausedUntil } from '../shared/usage-gate.mjs';
@@ -329,7 +331,6 @@ import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-ru
 import { audit, boardAudit } from '../shared/audit.mjs';
 
 const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
-const COLORS = path.join(HUB_DIR, '..', 'shared', 'colors.css');
 // The version of the code this process started with; new files on disk run only after a restart.
 const VERSION = JSON.parse(fs.readFileSync(path.join(HUB_DIR, '..', 'package.json'), 'utf8')).version;
 // The Board defaults section's Builders, Orchestrators and Auto settings, and the Capacity section's numbers, each saving
@@ -1582,13 +1583,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       return;
     }
     if (p.startsWith('/_hub/app/')) {
-      const f = appFile(p.slice('/_hub/app/'.length));
-      if (!f) { res.writeHead(404).end(); return; }
-      const ext = path.extname(f);
-      const type = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' }[ext];
-      const cache = url.searchParams.get('v') === fileVersion(f) ? 'public, max-age=31536000, immutable' : 'no-cache';
-      if (ext === '.png') return send(200, type, fs.readFileSync(f), { 'cache-control': cache });
-      return sendText(req, res, 200, { 'content-type': type, 'cache-control': cache }, fs.readFileSync(f));
+      const file = await appAnswer(p.slice('/_hub/app/'.length), { version: url.searchParams.get('v'), accept: req.headers['accept-encoding'] });
+      if (!file) { res.writeHead(404).end(); return; }
+      return send(200, file.type, file.body, file.headers);
     }
     if (p === '/_hub/api/hub') return sendJSON(200, await hubData(req));
     if (p === '/_hub/api/settings') return sendJSON(200, await settingsData());

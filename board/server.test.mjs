@@ -1519,7 +1519,7 @@ test("the board, its Settings, its old questions.html and Notes serve the app sh
     const html = await r.text();
     assert.equal(r.status, 200, p);
     assert.match(r.headers.get('content-type'), /^text\/html/, p);
-    assert.match(html, /<script src="\/_hub\/app\/shell\.js\?v=[^"]+"><\/script>\s*<script>AppShell\.start\(\);<\/script>/, p);
+    assert.match(html, /<script src="\/_hub\/app\/bundle\.js\?v=[^"]+"><\/script>\s*<script>AppShell\.start\(\);<\/script>/, p);
     assert.match(html, /<aside id="sidebar" class="sidebar" aria-label="Boards"><\/aside>/, p);
     assert.match(html, /<script id="sidebarData" type="application\/json">null<\/script>/, p);
     assert.doesNotMatch(html, /\{\{/, p);
@@ -1727,11 +1727,10 @@ test('the stream sends a change, uncompressed, for each write to a thread or a w
   } finally { req.destroy(); }
 });
 
-test('the shell links the shared colors.css, versioned, before the board\'s own sheets, and the board serves it', async () => {
+test("the shell links one stylesheet, and the board serves the shared colors.css its prototypes link, versioned", async () => {
   const html = (await raw('/')).body.toString();
-  const at = (href) => html.search(new RegExp(`href="/_hub/${href}\\?v=`));
-  assert.ok(at('colors.css') >= 0 && at('colors.css') < at('app/base.css'));
-  const v = /href="\/_hub\/colors\.css\?v=([^"]+)"/.exec(html)[1];
+  assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="([^"?]+)\?v=/g)].map((m) => m[1]), ['/_hub/app/bundle.css']);
+  const v = /href="colors\.css\?v=([^"]+)"/.exec((await raw('/log.html')).body.toString())[1];
   const css = await raw(`/colors.css?v=${v}`, { 'accept-encoding': 'identity' });
   assert.equal(css.status, 200);
   assert.match(css.headers['content-type'], /^text\/css/);

@@ -175,8 +175,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     await hub.reconcile();
     assert.ok((await fetch(`${base}/orch/_claude/health`)).ok, 'Orch server is healthy');
     const page = await (await fetch(`${base}/_hub/settings`)).text();
-    assert.match(page, /<script src="\/_hub\/app\/rules-editor\.js\?v=[^"]+"><\/script>/);
-    assert.match(page, /<script src="\/_hub\/app\/view-hub-settings\.js\?v=[^"]+"><\/script>/);
+    assert.match(page, /<script src="\/_hub\/app\/bundle\.js\?v=[^"]+"><\/script>/);
     const hubRules = async () => (await (await fetch(`${base}/_hub/api/settings`)).json()).rules;
     assert.deepEqual(await hubRules(), []);
 

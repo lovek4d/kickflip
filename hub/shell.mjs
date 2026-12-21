@@ -7,14 +7,7 @@
 // it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
-export const BOARD_PUBLIC = path.join(HUB_DIR, '..', 'board', 'public');
-// Where /_hub/app/<file> is read from, first match wins, as the board server reads its own public/ folders.
-const APP_ROOTS = [BOARD_PUBLIC, path.join(HUB_DIR, '..', 'starter', 'public')];
-const COLORS = path.join(HUB_DIR, '..', 'shared', 'colors.css');
+import { COLORS, linkBundles, readPage, sourcesOf, versionOf } from './bundle.mjs';
 
 // A board's pages that are views of the shell, by their path under the board (board/public/router.js).
 export const VIEW_PAGES = new Set(['', 'settings.html', 'questions.html', 'notes.html']);
@@ -43,39 +36,18 @@ export function pageOf({ method = 'GET', pathname = '/', dest, sites = new Set()
   return route !== null && sites.has(route) && isPagePath(m[2]) ? 'shell' : 'forward';
 }
 
-// Each root-absolute /_hub/app/<file> link in the shell gains ?v=<version>, so a pinned file caches for a year and an
-// edit reaches the browser through the shell, which revalidates on every load. versionOf(file) → string | null.
-export function versionAppAssets(html, versionOf) {
-  return html.replace(/\b(src|href)="\/_hub\/app\/([\w.-]+\.(?:js|css))"/g, (m, attr, file) => {
-    const v = versionOf(file);
-    return v ? `${attr}="/_hub/app/${file}?v=${v}"` : m;
-  });
-}
-
-// /_hub/app/<name>'s file, or null.
-export function appFile(name) {
-  if (!/^[\w.-]+\.(?:js|css|png)$/.test(name)) return null;
-  for (const root of APP_ROOTS) { const f = path.join(root, name); try { if (fs.statSync(f).isFile()) return f; } catch {} }
-  return null;
-}
-export const fileVersion = (f) => { try { const st = fs.statSync(f); return `${Math.floor(st.mtimeMs).toString(36)}-${st.size.toString(36)}`; } catch { return null; } };
 // The version /_hub/colors.css?v= pins for a year.
-export const colorsVersion = () => fileVersion(COLORS) || '0';
+export const colorsVersion = () => { const st = fs.statSync(COLORS); return `${Math.floor(st.mtimeMs).toString(36)}-${st.size.toString(36)}`; };
 
-// app.html, read on each call so an edit is live on the next load, with its /_hub/app/ links versioned. sidebar is the
-// sidebar's rows and sidebarData their data as JSON for a script; a server with neither leaves the sidebar empty, and
-// shell.js fetches /_hub/sidebar.json. touchIcon is the Home Screen icon's URL. The page's build hashes every linked
-// file's version, so an edit to any of them changes it; a board's saved copy paints only under the build that saved it
-// (board/public/ui-snapshot.js).
+// app.html, read on each call so an edit is live on the next load, with its scripts and stylesheets linked as the two
+// bundles (bundle.mjs), each by its version. sidebar is the sidebar's rows and sidebarData their data as JSON for a
+// script; a server with neither leaves the sidebar empty, and shell.js fetches /_hub/sidebar.json. touchIcon is the Home
+// Screen icon's URL. The page's build hashes both versions, so an edit to any file changes it; jank records carry it
+// (board/public/jank.js).
 export function shellHtml({ sidebar = '', sidebarData = 'null', touchIcon = '/_hub/icon-180.png' } = {}) {
-  const versions = [];
-  const html = versionAppAssets(fs.readFileSync(path.join(BOARD_PUBLIC, 'app.html'), 'utf8'), (name) => {
-    const f = appFile(name);
-    const v = f && fileVersion(f);
-    versions.push(`${name} ${v}`);
-    return v;
-  });
-  const build = crypto.createHash('sha1').update(versions.join('\n')).digest('base64url').slice(0, 16);
-  const fill = { sidebar, sidebarData, touchIcon, colorsVersion: colorsVersion(), build };
-  return html.replace(/\{\{(sidebar|sidebarData|touchIcon|colorsVersion|build)\}\}/g, (_, k) => fill[k]);
+  const page = readPage();
+  const versions = { js: versionOf(sourcesOf('js', page)), css: versionOf(sourcesOf('css', page)) };
+  const build = crypto.createHash('sha1').update(`${versions.js} ${versions.css}`).digest('base64url').slice(0, 16);
+  const fill = { sidebar, sidebarData, touchIcon, build };
+  return linkBundles(page, versions).replace(/\{\{(sidebar|sidebarData|touchIcon|build)\}\}/g, (_, k) => fill[k]);
 }

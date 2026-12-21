@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { transform } from 'esbuild';
+import { minified as bundled, sourcesOf } from '../hub/bundle.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -33,4 +34,7 @@ for (const { path: file } of files) {
   }
   await fs.chmod(target, mode);
 }
+// The installed package has no esbuild, so its page's bundles ship ready-made (hub/bundle.mjs SHIPPED).
+await fs.mkdir(path.join(dist, 'hub/bundle'));
+for (const kind of /** @type {const} */ (['js', 'css'])) await fs.writeFile(path.join(dist, 'hub/bundle', `bundle.${kind}`), await bundled(kind, sourcesOf(kind)));
 console.log(`${files.length} files, ${minified} minified: ${dist}`);
