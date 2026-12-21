@@ -316,7 +316,6 @@ import { hubService } from '../shared/service.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
-import { pollsPage } from './polls-page.mjs';
 import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
 import { slackState } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
@@ -1471,8 +1470,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     if (await presenceRoute(req, res, p)) return;
-    // The Polls page (polls-page.mjs), a page of its own the hub settings' Polls row links, outside the app shell.
-    if (p === '/_hub/polls' && req.method === 'GET') return send(200, 'text/html; charset=utf-8', `${head('Polls')}${pollsPage()}</main></body></html>`);
     if (p === '/_hub/repos' && req.method === 'GET') {
       try { const manifest = loadManifest(); return sendJSON(200, { ...await repos.list(manifest, { fresh: url.searchParams.get('fresh') === '1' }), recent: recentSources(manifest) }); }
       catch (e) { return sendJSON(e.status || 502, { error: e.message }); }

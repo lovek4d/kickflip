@@ -289,8 +289,6 @@ const CEILINGS = {
   'shared/machine-gate.test.mjs': 21,
   'shared/owner-check.mjs': 1,
   'shared/owner-check.test.mjs': 4,
-  'shared/polls.mjs': 4,
-  'shared/polls.test.mjs': 4,
   'shared/refs.mjs': 1,
   'shared/refs.test.mjs': 1,
   'shared/retention.mjs': 9,

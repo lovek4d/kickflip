@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { POLLS, GROUPS, CLOCKS, cadenceOf, spanWords, dueOn } from './polls.mjs';
+import { POLLS, CLOCKS, dueOn } from './polls.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isCode = (f) => /\.(mjs|js|html)$/.test(f) && !/\.test\.mjs$/.test(f) && !f.includes('node_modules');
 // hub/, board/ and tickets/ with every folder under them, board/public/ and board/bin/ among them.
-const files = () => ['hub', 'board', 'tickets'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).filter(isCode).map((f) => path.join(dir, f)));
+const files = () => ['hub', 'board', 'tickets'].flatMap((dir) => /** @type {string[]} */ (fs.readdirSync(path.join(ROOT, dir), { recursive: true })).filter(isCode).map((f) => path.join(dir, f)));
 const TAG = /poll: ([\w-]+)/;
 // A repeating timer: setInterval, or B.every, a board page's own (board/public/app.js).
 const TIMER = /\bsetInterval\(|\bB\.every\(/;
@@ -35,14 +35,11 @@ test("every registry entry's file names it, once", () => {
   assert.deepEqual(missing, []);
 });
 
-test('entries are unique, each in a known group, run somewhere known, with a period', () => {
+test('entries are unique, and hold only their id and file, with a clock job’s clock and ticks', () => {
   assert.equal(new Set(POLLS.map((p) => p.id)).size, POLLS.length);
-  const groups = new Set(GROUPS.map((g) => g.id));
   for (const p of POLLS) {
-    assert.ok(groups.has(p.group), p.id);
-    assert.ok(['Hub', 'Each board', 'Each open page', 'Hook'].includes(p.runs), p.id);
-    assert.ok(Number.isInteger(p.every) && p.every > 0, p.id);
-    if (p.clock) assert.equal(p.every, CLOCKS[p.clock] * p.times, p.id);
+    assert.deepEqual(Object.keys(p).sort(), p.clock ? ['clock', 'id', 'times', 'where'] : ['id', 'where'], p.id);
+    if (p.clock) assert.ok(p.clock in CLOCKS && Number.isInteger(p.times) && p.times > 0, p.id);
   }
 });
 
@@ -53,28 +50,7 @@ test('the hub runs on one 15 s clock, each job every so many of its ticks', () =
   assert.deepEqual(jobs('quarter', 2), ['hung-check', 'linear-comments', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
   assert.deepEqual(jobs('quarter', 4), ['hung-check', 'linear-comments', 'move-boards', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
   assert.deepEqual(jobs('quarter', 60), ['hung-check', 'linear-comments', 'move-boards', 'nightly-suite', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
+  assert.ok(jobs('quarter', 5760).includes('leftovers-sweep'), 'the sweep runs once a day');
+  assert.ok(!jobs('quarter', 5759).includes('leftovers-sweep'));
   assert.equal(POLLS.some((p) => p.id === 'stream-reconnect'), false, 'the stream reconnects on the reconcile job');
-});
-
-test('a cadence reads as words, with a clock job’s ticks when it waits more than one', () => {
-  assert.deepEqual([250, 1000, 15_000, 60_000, 15 * 60_000, 86_400_000].map(spanWords), ['250 ms', '1 s', '15 s', '1 min', '15 min', '1 day']);
-  const of = (id) => cadenceOf(POLLS.find((p) => p.id === id));
-  assert.equal(of('tick'), 'every 15 s');
-  assert.equal(of('reconcile'), 'every 15 s');
-  assert.equal(of('nightly-suite'), 'every 15 min (60 × 15 s)');
-  assert.equal(of('leftovers-sweep'), 'every 1 day (5760 × 15 s)');
-  assert.equal(of('down-check'), 'every 15 s');
-  assert.equal(of('review-digest'), 'the nightly time');
-  assert.equal(of('slack-poll'), '1 min');
-});
-
-test('the watcher and the CLI wait loops are in the registry, and a tick’s gates read as checked each tick', () => {
-  const by = (id) => POLLS.find((p) => p.id === id);
-  assert.deepEqual(['watcher-pass', 'board-asks-wait', 'helper-wait', 'builder-asks-wait'].map((id) => [by(id).every, by(id).where]),
-    [[2000, 'bin/wait-events.mjs'], [2000, 'board/asks.mjs'], [2000, 'board/helpers.mjs'], [2000, 'board/runs.mjs']]);
-  assert.equal(by('watcher-pass').group, 'sessions');
-  for (const id of ['board-asks-wait', 'helper-wait', 'builder-asks-wait']) assert.equal(by(id).group, 'backoff', id);
-  const steps = Object.fromEntries(by('tick').steps.map((s) => [s.name, s.cadence]));
-  assert.equal(steps['npm update check'], 'checked every 15 s, due every 15 min');
-  assert.equal(steps['Daily wake'], 'checked every 15 s, due once a day, at the nightly time');
 });
