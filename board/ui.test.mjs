@@ -1165,6 +1165,22 @@ test("a thread's Done is the box's second send button, on ⌥↵, never disabled
   assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true, action: { kind: 'close' } }), /^<button type="submit" data-nth="1" class="closes"/);
 });
 
+// docs/adr/2026-12-21-0400-enter-sends-and-shift-enter-adds-a-line.md
+test('with a keyboard Enter presses the first send button and Shift+Enter none; ⌥↵ the second, ⌘↵ and Ctrl+↵ the first', () => {
+  const form = { querySelector: (sel) => Number(/data-nth="(\d)"/.exec(sel)[1]) };
+  const press = (ev) => ui.keyedSend({ key: 'Enter', ...ev }, form);
+  const all = () => [{}, { shiftKey: true }, { altKey: true }, { metaKey: true }, { ctrlKey: true }, { isComposing: true }, { keyCode: 229 }, { repeat: true }].map(press);
+  context.matchMedia = (q) => ({ matches: q === '(hover: hover) and (pointer: fine)' });
+  try {
+    assert.deepEqual(all(), [0, null, 1, 0, 0, null, null, null]);
+    context.matchMedia = () => ({ matches: false });
+    assert.deepEqual(all(), [null, null, 1, 0, 0, null, null, null], 'without a keyboard, Return adds a line');
+  } finally {
+    delete context.matchMedia;
+  }
+  assert.match(ui.sendButton('Reply', 0), /<span class="key-hint" aria-hidden="true">↵<\/span>/);
+});
+
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
 test("the open card's details list ends with Notes, Install and GitHub links in order, omitting links that do not apply; Notes has no summary or button, and a ready card's Implement is filled orange", () => {
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });

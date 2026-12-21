@@ -31,7 +31,7 @@ BoardView.part((B) => {
     B.later(0, () => renderNew(state.board));
   });
 
-  // ⌘↵ and ⌥↵ press a thread reply's send buttons from its box (ui.js keyedSend); the ask's own are new-task.js's.
+  // ↵ and ⌥↵ press a thread reply's send buttons from its box (ui.js keyedSend); the ask's own are new-task.js's.
   B.on(B.root, 'keydown', (ev) => {
     const form = ev.target.tagName === 'TEXTAREA' ? ev.target.closest('form[data-reply]') : null;
     const request = form && BoardUI.keyedRequest(ev, form);

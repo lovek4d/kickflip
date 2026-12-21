@@ -487,7 +487,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
 };
 // docs/adr/2026-11-17-2000-the-questions-sheets-send-is-a-fixed-footer.md
 // The sheet's dialog: the reader sheet's head, the cards scrolling in its body, and under them a footer with the status
-// and Send, flush to the sheet's bottom edge. One form holds the body and the footer, so Send and ⌘↵ submit the cards.
+// and Send, flush to the sheet's bottom edge. One form holds the body and the footer, so Send and ↵ in a note submit the cards.
 BoardQuestionsSheet.markup = (attrs = '') => `<dialog class="sheet reader-sheet questions-sheet"${attrs}>
   <div class="reader-head"><h2>questions</h2><span class="reader-ref"></span><button type="button" class="ghost" data-qs="close" aria-label="Close">✕</button></div>
   <form class="qs-form"><div class="reader-body" tabindex="0"></div>

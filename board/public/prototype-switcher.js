@@ -250,7 +250,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       replaceWith(site.url(`questions.html#${encodeURIComponent(qid)}`));
     }
     text.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.isComposing) return;
+      if (globalThis.BoardUI.sendNth(e) !== 0) return;
       e.preventDefault();
       pick();
     });

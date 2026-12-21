@@ -3973,7 +3973,7 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
     [...g.querySelectorAll('.sc-row')].map((r) => [r.querySelector('.sc-what').firstChild.textContent, [...r.querySelectorAll('kbd')].map((k) => k.textContent).join(' ')])]), [
     ['Anywhere', [['Switch boards and pages', 's s'], ['This help', 'h h'], ['Close', 'Esc']]],
     ['On a board', [['New task', 'n n'], ['Search tasks', 'f f']]],
-    ['Writing', [['Send', '⌘ ↵']]],
+    ['Writing', [['Send', '↵'], ['New line', '⇧ ↵']]],
   ]);
   assert.equal(press('Escape').defaultPrevented, true);
   assert.equal(sheet(), null);
@@ -4316,12 +4316,12 @@ test("a thread's request words show only while its card is in Todo, disabled wit
 });
 
 // docs/adr/2026-11-04-2343-each-text-box-sends-its-intent-from-a-key.md
-test('the New task sheet has two buttons and no Send: Discuss (⌘↵) sends the ask and Implement (⌥↵) sends it with quick: true; Ctrl+↵ stands in for ⌘', async () => {
+test('the New task sheet has two buttons and no Send: Discuss (↵) sends the ask and Implement (⌥↵) sends it with quick: true; ⌘↵ and Ctrl+↵ send as ↵ does', async () => {
   const b = boardOnDom({ board: boardOf([]), threads: {} });
   await b.settle();
   const form = b.root.querySelector('#askForm');
   const buttons = () => [...form.querySelectorAll('button[type="submit"]')].map((el) => [el.dataset.intent, el.textContent]);
-  assert.deepEqual(buttons(), [['quick', 'Implement⌥↵'], ['discuss', 'Discuss⌘↵']]);
+  assert.deepEqual(buttons(), [['quick', 'Implement⌥↵'], ['discuss', 'Discuss↵']]);
   assert.equal(form.querySelector('.ask-seg'), null);
   const send = async (text, submitter) => {
     b.root.querySelector('#askText').value = text;
@@ -4337,6 +4337,11 @@ test('the New task sheet has two buttons and no Send: Discuss (⌘↵) sends the
   const key = (ev) => b.page.fire(box, 'keydown', { key: 'Enter', target: box, ...ev }).defaultPrevented;
   assert.deepEqual([key({ metaKey: true }), key({ ctrlKey: true }), key({ altKey: true }), key({}), key({ shiftKey: true })], [true, true, true, false, false]);
   assert.deepEqual(pressed, ['discuss', 'discuss', 'quick']);
+  // docs/adr/2026-12-21-0400-enter-sends-and-shift-enter-adds-a-line.md
+  const coarse = b.page.win.matchMedia;
+  b.page.win.matchMedia = (q) => Object.assign(coarse(q), { matches: q === '(hover: hover) and (pointer: fine)' });
+  assert.deepEqual([key({}), key({ shiftKey: true })], [true, false]);
+  assert.deepEqual(pressed.slice(3), ['discuss']);
   b.view.unmount();
 });
 
@@ -5091,13 +5096,13 @@ test("Implement shows its line at once and its button is disabled from the tap: 
 
 // docs/adr/2026-11-04-2343-each-text-box-sends-its-intent-from-a-key.md
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-test("a Todo card's thread box has Reply (⌘↵) and Implement (⌥↵), which send the message with intent: 'reply' or 'build'; an In Progress card's has Block (⌥↵) and Reply, and the box follows the card's lane", async () => {
+test("a Todo card's thread box has Reply (↵) and Implement (⌥↵), which send the message with intent: 'reply' or 'build'; an In Progress card's has Block (⌥↵) and Reply, and the box follows the card's lane", async () => {
   const b = boardOnDom({ open: ['w/T1', 'w/P1'], board: boardOf([workCard('T1'), workCard('P1', { lane: 'progress' })]), threads: { 'w/T1': [], 'w/P1': [] } });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
   const buttons = (key) => [...form(key).querySelectorAll('button[type="submit"]')].map((el) => [el.dataset.intent ?? null, el.textContent]);
-  assert.deepEqual(buttons('w/T1'), [['build', 'Implement⌥↵'], ['reply', 'Reply⌘↵']]);
-  assert.deepEqual(buttons('w/P1'), [[null, 'Block⌥↵'], ['reply', 'Reply⌘↵']]);
+  assert.deepEqual(buttons('w/T1'), [['build', 'Implement⌥↵'], ['reply', 'Reply↵']]);
+  assert.deepEqual(buttons('w/P1'), [[null, 'Block⌥↵'], ['reply', 'Reply↵']]);
   const send = async (key, text, intent) => {
     form(key).querySelector('textarea').value = text;
     b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector(intent ? `button[data-intent="${intent}"]` : 'button[type="submit"]') });
@@ -5122,7 +5127,7 @@ test("a Todo card's thread box has Reply (⌘↵) and Implement (⌥↵), which 
   assert.equal(moved.open, false, 'a card that changed lane comes back closed');
   moved.open = true;
   b.page.fire(b.root, 'toggle', { target: moved });
-  assert.deepEqual(buttons('w/T1'), [[null, 'Block⌥↵'], ['reply', 'Reply⌘↵']]);
+  assert.deepEqual(buttons('w/T1'), [[null, 'Block⌥↵'], ['reply', 'Reply↵']]);
   b.view.unmount();
 });
 
@@ -5146,7 +5151,7 @@ test("a thread box's row holds only Grill, Prototype, Visual and Review, with th
 });
 
 // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
-test("Done is in the ticket actions of a work card in every lane, right of Block, and also in an In Review card's thread actions, as Done (⌥↵) then Reply (⌘↵)", async () => {
+test("Done is in the ticket actions of a work card in every lane, right of Block, and also in an In Review card's thread actions, as Done (⌥↵) then Reply (↵)", async () => {
   const cards = [
     workCard('T1', { finishable: true, holdable: true, hasNotes: true }),
     workCard('P1', { lane: 'progress', finishable: true, holdable: true }),
@@ -5160,11 +5165,11 @@ test("Done is in the ticket actions of a work card in every lane, right of Block
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
   const sends = (key) => [...form(key).querySelectorAll('button[type="submit"]')].map((el) => el.textContent);
   const actions = (key) => b.root.querySelector(`details.item[data-key="${key}"] .action-row.workflow`)?.querySelectorAll('a, button').map((el) => el.textContent.trim()) ?? [];
-  assert.deepEqual(sends('w/R1'), ['Done⌥↵', 'Reply⌘↵']);
-  assert.deepEqual(sends('w/S1'), ['Done⌥↵', 'Reply⌘↵']);
-  assert.deepEqual(sends('w/a1'), ['Done⌥↵', 'Reply⌘↵']);
-  assert.deepEqual(sends('w/P1'), ['Block⌥↵', 'Reply⌘↵']);
-  assert.deepEqual(sends('w/T1'), ['Implement⌥↵', 'Reply⌘↵']);
+  assert.deepEqual(sends('w/R1'), ['Done⌥↵', 'Reply↵']);
+  assert.deepEqual(sends('w/S1'), ['Done⌥↵', 'Reply↵']);
+  assert.deepEqual(sends('w/a1'), ['Done⌥↵', 'Reply↵']);
+  assert.deepEqual(sends('w/P1'), ['Block⌥↵', 'Reply↵']);
+  assert.deepEqual(sends('w/T1'), ['Implement⌥↵', 'Reply↵']);
   assert.equal(form('w/R1').querySelector('[data-confirm="finish"]').getAttribute('class'), 'closes');
   assert.equal(form('w/a1').querySelector('[data-confirm="finish"]').getAttribute('class'), 'closes');
   // A card waiting only on Done flags every Done button, in the ticket actions as in the thread actions.
@@ -5197,7 +5202,7 @@ test("Done is in the ticket actions of a work card in every lane, right of Block
   const moved = b.root.querySelector('details.item[data-key="w/P1"]');
   moved.open = true;
   b.page.fire(b.root, 'toggle', { target: moved });
-  assert.deepEqual(sends('w/P1'), ['Done⌥↵', 'Reply⌘↵']);
+  assert.deepEqual(sends('w/P1'), ['Done⌥↵', 'Reply↵']);
   b.view.unmount();
 });
 
@@ -5214,10 +5219,10 @@ test("an In Progress card's quiet Block opens the Block sheet and its orange Unb
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
   const sends = (key) => [...form(key).querySelectorAll('button[type="submit"]')].map((el) => [el.textContent, el.getAttribute('class') || '', el.dataset.confirm ?? el.dataset.intent]);
-  assert.deepEqual(sends('w/P1'), [['Block⌥↵', '', 'hold'], ['Reply⌘↵', 'primary', 'reply']]);
-  assert.deepEqual(sends('w/H1'), [['Unblock⌥↵', 'unblock', 'resume'], ['Reply⌘↵', 'primary', 'reply']]);
-  assert.deepEqual(sends('w/U1'), [['Block⌥↵', '', 'hold'], ['Reply⌘↵', 'primary', 'reply']], 'a usage pause is no block of yours');
-  assert.deepEqual(sends('w/D1'), [['Reopen⌥↵', '', 'reopen'], ['Reply⌘↵', 'primary', 'reply']]);
+  assert.deepEqual(sends('w/P1'), [['Block⌥↵', '', 'hold'], ['Reply↵', 'primary', 'reply']]);
+  assert.deepEqual(sends('w/H1'), [['Unblock⌥↵', 'unblock', 'resume'], ['Reply↵', 'primary', 'reply']]);
+  assert.deepEqual(sends('w/U1'), [['Block⌥↵', '', 'hold'], ['Reply↵', 'primary', 'reply']], 'a usage pause is no block of yours');
+  assert.deepEqual(sends('w/D1'), [['Reopen⌥↵', '', 'reopen'], ['Reply↵', 'primary', 'reply']]);
   b.page.fire(b.root, 'submit', { target: form('w/P1'), submitter: form('w/P1').querySelector('[data-confirm="hold"]') });
   await b.settle();
   assert.equal(b.root.querySelector('#holdSheet').open, true);
@@ -6277,7 +6282,7 @@ test("a thread's Reply and the New task box's buttons never wait: each send show
   form().querySelector('textarea').value = 'Ship it';
   b.page.fire(b.root, 'submit', { target: form(), submitter: send() });
   await b.settle();
-  assert.deepEqual([...waitState(send()), send().textContent], [...IDLE, 'Reply⌘↵']);
+  assert.deepEqual([...waitState(send()), send().textContent], [...IDLE, 'Reply↵']);
   sends.answer();
   await b.settle();
 
@@ -6388,7 +6393,7 @@ test("a stale card's status line is no button, closed or open, and a stalled car
   const b = boardOnDom({ open: ['w/S1'], board: boardOf([stalled]), threads: { 'w/S1': [] } });
   await b.settle();
   const send = b.root.querySelector('form[data-reply="w/S1"] button[data-intent="reply"]');
-  assert.deepEqual([send.textContent, send.classList.contains('resolves')], ['Reply⌘↵', true]);
+  assert.deepEqual([send.textContent, send.classList.contains('resolves')], ['Reply↵', true]);
   await b.change({ board: boardOf([workCard('S1', { lane: 'progress' })]) });
   assert.equal(b.root.querySelector('form[data-reply="w/S1"] button[data-intent="reply"]').classList.contains('resolves'), false);
   b.view.unmount();
@@ -10726,7 +10731,7 @@ test("an answer on the questions sheet with a file still uploading sends once ev
   s.pick('qb');
   boxes.put('q:qb', [boxes.up(shot), boxes.uploading(log)]);
   const sendButton = () => s.sheet().querySelector('#send');
-  assert.deepEqual([sendButton().disabled, sendButton().textContent.replace(/⌘↵|Ctrl\+↵/, '').trim()], [false, 'Send'], 'Send does not wait on an upload');
+  assert.deepEqual([sendButton().disabled, sendButton().textContent.replace(/↵/, '').trim()], [false, 'Send'], 'Send does not wait on an upload');
   s.page.fire(s.sheet(), 'submit', { target: s.sheet().querySelector('form') });
   await s.settle();
   assert.equal(s.sent.length, 0, 'nothing is sent while a file uploads');

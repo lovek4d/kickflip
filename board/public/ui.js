@@ -66,17 +66,25 @@
   // shows it only while the box is empty (its placeholder showing); attach.js pastes the clipboard on a tap.
   const dropZone = (textarea) => `<div class="dz">${textarea}<button type="button" class="paste-chip" data-paste>Paste</button>${attachButton()}<div class="dz-hint" aria-hidden="true">Drop to attach</div></div>`;
   // docs/adr/2026-11-04-2343-each-text-box-sends-its-intent-from-a-key.md
-  // A composer's send buttons: the one with nth 0 presses on ⌘↵ and the one with nth 1, where there is one, on ⌥↵,
-  // wherever each sits in the row (Ctrl+↵ and
-  // Alt+↵ off a Mac), each with its key as a small gray hint that threads.css shows only where there is a keyboard and room.
+  // docs/adr/2026-12-21-0400-enter-sends-and-shift-enter-adds-a-line.md
+  // A composer's send buttons: the one with nth 0 presses on ↵ and the one with nth 1, where there is one, on ⌥↵
+  // (Alt+↵ off a Mac), wherever each sits in the row, each with its key as a small gray hint that threads.css shows only
+  // where there is a keyboard and room.
   // tone is its class: primary for the nth 0 one unless given, as resolves on the Send or Reply that clears Action needed.
   const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
-  const SEND_KEYS = MAC ? ['⌘↵', '⌥↵'] : ['Ctrl+↵', 'Alt+↵'];
+  const SEND_KEYS = ['↵', MAC ? '⌥↵' : 'Alt+↵'];
   const sendButton = (label, nth, attrs = '', tone = nth === 0 ? 'primary' : '') => `<button type="submit"${tone ? ` class="${tone}"` : ''} data-nth="${nth}"${attrs}>${esc(label)}<span class="key-hint" aria-hidden="true">${SEND_KEYS[nth]}</span></button>`;
+  // Which send button, by nth, an Enter keydown presses, or -1. A plain Enter sends only where there is a keyboard:
+  // elsewhere Return adds a line. Safari reports the Enter that ends an IME composition as keyCode 229.
+  const sendNth = (ev) => {
+    if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return -1;
+    if (ev.metaKey || ev.ctrlKey) return ev.altKey ? -1 : 0;
+    if (ev.altKey) return 1;
+    return !ev.shiftKey && !ev.repeat && globalThis.matchMedia?.('(hover: hover) and (pointer: fine)').matches ? 0 : -1;
+  };
   // The send button an Enter keydown in form's box presses, or null.
   const keyedSend = (ev, form) => {
-    if (ev.key !== 'Enter' || ev.isComposing) return null;
-    const nth = (ev.metaKey || ev.ctrlKey) && !ev.altKey ? 0 : ev.altKey && !ev.metaKey && !ev.ctrlKey ? 1 : -1;
+    const nth = sendNth(ev);
     return nth < 0 ? null : form.querySelector(`button[type="submit"][data-nth="${nth}"]`);
   };
   const icon = (body, size = 18, attrs = '') => `<svg${attrs} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -565,6 +573,6 @@
     ...globalThis.BoardUI,
     LINK_ARROW, escText,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
-    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
+    attachments, attachButton, dropZone, sendButton, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };
 })();

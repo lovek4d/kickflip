@@ -17,3 +17,5 @@ Considered:
 **Order on screen (#299).** The pair is drawn Quick build / Implement on the left and Discuss / Reply on the right, each keeping its colour and its key. `sendButton` marks a button with its `nth` (`data-nth`), and `keyedSend` presses the button by that mark, not by its place in the row.
 
 Superseded in part by [threads say Reply, with Hold, Resume and Reopen beside it](2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md): every thread box's first button is Reply, carrying `intent: 'reply'`; no box is a lone Send.
+
+**Keys.** [Enter sends and Shift+Enter adds a line](2026-12-21-0400-enter-sends-and-shift-enter-adds-a-line.md): the first button is on ↵, and ⌘↵ still presses it.

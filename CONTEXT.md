@@ -844,7 +844,7 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `app-lanes.js` | Lanes, each a plain list of its tasks, narrowed by the search and the **chain**, Done's and Asks' Show more and the Done archive's paging, and the reviews lane |
 | `new-task.js` | The + button, its new-task sheet and press-n-twice shortcut, on every page of a board |
 | `app-search.js` | The **board search**: the bar its magnifier, ff or / opens, the words it narrows the board to, Enter's top match, Esc and ×; and the **chain** a task's Linked narrows the board to, and the tag a chip does, until its × or Esc |
-| `app-asks.js` | The New strip above the lanes, with edit and delete for an ask not yet ingested and Dismiss for one that is, and ⌘↵ in a thread box |
+| `app-asks.js` | The New strip above the lanes, with edit and delete for an ask not yet ingested and Dismiss for one that is, and ↵ in a thread box |
 | `app-pane.js` | From 900px the **pane** beside the lanes, the surface every sheet opens into until it is collapsed, and with none open its landing of **board filter** chips; the header's pane toggle; `focusQuestion`, where a questions URL lands at every width |
 | `ui-prompts.js` | A pending prompt's Needs you line: its details, Allow once, Always allow and Deny, or a question's options, Skip and Send |
 | `prompts.js` | `PromptAnswers`, answering pending prompts from their lines on the hub page and a board's prompt strip: which taps send at once, Always allow's confirmation, and the picks a Send waits on |

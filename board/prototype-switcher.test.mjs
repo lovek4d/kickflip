@@ -157,12 +157,13 @@ function prototypePage(url, { framed = false, inSheet = false, owner, resolved =
     for (const l of listeners.filter((x) => x.target === pill && x.type === 'click')) l.fn({ target: { closest: () => ({ dataset: { ps: 'pick' } }) } });
     await settle();
   };
-  const enter = async () => {
+  const enter = async (/** @type {{ metaKey?: boolean, shiftKey?: boolean }} */ ev = { metaKey: true }) => {
     await settle();
-    for (const l of listeners.filter((x) => x.target === part('.ps-text') && x.type === 'keydown')) l.fn({ key: 'Enter', metaKey: true, preventDefault() {} });
+    for (const l of listeners.filter((x) => x.target === part('.ps-text') && x.type === 'keydown')) l.fn({ key: 'Enter', preventDefault() {}, ...ev });
     await settle();
   };
-  return { pick, enter, settle, pillName: () => /<span class="ps-name"[^>]*>([^<]*)</.exec(part('.ps-pill')?.innerHTML || '')?.[1], pill: () => part('.ps-pill')?.innerHTML || '',
+  const withKeyboard = () => { win.matchMedia = (q) => ({ matches: q === '(hover: hover) and (pointer: fine)' }); };
+  return { pick, enter, withKeyboard, settle,pillName: () => /<span class="ps-name"[^>]*>([^<]*)</.exec(part('.ps-pill')?.innerHTML || '')?.[1], pill: () => part('.ps-pill')?.innerHTML || '',
     typeNote: (v) => { part('.ps-text').value = v; }, noteBox: () => part('.ps-text')?.value, noteHidden: () => part('.ps-text')?.hidden, draft: (id) => { const d = saved.findLast((s) => s.id === 'q:' + id); return d ? { choice: d.choice, note: d.text } : null; },
     sent, moves, loaded, styles, rendered, classes, controls, replacements, take: mounted.take, fetches: () => fetches, asked, backs: () => backs, listeners };
 }
@@ -194,7 +195,7 @@ test('the viewer keeps a drafted note and its pick, and Choose this drafts the n
 });
 
 // docs/adr/2026-12-04-1423-the-prototype-viewers-picked-button-sends-a-note-for-the-pick.md
-test('Picked drafts the picked take with the note typed above it and returns to its question, by click or ⌘/Ctrl+Enter in the note', async () => {
+test('Picked drafts the picked take with the note typed above it and returns to its question, by click, ⌘/Ctrl+Enter or, with a keyboard, Enter in the note', async () => {
   const owner = [{ ...answered('A'), topic: 'item:w/A1' }];
   const there = [['load', 'https://mac.ts.net/orch/questions.html#q1']];
   const clicked = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner });
@@ -211,6 +212,15 @@ test('Picked drafts the picked take with the note typed above it and returns to 
   await keyed.enter();
   assert.deepEqual(keyed.draft('q1'), { choice: 'A', note: 'By keyboard' });
   assert.deepEqual(plain(keyed.moves), there);
+
+  const entered = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner });
+  await entered.settle();
+  entered.withKeyboard();
+  entered.typeNote('Two lines');
+  await entered.enter({ shiftKey: true });
+  assert.deepEqual(plain(entered.moves), []);
+  await entered.enter({});
+  assert.deepEqual(entered.draft('q1'), { choice: 'A', note: 'Two lines' });
 });
 
 test('Picked with no note only goes back, and emptying a drafted note drafts it empty', async () => {

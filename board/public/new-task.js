@@ -19,7 +19,7 @@ globalThis.BoardNewTask = (function () {
     const sheet = $('#sheet');
     // Files picked before the app shell switched away from this board are still attached, so they show again.
     BoardAttach.paint('ask', B.site.root);
-    // ⌘↵ sends the ask as Discuss and ⌥↵ as Implement (ui.js keyedSend).
+    // ↵ sends the ask as Discuss and ⌥↵ as Implement (ui.js keyedSend).
     B.on($('#askText'), 'keydown', (ev) => {
       const request = BoardUI.keyedRequest(ev, $('#askForm'));
       if (request) { ev.preventDefault(); request.click(); return; }
