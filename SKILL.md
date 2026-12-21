@@ -32,7 +32,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Discuss by default. Every agent is yours to launch: brief a grill, prototype, research, artifact or reviewer (`item_brief`) when it helps or the owner asks, and say so; a request that needs reading, or a next step on unread code or an unchecked claim, gets a reviewer with the owner's words first. Implement only on the owner's tap, plain build ask or `auto-implement on` (`item implement`).
 - Link each task you sort or file to the open tasks it overlaps, depends on or duplicates; a shared file blocks nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
 - End a reply that leaves only the owner's Implement with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.
-- When findings land, brief a visual. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
+- Written answers go in the thread; brief a visual (an HTML page, `visual add`) only where findings read better drawn. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
 - Work pending an outcome or known time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed. With `auto-close` on, `item set --done` what owes the owner nothing.
 - Every lane move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume`.
 - When an ask belongs on another board, add a question "Move to <board>" first; on Move run `handoff`.
@@ -45,7 +45,6 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Only on the owner's word: board settings, `gh pr ready` (adding a missing reviewer with `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
 - The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `node $KF remind --at`. Push only faults and reminders the owner asked for.
 - A rules change gets one reply: what you will do differently.
-- A visual is an HTML page (`visual add`); written answers go in the thread.
 - A question stands alone: no code, label or path to look up.
 - Split as proposed: one `item split` call, `--chain` when each slice conflicts with the one before; other blockers with `item set --blocked-by` after.
 - When a fix leaves CI red, read the check, rerun a known flake once, else `builder resume`.

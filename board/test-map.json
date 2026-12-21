@@ -17,6 +17,13 @@
     "board/board-css.mjs": [
       "board/public/log.html"
     ],
+    "board/agent-briefs.mjs": [
+      "board/visual-shell.html"
+    ],
+    "board/visual-shell.test.mjs": [
+      "board/public/",
+      "shared/colors.css"
+    ],
     "board/board-fixture.mjs": [
       "board/bin/"
     ],

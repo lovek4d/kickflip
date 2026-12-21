@@ -1766,7 +1766,7 @@ test("a visual agent's brief has it start as its own agent, read the card and th
   const brief = visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1', text: 'Draw the land queue' });
   for (const want of [
     'ENG-1', 'Make it go', '/s/waves/w/a1.md', `${b} builder start w/A1 --kind visual --agent visual-e1`, 'Draw the land queue',
-    `Copy the visual shell, ${VISUAL_SHELL}`, 'captioned frame', 'natural size', 'no board stylesheet or script', 'no dialog', 'nothing fixed or sticky',
+    `Copy the visual shell, ${VISUAL_SHELL}`, 'captioned frame', 'natural size', "the shell's sample markup and the board's real classes", 'never restyle them', 'No board script', 'no dialog', 'nothing fixed or sticky',
     'Design rules', 'one accent colour', '390px and 1280px', 'scrolls to its end',
     `${b} visual add w/A1 --file`, '--title', `${b} builder done w/A1 --agent visual-e1`, 'CDN', 'Never push',
   ]) assert.ok(brief.includes(want), `the visual brief has ${want}`);

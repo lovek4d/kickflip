@@ -37,10 +37,11 @@ const STAGE = `(document.getElementById('stage')?.innerHTML || '').trim()`;
 const HIDDEN = `[...document.querySelectorAll('#stage *')].map((e) => getComputedStyle(e).display !== 'none' ? null : (e.getAttribute('class') || '').trim().split(/\\s+/).filter(Boolean).map((c) => '.' + c).join('') || e.localName)`;
 const BODY = `(document.body?.innerText || '').trim()`;
 
-// The board server's static roots, minus the hub's, with the stage and the site's own files sandboxed as it serves them.
-function serve(site, proto) {
+// The board server's static roots, minus the hub's, with the page under check, html() at /<page>, and the site's own files
+// sandboxed as it serves them. → {url, close}, url the page's
+async function servePage(site, page, html) {
   const roots = [path.join(site, 'public'), path.join(board, 'public'), path.join(board, '..', 'starter', 'public'), path.join(board, '..', 'shared')];
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     // The hub's own /_hub/ files (hub/hub.mjs), from the folders they live in.
     const icon = /^\/_hub\/(icon-(?:180|192|512)\.png)$/.exec(p);
@@ -49,7 +50,7 @@ function serve(site, proto) {
       return;
     }
     if (['/_hub/kickflip.png', '/_hub/hub.css', '/_hub/colors.css'].includes(p)) p = p.slice('/_hub'.length);
-    if (p === `/${stagePath(proto.topic)}`) { res.writeHead(200, { 'content-type': types['.html'], ...SANDBOX }).end(await prototypeStage(site, proto)); return; }
+    if (p === `/${page}`) { res.writeHead(200, { 'content-type': types['.html'], ...SANDBOX }).end(await html()); return; }
     for (const root of roots) {
       const file = path.resolve(root, `.${p}`);
       if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
@@ -61,6 +62,8 @@ function serve(site, proto) {
     }
     res.writeHead(p === '/favicon.ico' ? 204 : 404).end();
   });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${server.address().port}/${page}`, close: () => server.close() };
 }
 
 const described = (ex) => ex.exception?.description?.split('\n')[0] || ex.text;
@@ -190,10 +193,8 @@ async function checkServedRender(site, proto) {
 export async function checkTakesRender(site, topic) {
   const proto = (await readPrototypes(site)).find((p) => p.topic === topic);
   if (proto.served) return checkServedRender(site, proto);
-  const server = serve(site, proto);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { url, close } = await servePage(site, stagePath(topic), () => prototypeStage(site, proto));
   try {
-    const url = `http://127.0.0.1:${server.address().port}/${stagePath(topic)}`;
     const failures = await withChrome(async (chrome) => {
       const found = [];
       for (const take of proto.takes) {
@@ -207,7 +208,7 @@ export async function checkTakesRender(site, topic) {
       return found;
     });
     if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix the take files and ask again:\n${failures.join('\n')}`);
-  } finally { server.close(); }
+  } finally { close(); }
 }
 
 // docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
@@ -230,17 +231,21 @@ const READS = `(() => {
 })()`;
 
 // Throws a BoardError naming each width and what keeps the visual page at file from reading to its end there, or
-// returns when it scrolls to its end at both widths, opens no dialog and throws nothing.
-export async function checkVisualReads(file) {
-  const url = new URL(`file://${path.resolve(file)}`).href;
-  const failures = await withChrome(async (chrome) => {
-    const found = [];
-    for (const width of WIDTHS) {
-      const problems = await checkTake(chrome, url, width, `(document.body?.innerHTML || '').trim()`);
-      problems.push(...(await chrome.cdp('Runtime.evaluate', { expression: READS, returnByValue: true })).result.value);
-      for (const p of problems) found.push(`at ${width}px: ${p}`);
-    }
-    return found;
-  });
-  if (failures.length) throw new BoardError(`${path.basename(file)} does not read to its end, so it is not placed; fix it and add it again:\n${failures.join('\n')}`);
+// returns when it scrolls to its end at both widths, opens no dialog and throws nothing. It loads from a folder as deep as
+// visual add places it in, so its links to the board's stylesheets answer as they will there
+// (docs/adr/2026-12-21-0505-a-visual-draws-with-the-boards-live-stylesheets.md).
+export async function checkVisualReads(site, file) {
+  const { url, close } = await servePage(site, 'visuals/check/page.html', () => fsp.readFile(file));
+  try {
+    const failures = await withChrome(async (chrome) => {
+      const found = [];
+      for (const width of WIDTHS) {
+        const problems = await checkTake(chrome, url, width, `(document.body?.innerHTML || '').trim()`);
+        problems.push(...(await chrome.cdp('Runtime.evaluate', { expression: READS, returnByValue: true })).result.value);
+        for (const p of problems) found.push(`at ${width}px: ${p}`);
+      }
+      return found;
+    });
+    if (failures.length) throw new BoardError(`${path.basename(file)} does not read to its end, so it is not placed; fix it and add it again:\n${failures.join('\n')}`);
+  } finally { close(); }
 }

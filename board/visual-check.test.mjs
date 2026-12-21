@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sharedChrome } from '../shared/test-helpers.mjs';
-import { boardWith, board, home, site } from './board-fixture.mjs';
+import { boardWith, board, home, site, write } from './board-fixture.mjs';
 import { checkVisualReads } from './render-check.mjs';
 import { VISUAL_SHELL } from './agent-briefs.mjs';
 
@@ -24,19 +24,30 @@ const page = (name, html) => {
 };
 const TALL = '<div style="height:3000px">A tall page</div>';
 
-test('the visual shell reads to its end at 390px and 1280px', { skip }, async () => {
-  await onChrome(() => checkVisualReads(VISUAL_SHELL));
+const reads = (file) => checkVisualReads(site('orch'), file);
+
+test('the visual shell reads to its end at 390px and 1280px, its stylesheets the board\'s own', { skip }, async () => {
+  await onChrome(() => reads(VISUAL_SHELL));
+});
+
+// docs/adr/2026-12-21-0505-a-visual-draws-with-the-boards-live-stylesheets.md
+test('a page is checked where the board will serve it: a file it leaves beside itself, or a stylesheet the board lacks, is refused', { skip }, async () => {
+  write(path.join(home, 'shot.png'), 'not placed with the page');
+  await onChrome(async () => {
+    await assert.rejects(reads(page('beside.html', '<p>A shot</p><img src="shot.png">')), /at 390px: Failed to load resource[^]*shot\.png/);
+    await assert.rejects(reads(page('gone.html', '<link rel="stylesheet" href="../../gone.css"><p>Words</p>')), /at 390px: Failed to load resource[^]*gone\.css/);
+  });
 });
 
 test('a page that cannot scroll, one under an open modal dialog and one wider than a phone are each refused, naming the width', { skip }, async () => {
   await onChrome(async () => {
-    await assert.rejects(checkVisualReads(page('locked.html', `<style>html,body{overflow:hidden}</style>${TALL}`)),
+    await assert.rejects(reads(page('locked.html', `<style>html,body{overflow:hidden}</style>${TALL}`)),
       /locked\.html does not read to its end[^]*at 390px: it does not scroll to its end[^]*at 1280px: it does not scroll to its end/);
-    await assert.rejects(checkVisualReads(page('sheet.html', `${TALL}<dialog id="d">A sheet</dialog><script>d.showModal()</script>`)),
+    await assert.rejects(reads(page('sheet.html', `${TALL}<dialog id="d">A sheet</dialog><script>d.showModal()</script>`)),
       /at 390px: a modal dialog is open over it/);
-    await assert.rejects(checkVisualReads(page('wide.html', '<div style="width:1200px">Wide</div>')), /at 390px: it runs \d+px wider than the screen/);
-    await assert.rejects(checkVisualReads(page('throws.html', `${TALL}<script>null.x</script>`)), /at 390px: TypeError/);
-    await checkVisualReads(page('fine.html', TALL));
+    await assert.rejects(reads(page('wide.html', '<div style="width:1200px">Wide</div>')), /at 390px: it runs \d+px wider than the screen/);
+    await assert.rejects(reads(page('throws.html', `${TALL}<script>null.x</script>`)), /at 390px: TypeError/);
+    await reads(page('fine.html', TALL));
   });
 });
 

@@ -1619,6 +1619,22 @@ test("a take-file round's stage and every file of the site's own public/ come sa
   }
 });
 
+// docs/adr/2026-12-21-0505-a-visual-draws-with-the-boards-live-stylesheets.md
+test("a visual made from the shell links each of the board's stylesheets by its version, and each is served to it", async () => {
+  const dir = path.join(site, 'public', 'visuals', 'P2');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(new URL('./visual-shell.html', import.meta.url), path.join(dir, 'shell.html'));
+  try {
+    const html = (await raw('/visuals/P2/shell.html')).body.toString();
+    const hrefs = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(hrefs.some((href) => href.startsWith('../../cards.css?v=')), hrefs.join(' '));
+    for (const href of hrefs) {
+      const css = await raw(new URL(href, `${base}/visuals/P2/shell.html`).href.slice(base.length));
+      assert.deepEqual([css.status, /immutable/.test(css.headers['cache-control'])], [200, true], href);
+    }
+  } finally { fs.rmSync(path.join(site, 'public', 'visuals'), { recursive: true }); }
+});
+
 // A board started on a symlink to its site folder, as one whose site lives under another folder is.
 test("a board started through a symlink to its site folder still sends its take modules and pages sandboxed", async () => {
   const dir = tempDir('board-symlink-');

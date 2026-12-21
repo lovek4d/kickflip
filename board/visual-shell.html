@@ -1,28 +1,37 @@
 <!doctype html>
 <!--
-  The visual page shell (board/headless.mjs visualBrief). A visual agent copies this file, keeps its <style>
+  The visual page shell (board/agent-briefs.mjs visualBrief). An agent copies this file, keeps its <link>s and its <style>
   block whole, and fills the header and the frames. One frame draws one screen or one diagram at its natural size; a
-  frame wider than the screen scrolls inside itself, never the page. The board's own styles a frame needs are copied
-  into the frame's scoped block, selectors prefixed with its .frame-body, and only the rules the frame draws: no board
-  stylesheet, no board script, no dialog, nothing fixed or sticky, no overflow hidden on html or body.
+  frame wider than the screen scrolls inside itself, never the page.
+
+  The links are the board's own live stylesheets, from the folder the board serves them in. A board screen is the board's
+  real markup with its real classes, and gets no CSS of its own: copy it from "Board pieces to copy" below, and read any
+  other piece in public/ui-*.js beside this file. Draw a sheet as <section class="sheet">, never a dialog. Take out the
+  pieces you don't use.
+
+  A screen of another app goes in <div><template shadowrootmode="open">its markup and only the CSS rules it draws</template></div>
+  inside its frame, so the board's styles don't reach it. A table goes in <div class="table-wrap">.
+
+  Colours are the board's variables (shared/colors.css): var(--text), var(--muted), var(--bg), var(--panel), var(--line),
+  var(--chip) and var(--accent). Images, CSS and script are inline. No board script, no dialog, nothing fixed or sticky,
+  no overflow hidden on html or body.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What this visual shows</title>
+<link rel="stylesheet" href="../../colors.css">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../../cards.css">
+<link rel="stylesheet" href="../../threads.css">
+<link rel="stylesheet" href="../../sheets.css">
+<link rel="stylesheet" href="../../questions.css">
+<link rel="stylesheet" href="../../page.css">
+<link rel="stylesheet" href="../../sidebar.css">
 <style>
-:root {
-  color-scheme: light dark;
-  --bg: #fbfbfa; --surface: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e3e3e0; --accent: #c2410c; --code: #f3f3f1;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #161615; --surface: #1f1f1e; --fg: #ececea; --muted: #a1a19c; --line: #34342f; --accent: #fb923c; --code: #262624; }
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; }
-body { background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+/* The page around the frames. Each rule names a piece of this page, so none restyles the board markup in a frame. */
+main.visual { max-width: 960px; padding: 32px 20px 64px; font-size: 16px; line-height: 1.6; }
 header.decided { margin-bottom: 32px; }
 header.decided .kicker { font-size: 13px; letter-spacing: .02em; color: var(--muted); margin: 0 0 6px; }
 header.decided h1 { font-size: 28px; line-height: 1.2; font-weight: 650; margin: 0 0 12px; text-wrap: balance; }
@@ -30,22 +39,27 @@ header.decided p { margin: 0; color: var(--muted); max-width: 68ch; }
 section.part { margin: 40px 0 0; }
 section.part > h2 { font-size: 19px; font-weight: 600; margin: 0 0 8px; }
 section.part > p { margin: 0 0 16px; max-width: 68ch; }
-figure.frame { margin: 0 0 28px; }
-figure.frame .frame-body { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
+figure.frame { margin: 0 0 28px; min-width: 0; }
 figure.frame figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; max-width: 68ch; }
-figure.frame figcaption b { color: var(--fg); font-weight: 600; }
+figure.frame figcaption b { color: var(--text); font-weight: 600; }
 .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 24px; }
-img, svg, video, canvas { max-width: 100%; height: auto; }
-code { background: var(--code); border-radius: 4px; padding: .1em .35em; font: .9em ui-monospace, Menlo, monospace; }
-table { border-collapse: collapse; width: 100%; font-size: 15px; }
-th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-weight: 600; color: var(--muted); font-size: 13px; }
 .table-wrap { overflow-x: auto; }
-a { color: var(--accent); }
+.table-wrap table { border-collapse: collapse; width: 100%; font-size: 15px; }
+.table-wrap :is(th, td) { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table-wrap th { font-weight: 600; color: var(--muted); font-size: 13px; }
+:is(header.decided, section.part > p, figcaption, .table-wrap) code { background: var(--chip); border-radius: 4px; padding: .1em .35em; font: .9em ui-monospace, Menlo, monospace; }
+/* A frame is the board's ground, with the board's own text size. */
+.frame-body { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; font-size: 14px; line-height: 1.45; }
+.frame-body > :is(img, svg, video, canvas) { max-width: 100%; height: auto; }
+/* The sidebar and a sheet sit in their frame, where the board pins them to the screen's edge. */
+.frame-body :is(.sidebar, .sheet) { position: static; transform: none; visibility: visible; max-height: none; }
+.frame-body .sidebar { width: min(272px, 100%); padding: 8px; }
+/* The board locks the page's own scroll where its lanes scroll themselves (page.css). */
+html:has(.view-board:not([hidden])) { overflow: visible; }
 </style>
 </head>
 <body>
-<main>
+<main class="visual">
   <header class="decided">
     <p class="kicker">Visual · the task's ref</p>
     <h1>What was decided, in one line</h1>
@@ -65,6 +79,68 @@ a { color: var(--accent); }
       </div>
       <figcaption><b>The caption's point.</b> What to notice in this frame.</figcaption>
     </figure>
+  </section>
+
+  <section class="part">
+    <h2>Board pieces to copy</h2>
+    <p>The board's real markup. Copy what a screen needs, put real words in it, and take this section out.</p>
+
+    <figure class="frame">
+      <div class="frame-body">
+        <details class="lane" data-lane="progress" open>
+          <summary><span class="lane-name">In Progress</span><span class="count">1</span></summary>
+          <div class="list">
+            <details class="item">
+              <summary class="work">
+                <span class="status progress"></span>
+                <div class="title-wrap"><div class="ask-actions"><button type="button" class="ghost icon card-more" aria-label="More"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></div><div class="line1 title"><span class="chip tone-quiet">T-12</span> <span class="tag-chip" role="button" tabindex="0">billing</span> Rate limits per API key</div>
+                  <div class="line3 sub agent in-progress"><span><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Writing the limiter test (4m)</span></div>
+                  <div class="line2 meta"><a class="chip tone-ready" href="#">app#312 ✓</a></div>
+                  <div class="line6 sub card-time"><span class="phase-bars" role="img" aria-label="Building, step 2 of 4"><i class="done"></i><i class="now"></i><i></i><i></i></span></div></div>
+              </summary>
+            </details>
+          </div>
+        </details>
+      </div>
+      <figcaption><b>A task card in its lane.</b> The dot is <code>status</code> with the lane: todo, progress, review or done.</figcaption>
+    </figure>
+
+    <figure class="frame">
+      <div class="frame-body">
+        <div class="thread"><div class="msgs">
+          <div class="msg love">
+            <div class="who">You</div>
+            <div class="clamp"><div class="clamp-text"><div class="body md"><p>Can a key go over its limit?</p></div></div><button type="button" class="clamp-toggle"></button></div>
+            <div class="reply muted small msg-foot"><span>9:41 am</span></div>
+          </div>
+          <div class="msg claude">
+            <div class="who">Orchestrator</div>
+            <div class="clamp"><div class="clamp-text"><div class="body md"><p>Yes, for one minute. The limiter counts <strong>whole minutes</strong>.</p></div></div><button type="button" class="clamp-toggle"></button></div>
+            <div class="reply muted small msg-foot"><span>9:42 am</span></div>
+          </div>
+          <div class="msg status-line builder-status"><span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span></span>Writing the limiter test <span class="muted">· 9:50 am</span></div>
+        </div></div>
+      </div>
+      <figcaption><b>A thread.</b> The owner's message, the orchestrator's, and a builder's status line.</figcaption>
+    </figure>
+
+    <div class="frames">
+      <figure class="frame">
+        <div class="frame-body">
+          <div class="actions"><div class="action-row workflow"><button>Block</button><button class="resolves">Done</button><a class="button" href="#">Notes</a><button type="button" class="button">Open Items</button></div></div>
+        </div>
+        <figcaption><b>A card's button row.</b> <code>resolves</code> is the orange button that clears what the card waits on.</figcaption>
+      </figure>
+
+      <figure class="frame">
+        <div class="frame-body">
+          <aside class="sidebar" aria-label="Boards"><div class="sb-group">
+            <a class="sb-row on" href="#"><span class="icon" style="--c:#f97316" aria-hidden="true">S</span><span class="sb-text"><span class="sb-title">Shop</span><span class="sb-sub"><span class="sb-status"><span class="it it-orange"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>working</span><span class="lcs"><span class="lc lc-progress">3 doing</span><span class="lc lc-todo">9 todo</span></span></span></span></span></a>
+          </div></aside>
+        </div>
+        <figcaption><b>A sidebar row.</b> <code>on</code> marks the board that is open.</figcaption>
+      </figure>
+    </div>
   </section>
 </main>
 </body>

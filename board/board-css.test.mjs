@@ -6,7 +6,7 @@ import path from 'node:path';
 import { boardSheets, linkedSheets } from './board-css.mjs';
 
 test("every page links the board's own sheets right after the shared colours, in one order, since a later rule wins a tie", () => {
-  for (const page of ['./public/app.html', './public/log.html', './public/prototype.html', './public/prototype-stage.html']) {
+  for (const page of ['./public/app.html', './public/log.html', './public/prototype.html', './public/prototype-stage.html', './visual-shell.html']) {
     const [colours, ...sheets] = linkedSheets(fs.readFileSync(new URL(page, import.meta.url), 'utf8'));
     assert.equal(colours, path.basename('../shared/colors.css'), page);
     assert.deepEqual(sheets.slice(0, boardSheets.length), boardSheets, page);

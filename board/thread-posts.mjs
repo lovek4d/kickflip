@@ -14,14 +14,14 @@ import { builderFile, builderFiles, readRecord } from './runs.mjs';
 // readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, copied to the site's
 // public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
 // → {lines: [the page's site-relative link]}
-/** @param {(page: string) => Promise<void>} [readsCheck] */
+/** @param {(site: string, page: string) => Promise<void>} [readsCheck] */
 export async function addVisual(site, key, { file, title }, readsCheck = async () => {}) {
   needSite(site);
   const name = text(title, '--title');
   if (typeof file !== 'string' || !file.endsWith('.html')) fail("--file takes an .html page, which draws its answer; a written answer goes in the task's thread as a message: answer post for a research or reviewer agent's, thread for the orchestrator's");
   const html = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
   if (!html.trim()) fail(`--file ${file} is empty`);
-  await readsCheck(path.resolve(file));
+  await readsCheck(site, path.resolve(file));
   await loadItem(site, key);
   const { id } = parseKey(key);
   const dir = path.join(site, 'public', 'visuals', id);
