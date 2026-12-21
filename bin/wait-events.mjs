@@ -184,8 +184,8 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, onSignal);
   try {
     fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
-    // Told to the board server, as a store write is: the start ends the session's turn, so a topic still held turns
-    // grey on the page now (board/domain.mjs topicReading).
+    // Told to the board server, as a store write is: the start ends the session's turn, so another board's question
+    // picked up in it reads waiting on the page now (board/domain.mjs turnOf).
     await replace(watcherFile, JSON.stringify({ pid, since: new Date().toISOString() }));
   } catch {}
   // A board's first delivery stamp is written now if it has none, so the owner's words sent from here read waiting

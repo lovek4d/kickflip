@@ -24,5 +24,5 @@ export { splitItem } from './split.mjs';
 export { mergeCard } from './merge-card.mjs';
 export { archiveMatching } from './done-archive.mjs';
 export { readWorking, WORKING_KINDS, markWorking, readDelivered, markDelivered, readActedOn, markActedOn, restampWorking } from './marks.mjs';
-export { readTopic, topicAfter } from './topic.mjs';
+export { refuseLeaving, topicAfter, unansweredTopic } from './topic.mjs';
 export { setMainInstall } from './install-link.mjs';

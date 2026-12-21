@@ -164,7 +164,7 @@ export const COMMANDS = {
     const { CHIP_FLAGS, setChips } = await import('./item-set-chips.mjs');
     const changed = await setChips(site, key, f);
     if (changed && Object.keys(f).every((flag) => [...CHIP_FLAGS, 'reply-on'].includes(flag))) return changed;
-    // --working takes the card as the orchestrator's topic with its text (topic.mjs topicAfter).
+    // --working takes the card as the topic with its text (topic.mjs).
     if (f.working !== undefined) {
       await store.cardTitleOf(needSite(site, 'item set --working'), key);
       if (Object.keys(f).every((flag) => ['working', ...CHIP_FLAGS].includes(flag))) return null;
@@ -195,7 +195,7 @@ export const COMMANDS = {
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': [['file/id'], ['...into', 'chain', '...ref'], (site, [key], f, options) => store.splitItem(needSite(site, 'item split'), key, { into: intoParts(f.into || []), chain: f.chain, refs: refsGiven(f) }, options)],
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
-  'item notes': [['file/id'], ['heading', 'file', 'from', 'section', 'keep', '...ref'], (site, [key], f) => {
+  'item notes': [['file/id'], ['heading', 'file', 'from', 'section', '...ref'], (site, [key], f) => {
     if (f.section !== undefined && !['triage', 'working'].includes(f.section)) throw new UsageError('--section takes triage or working; Original task is the board\'s');
     if (f.section === 'triage' && f.heading !== undefined) throw new UsageError('--section triage adds to Orchestrator triage, which takes no --heading');
     if (f.section === 'triage' && f.from !== undefined) throw new UsageError('--from folds a task\'s notes into Working notes; drop --section triage');
@@ -513,8 +513,8 @@ const SAID = {
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
 // The orchestrator's commands on a card, each naming the cards it acted on: once one succeeds, those cards' working
-// marks end (board/marks.mjs markActedOn). A builder's own commands aren't here.
-// name: (site, args, flags, result) → [card key]
+// marks end (marks.mjs markActedOn). A builder's own commands aren't here.
+// name: (site, args, flags, result) → [card key]; refuseLeaving asks before there is a result
 const onCard = (site, [key]) => [key];
 const ACTS = {
   'item set': onCard, 'item notes': onCard, 'item recommend': onCard, remind: onCard, 'item brief': onCard, 'item stall': onCard, 'item bump': onCard,
@@ -569,11 +569,11 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   if (site && OUTSIDE[name]) await store.refuseCites(site, OUTSIDE[name].map((flag) => opts[flag]));
   const writes = routeRecord(WRITES, name);
   if (site && writes) await store.refuseInIntake(site, await writes(site, args, opts));
-  const result = await run(site, args, opts, options);
   const acts = routeRecord(ACTS, name);
+  if (site && !NO_STORE.has(name)) await store.refuseLeaving(site, name, args, opts, acts);
+  const result = await run(site, args, opts, options);
   const actedOn = site && acts ? await acts(site, args, opts, result) : [];
   if (actedOn.length) await store.markActedOn(site, actedOn);
-  // The orchestrator's line on its topic releases it, its other commands on a card take it (topic.mjs).
   if (site && !NO_STORE.has(name)) await store.topicAfter(site, name, args, opts, actedOn);
   const said = routeRecord(SAID, name);
   const line = said && await said(site, args, opts, result);

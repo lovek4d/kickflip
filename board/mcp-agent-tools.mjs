@@ -123,7 +123,6 @@ export const AGENT_TOOLS = {
       file: PATH('the draft'),
       from: TEXT('another task, <file>/<id>, whose notes fold in under "Folded from"'),
       section: TEXT('triage: add to the notes\' Orchestrator triage section'),
-      keep: FLAG('the orchestrator keeps the task as its topic, still reading thinking…'),
       ref: REF,
     },
   }),

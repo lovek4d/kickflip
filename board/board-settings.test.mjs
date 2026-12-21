@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, issueEdit, issueEditRun, issueEdits, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
-import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, readied, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
+import { answered, withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, readied, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
@@ -41,12 +41,13 @@ test('tickets link or are made in the board source through the CLI and an inject
   t.mock.method(console, 'error', (...args) => err.push(args.join(' ')));
   // Each issue made is the next number from #42.
   let made = 41;
-  const cli = (...args) => main(withNotes(['--site', 'audit', ...args]), { run: async (cmd, argv) => {
+  const gh = async (cmd, argv) => {
     calls.push([cmd, argv]);
     const repo = argv[argv.indexOf('--repo') + 1];
     if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: 41, url: `https://github.com/${repo}/issues/41`, title: 'Issue 41', body: '' }) };
     return { status: 0, stdout: `https://github.com/${repo}/issues/${++made}\n` };
-  } });
+  };
+  const cli = (...args) => { answered(); return main(withNotes(['--site', 'audit', ...args]), { run: gh }); };
   assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--ticket', 'INT-19'), 1);
   assert.match(err.at(-1), /this board has no ticket source/);
   assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: a task'), 0);
@@ -92,6 +93,7 @@ test('tickets link or are made in the board source through the CLI and an inject
   assert.equal(err.at(-1), 'item file "audit" already has an item "GH-47"; link #47 with item add audit/<id> --ticket #47');
   assert.equal(read(waveFile).items.length, items);
   const before = fs.readFileSync(waveFile, 'utf8');
+  answered();
   for (const response of [{ status: 1, stderr: 'No such issue' }, { status: 0, stdout: JSON.stringify({ number: 41, url: 'https://github.com/other/repo/issues/41' }) }]) {
     assert.equal(await main(['--site', 'audit', 'item', 'set', 'audit/F6', '--ticket', '#41'], { run: async () => response }), 1);
     assert.equal(fs.readFileSync(waveFile, 'utf8'), before);

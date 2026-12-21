@@ -1,0 +1,22 @@
+# Every card the orchestrator takes up is answered before it moves on
+
+Status: accepted (lovek4d/kickflip#1794). Amends [the orchestrator works on one topic, and its line releases it](2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md).
+
+## Context
+
+A card reads thinking… while it is the orchestrator's topic. Any command on another card silently took the topic, and a turn that ended with a topic held turned it grey. Both let a card go quiet after thinking: the owner saw it taken up, then nothing. The owner's rule is that once thinking occurs, the card gets a response or a board agent's brief, even if it only says that another task comes first.
+
+## Decision
+
+- **No silent hand-off.** An orchestrator command that would take another card while the topic has no answer is refused before it runs, naming the held card and the command that answers it (`board/topic.mjs` `refuseLeaving`, called in `runCommand`). `inbox read <key>` is one of those commands. Commands that take nothing still go through: a line on another card, `inbox read` with no key, and a read.
+- **What answers.** A thread line, reply or brief on the card. Notes alone don't, as they did before: they write no line the owner reads in the thread, so `item notes` takes the card like any other command and loses its `--keep`. So do the other commands that put the orchestrator's words on it: `question add`, `builder answer`, `builder defer`, `builder verified`, and `item set`, `item reopen` or `item review` with `--text`. "Checking T-N first, back after" is answer enough. `item set --done` and `--working ""` end the topic as before.
+- **No quiet turn end.** `/api/working` names the topic that still owes an answer, and the Stop hook blocks the turn's end on it. Like its other checks, it blocks once a turn, so a broken session can't loop.
+- **`--keep` answers and holds.** topic.json gains `kept`. Commands on other cards then act without taking them, the turn may end, and `item set --working` on another card is refused, since taking is all it does. Reading new owner words on the kept card with `inbox read` drops the mark, so they owe an answer of their own.
+- **Grey goes.** The topic reads thinking… in one colour until its answer, whatever the watcher does. While the session is idle or its watcher isn't listening, nothing is being thought about: the card reads its wait or nothing, and its messages read waiting.
+- **What holds nothing.** A topic whose card closed after it was taken (a land or a merge), or left the board, owes no answer. A Done card taken on the owner's message there still does. Folding the topic into another card takes that card.
+
+## Consequences
+
+- The session's turn (`domain.mjs` `turnOf`) no longer bounds the topic. It still bounds another board's question.
+- A New task read with `inbox read` can't take a line until it is sorted, so it is triaged and then answered before another card.
+- In the shared test fixture each command stands alone, with the last topic taken as answered; `boardTurn` runs commands of one turn.

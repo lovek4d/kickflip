@@ -88,7 +88,7 @@ test("the orchestrator's topic recomputes only the threads of the cards it leave
   assert.deepEqual(taken.computed, ['w/A1'], 'the card taken');
   assert.equal(taken.built.threadViews['w/A1'].find((m) => m.eventId === 'e1').state, 'working');
   assert.deepEqual(build({ ...marked(), watcher: { since: at(2) }, topic: { key: 'w/A1', since: at(4) } }).computed, [], 'a new turn that still holds it');
-  assert.deepEqual(build({ ...marked(), watcher: { since: at(5) }, topic: { key: 'w/A1', since: at(4) } }).computed, ['w/A1'], 'the turn ended: background');
+  assert.deepEqual(build({ ...marked(), watcher: { since: at(5) }, topic: { key: 'w/A1', since: at(4) } }).computed, [], 'the turn that took it ended');
   const moved = build({ ...marked(), watcher: { since: at(5) }, topic: { key: 'w/B1', since: at(6) } });
   assert.deepEqual(moved.computed, ['w/A1', 'w/B1'], 'another card taken');
   assert.equal(moved.built.threadViews['w/A1'].find((m) => m.eventId === 'e1').state, 'waiting');

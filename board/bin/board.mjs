@@ -34,8 +34,10 @@ owner/repo#12) outside fenced code and URLs; the refusal names the --ref to pass
 as written. A thread line keeps its refs; notes, replies to an event and questions get each one written out.
 
 Topic: the orchestrator works on one task at a time, its topic, the only one that reads thinking…. Any of your
-commands on a task takes it; your thread line, reply or item notes on it releases it in the same write, unless --keep.
-A topic still held when your turn ends reads thinking… in grey until you take another or release it.
+commands on a task takes it; your answer there releases it in the same write: a thread line or reply (unless --keep), an
+item brief, a question, a builder answer, or item set, item reopen or item review with --text; notes alone don't. Until then a
+command that would take another task is refused, and your turn's end is held once: "checking T-N first, back after" is
+answer enough. With --keep the line answers and you still hold the topic, and commands on other tasks don't take them.
 
   inbox read [<file>/<id>]   prints the owner's unread words, on that task or on every task, each with its sent time,
       age, plain line and event line, and stamps each picked up; with a task it takes that task as your topic, so it

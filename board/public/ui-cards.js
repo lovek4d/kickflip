@@ -366,9 +366,9 @@
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
   // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working… <what> (workingWord), while it is the
-  // orchestrator's topic (working, workingSince), grey in the background, and waiting for orchestrator otherwise.
+  // orchestrator's topic (working, workingSince), and waiting for orchestrator otherwise.
   function orchestratorStatus(it, links) {
-    if (it.working) return `<div class="line3 sub agent">${countedText(it.background ? 'thinking background' : 'thinking', it.workingWord || 'thinking…', it.workingSince, links)}</div>`;
+    if (it.working) return `<div class="line3 sub agent">${countedText('thinking', it.workingWord || 'thinking…', it.workingSince, links)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
   }
   // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md

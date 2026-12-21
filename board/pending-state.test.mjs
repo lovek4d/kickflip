@@ -50,9 +50,8 @@ test('the seam decides every pending state from the same inputs', () => {
   assert.deepEqual(pendingState({}), { state: 'waiting' });
   assert.deepEqual(pendingState({ picked: at(6) }), { state: 'working', since: at(6) }, 'no topic named: picked up and not answered');
   assert.deepEqual(pendingState({ picked: at(6), topic: null }), { state: 'waiting' }, 'the card is not the topic');
-  assert.deepEqual(pendingState({ picked: at(6), topic: { since: at(8), background: false } }), { state: 'working', since: at(8) }, 'on the topic, from when it was taken');
-  assert.deepEqual(pendingState({ picked: at(6), topic: { since: at(8), background: true } }), { state: 'working', since: at(8), background: true });
-  assert.deepEqual(pendingState({ topic: { since: at(8), background: false } }), { state: 'waiting' }, 'not handed over yet');
+  assert.deepEqual(pendingState({ picked: at(6), topic: { since: at(8) } }), { state: 'working', since: at(8) }, 'on the topic, from when it was taken');
+  assert.deepEqual(pendingState({ topic: { since: at(8) } }), { state: 'waiting' }, 'not handed over yet');
   assert.deepEqual(pendingState({ picked: at(6), handed: at(6), answeredAt: at(7) }), { state: 'answered' });
   assert.deepEqual(pendingState({ picked: at(6), handed: at(6), answeredAt: at(5) }), { state: 'working', since: at(6) }, 'a line before the handover answers nothing');
   assert.deepEqual(pendingState({ picked: at(6), cleared: true }), { state: 'answered' });

@@ -1,6 +1,6 @@
 # The orchestrator works on one topic, and its line releases it
 
-Status: accepted (#1651). Supersedes [a card marked working reads working until the next write or an hour](2026-12-10-1100-a-card-marked-working-reads-working-until-the-next-write-or-an-hour.md). Amends [thinking shows only while the session's turn holds the wait](2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md) and [a card reads thinking when worked while the watcher listens](2026-12-02-1000-a-card-reads-thinking-when-worked-while-the-watcher-listens.md).
+Status: accepted (#1651); amended by [every card the orchestrator takes up is answered before it moves on](2026-12-21-0810-every-card-the-orchestrator-takes-up-is-answered-before-it-moves-on.md) (lovek4d/kickflip#1794): a command that would take another card first is refused, the turn's end is held on the answer, more commands answer, and the grey background reading (**Background** below) is gone. Supersedes [a card marked working reads working until the next write or an hour](2026-12-10-1100-a-card-marked-working-reads-working-until-the-next-write-or-an-hour.md). Amends [thinking shows only while the session's turn holds the wait](2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md) and [a card reads thinking when worked while the watcher listens](2026-12-02-1000-a-card-reads-thinking-when-worked-while-the-watcher-listens.md).
 
 ## Context
 

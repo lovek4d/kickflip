@@ -44,17 +44,26 @@ const cliEnv = (env) => {
   const pushEnv = { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, pushStub(), 'push']), STUB_CALLS: path.join(home, 'push-calls.jsonl') };
   return { HOME: home, KICKFLIP_HUB_PORT: '1', KICKFLIP_RENDER_CHECK: 'off', ...pushEnv, ...env };
 };
+// Each command of a test stands alone: the orchestrator's last topic is taken as answered, so a command on another card
+// isn't refused for it (topic.mjs refuseLeaving). boardTurn runs commands of one turn, which keep it.
+export const answered = () => {
+  const sites = at('kickflip', 'sites');
+  for (const route of fs.existsSync(sites) ? fs.readdirSync(sites) : []) fs.rmSync(path.join(sites, route, 'data', 'topic.json'), { force: true });
+};
 // Runs a script in its own node process. The board's own commands go through boardWith, in-process; this is for a command
 // that reads stdin, the CLI's exit codes and usage, and the board's sibling scripts.
 export function run(script, args, input, env = {}) {
+  answered();
   const r = spawnSync(process.execPath, [bin(script), ...args], { env: { ...process.env, ...cliEnv(env) }, input, encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 // Runs board.mjs's main in this process with the test's HOME and env, and returns what a node process of it would:
 // its exit code and what it printed. A thrown error exits 1 with its stack, as node does.
 export async function boardWith(args, env = {}) {
+  answered();
   return boardAs(withNotes(args), env);
 }
+export const boardTurn = (args, env = {}) => boardAs(withNotes(args), env);
 // item add refuses a task with no notes, and item triage one with no summary, so the tests that file or sort cards for
 // another purpose get a stub; the refusals' own tests spawn the CLI with run, which adds nothing.
 export const withNotes = (args) => {
@@ -81,6 +90,7 @@ async function boardAs(args, env) {
 }
 export const board = (...args) => boardWith(args);
 export function runAsync(script, args, env = {}) {
+  answered();
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [bin(script), ...args], { env: { ...process.env, HOME: home, KICKFLIP_HUB_PORT: '1', ...env } });
     let out = '';
@@ -135,7 +145,7 @@ export async function ticketCli(t) {
     if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: Number(argv[2]), url: `https://github.com/${repo}/issues/${argv[2]}`, ...(ghAnswers.words || { title: `Issue ${argv[2]}`, body: '' }) }) };
     return { status: 0, stdout: `https://github.com/${repo}/issues/42\n` };
   };
-  const cli = (...args) => main(withNotes(['--site', 'audit', ...args]), { linearFetch: linear.fetch, run });
+  const cli = (...args) => { answered(); return main(withNotes(['--site', 'audit', ...args]), { linearFetch: linear.fetch, run }); };
   const item = (id) => read(site('audit', 'data', 'items.json')).items.find((it) => it.id === id);
   return { saveBoardSettings, main, out, err, world, linear, gh, ghAnswers, cli, item };
 }

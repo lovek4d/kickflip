@@ -88,8 +88,8 @@
 //                                (cards.mjs checkBlocker)
 //   GET  /api/working            {working: [{id, kind, card, since}]}: each event marked Working on it with no answer yet,
 //                                card its work card's ref or null, and unread: [{key, ref, kind, since}], each owner request
-//                                (a reply, a New task's intake) no inbox read has picked up
-//                                (hooks-plugin/hooks/watcher-stop.mjs reads both)
+//                                (a reply, a New task's intake) no inbox read has picked up, and topic: the {key, ref} that
+//                                still owes an answer (topic.mjs), or null (hooks-plugin/hooks/watcher-stop.mjs reads all)
 //   GET  /api/sent?id=<sendId>&key=w/id
 //                                {recorded}: whether the board holds a send under that sendId, in the events log or in
 //                                key's thread (recordedSend), which a page asks before it reads a send as not sent
@@ -356,6 +356,7 @@
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing (403 plain text).
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
+import { unansweredTopic } from './topic.mjs';
 import { cardNotesOf, lastLogLine, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, tryLogTail, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
@@ -681,14 +682,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
   async function sharedBoard() {
     const outside = await outsideData();
-    // A reply is a new file in data/replies, so the folder's own stamp moves with it: a reply whose change signal never
-    // arrived (a lost POST from the writing process) still ends its event's Working mark here.
-    // The orchestrator's command on a card (acted-on.json), an event's Working mark and its delivery to the session
-    // (working.json, delivered.json), the orchestrator's topic (topic.json) are each replaced by rename, so the file's
-    // own stamp moves with a write whose signal was lost
+    // A reply is a new file in data/replies, so the folder's own stamp moves with it: one whose change signal was lost
+    // still ends its event's Working mark here.
+    // acted-on.json, working.json, delivered.json and topic.json are replaced by rename, so each one's stamp
+    // moves with a write whose signal was lost
     // (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
-    // watcher's start and wake (watcher.json) end the session's turn, which background thinking reads (domain.mjs turnOf):
-    // its stamp: shared-build.mjs.
+    // watcher's start and wake (watcher.json) bound the session's turn (domain.mjs turnOf): shared-build.mjs.
     const stamp = (file) => fs.stat(file).then((st) => st.mtimeMs, () => 0);
     const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'topic'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
     return buildShared(JSON.stringify(parts), parts);
@@ -1089,7 +1088,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const built = await sharedBoard();
         const refs = new Map(built.items.filter((i) => i.kind === 'work').map((i) => [i.key, i.ref]));
         const unread = orchestratorWaits(built).filter((w) => REQUEST_KINDS.includes(w.kind) && !w.picked);
-        return json(res, 200, { working: built.workingOn.map((w) => ({ id: w.id, kind: w.kind, card: refs.get(w.key) || null, since: w.since })),
+        const topic = await unansweredTopic(here);
+        return json(res, 200, { topic: topic && { key: topic.key, ref: refs.get(topic.key) }, working: built.workingOn.map((w) => ({ id: w.id, kind: w.kind, card: refs.get(w.key) || null, since: w.since })),
           unread: unread.map((w) => ({ key: w.key, ref: w.ref, kind: w.kind, since: w.since })) });
       }
       if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });

@@ -1,12 +1,15 @@
 // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md
-// The orchestrator has at most one topic, the card it works on: its commands on a card take it, its thread line, reply or
-// notes release it (unless --keep), and only the topic reads thinking…, grey once the turn that took it has ended.
+// docs/adr/2026-12-21-0810-every-card-the-orchestrator-takes-up-is-answered-before-it-moves-on.md
+// The orchestrator has at most one topic, the card it works on: its commands on a card take it, its answer there releases
+// it (unless --keep), a command that would take another card first is refused, and only the topic reads thinking….
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { board, boardWith, home, site, write } from './board-fixture.mjs';
+import { at as at_, boardTurn, home, question, read, site, write } from './board-fixture.mjs';
+import { ORCHESTRATOR, asActor } from './actor.mjs';
+import { topicAfter, unansweredTopic } from './topic.mjs';
 import { buildBoard, withHub as hubOf, footerOf } from './domain.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 // withHub's JSDoc names only now and prompts of its options.
@@ -14,10 +17,14 @@ const withHub = (built, /** @type {any} */ hub) => hubOf(built, hub);
 
 const topicFile = () => site('orch', 'data', 'topic.json');
 const topic = () => (fs.existsSync(topicFile()) ? JSON.parse(fs.readFileSync(topicFile(), 'utf8')) : {});
-const ok = async (...args) => { const r = await board(...args, '--site', 'orch'); assert.equal(r.code, 0, r.err); return r; };
+const ok = async (...args) => { const r = await boardTurn([...args, '--site', 'orch']); assert.equal(r.code, 0, r.err); return r; };
 const PLANNER = { KICKFLIP_ACTOR: JSON.stringify({ role: 'planner', run: { key: 'w/A1', agent: 'grill', label: 'Grill planner' } }) };
 
-test("the orchestrator's command on a card takes it, and a later one on another card takes that one instead", async () => {
+const refused = async (...args) => { const r = await boardTurn([...args, '--site', 'orch']); assert.equal(r.code, 1, r.out); return r.err; };
+const tagsOf = (id) => read(at_('waves', 'w', 'wave.json')).items.find((i) => i.id === id).tags;
+const changeCard = (id, fields) => { const file = at_('waves', 'w', 'wave.json'); const wave = read(file); Object.assign(wave.items.find((i) => i.id === id), fields); write(file, wave); };
+
+test("the orchestrator's command on a card takes it, and one that would take another is refused until this one is answered", async () => {
   const before = new Date().toISOString();
   await ok('item', 'set', 'w/A1', '--tag', 'ui');
   assert.equal(topic().key, 'w/A1');
@@ -25,11 +32,81 @@ test("the orchestrator's command on a card takes it, and a later one on another 
   const since = topic().since;
   await ok('item', 'set', 'w/A1', '--untag', 'ui');
   assert.deepEqual(topic(), { key: 'w/A1', since }, 'taking the topic again keeps its since');
+
+  const said = await refused('item', 'set', 'w/ENG-1', '--tag', 'ui');
+  assert.match(said, /A1 has no answer yet.*thread w\/A1 --text/s);
+  assert.equal(tagsOf('ENG-1'), undefined, 'the refused command wrote nothing');
+  await refused('inbox', 'read', 'w/ENG-1');
+  await refused('thread', 'w/ENG-1', '--text', 'Still on it.', '--keep');
+  assert.deepEqual(topic(), { key: 'w/A1', since });
+
+  await ok('thread', 'w/A1', '--text', 'Checking ENG-1 first, back after.');
   await ok('item', 'set', 'w/ENG-1', '--tag', 'ui');
-  assert.equal(topic().key, 'w/ENG-1', 'one topic: the new card takes it from the old');
+  assert.equal(topic().key, 'w/ENG-1', 'answered, so the new card is taken');
 });
 
-test('its thread line, reply or notes on the topic release it in the same write; --keep keeps it', async () => {
+test('a topic held with --keep stays while other commands act, and its next words from the owner owe an answer again', async () => {
+  await ok('thread', 'w/A1', '--text', 'Waiting on a test, more after.', '--keep');
+  const { key, kept } = topic();
+  assert.deepEqual({ key, kept }, { key: 'w/A1', kept: true });
+  await ok('item', 'set', 'w/ENG-1', '--tag', 'ui');
+  assert.deepEqual(tagsOf('ENG-1'), ['ui'], 'the other command acts');
+  assert.equal(topic().key, 'w/A1', 'without taking its card');
+  await ok('inbox', 'read', 'w/A1');
+  assert.equal(topic().kept, undefined);
+  await refused('item', 'set', 'w/ENG-1', '--untag', 'ui');
+  await ok('thread', 'w/A1', '--text', 'Here it is.');
+  assert.deepEqual(topic(), {});
+});
+
+test('a topic whose card closed under it, or left the board, holds nothing back; one taken once Done still owes its answer', async () => {
+  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  changeCard('A1', { lane: 'done', closed_at: new Date(Date.now() + 1000).toISOString() });
+  await ok('item', 'set', 'w/ENG-1', '--tag', 'ui');
+  assert.equal(topic().key, 'w/ENG-1', 'a land closed the topic');
+  await ok('thread', 'w/ENG-1', '--text', 'Done.');
+
+  changeCard('A1', { closed_at: '2026-10-23T10:00:00.000Z' });
+  write(topicFile(), { key: 'w/A1', since: '2026-10-23T11:00:00.000Z' });
+  await refused('item', 'set', 'w/ENG-1', '--untag', 'ui');
+
+  write(topicFile(), { key: 'w/GONE', since: '2026-10-23T11:00:00.000Z' });
+  await ok('item', 'set', 'w/ENG-1', '--untag', 'ui');
+  assert.equal(topic().key, 'w/ENG-1');
+});
+
+test('folding the topic into another task takes that task: the topic is what was sorted', async () => {
+  const ask = { id: 'a1', ts: '2026-10-23T10:00:00Z', kind: 'ask', data: { text: 'Fix it' } };
+  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify(ask) + '\n');
+  const file = at_('waves', 'w', 'wave.json');
+  const wave = read(file);
+  write(file, { ...wave, items: [...wave.items, { id: 'T-1', title: 'Fix it', from_ask: 'a1', created: ask.ts }] });
+  await ok('inbox', 'read', 'w/T-1');
+  assert.equal(topic().key, 'w/T-1');
+  await ok('item', 'triage', 'w/T-1', '--fold-into', 'w/A1');
+  assert.equal(topic().key, 'w/A1');
+});
+
+test('a brief, a question to the owner and a command that carries words to the thread answer the topic', async () => {
+  write(path.join(home, 'notes.md'), 'The plan.');
+  await ok('item', 'notes', 'w/A1', '--heading', 'Plan', '--file', path.join(home, 'notes.md'));
+  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  write(path.join(home, 'q.json'), question('q1'));
+  await ok('question', 'add', '--file', path.join(home, 'q.json'));
+  assert.deepEqual(topic(), {}, 'a question on it');
+  changeCard('A1', { phase: 'staging', size: 'small' });
+  await ok('question', 'resolve', 'q1', '--note', 'Settled');
+  assert.equal(topic().key, 'w/A1');
+  await ok('item', 'set', 'w/A1', '--phase', 'ready', '--text', 'Checked against the board.');
+  assert.deepEqual(topic(), {}, 'the ready line says what was checked');
+  for (const name of ['item brief', 'builder answer', 'builder defer', 'item reopen', 'item review']) {
+    write(topicFile(), { key: 'w/A1', since: '2026-10-23T11:00:00.000Z' });
+    await asActor(ORCHESTRATOR, () => topicAfter(site('orch'), name, ['w/A1'], { text: 'Why.' }, ['w/A1']));
+    assert.deepEqual(topic(), {}, name);
+  }
+});
+
+test('its thread line or reply on the topic releases it in the same write, --keep keeps it, and notes alone answer nothing', async () => {
   await ok('item', 'set', 'w/A1', '--tag', 'ui');
   await ok('thread', 'w/A1', '--text', 'Still on it.', '--keep');
   assert.equal(topic().key, 'w/A1', '--keep keeps it');
@@ -44,19 +121,32 @@ test('its thread line, reply or notes on the topic release it in the same write;
   await ok('item', 'set', 'w/A1', '--tag', 'ui');
   write(path.join(home, 'notes.md'), 'What I found.');
   await ok('item', 'notes', 'w/A1', '--heading', 'Findings', '--file', path.join(home, 'notes.md'));
-  assert.deepEqual(topic(), {}, 'notes release it');
+  assert.equal(topic().key, 'w/A1', 'the owner reads no line for notes, so one is still owed');
+  await refused('item', 'set', 'w/ENG-1', '--tag', 'ui');
 });
 
 test("a line on another card releases nothing, and someone else's line or a planner's write never touches the topic", async () => {
+  write(path.join(home, 'notes.md'), 'The plan.');
   await ok('item', 'set', 'w/A1', '--tag', 'ui');
   const held = topic();
-  assert.equal((await boardWith(['thread', 'w/A1', '--site', 'orch', '--text', 'Asked two questions.'], PLANNER)).code, 0);
+  assert.equal((await boardTurn(['thread', 'w/A1', '--site', 'orch', '--text', 'Asked two questions.'], PLANNER)).code, 0);
   assert.deepEqual(topic(), held, "a planner's line keeps the orchestrator's topic");
+  assert.equal((await boardTurn(['item', 'notes', 'w/ENG-1', '--site', 'orch', '--heading', 'Plan', '--file', path.join(home, 'notes.md')], PLANNER)).code, 0, "and a planner's command on another card is not refused");
   await ok('thread', 'w/A1', '--who', 'pete', '--via', 'slack', '--text', 'Any news?');
   assert.deepEqual(topic(), held, "a line brought in from someone else keeps it");
-  await ok('item', 'set', 'w/ENG-1', '--tag', 'ui');
-  await ok('thread', 'w/A1', '--text', 'Late word on A1.');
-  assert.equal(topic().key, 'w/ENG-1', 'a line on another card leaves the topic where it is');
+  await ok('thread', 'w/ENG-1', '--text', 'Word on ENG-1.');
+  assert.deepEqual(topic(), held, 'a line on another card leaves the topic where it is');
+});
+
+test('the answer the turn end waits on is the held topic, unless its line said --keep', async () => {
+  // The audit board keeps its items beside its data, so this process reads them without the test's HOME.
+  const owed = async () => (await unansweredTopic(site('audit')))?.key ?? null;
+  const run = async (...args) => { const r = await boardTurn([...args, '--site', 'audit']); assert.equal(r.code, 0, r.err); };
+  assert.equal(await owed(), null);
+  await run('item', 'set', 'audit/A1', '--tag', 'ui');
+  assert.equal(await owed(), 'audit/A1');
+  await run('thread', 'audit/A1', '--text', 'Still on it.', '--keep');
+  assert.equal(await owed(), null);
 });
 
 test('item set --working "<what>" takes the card with what it does, and --working "" releases it', async () => {
@@ -75,7 +165,7 @@ const built = ({ topic: held = null, watcher = { since: at(0) }, events = [], wo
   now: Date.parse(at(30)), owner: {}, events, threads: {}, working, delivered, actedOn: {}, topic: held, watcher,
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: ITEMS } }],
 });
-const live = (/** @type {any} */ b) => Object.fromEntries(b.items.map((/** @type {any} */ i) => [i.key, i.working ? { since: i.workingSince, ...(i.background ? { background: true } : {}), ...(i.workingWord ? { word: i.workingWord } : {}) } : null]));
+const live = (/** @type {any} */ b) => Object.fromEntries(b.items.map((/** @type {any} */ i) => [i.key, i.working ? { since: i.workingSince, ...(i.workingWord ? { word: i.workingWord } : {}) } : null]));
 
 test('only the topic reads thinking, from when it was taken, and a card with no topic reads none whatever it was handed', () => {
   const message = { id: 'm1', ts: at(1), kind: 'item-message', data: { key: 'w/A2', text: 'Look?' } };
@@ -93,20 +183,19 @@ test("the owner's handed message reads thinking in the thread only while its car
   assert.deepEqual([state(built({ ...handed, topic: { key: 'w/A2', since: at(3) } })).state, state(built({ ...handed, topic: { key: 'w/A2', since: at(3) } })).since], ['working', at(3)]);
   assert.equal(state(built({ ...handed, topic: { key: 'w/A1', since: at(3) } })).state, 'waiting', 'another card is the topic');
   assert.equal(state(built({ ...handed, topic: { key: 'w/A2', since: at(0) }, working: {}, delivered: { since: at(5) } })).state, 'waiting', 'a message not yet handed over reads waiting on the topic too');
-  const background = { ...handed, topic: { key: 'w/A2', since: at(3) }, watcher: { since: at(10) } };
-  assert.deepEqual([state(built(background)).state, state(built(background)).background], ['working', true], 'the card and its thread read the same background');
-  const idle = withHub(built({ ...handed, topic: { key: 'w/A2', since: at(3) } }), { listen: 'listening', busy: false });
-  assert.deepEqual([state(idle).state, state(idle).background], ['working', true], 'so does an idle session');
+  const idle = state(withHub(built({ ...handed, topic: { key: 'w/A2', since: at(3) } }), { listen: 'listening', busy: false }));
+  assert.deepEqual([idle.state, idle.since], ['waiting', undefined], 'an idle session thinks about nothing, so the message waits');
 });
 
-test("a topic held past its turn's end reads background thinking, grey, until it is released or another card is taken", () => {
-  const held = { key: 'w/A1', since: at(3) };
-  assert.deepEqual(live(built({ topic: held, watcher: { since: at(10) } }))['w/A1'], { since: at(3), background: true }, 'the watcher listening again ends the turn');
-  assert.deepEqual(live(built({ topic: held, watcher: { since: at(0), exited_at: at(5), woke_at: at(5) } }))['w/A1'], { since: at(3), background: true }, 'a wake ends it too');
-  assert.deepEqual(live(built({ topic: held, watcher: { since: at(0), exited_at: at(5), woke_at: at(2) } }))['w/A1'], { since: at(3) });
-  const idle = withHub(built({ topic: held }), { listen: 'listening', busy: false });
-  assert.deepEqual(live(idle)['w/A1'], { since: at(3), background: true }, 'an idle session reads it in the background');
-  assert.deepEqual(live(withHub(built({ topic: held }), { listen: 'stopped' }))['w/A1'], { since: at(3), background: true }, 'so does a watcher not listening');
+test('the topic reads thinking until its answer, whatever the watcher does, and nothing while the session is idle or not listening', () => {
+  const held = { key: 'w/A1', since: at(3), text: 'Drafting' };
+  const thinking = { since: at(3), word: 'working… Drafting' };
+  assert.deepEqual(live(built({ topic: held, watcher: { since: at(10) } }))['w/A1'], thinking, 'the watcher started again');
+  assert.deepEqual(live(built({ topic: held, watcher: { since: at(0), exited_at: at(5), woke_at: at(5) } }))['w/A1'], thinking, 'a wake since');
+  assert.deepEqual(live(withHub(built({ topic: held }), { listen: 'listening', busy: true }))['w/A1'], thinking);
+  const off = (/** @type {any} */ hub) => { const it = /** @type {any} */ (withHub(built({ topic: held }), hub).items.find((i) => i.key === 'w/A1')); return [it.working, it.workingSince, it.workingWord]; };
+  assert.deepEqual(off({ listen: 'listening', busy: false }), [false, null, undefined]);
+  assert.deepEqual(off({ listen: 'stopped' }), [false, null, undefined]);
 });
 
 const NOW = Date.parse(at(12));
@@ -117,10 +206,9 @@ for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js'
 const ui = context.BoardUI;
 const workLines = (/** @type {any} */ it) => ui.workLines({ footer: footerOf({ blockedBy: [], ...it }), ...it });
 
-test('the topic card reads thinking… or working… <what> in blue, and grey in the background', () => {
+test('the topic card reads thinking… or working… <what>, with one look for both', () => {
   const it = { kind: 'work', key: 'w/A1', id: 'A1', ref: 'A1', title: 'One', lane: 'progress', pr: null, prs: [], deps: [], blockedBy: [], working: true, workingSince: at(0) };
   assert.match(workLines(it), /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…">.*thinking… \(12m\)<\/span><\/div>/s);
   assert.match(workLines({ ...it, workingWord: 'working… Drafting <the> report' }), /<span class="thinking" data-since="[^"]+" data-word="working… Drafting &lt;the&gt; report">.*working… Drafting &lt;the&gt; report \(12m\)<\/span>/s);
-  assert.match(workLines({ ...it, background: true }), /<div class="line3 sub agent"><span class="thinking background" data-since="[^"]+" data-word="thinking…">.*thinking… \(12m\)<\/span><\/div>/s);
-  assert.match(workLines({ ...it, waits: [{ kind: 'reply', since: at(1) }], background: true }), /class="thinking background"/, 'on a card waiting on the orchestrator too');
+  assert.match(workLines({ ...it, waits: [{ kind: 'reply', since: at(1) }] }), /<span class="thinking" data-since/, 'on a card waiting on the orchestrator too');
 });

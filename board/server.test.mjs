@@ -2076,6 +2076,20 @@ test("the orchestrator's command on a card clears its message's Working mark in 
   assert.deepEqual(await state(), []);
 });
 
+// docs/adr/2026-12-21-0810-every-card-the-orchestrator-takes-up-is-answered-before-it-moves-on.md
+test('/api/working names the topic that still owes an answer, and none once its line held it with --keep', async () => {
+  await putWave(JSON.stringify({ internal: true, items: [{ id: 'W2', title: 'Work', lane: 'progress' }] }));
+  const file = path.join(site, 'data', 'topic.json');
+  const topic = async () => (await (await fetch(`${base}/api/working`)).json()).topic;
+  try {
+    assert.equal(await topic(), null);
+    fs.writeFileSync(file, JSON.stringify({ key: 't/W2', since: new Date().toISOString() }));
+    assert.deepEqual(await topic(), { key: 't/W2', ref: 'W2' });
+    fs.writeFileSync(file, JSON.stringify({ key: 't/W2', since: new Date().toISOString(), kept: true }));
+    assert.equal(await topic(), null);
+  } finally { fs.rmSync(file, { force: true }); }
+});
+
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 test("a message in a stalled card's thread clears the orchestrator's stall, and reaches the orchestrator like any message", async () => {
   const at = new Date().toISOString();

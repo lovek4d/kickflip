@@ -52,11 +52,12 @@ test("a watcher counts while its pid runs and ps names it wait-events.mjs or giv
   assert.equal(watcherRunning(dir, Date.now(), { grace: 0, ps: () => assert.fail('asked ps') }), false);
 });
 
-test('the Stop hook also blocks once while a message on a board the session owns reads Working on it with no answer, naming each', async (t) => {
+test('the Stop hook also blocks once while a message on a board the session owns reads Working on it with no answer, naming each, and while the task it took up has none', async (t) => {
   const home = tempDir('watcher-stop-');
   let working = [{ id: 'e7', kind: 'ask', card: 'INT-3', since: '2026-11-02T10:00:00Z' }, { id: 'e8', kind: 'overnight-triage', card: null, since: '2026-11-02T10:01:00Z' }];
   let unread = [];
-  const server = http.createServer((req, res) => res.end(JSON.stringify(req.url === '/api/working' ? { working, unread } : {})));
+  let topic = null;
+  const server = http.createServer((req, res) => res.end(JSON.stringify(req.url === '/api/working' ? { working, unread, topic } : {})));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   t.after(() => { server.close(); });
@@ -79,4 +80,7 @@ test('the Stop hook also blocks once while a message on a board the session owns
   assert.equal(await stop({ stop_hook_active: true }), null);
   unread = [];
   assert.equal(await stop(), null);
+  topic = { key: 'w/T1', ref: '#7' };
+  assert.deepEqual(await stop(), { decision: 'block', reason: 'You took up a task and gave it no answer: /orch #7 (w/T1). Post a thread line, reply or item brief on it, even "waiting on the test, more after" (--keep holds it as your topic), then end your turn.' });
+  assert.equal(await stop({ stop_hook_active: true }), null);
 });

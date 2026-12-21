@@ -1,6 +1,6 @@
 // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md
-// A card's thinking reads the orchestrator's topic (topic.test.mjs); the turn bounds the topic's background and the
-// New strip's asks and another board's questions, read here.
+// A card's thinking reads the orchestrator's topic (topic.test.mjs), its New strip ask's too; the turn bounds another
+// board's questions. Both are read here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBoard, turnOf } from './domain.mjs';

@@ -900,13 +900,13 @@ test('a message marked working reads waiting off the topic, and from when the to
   const msg = { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'm1' }, reply: null };
   const working = { m1: '2026-10-23T10:01:00Z' };
   assert.deepEqual(threadOf('w/A1', { events: [msg], working }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:01:00Z']]);
-  assert.deepEqual(threadOf('w/A1', { events: [msg], working, topic: { since: '2026-10-23T10:02:00Z', background: false } }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:02:00Z']]);
+  assert.deepEqual(threadOf('w/A1', { events: [msg], working, topic: { since: '2026-10-23T10:02:00Z' } }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:02:00Z']]);
   assert.deepEqual(threadOf('w/A1', { events: [msg], working, topic: null }).map(({ state, since }) => [state, since]), [['waiting', undefined]]);
   const answered = threadOf('w/A1', { events: [msg], working, topic: null, clearedAt: '2026-10-23T10:05:00Z' });
   assert.equal(answered[0].state, 'answered');
 });
 
-test("withHub reads the topic in the background and its New ask waiting once the session stops listening, and leaves the shared build's pulls alone", () => {
+test("withHub reads no thinking on the topic and its New ask waiting once the session stops listening, and leaves the shared build's pulls alone", () => {
   const ask = { id: 'a1', ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Hi' }, reply: null };
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Hi', from_ask: 'a1' }] } }];
   const built = buildBoard({ fromWaves: false, files, events: [ask], working: { a1: '2026-10-23T08:01:00Z' }, topic: { key: 'w/T-1', since: '2026-10-23T08:02:00Z' } });
@@ -915,7 +915,7 @@ test("withHub reads the topic in the background and its New ask waiting once the
   assert.deepEqual([card(withHub(built, { listen: 'listening' })).working, card(withHub(built, { listen: 'listening' })).ask.state], [true, 'working']);
   for (const listen of ['asleep', 'deaf']) {
     const shown = card(withHub(built, { listen }));
-    assert.deepEqual([shown.working, shown.background, shown.ask.state, shown.ask.since], [true, true, 'waiting', undefined], listen);
+    assert.deepEqual([shown.working, shown.workingSince, shown.ask.state, shown.ask.since], [false, null, 'waiting', undefined], listen);
   }
   assert.equal(card(built).ask.state, 'working', 'the shared build is not changed');
   assert.deepEqual(built.workingOn.map((w) => w.id), ['a1']);
