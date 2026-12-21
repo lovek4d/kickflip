@@ -10347,6 +10347,20 @@ const showMenu = (b) => {
   };
 };
 
+// The menu repaints in place, so the tapped row's element must not turn into another row while its click is still
+// being dispatched: a later listener on the menu reads the target (app-waits.js).
+test("the Show level's back row only goes back: with a wait on the board, its tap opens no Waits sheet", async () => {
+  const orchestratorWaits = [{ key: 'w/T1', ref: 'T1', title: 'Work T1', kind: 'intake', since: new Date(NOW - 60_000).toISOString(), tone: 'grey' }];
+  const b = boardOnDom({ board: { ...boardOf([workCard('T1')]), orchestratorWaits }, threads: {} });
+  await b.settle();
+  const m = showMenu(b);
+  await m.show();
+  await m.tap('[data-show-back]');
+  assert.deepEqual([m.menu().hidden, b.root.querySelector('#waitsSheet').open], [false, false]);
+  assert.ok(m.menu().querySelector('[data-show-open]'), 'back on the menu\'s rows');
+  b.view.unmount();
+});
+
 // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
 // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: Held is no box of its own; the owner's block is Blocked.
