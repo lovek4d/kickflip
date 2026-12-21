@@ -147,19 +147,11 @@ export function affectedTests(dir, base) {
 
 // [A land skips a nested package's tests when its dependencies aren't installed](../docs/adr/2026-12-10-0915-a-land-skips-a-nested-packages-tests-when-its-dependencies-arent-installed.md)
 // Each of tests in a nested package whose dependencies the worktree at dir lacks → that package's folder. A test's
-// package is the nearest folder above it, below the root, with a package.json among files; it lacks its dependencies
-// when one its package.json declares is in no node_modules from its folder up to the root's, where Node would look.
+// package is the nearest folder above it, below the root, with a package.json among files.
 function uninstalledPackages(dir, files, tests) {
   const lacking = new Map();
   const lacks = (pkg) => {
-    if (!lacking.has(pkg)) {
-      const { dependencies = {}, devDependencies = {} } = JSON.parse(fs.readFileSync(path.join(dir, pkg, 'package.json'), 'utf8'));
-      const folders = [];
-      for (let at = pkg; at !== '.'; at = path.posix.dirname(at)) folders.push(at);
-      folders.push('.');
-      const found = (name) => folders.some((at) => fs.existsSync(path.join(dir, at, 'node_modules', name)));
-      lacking.set(pkg, !Object.keys({ ...dependencies, ...devDependencies }).every(found));
-    }
+    if (!lacking.has(pkg)) lacking.set(pkg, lacksDependencies(dir, pkg));
     return lacking.get(pkg);
   };
   const found = new Map();
@@ -169,6 +161,17 @@ function uninstalledPackages(dir, files, tests) {
     if (pkg !== '.' && lacks(pkg)) found.set(test, pkg);
   }
   return found;
+}
+
+// Whether the package in folder pkg of the worktree at dir lacks its dependencies: one its package.json declares is in
+// no node_modules from its folder up to the root's, where Node would look.
+export function lacksDependencies(dir, pkg) {
+  const { dependencies = {}, devDependencies = {} } = JSON.parse(fs.readFileSync(path.join(dir, pkg, 'package.json'), 'utf8'));
+  const folders = [];
+  for (let at = pkg; at !== '.'; at = path.posix.dirname(at)) folders.push(at);
+  folders.push('.');
+  const found = (name) => folders.some((at) => fs.existsSync(path.join(dir, at, 'node_modules', name)));
+  return !Object.keys({ ...dependencies, ...devDependencies }).every(found);
 }
 
 // docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md

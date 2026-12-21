@@ -32,6 +32,7 @@ import { blockWordsOf } from './domain.mjs';
 import { builderRepo, worktreePath } from './worktree.mjs';
 import { git } from './git.mjs';
 import { failingOnBase, landTurn, passTests, repoRun } from './test-runs.mjs';
+import { typecheckedRun } from './typecheck-apps.mjs';
 import { landInTurn, markTested, rebaseOnto, testedAsIs } from './land.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
@@ -49,6 +50,17 @@ const fail = (msg) => { throw new BoardError(msg); };
 // A thread line's words as they read, each ref written out.
 const wordsOf = (line) => fillRefs(line.text, line.refs);
 const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : fail('--text must be non-empty text'));
+
+// The tests of the build in dir's branch before it is handed back or pushed, on the base on (repoRun). A rebase run's
+// (the card's rebase_run) typechecks the apps it touched first (typecheck-apps.mjs): those of every file that differs
+// from where the PR's branch, as origin has it, left the base, so what the base brought in counts as well as the PR's own.
+async function buildTests(site, key, { dir, branch, on }) {
+  const tests = repoRun({ site, base: on });
+  if (!(await loadItem(site, key)).item.rebase_run) return tests;
+  const since = git(dir, 'merge-base', `refs/remotes/origin/${branch}`, on);
+  if (!since.ok) fail(`can't tell what the rebase of ${branch} touched: ${since.err}`);
+  return typecheckedRun(tests, { site, since: since.out, on });
+}
 
 // [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
 // builder done's hand-back of the main build to the orchestrator (hand-back-calls.mjs handBackCalls, builder-done.mjs handBackPage), first: the
@@ -78,7 +90,7 @@ export async function testHandBack(site, key) {
     return fn(slot);
   }, { report });
   const passed = await passTests(tree.path, {
-    runTests: repoRun({ site, base: on }), outcome: 'nothing was handed back; fix them, commit and run builder done again',
+    runTests: await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }), outcome: 'nothing was handed back; fix them, commit and run builder done again',
     report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts), turn: inTurn,
   }).catch((e) => {
     if (!e.failsOnBase) throw e;
@@ -417,7 +429,7 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   const on = `refs/remotes/origin/${base}`;
   if (testedAsIs(dir, branch, 'HEAD', on)) console.log(`${branch} was tested on ${base} as it is now; not testing it again`);
   else {
-    await passTests(dir, { runTests: repoRun({ site, base: on }), outcome: 'nothing was pushed', report, bumped, turn: (fn) => landTurn(fn, { report }) });
+    await passTests(dir, { runTests: await buildTests(site, key, { dir, branch, on }), outcome: 'nothing was pushed', report, bumped, turn: (fn) => landTurn(fn, { report }) });
     markTested(dir, branch, git(dir, 'rev-parse', 'HEAD').out);
   }
   await lastCheck();

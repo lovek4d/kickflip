@@ -1,5 +1,7 @@
 # The board rebases a conflicting PR with a headless run
 
+Amended by [A rebase run typechecks the apps it touched](2026-12-21-2240-a-rebase-run-typechecks-the-apps-it-touched.md).
+
 SKILL.md had the session's GitHub tick rebase a PR whose `mergeable` read CONFLICTING "through its builder", and do it again for every PR a merge left conflicting. #237 (from #180's audit, row 13) moves that into the board server, which already launches every agent a card gets.
 
 **Which cards.** In `runAuto`, beside the landers, `launchRebases` reads the built board: each open work card whose PR in the card's repo is open, draft or ready (owner answer gh237-which), and reads CONFLICTING in the board's own `gh pr view`, with no agent running on it and no hand-back waiting (domain.mjs `rebasesDue`). The conflict is keyed on the PR's full head sha and the base branch, in data/rebases.json, so each conflict gets one run and a new head that conflicts again gets another. The usage pause holds it as it holds the landers.

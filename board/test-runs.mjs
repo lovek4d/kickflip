@@ -217,18 +217,25 @@ const testShown = (site) => (scriptHomeOf(site, 'test') === 'kickflip' ? 'script
 const SCRIPT_LINES = 20;
 
 // The board's test script file run in dir with args and no shell, checked as a build script is (build-script.mjs
-// buildScriptError), under nodeTests' limit and process-group kill, at Hub settings' Test Suites priority. report, when
-// given, is told its start and result, the result ending with its last line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
-// {failures: its exit and last lines, log, logError, hung: {after, files: [the script]}, error}. A failure names no
-// test file, so passTests never reruns it on the base.
-async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, report }) {
+// buildScriptError), as commandTests runs it.
+function scriptTests(dir, { site, file, args, limit, clock, report }) {
   const shown = testShown(site);
   const invalid = buildScriptError(file);
   if (invalid) fail(invalid.replace(/^Build script( \S+(?= must))?/, shown));
+  return commandTests(dir, { argv: [file, ...args], shown, limit, clock, report });
+}
+
+// argv run in dir with no shell, under nodeTests' limit and process-group kill, at Hub settings' Test Suites priority;
+// shown names it in its lines. report, when given, is told its start and result, the result ending with its last line.
+// → {ok, status, pass: 0, fail: 0, passed: the words a pass says}, and on a failure {failures: its exit and last lines, log,
+// logError, hung: {after, files: [shown]}, error}. A failure names no test file, so passTests never reruns it on the base.
+/** @param {string} dir @param {{site?: any, argv: string[], shown: string, limit?: any, clock?: any, report?: any}} opts
+ *  @returns {Promise<any>} */
+export async function commandTests(dir, { site, argv, shown, limit = site ? scriptLimit(site, 'land') : runLimit(), clock, report }) {
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = inGroup([file, ...args], { cwd: dir, env: hostTmpEnv(env), limit, clock });
+  const run = inGroup(argv, { cwd: dir, env: hostTmpEnv(env), limit, clock });
   const { status, signal } = await run.closed;
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
   const last = printed.at(-1) ?? '';
@@ -239,7 +246,7 @@ async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, r
   if (ok) return { ok, pass: 0, fail: 0, passed: last ? `${shown} passed: ${last}` : `${shown} passed` };
   const exit = signal ? `${shown} was killed by ${signal}` : `${shown} exited ${status}`;
   return {
-    ok, pass: 0, fail: 0, error: exit, failures: [exit, ...printed.slice(-SCRIPT_LINES)],
+    ok, status, pass: 0, fail: 0, error: exit, failures: [exit, ...printed.slice(-SCRIPT_LINES)],
     ...(run.left ? { hung: { after: duration(limit), files: [shown] } } : {}),
     ...saveLog(run.both, run.left, 'log'),
   };
