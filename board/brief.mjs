@@ -24,8 +24,10 @@ export function memoryFile(repo, { home = os.homedir(), real = mainCheckout } = 
   return path.join(home, '.claude', 'projects', real(repo).replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'MEMORY.md');
 }
 
-// A card in progress as the brief says it: handed back (with calls to verify, or checked), else its builder's line.
+// A card in progress as the brief says it: its land's line, handed back (with calls to verify, or checked), else its
+// builder's line.
 function progressOf(c) {
+  if (c.landLine) return c.landLine.words;
   if (c.waitsOn === 'checking') return c.waits?.[0]?.kind === 'calls' ? 'handed back with judgment calls to verify' : `handed back, checked: ${c.next || 'land it'}`;
   if (!c.builder) return c.next || `waits on ${c.waitsOn}`;
   return `${c.builder.words || c.builder.phase || 'building'}${c.builder.stopped ? ` (stopped: ${c.builder.stopped})` : c.builder.stale ? ' (stale)' : ''}`;

@@ -41,7 +41,7 @@ BoardView.part((B) => {
   function faultOf(it) {
     if (it.stalled) return 'Stalled';
     if (it.rebaseFailed) return 'Rebase failed';
-    if (it.land?.step === 'fault' || it.land?.step === 'worktree-gone') return 'Land failed';
+    if (it.landLine?.tone === 'danger') return 'Land failed';
     if (it.refusal) return 'Refused';
     if (it.builder?.loggedOut) return 'Logged out';
     return null;
@@ -55,11 +55,11 @@ BoardView.part((B) => {
     if (fault) return ['danger', fault];
     if (it.blocked) return [blockedTone(it), it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked'];
     if (it.builder?.pause?.paused) return ['quiet', 'Paused'];
+    if (it.landLine) return ['notice', 'Landing'];
     if (it.waitsOn === 'checking' || (!it.builder && globalThis.BoardUI.shownWait(it))) return ['notice', 'Checking'];
     // A landing build's word says what its land does (domain.mjs builderOf landingOf): red once it failed.
     if (it.builder?.failed) return ['danger', it.builder.word];
     if (it.builder) return ['notice', it.builder.word || (it.builder.phase ? capital(it.builder.phase) : 'Starting')];
-    if (it.land) return ['notice', 'Landing'];
     return ['quiet', 'Stopped'];
   }
   const today = (iso) => Boolean(iso) && new Date(iso).toDateString() === new Date().toDateString();

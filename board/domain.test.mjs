@@ -15,7 +15,7 @@ test("landStep gives a verified card's land one step for every way its lander ca
   const step = (entry, more = {}) => landStep({ verified: v, entry, ...more });
   // Never launched for this verification: the first launch resumes the builder.
   assert.deepEqual(step(undefined), { step: 'launch', fresh: false, relaunched: 0 });
-  assert.deepEqual(step({ verified: 'an older one', pid: 7, relaunched: 1, handedBack: true }), { step: 'launch', fresh: false, relaunched: 0 }, 'a new verification starts afresh');
+  assert.deepEqual(step({ verified: 'an older one', pid: 7, relaunched: 1 }), { step: 'launch', fresh: false, relaunched: 0 }, 'a new verification starts afresh');
   assert.deepEqual(step(undefined, { held: 'host busy' }), { step: 'held', held: 'host busy', relaunched: 0 });
   // Its lander lives.
   assert.deepEqual(step({ verified: v, pid: 7 }, { alive: true, held: 'host busy' }), { step: 'running', relaunched: 0 });
@@ -25,10 +25,9 @@ test("landStep gives a verified card's land one step for every way its lander ca
     assert.deepEqual(step(entry), { step: 'launch', fresh: true, relaunched: 1 }, JSON.stringify(entry));
     assert.deepEqual(step(entry, { held: 'host busy' }), { step: 'held', held: 'host busy', relaunched: 0 }, 'held until the host eases, still due');
   }
-  // Gone again after its relaunch: a fault, whatever holds; once said (handedBack), it stays one.
+  // Gone again after its relaunch: a fault, whatever holds.
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }), { step: 'fault', relaunched: 1 });
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { held: 'host busy' }), { step: 'fault', relaunched: 1 });
-  assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1, handedBack: true }), { step: 'fault', relaunched: 1 });
   // A run that ended on the usage limit spends no relaunch.
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { limited: true }), { step: 'launch', fresh: true, relaunched: 1 });
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { limited: true, held: 'usage paused' }), { step: 'held', held: 'usage paused', relaunched: 1 });
@@ -41,8 +40,11 @@ test("landStep gives a verified card's land one step for every way its lander ca
   // A lander already running keeps its step, and a fault stays one.
   assert.deepEqual(step({ verified: v, pid: 7 }, { alive: true, skip: { step: 'blocked', blocked: 'by #12' } }), { step: 'running', relaunched: 0 });
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { skip: { step: 'worktree-gone' } }), { step: 'fault', relaunched: 1 });
+  // A failed land is a fault whatever its entry says, until its state changes.
+  assert.deepEqual(step(undefined, { land: { state: 'failed' }, held: 'host busy' }), { step: 'fault', relaunched: 0 });
+  assert.deepEqual(step(undefined, { land: { state: 'unpushed' } }), { step: 'launch', fresh: false, relaunched: 0 });
   // A fault ends once the task has a dep: its block is the step.
-  assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1, handedBack: true }, { skip: { step: 'blocked', blocked: 'by #12' } }), { step: 'blocked', blocked: 'by #12', relaunched: 1 });
+  assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { skip: { step: 'blocked', blocked: 'by #12' } }), { step: 'blocked', blocked: 'by #12', relaunched: 1 });
 });
 
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
@@ -159,58 +161,103 @@ test('a red fault on a held card wins over the busy hold', () => {
   assert.deepEqual(held, { B1: null, B2: null });
 });
 
-test("a verified card's status line and its wait on the orchestrator print its land step", () => {
-  const at = '2026-11-14T03:00:00Z';
-  const v = '2026-11-14T03:54:50Z';
-  const agents = { A1: { main: { kind: 'claude', started: '2026-11-14T02:00:00Z', done: at, handed_back: at, calls: [{ at: '2026-11-14T02:30:00Z', text: 'x' }], verified: { at: v } } } };
-  const built = (more) => buildBoard({ now: Date.parse('2026-11-14T06:00:00Z'), owner: {}, events: [], threads: {}, working: {}, ...more,
-    files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'progress', next: 'A lander relaunches to land the verified build' }] } }] });
+// [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
+const LAND_V = '2026-11-14T03:54:50Z';
+const LAND_BUILD = { kind: 'claude', started: '2026-11-14T02:00:00Z', done: '2026-11-14T03:00:00Z', handed_back: '2026-11-14T03:00:00Z', calls: [{ at: '2026-11-14T02:30:00Z', text: 'x' }], verified: { at: LAND_V } };
+// A verified card whose stored land is state with fields, its records agents: the built card and what it waits for.
+/** @param {string} state @param {any} [fields] @param {any} [more] */
+const landCard = (state, fields = {}, { agents = { main: LAND_BUILD }, item = {}, ...more } = {}) => {
+  const board = buildBoard({ now: Date.parse('2026-11-14T06:00:00Z'), owner: {}, events: [], threads: {}, working: {}, ...more,
+    files: [{ slug: 'w', agents: { A1: agents }, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'progress', next: 'An old Next', land: { state, since: LAND_V, ...fields }, ...item }] } }] });
+  const card = board.items[0];
+  return { card, hold: card.land?.hold?.step ?? null, line: card.landLine, words: card.landLine?.words, tone: card.landLine?.tone, waits: orchestratorWaits(board).map((w) => [w.kind, w.next, owedSince(w)]) };
+};
+
+test("a verified card's status line and its wait on the orchestrator print what holds its land", () => {
   const read = (more) => {
-    const board = built(more);
-    const card = board.items[0];
-    return { land: card.land?.step, words: card.land?.words, waits: orchestratorWaits(board).map((w) => [w.kind, w.next]) };
+    const { hold, words, waits } = landCard('verified', {}, more);
+    return { hold, words, waits: waits.map(([kind, next]) => [kind, next]) };
   };
-  // Its line counts from the lander's launch, or from the check for a land with no lander of its own.
+  // Its line counts from the lander's launch, or from the land's own since with no lander of its own.
   const launched = '2026-11-14T04:00:00Z';
-  const since = (more) => built(more).items[0].land.since;
-  assert.equal(since({}), v);
-  assert.equal(since({ landers: { 'w/A1': { verified: v, at: launched, pid: 7, alive: true } } }), launched);
-  assert.equal(since({ landSkips: { 'w/A1': { step: 'running' } } }), v);
-  assert.deepEqual(read({}), { land: 'launch', words: 'Lander starting', waits: [['checking', 'The board launches a lander within a minute to land the verified build']] });
-  const dead = { 'w/A1': { verified: v, pid: 7, alive: false, limited: false } };
+  const since = (more) => landCard('verified', {}, more).line.since;
+  assert.equal(since({}), LAND_V);
+  assert.equal(since({ landers: { 'w/A1': { verified: LAND_V, at: launched, pid: 7, alive: true } } }), launched);
+  assert.equal(since({ landSkips: { 'w/A1': { step: 'running' } } }), LAND_V);
+  assert.deepEqual(read({}), { hold: null, words: 'Verified, waiting to land', waits: [['checking', 'The board lands the verified build once nothing holds it']] }, 'the old Next no longer speaks');
+  const dead = { 'w/A1': { verified: LAND_V, pid: 7, alive: false, limited: false } };
   assert.deepEqual(read({ landers: dead, landHeld: { claude: 'host busy' } }),
-    { land: 'held', words: 'Landing held: host busy', waits: [['checking', 'Landing held: host busy; the board launches a lander once that clears']] }, 'the stale "relaunches" Next no longer speaks');
+    { hold: 'held', words: 'Landing held: host busy', waits: [['checking', 'Landing held: host busy; the board launches a lander once that clears']] });
   // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card reads the bumped holds, which a busy host is not.
   const busy = { claude: 'host busy', bumped: { claude: null } };
-  assert.equal(read({ landers: dead, landHeld: busy }).land, 'held');
-  assert.equal(read({ landers: dead, landHeld: busy, events: [{ id: 'cb', ts: '2026-11-14T05:00:00Z', kind: 'card-bump', data: { key: 'w/A1' } }] }).land, 'launch', 'the bump passes the busy host');
-  assert.deepEqual(read({ landers: { 'w/A1': { ...dead['w/A1'], alive: true } } }).land, 'running');
-  const faulted = read({ landers: { 'w/A1': { ...dead['w/A1'], relaunched: 1 } } });
-  assert.equal(faulted.land, 'fault');
-  assert.equal(faulted.waits[0][0], 'stale', 'a faulted land is a stale wait');
-  assert.match(faulted.waits[0][1], /board\.mjs lander w\/A1/);
-  // What landable skips reads in both lines, never "Lander starting".
+  assert.equal(read({ landers: dead, landHeld: busy }).hold, 'held');
+  assert.equal(read({ landers: dead, landHeld: busy, events: [{ id: 'cb', ts: '2026-11-14T05:00:00Z', kind: 'card-bump', data: { key: 'w/A1' } }] }).hold, null, 'the bump passes the busy host');
+  assert.equal(read({ landers: { 'w/A1': { ...dead['w/A1'], alive: true } } }).hold, 'running');
+  // What landable skips reads in both lines.
   assert.deepEqual(read({ landSkips: { 'w/A1': { step: 'blocked', blocked: 'by #12' } } }),
-    { land: 'blocked', words: 'Landing blocked by #12', waits: [['checking', 'Landing blocked by #12; the board launches a lander once nothing blocks it']] });
+    { hold: 'blocked', words: 'Landing blocked by #12', waits: [['checking', 'Landing blocked by #12; the board launches a lander once nothing blocks it']] });
   assert.deepEqual(read({ landSkips: { 'w/A1': { step: 'asking' } } }),
-    { land: 'asking', words: 'Landing waits on its open question', waits: [['checking', 'Landing waits on its open question; the board launches a lander once it is answered']] });
+    { hold: 'asking', words: 'Landing waits on its open question', waits: [['checking', 'Landing waits on its open question; the board launches a lander once it is answered']] });
   const gone = read({ landSkips: { 'w/A1': { step: 'worktree-gone' } } });
-  assert.deepEqual([gone.land, gone.words, gone.waits[0][0]], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
-  assert.match(gone.waits[0][1], /^Its worktree is gone, so no lander can start/);
-  // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a land that stopped before origin had it is the
-  // fault, over the step it waits on, until a lander runs.
-  const landUnpushed = { 'w/A1': { base: 'main', error: 'no route' } };
-  const kept = read({ landUnpushed });
-  assert.deepEqual([kept.land, kept.words, kept.waits[0][0]], ['fault', "main didn't reach origin: no route", 'stale']);
-  assert.match(kept.waits[0][1], /^main didn't reach origin: no route\. Its next lander pushes and finishes it without testing again\. The board launches a lander/);
-  assert.equal(read({ landUnpushed: { 'w/A1': { base: 'main', error: null } } }).words, "main didn't reach origin: its land stopped before the push");
-  assert.match(read({ landUnpushed, landSkips: { 'w/A1': { step: 'worktree-gone' } } }).waits[0][1], /restore w\/A1's worktree from its branch/);
-  assert.match(read({ landUnpushed, landers: { 'w/A1': { ...dead['w/A1'], relaunched: 1 } } }).waits[0][1], /Its lander exited twice: clear what stops the push, then board\.mjs lander w\/A1/);
-  assert.equal(read({ landUnpushed, landers: { 'w/A1': { ...dead['w/A1'], alive: true } } }).land, 'running');
-  // Calls still to verify: no land step yet.
-  const unverified = buildBoard({ now: Date.parse('2026-11-14T06:00:00Z'), owner: {}, events: [], threads: {}, working: {},
-    files: [{ slug: 'w', agents: { A1: { main: { ...agents.A1.main, verified: null } } }, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'progress' }] } }] });
-  assert.equal(unverified.items[0].land, null);
+  assert.deepEqual([gone.hold, gone.words, gone.waits[0][0]], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
+  assert.match(gone.waits[0][1], /^Its worktree is gone, so no lander can start: restore w\/A1's worktree from its branch/);
+});
+
+test('a card reads its land in every other state, with the wait each leaves the orchestrator', () => {
+  const failed = landCard('failed', { reason: 'tests failed in a.test.mjs' });
+  assert.deepEqual([failed.words, failed.tone, failed.line.since, failed.card.phase], ['Land failed: tests failed in a.test.mjs', 'danger', LAND_V, 'landing']);
+  assert.deepEqual([failed.waits.length, failed.waits[0][0], failed.waits[0][2]], [1, 'stale', LAND_V], 'a failed land is owed');
+  assert.match(failed.waits[0][1], /^Its land failed: tests failed in a\.test\.mjs\. .*board\.mjs lander w\/A1 to land it again, builder resume w\/A1 /);
+  // A block on the task is the step a failed land waits on.
+  const blocked = landCard('failed', { reason: 'x' }, { item: { blocked_until: 'main is fixed' } });
+  assert.deepEqual([blocked.words, blocked.tone, blocked.waits], ['Landing blocked until main is fixed', 'quiet', []]);
+  // Its builder was stopped with the record open: the land still says why, in one wait.
+  const { done: _, handed_back: __, ...open } = LAND_BUILD;
+  const stopped = landCard('failed', { reason: 'its run was stopped' }, { agents: { main: { ...open, stopped: { at: LAND_V, by: 'orchestrator' } } } });
+  assert.deepEqual([stopped.words, stopped.waits.map(([kind]) => kind)], ['Land failed: its run was stopped', ['stale']]);
+
+  // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a land that stopped before origin had it keeps
+  // saying so over what holds it, until a lander runs.
+  const fields = { base: 'main', error: 'no route' };
+  const unpushed = landCard('unpushed', fields);
+  assert.deepEqual([unpushed.words, unpushed.tone, unpushed.waits[0][0]], ["main didn't reach origin: no route", 'danger', 'stale']);
+  assert.match(unpushed.waits[0][1], /^main didn't reach origin: no route\. Its next land pushes and finishes it without testing again$/);
+  const gone = landCard('unpushed', fields, { landSkips: { 'w/A1': { step: 'worktree-gone' } } });
+  assert.equal(gone.words, "main didn't reach origin: no route");
+  assert.match(gone.waits[0][1], /^main didn't reach origin: no route\. .*restore w\/A1's worktree from its branch/);
+  assert.equal(landCard('unpushed', fields, { landers: { 'w/A1': { verified: LAND_V, pid: 7, alive: true } } }).words, 'Lander running');
+
+  const landing = landCard('landing', { run: { pid: 7 } });
+  assert.deepEqual([landing.words, landing.tone, landing.card.phase, landing.waits], ['Landing', 'live', 'landing', [['checking', 'The verified build is landing', null]]]);
+
+  // Handed back with calls to verify, or landed: no land on the card.
+  const unverified = landCard('verified', {}, { agents: { main: { ...LAND_BUILD, verified: null } }, item: { land: undefined } });
+  assert.deepEqual([unverified.card.land, unverified.line, unverified.waits[0][0], unverified.card.phase], [null, null, 'calls', 'checking']);
+  assert.equal(landCard('landed', { sha: 'f00' }).card.land, null);
+});
+
+test('a land its builder fixes waits as land-fix once that builder stops, owed unless its resume is marked', () => {
+  const fields = { from: 'land', reason: 'tests failed in a.test.mjs' };
+  const { done: _, handed_back: __, ...open } = LAND_BUILD;
+  const says = [{ ts: '2026-11-14T05:58:00Z', who: 'claude', kind: 'status', phase: 'building', text: 'Building: the fix', run: LAND_BUILD.started }];
+  const running = landCard('fixing', fields, { agents: { main: open }, threads: { 'w/A1': says } });
+  assert.deepEqual([running.card.land.state, running.line, running.waits], ['fixing', null, []], 'its builder has it');
+
+  const marked = landCard('fixing', fields, { agents: { main: { ...LAND_BUILD, rerun: { at: '2026-11-14T05:59:30Z', from: 'land', text: 'x' } } } });
+  assert.deepEqual([marked.words, marked.tone], ['Builder fixing its land', 'live']);
+  assert.deepEqual(marked.waits.map(([kind, , owed]) => [kind, owed]), [['land-fix', null]]);
+
+  const stopped = landCard('fixing', fields, { agents: { main: { ...open, stopped: { at: '2026-11-14T05:00:00Z', by: 'orchestrator' } } } });
+  assert.deepEqual(stopped.waits.map(([kind, , owed]) => [kind, owed]), [['land-fix', '2026-11-14T05:00:00Z']], 'one wait, from its stop');
+  assert.match(stopped.waits[0][1], /^Its builder fixes what its land hit: tests failed in a\.test\.mjs\. .*builder resume w\/A1 --text .*board\.mjs lander w\/A1/);
+  const silent = landCard('fixing', { ...fields, from: 'orchestrator' }, { agents: { main: open }, threads: { 'w/A1': [{ ...says[0], ts: '2026-11-14T04:00:00Z' }] } });
+  assert.deepEqual(silent.waits.map(([kind, , owed]) => [kind, owed]), [['land-fix', '2026-11-14T04:00:00Z']]);
+  assert.match(silent.waits[0][1], /^Its builder takes your builder resume: /);
+});
+
+test("a card held for the owner's Merge draws no land line and leaves the orchestrator no wait for it", () => {
+  const merge = landCard('verified', {}, { agents: { main: { ...LAND_BUILD, handed_back: undefined } }, item: { lane: 'review', next: undefined, merge_ready: { branch: 'A1', at: LAND_V } } });
+  assert.deepEqual([merge.card.lane, merge.card.land.state, merge.line, merge.waits], ['review', 'verified', null, []]);
 });
 
 const greenDraft = { state: 'OPEN', isDraft: true, checks: { state: 'pass' }, reviews: {} };
@@ -2871,15 +2918,17 @@ test("a blocked task's staging wait is owed from its staging, while blocked and 
 test("a checking wait owes nothing while its land is the lander's or the board's, and a faulted land is owed", () => {
   const v = owedAt(-40);
   const agents = { A1: { main: { kind: 'claude', started: owedAt(-90), done: owedAt(-40), handed_back: owedAt(-40), verified: { at: v } } } };
-  const items = [{ id: 'A1', title: 'Landing', lane: 'progress' }];
+  const card = { id: 'A1', title: 'Landing', lane: 'progress' };
+  const items = [{ ...card, land: { state: 'verified', since: v } }];
   const entry = { verified: v, pid: 7, alive: true, limited: false };
-  const waits = (landers) => orchestratorWaits(owedBoard(items, { agents, landers })).map((w) => [w.kind, owedSince(w)]);
+  const waits = (landers, list = items) => orchestratorWaits(owedBoard(list, { agents, landers })).map((w) => [w.kind, owedSince(w)]);
   assert.deepEqual(waits({ 'w/A1': entry }), [['checking', null]], 'a lander running the land suite');
   assert.deepEqual(waits({}), [['checking', null]], 'the board launching one');
   assert.deepEqual(owedWaits(items, { agents, landers: { 'w/A1': entry } }), [], 'forty minutes landing is owed to no one');
-  assert.deepEqual(waits({ 'w/A1': { ...entry, alive: false, relaunched: 1 } }), [['stale', owedAt(-40)]], 'a faulted land hands it back');
+  const failed = [{ ...card, land: { state: 'failed', since: owedAt(-20), reason: 'its lander exited twice without landing' } }];
+  assert.deepEqual(waits({ 'w/A1': { ...entry, alive: false, relaunched: 1 } }, failed), [['stale', owedAt(-20)]], 'a failed land hands it back');
   const handed = { A1: { main: { kind: 'claude', started: owedAt(-90), done: owedAt(-40), handed_back: owedAt(-40) } } };
-  assert.deepEqual(owedWaits(items, { agents: handed }),[['w/A1', 'checking', owedAt(-40)]], 'an unverified hand-back is the orchestrator\'s to check');
+  assert.deepEqual(owedWaits([card], { agents: handed }),[['w/A1', 'checking', owedAt(-40)]], 'an unverified hand-back is the orchestrator\'s to check');
 });
 
 test('a paused build owes nothing but the words waiting on a reply, and is owed again from when it resumed', () => {
@@ -2987,7 +3036,7 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md: a verified build whose block
   // ended is its land step's, so it waits on the lander, never on a second look from the session.
   const verifiedBack = { A1: { main: { kind: 'claude', started: '2026-11-04T09:00:00Z', done: at, handed_back: at, verified: { at } } } };
-  assert.deepEqual(shape(one({ lane: 'progress', unblocked_at: later }, { agents: verifiedBack })), [['w/A1', 'checking', later, null]], 'owed from the block\'s end');
+  assert.deepEqual(shape(one({ lane: 'progress', unblocked_at: later, land: { state: 'verified', since: at } }, { agents: verifiedBack })), [['w/A1', 'checking', later, null]], 'owed from the block\'s end');
 
   assert.deepEqual(one({ ...unblocked, blocked_until: 'the API ships' }), [], 'blocked again');
   assert.equal(one(unblocked, { threads: { 'w/A1': [{ ts: later, who: 'claude', text: 'On it.' }] } }).length, 0, 'the session wrote on it');
@@ -3875,8 +3924,8 @@ test("a land's second test try says so on the card and why, with its builder's r
   const again = card({}, [{ ...first, result: 'passed' }, second]).builder;
   assert.deepEqual([again.words, again.word], ['Landing: testing (try 2), main moved · 200 test files', 'Testing']);
   const closed = { done: at(4), handed_back: at(4), verified: { at: at(5) } };
-  assert.equal(card(closed, [{ ...first, result: 'passed' }, second]).land.words, 'Landing: testing (try 2), main moved');
-  assert.doesNotMatch(card(closed, [first]).land.words, /try/);
+  assert.equal(card(closed, [{ ...first, result: 'passed' }, second]).landLine.words, 'Landing: testing (try 2), main moved');
+  assert.equal(card(closed, [first]).landLine.words, 'Landing');
 });
 
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md

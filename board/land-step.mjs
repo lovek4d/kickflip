@@ -1,52 +1,74 @@
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
-// The one next step of a verified card's land: runs.mjs launchLanders acts on it, and the card's status line
-// and the orchestrator's waits line print it (domain.mjs landOf), so no line promises a launch the server won't make. verified is the
-// verification the card waits to land, entry its data/landers.json entry {verified, pid, log, relaunched, handedBack}
+// [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
+// The one next step of a card whose stored land waits (land-state.mjs WAITING): runs.mjs launchLanders acts on it, and
+// the card and the orchestrator's waits line read what holds the land from it (shownLand), so no line promises a launch
+// the server won't make. land is the stored land, or none for a rebase run's step. verified is the
+// verification the card waits to land, entry its data/landers.json entry {verified, pid, log, relaunched}
 // (relaunched counts the launches after the first for that verification), alive whether the entry's process lives,
 // held the words for what holds the server's launches of its kind now (shared/usage-gate.mjs launchHeldWords) or null,
 // and limited whether the entry's run ended on the usage limit, which spends no relaunch. skip is what
 // landable.mjs skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
-// {step: 'blocked', blocked: blockWordsOf's words}, {step: 'resuming'} (its build waits on the board to resume its
-// builder, after a failed land or the orchestrator's builder resume) or {step: 'asking'} (a question on it is open).
-// running: the lander launched for this verification lives. fault: a relaunched lander exited without landing too, or
-// the server already said so (handedBack). A skip: no lander launches while it stands. held: the launch waits for the
-// hold to clear. launch: the first launch for a verification resumes the card's builder, a relaunch takes a fresh
-// lander (fresh).
+// {step: 'blocked', blocked: blockWordsOf's words}, {step: 'asking'} (a question on it is open) or {step: 'running'} (a
+// land of it runs).
+// running: the lander launched for this verification lives. fault: the land failed, or a relaunched lander exited
+// without landing too, which launchLanders stores as failed. A skip: no lander launches while it stands. held: the
+// launch waits for the hold to clear. launch: the first launch for a verification resumes the card's builder, a
+// relaunch takes a fresh lander (fresh).
 // → {step, relaunched, fresh?, held?, blocked?}, relaunched the count the entry records with a launch now.
-export function landStep({ verified, entry, alive = false, held = null, limited = false, skip = null }) {
+import { LAND_STATES, WAITING } from './land-state.mjs';
+
+export function landStep({ land = null, verified, entry, alive = false, held = null, limited = false, skip = null }) {
   const again = Boolean(entry) && entry.verified === verified;
   const count = again ? entry.relaunched ?? 0 : 0;
   if (again && alive) return { step: 'running', relaunched: count };
   // A block on the task ends a fault: the fix it waits on is the step.
   if (skip?.step === 'blocked') return { ...skip, relaunched: count };
-  if (again && (entry.handedBack || (count > 0 && !limited))) return { step: 'fault', relaunched: count };
+  if (land?.state === 'failed' || (again && count > 0 && !limited)) return { step: 'fault', relaunched: count };
   if (skip) return { ...skip, relaunched: count };
   if (held) return { step: 'held', held, relaunched: count };
   return { step: 'launch', fresh: again, relaunched: again && !limited ? count + 1 : count };
 }
 
-// What each land step says: on the card's status line (card), and as the Next of the orchestrator's wait on it (next),
-// stall the words of the orchestrator's stall, the step's way out when no fix comes.
-export const LAND_WORDS = {
-  running: { card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
-  launch: { card: () => 'Lander starting', next: () => 'The board launches a lander within a minute to land the verified build' },
-  held: { card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
-  blocked: { card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board launches a lander once nothing blocks it` },
-  resuming: { card: () => 'Builder resuming to fix its land', next: () => 'The board resumes its builder with what its land hit, or with your builder resume; its builder done lands it' },
-  asking: { card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board launches a lander once it is answered' },
-  'worktree-gone': { card: () => "Lander can't start: its worktree is gone", next: ({ key, stall }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${stall}` },
-  fault: { card: () => 'Lander exited twice without landing', next: ({ key, stall }) => `Its lander exited twice without landing: read its log, then file the fix with item add ${key.split('/')[0]} --title "<the fix>" --notes "<what its log says>" --parent ${key} --blocks ${key} --phase discussing --text "<first message>" (it blocks this task until the fix lands), board.mjs lander ${key} to try once more, or ${stall}` },
-  // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a fault whose commit is on base and not on origin
-  // (domain.mjs landOf). then is the land step it waits on.
-  unpushed: {
-    card: ({ unpushed }) => unpushedWhy(unpushed),
-    next: ({ unpushed, key, stall }) => {
-      const { then } = unpushed;
-      const how = then.step === 'fault' ? `Its lander exited twice: clear what stops the push, then board.mjs lander ${key} pushes and finishes it without testing again`
-        : `Its next lander pushes and finishes it without testing again. ${LAND_WORDS[then.step].next({ ...then, key, stall })}`;
-      return `${unpushedWhy(unpushed)}. ${how}`;
-    },
-  },
+// What keeps the land pass from a land that waits, by the land step that says so: its words on the card (card), the
+// Next of the orchestrator's wait (next, with land-state.mjs's Ways) and how the card draws it (tone, quiet for one that
+// only waits).
+export const LAND_HOLDS = {
+  running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
+  held: { tone: 'quiet', card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
+  blocked: { tone: 'quiet', card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board launches a lander once nothing blocks it` },
+  asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board launches a lander once it is answered' },
+  'worktree-gone': { tone: 'danger', card: () => "Lander can't start: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${stall}` },
 };
-const unpushedWhy = ({ base, error }) => `${base} didn't reach origin: ${error ?? 'its land stopped before the push'}`;
+
+// A built card's unfinished stored land as its surfaces read it: land with hold, the step that keeps the land pass from
+// it ({step, held?, blocked?}) or null; and landLine, what the card's status line draws, {words, since, tone}, or null
+// while a run of the card's says more. from is landStep's inputs with heldAt, the thread's newest hold line, and rests,
+// whether the land is in the board's hands (land-records.mjs landRests). An unpushed land keeps its own words under a
+// hold: origin still lacks its commit.
+export function shownLand(land, from) {
+  const { relaunched: _, fresh: __, ...step } = WAITING.includes(land.state) ? landStep({ ...from, land }) : { step: 'none' };
+  const hold = Object.hasOwn(LAND_HOLDS, step.step) ? step : null;
+  const shown = { ...land, hold };
+  if (!from.rests && land.state !== 'failed') return { land: shown, landLine: null };
+  const own = !hold || (land.state === 'unpushed' && hold.step !== 'running');
+  const row = own ? LAND_STATES[land.state] : LAND_HOLDS[hold.step];
+  const since = hold?.step === 'running' ? from.entry?.at ?? land.since : hold ? [land.since, from.heldAt].filter(Boolean).sort().at(-1) : land.since;
+  return { land: shown, landLine: { words: row.card(own ? land : hold), since, tone: row.tone } };
+}
+
+// The orchestrator's wait on built card it for its land, or null while a run of the card's has it: land-fix for one its
+// builder fixes, stale for a fault, else checking, which is the board's and so owed to nobody. A land being fixed is owed
+// once its builder stopped (idle) with no resume marked. stall is the Ways'.
+// → {kind, since, next, owed?}
+export function landWait(it, { idle, stall }) {
+  const { land, landLine: line } = it;
+  if (!land || !(line || (land.state === 'fixing' && idle))) return null;
+  const ways = { key: it.key, stall };
+  const { hold } = land;
+  const own = LAND_STATES[land.state].next(land, ways);
+  const held = hold && LAND_HOLDS[hold.step].next(hold, ways);
+  const next = !hold ? own : land.state === 'unpushed' && hold.step !== 'running' ? `${own}. ${held}` : held;
+  if (land.state === 'fixing') return { kind: 'land-fix', since: (idle && it.builder.silentSince) || land.since, next, ...(it.agents.some((a) => a.rerun) ? { owed: null } : {}) };
+  return line.tone === 'danger' ? { kind: 'stale', since: land.since, next } : { kind: 'checking', since: land.since, next, owed: null };
+}

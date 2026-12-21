@@ -8,7 +8,7 @@
   const WAIT_WORDS = Object.freeze({
     intake: 'sort the new task', ask: 'answer the ask', staging: 'look over the staged task',
     answer: "act on the owner's answer", investigate: 'investigate the task', reply: "act on the owner's reply", slack: 'reply in Slack', brief: 'write the planner brief',
-    stale: 'find out why it stalled', calls: "verify the builder's calls", checking: 'land the checked build', grill: 'start the grill',
+    stale: 'find out why it stalled', calls: "verify the builder's calls", checking: 'land the checked build', 'land-fix': "restart its land's fix", grill: 'start the grill',
     prototype: 'draw the prototype', unasked: "post the planner's question", run: "answer the agent's output", visual: "place the visual's page",
     refused: 'sort out the refused build', resuming: 'find out why the resume never started', unowned: 'set what happens next', unblocked: 'act on the ended block', script: 'read the script result', triage: 'run the overnight triage',
     'pr-review': 'review the pull request', 'review-failed': "sort out the held review's failed answer", 'arch-review': 'run the architecture review',
@@ -17,14 +17,16 @@
   });
   // docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md
   // The sheet's rows from orchestratorWaits, in its order: one per card, for the card's oldest wait the orchestrator owes
-  // now, with others, the rest it owes. A checked build's land is the lander's, so it is no row; an investigate is
+  // now, with others, the rest it owes. A checked build's land is the lander's and its fix the builder's the board is
+  // about to resume (owed null), so neither is a row; an investigate is
   // the backlog, so it is the card's row only while nothing else waits on it. A wait with no card is keyed by its event,
   // so each is its own row, and so is each PR comment waiting for a reply
   // (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md). → [{...wait, others}]
   function waitsRows(waits) {
     const byCard = new Map();
     const rowOf = (w) => (w.kind === 'pr-comment' ? `${w.key} pr-comment ${w.id}` : w.key);
-    for (const w of waits) if (w.kind !== 'checking') byCard.set(rowOf(w), [...(byCard.get(rowOf(w)) || []), w]);
+    const landing = (w) => w.kind === 'checking' || (w.kind === 'land-fix' && w.owed === null);
+    for (const w of waits) if (!landing(w)) byCard.set(rowOf(w), [...(byCard.get(rowOf(w)) || []), w]);
     return [...byCard.values()].map((own) => {
       const owed = own.length > 1 ? own.filter((w) => w.kind !== 'investigate') : own;
       const oldest = owed.reduce((a, b) => (b.since < a.since ? b : a));

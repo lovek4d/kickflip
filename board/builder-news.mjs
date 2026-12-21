@@ -6,6 +6,7 @@ import { remove, writeJSON } from './files.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { loadItem, shownCard } from './cards.mjs';
+import { openLand } from './land-state.mjs';
 import { builderFile, readRecord } from './runs.mjs';
 
 // The card's main and lander records, each {agent, file, record}, record null when it has none.
@@ -43,15 +44,15 @@ export const newsPointer = (site, session) => path.join(site, 'data', 'builder-n
 export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
   'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
 
-// The card's build record news reaches: the running one (openBuild), else its main build handed back or marked to
-// rerun. → {agent, file, record} or null
+// The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun, or
+// closed with its land unfinished (land-state.mjs openLand). → {agent, file, record} or null
 export async function newsBuild(site, key) {
   const { item } = await loadItem(site, key);
   if (item.lane !== 'progress') return null;
   const [main, lander] = await buildRecords(site, key);
   if (running(lander) && !running(main)) return lander;
   const { record } = main;
-  return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun) ? main : null;
+  return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun || openLand(item)) ? main : null;
 }
 
 // record with news {from, text} waiting on it.

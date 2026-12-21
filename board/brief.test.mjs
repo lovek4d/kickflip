@@ -11,6 +11,7 @@ test('the brief names the cards in progress with their builder state, the cards 
     card('hub/T-1', { ref: '#11', lane: 'progress', waitsOn: 'builder', builder: { words: 'Building · the tests', alive: true } }),
     card('hub/T-2', { ref: '#12', lane: 'progress', waitsOn: 'checking', waits: [{ kind: 'calls' }] }),
     card('hub/T-3', { ref: '#13', lane: 'progress', waitsOn: 'builder', builder: { words: 'Reading · notes', stale: true } }),
+    card('hub/T-6', { ref: '#14', lane: 'progress', waitsOn: 'checking', landLine: { words: 'Land failed: tests failed in a.test.mjs', tone: 'danger' }, waits: [{ kind: 'stale' }] }),
     card('hub/T-4', { waitsOn: 'owner', action: { kind: 'questions', label: 'Answer 2 questions' } }),
     card('hub/T-5', { waitsOn: 'orchestrator' }),
   ];
@@ -30,6 +31,7 @@ test('the brief names the cards in progress with their builder state, the cards 
     '  #11 hub/T-1 Title of hub/T-1: Building · the tests',
     '  #12 hub/T-2 Title of hub/T-2: handed back with judgment calls to verify',
     '  #13 hub/T-3 Title of hub/T-3: Reading · notes (stale)',
+    '  #14 hub/T-6 Title of hub/T-6: Land failed: tests failed in a.test.mjs',
     'Waiting on the owner:',
     '  T-4 hub/T-4 Title of hub/T-4: Answer 2 questions',
     'Owner messages, last 24 h:',

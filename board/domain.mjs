@@ -33,10 +33,10 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
-import { handedBackAt, landLeftAt, newestBuild, unverifiedCalls } from './land-records.mjs';
-import { readLand, retestWords, WAITING } from './land-state.mjs';
+import { handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { openLand, readLand } from './land-state.mjs';
 import { landingOf } from './landing-line.mjs';
-import { LAND_WORDS, landStep } from './land-step.mjs';
+import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-waits.mjs';
@@ -210,7 +210,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines while a land waits its turn or a lander takes it over, which leave the card merging.
 const STILL_MERGING = ['lander-handoff', 'land-waiting', 'test-waiting'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landUnpushed, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
@@ -251,8 +251,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // Progress instead of In Review for the owner's Done (docs/adr/2026-11-07-1300-a-next-set-after-a-reopen-keeps-the-card-in-progress.md).
   const followUp = Boolean(reopenAt) && Boolean(it.next) && String(it.next_at || '') > String(it.reopened_at || closed || '');
   if (reopenAt && !followUp) it = { ...it, next: undefined };
-  const landState = readLand(it);
-  const checkingAt = handedBackAt(agents) || (landing || WAITING.includes(landState?.state) ? landLeftAt(it, agents) : null);
+  // Its verified build's land while it is unfinished, or its hand-back, waiting on the orchestrator's check.
+  const land = openLand(it);
+  const checkingAt = landRests(it, agents) ? land.since : handedBackAt(agents);
   // The owner's reply to a reopened card that Claude hasn't answered, since its oldest message still owed one.
   const replyAt = reopenAt ? said.filter((m) => String(m.ts) > doneAt && (m.state === 'waiting' || m.state === 'working')).map((m) => String(m.ts)).sort()[0] || null : null;
   const ownerPending = Boolean(replyAt);
@@ -272,7 +273,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const lastRebase = (it.rebased || []).at(-1);
   // A build marked to rerun is a run before the board resumes it (resume.mjs reworkInReview).
   const runs = agents.filter((a) => a.started && (!a.done || a.rerun) && movesCard(a));
-  const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents));
+  const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents) ?? {});
   let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), skipDraft, rebasing, runs.length > 0 || Boolean(checkingAt));
   if (reopenAt && lane === 'todo') lane = 'progress';
   const stepWaits = Boolean(ownerStep || leftNext) && landed && lane === 'done';
@@ -346,18 +347,19 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const owed = BRIEF_KINDS.filter((k) => k !== REVIEWER).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
   const briefing = owed?.kind ?? null;
   const drawing = agents.find((a) => a.kind === VISUAL && a.started && !a.done);
-  // A checked card with nothing left to verify waits to land: its land step (landStep), read from the server's lander
-  // for it (landers {<key>: {...entry, alive, limited}}), what holds a launch of its kind (landHeld {<kind>: words}, a
-  // bumped card's from landHeld.bumped) and what landable.mjs skips it for (landSkips {<key>: skip}); landUnpushed
-  // {<key>: {base, error}} names a land that stopped before origin had it. waitedAt: its newest hold line, else its check.
-  const verifiedAt = agents.map((a) => a.verified?.at).filter(Boolean).map(String).sort().at(-1) ?? null;
+  // What holds the card's land (land-step.mjs shownLand), read from the server's lander for it (landers {<key>:
+  // {...entry, alive, limited}}), what holds a launch of its kind (landHeld {<kind>: words}, a bumped card's from
+  // landHeld.bumped) and what landable.mjs skips it for (landSkips {<key>: skip}). buildBoard takes it once it knows what
+  // blocks the card.
   const lander = routeRecord(landers, key);
-  // The step itself is taken once the board knows what blocks the card (buildBoard landOf).
-  const landFrom = waitsOn === 'checking' && verifiedAt && !unverifiedOf(agents)
-    ? { verified: verifiedAt, waitedAt: [verifiedAt, ...thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts))].sort().at(-1), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, unpushed: routeRecord(landUnpushed, key) ?? null, held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null } : null;
+  const landFrom = {
+    verified: landRound(agents), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null,
+    held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null,
+    heldAt: thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts)).sort().at(-1),
+    rests: landRests(it, agents) && !unverifiedOf(agents),
+  };
   return {
-    land: null,
-    landFrom,
+    land: lane === 'done' ? null : land, landLine: null, landFrom,
     key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, type: it.type, storedLane, storedLaneAt: it.lane_at || null,
     created: it.created || null, reviewSince: (idle && reopenAt) || release && it.release.since || it.review_since || inReviewSince || it.merge_ready?.at || it.pushed?.at || it.created || null, progressSince, closedAt: lane === 'done' ? closed : null,
     repo,
@@ -411,7 +413,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the running reviewer's grey row, what it
     // reviews (diff or plan) and since when.
     reviewer: reviewerOf(agents),
-    storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing, landState,
+    storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
@@ -698,22 +700,8 @@ const mergeBlockedWords = (it) => `Blocked ${blockWordsOf(it)}`;
 // landable.mjs's skip: a gone worktree, which a block can't hide, else what blocks the card, else landable's.
 export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
   : it.blocked ? { step: 'blocked', blocked: blockWordsOf(it) } : skip ?? null);
-// The words of a land step on the card's status line, as the held and skip lines on its thread read them.
-export const landWordsOf = (step) => LAND_WORDS[step.step].card(step);
-// The card's land step from its landStep inputs (workItem landFrom) and what blocks it; the card's status line reads
-// the step's words (public/ui-cards.js) from since, the lander's launch or hand-back, else the wait's start. An
-// unpushed land reads as a fault until its lander runs, and a land testing again says its try and why.
-function landOf(it) {
-  if (!it.landFrom) return null;
-  const { entry, waitedAt } = it.landFrom;
-  const next = landStep({ ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) });
-  const step = { ...next, since: (['running', 'fault'].includes(next.step) && entry?.at) || waitedAt };
-  if (it.landFrom.unpushed && step.step !== 'running') {
-    const unpushed = { ...it.landFrom.unpushed, then: step };
-    return { ...step, step: 'fault', unpushed, words: LAND_WORDS.unpushed.card({ unpushed }) };
-  }
-  return { ...step, words: retestWords(it.landState) ?? LAND_WORDS[step.step].card(step) };
-}
+// The words of a land step that holds a land on the card's status line, as the held and skip lines on its thread read them.
+export const landWordsOf = (step) => LAND_HOLDS[step.step].card(step);
 function placeOwnerWait(it, questionById, autoMerge) {
   it.action = actionOf(it, questionById, autoMerge);
   it.mergeBlocked = it.action?.kind === ACTION_KIND.merge && it.blocked ? mergeBlockedWords(it) : null;
@@ -1497,7 +1485,7 @@ export function buildBoard(snapshot) {
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
         prSlack: snapshot.prSlack || {}, ...reviewersOn(it, snapshot.reviewers, snapshot.hubReviewers), now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
-        mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landUnpushed: snapshot.landUnpushed || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
+        mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       }));
       const card = items[items.length - 1];
       // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it, not held
@@ -1633,7 +1621,7 @@ export function buildBoard(snapshot) {
     // Stale is a fault: a blocked card's stopped or silent build waits on the block, not on anyone.
     if (it.blocked) it.stale = false;
     if (it.kind === 'work') {
-      it.land = landOf(it);
+      if (it.land) Object.assign(it, shownLand(it.land, { ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) }));
       delete it.landFrom;
     }
     placeOwnerWait(it, questionById, autoMerge);
@@ -1727,7 +1715,7 @@ export function buildBoard(snapshot) {
     // A builder resume's rerun mark the board server hasn't taken within RESUME_GRACE, in any lane it can bounce to.
     const rerunAt = it.agents.find((a) => a.name === 'main' && a.rerun)?.rerun.at;
     const resumeAt = it.lane !== 'done' && rerunAt && now - Date.parse(rerunAt) >= RESUME_GRACE ? rerunAt : null;
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (resumeAt || it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, resumeAt, workingSince: pickupSince.get(it.key) })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (resumeAt || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, resumeAt, workingSince: pickupSince.get(it.key) })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1920,7 +1908,7 @@ function busyHolds(items, { hostHold, due }) {
   for (const d of due) {
     const it = byKey.get(d.key);
     if (it.busyHold || d.bumped || d.planner || !hostHold.kinds.includes(d.kind)) continue;
-    if (it.builder?.loggedOut || it.builder?.failed || ['fault', 'worktree-gone'].includes(it.land?.step)) continue;
+    if (it.builder?.loggedOut || it.builder?.failed || it.landLine?.tone === 'danger') continue;
     it.busyHold = { words: busyWords(hostHold.cause), since: [hostHold.since, d.from].filter(Boolean).sort().at(-1) };
   }
 }
@@ -2265,7 +2253,7 @@ function phaseOf(it) {
     if (it.unpicked) return 'prototyping';
     return PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
   }
-  if (it.lane === 'progress') return it.waitsOn === 'checking' ? 'checking' : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
+  if (it.lane === 'progress') return it.waitsOn === 'checking' ? (it.landLine ? 'landing' : 'checking') : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
   if (it.lane === 'review') return it.waitsOn === 'owner' && it.pushed ? 'merge' : REVIEW_PHASE[it.waitsOn] ?? null;
   if (it.storedLane === 'done' && PHASES.done.includes(it.storedPhase)) return it.storedPhase;
   return it.prs.some((p) => p.status === PR_STATE.merged) ? 'merged' : 'closed';
@@ -2488,21 +2476,19 @@ function laneSinceOf(it) {
   return it.closedAt || movedIn;
 }
 
-const HELD_BY_BLOCK = new Set(['limbo', 'unblocked', 'calls', 'checking']);
+const HELD_BY_BLOCK = new Set(['limbo', 'unblocked', 'calls', 'checking', 'land-fix']);
 // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
 // Since when the orchestrator has owed a card's wait of kind, open since since, or null while the wait is in another's
 // hands: the one place the rule lives, which orchestratorWaitsOf stamps on each card wait as owed and every timing of a
 // wait as the orchestrator's reads through owedSince. Words waiting on a reply (the owner's, a Slack message's, a PR
 // comment's) are owed from their since, whoever holds the card. Any other wait is in another's hands while the card's
-// build is paused, and a checking wait while its land is the lander's or the board's (every land step but a fault,
-// which is a stale wait). Otherwise it is owed from the latest of its since, the build's last resume from a pause
-// (resumedAt), and, for a wait a block holds (HELD_BY_BLOCK, and a stale build, which reads stale only on a card nothing
+// build is paused; a land's wait says itself whose it is (land-step.mjs landWait). Otherwise it is owed from the latest
+// of its since, the build's last resume from a pause (resumedAt), and, for a wait a block holds (HELD_BY_BLOCK, and a stale build, which reads stale only on a card nothing
 // blocks), its block's end (blockEndedAt).
 const BLOCK_HOLDS = new Set([...HELD_BY_BLOCK, 'stale']);
 function owedFrom(it, facts, kind, since) {
   if (OWNER_WORDS.has(kind) || kind === PR_COMMENT) return since;
   if (it.builder?.held || it.builder?.pause?.paused) return null;
-  if (kind === 'checking' && it.land) return null;
   return [since, facts.resumedAt, BLOCK_HOLDS.has(kind) && facts.blockEndedAt].filter(Boolean).map(String).sort().pop();
 }
 // When the orchestrator has owed wait w, or null while it is in another's hands: a card's wait carries it (owedFrom),
@@ -2535,9 +2521,11 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
   // task still applies; past Todo, a stopped or silent build restarts and a handed-back card is acted on; in Todo, a
   // pick-up time ran out on a card neither staged nor ready (docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md).
   const idle = Boolean(it.builder?.stopped || it.builder?.stale);
+  // Its unfinished land's wait, which says more than its stopped builder's.
+  const landing = landWait(it, { idle: idle && !facts.ask, stall: STALL_NEXT });
   const unblocked = facts.unblockedAt && !facts.writes.some((t) => t > facts.unblockedAt) && (facts.unblockCheck
     ? { kind: 'unblocked', since: facts.unblockedAt, next: `${facts.unblockCheck} closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait` }
-    : (it.lane === 'todo' ? facts.unblockTimed && !STAGED_PHASES.includes(it.storedPhase) : !it.land && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
+    : (it.lane === 'todo' ? facts.unblockTimed && !STAGED_PHASES.includes(it.storedPhase) : !landing && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: `Answer the builder's ask: ${facts.ask.text}: builder answer ${it.key} ${facts.ask.id} --text "<answer>" from the task's notes, thread and the owner's words, or builder defer ${it.key} ${facts.ask.id} --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build` },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
@@ -2571,14 +2559,13 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
       unblocked,
       // One stale wait, a fault only: a stopped or silent builder, on a card nothing blocks. A builder waiting on its own ask is the ask's wait, and one whose block ended is the unblocked wait's.
       it.blocked ? null
-      : idle ? (facts.ask || unblocked ? null
+      : idle ? (facts.ask || unblocked || landing ? null
         : it.builder.stopped ? { kind: 'stale', since: it.builder.silentSince, next: `${it.builder.stopped}: ${RESTART_NEXT}, or drop the task` }
         : { kind: 'stale', since: it.builder.silentSince, next: `Find out why the builder went silent, then finish its run or ${RESTART_NEXT}` })
       : null,
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, next: `${facts.next || "Verify the builder's judgment calls"}: ${CALLS_HOW(it.key)}` }
-        // A verified card's wait says its land step; a lander that faulted, or one with no worktree to land from, is stale.
-        : it.land ? { kind: ['fault', 'worktree-gone'].includes(it.land.step) ? 'stale' : 'checking', since: facts.checkingAt, next: LAND_WORDS[it.land.unpushed ? 'unpushed' : it.land.step].next({ ...it.land, key: it.key, stall: STALL_NEXT }) }
-        : { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
+        : !landing && { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
+      landing,
       it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },
       // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md: held until the card

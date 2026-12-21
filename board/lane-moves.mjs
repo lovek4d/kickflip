@@ -7,8 +7,8 @@ import { movesCard } from './agent-kinds.mjs';
 import { cardName, loadItem, moveCard, parseKey, setItem, shownCard } from './cards.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { LANDER, LANES } from './domain.mjs';
-import { handedBackAt, waitsToLand } from './land-records.mjs';
-import { readLand } from './land-state.mjs';
+import { handedBackAt, landRests, waitsToLand } from './land-records.mjs';
+import { openLand } from './land-state.mjs';
 import { builderFiles, readRecord } from './runs.mjs';
 import { reopenCardTicket } from './task-ticket.mjs';
 
@@ -46,7 +46,7 @@ export async function sendToReview(site, key, why) {
   const running = records.find((r) => (r.rerun || !(r.done || r.stopped)) && movesCard(r) && r.kind !== 'install');
   if (running) fail(`${name}'s ${running.label === LANDER ? LANDER : 'Builder'} still runs: stop it with builder stop, or wait for it to finish`);
   if (hasPR(item) || item.pushed) fail(`${name} has a PR or a pushed branch, which decides when it is In Review; send its builder back with builder resume`);
-  if (readLand(item)?.state === 'landing' || waitsToLand(item, records)) fail(`${name}'s verified build waits to land: land it, or send it back with builder resume`);
+  if (openLand(item)?.state === 'landing' || landRests(item, records) || waitsToLand(item, records)) fail(`${name}'s verified build waits to land: land it, or send it back with builder resume`);
   if (handedBackAt(records)) fail(`${name}'s build handed back: finish it with builder verified, or send it back with builder resume`);
   return setItem(site, key, { nothingLanded: `sent to review, ${reason}`, clearNext: true });
 }

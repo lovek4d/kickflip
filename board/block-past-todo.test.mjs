@@ -65,19 +65,19 @@ test("a blocked card's held Merge can't be tapped, and the lander skips its veri
 
   const tree = path.join(home, 'tree');
   fs.mkdirSync(tree, { recursive: true });
-  setA1({ merge_ready: undefined, lane: 'progress' });
+  setA1({ merge_ready: undefined, lane: 'progress', land: { state: 'verified', since: now() } });
   write(recordFile(), { started: now(), done: now(), handed_back: now(), kind: 'claude', worktree: { path: tree }, verified: { at: now() } });
-  // What blocks it is the built card's (domain.mjs landSkipOf), which its land step reads.
-  const landOf = async () => { const { land } = (await builtCards(site('orch'))).get('w/A1'); return land && { step: land.step, blocked: land.blocked }; };
+  // What blocks it is the built card's (domain.mjs landSkipOf), which its land's hold reads.
+  const holdOf = async () => (await builtCards(site('orch'))).get('w/A1').land.hold;
   assert.deepEqual((await store.landable(site('orch'))).map((c) => [c.key, c.skip]), [['w/A1', null]]);
-  assert.deepEqual(await landOf(), { step: 'blocked', blocked: 'by ENG-1' });
+  assert.deepEqual(await holdOf(), { step: 'blocked', blocked: 'by ENG-1' });
   setA1({ deps: undefined });
-  assert.deepEqual(await landOf(), { step: 'launch', blocked: undefined });
+  assert.equal(await holdOf(), null);
   // A gone worktree is the skip a block can't hide: it needs the orchestrator.
   setA1({ deps: ['ENG-1'] });
   fs.rmSync(tree, { recursive: true });
   assert.deepEqual((await store.landable(site('orch'))).map((c) => [c.key, c.skip]), [['w/A1', { step: 'worktree-gone' }]]);
-  assert.deepEqual(await landOf(), { step: 'worktree-gone', blocked: undefined });
+  assert.deepEqual(await holdOf(), { step: 'worktree-gone' });
 });
 
 test('a finishing dep unblocks a card In Review, waking the orchestrator', async () => {

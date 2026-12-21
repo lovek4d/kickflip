@@ -11,9 +11,10 @@ const states = Object.keys(LAND_STATES);
 test('every land state names who moves it, its words on the card, its Next and commands, and where it may go', () => {
   assert.deepEqual(states, ['verified', 'landing', 'fixing', 'failed', 'unpushed', 'landed']);
   for (const [state, row] of Object.entries(LAND_STATES)) {
-    assert.deepEqual(Object.keys(row).sort(), ['card', 'commands', 'mover', 'next', 'to'], state);
+    assert.deepEqual(Object.keys(row).sort(), ['card', 'commands', 'mover', 'next', 'to', 'tone'], state);
     assert.ok(row.mover, `${state} names its mover`);
-    for (const words of [row.card, row.next]) assert.match(words(held(state).land), /^(?!.*undefined).+/, `${state} has its words`);
+    assert.equal(row.tone, ['failed', 'unpushed'].includes(state) ? 'danger' : 'live', state);
+    for (const words of [row.card, row.next]) assert.match(words(held(state).land, { key: 'w/A1', stall: 'stall it' }), /^(?!.*undefined).+/, `${state} has its words`);
     assert.ok(row.commands.length || row.mover === 'nobody', `${state} names its commands`);
     assert.ok(row.to.length && row.to.every((to) => states.includes(to)), `${state} moves to states of the table`);
   }
@@ -34,7 +35,7 @@ test('a land moves only where its state allows, keeps only its new fields, and a
       }
     }
   }
-  assert.throws(() => moveLand({ id: 'A1' }, 'unpushed'), /can't move from none to unpushed/);
+  assert.throws(() => moveLand({ id: 'A1' }, 'fixing'), /can't move from none to fixing/);
   assert.throws(() => moveLand({ id: 'A1' }, 'parked'), /can't move from none to parked/);
 });
 

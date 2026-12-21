@@ -8,7 +8,8 @@ import { blockWordsOf } from './domain.mjs';
 import { builds } from './agent-kinds.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { appendStatus, cardName, loadItem, moveCard, parseKey, shownCard } from './cards.mjs';
-import { dropLand, readLand } from './land-state.mjs';
+import { settledLand } from './land-moves.mjs';
+import { dropLand, LAND_STATES, readLand } from './land-state.mjs';
 import { restartReopened } from './rework.mjs';
 import { builderFile, markRerun, newsBuild, passNews, recordedWorktree, resumable } from './runs.mjs';
 
@@ -21,7 +22,8 @@ async function ownerQuote(site, key, id) {
 
 // `builder resume <key> --text <t> [--quote <event id>]`, the orchestrator's: --quote puts the owner's message, word for
 // word, ahead of the text (the text may then be left out); on a running build the text is news for it, with a thread line
-// saying so; on a handed-back build it is news too, and the record is marked rerun {at, from, text} for the board server to
+// saying so; on a handed-back build, or one whose land is in a state builder resume acts on (land-state.mjs LAND_STATES),
+// it is news too, and the record is marked rerun {at, from, text} for the board server to
 // resume the builder's own session with it (build-resume.mjs takeRerun); so is an open build whose process is gone. A build already
 // marked (an earlier resume, a failed land: landFailed) keeps its mark, and the text joins the news it resumes with.
 // An In Review task goes back to building (reworkInReview). A Done task, or a reopened one nothing has built since, gets
@@ -47,6 +49,8 @@ export async function builderResume(site, key, said, quote, ctx) {
     await appendStatus(site, key, 'builder-told', { text: words });
     return { running: true };
   }
+  const land = await settledLand(site, key);
+  if (land && !LAND_STATES[land.state].commands.includes('builder resume')) fail(`${name} is landing: stop it with land stop first, or wait for it`);
   // A block holds the resume of a build that isn't running; its end opens the unblocked wait that asks for it.
   const blocked = blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${name} is blocked ${blocked}; resume its build once nothing blocks it`);

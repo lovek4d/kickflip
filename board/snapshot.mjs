@@ -285,13 +285,9 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   // alive and landers: each run's process and each verification's lander (runs.mjs).
   const alive = await runAlive(here);
   const landers = await readLanders(here);
-  // landSkips {<key>: skip}: what landable.mjs skips each verified card for, so its land step reads what
-  // runs.mjs tick will do. Only a card with a verified record can wait to land, so with none landable isn't read.
-  const verifiedAny = files.some(({ agents }) => Object.values(agents || {}).some((byAgent) => Object.values(byAgent).some((r) => r?.verified)));
-  // landUnpushed {<key>: {base, error}}: the ones whose land stopped before origin had it.
-  const toLand = verifiedAny ? await landable(here) : [];
-  const landSkips = Object.fromEntries(toLand.filter((c) => c.skip).map((c) => [c.key, c.skip]));
-  const landUnpushed = Object.fromEntries(toLand.filter((c) => c.unpushed).map((c) => [c.key, c.unpushed]));
+  // landSkips {<key>: skip}: what landable.mjs skips each card whose land waits for, so its land step reads what
+  // runs.mjs tick will do.
+  const landSkips = Object.fromEntries((await landable(here)).filter((c) => c.skip).map((c) => [c.key, c.skip]));
 
   const owner = await readJSON(path.join(data, 'owner.json'), { items: [] });
   const tries = await readJSON(path.join(data, 'try.json'), null);
@@ -304,7 +300,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
     hostHold: outside.hostHold, launch: await launchState(here, { home }),
-    queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,
+    queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips,
     threadOf: threadCacheOf(here),
   };
 }

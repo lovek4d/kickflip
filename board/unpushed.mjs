@@ -6,7 +6,7 @@ import { parseKey, readThreadLog, threadFile } from './cards.mjs';
 // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
 // {base, error} when a land of the card from its worktree tree fast-forwarded the board's base and base didn't reach
 // origin, on a board that pushes it; error is git's reason from the card's newest push-failed line, or null for a land
-// that was stopped. Null otherwise. landable.mjs reads it for each card waiting to land.
+// that was stopped. Null otherwise. land-moves.mjs settleLand stores it as the card's land.
 export async function unpushedOf(site, key, tree) {
   if (!tree.repo || !tree.branch) return null;
   const { base, lands } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });

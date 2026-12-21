@@ -89,7 +89,7 @@ test("builder verified while a question holds the card leaves its land verified,
   write(site('orch', 'data', 'owner.json'), { topics: [], items: [{ id: 'q1', kind: 'question', topic: 'item:w/A1', question: 'Which?', options: ['A', 'B'], state: 'open', asked: new Date().toISOString() }] });
   await ok('builder', 'verified', 'w/A1');
   assert.deepEqual(land(), { state: 'verified' });
-  assert.equal((await builtCards(site('orch'))).get('w/A1').landState.state, 'verified');
+  assert.equal((await builtCards(site('orch'))).get('w/A1').land.state, 'verified');
   launched('orch', 'w/A1');
   await ok('builder', 'start', 'w/A1', '--kind', 'build');
   assert.equal(land(), null);
@@ -116,11 +116,11 @@ test('A resumed builder that stops with a Next, then a block that ends, still la
   setCard({ blocked_until: 'main is fixed' });
   await ok('builder', 'done', 'w/A1', '--next', 'Land it once main is fixed');
   assert.deepEqual(land(), { state: 'verified' });
-  assert.equal((await builtCards(site('orch'))).get('w/A1').land.step, 'blocked');
+  assert.equal((await builtCards(site('orch'))).get('w/A1').land.hold.step, 'blocked');
 
   setCard({ blocked_until: undefined, next: undefined });
   assert.deepEqual(await toLand(), ['w/A1'], 'its last status line says building, its land says it waits');
-  assert.equal((await builtCards(site('orch'))).get('w/A1').land.step, 'launch');
+  assert.equal((await builtCards(site('orch'))).get('w/A1').land.hold, null);
   launched('orch', 'w/A1', 'lander');
   await ok('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander', '--phase', 'landing', '--progress', 'taking up the verified build');
   await ok('builder', 'done', 'w/A1', '--text', 'Landed it.');

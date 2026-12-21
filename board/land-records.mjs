@@ -1,7 +1,8 @@
-// What a card's run records say of its build's hand-back, verification and land. A leaf: domain.mjs, runs.mjs and the
-// modules of a land read it.
+// What a card's run records say of its build's hand-back, verification and land. It imports no module that reads or
+// writes files: domain.mjs, runs.mjs and the modules of a land read it.
 import { hasPR } from '../shared/card-prs.mjs';
 import { builds, byLatestRun, HELPER } from './agent-kinds.mjs';
+import { openLand } from './land-state.mjs';
 
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
 // A judgment call is one line a builder records as it decides (judgment-calls.mjs recordCall), kept on its record as
@@ -15,8 +16,9 @@ export const CALL =Object.freeze({ question: 'question', notCaused: 'not-caused'
 export const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !record.verified || String(c.at) > String(record.verified.at));
 
 // A helper's record never stands for the card's build, however late it ran
-// ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)).
-export const newestBuild = (agents) => agents.filter((a) => a?.started && builds(a) && a.kind !== 'install' && a.kind !== HELPER).sort(byLatestRun).at(-1);
+// ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)), nor does an install's.
+export const isBuild = (record) => builds(record) && record.kind !== 'install' && record.kind !== HELPER;
+export const newestBuild = (agents) => agents.filter((a) => a?.started && isBuild(a)).sort(byLatestRun).at(-1);
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // When the card's newest build handed back for the orchestrator's check (hand-back-calls.mjs, runs.mjs relaunchLander): that
@@ -32,9 +34,8 @@ export function handedBackAt(agents) {
 // fix its land and closed with builder done --next leaves it. A PR or pushed branch handed over since that
 // verification (handed_over_at) finished the land: it went to review
 // ([A land handed to review isn't left in Landing](../docs/adr/2026-12-16-0409-a-land-handed-to-review-isnt-left-in-landing.md)).
-// Such a build waits to land when the card's land says so (land-state.mjs WAITING) or its latest status line is the
-// landing line, which its callers check. → the close's time, or null.
-export function landLeftAt(item, agents) {
+// → the close's time, or null.
+function landLeftAt(item, agents) {
   if (item.lane !== 'progress') return null;
   const newest = newestBuild(agents);
   if (!newest?.done || newest.handed_back || !newest.verified) return null;
@@ -49,7 +50,18 @@ export function landLeftAt(item, agents) {
 export const inProgress = (item, records, finished) => !hasPR(item) && !item.pushed && !item.merge_ready && !finished
   && (Boolean(handedBackAt(records)) || records.some((r) => r?.started && !r.done && builds(r)));
 
-// Whether a verified build of the card waits to land, as its records alone say: it is held for the owner's Merge, or it
-// closed, handed back or not, with every call on the card verified.
+// [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
+// Whether the card's unfinished land (land-state.mjs) is in the board's hands: no build record of the card is open, and
+// it doesn't wait for the owner's Merge. records are the card's run records, or its built agents.
+export const landRests = (item, records) => Boolean(openLand(item)) && !item.merge_ready && !records.some((r) => r?.started && !r.done && isBuild(r));
+
+// What a lander's one relaunch counts for (land-step.mjs landStep): the newest verification on the card's records, or
+// the oldest build's start on a card whose build landed with no calls to verify.
+export const landRound = (records) => records.map((r) => r?.verified?.at).filter(Boolean).map(String).sort().at(-1)
+  ?? records.filter((r) => r?.started && isBuild(r)).map((r) => String(r.started)).sort()[0] ?? null;
+
+// Whether a verified build of the card waits to land, as its records alone say, which settles what its land is stored
+// as (land-moves.mjs settleLand): it is held for the owner's Merge, or it closed, handed back or not, with every call on
+// the card verified.
 export const waitsToLand = (item, records) => Boolean(item.merge_ready || landLeftAt(item, records)
   || (handedBackAt(records) && records.some((r) => r?.verified) && !records.some((r) => unverifiedCalls(r).length)));

@@ -795,7 +795,7 @@ test('a lander that exited without landing on a checked card is relaunched once 
   await board.settled();
   assert.equal(runs.length, 0, 'none launches while the host is busy');
   assert.deepEqual(landers()['t/H4'], { verified, pid: 2 ** 22 + 12345 }, 'and the card stays due');
-  assert.equal((await card()).land.words, 'Landing held: host busy');
+  assert.equal((await card()).landLine.words, 'Landing held: host busy');
   const holdLines = () => fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => ['held', 'held-ended'].includes(m.line)).map((m) => [m.line, m.text]);
   board.minute();
   await board.settled();
@@ -806,16 +806,15 @@ test('a lander that exited without landing on a checked card is relaunched once 
   assert.deepEqual(holdLines(), [['held', 'Landing held: host busy'], ['held-ended', 'Hold ended']], 'and one line when it ends');
   assert.match(runs[0].prompt, /You are the headless lander/, 'a fresh lander, not the builder resumed again');
   assert.deepEqual([landers()['t/H4'].pid, landers()['t/H4'].relaunched], [runs[0].pid, 1]);
-  assert.equal((await card()).land.step, 'running');
+  assert.equal((await card()).land.hold.step, 'running');
   await gone(runs[0].pid);
   await wrote(board);
   await wrote(board);
   assert.equal(runs.length, 1, 'the relaunched lander exited too: no third launch');
-  assert.equal(landers()['t/H4'].handedBack, true);
   const faults = fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.line === 'exited-twice');
   assert.deepEqual(faults.map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
   const faulted = await card();
-  assert.deepEqual([faulted.land.step, faulted.waits[0].kind], ['fault', 'stale']);
+  assert.deepEqual([faulted.land.state, faulted.landLine.words, faulted.waits[0].kind], ['failed', 'Land failed: its lander exited twice without landing', 'stale']);
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
@@ -846,8 +845,8 @@ test("a bumped card's lander launches while the host is busy, and the unbumped o
   await board.settled();
   assert.equal(runs.length, 1, 'only the bumped card lands');
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(data, 'landers.json'), 'utf8'))), ['t/H6']);
-  assert.equal((await card('t/H5')).land.words, 'Landing held: host busy');
-  assert.equal((await card('t/H6')).land.step, 'running');
+  assert.equal((await card('t/H5')).landLine.words, 'Landing held: host busy');
+  assert.equal((await card('t/H6')).land.hold.step, 'running');
 });
 
 // A handed-back build with no calls has nothing to land until builder verified marks it; a gone worktree reads so on
@@ -878,11 +877,11 @@ test('builder verified on a no-call handed-back build lets the next pass launch 
   await wrote(board, recordFile);
   assert.equal(runs.length, 0, 'its worktree is gone: no lander');
   const gone = await card();
-  assert.deepEqual([gone.land.step, gone.land.words, gone.waits[0].kind], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
+  assert.deepEqual([gone.land.hold.step, gone.landLine.words, gone.waits[0].kind], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
   fs.mkdirSync(worktree);
   await wrote(board, recordFile);
   assert.equal(runs.length, 1, 'the next pass launches its lander');
-  assert.equal((await card()).land.step, 'running');
+  assert.equal((await card()).land.hold.step, 'running');
 });
 
 // docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md

@@ -2,19 +2,24 @@
 // The land of a card's verified build, stored on its item file entry as item.land {state, since, …} (stored.d.ts Land).
 // This module is the one that writes it; land-moves.mjs makes the moves the board's steps ask for.
 
-// Each state: mover, who acts next; card, the words on the card; next, the Next of the orchestrator's waits line;
-// commands, the board commands that act on it; to, the states it may move to. card and next take the stored land.
-/** @type {Record<string, {mover: string, card: (land: any) => string, next: (land: any) => string, commands: string[], to: string[]}>} */
+/** @typedef {{key: string, stall: string}} Ways the card's key, and the words of the orchestrator's stall, a wait's way out when no fix comes */
+
+// Each state: mover, who acts next; card, the words on the card; tone, how the card draws them: live (a run has it or is
+// due), or danger, a fault; next, the Next of the orchestrator's waits line; commands, the board commands that act on
+// it; to, the states it may move to. card and next take the stored land, and next the Ways too.
+/** @type {Record<string, {mover: string, tone: string, card: (land: any) => string, next: (land: any, ways: Ways) => string, commands: string[], to: string[]}>} */
 export const LAND_STATES = {
   verified: {
     mover: 'the board',
+    tone: 'live',
     card: () => 'Verified, waiting to land',
     next: () => 'The board lands the verified build once nothing holds it',
     commands: ['lander', 'land', 'builder resume'],
-    to: ['landing', 'fixing', 'failed', 'landed'],
+    to: ['landing', 'fixing', 'failed', 'unpushed', 'landed'],
   },
   landing: {
     mover: 'the land',
+    tone: 'live',
     card: (land) => retestWords(land) ?? 'Landing',
     next: () => 'The verified build is landing',
     commands: ['land stop'],
@@ -22,27 +27,31 @@ export const LAND_STATES = {
   },
   fixing: {
     mover: 'the builder',
+    tone: 'live',
     card: () => 'Builder fixing its land',
-    next: ({ reason }) => `Its builder fixes what its land hit: ${reason}`,
-    commands: ['builder resume', 'builder stop'],
-    to: ['landing', 'verified', 'failed', 'landed'],
+    next: ({ from, reason }, { key }) => `${from === 'orchestrator' ? 'Its builder takes your builder resume' : 'Its builder fixes what its land hit'}: ${reason}. If its builder stopped, builder resume ${key} --text "<what to carry on with>" starts it again, and board.mjs lander ${key} lands the build as it is`,
+    commands: ['lander', 'builder resume', 'builder stop'],
+    to: ['landing', 'verified', 'failed', 'unpushed', 'landed'],
   },
   failed: {
     mover: 'the orchestrator',
-    card: () => 'Land failed',
-    next: ({ reason }) => `Its land failed: ${reason}`,
+    tone: 'danger',
+    card: ({ reason }) => `Land failed: ${reason}`,
+    next: ({ reason }, { key, stall }) => `Its land failed: ${reason}. Read its log, then file the fix with item add ${key.split('/')[0]} --title "<the fix>" --notes "<what its log says>" --parent ${key} --blocks ${key} --phase discussing --text "<first message>" (it blocks this task until the fix lands), board.mjs lander ${key} to land it again, builder resume ${key} --text "<what to fix>" to send it back to its builder, or ${stall}`,
     commands: ['lander', 'builder resume', 'item stall'],
-    to: ['landing', 'verified', 'fixing', 'failed', 'landed'],
+    to: ['landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
   },
   unpushed: {
     mover: 'the board',
+    tone: 'danger',
     card: ({ base, error }) => `${base} didn't reach origin: ${error}`,
     next: ({ base, error }) => `${base} didn't reach origin: ${error}. Its next land pushes and finishes it without testing again`,
-    commands: ['lander', 'land'],
+    commands: ['lander', 'land', 'builder resume'],
     to: ['landing', 'verified', 'fixing', 'failed'],
   },
   landed: {
     mover: 'nobody',
+    tone: 'live',
     card: ({ sha }) => (sha ? 'Landed' : 'Nothing to land'),
     next: ({ sha }) => (sha ? 'Its build landed' : "Its build had nothing to land; it waits for the owner's Done"),
     commands: [],
@@ -50,7 +59,7 @@ export const LAND_STATES = {
   },
 };
 // The states a card with no land may take: a land whose card was closed or handed back under it still ends in one.
-const FROM_NONE = ['verified', 'landing', 'failed', 'landed'];
+const FROM_NONE = ['verified', 'landing', 'failed', 'unpushed', 'landed'];
 
 // The states of a verified build that waits for the land pass, with no run of it going.
 export const WAITING = ['verified', 'failed', 'unpushed'];
@@ -60,6 +69,13 @@ export const WAITING = ['verified', 'failed', 'unpushed'];
 export function readLand({ land }) {
   if (!land) return null;
   return Object.hasOwn(LAND_STATES, land.state) ? land : { state: 'failed', since: land.since, reason: `its land state "${land.state}" isn't one this kickflip knows` };
+}
+
+// The card's land while it is unfinished: any but a landed one, or null.
+/** @param {{land?: import('./stored.d.ts').Land}} item */
+export function openLand(item) {
+  const land = readLand(item);
+  return land?.state === 'landed' ? null : land;
 }
 
 // Moves item's land to state `to` with its fields, in place of the fields it had but its test tries, which go with the

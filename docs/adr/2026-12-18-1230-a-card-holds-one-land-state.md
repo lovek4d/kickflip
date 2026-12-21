@@ -1,6 +1,8 @@
 # A card holds one land state
 
-Status: accepted, 2026-12-18 (#1734)
+Status: accepted, 2026-12-18 (#1734). Amended by [Every surface reads the stored land
+state](2026-12-20-1900-every-surface-reads-the-stored-land-state.md): the card, the waits, the land pass and the commands
+read the stored land alone, and the migration stores a running land as landing.
 
 Amends [A verified build left in Landing lands again](2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md)
 and [A land files main's fix once per failure](2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md).

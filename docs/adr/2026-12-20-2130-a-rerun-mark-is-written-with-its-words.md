@@ -6,4 +6,4 @@ The mark and the news now go in one write. The land is settled before that write
 
 Settling after the write was not safe: a pass can take the mark first, and the record then reads as a plain running build, so the land loses who resumed it.
 
-Between the settle and the write the card reads "Builder fixing its land" with no mark yet. A lander is no likelier then than before the resume was asked, since the land pass reads run records, not the land's state, and a failed land's own marker still stands.
+Between the settle and the write the card reads "Builder fixing its land" with no mark yet. No lander starts then: the land pass takes only a land that waits, and one being fixed doesn't ([every surface reads the stored land state](2026-12-20-1900-every-surface-reads-the-stored-land-state.md)).

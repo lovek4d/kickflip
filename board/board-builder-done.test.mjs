@@ -204,16 +204,18 @@ test("a verified card whose land stopped before origin had it reads the fault wi
   const now = new Date().toISOString();
   write(file, { ...record('A1'), done: now, handed_back: now, verified: { at: now } });
   const { builtCards } = await import('./snapshot.mjs');
-  const land = async () => (await builtCards(site('orch'))).get('w/A1').land;
-  const kept = await land();
-  assert.equal(kept.step, 'fault');
-  assert.match(kept.words, /^main didn't reach origin: .*gone\.git/);
-  assert.equal(kept.unpushed.then.step, 'launch', 'its lander still launches');
+  const { settleLand } = await import('./land-moves.mjs');
+  const { landable } = await import('./landable.mjs');
+  const settled = async () => { await settleLand(site('orch'), 'w/A1'); return (await builtCards(site('orch'))).get('w/A1'); };
+  const kept = await settled();
+  assert.deepEqual([itemOf('A1').land.state, kept.land.state, kept.land.hold, kept.landLine.tone], ['unpushed', 'unpushed', null, 'danger']);
+  assert.match(kept.landLine.words, /^main didn't reach origin: .*gone\.git/);
+  assert.deepEqual((await landable(site('orch'))).map((c) => [c.key, c.skip]), [['w/A1', null]], 'its lander still launches');
 
   git(repo, 'push', '--quiet', origin, 'main');
   git(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  const pushed = await land();
-  assert.deepEqual([pushed.step, pushed.unpushed], ['launch', undefined], 'on origin, it is no unpushed land');
+  const pushed = await settled();
+  assert.deepEqual([pushed.land.state, pushed.landLine.tone], ['verified', 'live'], 'on origin, it is no unpushed land');
 });
 
 // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md

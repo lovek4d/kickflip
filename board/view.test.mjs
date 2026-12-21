@@ -9218,6 +9218,20 @@ test("under the pane landing's chips the glance lists each lane with its count a
   wide.view.unmount();
 });
 
+// docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
+test("the glance reads a card's land line: Landing in orange, Land failed in red, and Checking for a build not verified yet", async () => {
+  const checking = (id, m, landLine = null) => workCard(id, { lane: 'progress', waitsOn: 'checking', landLine, progressSince: minsAgo(m), waits: [{ kind: 'checking', since: minsAgo(m) }] });
+  const line = (tone, words) => ({ tone, words, since: minsAgo(1) });
+  const wide = boardOnDom({ board: { ...boardOf([
+    checking('P1', 5, line('live', 'Verified, waiting to land')), checking('P2', 6, line('quiet', 'Landing held: host busy')),
+    checking('P3', 7, line('danger', 'Land failed: tests failed')), checking('P4', 8),
+  ]), title: 'Shop', version: 'v1' }, threads: {}, width: 1280 });
+  await wide.settle();
+  assert.deepEqual(glanceOf(wide.root).building.map(([key, tone, , word]) => [key, tone, word]).sort(),
+    [['w/P1', 'notice', 'Landing'], ['w/P2', 'notice', 'Landing'], ['w/P3', 'danger', 'Land failed'], ['w/P4', 'notice', 'Checking']]);
+  wide.view.unmount();
+});
+
 // docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md
 test("a blocked card's glance mark and Blocked by word are blue, and one that also carries Action needed keeps orange", async () => {
   const action = { kind: 'permission', url: null, label: 'Allow a command' };

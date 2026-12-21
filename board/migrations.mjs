@@ -60,21 +60,28 @@ async function triageAsks(site) {
 }
 
 // [A card holds one land state](../docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)
-// Each open card with no land whose verified build waits to land (land-records.mjs waitsToLand) gets one, verified. One
-// whose land runs meanwhile, on the code before this, is left to it: it lands, or its records bring it back.
-// → a line per file changed
+// Each open card with no land whose verified build waits to land (land-records.mjs waitsToLand) gets one: landing while
+// a land of it runs, on the code before this, which settles once that process is gone (stopped-lands.mjs
+// closeStoppedLands), else verified. → a line per file changed
 async function storeLands(site) {
   const lines = [];
   for (const { slug, dir, file } of await itemSources(site)) {
-    const due = [];
+    // Each such card's id and the land running for it, or null.
+    const due = new Map();
     for (const item of (await readPlain(file).catch(() => ({ items: [] }))).items ?? []) {
       if (item.lane === 'done' || item.land) continue;
       const records = (await Promise.all((await builderFiles(dir, item.id)).map((f) => readPlain(f).catch(() => null)))).filter(Boolean);
-      if (waitsToLand(item, records) && !runningLand(await cardName(site, `${slug}/${item.id}`))) due.push(item.id);
+      if (waitsToLand(item, records)) due.set(item.id, runningLand(await cardName(site, `${slug}/${item.id}`)));
     }
-    if (!due.length) continue;
-    await editJSON(file, (itemFile) => { for (const item of itemFile.items) if (due.includes(item.id)) moveLand(item, 'verified'); }, { told: false });
-    lines.push(`${path.basename(file)}: stored the land of ${due.join(', ')}`);
+    if (!due.size) continue;
+    await editJSON(file, (itemFile) => {
+      for (const item of itemFile.items.filter((it) => due.has(it.id))) {
+        const run = due.get(item.id);
+        if (run) moveLand(item, 'landing', { run: { pid: run.pid } });
+        else moveLand(item, 'verified');
+      }
+    }, { told: false });
+    lines.push(`${path.basename(file)}: stored the land of ${[...due.keys()].join(', ')}`);
   }
   return lines;
 }

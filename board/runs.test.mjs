@@ -136,7 +136,7 @@ test('stop with kill stops the board-launched builder and marks it, so revive ne
 });
 
 test("tick launches a verified card's lander, relaunches it fresh once when it exits, and hands it back the second time", async (t) => {
-  const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress' }]);
+  const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z' } }]);
   const worktree = path.join(home, 'wt');
   fs.mkdirSync(worktree);
   fs.writeFileSync(path.join(data, 'agents', 'H1.json'), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'H1', repo } }));
@@ -159,17 +159,71 @@ test("tick launches a verified card's lander, relaunches it fresh once when it e
   await gone(launched[1].pid);
   await tick();
   assert.equal(launched.length, 2, 'its second exit launches nothing');
-  assert.equal(landers().handedBack, true);
-  assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
   const stored = () => readJSON(path.join(data, 'items.json')).items[0].land;
   assert.deepEqual([stored().state, stored().reason], ['failed', 'its lander exited twice without landing']);
+  await tick();
+  assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator'], 'said once');
   await runs.restartLander(site, 't/H1');
-  assert.equal(stored().state, 'verified', 'the lander command puts it back to land');
+  assert.deepEqual([stored().state, landers()], ['verified', undefined], 'the lander command puts it back to land');
+  await tick();
+  assert.deepEqual([launched.length, landers().relaunched], [3, 0], 'as a first launch, its relaunch to spend again');
+});
+
+// [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
+// R1's verified build, closed and handed back, whose stored land is land; record adds to its record.
+function landedOn(land, record = {}) {
+  const b = board([{ id: 'R1', title: 'fix(board): restart', lane: 'progress', ...(land ? { land: { since: '2026-12-20T10:00:00.000Z', ...land } } : {}) }]);
+  const worktree = path.join(home, 'wt');
+  fs.mkdirSync(worktree);
+  const file = path.join(b.data, 'agents', 'R1.json');
+  fs.writeFileSync(file, JSON.stringify({ started: '2026-12-20T08:00:00.000Z', done: '2026-12-20T09:00:00.000Z', handed_back: '2026-12-20T09:00:00.000Z', kind: 'claude', model: 'opus', session: { id: 'sess-r', pid: 2 ** 22 + 12345, log: 'x.log', at: '2026-12-20T08:00:01.000Z' }, verified: { at: '2026-12-20T09:30:00.000Z' }, worktree: { path: worktree, branch: 'R1', repo: b.repo }, ...record }));
+  return { ...b, record: () => readJSON(file), land: () => readJSON(path.join(b.data, 'items.json')).items[0].land };
+}
+
+test('the lander command takes a land in any state whose commands name it, and refuses a running or a missing one', async () => {
+  for (const land of [{ state: 'verified' }, { state: 'failed', reason: 'tests failed' }, { state: 'unpushed', base: 'main', error: 'no route' }]) {
+    const b = landedOn(land);
+    await runs.restartLander(b.site, 't/R1');
+    assert.equal(b.land().state, 'verified', `${land.state} waits to land again`);
+  }
+  const fixing = landedOn({ state: 'fixing', from: 'land', reason: 'tests failed' }, { rerun: { at: '2026-12-20T10:00:00.000Z', from: 'land', text: 'x' }, news: [{ at: '2026-12-20T10:00:00.000Z', from: 'land', text: 'x' }] });
+  await runs.restartLander(fixing.site, 't/R1');
+  assert.deepEqual([fixing.land().state, fixing.record().rerun, fixing.record().news], ['verified', undefined, undefined], 'its build lands as it is, its resume dropped');
+
+  const running = landedOn({ state: 'landing', run: { pid: process.pid } });
+  await assert.rejects(runs.restartLander(running.site, 't/R1'), /is landing: stop it with land stop first, or wait for it/);
+  assert.equal(running.land().state, 'landing');
+  const dead = landedOn({ state: 'landing', run: { pid: 2 ** 22 + 12345 } });
+  await runs.restartLander(dead.site, 't/R1');
+  assert.equal(dead.land().state, 'verified', "a landing whose process is gone is taken as its records leave it");
+
+  const none = landedOn(null);
+  await assert.rejects(runs.restartLander(none.site, 't/R1'), /has no open builder and no lander/);
+  const unverified = landedOn({ state: 'failed', reason: 'x' }, { verified: undefined });
+  await assert.rejects(runs.restartLander(unverified.site, 't/R1'), /has no verified build to land: send it back with builder resume/);
+});
+
+test('builder resume takes a land in any state whose commands name it, on a build that closed unmarked too, and refuses a running one', async () => {
+  for (const land of [{ state: 'verified' }, { state: 'failed', reason: 'tests failed' }, { state: 'unpushed', base: 'main', error: 'no route' }]) {
+    const b = landedOn(land, { handed_back: undefined });
+    assert.deepEqual(await builderResume(b.site, 't/R1', 'Fix the header'), { running: false });
+    assert.deepEqual([b.land().state, b.land().from, b.record().rerun.text], ['fixing', 'orchestrator', 'Fix the header'], land.state);
+  }
+  const running = landedOn({ state: 'landing', run: { pid: process.pid } });
+  await assert.rejects(builderResume(running.site, 't/R1', 'Fix the header'), /is landing: stop it with land stop first, or wait for it/);
+  assert.equal(running.record().rerun, undefined);
+});
+
+test("an unpushed land whose lander exits twice reads failed with what kept it from origin", async () => {
+  const b = landedOn({ state: 'unpushed', base: 'main', error: 'no route' });
+  fs.writeFileSync(path.join(b.data, 'landers.json'), JSON.stringify({ 't/R1': { verified: '2026-12-20T09:30:00.000Z', pid: 2 ** 22 + 12345, relaunched: 1 } }));
+  await tickOver(b.site, buildBoard(await readSnapshot(b.site, await outsideData(b.site))).items, { launch: () => assert.fail('no third launch') });
+  assert.deepEqual([b.land().state, b.land().reason], ['failed', "its lander exited twice, and main didn't reach origin: no route"]);
 });
 
 // [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
 test("a verified card's lander runs on its own record, resuming the builder's session there, and the builder's record keeps its session, calls and hand-back", async (t) => {
-  const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress' }]);
+  const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z' } }]);
   const worktree = path.join(home, 'wt');
   fs.mkdirSync(worktree);
   const build = { label: 'Builder', started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', session: { id: 'sess-b', pid: 1, log: 'builder-H1.log', at: '2026-11-13T20:00:01.000Z' }, calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], summary: 'Built it.', handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'H1', repo } };
@@ -206,7 +260,7 @@ test("readLanders reads a dead lander's run as limited when its log ends on the 
 
 test('restartLander drops the lander entry so the next tick launches it as a first, and refuses a card with no lander', async (t) => {
   const { site, data } = board([{ id: 'R1', title: 'fix(board): restart', lane: 'progress' }]);
-  fs.writeFileSync(path.join(data, 'landers.json'), JSON.stringify({ 't/R1': { verified: 'v1', pid: 2 ** 22 + 12345, relaunched: 1, handedBack: true } }));
+  fs.writeFileSync(path.join(data, 'landers.json'), JSON.stringify({ 't/R1': { verified: 'v1', pid: 2 ** 22 + 12345, relaunched: 1 } }));
   await runs.restartLander(site, 't/R1');
   assert.equal(readJSON(path.join(data, 'landers.json'))['t/R1'], undefined);
   await assert.rejects(runs.restartLander(site, 't/R1'), /has no open builder and no lander/);
@@ -414,9 +468,8 @@ async function failedLand(t) {
 
 test("a failed land resumes its builder with the failure, not a lander, and the build stays verified", async (t) => {
   const b = await failedLand(t);
-  // The whole snapshot, which reads landable's skips.
   const card = buildBoard(await readSnapshot(b.site, await outsideData(b.site))).items.find((i) => i.key === 't/R1');
-  assert.deepEqual([card.land.step, card.land.words], ['resuming', 'Builder resuming to fix its land']);
+  assert.deepEqual([card.land.state, card.land.reason, card.landLine.words], ['fixing', LAND_FAILED, 'Builder fixing its land']);
   await b.tick();
   assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
   assert.match(b.launched[1].prompt, /^The board resumes your handed-back build of task R1: its land failed\. Carry on in /);
@@ -586,16 +639,12 @@ test("a planner refused its card's claim opens no record and leaves its brief du
 
 // docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
 test("a verified build whose record closed in Landing without a hand-back lands once its block ends, and the lander command takes it", async (t) => {
-  const { site, data, repo } = board([{ id: 'L1', title: 'fix(board): stranded', lane: 'progress', blocked_until: 'main is fixed' }, { id: 'L2', title: 'fix(board): rebuilding', lane: 'progress' }]);
+  const { site, data, repo } = board([{ id: 'L1', title: 'fix(board): stranded', lane: 'progress', blocked_until: 'main is fixed', land: { state: 'verified', since: '2026-12-09T21:00:00.000Z' } }, { id: 'L2', title: 'fix(board): rebuilding', lane: 'progress' }]);
   const worktree = path.join(home, 'wt');
   fs.mkdirSync(worktree);
-  // Each build was verified, its land failed, and its resumed builder closed its record with no hand-back mark.
+  // Each build was verified, and its resumed builder closed its record with no hand-back mark: L1's was fixing its land,
+  // which waits again, and L2's was on new work, which leaves it no land.
   for (const id of ['L1', 'L2']) fs.writeFileSync(path.join(data, 'agents', `${id}.json`), JSON.stringify({ started: '2026-12-09T20:00:00.000Z', done: '2026-12-09T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-12-09T20:30:00.000Z', text: 'Kept it small' }], verified: { at: '2026-12-09T20:50:00.000Z' }, session: { id: `s-${id}`, pid: 2 ** 22 + 12345, log: 'x.log', at: '2026-12-09T20:55:00.000Z' }, worktree: { path: worktree, branch: id, repo } }));
-  const status = (key, phase) => fs.appendFileSync(threadFile(site, key), JSON.stringify({ ts: '2026-12-09T20:52:00.000Z', who: 'claude', kind: 'status', phase, text: 'x', run: '2026-12-09T20:00:00.000Z' }) + '\n');
-  status('t/L1', 'landing');
-  // L2's builder went back to building after its land: it isn't left in Landing.
-  status('t/L2', 'landing');
-  status('t/L2', 'building');
   const { launched, launch } = launcher(t);
   const io = { launch };
   const card = async (key) => buildBoard(await readSnapshot(site, await outsideData(site))).items.find((i) => i.key === key);
@@ -603,7 +652,7 @@ test("a verified build whose record closed in Landing without a hand-back lands 
 
   await tick();
   assert.equal(launched.length, 0, 'a block holds its land');
-  assert.equal((await card('t/L1')).land?.step, 'blocked');
+  assert.equal((await card('t/L1')).land.hold.step, 'blocked');
   await runs.restartLander(site, 't/L1');
 
   const items = path.join(data, 'items.json');
@@ -616,7 +665,7 @@ test("a verified build whose record closed in Landing without a hand-back lands 
   assert.equal((await card('t/L2')).land, null);
   await assert.rejects(runs.restartLander(site, 't/L2'), /has no open builder and no lander/);
 
-  // A stored land that waits launches it whatever its last status line says.
+  // Once its land is stored, it launches.
   const waiting = readJSON(items);
   waiting.items[1].land = { state: 'verified', since: '2026-12-09T21:00:00.000Z' };
   fs.writeFileSync(items, JSON.stringify(waiting));

@@ -2,13 +2,15 @@
 // The moves the board's steps make on a stored card's land, each read, checked and written under the item file's lock
 // (land-state.mjs holds the table and writes the state).
 import { isDeepStrictEqual } from 'node:util';
-import { builds, HELPER } from './agent-kinds.mjs';
+import { byLatestRun } from './agent-kinds.mjs';
 import { cardName, loadItem, parseKey } from './cards.mjs';
 import { editJSON } from './files.mjs';
+import { pidAlive } from './headless.mjs';
 import { runningLand } from './land-marker.mjs';
-import { waitsToLand } from './land-records.mjs';
+import { isBuild, waitsToLand } from './land-records.mjs';
 import { dropLand, endTry, moveLand, readLand, startTry } from './land-state.mjs';
 import { builderFiles, readRecord } from './runs.mjs';
+import { unpushedOf } from './unpushed.mjs';
 
 // change, which moves or drops the land of the item it is given, on the card at key. A change that leaves the land as it
 // is writes nothing.
@@ -39,26 +41,38 @@ export function landTries(site, key) {
 export const endLand = (site, key) => changeLand(site, key, dropLand);
 
 // The card's land once no land of it runs, as its run records leave it: a build whose run was stopped failed, one that
-// runs or waits on the board to resume it is fixing what the land hit (reason), a verified one that closed is verified,
-// to land again, and any other has no land. A build still at work with no land has none yet. A land another process runs,
-// a landed one and a card in Done stay as they are, and so does a land already in that state. marked {file, record}
-// settles it as though the record at file already read so, ahead of the write (build-resume.mjs markRerun).
+// runs or waits on the board to resume it is fixing what the land hit (reason), one that closed with its land's commit
+// on the base branch but not on origin is unpushed, a verified one that closed is verified, to land again, and any other
+// has no land. A build still at work with no land has none yet. A land another process runs, a landed one and a card in
+// Done stay as they are, and so does a land already in that state. marked {file, record} settles it as though the record
+// at file already read so, ahead of the write (build-resume.mjs markRerun).
 export async function settleLand(site, key, reason = 'its land stopped before it finished', marked) {
   const running = runningLand(await cardName(site, key));
   if (running && running.pid !== process.pid) return;
-  const { source, item: { id } } = await loadItem(site, key);
-  const records = (await Promise.all((await builderFiles(source.dir, id)).map((f) => (f === marked?.file ? marked.record : readRecord(f))))).filter(Boolean);
-  const build = records.find((r) => r.started && builds(r) && ![HELPER, 'install'].includes(r.kind) && (!r.done || r.rerun));
+  const { source, item: stored } = await loadItem(site, key);
+  const records = (await Promise.all((await builderFiles(source.dir, stored.id)).map((f) => (f === marked?.file ? marked.record : readRecord(f))))).filter(Boolean);
+  const build = records.find((r) => r.started && isBuild(r) && (!r.done || r.rerun));
+  const tree = records.filter((r) => r.worktree?.path).sort(byLatestRun).at(-1)?.worktree;
+  const unpushed = !build && tree && (stored.land || waitsToLand(stored, records)) ? await unpushedOf(site, key, tree) : null;
   await changeLand(site, key, (item) => {
     const land = readLand(item);
     if (item.lane === 'done' || land?.state === 'landed') return;
-    const to = build ? land && (build.stopped ? 'failed' : 'fixing') : waitsToLand(item, records) ? 'verified' : null;
+    const to = build ? land && (build.stopped ? 'failed' : 'fixing') : unpushed ? 'unpushed' : waitsToLand(item, records) ? 'verified' : null;
     if (to === land?.state) return;
     if (to === 'failed') moveLand(item, to, { reason: 'its run was stopped' });
     else if (to === 'fixing') moveLand(item, to, { from: build.rerun?.from ?? 'land', reason });
+    else if (to === 'unpushed') moveLand(item, to, { base: unpushed.base, error: unpushed.error ?? 'its land stopped before the push' });
     else if (to) moveLand(item, to);
     else if (!build) dropLand(item);
   });
+}
+
+// The card's land, settled first when it reads landing and the process that ran it is gone. → the land, or null for none
+export async function settledLand(site, key) {
+  const land = readLand((await loadItem(site, key)).item);
+  if (land?.state !== 'landing' || pidAlive(land.run.pid)) return land;
+  await settleLand(site, key);
+  return readLand((await loadItem(site, key)).item);
 }
 
 // The builder fixing the card's land closed its record without finishing. What a failed land resumed it for (from land)

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { at, site, write, read, onOrch, onHome, launched, record, itemOf, threadOf } from './board-fixture.mjs';
+import { settleLand } from './land-moves.mjs';
 import * as store from './store.mjs';
 
 const lander = () => read(at('waves', 'w', 'agents', 'A1@lander.json'));
@@ -13,7 +14,7 @@ const lander = () => read(at('waves', 'w', 'agents', 'A1@lander.json'));
 function verifiedBuild() {
   const worktree = at('kickflip', 'worktrees', 'orch', 'A1');
   fs.mkdirSync(worktree, { recursive: true });
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }] });
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one', lane: 'progress', land: { state: 'verified', since: '2026-12-14T11:30:00.000Z' } }] });
   const build = {
     label: 'Builder', kind: 'claude', model: 'opus', started: '2026-12-14T10:00:00.000Z', done: '2026-12-14T11:00:00.000Z', handed_back: '2026-12-14T11:00:00.000Z',
     session: { id: 'sess-b', pid: 1, log: 'builder-A1.log', at: '2026-12-14T10:00:01.000Z' }, calls: [{ at: '2026-12-14T10:30:00.000Z', text: 'Kept the name' }],
@@ -53,9 +54,9 @@ test("a resume after the land resumes the builder's own record and session, not 
 });
 
 // [One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)
-// A build whose lander handed back, resumed by builder resume: the land pass's landable skips it while the rerun waits,
-// and lists it not at all once the board server has taken the rerun and its builder runs, though that builder's record
-// started before the lander's; its own hand-back lists it again.
+// A build whose lander handed back, resumed by builder resume: the land pass's landable leaves it out while the rerun
+// waits, and once the board server has taken the rerun and its builder runs, though that builder's record started before
+// the lander's; its own hand-back lists it again.
 async function resumedAfterLand() {
   verifiedBuild();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander')).code, 0);
@@ -67,11 +68,12 @@ const landing = async () => (await store.landable(site('orch'))).filter((c) => c
 test('a builder resumed after its land keeps a lander off the card until it hands back', async (t) => {
   onHome(t);
   await resumedAfterLand();
-  assert.deepEqual(await landing(), [{ step: 'resuming' }]);
+  assert.deepEqual([itemOf().land.state, await landing()], ['fixing', []]);
   assert.ok(await store.takeRerun(site('orch'), 'w/A1'));
   assert.deepEqual([record().done, record().started < lander().started], [undefined, true], 'the resumed record keeps its older start');
   assert.deepEqual(await landing(), [], 'no lander beside the resumed builder');
   write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: '2026-12-14T13:00:00.000Z', handed_back: '2026-12-14T13:00:00.000Z' });
+  await settleLand(site('orch'), 'w/A1');
   assert.deepEqual(await landing(), [null]);
 });
 

@@ -31,6 +31,10 @@ test("one row per card, for its oldest wait the orchestrator owes now, naming th
     ['b/T-1', 'reply', ['answer', 'ask']], ['b/T-2', 'calls', []], ['b/T-4', 'reply', []], ['b/T-5', 'investigate', []], ['ev-1', 'triage', []], ['ev-2', 'triage', []],
   ]);
   assert.equal(waitsRows([wait('T-3', 'checking', 40)]).length, 0,'a checked build alone waits on its lander');
+  // A land being fixed is a row once its builder stopped with no resume marked, which the server owes the orchestrator.
+  const fixing = { ...wait('T-7', 'land-fix', 20), owed: ago(20) };
+  assert.equal(text(waitsList(waitsRows([fixing]), [{ key: 'b/T-7' }])), "T-7 Task T-7 restart its land's fix (20m)");
+  assert.equal(waitsRows([{ ...fixing, owed: null }]).length, 0, 'the board is about to resume its builder');
 });
 
 test('a freshly triaged card reads one row, and a card with two waits reads one', () => {
@@ -71,11 +75,11 @@ test("the list keeps the rows' order, each its ref, title, and step in plain wor
 });
 
 test('every kind a wait can carry has plain words', () => {
-  // The waits beside the cards' own are in domain.mjs and passed-over.mjs.
-  const domain = ['./domain.mjs', './passed-over.mjs'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
+  // The waits beside the cards' own are in domain.mjs and passed-over.mjs, and a land's in land-step.mjs.
+  const domain = ['./domain.mjs', './passed-over.mjs', './land-step.mjs'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
   // A card's waits name their kind; an event's wait (domain.mjs eventWaits) takes the event's kind, its waitOf key.
   const kinds = new Set([...domain.matchAll(/kind: '([\w-]+)', since/g), ...domain.matchAll(/^ {4}'([\w-]+)': \(e\) =>/gm)].map((m) => m[1]));
-  assert.ok(['intake', 'triage', 'calls', 'pr-review', 'slack-question', 'passed-over'].every((k) => kinds.has(k)));
+  assert.ok(['intake', 'triage', 'calls', 'pr-review', 'slack-question', 'passed-over', 'land-fix'].every((k) => kinds.has(k)));
   for (const kind of kinds) assert.equal(typeof WAIT_WORDS[kind], 'string', `${kind} has no words`);
 });
 

@@ -334,8 +334,11 @@
     if (it.lane !== 'progress' || it.builder?.planner) return null;
     const all = BUILD_PHASES.length;
     // Orchestrator review is the checking phase, before landing (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md).
-    const checking = BUILD_PHASES.indexOf('checking');
-    if (it.waitsOn === 'checking') return { count: all, done: checking + 1, now: checking, label: `Orchestrator review, ${stepWords('checking')}` };
+    if (it.waitsOn === 'checking') {
+      const phase = it.landLine ? 'landing' : 'checking';
+      const step = BUILD_PHASES.indexOf(phase);
+      return { count: all, done: step + 1, now: step, label: `${it.landLine ? 'Landing' : 'Orchestrator review'}, ${stepWords(phase)}` };
+    }
     const asking = it.action?.kind === ACTION_KIND.questions || it.action?.kind === ACTION_KIND.pick;
     const answers = asking ? ', waiting on your answers' : '';
     const name = (phase) => `${phase[0].toUpperCase()}${phase.slice(1)}`;
@@ -369,15 +372,13 @@
     if (it.working) return `<div class="line3 sub agent">${countedText(it.background ? 'thinking background' : 'thinking', it.workingWord || 'thinking…', it.workingSince, links)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
   }
-  // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
-  // A verified card's land step (landStep) in its words: a fault or a gone worktree in red, a hold, a block or
-  // an open question in grey, a lander starting or running in its lane's colour with the dot.
+  // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
+  // An unfinished land's line (land-step.mjs shownLand) in its tone: danger red, quiet grey, live in its lane's colour
+  // with the dot.
   function landStatus(it, links) {
-    const { step, words, since } = it.land;
-    const still = countedText('', words, since, links, '');
-    if (step === 'fault' || step === 'worktree-gone') return `<div class="line3 sub refused">${still}</div>`;
-    if (step === 'held' || step === 'blocked' || step === 'asking') return `<div class="line3 sub agent waiting-gray">${still}</div>`;
-    return `<div class="line3 sub agent${tone(it)}">${countedText('', words, since, links)}</div>`;
+    const { tone: kind, words, since } = it.landLine;
+    const classes = { danger: 'refused', quiet: 'agent waiting-gray', live: `agent${tone(it)}` }[kind];
+    return `<div class="line3 sub ${classes}">${countedText('', words, since, links, kind === 'live' ? undefined : '')}</div>`;
   }
   // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
   // A stale build's status line and bars keep their lane colour: stale shows only as the footer word. One the
@@ -642,7 +643,7 @@
     // or planning visual while the orchestrator writes the brief, generating visual while a visual agent draws, in blue.
     const status = it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning && !it.builder ? `<div class="line3 sub agent planner">${countedText('', it.planning, it.planningSince, links)}</div>`
-      : it.land ? landStatus(it, links)
+      : it.landLine ? landStatus(it, links)
       : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestratorStatus(it, links)}`
       : it.builder ? builderStatus(it, links)
       : it.refusal ? `<div class="line3 sub refused">${countedText('', it.refusal, it.refusedAt, links, '')}</div>`

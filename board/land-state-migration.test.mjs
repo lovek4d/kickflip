@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cardName } from './cards.mjs';
 import { landingAlone } from './land-marker.mjs';
+import { settleLand } from './land-moves.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { landable } from './store.mjs';
 import { at, onHome, read, scratchRepo, site, write } from './board-fixture.mjs';
@@ -38,15 +39,16 @@ test('each open card whose verified build waits to land gets its land, verified,
   assert.deepEqual(wave(), after);
 });
 
-test('a card mid-land as the new code starts gets no land from the migration and still waits to land once that land stops', async (t) => {
+test('a card mid-land as the new code starts reads landing, and waits to land once that land stops', async (t) => {
   onHome(t);
   scratchRepo();
   cardsOf({ A1: { record: HANDED } });
   await landingAlone(await cardName(site('orch'), 'w/A1'), async () => {
-    assert.deepEqual(await migrate('land-state'), []);
-    assert.equal((await landable(site('orch')))[0].skip.step, 'running');
+    assert.deepEqual(await migrate('land-state'), ['wave.json: stored the land of A1']);
+    assert.deepEqual([wave().items[0].land.state, wave().items[0].land.run], ['landing', { pid: process.pid }]);
+    assert.deepEqual(await landable(site('orch')), []);
   });
-  assert.equal(wave().items[0].land, undefined);
+  await settleLand(site('orch'), 'w/A1');
   assert.deepEqual((await landable(site('orch'))).map((c) => [c.key, c.skip]), [['w/A1', null]]);
 });
 

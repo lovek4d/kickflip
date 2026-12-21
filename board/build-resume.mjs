@@ -36,17 +36,26 @@ export async function markRerun(site, key, file, news, pr) {
 }
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
-// A land of a handed-back, verified build that refused (builder verified's finish: failing tests, a conflict, any other
+// A land of a closed, verified build that refused (builder verified's finish: failing tests, a conflict, any other
 // refusal), why its first line: the build's own builder resumes with it (markRerun), joining any words the orchestrator
-// queued, and keeps its verification, so its builder done lands it; landable skips the card meanwhile (resuming), so no
-// lander takes it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
+// queued, and keeps its verification, so its builder done lands it; its land reads fixing meanwhile, so no lander takes
+// it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
 // (no Claude session it launched) is left to the land pass. → whether its builder resumes
 export async function landFailed(site, key, why) {
   if (blockWordsOf(await shownCard(site, key))) return false;
   const build = await newsBuild(site, key);
-  if (!build?.record.handed_back || !resumable(build.record)) return false;
+  if (!build?.record.done || !resumable(build.record)) return false;
   await markRerun(site, key, build.file, { from: 'land', text: why });
   return true;
+}
+
+// The rerun mark waiting on the card's closed build comes off it with the news it would resume with, so its land goes on
+// without the builder (runs.mjs restartLander).
+export async function dropRerun(site, key) {
+  const build = await newsBuild(site, key);
+  if (!build?.record.rerun) return;
+  const { rerun: _, news: __, ...rest } = build.record;
+  await writeJSON(build.file, rest);
 }
 
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
