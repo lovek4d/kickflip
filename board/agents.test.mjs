@@ -239,6 +239,20 @@ test('launchAgent stops watching the log once it has the session id, so the agen
   assert.deepEqual(thrown, []);
 });
 
+// docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md
+test("an agent's TMPDIR is a run folder named by its own pid, so every Chrome it starts puts its singleton folder there", async () => {
+  const dir = tmp('agent-tmpdir-');
+  const seen = path.join(dir, 'seen');
+  const bin = path.join(dir, 'claude');
+  fs.writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n%s\\n' "$TMPDIR" "$KICKFLIP_HOST_TMPDIR" > ${JSON.stringify(seen)}\n`, { mode: 0o755 });
+  const { pid } = await launchAgent({ kind: 'claude', bin, model: 'sonnet', cwd: dir, site: dir, prompt: 'x', log: path.join(dir, 'a.log'), sessionWait: Infinity });
+  const [given, host] = fs.readFileSync(seen, 'utf8').split('\n');
+  assert.equal(path.dirname(given), path.join(process.env.HOME, '.claude', 'kickflip', 'tmp'));
+  assert.ok(path.basename(given).startsWith(`run-${pid}-`), given);
+  assert.ok(fs.existsSync(given), "the hub's sweep removes it once the agent is gone");
+  assert.equal(host, process.env.TMPDIR);
+});
+
 // docs/adr/2026-11-05-2200-the-hub-pulls-a-new-version-itself-and-offers-restart.md
 test('an agent launched by a process that is then killed keeps running, as builders do across a hub restart', async () => {
   const dir = tmp('agent-detached-');

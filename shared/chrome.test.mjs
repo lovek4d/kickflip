@@ -131,6 +131,25 @@ test('a Chrome stopped right after its launch leaves no code-sign clone of Chrom
   assert.deepEqual(left, []);
 });
 
+// docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md
+// A stand-in for Chrome writes the TMPDIR it was given, where Chrome makes its singleton folder.
+test("a Chrome started outside a test run has its starter's run folder as its TMPDIR, which goes as the starter exits", () => {
+  const home = tempDir('chrome-tmp-');
+  const profile = path.join(home, 'profile');
+  fs.mkdirSync(profile);
+  const chrome = path.join(home, 'chrome');
+  fs.writeFileSync(chrome, '#!/bin/sh\nmkdir "$TMPDIR/com.google.Chrome.abcdef"\necho "$TMPDIR" > given\nprintf \'1\\n/x\\n\' > DevToolsActivePort\nexec sleep 60\n', { mode: 0o755 });
+  const code = `import fs from 'node:fs';
+    import { startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
+    const chrome = await startChrome(${JSON.stringify(profile)}); await chrome.stop();
+    const tmp = fs.readFileSync('${profile}/given', 'utf8').trim();
+    console.log(JSON.stringify({ tmp, pid: process.pid, made: fs.readdirSync(tmp) }));`;
+  const { tmp, pid, made } = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, HOME: home, TMPDIR: home, CHROME: chrome } }));
+  assert.ok(tmp.startsWith(path.join(home, '.claude', 'kickflip', 'tmp', `run-${pid}-`)), tmp);
+  assert.deepEqual(made, ['com.google.Chrome.abcdef']);
+  assert.equal(fs.existsSync(tmp), false);
+});
+
 // A process that starts and stops a Chrome holds no timer afterwards: stop's quit wait leaves none to keep it open.
 test('a process that stops its Chrome holds no timer once stop returns', { skip }, async () => {
   const dir = fs.realpathSync(tempDir('chrome-exit-'));

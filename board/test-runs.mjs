@@ -13,6 +13,7 @@ import { readLandTests, readTestMinutes, readTestsNormalPriority, validMinutes }
 import { nodeBin } from '../bin/install.mjs';
 import { affectedTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
+import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { testSuiteArgv } from './background.mjs';
@@ -25,7 +26,6 @@ import { tapFailures } from './tap-failures.mjs';
 import { git } from './git.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
-const lives = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 function testFiles(dir) {
   const found = [];
@@ -65,10 +65,10 @@ export const testArgs = (testLimit, files, concurrency = testConcurrency()) => [
 // file's child dies with it, and → {hung: {after, files}} naming the files still running, with the partial output and
 // those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md).
 // Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
-// left behind are swept at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
+// left behind are swept at its end, and those of runs that were killed at its start (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
 export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, clock, report, every = REPORT_EVERY, concurrency, env: added } = {}) {
-  sweepOrphanChromes().catch(() => {}); // a ps that fails leaves the sweep for the next run
+  sweepOrphanChromes(deadRunDirs()).catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
   const began = Date.now();
@@ -80,17 +80,18 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
     const done = testsDone(run.stdout);
     said.push(report.update(`${done.length} tests run, ${done.filter(Boolean).length} failing`));
   }, every);
-  const { NODE_TEST_CONTEXT: _, ...rest } = process.env;
+  // Without KICKFLIP_HOST_TMPDIR a land a test starts keeps the run's TMPDIR (shared/run-dir.mjs hostTmpEnv).
+  const { NODE_TEST_CONTEXT: _, KICKFLIP_HOST_TMPDIR: __, ...rest } = process.env;
   // A run started from inside a run's test has an import already, maybe another checkout's copy: this run's replaces it.
   const exitWithRun = `--import=${JSON.stringify(EXIT_WITH_RUN)}`;
   const options = [rest.NODE_OPTIONS?.replace(/\s*--import="[^"]*\/exit-with-run\.mjs"/g, '').trim(), exitWithRun].filter(Boolean).join(' ');
   // The run's own temp folder, its TMPDIR, removed as it ends: a test file killed outright leaves its temp dirs there.
-  // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
+  // A run that is itself killed leaves it to the hub's sweep (docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md).
+  const tmp = makeRunDir();
   const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options, ...added };
   const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE });
   return run.closed.then(async ({ status, signal }) => {
-    await sweepOrphanChromes().catch(() => {});
+    await sweepOrphanChromes([tmp]).catch(() => {});
     const { stdout, stderr, left } = run;
     clearInterval(ticker);
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 });
@@ -227,7 +228,7 @@ async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, r
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = inGroup([file, ...args], { cwd: dir, env, limit, clock });
+  const run = inGroup([file, ...args], { cwd: dir, env: hostTmpEnv(env), limit, clock });
   const { status, signal } = await run.closed;
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
   const last = printed.at(-1) ?? '';
@@ -275,24 +276,23 @@ export function failingOnBase(repo, base, files, { concurrency } = {}) {
   });
 }
 
-// Removes repo's kickflip-base worktrees no running process holds: a checkout's folder is named with its process's id
-// (kickflip-base-<pid>-…), so one whose process is gone, or an older one with no id, was left by a killed run.
+// Removes repo's base checkouts no running process holds: each is a run folder (shared/run-dir.mjs), so one whose process
+// is gone was left by a killed run.
 function pruneLeftBaseCheckouts(repo) {
   const folders = git(repo, 'worktree', 'list', '--porcelain').out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
   for (const folder of folders) {
-    const named = path.basename(folder).match(/^kickflip-base-(?:(\d+)-)?/);
-    if (!named || (named[1] && lives(Number(named[1])))) continue;
+    if (!isDeadRunDir(folder)) continue;
     git(repo, 'worktree', 'remove', '--force', folder);
     fs.rmSync(folder, { recursive: true, force: true });
   }
   git(repo, 'worktree', 'prune');
 }
 
-// fn(dir) on a detached checkout of ref in repo, in a temp folder removed once fn settles (and, as it starts, those a
+// fn(dir) on a detached checkout of ref in repo, in a run folder of its own removed once fn settles (and, as it starts, those a
 // killed run left); refuses when ref can't be checked out, naming why it was wanted ("to rerun …"). → fn's answer
 export async function onCheckout(repo, ref, why, fn) {
   pruneLeftBaseCheckouts(repo);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kickflip-base-${process.pid}-`));
+  const dir = makeRunDir();
   const added = git(repo, 'worktree', 'add', '--quiet', '--detach', dir, ref);
   if (!added.ok) { fs.rmSync(dir, { recursive: true, force: true }); fail(`could not check out ${ref} ${why}: ${added.err}`); }
   linkNodeModules(dir);

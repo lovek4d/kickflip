@@ -13,7 +13,6 @@
 // with nothing to land is no refusal: its card waits In Review for the owner's Done
 // (docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
@@ -43,6 +42,7 @@ import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
 import { fillRefs } from '../shared/refs.mjs';
+import { runDir } from '../shared/run-dir.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
 // A thread line's words as they read, each ref written out.
@@ -372,7 +372,7 @@ async function afterPush(site, key, repo, base, { release, commit, fastForwarded
 
 // The card's Run card: the script's text goes to a file for appendMessage, which stores it whole on the thread line.
 async function offerScript(site, key, { text, body }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kickflip-offer-'));
+  const dir = fs.mkdtempSync(path.join(runDir(), 'offer-'));
   try {
     const file = path.join(dir, 'script.sh');
     fs.writeFileSync(file, body);

@@ -21,10 +21,13 @@ const tempLines = (source) => source.split('\n').map((line, i) => [i + 1, line])
 const importsOf = (file, source) => [...source.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)]
   .map((m) => path.relative(root, path.resolve(root, path.dirname(file), m[1])));
 
+// Each source in the repo.
+const allSources = () => execFileSync('git', ['-C', root, 'ls-files', '--cached', '--others', '--exclude-standard', '*.mjs'], { encoding: 'utf8' })
+  .split('\n').filter((f) => f && !/(^|\/)(\.repos|node_modules)\//.test(f) && fs.existsSync(path.join(root, f)));
+
 // Each test source in the repo: the test and bench files, and the modules only test sources import.
 function testSources() {
-  const files = execFileSync('git', ['-C', root, 'ls-files', '--cached', '--others', '--exclude-standard', '*.mjs'], { encoding: 'utf8' })
-    .split('\n').filter((f) => f && !/(^|\/)(\.repos|node_modules)\//.test(f) && fs.existsSync(path.join(root, f)));
+  const files = allSources();
   const isTest = (f) => /\.(test|bench)\.mjs$/.test(f);
   const importers = new Map();
   for (const file of files) {
@@ -59,7 +62,13 @@ test('the test sources are the test and bench files and the modules only test so
   assert.ok(!sources.includes('board/test-runs.mjs'), 'a module the product imports is not a test source');
 });
 
+const found = (files) => files.flatMap((file) => tempLines(fs.readFileSync(path.join(root, file), 'utf8')).map(([n, line]) => `${file}:${n}: ${line.trim()}`));
+
 test('no test source makes a temp dir but through tempDir, which removes it', () => {
-  const found = testSources().flatMap((file) => tempLines(fs.readFileSync(path.join(root, file), 'utf8')).map(([n, line]) => `${file}:${n}: ${line.trim()}`));
-  assert.deepEqual(found, [], `make a test's temp dir with ${HELPER} tempDir(prefix), so it goes when the test process exits`);
+  assert.deepEqual(found(testSources()), [], `make a test's temp dir with ${HELPER} tempDir(prefix), so it goes when the test process exits`);
+});
+
+// docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md
+test('no other source makes a dir in the system temp dir', () => {
+  assert.deepEqual(found(allSources().filter((f) => f !== self && f !== HELPER)), [], 'make it in shared/run-dir.mjs runDir(), so the hub sweeps it once its process is gone');
 });

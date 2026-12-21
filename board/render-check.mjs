@@ -7,13 +7,13 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { chromePath, ChromeStartError, openTab, startChrome } from '../shared/chrome.mjs';
+import { runDir } from '../shared/run-dir.mjs';
 import { BoardError } from './checks.mjs';
 import { readPrototypes } from './questions.mjs';
 import { SANDBOX, SANDBOX_MODULE, prototypeStage, stagePath } from './prototype-page.mjs';
@@ -142,7 +142,7 @@ async function serveBase(site) {
 async function withChrome(fn) {
   const shared = process.env.KICKFLIP_RENDER_CHROME_PORT;
   if (!shared && !fs.existsSync(chromePath())) throw new BoardError(`the render check needs Chrome; none at ${chromePath()}, set CHROME to its path`);
-  const dir = shared ? null : await fsp.mkdtemp(path.join(os.tmpdir(), 'render-check-'));
+  const dir = shared ? null : await fsp.mkdtemp(path.join(runDir(), 'render-check-'));
   let chrome;
   let tab;
   try {

@@ -416,7 +416,7 @@ test('failingOnBase runs the files on the base commit in a worktree of its own, 
   assert.equal(git('worktree', 'list').trim().split('\n').length, 1, 'the rerun worktree is removed');
 });
 
-test('a base checkout removes the kickflip-base worktrees a killed run left, and keeps one a live process holds', async (t) => {
+test('a base checkout removes the checkouts a killed run left, and keeps one a live process holds', async (t) => {
   const dir = home(t);
   const repo = path.join(dir, 'repo');
   fs.mkdirSync(repo);
@@ -427,16 +427,15 @@ test('a base checkout removes the kickflip-base worktrees a killed run left, and
   git('commit', '--quiet', '--allow-empty', '-m', 'base');
   const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
   const leftover = (name) => { const wt = path.join(dir, name); git('worktree', 'add', '--quiet', '--detach', wt, 'main'); return wt; };
-  const old = leftover('kickflip-base-kneLkS');
-  const killed = leftover(`kickflip-base-${deadPid}-QU77E9`);
-  const live = leftover(`kickflip-base-${process.pid}-aB12cD`);
-  const other = leftover('someone-elses-worktree');
+  const killed = leftover(`.claude/kickflip/tmp/run-${deadPid}-QU77E9`);
+  const live = leftover(`.claude/kickflip/tmp/run-${process.pid}-aB12cD`);
+  const other = leftover(`run-${deadPid}-QU77E9`);
   let during;
   await onCheckout(repo, 'main', 'to test', async (wt) => { during = wt; });
-  assert.ok(!fs.existsSync(old) && !fs.existsSync(killed), 'leftover folders are removed');
+  assert.ok(!fs.existsSync(killed), 'a leftover folder is removed');
   assert.ok(fs.existsSync(live) && fs.existsSync(other), 'a live process\'s and a foreign worktree stay');
   const listed = git('worktree', 'list', '--porcelain');
-  assert.ok(!listed.includes(old) && !listed.includes(killed) && !listed.includes(during), 'git forgets them');
+  assert.ok(!listed.includes(fs.realpathSync(path.dirname(killed)) + path.sep + path.basename(killed)) && !listed.includes(during), 'git forgets them');
   assert.ok(listed.includes(fs.realpathSync(live)) && listed.includes(fs.realpathSync(other)));
 });
 
@@ -608,7 +607,8 @@ test('killed', () => {
   const result = await nodeTests(tree);
   assert.equal(result.ok, false);
   const run = path.dirname(fs.readFileSync(made, 'utf8'));
-  assert.equal(fs.realpathSync(path.dirname(run)), fs.realpathSync(os.tmpdir()), "the run's folder is in the system temp dir");
+  assert.equal(path.dirname(run), path.join(dir, '.claude', 'kickflip', 'tmp'), "the run's folder is in kickflip's own");
+  assert.ok(path.basename(run).startsWith(`run-${process.pid}-`), 'named by the process that started the run');
   assert.equal(fs.existsSync(run), false, "the run's folder went with the run");
 });
 

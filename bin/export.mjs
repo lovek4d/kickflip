@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
 import { routeRecord, validRoute } from '../hub/routes.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
+import { runDir } from '../shared/run-dir.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 import { nodeBin } from './install.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
@@ -110,7 +111,7 @@ export async function exportBoard(route, { out }, io) {
     entry, owner: pick(site.owner || {}, ['label']), settings: pick(readSettingsFile(), EXPORT_SETTINGS),
     dropped: Object.keys(site).filter((k) => !EXPORT_KEYS.includes(k)),
   };
-  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'kickflip-export-'));
+  const stage = fs.mkdtempSync(path.join(runDir(), 'export-'));
   try {
     const root = path.join(stage, BUNDLE);
     const data = path.join(dir, 'data');

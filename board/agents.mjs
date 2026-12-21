@@ -19,6 +19,7 @@ import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority, readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { ADAPTERS } from '../shared/run-log.mjs';
+import { inRunDir } from '../shared/run-dir.mjs';
 import { ownsBuild } from './agent-kinds.mjs';
 
 // The git folders a commit at cwd writes: the repo's shared .git, where objects and refs land, then a worktree's own
@@ -210,7 +211,8 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH}`;
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.
   if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
-  const argv = [command, ...agent.args({ prompt, model, cwd, site, resume, role, run })];
+  // docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md: its TMPDIR is a run folder of its pid.
+  const argv = inRunDir([command, ...agent.args({ prompt, model, cwd, site, resume, role, run })]);
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
   const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : backgroundArgv(argv);
   return new Promise((resolve, reject) => {

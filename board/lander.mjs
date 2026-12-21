@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logsDir } from '../shared/run-log.mjs';
+import { hostTmpEnv } from '../shared/run-dir.mjs';
 
 export const LANDS = new Set(['builder done', 'builder verified', 'land', 'merge']);
 // The environment entry a lander runs with: the CLI in it runs its land inline (bin/board.mjs cli), and drops the entry
@@ -30,7 +31,8 @@ export function startLander(key, argv, { cmd = [process.execPath, CLI], env = pr
   const errors = apart ? `${name}.err.log` : log;
   const out = fs.openSync(log, 'a');
   const err = apart ? fs.openSync(errors, 'a') : out;
-  const child = spawn(cmd[0], [...cmd.slice(1), ...argv], { env: { ...env, [LANDER]: '1' }, detached: true, stdio: ['ignore', out, err] });
+  // hostTmpEnv: a land outlives the agent that started it, whose temp folder goes with it.
+  const child = spawn(cmd[0], [...cmd.slice(1), ...argv], { env: { ...hostTmpEnv(env), [LANDER]: '1' }, detached: true, stdio: ['ignore', out, err] });
   fs.closeSync(out);
   if (apart) fs.closeSync(err);
   child.unref();

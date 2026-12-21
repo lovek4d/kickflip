@@ -41,5 +41,5 @@ test('the hub answers requests while a sweep waits on a slow git', async (t) => 
   fs.rmSync(hold);
   await sweeping;
   assert.equal(fs.existsSync(tree), false);
-  await hub.logged(/swept 1 worktrees and 0 logs/);
+  await hub.logged(/swept 1 worktrees, 0 logs and 0 temp folders/);
 });

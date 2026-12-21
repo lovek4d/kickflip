@@ -9,6 +9,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { testSuiteArgv } from '../board/background.mjs';
+import { runDir } from './run-dir.mjs';
 
 // Read when used: a test points CHROME at a stand-in for one run.
 export const chromePath = () => process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -50,7 +51,9 @@ async function quit(portFile, exited) {
 }
 
 async function launchOnce(dir, flags) {
-  const env = { ...process.env, HOME: os.userInfo().homedir };
+  // TMPDIR is a run folder, so the singleton folder Chrome makes there goes with it, however Chrome ends
+  // (docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md).
+  const env = { ...process.env, HOME: os.userInfo().homedir, TMPDIR: runDir() };
   delete env.CHROME_CRASHPAD_PIPE_NAME;
   // At normal priority on macOS, whatever the caller's: a Chrome in background priority takes seconds to draw a page.
   const [command, ...args] = testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, ...flags, 'about:blank'], { normal: true });
@@ -112,12 +115,12 @@ export async function openTab(port) {
   return { cdp, on: (fn) => { listeners.push(fn); return () => listeners.splice(listeners.indexOf(fn), 1); }, close };
 }
 
-// Ends each headless Chrome whose parent is gone (parent 1) and whose profile dir is under the temp dir: one a test file
-// started with startChrome and was killed before it could stop. A Chrome of a test file still running has its parent.
-// Returns once every group it killed is gone, so a ps read after it no longer lists them.
-export async function sweepOrphanChromes() {
+// Ends each headless Chrome whose parent is gone (parent 1) and whose profile dir is under one of dirs, run folders: one a
+// test file started with startChrome and was killed before it could stop. A Chrome of a test file still running has its
+// parent. Returns once every group it killed is gone, so a ps read after it no longer lists them.
+export async function sweepOrphanChromes(dirs = [os.tmpdir()]) {
   const { stdout } = await promisify(execFile)('/bin/ps', ['-A', '-o', 'pid=,ppid=,args=']);
-  const profiles = [os.tmpdir(), fs.realpathSync(os.tmpdir())].map((dir) => `--user-data-dir=${dir}${path.sep}`);
+  const profiles = dirs.flatMap((dir) => [dir, fs.realpathSync(dir)]).map((dir) => `--user-data-dir=${dir}${path.sep}`);
   const killed = [];
   for (const line of stdout.split('\n')) {
     const [, pid, ppid, args] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];

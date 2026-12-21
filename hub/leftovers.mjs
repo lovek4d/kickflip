@@ -2,7 +2,8 @@
 // The hub's sweep of what kickflip leaves on disk, run as the hub starts and once a day: the worktrees under
 // ~/.claude/kickflip/worktrees a task's close left (board/runs.mjs removeCardWorktrees keeps one holding work that never
 // landed, and one a running build still works in), folders there git no longer lists, the logs past their days in the
-// retention table (shared/retention.mjs), and the peer outbox the asks between hubs left. It runs in the hub's process,
+// retention table (shared/retention.mjs), the peer outbox the asks between hubs left, and the temp folders of processes
+// that are gone (temp-sweep.mjs). It runs in the hub's process,
 // so every git call and file read, removal and stat is async but hub.log's trim (shared/retention.mjs trimTimedLog): the
 // biggest sweep, the first, never holds the hub's event loop.
 import fs from 'node:fs/promises';
@@ -21,6 +22,7 @@ import { storedPRs } from '../shared/card-prs.mjs';
 import { hubAudit, boardAudit } from '../shared/audit.mjs';
 import { autoRestartsFile } from './auto-restarts.mjs';
 import { RETENTION, sweepDays, trimTimedLog } from '../shared/retention.mjs';
+import { sweepRunDirs, sweepUserTemp } from './temp-sweep.mjs';
 
 const DAY = 86400_000;
 const KEEP_DAYS = 14;
@@ -147,7 +149,8 @@ async function worktreeFolders(root, manifest) {
 // card's with no launched run alive: at once when it holds no work that never landed (a merged PR's commits landed),
 // else KEEP_DAYS after the newest card's close. A folder git no longer lists goes once a day old, as a younger one may
 // be a worktree being added. One no record names, or an open card's, stays. git worktree prune then runs in each repo a
-// worktree was removed from. → {worktrees: the folders removed, logs: the log files deleted, failed: ["<folder>: why"]}
+// worktree was removed from. The temp folders go last (temp-sweep.mjs). → {worktrees: the folders removed, logs: the log
+// files deleted, temps: the temp folders removed, failed: ["<folder>: why"], said: the hub log's line, null for none}
 export async function sweepLeftovers({ manifest = readManifest(), now = Date.now() } = {}) {
   const trees = await recordedTrees(manifest);
   const root = worktreesDir();
@@ -174,5 +177,9 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
   await fs.rm(path.join(os.homedir(), '.claude', 'kickflip', 'peer-outbox.json'), { force: true });
   const home = os.homedir();
   const logs = [...await expireLogs(logsDir(home), now, manifest), ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
-  return { worktrees, logs, failed };
+  const runs = await sweepRunDirs();
+  const old = await sweepUserTemp();
+  const temps = [...runs.removed, ...old.removed];
+  const said = worktrees.length || logs.length || temps.length ? `swept ${worktrees.length} worktrees, ${logs.length} logs and ${temps.length} temp folders` : null;
+  return { worktrees, logs, temps, failed: [...failed, ...runs.failed, ...old.failed], said };
 }

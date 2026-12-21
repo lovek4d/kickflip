@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import { runDir } from './run-dir.mjs';
 
 const run = promisify(execFile);
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -20,7 +20,7 @@ export const codexVersion = (bin) => run(bin, ['--version'], { timeout: 5000 }).
 // index lock the add must write, words the fault's sentence. A host whose own git can't make the scratch worktree
 // says nothing about Codex, so it is null too.
 export async function codexSandboxFault({ bin, launchArgs, timeout = PROBE_MS }) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kickflip-codex-sandbox-')));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(runDir(), 'codex-sandbox-')));
   try {
     const repo = path.join(dir, 'repo');
     const worktree = path.join(dir, 'worktree');

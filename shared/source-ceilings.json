@@ -9,6 +9,6 @@
   "board/questions.mjs": 78024,
   "board/runs.mjs": 148298,
   "board/server.mjs": 151642,
-  "hub/hub.mjs": 145754,
+  "hub/hub.mjs": 145666,
   "hub/try.mjs": 69023
 }

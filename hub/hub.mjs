@@ -876,7 +876,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   let sweeping = null;
   function runSweep() {
     sweeping ||= sweepLeftovers({ manifest: loadManifest(), now: clock() }).then((r) => {
-      if (r.worktrees.length || r.logs.length) log(`swept ${r.worktrees.length} worktrees and ${r.logs.length} logs`);
+      if (r.said) log(r.said);
       for (const f of r.failed) log('leftovers sweep failed:', f);
     }).catch((e) => log('leftovers sweep failed:', e.message)).finally(() => { sweeping = null; });
     return track(sweeping);

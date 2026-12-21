@@ -236,7 +236,7 @@ test('a bump orders the land queue: a bumped land goes ahead of the ones asked b
 });
 
 test('item bump moves a queued land first with a thread line, and land queue lists the queue', async (t) => {
-  write(kick('land.queue', `${'1'.padStart(15, '0')}-000000-${process.pid}`), { card: 'B9', site: '/other', key: 'w/B9', first: null });
+  write(kick('land.queue', `${'1'.padStart(15, '0')}-000000-${process.pid}`), { card: 'B9', site: site('first-by-name'), key: 'w/B9', first: null });
   write(kick('land.queue', `${'2'.padStart(15, '0')}-000001-${process.pid}`), { card: 'A1', site: site('orch'), key: 'w/A1', first: null });
   write(kick('land.lock'), { card: 'C3', pid: process.pid, at: now() });
   const before = await cli('land', 'queue');

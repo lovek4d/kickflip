@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { LANDER, followLander } from './lander.mjs';
+import { LANDER, followLander, startLander } from './lander.mjs';
 
 // [A land started from the CLI runs as a detached lander it follows](../docs/adr/2026-12-10-1530-a-land-started-from-the-cli-runs-as-a-detached-lander-it-follows.md)
 // A land-starting command run from the CLI runs in a detached lander that the CLI follows: it prints where to follow the
@@ -99,6 +99,15 @@ await followLander(${JSON.stringify(site)}, 's/A1', ${JSON.stringify(argv)}, { c
   assert.equal(await fs.promises.readFile(slow.done, 'utf8'), '', 'the land finished with its caller gone');
   assert.ok(fs.existsSync(slow.landed));
   assert.deepEqual(lines(), ['landed']);
+});
+
+// docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md
+test("a lander an agent starts runs with the host's temp dir, not the agent's, which goes with the agent", async () => {
+  const file = path.join(home, 'lander-tmpdir');
+  const cmd = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(file)}, String([process.env.TMPDIR, process.env.KICKFLIP_HOST_TMPDIR]))`];
+  const { ended } = startLander('s/A1', [], { cmd, env: { ...process.env, TMPDIR: '/agents', KICKFLIP_HOST_TMPDIR: '/hosts' } });
+  assert.deepEqual(await ended, { code: 0, signal: null });
+  assert.equal(fs.readFileSync(file, 'utf8'), '/hosts,');
 });
 
 test('a lander killed while followed leaves a fault line and exits 1', async () => {
