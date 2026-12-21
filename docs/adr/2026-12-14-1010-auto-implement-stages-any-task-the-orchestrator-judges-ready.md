@@ -1,5 +1,8 @@
 # Auto implement stages any task the orchestrator judges ready
 
+Amended by [An agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
+`--quote <event id>` takes the place of `--note`.
+
 Status: accepted. Amends [Implement is only the card's tap](2026-11-18-0100-implement-is-only-the-cards-tap.md) and
 [The owner's build words stage a task](2026-12-12-0219-the-owners-build-words-stage-a-task.md).
 

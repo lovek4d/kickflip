@@ -257,14 +257,14 @@ test('item notes appends a section, starting the notes of a card that has none, 
 });
 
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
-test("item thread prints the owner's message and the board's lines in order, which no notes section carries", async () => {
+test("item thread prints the owner's message with its event id and the board's lines in order, which no notes section carries", async () => {
   addEvents({ id: 'm1', ts: '2026-11-19T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Use the blue' } });
   fs.mkdirSync(site('orch', 'data', 'threads'), { recursive: true });
   fs.writeFileSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), JSON.stringify({ ts: '2026-11-19T10:05:00Z', who: 'claude', text: 'Blue it is.' }) + '\n');
   const r = await board('item', 'thread', 'w/A1', '--site', 'orch');
   assert.equal(r.code, 0, r.err);
   const out = r.out.trim().split('\n');
-  assert.deepEqual(out.map((l) => l.replace(/^\S+ /, '')), ['love: Use the blue', 'claude: Blue it is.']);
+  assert.deepEqual(out.map((l) => l.replace(/^\S+ /, '')), ['love (m1): Use the blue', 'claude: Blue it is.']);
   assert.equal((await board('item', 'thread', 'w/A1')).code, 2, 'it needs --site');
   // It prints the reply to the message, and stamps the message delivered.
   fs.mkdirSync(site('orch', 'data', 'replies'), { recursive: true });
@@ -941,7 +941,7 @@ test("moving a session's handoff keeps it an external session's, and item thread
   await board('item', 'set', 'w/A1', '--from-ask', 'e2', '--phase', 'grilling', '--site', 'orch', '--text', 'Filed.');
   const said = await board('item', 'thread', 'w/A1', '--site', 'orch');
   assert.match(said.out, /^\S+ External session · checkout fix: Fix the audit header$/m);
-  assert.doesNotMatch(said.out, /love: Fix the audit header/);
+  assert.doesNotMatch(said.out, /love[^:]*: Fix the audit header/);
   const r = await board('ask', 'move', 'e2', '--to', 'audit', '--site', 'orch');
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(eventLog(site('audit'))[0].data.routed, { via: 'handoff', by: 'checkout fix' });

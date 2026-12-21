@@ -1141,18 +1141,6 @@ export async function unpickedPrototype(site, key) {
 }
 export const clip = (s) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
 
-// docs/adr/2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md
-// The owner's words on this board that can ask for a card run: an ask, an edit to one, a card message, an answer's note.
-// An ask someone else filed (data.asked) is not the owner's.
-const OWNER_WORDS = { ask: 'text', 'ask-edited': 'text', 'item-message': 'text', 'owner-answer': 'note' };
-// → words, once they quote what the owner wrote on this board; else it refuses, naming flag.
-export async function ownerQuote(site, words, flag) {
-  const quoted = text(words, flag).replace(/\s+/g, ' ');
-  const said = (await readEvents(site)).filter((e) => !e.data?.asked).map((e) => String(e.data?.[OWNER_WORDS[e.kind]] ?? '').replace(/\s+/g, ' ').toLowerCase());
-  if (!said.some((t) => t.includes(quoted.toLowerCase()))) fail(`${flag} must quote the owner's words in an ask, task message or answer note on this board`);
-  return quoted;
-}
-
 // docs/adr/2026-10-29-1639-a-full-plan-opens-as-a-page-on-the-site.md
 // With missingOk, a notes file that doesn't exist yet gives the path it would have.
 export async function planPath(dir, rel, { missingOk = false } = {}) {

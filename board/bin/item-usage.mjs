@@ -147,14 +147,15 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       split stages (Automatically stage split tickets on and the task staging), else discussing, then closes the
       task as Done, "Split into" those, each open task waiting on it moving to wait on them. --chain blocks each slice by the one before. Every notes file is
       read before any slice is filed. Prints "<file>/<id> split into <keys>"
-  item implement <file>/<id> [--note "<the owner's words>"]
+  item implement <file>/<id> [--quote <event id>]
       stages a Todo task as the owner's Implement tap does, on their words on it plainly asking for a build ("build
-      it", "go ahead and implement", a conditional one too: set its block first with item set). The note quotes a
-      message they wrote on the task, or is refused. Writes "Implement on your words" in the thread. With no --note,
+      it", "go ahead and implement", a conditional one too: set its block first with item set). --quote names that
+      message of theirs on the task, by the id item thread prints after "love", and any other is refused. Writes
+      "Implement on your words" in the thread. With no --quote,
       only while the owner has Auto implement on (settings: auto_implement), stages any task you judge ready, and
       writes a line naming the switch; refused on a task with an open question, or whose Implement the owner cancelled
       with nothing written since. Both leave an implement-override record (audit <key>), are refused on a task already
-      staged, ready or past Todo, or still New or Triaging, and keep a blocked task's block; open questions don't refuse --note
+      staged, ready or past Todo, or still New or Triaging, and keep a blocked task's block; open questions don't refuse --quote
   item reopen <file>/<id> --text "<why>"   takes a Done task back to In Review and reopens its ticket, as the owner's
       Reopen does, with the line "Moved to In Review: reopened, <why>". To restart its work, run builder
       resume instead, which takes a Done task straight to In Progress with a new builder on a new branch. Refuses a
@@ -165,7 +166,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       Refuses while a build runs or is about to resume, is handed back or waits to land, and a task with a PR or a
       pushed branch. Both moves and builder resume are the orchestrator's own, with no switch
   item thread <file>/<id>   prints the task's thread in order, one line each: the owner's messages, Implement and
-      Reply words and answers, and the board's and agents' lines. The owner's record: notes never copy it
+      Reply words and answers, each "love (<event id>):" for a command that names one, and the board's and agents' lines. The owner's record: notes never copy it
   item notes <file>/<id> --heading <h> (--file <draft.md> | --from <file>/<id>)
       appends "## <h>" and the draft to the task's notes, making its <id>-notes.md when it has none; the only way to
       write notes (--notes-file and --plan are gone). Write the draft outside the board's data; one that is any task's

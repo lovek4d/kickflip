@@ -1,5 +1,8 @@
 # A board post to the outside is a template
 
+Amended by [An agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
+the `rereview-asked` line stores its ask, and a PR is skipped by that field.
+
 [Every message wakes the orchestrator; only a kickflip message gets LLM words back](2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)
 gated the replies. The owner (12/08) wanted the rest of what the board posts to Slack, GitHub and Linear to be
 mechanical too: a pushed fix answers its PR comment, but "should be mechanical", and the board's other posts "should all

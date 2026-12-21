@@ -323,10 +323,10 @@ ${ITEM_USAGE}
   settings set prs on|off   on (the default): a board on GitHub opens a PR for each task. off: no PR; the task lands
       on main and main is pushed, which needs Push main after a land granted. A local board never opens PRs. Without
       auto-merge, a task with no PR waits in In Review for the owner's Merge
-  build <file>/<id> --site <route> --asked "<owner's words>"   asks the hub to run this task's build script; prints
-      started and exits. install is an alias. Only the owner's Serve / Build and Auto-build start a task run, so
-      --asked must quote the owner's ask, task message or answer note on this board that asked for it; the words go in
-      a thread line on the task. The hub records data/try/<id>.log and writes failures to the thread. Web Visit opens
+  build <file>/<id> --site <route> --asked <event id>   asks the hub to run this task's build script; prints started
+      and exits. install is an alias. Only the owner's Serve / Build and Auto-build start a task run, so --asked names
+      the owner's ask, task message or answer note on this board that asked for it, by the id item thread prints after
+      "love"; its words go in a thread line on the task. The hub records data/try/<id>.log and writes failures to the thread. Web Visit opens
       https://<host>:<try port>/ at its root
   main set --install <url> [--install-sha <sha>]   publishes main's app install to data/main.json
   settings set github-login <login>   the GitHub account Claude posts as on this board. Its comments carrying <!--

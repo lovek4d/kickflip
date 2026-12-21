@@ -10,7 +10,7 @@ import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { reviewersOn } from './review.mjs';
 import { boardConfig } from './files.mjs';
 import { boardRepoOf } from './settings.mjs';
-import { ownerQuote } from './questions.mjs';
+import { ownerWords } from './owner-words.mjs';
 import { onlyRebased } from './runs.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { appendMessage, appendStatus, commitRefs, loadItem, prsInputs, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
@@ -24,7 +24,7 @@ const MANUAL_STEPS = 'manual steps';
 // CLEAN (merge-wait.mjs mergeBlockers, the test the Merge button uses), then records the card merged
 // (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A PR already merged or closed is left as it is. It refuses
 // commits after the newest approval unless afterApproval says why they're trivial, and a card with manual steps unless
-// confirmed quotes the owner. A refusal names every reason, each after its PR's name on a card with several, and also
+// confirmed names the owner's message, by its event id, saying they are done. A refusal names every reason, each after its PR's name on a card with several, and also
 // goes in the card's thread when tapped, the owner's Merge tap.
 // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md: a tap refused only for
 // commits after the approval or manual steps marks its line with the open PRs' heads, which offers Merge anyway; that
@@ -83,9 +83,9 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
   }
   if (!open.length) reasons.push(prs.length > 1 ? 'every PR is closed' : 'PR is closed');
   if (afterApproval !== undefined && !after) fail('--after-approval: no commit came after the approval; drop it');
-  const steps = item.manual_steps?.length ? (confirmed === undefined ? null : await ownerQuote(site, confirmed, '--confirmed')) : undefined;
+  const steps = item.manual_steps?.length ? (confirmed === undefined ? null : await ownerWords(site, confirmed, '--confirmed')) : undefined;
   if (confirmed !== undefined && steps === undefined) fail(`--confirmed: ${key} has no manual steps; drop it`);
-  if (steps === null) owners(MANUAL_STEPS, 'merge only on the owner\'s word, with --confirmed "<their words>"');
+  if (steps === null) owners(MANUAL_STEPS, 'merge only on the owner\'s word, with --confirmed <their message\'s event id>');
   const hard = reasons.length > judged.length;
   // Merge anyway holds only for the heads its refusal named, as the card reads it: a page drawn before a push still
   // sends anyway, and its tap refuses as a plain Merge.
@@ -119,11 +119,12 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
     if (merged.status !== 0) fail(`gh pr merge ${prNames([p], repo)} failed: ${merged.stderr.trim().split('\n')[0] || `gh exited ${merged.status}`}${done.length ? ` (merged ${prNames(done, repo)} before it)` : ''}`);
     done.push(p);
   }
-  // The merge is the board's status line, then what a Merge anyway tap merged past, and the orchestrator's words on it,
-  // when it gave any, its message after.
+  // The merge is the board's status line, then the owner's words on the manual steps and what a Merge anyway tap merged
+  // past, and the orchestrator's words on it, when it gave any, its message after.
   const said = [afterApproval !== undefined && `After the approval: ${text(afterApproval, '--after-approval')}`,
-    rebasedOnly && `After the approval: only the board's rebase onto ${item.rebased.at(-1).base}.`, steps && `The owner's word on the manual steps: "${steps}"`].filter(Boolean);
+    rebasedOnly && `After the approval: only the board's rebase onto ${item.rebased.at(-1).base}.`].filter(Boolean);
   const set = await setItem(site, key, { merged: done });
+  if (steps) await appendStatus(site, key, 'steps-words', { words: steps });
   if (judged.length) await appendStatus(site, key, 'merged-anyway', { why: judged.join('; ') });
   if (said.length) await appendMessage(site, key, { text: said.join(' ') });
   return set;

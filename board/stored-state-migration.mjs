@@ -1,12 +1,13 @@
-// The migration that fills each field a sentence stood in for, and the only code that still reads those sentences
+// The migrations that fill each field a sentence stood in for, and the only code that still reads those sentences
 // ([A task's state is stored where its sentence is written](../docs/adr/2026-12-20-1636-a-tasks-state-is-stored-where-its-sentence-is-written.md)).
-// It fills a field only where it is missing, so a second run changes nothing.
+// Each fills a field only where it is missing, so a second run changes nothing.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { archiveFile, cardName, ownerFile } from './cards.mjs';
 import { cardTitleFault, titleType } from './commit-message.mjs';
 import { RESOLVED_AS } from './domain.mjs';
 import { editJSON, itemSources, replace } from './files.mjs';
+import { HUB } from './hub-lines.mjs';
 import { CALL } from './land-records.mjs';
 
 const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8').catch(() => 'null'));
@@ -55,23 +56,43 @@ const fillCall = (call, failing) => {
   return checks.length > 0 && fill(call, 'kind', CALL.notCaused) && fill(call, 'checks', checks);
 };
 
-// The fold's line in each thread, rewritten in place. A line appended while one is made makes it start over.
-async function markFolds(file) {
+// Runs change on each line of file, a thread, that holds the bytes in holds, and rewrites the lines it changed in place.
+// A line appended while one is made makes it start over. → its line, or none
+async function editLines(file, holds, change, what) {
   for (;;) {
     const text = await fs.readFile(file, 'utf8');
-    if (!text.includes('"Triaged:')) return [];
+    if (!text.includes(holds)) return [];
     const lines = text.split('\n').map((l) => {
-      if (!l.includes('"Triaged:')) return l;
+      if (!l.includes(holds)) return l;
       const m = JSON.parse(l);
-      return m.who === 'claude' && !m.kind && !m.command && m.text?.startsWith('Triaged:') && fill(m, 'triaged', true) ? JSON.stringify(m) : l;
+      return change(m) ? JSON.stringify(m) : l;
     });
     const next = lines.join('\n');
     if (next === text) return [];
     if ((await fs.stat(file)).size !== Buffer.byteLength(text)) continue;
     await replace(file, next, { told: false });
-    return [`${path.basename(file)}: marked the triage's lines`];
+    return [`${path.basename(file)}: ${what}`];
   }
 }
+// editLines over every thread of the board. → a line per file changed
+async function editThreads(site, holds, change, what) {
+  const threads = path.join(site, 'data', 'threads');
+  const names = (await fs.readdir(threads).catch(() => [])).filter((n) => n.endsWith('.jsonl'));
+  return (await Promise.all(names.map((n) => editLines(path.join(threads, n), holds, change, what)))).flat();
+}
+// The line a triage's fold writes.
+const markFold = (m) => m.who === 'claude' && !m.kind && !m.command && m.text?.startsWith('Triaged:') && fill(m, 'triaged', true);
+
+// [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md)
+// Each rereview-asked line gets the ask it says: its PR from its ref, its approver and its head's short sha from its
+// words, which held nothing more. → a line per file changed
+const REREVIEW = /^Asked (\S+) to look again at PR \{ref1\} at ([0-9a-f]+)$/;
+const fillRereview = (m) => {
+  const [ref] = m.refs ?? [];
+  const said = m.kind === HUB && m.line === 'rereview-asked' && ref?.type === 'pr' && REREVIEW.exec(m.text);
+  return Boolean(said) && fill(m, 'rereview', { repo: ref.project, pr: ref.id, who: said[1], head: said[2] });
+};
+export const storeRereviews = (site) => editThreads(site, '"rereview-asked"', fillRereview, 'stored each ask to look again');
 
 // → a line per file changed
 export async function storeState(site) {
@@ -93,7 +114,5 @@ export async function storeState(site) {
     const item = fillItem(c.item);
     return fillQuestions(c.questions) || item;
   }), "what each archived task's title and questions said"));
-  const threads = path.join(site, 'data', 'threads');
-  const names = (await fs.readdir(threads).catch(() => [])).filter((n) => n.endsWith('.jsonl'));
-  return [...lines, ...(await Promise.all(names.map((n) => markFolds(path.join(threads, n))))).flat()];
+  return [...lines, ...await editThreads(site, '"Triaged:', markFold, "marked the triage's lines")];
 }

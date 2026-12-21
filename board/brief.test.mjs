@@ -17,6 +17,7 @@ test('the brief names the cards in progress with their builder state, the cards 
   const events = [
     { ts: '2026-11-16T22:00:00.000Z', kind: 'item-message', data: { key: 'hub/T-4', text: 'too old' } },
     { ts: '2026-11-17T20:00:00.000Z', kind: 'item-message', data: { key: 'hub/T-4', text: 'make it blue' } },
+    { ts: '2026-11-17T20:30:00.000Z', kind: 'item-message', data: { key: 'hub/T-4', text: 'make it red', slack: { by: 'Sam', link: 'https://example.com/m' } } },
     { ts: '2026-11-17T21:00:00.000Z', kind: 'ask', id: 'e1', data: { text: 'a new idea' } },
     { ts: '2026-11-17T21:05:00.000Z', kind: 'ask', id: 'e2', data: { text: 'filed by the orchestrator', asked: { by: 'orchestrator' } } },
     { ts: '2026-11-17T21:06:00.000Z', kind: 'ask', id: 'e3', data: { text: 'from another board', from: { route: 'ios' } } },

@@ -53,6 +53,23 @@ test('each question gets how it was resolved and the task its finding was filed 
   assert.deepEqual(await migrate(), []);
 });
 
+// [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md)
+test("an ask to look again gets its PR, approver and head stored, one that has them keeps them, and a message that reads like one gets none", async (t) => {
+  onHome(t);
+  wave([]);
+  const rereviews = () => MIGRATIONS.find((m) => m.id === 'rereview-asks').run({ site: site('orch') });
+  const file = data('threads', 'w__A1.jsonl');
+  const text = 'Asked bea to look again at PR {ref1} at bbb2222';
+  const refs = [{ type: 'pr', project: 'o/r', id: 53 }];
+  const asked = { ts: TS, who: 'claude', kind: 'hub', line: 'rereview-asked', text, refs };
+  const rereview = { repo: 'o/r', pr: 53, who: 'bea', head: 'bbb2222' };
+  const thread = [asked, { ...asked, rereview: { ...rereview, head: 'bbb2222ccc' } }, { ts: TS, who: 'claude', text, refs, link: '"rereview-asked"' }];
+  write(file, thread.map((m) => `${JSON.stringify(m)}\n`).join(''));
+  assert.deepEqual(await rereviews(), ['w__A1.jsonl: stored each ask to look again']);
+  assert.deepEqual(lines(file), [{ ...asked, rereview }, ...thread.slice(1)]);
+  assert.deepEqual(await rereviews(), []);
+});
+
 test("a triage's own thread line is marked, and the owner's, a status line and every other line stay as they were", async (t) => {
   onHome(t);
   wave([]);

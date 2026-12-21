@@ -132,6 +132,10 @@ export const HUB_LINES = {
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
   // docs/adr/2026-12-12-0219-the-owners-build-words-stage-a-task.md: the words item implement staged the task on.
   'implement-words': { tone: 'orange', mark: BUILD, text: ({ words }) => fit('Implement on your words: “', words, '”') },
+  // [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
+  // the owner's message a session's run of the build script, or a merge past manual steps, went on.
+  'run-words': { tone: 'orange', mark: BUILD, text: ({ words }) => fit('Running on your words: “', words, '”') },
+  'steps-words': { tone: 'green', mark: DONE, text: ({ words }) => fit('Manual steps done on your words: “', words, '”') },
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: a staging on the switch.
   'implement-switch': { tone: 'orange', mark: BUILD, text: () => 'Implement by Auto implement: the orchestrator judged this task ready' },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => fit('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },

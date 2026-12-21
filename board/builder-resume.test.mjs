@@ -150,4 +150,7 @@ test('builder resume --quote refuses an id that is not an owner message on the c
   const r = await onOrch('builder', 'resume', 'w/A1', '--quote', 'nope');
   assert.equal(r.code, 1);
   assert.match(r.err, /--quote nope must name an owner message on A1/);
+  // A teammate's message on the card is not the owner's, whatever it says.
+  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 's1', ts: new Date().toISOString(), kind: 'item-message', data: { key: 'w/A1', text: 'Stop at the API', slack: { link: 'https://acme.slack.com/x', by: 'Sam' } } }) + '\n');
+  assert.match((await onOrch('builder', 'resume', 'w/A1', '--quote', 's1')).err, /--quote s1 must name an owner message on A1/);
 });

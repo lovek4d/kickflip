@@ -1,7 +1,7 @@
 // The orchestrator's builder resume: its words reach a running build as news, or resume a build that isn't running in
 // its builder's own session, an In Review task's included.
 import { existsSync } from 'node:fs';
-import { shownEvents } from './snapshot.mjs';
+import { ownerMessages } from './owner-words.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
 import { blockWordsOf } from './domain.mjs';
@@ -14,9 +14,9 @@ import { builderFile, markRerun, newsBuild, passNews, recordedWorktree, resumabl
 
 // The owner's words in the message event id on the card, as a relay quotes them. → "Owner, verbatim: …"
 async function ownerQuote(site, key, id) {
-  const event = (await shownEvents(site)).find((e) => e.id === id);
-  if (event?.kind !== 'item-message' || event.data?.key !== key) fail(`--quote ${id} must name an owner message on ${await cardName(site, key)}`);
-  return `Owner, verbatim: "${String(event.data.text || '').trim() || 'see the files on its thread'}"`;
+  const message = (await ownerMessages(site)).find((m) => m.event.id === id);
+  if (message?.event.kind !== 'item-message' || message.event.data?.key !== key) fail(`--quote ${id} must name an owner message on ${await cardName(site, key)}`);
+  return `Owner, verbatim: "${message.text || 'see the files on its thread'}"`;
 }
 
 // `builder resume <key> --text <t> [--quote <event id>]`, the orchestrator's: --quote puts the owner's message, word for

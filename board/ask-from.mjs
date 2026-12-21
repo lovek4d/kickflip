@@ -82,7 +82,11 @@ export function handedLine(e) {
   return [{ ...m, ...hubLineOf(m), html: null, link: source.link, via: null }];
 }
 
-// A card's thread as {ts, who, via, text} each, its replies the orchestrator's; a session's message is under its name.
+// The event ids of thread message m when the owner wrote it, each answer's of a submit; a message under another's name
+// (by) and a line with no event give none.
+const ownerIds = (m) => (m.who === 'love' && !m.by ? (m.answers || [m]).map((a) => a.eventId).filter(Boolean) : []);
+// A card's thread as {ts, who, ids?, via, text} each, its replies the orchestrator's; a session's message is under its
+// name, and ids are the owner's own messages' (ownerIds).
 const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
-export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who === 'external' ? m.by : m.who, via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who === 'external' ? m.by : m.who, ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
   .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));

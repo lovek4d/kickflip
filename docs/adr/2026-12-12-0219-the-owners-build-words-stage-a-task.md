@@ -1,6 +1,8 @@
 # The owner's build words stage a task
 
 Status: accepted. Amends [Implement is only the card's tap](2026-11-18-0100-implement-is-only-the-cards-tap.md).
+Amended by [An agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md):
+`--quote <event id>` takes the place of `--note "<words>"`.
 
 The owner, closing the auto-implement task: implement without the tap only for split tasks and when their message
 clearly states to start the build, with an override whose note can be audited.

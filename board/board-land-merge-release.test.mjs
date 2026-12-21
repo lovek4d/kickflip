@@ -21,36 +21,36 @@ test("merge squashes a card's PR once GitHub would merge it, with no commit afte
   const approved = (commit) => writeReviews(dir, 7, [{ id: 1, user: { login: 'ann' }, state: 'APPROVED', submitted_at: '2026-11-01T10:00:00Z', commit_id: commit }]);
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'progress', manual_steps: ['Run the backfill'] }, { id: 'A2', title: 'Two', prs: [{ number: 8 }] }, { id: 'A3', title: 'Three' }] });
   writePR(dir, 7, prView({ failing: ['build'], pending: 1 }));
-  assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: "Not merged: review: review required; failing: build; merge state: blocked; manual steps: merge only on the owner's word, with --confirmed \"<their words>\".\n" });
+  assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: "Not merged: review: review required; failing: build; merge state: blocked; manual steps: merge only on the owner's word, with --confirmed <their message's event id>.\n" });
   assert.deepEqual(thread(), []);
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), [
     { id: 'e3', ts: '2026-11-01T11:01:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'The backfill ran on prod.' } },
   ].map((e) => JSON.stringify(e) + '\n').join(''));
   writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', head: 'bbb' }));
   approved('aaa');
-  const after = await merge('w/A1', '--confirmed', 'the backfill ran on prod');
+  const after = await merge('w/A1', '--confirmed', 'e3');
   assert.equal(after.code, 1);
   assert.match(after.err, /^Not merged: commits after the approval: pass --after-approval/);
   assert.deepEqual(thread(), []);
-  assert.match((await merge('w/A1', '--after-approval', 'Rebased.', '--confirmed', 'the backfill is done')).err, /--confirmed must quote the owner's words/);
+  assert.match((await merge('w/A1', '--after-approval', 'Rebased.', '--confirmed', 'The backfill ran on prod.')).err, /--confirmed takes the event id of a message the owner wrote/);
   approved('bbb');
-  assert.match((await merge('w/A1', '--after-approval', 'Rebased.', '--confirmed', 'the backfill ran on prod')).err, /--after-approval: no commit came after the approval/);
+  assert.match((await merge('w/A1', '--after-approval', 'Rebased.', '--confirmed', 'e3')).err, /--after-approval: no commit came after the approval/);
   writePR(dir, 8, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }));
-  assert.match((await merge('w/A2', '--confirmed', 'the backfill ran on prod')).err, /--confirmed: w\/A2 has no manual steps/);
+  assert.match((await merge('w/A2', '--confirmed', 'e3')).err, /--confirmed: w\/A2 has no manual steps/);
   assert.match((await merge('w/A3')).err, /w\/A3 has no PR/);
   writeMerge(dir, 8, { error: 'Pull request is not mergeable: the base branch policy prohibits the merge.' });
   assert.deepEqual(await merge('w/A2'), { code: 1, out: '', err: 'gh pr merge #8 failed: Pull request is not mergeable: the base branch policy prohibits the merge.\n' });
   assert.equal(read(at('waves', 'w', 'wave.json')).items[1].lane, undefined);
   assert.equal(merges().length, 1);
   approved('aaa');
-  const done = await merge('w/A1', '--after-approval', 'Only a rebase onto main.', '--confirmed', 'the backfill ran on prod');
+  const done = await merge('w/A1', '--after-approval', 'Only a rebase onto main.', '--confirmed', 'e3');
   assert.equal(done.code, 0, done.err);
   assert.equal(done.out.trim().split('\n').at(-1), 'A1: merged');
   assert.deepEqual(merges().at(-1), ['pr', 'merge', '7', '--repo', 'o/r', '--squash', '--subject', 'feat: the work', '--body', 'Checked it.\n\nCo-Authored-By: Claude <noreply@anthropic.com>']);
   const merged = read(at('waves', 'w', 'wave.json')).items[0];
   assert.deepEqual([merged.lane, merged.prs.map((p) => [p.number, typeof p.merged_at])], ['done', [[7, 'string']]]);
-  // The board's merged line, then the orchestrator's words on the merge as its message.
-  assert.deepEqual(thread().slice(-2), ['Merged PR o/r#7','After the approval: Only a rebase onto main. The owner\'s word on the manual steps: "the backfill ran on prod"']);
+  // The board's merged line, its line with the owner's words, then the orchestrator's words on the merge as its message.
+  assert.deepEqual(thread().slice(-3), ['Merged PR o/r#7', 'Manual steps done on your words: “The backfill ran on prod.”', 'After the approval: Only a rebase onto main.']);
   writePR(dir, 8, prView({ state: 'MERGED' }));
   assert.equal((await merge('w/A2')).code, 0);
   const [already] = lines(site('orch', 'data', 'threads', 'w__A2.jsonl')).slice(-1);

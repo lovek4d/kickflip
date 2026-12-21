@@ -16,7 +16,7 @@ import { waitsToLand } from './land-records.mjs';
 import { moveLand } from './land-state.mjs';
 import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
-import { storeState } from './stored-state-migration.mjs';
+import { storeRereviews, storeState } from './stored-state-migration.mjs';
 import { builderRepo } from './worktree.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
@@ -41,6 +41,7 @@ export const MIGRATIONS = [
   { id: 'run-figures', scope: 'board', run: ({ site }) => fillInRuns(site) },
   { id: 'triaging', scope: 'board', run: ({ site }) => triageAsks(site) },
   { id: 'stored-state', scope: 'board', run: ({ site }) => storeState(site) },
+  { id: 'rereview-asks', scope: 'board', run: ({ site }) => storeRereviews(site) },
 ];
 
 // [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)

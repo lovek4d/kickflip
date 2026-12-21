@@ -429,9 +429,9 @@ export const TOOLS = {
   description_set: tool('description set', "Writes the description an overnight triage proposed, 240 characters at most. Only on the owner's Use this on the proposal's question, or their note's words.", {
     args: ['text'], properties: { text: TEXT('the description') },
   }),
-  build: tool('build', "Asks the hub to run the task's build script; prints started and exits. Only on the owner's ask, which asked quotes.", {
+  build: tool('build', "Asks the hub to run the task's build script; prints started and exits. Only on the owner's ask, which asked names.", {
     args: ['key'],
-    properties: { key: KEY, asked: TEXT('the owner\'s words on this board that asked for it, quoted') },
+    properties: { key: KEY, asked: TEXT('the event id of the owner\'s message on this board that asked for it, as item_thread prints it') },
     required: ['key', 'asked'],
   }),
   main_set: tool('main set', "Publishes main's app install.", {
@@ -515,9 +515,9 @@ export const TOOLS = {
     args: ['key'], properties: { key: KEY },
   }),
   land_queue: tool('land queue', "Prints the host's land queue in order: the land running, then each waiting, \"(bumped)\" on a bumped one.", { read: true }),
-  item_implement: tool('item implement', "Stages a Todo task as the owner's Implement tap does, on their words on it plainly asking for a build (note; a conditional one too: set the block first with item_set), or with no note, only while the owner has Auto implement on, any task you judge ready. Writes a thread line and an audit record. Refuses a note that doesn't quote their message there, and a task already staged, ready or past Todo; with no note, also one with an open question.", {
+  item_implement: tool('item implement', "Stages a Todo task as the owner's Implement tap does, on their words on it plainly asking for a build (quote; a conditional one too: set the block first with item_set), or with no quote, only while the owner has Auto implement on, any task you judge ready. Writes a thread line and an audit record. Refuses a quote that isn't a message of theirs there, and a task already staged, ready or past Todo; with no quote, also one with an open question.", {
     args: ['key'],
-    properties: { key: KEY, note: TEXT("the owner's words on the task that ask for the build, quoted exactly; leave out to stage on Auto implement") },
+    properties: { key: KEY, quote: TEXT("the event id of the owner's message on the task that asks for the build, as item_thread prints it; leave out to stage on Auto implement") },
     required: ['key'],
   }),
   item_bump: tool('item bump',"Bumps the task's land ahead of every land not bumped, as the owner's Bump does, without stopping the one running.", {
@@ -531,7 +531,7 @@ export const TOOLS = {
     properties: {
       key: KEY,
       'after-approval': TEXT('why commits after the newest approval are trivial'),
-      confirmed: TEXT('the owner\'s words, for a task with manual steps'),
+      confirmed: TEXT('for a task with manual steps, the event id of the owner\'s message saying they are done, as item_thread prints it'),
     },
   }),
   arch_file: tool('arch file', "Turns an architecture review audit task's answered findings into child tasks, resolving each question; once none waits, closes the audit task with the Close switch on, else leaves it for the owner's Done. Prints a filed, skipped or waiting line each.", {

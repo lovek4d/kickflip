@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { git } from './git.mjs';
+import { ownerWrote } from './owner-words.mjs';
 
 const DAY = 24 * 60 * 60_000;
 const clip = (s, n = 300) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -33,8 +34,9 @@ function progressOf(c) {
 // The owner's own words: their thread messages, the asks they wrote (not one the orchestrator filed, another board
 // asked or a session routed) and their answers. → a line, or null for an event that isn't the owner's
 function ownerLine(e) {
+  if (!ownerWrote(e)) return null;
   if (e.kind === 'item-message') return `${e.data?.key}: ${clip(e.data?.text)}`;
-  if (e.kind === 'ask' && !e.data?.asked && !e.data?.from && !e.data?.routed) return `ask ${e.id}: ${clip(e.data?.text)}`;
+  if (e.kind === 'ask' && !e.data?.from && !e.data?.routed) return `ask ${e.id}: ${clip(e.data?.text)}`;
   if (e.kind === 'owner-answer') return `answer ${e.data?.id}: ${clip(e.data?.question, 150)} → ${e.data?.label || e.data?.choice || ''}${e.data?.note ? ` (${clip(e.data.note)})` : ''}`;
   return null;
 }

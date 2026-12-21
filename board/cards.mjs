@@ -48,7 +48,7 @@ import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { setDeps, announceBlockers, moveWaiters, nearby } from './blockers.mjs';
-import { pageServed, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
+import { pageServed, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, planPath } from './questions.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
 // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md):
@@ -371,10 +371,10 @@ const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? ch
  * @param {string} key
  * @param {string} kind
  * @param {Object} [inputs] the kind's inputs (hub-lines.mjs HUB_LINES)
- * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, resume?: {from: string, notes_from: number}, anyway?: string[]}} [line]
+ * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, resume?: {from: string, notes_from: number}, anyway?: string[], rereview?: import('./stored.d.ts').ThreadLine['rereview']}} [line]
  * anyway: the open PRs' heads a merge refusal offers Merge anyway for (merge-card.mjs).
  */
-export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, resume, anyway } = {}) {
+export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, resume, anyway, rereview } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
   // run: the started time of the agent record the line belongs to, which folds it into that run's row.
@@ -383,7 +383,7 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, fillRefs(text, refs)) : [] };
 }
@@ -557,13 +557,14 @@ async function cardThread(site, key) {
   return threadOf(key, { lines, events: await Promise.all(events.map((e) => withReply(site, e))), owner, noReply: item.no_reply || {}, fromAsk: item.from_ask || null, moved,
     cards: await refsOf(site, threadNames(key, lines, events)) });
 }
-// The card's thread in order, one "<time> <who>: <text>" line per message and reply.
+// The card's thread in order, one "<time> <who>: <text>" line per message and reply, the owner's own with its event id
+// after who, "love (<id>)", which owner-words.mjs ownerMessage takes.
 export async function readThread(site, key) {
   const thread = await cardThread(site, key);
   // Reading the owner's words here hands them over, as inbox read does: a line written after this read answers them.
   // An external session's read hands nothing over: the words still wait on the orchestrator.
   if (!externalRead()) await markDelivered(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
-  return entriesOf(thread).map((m) => `${m.ts} ${m.who}: ${m.text}`);
+  return entriesOf(thread).map((m) => `${m.ts} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}: ${m.text}`);
 }
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
 // The card's thread in order as readThread reads it, {ts, who, via, text} each, handing nothing over: what the hub's
@@ -650,13 +651,6 @@ export async function askTaskOf(site, eventId) {
   const key = routeRecord(await readAskLinks(site), eventId);
   return key ? { key, item: (await loadItem(site, key)).item, folded: true } : null;
 }
-// → the thread line a session's card run writes once the hub starts it; refuses words the owner didn't write here.
-export async function askedGate(site, key, asked) {
-  needSite(site);
-  if (asked === undefined) fail(`only the owner's Serve / Build and the hub's Auto-build start a task run; pass --asked "<the owner's words>" quoting where the owner asked for ${key}'s run`);
-  return `Running at the owner's ask: "${await ownerQuote(site, asked, '--asked')}"`;
-}
-
 export async function checkAsk(site, eventId, name = '--from-ask') {
   domId(eventId, name);
   const known = (await readEvents(needSite(site))).some((e) => e.id === eventId && e.kind === 'ask');

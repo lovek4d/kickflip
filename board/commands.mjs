@@ -310,9 +310,9 @@ export const COMMANDS = {
   'description checked': [[], [], async (site) => ({ lines: [JSON.stringify(await store.checkedDescription(needSite(site, 'description checked')))] })],
   'description set': [['text'], [], async (site, [text]) => ({ lines: [JSON.stringify(await store.saveBoardDescription(needSite(site, 'description set'), text, 'triage'))] })],
   build: [['file/id'], ['asked'], async (site, [key], f) => {
-    if (!site) throw new BoardError('build needs --site <route>');
+    needSite(site, 'build');
     store.parseKey(key);
-    const line = await store.askedGate(site, key, f.asked);
+    const words = await store.askedGate(site, key, f.asked);
     try {
       const r = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/build`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -320,7 +320,7 @@ export const COMMANDS = {
       });
       const out = await r.json();
       if (!r.ok) throw new BoardError(out.error || 'The hub refused the build.');
-      return { lines: ['started', ...(await store.appendMessage(site, key, { text: line })).lines] };
+      return { lines: ['started', ...(await store.appendStatus(site, key, 'run-words', { words })).lines] };
     } catch (e) {
       if (e instanceof BoardError) throw e;
       throw new BoardError(`Could not start the build: ${e.message}`);
@@ -432,7 +432,7 @@ export const COMMANDS = {
     await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
-  'item implement': [['file/id'], ['note'], async (site, [key], f) => (await import('./implement-words.mjs')).implementItem(needSite(site, 'item implement'), key, f.note)],
+  'item implement': [['file/id'], ['quote'], async (site, [key], f) => (await import('./implement-words.mjs')).implementItem(needSite(site, 'item implement'), key, f.quote)],
   lander: [['file/id'], [], async (site, [key]) => {
     if (!site) throw new UsageError('lander needs --site <route>');
     await runs.restartLander(site, key);

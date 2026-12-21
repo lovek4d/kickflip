@@ -264,6 +264,8 @@ export interface ThreadLine {
   recommend?: { id: string; source: string; url?: string };
   /** the triage's own line on a task it folded an ask into (asks.mjs triageItem), which is no work on that task */
   triaged?: boolean;
+  /** pr rereview's ask of an approver to look again (pr-comments.mjs askRereview), head the commit asked at */
+  rereview?: { repo: string; pr: number; who: string; head: string };
 }
 
 // A judgment call a builder recorded on its run.

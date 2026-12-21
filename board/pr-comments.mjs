@@ -2,11 +2,9 @@
 // `pr rereview`), and the queue of comments waiting on a card until answered or skipped (`pr skip`).
 import { fail, needSite, text } from './checks.mjs';
 import { PR_NOUNS, inThread } from './pr-waits.mjs';
-import { fillRefs } from '../shared/refs.mjs';
 import { itemSources, boardConfig, readJSON, writeJSON } from './files.mjs';
 import { settingsOf, boardRepoOf } from './settings.mjs';
 import { recordPost } from './outside-posts.mjs';
-import { HUB, hubText } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf } from '../shared/card-prs.mjs';
@@ -140,15 +138,18 @@ export async function fixPRComment(site, key, id, { verb, commit }) {
 }
 
 // `pr rereview <task>`: on each open PR of the task whose head moved past its newest approval (not by the board's
-// rebase alone), asks that approver to look again in a fixed line naming the head commit, once per head: a PR whose
-// thread already has the rereview-asked line for that head is skipped. Refused when no PR is left to ask. → {lines}
+// rebase alone), asks that approver to look again in a fixed line naming the head commit, once per head: the thread's
+// rereview-asked line stores the ask, rereview {repo, pr, who, head}, and a PR asked of that approver at its head is
+// skipped. Refused when no PR is left to ask. → {lines}
 export async function askRereview(site, key) {
   needSite(site);
   const { itemFile, item } = await loadItem(site, key);
   if (!hasPR(item)) fail(`${key} has no PR`);
   const repo = boardRepoOf(site, itemFile);
   const login = settingsOf(await boardConfig(site)).github_login;
-  const asked = new Set((await readThreadLog(threadFile(site, key))).filter((m) => m.kind === HUB && m.line === 'rereview-asked').map((m) => fillRefs(m.text, m.refs)));
+  const asked = (await readThreadLog(threadFile(site, key))).flatMap((m) => (m.rereview ? [m.rereview] : []));
+  // An ask from before asks were stored holds only its head's first characters (stored-state-migration.mjs).
+  const wasAsked = ({ repo: on, pr, who, head }) => asked.some((a) => a.repo === on && a.pr === pr && a.who === who && head.startsWith(a.head));
   const asks = [];
   const skipped = [];
   for (const p of cardPRs(item, repo)) {
@@ -158,7 +159,8 @@ export async function askRereview(site, key) {
     const approval = reviews.filter((r) => r.state === 'APPROVED').sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at))).at(-1);
     if (view.state !== 'OPEN' || !approval?.user?.login || approval.commit_id === view.headRefOid || onlyRebased(item, approval.commit_id, view.headRefOid)) continue;
     const inputs = { who: approval.user.login, pr: prRefOf({ repo: p.repo, number: p.number }), sha: view.headRefOid.slice(0, 7) };
-    (asked.has(hubText('rereview-asked', inputs)) ? skipped : asks).push({ ...p, inputs, head: view.headRefOid });
+    const rereview = { repo: p.repo, pr: p.number, who: approval.user.login, head: view.headRefOid };
+    (wasAsked(rereview) ? skipped : asks).push({ ...p, inputs, rereview });
   }
   const skips = skipped.map((s) => `PR ${prNames([s], repo)} at ${s.inputs.sha}`);
   if (!asks.length && skipped.length) fail(`every PR on ${key} that changed after its approval was already asked to be looked at again at its head (${skips.join(', ')}): pr rereview asks once per head`);
@@ -167,9 +169,9 @@ export async function askRereview(site, key) {
   for (const a of asks) {
     const name = prNames([a], repo);
     let url;
-    try { url = await postToPR({ repo: a.repo, pr: a.number, body: marked(`🛹 @${a.inputs.who}, changed after your approval in ${commitLink({ repo: a.repo, pr: a.number, sha: a.head })}: please look again`), login }); }
+    try { url = await postToPR({ repo: a.repo, pr: a.number, body: marked(`🛹 @${a.inputs.who}, changed after your approval in ${commitLink({ repo: a.repo, pr: a.number, sha: a.rereview.head })}: please look again`), login }); }
     catch (e) { fail(e.message); }
-    await appendStatus(site, key, 'rereview-asked', a.inputs, { link: url });
+    await appendStatus(site, key, 'rereview-asked', a.inputs, { link: url, rereview: a.rereview });
     lines.push(`asked ${a.inputs.who} to look again at PR ${name}: ${url}`);
   }
   return { lines: [...lines, ...skipped.map((s) => `skipped PR ${prNames([s], repo)}: already asked at ${s.inputs.sha}`)] };

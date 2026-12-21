@@ -191,12 +191,13 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       off it waits for the owner's Merge.
       --owner-step <t>, as builder done takes it, keeps the landed task in In Review on that step until the owner's
       Done, or until its --check passes.
-  merge <file>/<id> [--after-approval "<why trivial>"] [--confirmed "<owner's words>"]
+  merge <file>/<id> [--after-approval "<why trivial>"] [--confirmed <event id>]
       merges the task's PRs (gh pr merge --squash) in its order and records it merged, once GitHub reads every open
       one approved, its checks green with none pending and its merge state CLEAN, the test the Merge button uses; a
       merged or closed PR is left as it is. Refuses, naming each reason ("pending: 2 checks"), commits after the
       newest approval unless --after-approval says why they're trivial (its closing line says so), and a task with
-      manual steps unless --confirmed quotes the owner. A refusal also goes in the thread while the owner's Merge
+      manual steps unless --confirmed names the owner's message saying they're done, by the id item thread prints
+      after "love"; its words go in a thread line. A refusal also goes in the thread while the owner's Merge
       waits. On a task with no PR waiting for the owner's Merge, which the board server runs on the tap: rebases onto
       the base as it is now, reruns the tests, fast-forwards, closes the task and pushes when Push main is on; a
       conflict or failing tests launch a headless lander that lands it

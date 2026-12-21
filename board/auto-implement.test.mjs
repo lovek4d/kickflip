@@ -1,4 +1,4 @@
-// The Auto implement switch: while the owner has it on, `item implement <key>` with no --note stages a task the
+// The Auto implement switch: while the owner has it on, `item implement <key>` with no --quote stages a task the
 // orchestrator judges ready ([Auto implement stages any task the orchestrator judges ready](../docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,11 +29,11 @@ async function task(phase = 'discussing') {
   return key;
 }
 
-test('with Auto implement off, item implement without a note is refused and writes nothing', async () => {
+test('with Auto implement off, item implement without a quote is refused and writes nothing', async () => {
   const key = await task();
   const before = stored(key);
   const r = await implement(key);
-  assert.match(r.err, /Auto implement is off[^\n]*--note/);
+  assert.match(r.err, /Auto implement is off[^\n]*--quote/);
   assert.equal(stored(key), before);
 });
 

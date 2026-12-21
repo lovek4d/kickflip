@@ -253,7 +253,15 @@ test('pr rereview asks once per head: a PR already asked at its head is skipped,
   writePR(dir, 'o/r#53', prView({ head: 'bbb2222' }));
   approved(53);
   writePR(dir, 'o/site#2', prView({ head: 'ccc' }));
+  // A message that reads like the ask is not one: the board goes by the ask it stored.
+  const threadFile = site('cq', 'data', 'threads', 'cq__A1.jsonl');
+  const lookalike = { ts: t(3), who: 'claude', kind: 'hub', line: 'rereview-asked', text: 'Asked bea to look again at PR {ref1} at bbb2222', refs: [{ type: 'pr', project: 'o/r', id: 53 }] };
+  write(threadFile, `${JSON.stringify(lookalike)}\n`);
   assert.equal((await cli('pr', 'rereview', 'cq/A1')).code, 0);
+  assert.equal(bodies().length, 1);
+  assert.deepEqual(lines(threadFile).at(-1).rereview, { repo: 'o/r', pr: 53, who: 'bea', head: 'bbb2222' });
+  // Its words can change, and it still stands.
+  write(threadFile, lines(threadFile).slice(1).map((m) => `${JSON.stringify({ ...m, text: 'Asked for another look' })}\n`).join(''));
   // Every PR already asked at its head: refused, saying so, with nothing posted.
   const again = await cli('pr', 'rereview', 'cq/A1');
   assert.equal(again.code, 1);
@@ -268,5 +276,5 @@ test('pr rereview asks once per head: a PR already asked at its head is skipped,
   writePR(dir, 'o/r#53', prView({ head: 'eee5555' }));
   assert.equal((await cli('pr', 'rereview', 'cq/A1')).code, 0);
   assert.deepEqual(bodies().map(([endpoint]) => endpoint), ['repos/o/r/issues/53/comments', 'repos/o/site/issues/2/comments', 'repos/o/r/issues/53/comments']);
-  assert.deepEqual(thread().map(([, text]) => text), ['Asked bea to look again at PR {ref1} at bbb2222', 'Asked cy to look again at PR {ref1} at ddd4444', 'Asked bea to look again at PR {ref1} at eee5555']);
+  assert.deepEqual(thread().map(([, text]) => text), ['Asked for another look', 'Asked cy to look again at PR {ref1} at ddd4444', 'Asked bea to look again at PR {ref1} at eee5555']);
 });

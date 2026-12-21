@@ -1,5 +1,7 @@
 # The board records what it knows, and commands make the rule calls
 
+Amended by [An agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md): `merge --confirmed` takes the message's event id, not its words.
+
 A fact the board server, the watcher or the hub already holds is written by them, not by the session. A decision SKILL.md states as a rule is a command's answer, not the session's. This extends [the CLI and board server do the board's housekeeping](2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md); the session keeps the judgement calls.
 
 - **Action needed pushes.** The board server pushes each card's Action needed itself (`board/domain.mjs` `ownerActions`), one tag per card (`item-<wave>/<id>`, `ask-<event id>`) and `topic-<id>` for a Needs you topic off the cards. A tag pushes when it appears, changes kind or gains an open question, and its queued push is dropped once it is gone. `data/action-pushes.json` keeps what waited at the last check, so a restart pushes nothing again; its first check records what already waits without pushing. Questions, picks, manual steps and an ask's Done go `--now`; Ready and Merge queue. `question add` and `question confirm` no longer push, and the `q-<id>` tags and the `push_tag` stamp go. A session pushes only a `fault`.

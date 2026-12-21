@@ -1,5 +1,7 @@
 # Only the owner or Auto-build starts a card run
 
+Amended by [An agent names the owner's message by its event id](2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md): `--asked` takes the message's event id, not its words.
+
 The owner asked on hub/INT-262 why the iOS board kept building with Auto-build off: "if auto build is on only then should the button be hidden, and find out why it is auto building despite the setting being off. this might be another case of skill describing something that should be programmatic". The board's `auto_build` was off and the hub's tick never fired; the iOS session started each run itself with `board.mjs build <key>`, because SKILL.md let any session request a run and [a device app card carries an Install link](2026-10-29-1729-a-device-app-card-carries-an-install-link.md) told device-app boards to build an install after each push. This supersedes in part [a device app card carries an Install link](2026-10-29-1729-a-device-app-card-carries-an-install-link.md)'s install after each push and [a board's build script serves or builds each card and main](2026-11-01-1846-a-boards-build-script-serves-or-builds-each-card-and-main.md)'s Serve or Build button and `board.mjs build`.
 
 - **Two starters.** A card's run starts from the owner's Serve or Build, or from the hub's Auto-build tick (`hub/try.mjs`). Main's build after each merge is unchanged.

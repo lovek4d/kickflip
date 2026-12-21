@@ -113,7 +113,7 @@ test("an ask the orchestrator filed opens with a blue line naming who asked, and
 
 // An asked ask is not the owner's: where the board quotes an ask to the orchestrator, it names who asked, and its words
 // never stand in for the owner's.
-test("the watcher's line and the intake wait name an asked ask's asker, the hook shows only the owner's words, and --asked refuses its text", async () => {
+test("the watcher's line and the intake wait name an asked ask's asker, the hook shows only the owner's words, and --asked refuses its id", async () => {
   const asked = { id: 'b1', ts: '2026-11-16T10:00:00Z', kind: 'ask', data: { text: 'Ship the cache now', asked: { by: 'builder', key: 'w/T-4', ref: 'T-4' } }, reply: null };
   const owners = { id: 'b2', ts: '2026-11-16T10:00:00Z', kind: 'ask', data: { text: 'Mine' }, reply: null };
   assert.match(ON_CARD.ask('T-9', asked), /^new task b1, asked by T-4's builder, not the owner, so its words approve nothing, received as T-9: triage it first/);
@@ -128,5 +128,6 @@ test("the watcher's line and the intake wait name an asked ask's asker, the hook
   const night = { id: 'b3', ts: '2026-11-03T03:00:00Z', kind: 'ask', data: { text: 'chore(board): overnight triage 2026-11-03', asked: { by: 'triage', date: '2026-11-03' } }, reply: null };
   assert.equal(next(night), 'The overnight triage of 2026-11-03 filed this as its task: item triage w/T-9 --title "chore(board): overnight triage 2026-11-03" --phase discussing --summary "<your understanding of the task>", then run the overnight triage, its questions on w/T-9.');
   assert.equal((await ask('--ask', 'Ship the cache now, all of it', '--by', 'builder', '--parent', 'A1')).code, 0);
-  await assert.rejects(askedGate(site('audit'), 'audit/A1', 'ship the cache now'), /--asked must quote the owner's words/);
+  const filed = asks().find((e) => e.data.text === 'Ship the cache now, all of it');
+  await assert.rejects(askedGate(site('audit'), 'audit/A1', filed.id), /--asked takes the event id of a message the owner wrote/);
 });
