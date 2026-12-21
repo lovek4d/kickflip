@@ -127,7 +127,6 @@ export interface Item {
   bell?: boolean;
   /** the one event an orchestrator's reminder waits on: done or needs-you */
   remind_when?: string;
-  answered_at?: string;
   last_reopened_at?: string;
   reopened_at?: string;
   // How many times a landed card reopened, counting its first round, which names its next branch (lane-of.mjs countRework).

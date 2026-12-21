@@ -68,7 +68,7 @@ test('reply on a triaged card is a message in its thread, the card in Backlog un
   await triage('audit/T-1');
   const r =await board('reply', 'audit/T-1', '--text', 'The footer could fold into the sidebar.', '--title', 'feat: footer rethink', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
-  assert.deepEqual([t1().phase, t1().lane, t1().answered_at, t1().title], ['backlog', 'todo', undefined, 'feat: footer rethink']);
+  assert.deepEqual([t1().phase, t1().lane, t1().title], ['backlog', 'todo', 'feat: footer rethink']);
   const again = await board('reply', 'audit/T-1', '--text', 'Or stay as it is on desktop.', '--site', 'audit');
   assert.deepEqual([again.code, again.err], [0, '']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__T-1.jsonl')).filter((m) => !m.kind).map((m) => m.text), ['The footer could fold into the sidebar.', 'Or stay as it is on desktop.']);

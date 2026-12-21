@@ -987,44 +987,23 @@ function askBoard(events, { working = {}, items = [{ id: 'A1', title: 'One', lan
   return buildBoard({ fromWaves: false, now, files: [{ slug: 'w', agents, itemFile: { items } }], events, working, topic });
 }
 
-test("a task Claude answered with an open question waits in In Review on its Done, its open question still counted, until it is closed", () => {
-  const ask = askAt('a1', '2026-10-23T09:00:00Z');
-  const owner = { items: [{ id: 'q1', topic: 'item:w/T-1', question: 'Which screen?', options: [{ id: 'A', label: 'Home' }] }] };
-  const answer = { id: 'ans', ts: '2026-10-23T09:30:00Z', kind: 'owner-answer', data: { id: 'q1', choice: 'A' }, reply: null };
-  const threads = { 'w/T-1': [{ ts: '2026-10-23T09:10:00Z', who: 'claude', text: 'One question first.' }] };
-  const build = (events = []) => buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), threads, owner, events: [ask, ...events],
-    files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'a1 first line', from_ask: 'a1', answered_at: '2026-10-23T09:10:00Z' }] } }] });
-  const card = (events) => {
-    const i = build(events).items.find((x) => x.key === 'w/T-1');
-    return [i.lane, i.waitsOn, Boolean(i.isNew), i.action?.kind ?? null];
-  };
-  assert.deepEqual(card(), ['review', 'owner', false, 'questions']);
-  assert.deepEqual(card([answer]), ['review', null, false, null]);
-  // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: the owner's answer takes the Done back until
-  // the orchestrator's close mark offers it again.
-  assert.deepEqual(card([{ ...answer, reply: { html: 'Home it is.' } }]), ['review', null, false, null]);
-  assert.deepEqual(card([{ id: 'd1', ts: '2026-10-23T09:40:00Z', kind: 'card-done', data: { key: 'w/T-1' } }]), ['done', null, false, null]);
-});
-
-test('a new task is a New card in Todo with no action while it waits or works, waits for the owner\'s Done in In Review once Claude answers it, and is Done once closed', () => {
-  const asks = [askAt('a1', '2026-10-23T09:00:00Z'), askAt('a2', '2026-10-23T10:00:00Z'), askAt('a3', '2026-10-23T08:00:00Z', { reply: { html: 'Yes.' } }), askAt('a4', '2026-10-23T07:00:00Z')];
+test('a new task is a New card in Todo with no action while it waits or works, and is Done once closed', () => {
+  const asks = [askAt('a1', '2026-10-23T09:00:00Z'), askAt('a2', '2026-10-23T10:00:00Z'), askAt('a4', '2026-10-23T07:00:00Z')];
   const threads = { 'ask:a4': [{ ts: '2026-10-23T07:30:00Z', who: 'claude', text: 'Answered here.' }, { ts: '2026-10-23T07:40:00Z', who: 'Sam', via: 'slack', text: 'Agreed' }] };
   const items = [{ id: 'A1', title: 'One', lane: 'progress' },
     { id: 'T-1', title: 'a1 first line', from_ask: 'a1' }, { id: 'T-2', title: 'a2 first line', from_ask: 'a2' },
-    { id: 'T-3', title: 'a3 first line', from_ask: 'a3', answered_at: '2026-10-23T08:05:00Z' },
-    { id: 'T-4', title: 'a4 first line', from_ask: 'a4', answered_at: '2026-10-23T07:30:00Z', lane: 'done', closed_at: '2026-10-23T07:50:00Z' }];
+    { id: 'T-4', title: 'a4 first line', from_ask: 'a4', lane: 'done', closed_at: '2026-10-23T07:50:00Z' }];
   const b = buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), files: [{ slug: 'w', itemFile: { items } }], events: asks, threads, working: { a2: '2026-10-23T10:01:00Z' }, topic: { key: 'w/T-2', since: '2026-10-23T10:01:00Z' } });
   const cards = b.items.filter((i) => i.fromAsk).map((i) => [i.key, i.lane, i.ref, Boolean(i.isNew), i.ask?.state ?? null, i.working, i.action?.kind ?? null]);
   assert.deepEqual(cards, [
-    ['w/T-3', 'review', 'T-3', false, null, false, 'close'],
-    ['w/T-1', 'todo', 'T-1', true, 'waiting', false, null],
+    ['w/T-1','todo', 'T-1', true, 'waiting', false, null],
     ['w/T-2', 'todo', 'T-2', true, 'working', true, null],
     ['w/T-4', 'done', 'T-4', false, null, false, null],
   ]);
   assert.equal(b.items.some((i) => i.kind === 'ask'), false);
   assert.deepEqual(b.items.find((i) => i.key === 'w/T-4').othersAt, ['2026-10-23T07:30:00Z']);
   assert.equal(b.working, 1);
-  assert.deepEqual(b.needs.map((n) => [n.kind, n.text]), [['Action needed', 'T-3: a3 first line · Tap Done']], "the answered card's Done wait is its one Needs you line");
+  assert.deepEqual(b.needs, []);
   const msgs = threadOf('w/T-3', { events: [askAt('a3', '2026-10-23T08:00:00Z', { reply: { html: 'Yes.' } })], fromAsk: 'a3' });
   assert.deepEqual(msgs.map(({ who, text, state, reply }) => [who, text, state, reply]), [['love', 'a3 first line\nmore', 'replied', { html: 'Yes.' }]]);
 });
@@ -1178,7 +1157,7 @@ test("a session's handoff names External session on its Triaging row", () => {
 test("the owner's reply on a Done ask's card, sent on the card or the ask's old key, waits and works like a work item's thread message, and leaves the card in Done", () => {
   const ask = askAt('a1', '2026-10-23T09:00:00Z', { reply: { html: 'Yes.' } });
   const working = { m1: '2026-10-23T10:01:00Z' };
-  const items = [{ id: 'T-1', title: 'a1 first line', from_ask: 'a1', answered_at: '2026-10-23T09:05:00Z', lane: 'done', closed_at: '2026-10-23T09:30:00Z' }];
+  const items = [{ id: 'T-1', title: 'a1 first line', from_ask: 'a1', lane: 'done', closed_at: '2026-10-23T09:30:00Z' }];
   for (const key of ['w/T-1', 'ask:a1']) {
     const msg = { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key, text: 'One more thing' }, reply: null };
     const msgs = threadOf('w/T-1', { events: [ask, msg], working, fromAsk: 'a1' });
@@ -1896,16 +1875,13 @@ test('an edited ask, or a thread message edited before thread edits went, shows 
     askAt('a1', '2026-10-23T09:00:00Z', { data: { text: 'Old title\nmore', files: [shot] } }),
     edit('a1', '2026-10-23T09:05:00Z', 'Newer title\nmore'),
     edit('a1', '2026-10-23T09:06:00Z', 'Newest title\nmore'),
-    askAt('a2', '2026-10-23T09:10:00Z', { reply: { html: 'Done.' } }),
     { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Fix it', files: [shot] }, reply: null },
     edit('m1', '2026-10-23T10:01:00Z', 'Fix it well', 'w/A1'),
   ];
-  // The board server retitles a New card on an edit (store.mjs); the card carries the edited ask, which an answered card no longer offers to edit.
-  const b = askBoard(events, { items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'T-1', title: 'Newest title', from_ask: 'a1' },
-    { id: 'T-2', title: 'a2 first line', from_ask: 'a2', answered_at: '2026-10-23T09:15:00Z' }] });
+  // The board server retitles a New card on an edit (store.mjs); the card carries the edited ask.
+  const b = askBoard(events, { items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'T-1', title: 'Newest title', from_ask: 'a1' }] });
   const t1 = b.items.find((i) => i.key === 'w/T-1');
   assert.deepEqual([t1.ask.text, t1.ask.edited, t1.ask.canEdit, t1.ask.files], ['Newest title\nmore', true, true, [shot]]);
-  assert.equal(b.items.find((i) => i.key === 'w/T-2').ask, null);
   const [m] = threadOf('w/A1', { events });
   assert.deepEqual([m.text, m.edited, m.files], ['Fix it well', true, [shot]]);
   const [ask] = threadOf('ask:a1', { events });
@@ -1935,7 +1911,7 @@ test('Done holds every closed work card, however old, with no Older fold, and ca
   const now = Date.parse('2026-11-20T12:00:00Z');
   const at = (d) => new Date(now - d * 86400000).toISOString();
   const prs = { 'o/r#1': { state: 'MERGED', mergedAt: at(2) }, 'o/r#2': { state: 'MERGED', mergedAt: at(9) }, 'o/r#3': { state: 'MERGED', mergedAt: at(30) } };
-  const asked = (id, ask, sent, closed) => ({ id, title: id, from_ask: ask, answered_at: at(closed), lane: 'done', closed_at: at(closed), created: at(sent) });
+  const asked = (id, ask, sent, closed) => ({ id, title: id, from_ask: ask, lane: 'done', closed_at: at(closed), created: at(sent) });
   const items = [{ id: 'A1', title: 'a', prs: [{ number: 1 }] }, { id: 'A2', title: 'b', prs: [{ number: 2 }] }, { id: 'A3', title: 'c', prs: [{ number: 3 }] }, { id: 'A4', title: 'd' },
     { id: 'ENG-1', title: 'f', lane: 'done', closed_at: at(12), parent: 'A4' }, { id: 'ENG-2', title: 'g', lane: 'done', closed_at: at(1), parent: 'A4' },
     asked('T-1', 'a1', 1, 0.5), asked('T-2', 'a2', 10, 0.2), asked('T-3', 'a3', 3, 2.5)];
@@ -2805,7 +2781,6 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
   assert.deepEqual(waits([ask('e1', 1), ask('e2', 2)], { waveItems: cards }), [['w/T-1', 'intake', at(1), null, sort('e1')], ['w/T-2', 'intake', at(2), null, sort('e2')]]);
   assert.deepEqual(waits([ask('e1', 1)], { waveItems: cards, working: { e1: at(4) } }), [['w/T-1', 'intake', at(1), at(4), sort('e1')]], 'picked up when the watcher marks it working');
   assert.deepEqual(waits([ask('e1', 1)], { waveItems: [asked('e1', { phase: 'grilling' })] }), [], 'a sorted task is sorted');
-  assert.deepEqual(waits([ask('e1', 1, { reply: { at: at(2) } })], { waveItems: [asked('e1', { answered_at: at(2) })] }).filter((w) => w[1] === 'intake'), [], 'an answered task is sorted');
   assert.deepEqual(waits([added]), [['w/A2', 'intake', at(3), null, `Triage the task an agent added, from what you know of the board: ${triage('w/A2')}. Then investigate: item notes.`]]);
   assert.deepEqual(waits([added], { waveItems: [{ id: 'A2', title: 'Follow-up', phase: 'grilling' }] }), [], 'a filed task is sorted');
   // A message on a work card's thread is no intake.

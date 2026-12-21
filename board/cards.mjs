@@ -843,14 +843,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const shown = await shownCard(site, key);
   const file = parseKey(key).file;
   const before = { parent: item.parent, deps: depCards(file, item.deps), wasNew: inIntake(item) };
-  // An answered card the orchestrator sorts after all is work: it goes back to Todo in that phase.
-  const backToTodo = phase !== undefined && Boolean(item.answered_at) && !item.closed_at;
-  if (backToTodo) {
-    delete item.answered_at;
-    if (leftTodo(item)) placeIn(item, 'todo', undefined, null);
-  }
-  const lane = backToTodo ? 'todo' : shown.lane;
-  if (phase !== undefined && lane !== 'todo') fail(`--phase sets a Todo task's phase; ${key} is ${LANES[lane]}, where the board sets it`);
+  if (phase !== undefined && shown.lane !== 'todo') fail(`--phase sets a Todo task's phase; ${key} is ${LANES[shown.lane]}, where the board sets it`);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: every task goes ready from staging, a Quick build
   // ask's too, which item triage stages.
   if (phase === 'ready' && !['staging', 'ready'].includes(item.phase)) fail(`${key} reads ${item.phase || 'new'}, not staging; ${NOT_STAGED}`);

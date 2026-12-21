@@ -1,10 +1,10 @@
 // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: an ask is a T-<n> card from
-// arrival, answered on the card into In Review for the owner's Done, merged into another card's thread, or dropped.
+// arrival, answered on the card, merged into another card's thread, or dropped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildBoard, movesOf } from './domain.mjs';
+import { buildBoard } from './domain.mjs';
 import { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './bin/board.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
 
@@ -44,24 +44,6 @@ test("a Triaging task names who filed it, and an owner's New one names nobody", 
     prs: {}, owner: {}, events: [{ ...ask, data: { ...ask.data, asked: { by: 'nightly' } } }],
   });
   assert.deepEqual([card(filed).isNew, card(filed).phase, card(filed).ask.by], [false, 'triaging', 'Nightly suite']);
-});
-
-test('an answered card waits in In Review for the owner\'s Done, its close action, and a reply holds it on the orchestrator', async () => {
-  const threads = { 'hub/T-1': [{ ts: '2026-11-09T10:05:00Z', who: 'claude', text: 'It jumps because of the sticky bar.' }] };
-  const answered = built({ item: { answered_at: '2026-11-09T10:05:00Z' }, threads });
-  const c = card(answered);
-  assert.deepEqual([c.lane, c.waitsOn, c.action, c.next, Boolean(c.isNew), c.answered], ['review', 'owner', { kind: 'close', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Done' }, 'Tap Done', false, true]);
-  // The answer is on its card alone (docs/adr/2026-12-21-0731-an-answer-shows-on-its-card-alone.md).
-  assert.equal('answers' in answered, false);
-  // The settle pass moves it to In Review saying why.
-  assert.deepEqual(movesOf(answered).map((m) => [m.key, m.to, m.why]), [['hub/T-1', 'review', 'answered, it waits for your Done']]);
-
-  const reply = { id: 'm1', ts: '2026-11-09T10:10:00Z', kind: 'item-message', data: { key: 'hub/T-1', text: 'And on mobile?' } };
-  const replied = card(built({ item: { answered_at: '2026-11-09T10:05:00Z', lane: 'review' }, threads, events: [reply] }));
-  assert.deepEqual([replied.lane, replied.action, replied.next], ['review', null, 'Your reply waits on the orchestrator']);
-
-  const done = { id: 'd1', ts: '2026-11-09T10:20:00Z', kind: 'card-done', data: { key: 'hub/T-1' } };
-  assert.equal(card(built({ item: { answered_at: '2026-11-09T10:05:00Z', lane: 'review', lane_at: '2026-11-09T10:06:00Z' }, threads, events: [done] })).lane, 'done');
 });
 
 test('a card merged into another has no row, its ask opens the other card, and the merge feeds the New strip with the whole message until that card is read', async () => {
@@ -181,7 +163,7 @@ test('the first phase a New card gets stamps when it was ingested, by item triag
 });
 
 // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md
-test('reply on a New card is refused until it is triaged; then it is a message in its thread; on a card sorted otherwise it is refused, and --phase takes an answered card back to Todo', async () => {
+test('reply on a New card is refused until it is triaged; then it is a message in its thread; on a card sorted otherwise it is refused', async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
@@ -190,18 +172,11 @@ test('reply on a New card is refused until it is triaged; then it is a message i
   const r =await board('reply', 'audit/T-1', '--text', 'It jumps because of the sticky bar.', '--title', 'fix: header jumps on scroll', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
   const t1 = read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1');
-  assert.deepEqual([t1.answered_at, t1.phase, t1.title], [undefined, 'backlog','fix: header jumps on scroll']);
+  assert.deepEqual([t1.phase, t1.title], ['backlog', 'fix: header jumps on scroll']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__T-1.jsonl')).map((m) => m.text), ['It jumps because of the sticky bar.']);
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'grilling', '--site', 'audit')).code, 0);
   assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /sorted/);
   assert.match((await board('reply', 'audit/A1', '--text', 'x', '--site', 'audit')).err, /not a task an ask became/);
-  // A card answered before discussing existed waits In Review; a phase takes it back to Todo.
-  const items = read(audit('data', 'items.json'));
-  Object.assign(items.items.find((i) => i.id === 'T-1'), { phase: undefined, answered_at: '2026-11-09T10:05:00Z', lane: 'review' });
-  write(audit('data', 'items.json'), items);
-  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit')).code, 0);
-  const back = read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1');
-  assert.deepEqual([back.answered_at, back.phase, back.lane], [undefined, 'backlog', 'todo']);
 });
 
 test('reply to an ask whose card is New is refused; once the card is triaged it writes the reply', async () => {

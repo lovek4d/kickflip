@@ -836,7 +836,7 @@ test('ask move refuses a route that is not another board, and an ask that is not
     { id: 'm1', ts: '2026-10-23T11:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Not an ask' } });
   // e1's card is answered and e7's started, so neither moves.
   const w = wave();
-  w.items.push({ id: 'T-1', title: 'Answered', lane: 'todo', phase: 'discussing', answered_at: '2026-10-23T10:30:00Z', from_ask: 'e1' }, { id: 'T-2', title: 'Talked', lane: 'progress', next: 'Building', from_ask: 'e7' });
+  w.items.push({ id: 'T-1', title: 'Answered', lane: 'todo', phase: 'discussing', from_ask: 'e1' }, { id: 'T-2', title: 'Talked', lane: 'progress', next: 'Building', from_ask: 'e7' });
   write(at('waves', 'w', 'wave.json'), w);
   await board('item', 'relate-ask', 'e4', 'w/A1', '--summary', 'Folded in', '--site', 'orch');
   const refusals = [

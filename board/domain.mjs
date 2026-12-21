@@ -237,13 +237,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const doneAt = String(closed || '');
   const neverLanded = views.length > 0 && views.every((v) => v.status === PR_STATE.closed);
   const reopenedAt = it.reopened_at && !neverLanded ? it.reopened_at : undefined;
-  // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a card the orchestrator answered
-  // (asks.mjs answerCard) before it was sorted or closed waits as a reopened card Claude has answered does: on the
-  // owner's Done in In Review, or on the orchestrator while the owner's reply is unanswered.
-  const answeredAt = it.answered_at && !it.phase && !it.closed_at && !reopenedAt ? String(it.answered_at) : undefined;
   // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: a card whose verified build
-  // landed nothing waits the same way, though unlike a reopened card it hasn't finished for the cards waiting on it.
-  const reopenAt = reopenedAt || answeredAt || it.nothing_landed_at;
+  // landed nothing waits as a reopened card does, though unlike one it hasn't finished for the cards waiting on it.
+  const reopenAt = reopenedAt || it.nothing_landed_at;
   // docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md: the owner step
   // holds a card whose code landed (Done, or its PR merged) in In Review until the owner's Done.
   const ownerStep = it.owner_step && !tappedDone ? String(it.owner_step) : null;
@@ -367,7 +363,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, type: it.type, storedLane, storedLaneAt: it.lane_at || null,
     created: it.created || null, reviewSince: (idle && reopenAt) || release && it.release.since || it.review_since || inReviewSince || it.merge_ready?.at || it.pushed?.at || it.created || null, progressSince, closedAt: lane === 'done' ? closed : null,
     repo,
-    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt), answered: Boolean(answeredAt),
+    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt),
     // docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md: a Done card, or one reopened since, has
     // finished for the cards waiting on it, which every process reads here (snapshot.mjs builtCards). So has one only
     // a Next holds, which was set on it once it had closed.
@@ -2210,7 +2206,6 @@ export function movesOf(built) {
 }
 function moveWhy(i, to) {
   if (to === 'todo') return i.blocked ? 'it is blocked' : 'nothing builds it';
-  if (i.answered && to === 'review') return 'answered, it waits for your Done';
   if (to === 'progress') return i.waitsOn === 'checking' ? 'its build handed back for a check' : i.builder ? 'a build started' : 'Claude acts next';
   return i.next || 'it waits on review';
 }

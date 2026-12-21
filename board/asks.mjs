@@ -125,8 +125,8 @@ export async function markNoReply(site, eventId) {
   return { file: source.file, lines: [], key };
 }
 
-// Whether the card an ask became is still New or Triaging: nothing has sorted, answered or started it.
-const stillNew = (item) => !sortedPhase(item.phase) && !item.answered_at && !leftTodo(item) && !hasPR(item) && !item.filed_held;
+// Whether the card an ask became is still New or Triaging: nothing has sorted or started it.
+const stillNew = (item) => !sortedPhase(item.phase) &&!leftTodo(item) && !hasPR(item) && !item.filed_held;
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: the card an ask became, given the first
 // phase it is sorted into, records when the orchestrator ingested it, which the New strip's line to the card reads.
 // Call it before the phase is set. → whether the card left New or Triaging, so its caller posts its held links once it
@@ -488,7 +488,7 @@ async function askNotNew(site, eventId, events) {
     const itemFile = await readJSON(s.file, null);
     for (const it of Array.isArray(itemFile?.items) ? itemFile.items : []) if (it.from_ask === eventId) items.push({ key: `${s.slug}/${it.id}`, it });
   }
-  const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || it.answered_at || CONVERSATION.includes(it.phase));
+  const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || CONVERSATION.includes(it.phase));
   if (started) return { why: `${named} became ${started.key}, which has started or been answered` };
   return items.length ? { items: items.map((i) => i.key) } : null;
 }
