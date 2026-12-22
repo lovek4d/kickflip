@@ -11,7 +11,7 @@ import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
 import { BoardError } from './checks.mjs';
-import { archiveFile, archiveWrite, cardName, readArchive, readThreadLog, threadFile, writeArchive } from './cards.mjs';
+import { archiveFile, archiveWrite, cardName, readThreadLog, threadFile } from './cards.mjs';
 import { clearReady } from './blockers.mjs';
 import { settleConversation, talk } from './lane-of.mjs';
 import { shownEvents } from './snapshot.mjs';
@@ -35,7 +35,7 @@ const writePlain = (file, value, options) => replace(file, JSON.stringify(value,
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
 // manifest's `migrated` list, as the hub starts and before it starts any board; run({manifest, ...}) changes the manifest
 // it is given, which the runner writes. A board one runs once per board, its id kept in the board's data/migrated.json,
-// as the board server starts; run({site, archived}) writes the board's files itself. Each run → the lines to log.
+// as the board server starts; run({site}) writes the board's files itself. Each run → the lines to log.
 // An id stays in the list until migrationsLeft finds no ledger without it; then its entry and code can go, and its id
 // joins RETIRED.
 /** @type {{ id: string, scope: string, run: (at: any) => any }[]} */
@@ -51,7 +51,7 @@ export const MIGRATIONS = [
   { id: 'stored-state', scope: 'board', run: ({ site }) => storeState(site) },
   { id: 'rereview-asks', scope: 'board', run: ({ site }) => storeRereviews(site) },
   { id: 'backlog', scope: 'board', run: ({ site }) => fileInBacklog(site) },
-  { id: 'done-clears-ready', scope: 'board', run: ({ site, archived }) => clearDoneReady(site, archived) },
+  { id: 'done-clears-ready', scope: 'board', run: ({ site }) => clearDoneReady(site) },
   { id: 'bell-field', scope: 'board', run: ({ site }) => bellField(site) },
   { id: 'drop-auto-serve-default', scope: 'hub', run: () => dropAutoServeDefault() },
   { id: 'drop-auto-serve', scope: 'board', run: ({ site }) => dropAutoServe(site) },
@@ -158,9 +158,8 @@ async function dropAutoServe(site) {
 
 // [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)
 // Every card stored Done, in an item file or the Done archive, loses its ready and staged state and its blockers. → a
-// line per file changed. archived is the start-up passes' one read of the archive (cards.mjs archiveReader), changed in
-// place so it stays what the file holds.
-async function clearDoneReady(site, archived = () => readArchive(site)) {
+// line per file changed.
+async function clearDoneReady(site) {
   const lines = [];
   // Clears the cards of list, their entries or item file items, that are Done. → the ids that changed
   const clear = (list) => list.filter((item) => {
@@ -169,17 +168,15 @@ async function clearDoneReady(site, archived = () => readArchive(site)) {
     clearReady(item);
     return JSON.stringify(item) !== was;
   }).map((item) => item.id);
-  const report = (file, ids) => { if (ids.length) lines.push(`${path.basename(file)}: cleared the ready state of ${ids.join(', ')}`); };
-  for (const { file } of await itemSources(site)) {
-    const items = (await readPlain(file).catch(() => ({ items: [] }))).items ?? [];
-    if (clear(items).length) report(file, await editJSON(file, (itemFile) => clear(itemFile.items), { told: false }));
-  }
-  await archiveWrite(site, async () => {
-    const archive = await archived();
-    const ids = clear(archive.map((entry) => entry.item));
-    if (ids.length) await writeArchive(site, archive);
-    report(archiveFile(site), ids);
-  });
+  // Clears file's cards, cardsOf its value, writing it only when one changes.
+  const clearFile = async (file, cardsOf) => {
+    const now = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+    if (!clear(cardsOf(now)).length) return;
+    const ids = await editJSON(file, (value) => clear(cardsOf(value)), { told: false });
+    lines.push(`${path.basename(file)}: cleared the ready state of ${ids.join(', ')}`);
+  };
+  for (const { file } of await itemSources(site)) await clearFile(file, (itemFile) => itemFile.items ?? []);
+  await archiveWrite(site, () => clearFile(archiveFile(site), (archive) => (archive.cards ?? []).map((entry) => entry.item)));
   return lines;
 }
 
@@ -372,8 +369,8 @@ const readLedger = (file) => readPlain(file).catch(() => ({}));
 // Runs each migration of scope its ledger doesn't list, in list order, each under its ledger's lock (the manifest's, or
 // the board's data/migrated.json's), and adds its id to the ledger once it returns. A hub with no boards in its
 // manifest runs none, so the first board it gets is migrated. A migration that throws is reported by error and left off
-// its ledger, so it runs again at the next start; the ones after it still run. ctx goes to each run: the board's site
-// and archive reader, or the hub's git runner. → the ids it ran
+// its ledger, so it runs again at the next start; the ones after it still run. ctx goes to each run: the board's
+// site, or the hub's git runner. → the ids it ran
 /** @param {string} scope @param {{ list?: { id: string, scope: string, run: (ctx: any) => Promise<string[]> }[], log?: (...a: any[]) => void, error?: (...a: any[]) => void, [ctx: string]: any }} [options] */
 export async function runMigrations(scope, { list = MIGRATIONS, log = console.log, error = console.error, ...ctx } = {}) {
   const ran = [];

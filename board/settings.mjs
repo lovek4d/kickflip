@@ -45,10 +45,12 @@ export async function ackPing(site, eventId) {
 }
 
 // The board server marks the checklist done once both pass, so a later broken link shows on the Hub links dot, not as setup.
-export async function finishHandshake(site) {
-  const h = await readHandshake(site);
-  if (h && !h.done_at) await editJSON(handshakeFile(site), (now) => { now.done_at ||= new Date().toISOString(); });
-}
+// It closes only for the ping there now: one sent since the caller read the ack keeps it open. → whether it is done
+export const finishHandshake = (site) => editJSON(handshakeFile(site), (h) => {
+  const ping = h.ping || h.hello;
+  if (ping?.id && h.ack?.id === ping.id) h.done_at ||= new Date().toISOString();
+  return Boolean(h.done_at);
+});
 
 // The setup checklist after a join's handshake (hub/boards.mjs handshake), or null: when the board never had one, or
 // once the session acked the newest ping and the GitHub link passed, which marks it done for good. A board on another
@@ -58,8 +60,8 @@ export async function setupOf(site, links) {
   if (!h?.ping?.id || h.done_at) return null;
   const github = links?.find((l) => l.link === 'github');
   const steps = { events: h.ack?.id === h.ping.id, ...(github || !links ? { github: Boolean(github?.ok) } : {}) };
-  if (steps.events && steps.github !== false) { await finishHandshake(site); return null; }
-  return steps;
+  if (!steps.events || steps.github === false) return steps;
+  return await finishHandshake(site) ? null : { ...steps, events: false };
 }
 
 // [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)

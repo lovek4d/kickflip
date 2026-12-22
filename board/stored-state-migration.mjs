@@ -3,14 +3,15 @@
 // Each fills a field only where it is missing, so a second run changes nothing.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { archiveFile, cardName, ownerFile } from './cards.mjs';
+import { archiveFile, archiveWrite, cardName, ownerFile } from './cards.mjs';
 import { cardTitleFault, titleType } from './commit-message.mjs';
 import { RESOLVED_AS } from './domain.mjs';
 import { editJSON, itemSources, replace } from './files.mjs';
 import { HUB } from './hub-lines.mjs';
 import { CALL } from './land-records.mjs';
 
-const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8').catch(() => 'null'));
+// null for no such file; any other failed read throws, so the migration runs again at the next start.
+const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8').catch((e) => { if (e.code === 'ENOENT') return 'null'; throw e; }));
 // Sets field on record to value where it has none. → whether it did
 const fill = (record, field, value) => {
   if (value === undefined || record[field] !== undefined) return false;
@@ -110,9 +111,9 @@ export async function storeState(site) {
   }
   const fillQuestions = (questions) => counted(questions ?? [], (q) => fillQuestion(q, filed));
   lines.push(...await edited(ownerFile(site), (owner) => fillQuestions(owner.items), 'how each question was resolved'));
-  lines.push(...await edited(archiveFile(site), (archive) => counted(archive.cards ?? [], (c) => {
+  lines.push(...await archiveWrite(site, () => edited(archiveFile(site), (archive) => counted(archive.cards ?? [], (c) => {
     const item = fillItem(c.item);
     return fillQuestions(c.questions) || item;
-  }), "what each archived task's title and questions said"));
+  }), "what each archived task's title and questions said")));
   return [...lines, ...await editThreads(site, '"Triaged:', markFold, "marked the triage's lines")];
 }

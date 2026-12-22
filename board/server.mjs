@@ -378,7 +378,7 @@ import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, endReminder, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { mergeCard } from './merge-card.mjs';
@@ -1855,9 +1855,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: another board's pass granting it a card pulls.
   const stopGrants = watchGrants({ home, site: here }, () => track(checkAuto()));
 
-  const archived = archiveReader(here);
   // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
-  await runMigrations('board', { site: here, archived });
+  await runMigrations('board', { site: here });
   if (!(await copy())) await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true });
   await fileNewAsks({ starting: true });
   await settleLanes();

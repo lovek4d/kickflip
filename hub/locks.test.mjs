@@ -10,15 +10,59 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const tmp = () => path.join(tempDir('locks-'), 'data.json');
 const noWait = () => assert.fail('waited for the lock');
 
+const lockOf = (file) => `${file}.lock`;
+// file's lock as the process pid holds it, in place of any there.
+const heldBy = (file, pid) => {
+  fs.rmSync(lockOf(file), { recursive: true, force: true });
+  fs.mkdirSync(lockOf(file));
+  fs.writeFileSync(path.join(lockOf(file), `${pid}-test`), '');
+};
+const gonePid = () => spawnSync(process.execPath, ['-e', '']).pid;
+
 // docs/adr/2026-11-09-2200-a-file-lock-records-its-holder-and-a-gone-holder-loses-it.md
 test('a lock whose holder process is gone is taken at once, not after staleAfter', async () => {
   const file = tmp();
-  const gone = spawnSync(process.execPath, ['-e', '']).pid;
-  fs.mkdirSync(`${file}.lock`);
-  fs.writeFileSync(path.join(`${file}.lock`, 'pid'), String(gone));
+  heldBy(file, gonePid());
   assert.equal(await withFileLock(file, () => 'ran', { wait: noWait }), 'ran');
-  assert.equal(fs.existsSync(`${file}.lock`), false, 'the lock is released');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [], 'the lock is released');
 });
+
+// [A lock names its holder, so only a dead holder's lock is taken over](../docs/adr/2026-12-22-1405-a-lock-names-its-holder-so-only-a-dead-holders-is-taken-over.md)
+for (const [how, take] of Object.entries({ waits: withFileLock, blocks: withFileLockSync })) {
+  test(`a taker that ${how} and finds the dead holder's lock taken over by another waits for that one`, async (t) => {
+    t.after(() => { delete process.env.KICKFLIP_LOCK_RETRY_MS; });
+    process.env.KICKFLIP_LOCK_RETRY_MS = '0';
+    const file = tmp();
+    heldBy(file, gonePid());
+    // The other takes it between this one's look and its takeover.
+    lockWaits.once('takeover', () => heldBy(file, process.pid));
+    const waitedOn = [];
+    lockWaits.once('wait', () => { waitedOn.push(...fs.readdirSync(lockOf(file))); fs.rmSync(lockOf(file), { recursive: true }); });
+    assert.equal(await take(file, () => 'ran'), 'ran');
+    assert.deepEqual(waitedOn, [`${process.pid}-test`], "the other's lock stood");
+  });
+
+  test(`a lock a process was killed in the middle of taking over is free at once to a taker that ${how}`, async () => {
+    const file = tmp();
+    fs.mkdirSync(lockOf(file));
+    const waits = [];
+    const waited = (at) => waits.push(at);
+    lockWaits.on('wait', waited);
+    try { assert.equal(await take(file, () => 'ran'), 'ran'); } finally { lockWaits.off('wait', waited); }
+    assert.deepEqual(waits, []);
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), []);
+  });
+
+  test(`a holder that ${how} and lost its lock leaves the new holder's in place, and its check throws`, async () => {
+    const file = tmp();
+    await take(file, (checkHeld) => {
+      checkHeld();
+      heldBy(file, process.pid);
+      assert.throws(checkHeld, { code: 'ELOCKLOST' });
+    });
+    assert.deepEqual(fs.readdirSync(lockOf(file)), [`${process.pid}-test`]);
+  });
+}
 
 test('a lock held by a live process still makes a waiter wait, saying so each time, then fail at its deadline', async () => {
   const file = tmp();
@@ -38,11 +82,11 @@ test('a lock held by a live process still makes a waiter wait, saying so each ti
   assert.equal(fs.existsSync(`${file}.lock`), false);
 });
 
-test('a lock with no pid recorded still goes stale by age', async () => {
+test("a live process's lock still goes stale by age", async () => {
   const file = tmp();
-  fs.mkdirSync(`${file}.lock`);
+  heldBy(file, process.pid);
   const old = new Date(Date.now() - 60_000);
-  fs.utimesSync(`${file}.lock`, old, old);
+  fs.utimesSync(path.join(lockOf(file), `${process.pid}-test`), old, old);
   assert.equal(await withFileLock(file, () => 'ran', { wait: noWait }), 'ran');
 });
 

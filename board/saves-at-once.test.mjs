@@ -15,7 +15,7 @@ import { addCall } from './judgment-calls.mjs';
 import { markActedOn, readActedOn } from './marks.mjs';
 import { readPermissions, setPermission } from './permissions.mjs';
 import { recordSession } from './runs.mjs';
-import { ackPing, finishHandshake } from './settings.mjs';
+import { ackPing, finishHandshake, setupOf } from './settings.mjs';
 
 process.env.KICKFLIP_LOCK_RETRY_MS = '0';
 
@@ -76,11 +76,22 @@ test('an answer to a ping never lands on the newer ping sent beside it', async (
 test("an answer to a ping and the checklist's end at once both stay", async (t) => {
   onHome(t);
   events({ id: 'p1', kind: 'ping' });
-  write(handshake(), { hello: ping('p1'), ack: null });
+  write(handshake(), { hello: ping('p1'), ack: { id: 'p1', at: TS } });
   await atOnce(handshake(), [() => ackPing(site('orch'), 'p1'), () => finishHandshake(site('orch'))]);
   const kept = read(handshake());
   assert.deepEqual([kept.ping.id, kept.ack.id, 'hello' in kept], ['p1', 'p1', false]);
   assert.ok(kept.done_at);
+});
+
+test('a ping sent while the checklist closes for the one before it keeps the checklist open', async (t) => {
+  onHome(t);
+  write(handshake(), { ping: ping('p1'), ack: { id: 'p1', at: TS } });
+  const links = [{ link: 'github', ok: true }];
+  const [steps] = await atOnce(handshake(), [() => setupOf(site('orch'), links)], () => write(handshake(), { ping: ping('p2'), ack: null }));
+  assert.deepEqual(steps, { events: false, github: true });
+  assert.deepEqual(read(handshake()), { ping: ping('p2'), ack: null });
+  await atOnce(handshake(), [() => finishHandshake(site('orch'))]);
+  assert.deepEqual(read(handshake()), { ping: ping('p2'), ack: null });
 });
 
 test("a run's first session and its first judgment call at once both stay on its new record", async (t) => {

@@ -1,6 +1,6 @@
 # Every change to a shared file is an edit
 
-Status: accepted (#1875). Amends [every process writes a board's data through one files module](2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md) and corrects [working and delivered marks write under the store lock](2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md).
+Status: accepted (#1875). Amended by [a failed read never counts as an empty file](2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md). Amends [every process writes a board's data through one files module](2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md) and corrects [working and delivered marks write under the store lock](2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md).
 
 ## Context
 
@@ -23,6 +23,7 @@ Each was fixed one file at a time (#240, #1446, #1547, #1843, #1856). The common
 A caller holds no lock, read mark or merge rule. The rules it keeps:
 
 - An edit is short. A wait on git, GitHub, a test or a launch comes before it, and the edit then checks the facts that work relied on. A throw saves nothing.
+- An edit changes the object it is given. What it returns is its answer to the caller, not the new value, so an edit that returns a changed copy saves nothing new.
 - An edit may edit another file, never its own. Saving a file inside its own edit throws at once, where it used to wait on itself until the lock timed out. What a board server starts on hearing of a save is not inside that edit.
 - A file that doesn't parse has its bytes kept beside it, as `readJSON` does, and the change starts from an empty object. Claude's own `settings.local.json` is the owner's file, so `board/permissions.mjs` refuses a broken one instead.
 

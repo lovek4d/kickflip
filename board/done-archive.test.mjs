@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
 import { buildBoard, archivedOf, slimDone, DONE_KEPT } from './domain.mjs';
-import { archiveCards, readArchive, archiveReader, appendMessage, setItem } from './store.mjs';
+import { archiveCards, readArchive, appendMessage, setItem } from './store.mjs';
 import { archivePage } from './done-archive.mjs';
+import { atOnce } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const at = (n) => new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60000).toISOString();
@@ -113,16 +114,31 @@ test("an archived card keeps each PR's last CI, reviews and Codex count, and dra
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test('the start-up passes share one read of the archive: a reader reads the file once', async () => {
-  const { home, site } = siteOf(3);
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("an archive that can't be read stops archiving: it and the task's item file stay as they were", async () => {
+  const { site, read } = siteOf(DONE_KEPT + 6);
   const file = path.join(site, 'data', 'done-archive.json');
-  try {
-    fs.writeFileSync(file, JSON.stringify({ cards: [{ key: 't/X1', file: 't', closed_at: at(8), item: { id: 'X1', title: 'Old', lane: 'done' }, questions: [], asks: [] }] }));
-    const cards = archiveReader(site);
-    const first = await cards();
-    fs.rmSync(file);
-    assert.equal(await cards(), first, 'the second ask is the first read, not another');
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  await archiveCards(site, [{ key: 't/D102', closed_at: at(102) }]);
+  const before = fs.readFileSync(file, 'utf8');
+  const pick = [{ key: 't/D101', closed_at: at(101) }];
+  fs.chmodSync(file, 0o000);
+  try { await assert.rejects(archiveCards(site, pick), { code: 'EACCES' }); } finally { fs.chmodSync(file, 0o644); }
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.ok(read('items.json').items.some((it) => it.id === 'D101'));
+  await archiveCards(site, pick);
+  assert.deepEqual((await readArchive(site)).map((a) => a.key), ['t/D101', 't/D102']);
+});
+
+test('archiving one task and restoring another at once lose neither', async () => {
+  const { site, read } = siteOf(DONE_KEPT + 6);
+  await archiveCards(site, [{ key: 't/D102', closed_at: at(102) }]);
+  await atOnce(path.join(site, 'done-archive'), [
+    () => archiveCards(site, [{ key: 't/D101', closed_at: at(101) }]),
+    () => appendMessage(site, 't/D102', { text: 'Reopened by a reply.' }),
+  ]);
+  assert.deepEqual((await readArchive(site)).map((a) => a.key), ['t/D101']);
+  assert.deepEqual(read('items.json').items.filter((it) => /^D10[12]$/.test(it.id)).map((it) => it.id), ['D102']);
+  assert.equal(read('done-archive-count.json').count, 1);
 });
 
 // docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md

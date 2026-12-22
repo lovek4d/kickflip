@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { atOnce } from '../shared/test-helpers.mjs';
+import { archiveCards } from './cards.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { at, lines, onHome, read, site, write } from './board-fixture.mjs';
 
@@ -51,6 +53,23 @@ test('each question gets how it was resolved and the task its finding was filed 
   const [archived] = read(data('done-archive.json')).cards;
   assert.deepEqual([archived.item.type, as(archived.questions)], ['fix', stored]);
   assert.deepEqual(await migrate(), []);
+});
+
+test('the migration and a task archived at once both stay in the archive', async (t) => {
+  onHome(t);
+  wave([{ id: 'T-1', title: 'fix: one', type: 'fix', lane: 'done' }]);
+  write(data('done-archive.json'), { cards: [{ key: 'w/T-0', file: 'w', closed_at: TS, item: { id: 'T-0', title: 'fix: old' }, questions: [] }] });
+  await atOnce(site('orch', 'done-archive'), [migrate, () => archiveCards(site('orch'), [{ key: 'w/T-1', closed_at: TS }])]);
+  assert.deepEqual(read(data('done-archive.json')).cards.map((c) => [c.item.id, c.item.type]).sort(), [['T-0', 'fix'], ['T-1', 'fix']]);
+});
+
+test("a file that can't be read fails the migration, so it runs again at the next start", async (t) => {
+  onHome(t);
+  wave([]);
+  const file = data('done-archive.json');
+  write(file, { cards: [{ key: 'w/T-0', file: 'w', item: { id: 'T-0', title: 'fix: old' }, questions: [] }] });
+  fs.chmodSync(file, 0o000);
+  try { await assert.rejects(migrate(), { code: 'EACCES' }); } finally { fs.chmodSync(file, 0o644); }
 });
 
 // [An agent names the owner's message by its event id](../docs/adr/2026-12-20-2140-an-agent-names-the-owners-message-by-its-event-id.md)

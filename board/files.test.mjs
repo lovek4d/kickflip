@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncResource } from 'node:async_hooks';
+import { spawnSync } from 'node:child_process';
 import { appendEvent as hubAppendEvent } from '../hub/boards.mjs';
 import { lockWaits } from '../hub/locks.mjs';
-import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, readWaitsRecords, replaceJSON, tellOnWrite, writeJSON } from './files.mjs';
+import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, readWaitsRecords, remove, replaceJSON, tellOnWrite, writeJSON } from './files.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { atOnce, lockWaited } from '../shared/test-helpers.mjs';
 import { restartLander } from './runs.mjs';
@@ -111,6 +112,90 @@ test('a replacement waits for the edit in progress, so the edit never writes ove
   });
   await replaced;
   assert.deepEqual(held(file), { n: 5 });
+});
+
+test('a delete waits for the edit in progress, so the edit never puts the file back', async () => {
+  const file = stateFile('remove-waits');
+  await replaceJSON(file, { n: 1 });
+  let removed;
+  await editJSON(file, async (value) => {
+    const waits = lockWaited(file);
+    removed = outside.run(() => remove(file));
+    await waits;
+    value.n = 2;
+  });
+  await removed;
+  assert.equal(fs.existsSync(file), false);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test('a file that is there but cannot be read is left as it was by every save', async () => {
+  const file = stateFile('unreadable');
+  await replaceJSON(file, { a: 1, b: 2 });
+  const before = fs.readFileSync(file, 'utf8');
+  const saves = {
+    edit: () => editJSON(file, (value) => { value.c = 3; }),
+    replace: async () => replaceJSON(file, { ...await readJSON(file, {}), c: 3 }),
+    write: async () => writeJSON(file, { ...await readJSON(file, {}), c: 3 }),
+  };
+  for (const [how, save] of Object.entries(saves)) {
+    fs.chmodSync(file, 0o000);
+    try { await assert.rejects(save(), { code: 'EACCES' }, how); } finally { fs.chmodSync(file, 0o644); }
+    assert.equal(fs.readFileSync(file, 'utf8'), before, how);
+  }
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((n) => n.includes('state.json')), ['state.json'], 'no copy, tmp file or lock is left');
+});
+
+// [A lock names its holder, so only a dead holder's lock is taken over](../docs/adr/2026-12-22-1405-a-lock-names-its-holder-so-only-a-dead-holders-is-taken-over.md)
+const holderIn = (file) => path.join(`${file}.lock`, fs.readdirSync(`${file}.lock`)[0]);
+
+test("two edits that both find a dead holder's lock both stay", async () => {
+  const file = stateFile('dead-holder');
+  await replaceJSON(file, { n: 1 });
+  fs.mkdirSync(`${file}.lock`);
+  fs.writeFileSync(path.join(`${file}.lock`, `${spawnSync(process.execPath, ['-e', '']).pid}-test`), '');
+  // The second edit takes the lock over between the first's look at the dead holder and its own takeover.
+  let second;
+  lockWaits.once('takeover', () => { second = editJSON(file, (value) => { value.second = true; }); });
+  await editJSON(file, (value) => { value.first = true; });
+  await second;
+  assert.deepEqual(held(file), { n: 1, first: true, second: true });
+});
+
+test('an edit whose lock was taken from it saves nothing and leaves the new holder its lock', async () => {
+  const file = stateFile('taken');
+  await replaceJSON(file, { n: 1 });
+  const other = path.join(`${file}.lock`, `${process.pid}-other`);
+  await assert.rejects(editJSON(file, (value) => {
+    value.n = 2;
+    fs.renameSync(holderIn(file), other);
+  }), { code: 'ELOCKLOST' });
+  assert.deepEqual(held(file), { n: 1 });
+  assert.deepEqual(tmpLeft(path.dirname(file)), []);
+  assert.equal(holderIn(file), other);
+});
+
+test('an edit keeps its lock fresh while it runs', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const file = stateFile('fresh');
+  const old = new Date('2026-12-01T00:00:00Z');
+  await editJSON(file, () => {
+    fs.utimesSync(holderIn(file), old, old);
+    t.mock.timers.tick(5000);
+    assert.ok(fs.statSync(holderIn(file)).mtime > old);
+  });
+});
+
+test("a save keeps the file's permissions, and a linked file stays a link", async () => {
+  const file = stateFile('linked');
+  const target = path.join(path.dirname(file), 'elsewhere', 'real.json');
+  await replaceJSON(target, { n: 1 });
+  fs.chmodSync(target, 0o600);
+  fs.symlinkSync(target, file);
+  await editJSON(file, (value) => { value.n = 2; });
+  assert.ok(fs.lstatSync(file).isSymbolicLink());
+  assert.deepEqual(held(target), { n: 2 });
+  assert.equal(fs.statSync(target).mode & 0o777, 0o600);
 });
 
 test('two first writes of a file at once both stay', async () => {

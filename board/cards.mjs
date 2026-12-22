@@ -2132,15 +2132,9 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
 // are the asks the card was made from that its move linked to it in data/ask-links.json, so the board still reads them
 // as gone into that card.
 export const archiveFile = (site) => path.join(site, 'data', 'done-archive.json');
+// The lock every change of the archive runs under, over the moves of its cards out of and into the other files.
 export const archiveWrite = (site, fn) => withFileLock(path.join(site, 'done-archive'), fn, { heartbeat: true });
 export const readArchive = async (site) => (await readJSON(archiveFile(site), { cards: [] })).cards || [];
-// One read of the archive for the start-up passes that take a `cards` reader: the board server hands the same one to each, so
-// the file is read once as it starts. The passes that write the archive write the cards they were given, so the held
-// copy stays what the file holds.
-export const archiveReader = (site) => {
-  let held;
-  return async () => (held ??= await readArchive(site));
-};
 // An entry's place, which GET /api/done's before= cursor names: newest first by its closing time, then by key.
 export const archiveRank = (a) => `${a.closed_at || ''}|${a.key}`;
 const byClosed = (a, b) => (archiveRank(a) < archiveRank(b) ? 1 : archiveRank(a) > archiveRank(b) ? -1 : 0);
@@ -2155,10 +2149,14 @@ export async function archiveCount(site) {
   await replaceJSON(archiveCountFile(site), { count }, { told: false });
   return count;
 }
-export async function writeArchive(site, cards) {
-  if (cards.length) await replaceJSON(archiveFile(site), { cards: cards.sort(byClosed) });
-  else await remove(archiveFile(site));
-  await replaceJSON(archiveCountFile(site), { count: cards.length });
+// change(cards) → the archive's cards, made from the ones its file holds. Run under archiveWrite.
+async function writeArchive(site, change) {
+  const count = await editJSON(archiveFile(site), (archive) => {
+    archive.cards = change(archive.cards || []).sort(byClosed);
+    return archive.cards.length;
+  });
+  if (!count) await remove(archiveFile(site));
+  await replaceJSON(archiveCountFile(site), { count });
 }
 
 // Moves picks [{key, closed_at, prs?}] (server.mjs from domain.mjs archivedOf) from their item files to the archive,
@@ -2189,7 +2187,7 @@ export const archiveCards = (site, picks) => archiveWrite(site, async () => {
   const links = await readAskLinks(site);
   for (const m of moved) m.asks = m.item.from_ask && routeRecord(links, m.item.from_ask) === undefined ? [m.item.from_ask] : [];
   const keys = new Set(moved.map((m) => m.key));
-  await writeArchive(site, [...(await readArchive(site)).filter((a) => !keys.has(a.key)), ...moved.map(({ key, file, archived_at, closed_at, item, questions, asks }) => ({ key, file, archived_at, closed_at, item, questions, asks }))]);
+  await writeArchive(site, (cards) => [...cards.filter((a) => !keys.has(a.key)), ...moved.map(({ key, file, archived_at, closed_at, item, questions, asks }) => ({ key, file, archived_at, closed_at, item, questions, asks }))]);
   if (moved.some((m) => m.asks.length)) await editAskLinks(site, (now) => { for (const m of moved) for (const id of m.asks) now[id] = m.key; });
   for (const [file, itemFile] of writes) await writeJSON(file, itemFile);
   const kept = (owner.items || []).filter((q) => !(topics.has(q.topic) && q.resolved));
@@ -2215,8 +2213,7 @@ function keptPRs(item, views) {
 async function restoreArchived(site, key) {
   if (!site || !existsSync(archiveFile(site))) return false;
   return archiveWrite(site, async () => {
-    const archive = await readArchive(site);
-    const entry = archive.find((a) => a.key === key);
+    const entry = (await readArchive(site)).find((a) => a.key === key);
     if (!entry) return false;
     const source = (await itemSources(site)).find((s) => s.slug === entry.file);
     const itemFile = source && await readJSON(source.file, null);
@@ -2227,7 +2224,7 @@ async function restoreArchived(site, key) {
     const back = (entry.questions || []).filter((q) => !have.has(q.id));
     if (back.length) await writeJSON(ownerFile(site), { ...owner, items: [...(owner.items || []), ...back] });
     if (entry.asks?.length) await editAskLinks(site, (links) => { for (const id of entry.asks) if (links[id] === key) delete links[id]; });
-    await writeArchive(site, archive.filter((a) => a !== entry));
+    await writeArchive(site, (cards) => cards.filter((a) => a.key !== key));
     return true;
   });
 }

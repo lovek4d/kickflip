@@ -63,7 +63,7 @@ const CONCEPTS = {
 const MODULES = [...Object.keys(CONCEPTS), 'slack-store.mjs', 'migrations.mjs'];
 // The helpers store.mjs exported for slack-store.mjs and migrations.mjs alone while the cards were still in it.
 const INTERIM = ['ownerFile', 'needSite', 'text', 'domId', 'askCardOf', 'sameName', 'storedTickets', 'topicQuestionsAll', 'leftTodo', 'depKey',
-  'ticketWrite', 'archiveWrite', 'writeArchive', 'boardTarget', 'builderFiles'];
+  'ticketWrite', 'archiveWrite','boardTarget', 'builderFiles'];
 const source = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const importsStore = (rel) => /from '(?:\.\.\/board|\.)\/store\.mjs'|import\('(?:\.\.\/board|\.)\/store\.mjs'\)/.test(source(rel));
 
