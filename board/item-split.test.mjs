@@ -8,7 +8,8 @@ import { splitItem } from './store.mjs';
 import { intoParts } from './bin/board.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
-function world(t, { board = {}, phase = 'staging' } = {}) {
+/** @param {any} t @param {{board?: object, phase?: string}} [setup] */
+function world(t, { board = { auto_start: true }, phase = 'staging' } = {}) {
   const home = tempDir('item-split-home-');
   const oldHome = process.env.HOME;
   process.env.HOME = home;
@@ -44,8 +45,8 @@ test('item split files each slice staged under its Parent, chains them, and clos
   assert.deepEqual(w.read('W1').deps, [one.id, two.id], 'a task waiting on the Parent waits on its slices');
 });
 
-test('without --chain the slices wait on nothing; with stage-splits off they are Backlog tasks with their notes, and no ask is filed', async (t) => {
-  const w = world(t, { board: { stage_splits: false } });
+test('without --chain the slices wait on nothing; with Auto start off they are Backlog tasks with their notes, and no ask is filed', async (t) => {
+  const w = world(t, { board: {} });
   const { keys } = await splitItem(w.site, 't/A1', { into: [{ title: 'feat(board): one', notesFrom: w.draft('a.md', 'One.') }, { title: 'feat(board): two', notesFrom: w.draft('b.md', 'Two.') }] });
   const cards = keys.map((k) => w.read(k.split('/')[1]));
   assert.deepEqual(cards.map((c) => [c.phase, c.parent, c.deps]), [['backlog', 't/A1', undefined], ['backlog', 't/A1', undefined]], 'each in Todo under its Parent');
@@ -78,7 +79,7 @@ test('a staged split whose last slice has a title no card takes files no slice',
   await refusesWhole(world(t), { title: 'two' }, /--title "two"/);
 });
 
-for (const [path_, board] of [['staged', {}], ['ask', { stage_splits: false }]]) {
+for (const [path_, board] of /** @type {[string, object][]} */ ([['staged', { auto_start: true }], ['ask', {}]])) {
   test(`${path_} split: a last slice naming a task it doesn't link files no slice`, async (t) => {
     const w = world(t, { board });
     await refusesWhole(w, { notesFrom: w.draft('c.md', 'After t/W1.') }, /without linking it/);

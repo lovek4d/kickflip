@@ -68,6 +68,8 @@ test("item add quotes an ask source's own Original task, and a split of a split 
   const related = await added('--title', 'feat: beside', '--relate', `audit/${asked}`, '--notes', 'N.');
   assert.equal(notesOf(related), skeleton('feat: beside', [`From audit/${asked}: feat: asked`, '', ...under], ['N.']));
 
+  // A split files staged only with Auto start on.
+  write(audit('board.json'), { ...read(audit('board.json')), auto_start: true });
   // Only the board stages a task; the owner's tap is stood in for here.
   const stage = (id) => {
     const file = read(audit('data', 'items.json'));

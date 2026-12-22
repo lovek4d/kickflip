@@ -186,7 +186,7 @@ export const TOOLS = {
       title: TEXT('its title, Conventional'),
       notes: TEXT('its triage notes, in place of notes-from'),
       'notes-from': PATH('a draft of its triage notes, outside the board\'s data'),
-      phase: TEXT('discussing, grilling, prototyping or researching (staging only for a split while stage-splits is on); never ready'),
+      phase: TEXT('discussing, grilling, prototyping or researching (staging only for a split while Auto start is on); never ready'),
       text: TEXT('with phase discussing, its first thread line, required; with from-ask, the item\'s first line'),
       implement: FLAG('with phase discussing and text: the first message is the Start ask'),
       relate: TEXT('tasks it touches, "<id>,<file>/<id>"'),
@@ -420,7 +420,7 @@ export const TOOLS = {
     args: ['id'], properties: { id: TEXT('the schedule\'s id') },
   }),
   settings: tool('settings', "Prints the board's settings as JSON, the auto settings with the hub's Board default filled in.", { read: true }),
-  settings_set: tool('settings set', "Sets one board setting: auto-merge, auto-review, stage-splits, pull-issues or linear-mirror (on, off or default), or skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word, except release-status (on or off), which says whether the board's release script has a status step; kickflip board --site <route> settings set --help says what each does.", {
+  settings_set: tool('settings set', "Sets one board setting: auto-merge, auto-review, pull-issues or linear-mirror (on, off or default), or skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word, except release-status (on or off), which says whether the board's release script has a status step; kickflip board --site <route> settings set --help says what each does.", {
     args: ['name', 'value'],
     properties: { name: TEXT('the setting'), value: TEXT('its value') },
   }),

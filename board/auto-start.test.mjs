@@ -17,7 +17,7 @@ const cli = async (...args) => {
   return r;
 };
 const implement = (key) => board('item', 'implement', key, '--site', 'audit');
-const turn = (on) => write(audit('board.json'), { ...read(audit('board.json')), auto_implement: on });
+const turn = (on) => write(audit('board.json'), { ...read(audit('board.json')), auto_start: on });
 let seq = 0;
 const event = (kind, data, ts = new Date().toISOString()) => ({ id: `ai${++seq}`, ts, kind, data });
 async function task(phase = 'discussing') {
@@ -50,7 +50,7 @@ test('with Auto start on, a task is staged, with a line naming the switch and a 
   assert.equal(named.text, 'Start by Auto start: the orchestrator judged this task ready');
   assert.equal(staged.ts, t.staged_at, 'Marked as staged stays the newest');
   const record = threadLines(key).find((m) => m.call === 'implement-override');
-  assert.deepEqual([record.result, record.inputs], ['staged', { switch: 'implement' }]);
+  assert.deepEqual([record.result, record.inputs], ['staged', { switch: 'start' }]);
   assert.match((await cli('audit', key)).out, /implement-override[^\n]*staged/);
   assert.match((await implement(key)).err, /is already staged, so it owes no Start/);
   turn(false);
@@ -95,13 +95,13 @@ test('the Hub default turns it on for a board that sets no override', async () =
   const file = `${home}/.claude/kickflip/settings.json`;
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   fs.mkdirSync(`${home}/.claude/kickflip`, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ ...(before ? JSON.parse(before) : {}), boardDefaults: { auto_implement: true } }));
+  fs.writeFileSync(file, JSON.stringify({ ...(before ? JSON.parse(before) : {}), boardDefaults: { auto_start: true } }));
   const key = await task();
   assert.equal((await implement(key)).code, 0);
   if (before === null) fs.rmSync(file); else fs.writeFileSync(file, before);
 });
 
-test('settings set refuses auto-implement, the owner\'s own switch', async () => {
-  const r = await board('settings', 'set', 'auto-implement', 'on', '--site', 'audit');
+test('settings set refuses auto-start, the owner\'s own switch', async () => {
+  const r = await board('settings', 'set', 'auto-start', 'on', '--site', 'audit');
   assert.match(r.err, /Autonomous switch/);
 });

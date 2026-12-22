@@ -54,7 +54,33 @@ export const MIGRATIONS = [
   { id: 'drop-auto-serve', scope: 'board', run: ({ site }) => dropAutoServe(site) },
   { id: 'drop-prompts', scope: 'hub', run: () => dropPrompts() },
   { id: 'drop-land-tests', scope: 'hub', run: () => dropHubSetting('landTests') },
+  { id: 'auto-start-hub', scope: 'hub', run: () => autoStartHub() },
+  { id: 'auto-start-board', scope: 'board', run: ({ site }) => autoStartBoard(site) },
 ];
+
+// [A split's tasks start on their own only with Auto start on](../docs/adr/2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md)
+// A saved auto_implement moves to auto_start, a value already there standing, and stage_splits goes, in the hub's
+// boardDefaults and in each board's board.json. → one line per file changed.
+const RENAMED_OR_GONE = ['auto_implement', 'stage_splits'];
+const toAutoStart = ({ auto_implement: old, stage_splits: _, ...rest }) => (old === undefined ? rest : { auto_start: old, ...rest });
+const holdsOld = (value) => RENAMED_OR_GONE.some((key) => key in (value ?? {}));
+
+async function autoStartHub() {
+  if (!holdsOld(readHubSettings().boardDefaults)) return [];
+  await updateHubSettings((file) => ({ ...file, boardDefaults: toAutoStart(file.boardDefaults) }));
+  return ['settings.json: auto_implement is now auto_start; dropped stage_splits'];
+}
+
+async function autoStartBoard(site) {
+  const file = path.join(site, 'board.json');
+  if (!holdsOld(await readPlain(file).catch(() => ({})))) return [];
+  await editJSON(file, (cfg) => {
+    const moved = toAutoStart(cfg);
+    for (const key of RENAMED_OR_GONE) delete cfg[key];
+    Object.assign(cfg, moved);
+  }, { told: false });
+  return ['board.json: auto_implement is now auto_start; dropped stage_splits'];
+}
 
 // [A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)
 // prompts.json, the pending prompts and remembered Always allow rules, goes. → one line when it was there

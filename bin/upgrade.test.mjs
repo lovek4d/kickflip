@@ -48,7 +48,7 @@ const thread = (root) => boardCli(root, 'item', 'thread', 'hub/T-1');
 // newer keys: the settings are read as the keys the release prints (`only`), and the checkout's other keys are left out.
 // A setting this checkout dropped on purpose is listed in DROPPED_SETTINGS and left out too
 // (docs/adr/2026-12-21-2230-the-upgrade-test-names-each-setting-dropped-on-purpose.md).
-const DROPPED_SETTINGS = ['auto_build'];
+const DROPPED_SETTINGS = ['auto_build', 'auto_implement', 'stage_splits'];
 const readings = (root, only) => {
   const settings = JSON.parse(boardCli(root, 'settings'));
   const keys = only ?? Object.keys(settings).filter((k) => !DROPPED_SETTINGS.includes(k));

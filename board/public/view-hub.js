@@ -508,7 +508,7 @@ ${BoardNewTask.markup()}`,
         },
       });
       // The settings whose answer is /_hub/api/hub's JSON, which repaints the page in place.
-      const REPAINTS = ['/_hub/settings/keep-awake', '/_hub/settings/codex', '/_hub/settings/claude-model', '/_hub/settings/orchestrator-model', '/_hub/settings/auto-review', '/_hub/settings/auto-merge', '/_hub/settings/stage-splits', '/_hub/settings/auto-close', '/_hub/settings/auto-implement', '/_hub/settings/pull-issues', '/_hub/settings/linear-mirror',
+      const REPAINTS = ['/_hub/settings/keep-awake', '/_hub/settings/codex', '/_hub/settings/claude-model', '/_hub/settings/orchestrator-model', '/_hub/settings/auto-review', '/_hub/settings/auto-merge', '/_hub/settings/auto-close', '/_hub/settings/auto-start', '/_hub/settings/pull-issues', '/_hub/settings/linear-mirror',
         '/_hub/settings/tasks-in-progress', '/_hub/settings/serves', '/_hub/settings/test-minutes', '/_hub/settings/builders-normal-priority', '/_hub/settings/tests-normal-priority','/_hub/settings/pause-at', '/_hub/settings/keep-going'];
       // Whether a submit to action is Pull in issues' default turned on from Off, which asks first (below).
       const pullAsks = (action) => action === '/_hub/settings/pull-issues' && last?.boardDefaults?.auto?.find((v) => v.name === 'pull_issues')?.value === 'off';

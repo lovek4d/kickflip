@@ -117,7 +117,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     [--tag <name>]…   as item triage's: live tags only
     A task you file goes to Todo in the phase you give it; look first for one that covers it. A split takes
     --parent <key> --split: --phase staging, with a Marked as staged line, for your judgment, while the Parent is
-    staged and stage-splits is on, else --phase discussing. The other form is refused
+    staged and Auto start is on, else --phase discussing. The other form is refused
   item add <file> --ask <request> --by builder|planner --parent <file>/<id> [--relate <ids>] [--blocked-by <ids>]
     [--blocks <ids>] [--request grill|prototype|visual|reviewer|research]
       a request the Parent's builder or planner made, in plain text: filed at once as a Triaging T-<n> task in
@@ -146,7 +146,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     id (GH-<n> for issue #n); pass an id only to import a task. Prints "<label> added as <key>": use the key in later commands
   item split <file>/<id> --into "<title>|<notes.md>" [--into …] [--chain]   files a split in one call: each
       --into slice as item add <file> --title … --notes-from … --parent <file>/<id> --split would, staged while the
-      split stages (Automatically stage split tickets on and the task staging), else in backlog, then closes the
+      split stages (Auto start on and the task staging), else in backlog, then closes the
       task as Done, "Split into" those, each open task waiting on it moving to wait on them. --chain blocks each slice by the one before. Every notes file is
       read before any slice is filed. Prints "<file>/<id> split into <keys>"
   item implement <file>/<id> [--quote <event id>]
@@ -154,7 +154,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       it", "go ahead and implement", a conditional one too: set its block first with item set). --quote names that
       message of theirs on the task, by the id item thread prints after "love", and any other is refused. Writes
       "Start on your words" in the thread. With no --quote,
-      only while the owner has Auto start on (settings: auto_implement), stages any task you judge ready, and
+      only while the owner has Auto start on (settings: auto_start), stages any task you judge ready, and
       writes a line naming the switch; refused on a task with an open question, or whose Start the owner cancelled
       with nothing written since. Both leave an implement-override record (audit <key>), are refused on a task already
       staged, ready or past Todo, or still New or Triaging, and keep a blocked task's block; open questions don't refuse --quote

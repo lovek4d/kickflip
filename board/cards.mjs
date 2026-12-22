@@ -1660,16 +1660,16 @@ export async function relatedKeys(site, key, value, flag) {
 
 // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md
 export const UNSOURCED = 'a task you file names where it came from';
-// docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: a split of a staged task, one the owner
-// approved, files straight into Todo as staging while the board's Automatically stage split tickets is on (autonomous.mjs
-// allowed); otherwise it files as a task of its own, in backlog. parent is the split task's full key.
-export const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'stage-splits');
+// [A split's tasks start on their own only with Auto start on](../docs/adr/2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md):
+// a split of a staged task, one the owner approved, files straight into Todo as staging while the board's Auto start is
+// on (autonomous.mjs allowed); else it files as a task of its own, in backlog. parent is the split task's full key.
+export const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'start');
 // A split of parent filed in the form the board doesn't take now: staged while its splits don't stage, or not while they do.
 async function refuseSplitForm(site, slug, parent, staged) {
   const form = (phase) => `item add ${slug} --title "<its title>" --notes-from <its slice.md> --parent ${parent} --split --phase ${phase}`;
   const { phase } = (await loadItem(site, parent)).item;
-  if (await stagesSplits(site, parent)) { if (!staged) fail(`${parent} is staged and Automatically stage split tickets is on: file it staged, ${form('staging')}`); }
-  else if (staged) fail(`${phase === 'staging' ? 'Automatically stage split tickets is off on this board' : `${parent} reads ${phase || 'new'}, not staging`}: file its split discussing, ${form('discussing --text "<first message>"')}`);
+  if (await stagesSplits(site, parent)) { if (!staged) fail(`${parent} is staged and Auto start is on: file it staged, ${form('staging')}`); }
+  else if (staged) fail(`${phase === 'staging' ? 'Auto start is off on this board' : `${parent} reads ${phase || 'new'}, not staging`}: file its split discussing, ${form('discussing --text "<first message>"')}`);
 }
 const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.

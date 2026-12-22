@@ -804,8 +804,8 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   let refused = false;
   const now = t(19);
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
-  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', tasksInProgress: 5, serves: 10, boardDefaults: {auto_review: false, auto_merge: false, stage_splits: true, auto_close: false, auto_implement: false, pull_issues: 'off', linear_mirror: false } };
-  const AUTO = {'/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/auto-close': 'auto_close', '/auto-implement': 'auto_implement', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
+  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', tasksInProgress: 5, serves: 10, boardDefaults: {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false } };
+  const AUTO = {'/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/auto-close': 'auto_close', '/auto-start': 'auto_start', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
   const chosen = [];
   const hub = (claude = reading) => plain(hubView({ st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude, codex: null } } }));
@@ -860,7 +860,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   const autonomous = root.querySelector('section.autonomous');
   assert.equal(defaults().nextSibling, autonomous);
   assert.equal(autonomous.querySelector('h2').textContent, 'Autonomous');
-  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto start']);
+  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto review', 'Auto merge', 'Close', 'Auto start']);
   assert.match(autonomous.textContent, /Only you change these, here or in a board’s Board settings, which can override each\.$/);
   assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
   assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);
@@ -885,15 +885,11 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   await submit('on', 'auto_merge');
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/auto-merge', 'value=on']);
   assert.deepEqual([selected('auto_merge'), desc('auto_merge')], ['on', 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.']);
-  // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: on until the owner turns it off.
-  assert.deepEqual([selected('stage_splits'), desc('stage_splits')], ['on', 'When the orchestrator splits a task you approved, each split lands in Todo as staged.']);
-  await submit('off', 'stage_splits');
-  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('stage_splits'), desc('stage_splits')],
-    ['/_hub/settings/stage-splits', 'value=off', 'off', 'Each split of a task you approved lands in Todo as Discuss.']);
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: off until the owner turns it on.
-  assert.deepEqual([selected('auto_implement'), desc('auto_implement')], ['off', 'A task is staged only on your Start or your build words, and staged splits.']);
-  await submit('on', 'auto_implement');
-  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('auto_implement')], ['/_hub/settings/auto-implement', 'value=on', 'on']);
+  assert.deepEqual([selected('auto_start'), desc('auto_start')], ['off', 'A task is staged only on your Start or your build words.']);
+  await submit('on', 'auto_start');
+  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('auto_start'), desc('auto_start')],
+    ['/_hub/settings/auto-start', 'value=on', 'on', 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.']);
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: Off, Assigned only or All; turning it
   // on from Off asks with the count, and posts the answer as from; a change between on words asks nothing.
   assert.deepEqual(control('pull_issues').querySelectorAll('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Off', 'true'], ['Assigned only', 'false'], ['All', 'false']]);

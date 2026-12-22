@@ -15,16 +15,13 @@
     saved: (on) => (on ? 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.' : 'Saved. Only Linear comments naming kickflip wake the orchestrator.') },
   { key: 'auto_review', autonomous: true, label: 'Auto review', sub: () => 'Claude reviews teammates’ PRs that touch this board’s work. May use a lot of usage.',
     saved: (on) => (on ? 'Saved. When idle, Claude reviews incoming PRs that touch this board’s work.' : 'Saved. Claude leaves incoming PRs alone.') },
-  { key: 'auto_merge', autonomous: true, label: 'Auto-merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
+  { key: 'auto_merge', autonomous: true, label: 'Auto merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
     saved: (on) => (opensPRs() ? (on ? 'Saved. Claude merges approved, green PRs itself.' : 'Saved. Approved, green PRs wait for your Merge.')
       : on ? 'Saved. Each verified task lands on the base branch by itself.' : 'Saved. Each verified task waits for your Merge.') },
-  // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
-  { key: 'stage_splits', autonomous: true, label: 'Automatically stage split tickets', sub: () => 'When the orchestrator splits a task you approved, each split lands in Todo as staged.',
-    saved: (on) => (on ? 'Saved. Splits of a task you approved land in Todo as staged.' : 'Saved. Splits of a task you approved land in Todo as Discuss.') },
   // [The Close switch lets the orchestrator mark a task Done](../../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   { key: 'auto_close', autonomous: true, label: 'Close', sub: () => 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
     saved: (on) => (on ? 'Saved. The orchestrator may mark a task Done.' : 'Saved. Only your Done closes a task.') },
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md
-  { key: 'auto_implement', autonomous: true, label: 'Auto start', sub: () => 'The orchestrator stages any task it judges ready, without your Start.',
+  { key: 'auto_start', autonomous: true, label: 'Auto start', sub: () => 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.',
     saved: (on) => (on ? 'Saved. The orchestrator stages the tasks it judges ready.' : 'Saved. Tasks wait for your Start.') },
 ];

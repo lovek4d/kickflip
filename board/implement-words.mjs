@@ -41,12 +41,12 @@ async function onWords(site, key, item, name, id) {
 // The switch's path, on the orchestrator's own judgment. It leaves the owner's open questions for them, and their Cancel
 // standing until they write on the task again.
 async function onSwitch(site, key, item, name) {
-  if (!(await allowed(site, 'implement'))) throw new BoardError(`Auto start is off on this board, so ${name} needs the owner's words: item implement ${key} --quote <their message's event id>`);
+  if (!(await allowed(site, 'start'))) throw new BoardError(`Auto start is off on this board, so ${name} needs the owner's words: item implement ${key} --quote <their message's event id>`);
   if (await hasOpenQuestion(site, key)) throw new BoardError(`${name} has an open question of the owner's, which staging would skip: leave it to them`);
   if (await lastCancel(site, key) && !(await ownerMessages(site)).some(await onCard(site, key, item))) {
     throw new BoardError(`The owner cancelled Start on ${name} and has written nothing on it since: leave it to them`);
   }
-  return { line: 'implement-switch', reason: 'Auto start is on', inputs: { switch: 'implement' } };
+  return { line: 'implement-switch', reason: 'Auto start is on', inputs: { switch: 'start' } };
 }
 
 export async function implementItem(site, key, quote) {

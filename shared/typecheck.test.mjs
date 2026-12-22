@@ -172,7 +172,6 @@ const CEILINGS = {
   'board/slack-reply-refs.test.mjs': 1,
   'board/slack-store.mjs': 2,
   'board/snapshot.mjs': 3,
-  'board/stage-splits.test.mjs': 2,
   'board/suite-run.test.mjs': 10,
   'board/test-progress.test.mjs': 3,
   'board/test-runs.mjs': 15,

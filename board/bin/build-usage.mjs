@@ -198,7 +198,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       lands it next, its outcome the task's thread line and event. That land is builder done's finish: the push
       after a land, and on a GitHub or plain-remote board the branch push (and draft PR) instead of the fast-forward.
       --dir is the folder of an item file off the board, whose builder record names the worktree; naming the task's own
-      worktree is the same as leaving it out. With --site it lands and closes the task the same way, so with Auto-merge
+      worktree is the same as leaving it out. With --site it lands and closes the task the same way, so with Auto merge
       off it waits for the owner's Merge.
       --owner-step <t>, as builder done takes it, keeps the landed task in In Review on that step until the owner's
       Done, or until its --check passes.

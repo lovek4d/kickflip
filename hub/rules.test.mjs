@@ -287,7 +287,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       const on = (hub, name) => hub.boardDefaults.autonomous.find((v) => v.name === name).value;
       const { auto, autonomous } = (await getHub()).boardDefaults;
       assert.deepEqual(auto.map((v) => [v.label, v.value]), [['Pull in issues', 'off'], ['Mirror Linear issues', 'off']]);
-      assert.deepEqual(autonomous.map((v) => [v.label, v.value]), [['Auto review', 'off'], ['Auto-merge', 'off'], ['Automatically stage split tickets', 'on'], ['Close', 'off'], ['Auto start', 'off']]);
+      assert.deepEqual(autonomous.map((v) => [v.label, v.value]), [['Auto review', 'off'], ['Auto merge', 'off'], ['Close', 'off'], ['Auto start', 'off']]);
       const r = await post('auto-review', 'value=on');
       assert.equal(r.status, 200);
       assert.equal(on(await r.json(), 'auto_review'), 'on');

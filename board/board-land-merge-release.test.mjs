@@ -66,7 +66,7 @@ test("with the board's auto-merge off, merge refuses a PR naming the setting and
   heldBoard();
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review' }] });
   writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }));
-  assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: "Not merged: auto-merge is off on this board, so merging w/A1 is the owner's, from its Merge button.\n" });
+  assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: "Not merged: Auto merge is off on this board, so merging w/A1 is the owner's, from its Merge button.\n" });
   assert.deepEqual(calls(dir), []);
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, 'review');
   autoMergeBoard();

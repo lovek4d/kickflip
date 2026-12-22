@@ -20,7 +20,7 @@ const SCRIPTS = files(/<script src="(\/_hub\/app\/[^"]+)"/g);
 // api as the board's server does.
 const HOST = () => {
   const w = /** @type {any} */ (window);
-  const auto = {auto_review: false, auto_merge: false, stage_splits: false, auto_close: false, auto_implement: false, pull_issues: 'off', linear_mirror: false };
+  const auto = {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
   w.api = {
     '/orch/api/settings': { settings: { ...auto, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' } }, overrides: {}, defaults: auto, paused_until: null, pause_choices: [{ value: '1h', label: '1h', ms: 3600000 }, { value: 'forever', label: 'Forever', ms: null }] },
     '/orch/api/board': { kind: 'web', title: 'Orch', version: 1, generatedAt: '2026-12-18T10:00:00.000Z', items: [], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, reviewers: [{ id: 'r1', name: 'Ann', picked: true }, { id: 'r2', name: 'Bo', picked: false }] },

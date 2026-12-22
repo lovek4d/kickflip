@@ -35,14 +35,9 @@ const AUTO = {
     on: 'When idle, Claude reviews teammates’ PRs that touch a board’s work. May use a lot of usage.',
     off: 'Claude leaves teammates’ PRs alone.',
   }],
-  auto_merge: ['Auto-merge', {
+  auto_merge: ['Auto merge', {
     on: 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
     off: 'Approved, green PRs and verified builds wait for your Merge.',
-  }],
-  // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
-  stage_splits: ['Automatically stage split tickets', {
-    on: 'When the orchestrator splits a task you approved, each split lands in Todo as staged.',
-    off: 'Each split of a task you approved lands in Todo as Discuss.',
   }],
   // [The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   auto_close: ['Close', {
@@ -50,9 +45,9 @@ const AUTO = {
     off: 'Only your Done closes a task.',
   }],
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md
-  auto_implement: ['Auto start', {
-    on: 'The orchestrator stages any task it judges ready, without your Start.',
-    off: 'A task is staged only on your Start or your build words, and staged splits.',
+  auto_start: ['Auto start', {
+    on: 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.',
+    off: 'A task is staged only on your Start or your build words.',
   }],
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   pull_issues: ['Pull in issues', {

@@ -289,10 +289,10 @@ ${ITEM_USAGE}
       is "every <n>m|h" (at least 15m; the first fire comes at once) or "at HH:MM [daily|weekdays|mon,wed,…]"
   schedule set <id> [--cadence <c>] [--text <t>]   rewords it or changes its cadence, which counts from now
   schedule rm <id>   refuses an id the board doesn't have
-  settings   the board's settings as JSON; auto-merge, auto-review, stage-splits, auto-close,
-      auto-implement, pull-issues and linear-mirror are the board's override, else Hub settings' Board default; other
+  settings   the board's settings as JSON; auto-merge, auto-review, auto-close, auto-start,
+      pull-issues and linear-mirror are the board's override, else Hub settings' Board default; other
       flags default off, optional settings appear when set: {"auto_merge": false,
-      "auto_review": false, "stage_splits": true, "auto_close": false, "auto_implement": false, "pull_issues": "off",
+      "auto_review": false, "auto_close": false, "auto_start": false, "pull_issues": "off",
       "linear_mirror": false, "skip_draft": false, "prs": true,
       "github_login": "owner"}
   description   the board's description as JSON, from the hub's manifest, which the router routes requests by:
@@ -304,10 +304,10 @@ ${ITEM_USAGE}
   description set <text>   writes the description an overnight triage proposed, at most 240 characters, as from
       triage. Only on the owner's Use this on the proposal's question, or their note's words
   settings set pull-issues|linear-mirror default   drops the board's override, so it takes Hub settings' Board
-      default; on or off sets an override. Auto-merge, auto-review, stage-splits, auto-close and
-      auto-implement are Autonomous switches, which only the owner changes in Board or Hub settings: settings set refuses them. Automatically stage
-      split tickets, on by default: on, a split of a staged task files into Todo as staging (item add --title …
-      --parent --split --phase staging); off, it files in backlog (--phase discussing --text)
+      default; on or off sets an override. auto-merge, auto-review, auto-close and auto-start are Autonomous
+      switches, which only the owner changes in Board or Hub settings: settings set refuses them. With auto-start on, a
+      split of a staged task files into Todo as staging (item add --title … --parent --split --phase staging); off, it
+      files in backlog (--phase discussing --text)
   settings set pull-issues off|assigned|all   Pull in issues, off by default: assigned or all, the hub's GitHub poll
       files each open issue (assigned to the owner, or any) on the board's repo, or in its Linear project, that no
       task names as a backlog task, with an issue-pulled event. Only a board whose tickets are GitHub issues or
@@ -323,7 +323,7 @@ ${ITEM_USAGE}
       (the default): the draft waits in In Review on the owner's review and Ready
   settings set prs on|off   on (the default): a board on GitHub opens a PR for each task. off: no PR; the task lands
       on main and main is pushed, which needs Push main after a land granted. A local board never opens PRs. Without
-      auto-merge, a task with no PR waits in In Review for the owner's Merge
+      Auto merge, a task with no PR waits in In Review for the owner's Merge
   build <file>/<id> --site <route> --asked <event id>   asks the hub to run this task's build script; prints started
       and exits. install is an alias. Only the owner's Serve / Build starts a task run, so --asked names
       the owner's ask, task message or answer note on this board that asked for it, by the id item thread prints after

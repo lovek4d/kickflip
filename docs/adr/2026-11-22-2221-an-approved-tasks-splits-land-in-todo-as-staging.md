@@ -1,5 +1,7 @@
 # An approved task's splits land in Todo as staging
 
+Superseded by [a split's tasks start on their own only with Auto start on](2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md): `stage_splits` is gone and Auto start decides.
+
 Amended by [a task nobody asked for by hand arrives in Todo as Triaging](2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md): a split that doesn't stage files as a discussing task, not an ask through New.
 
 Since #838 every task the orchestrator files from another, a split included, came in as an ask through New, which

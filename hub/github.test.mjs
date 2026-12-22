@@ -482,14 +482,14 @@ test("on a board with auto-merge on, the poll merges an approved, green, clean P
   assert.notEqual(auto.wave().items[2].lane, 'done');
   // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: each merge the poll tries is a
   // record on its card's thread, with what it read and the hub as its actor; a board with auto-merge off records none.
-  const why = (pr) => `Auto-merge is on and PR #${pr} is approved, green and clean.`;
+  const why = (pr) => `Auto merge is on and PR #${pr} is approved, green and clean.`;
   const records = auto.records();
   assert.deepEqual(records.map((e) => [e.call, e.key, e.result, e.reason]), [
     ['auto-merge', 'a/A1', 'merged', why(90)],
     ['auto-merge', 'a/A2', 'not merged', `${why(91)} ${records[1].reason.slice(why(91).length + 1)}`],
     ['auto-merge', 'a/A3', 'not merged', `${why(92)} gh pr merge #92 failed: base branch policy prohibits the merge`],
   ]);
-  assert.match(records[1].reason, /^Auto-merge is on and PR #91 is approved, green and clean\. Not merged:/);
+  assert.match(records[1].reason, /^Auto merge is on and PR #91 is approved, green and clean\. Not merged:/);
   assert.deepEqual(records[0].inputs, { repo: 'o/r', pr: 90, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: 'passed' });
   assert.deepEqual(manual.records(), []);
 });

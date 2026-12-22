@@ -19,7 +19,7 @@ function world(t, items) {
   const data = path.join(site, 'data');
   fs.mkdirSync(data);
   const tickets = { source: 'github' };
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't', tickets }));
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't', tickets, auto_start: true }));
   fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));

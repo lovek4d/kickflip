@@ -531,7 +531,7 @@ test("the board's Settings view, mounted then unmounted, leaves no listener, int
 // dom: a mini-dom.mjs root that parses what the view draws, for a test that reads inside it.
 // overrides and defaults are the board's Auto overrides and the hub's Board defaults, off unless given, which the
 // server's settings answer carries, its settings taking the override else the default.
-const AUTO_KEYS = ['auto_review', 'auto_merge', 'stage_splits', 'auto_close', 'auto_implement', 'pull_issues', 'linear_mirror'];
+const AUTO_KEYS = ['auto_review', 'auto_merge', 'auto_close', 'auto_start', 'pull_issues', 'linear_mirror'];
 function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
@@ -608,7 +608,7 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.equal($('#overrides').tagName, 'DETAILS');
   assert.equal($('#overrides').open, false, 'collapsed');
   assert.equal($('#overrides summary').textContent, 'Overrides · 1');
-  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto start']);
+  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto review', 'Auto merge', 'Close', 'Auto start']);
   // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous switches come last,
   // under their own head, which sits right above Auto review.
   const head = $('#overrideRows h2');
@@ -642,20 +642,6 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   s.refuse = 'Cannot save';
   await tap('auto_close', 'on');
   assert.deepEqual([row('auto_close')[0][1], $('#auto_closeStatus').textContent], ['true', 'Cannot save']);
-  s.view.unmount();
-});
-
-// docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
-test("Board Settings' Overrides draws Automatically stage split tickets with the hub's default, and an Off override saves at once with no question", async () => {
-  const s = await settingsPage({ dom: true, defaults: { stage_splits: true } }).mount();
-  const $ = (sel) => s.root.querySelector(sel);
-  const row = () => s.root.querySelectorAll('[data-override="stage_splits"]').map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
-  assert.deepEqual(row(), [['Hub default (On)', 'true'], ['On', 'false'], ['Off', 'false']]);
-  assert.match($('[data-override-row="stage_splits"]').textContent, /each split lands in Todo as staged\./);
-  s.page.fire($('#overrideRows'), 'click', { target: $('[data-override="stage_splits"][value="off"]') });
-  await tick(); await tick();
-  assert.deepEqual([s.posts.at(-1), s.confirms, row()[2][1]], [{ stage_splits: false }, [], 'true']);
-  assert.deepEqual([$('#overrides summary').textContent, $('#stage_splitsStatus').textContent], ['Overrides · 1', 'Saved. Splits of a task you approved land in Todo as Discuss.']);
   s.view.unmount();
 });
 
@@ -7782,7 +7768,7 @@ test('the board menu\'s Settings opens a board-only modal over the same board, c
   assert.equal(position(), 1);
   assert.equal(win.location.pathname, '/shop/settings.html');
   assert.match(modal.textContent, /Board settingsThe Shop/);
-  assert.match(modal.textContent, /Reviewers|Device installs|Auto-merge|Rules|Close board/);
+  assert.match(modal.textContent, /Reviewers|Device installs|Auto merge|Rules|Close board/);
   assert.doesNotMatch(modal.textContent, /Notifications|Codex|For every board/);
   assert.equal(modal.querySelector('.top'), null);
   assert.match(modal.textContent, /Reopen later from Hub → Closed boards/);

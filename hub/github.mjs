@@ -408,7 +408,7 @@ async function mergeApproved(board, { p }, view, tried, failed) {
   const key = JSON.stringify([board.dir, card]);
   if (tried.has(key) || view?.state !== 'OPEN' || view.isDraft || view.reviewDecision !== 'APPROVED' || view.mergeStateStatus !== 'CLEAN' || !checksPassed(view.statusCheckRollup)) return;
   tried.add(key);
-  const entry = { call: 'auto-merge', reason: `Auto-merge is on and PR #${p.pr} is approved, green and clean.`, inputs: { repo: p.repo, pr: p.pr, reviewDecision: view.reviewDecision, mergeStateStatus: view.mergeStateStatus, checks: 'passed' } };
+  const entry = { call: 'auto-merge', reason: `Auto merge is on and PR #${p.pr} is approved, green and clean.`, inputs: { repo: p.repo, pr: p.pr, reviewDecision: view.reviewDecision, mergeStateStatus: view.mergeStateStatus, checks: 'passed' } };
   try {
     await mergeCard(board.dir, card);
     await appendRecord(board.dir, card, { ...entry, result: 'merged' });

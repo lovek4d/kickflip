@@ -131,7 +131,7 @@ test('the GitHub check and change lines say what one GitHub tick is, merging onl
   const lines = (autoMerge) => [PLAIN['check-github'](event('check-github', {}), { autoMerge }), PLAIN['check-github'](event('check-github', { reason: 'morning' }), { autoMerge }), PLAIN['github-change'](event('github-change', { prs: [{ pr: 1 }] }), { autoMerge })];
   for (const line of lines(true)) assert.match(line, tick("merge <key> what is left to you, writing a refused merge in the task's thread"));
   for (const line of lines(false)) {
-    assert.match(line, tick("merge nothing: auto-merge is off on this board, so merging is the owner's, from the task's Merge button"));
+    assert.match(line, tick("merge nothing: Auto merge is off on this board, so merging is the owner's, from the task's Merge button"));
     assert.doesNotMatch(line, /merge <key>/);
   }
 });
@@ -141,7 +141,7 @@ test("plainLine reads the board's auto-merge setting for a GitHub tick", async (
   const dir = tempDir('tick-');
   const line = JSON.stringify(event('check-github'));
   fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ auto_merge: false }));
-  assert.match(await plainLine(dir, line), /merge nothing: auto-merge is off on this board/);
+  assert.match(await plainLine(dir, line), /merge nothing: Auto merge is off on this board/);
   fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ auto_merge: true }));
   assert.match(await plainLine(dir, line), /merge <key> what is left to you/);
 });

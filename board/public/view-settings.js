@@ -463,7 +463,7 @@
     // then On and Off, or a setting's own choices, which override it for this board. A tap saves at once through POST
     // api/settings, which writes board.json itself, so it takes effect with no session awake
     // (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md); Hub default posts null. Only a tap
-    // that turns Auto-merge on, or turns Pull in issues on from Off, asks first. The head counts the overrides. The rows
+    // that turns Auto merge on, or turns Pull in issues on from Off, asks first. The head counts the overrides. The rows
     // are overrides.js's, the Autonomous switches last under their own head.
     const OVERRIDES = BoardOverrides.rows({ opensPRs, linear: () => auto.settings.tickets?.source === 'linear' });
     const CHOICE_WORDS = { on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All' };
@@ -519,8 +519,8 @@
       const row = OVERRIDES.find((o) => o.key === key);
       const on = want === 'default' ? auto.defaults[key] : valueOf(row, want);
       const status = $(`#${key}Status`);
-      const ask = opensPRs() ? 'Turn on auto-merge? Claude merges each approved PR on this board once CI is green and it merges cleanly, without asking you.'
-        : 'Turn on auto-merge? Each verified task lands on the base branch without asking you.';
+      const ask = opensPRs() ? 'Turn on Auto merge? Claude merges each approved PR on this board once CI is green and it merges cleanly, without asking you.'
+        : 'Turn on Auto merge? Each verified task lands on the base branch without asking you.';
       if (key === 'auto_merge' && on && !auto.settings.auto_merge && !(await BoardDialogs.confirm(ask))) return;
       if (!B.alive()) return;
       const change = { [key]: want === 'default' ? null : on };

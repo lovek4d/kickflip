@@ -10,6 +10,6 @@ import { BoardError } from './checks.mjs';
 /** @param {string} site @param {string} key @param {{afterApproval?: string, confirmed?: string}} [flags] */
 export async function handMerge(site, key, { afterApproval, confirmed } = {}) {
   if (site && await heldMerge(site, key)) return (await import('./finish.mjs')).landHeld(site, key);
-  if (site && !(await allowed(site, 'merge'))) throw new BoardError(`Not merged: auto-merge is off on this board, so merging ${key} is the owner's, from its Merge button.`);
+  if (site && !(await allowed(site, 'merge'))) throw new BoardError(`Not merged: Auto merge is off on this board, so merging ${key} is the owner's, from its Merge button.`);
   return mergeCard(site, key, { afterApproval, confirmed });
 }
