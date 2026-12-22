@@ -9,7 +9,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BoardError } from './checks.mjs';
-import { writeJSON } from './files.mjs';
+import { editJSON } from './files.mjs';
 import { hasReleaseScript, releaseShownOf } from './release.mjs';
 import { scriptShownOf } from './build-script.mjs';
 
@@ -27,14 +27,25 @@ export function settingsFile(folder) {
 }
 const refusalsFile = (site) => path.join(site, 'data', 'permission-refusals.json');
 
-async function readJSON(file, fallback, what) {
+// The settings file's value, {} when there is none. It is the owner's file, so one that isn't a JSON object is refused.
+async function readSettings(file) {
   let text;
-  try { text = await fs.readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
+  try { text = await fs.readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
   try {
     const value = JSON.parse(text);
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
   } catch {}
-  throw new BoardError(`${what} isn’t a JSON object, so the hub leaves it as it is. Fix it by hand first.`);
+  throw new BoardError(`${file} isn’t a JSON object, so the hub leaves it as it is. Fix it by hand first.`);
+}
+// change(settings) → the allow list file is to have, saved when it differs from the one it has.
+async function changeAllow(file, change) {
+  const settings = await readSettings(file);
+  if (JSON.stringify(change(settings)) === JSON.stringify(allowOf(settings))) return;
+  await editJSON(file, async (now) => {
+    // editJSON would start a broken file over; this refuses it.
+    await readSettings(file);
+    now.permissions = { ...now.permissions, allow: change(now) };
+  });
 }
 
 const allowOf = (settings) => (Array.isArray(settings.permissions?.allow) ? settings.permissions.allow : []);
@@ -43,7 +54,7 @@ const ruleOf = (permission, site) => (permission.needsReleaseScript ? `Bash(${re
 
 // → {<id>: boolean}
 export async function readPermissions(folder, site) {
-  const allow = allowOf(await readJSON(settingsFile(folder), {}, settingsFile(folder)));
+  const allow = allowOf(await readSettings(settingsFile(folder)));
   return Object.fromEntries(PERMISSIONS.map((p) => [p.id, allow.includes(ruleOf(p, site))]));
 }
 
@@ -53,15 +64,13 @@ export async function setPermission(folder, site, id, on) {
   const permission = PERMISSIONS.find((p) => p.id === id);
   if (!permission || typeof on !== 'boolean') throw new BoardError(`Send {id, on} with id one of ${PERMISSIONS.map((p) => p.id).join(', ')} and on true or false.`);
   const file = settingsFile(folder);
-  const settings = await readJSON(file, {}, file);
-  if (settings.permissions !== undefined && (typeof settings.permissions !== 'object' || Array.isArray(settings.permissions) || settings.permissions === null)) throw new BoardError(`${file}’s permissions isn’t an object, so the hub leaves it as it is. Fix it by hand first.`);
-  const allow = allowOf(settings);
-  if (on && unavailable(folder, site, permission)) throw new BoardError(`${unavailable(folder, site, permission)}, so ${permission.name} stays off.`);
   const rule = ruleOf(permission, site);
-  if (allow.includes(rule) !== on) {
-    settings.permissions = { ...settings.permissions, allow: on ? [...allow, rule] : allow.filter((r) => r !== rule) };
-    await writeJSON(file, settings);
-  }
+  await changeAllow(file, (settings) => {
+    if (settings.permissions !== undefined && (typeof settings.permissions !== 'object' || Array.isArray(settings.permissions) || settings.permissions === null)) throw new BoardError(`${file}’s permissions isn’t an object, so the hub leaves it as it is. Fix it by hand first.`);
+    if (on && unavailable(folder, site, permission)) throw new BoardError(`${unavailable(folder, site, permission)}, so ${permission.name} stays off.`);
+    const allow = allowOf(settings);
+    return !on ? allow.filter((r) => r !== rule) : allow.includes(rule) ? allow : [...allow, rule];
+  });
   return readPermissions(folder, site);
 }
 
@@ -70,18 +79,10 @@ export async function setPermission(folder, site, id, on) {
 // the board's repo, none for a board with no folder recorded, which has no switches.
 export async function followReleaseHome(folder, site, from) {
   if (!folder) return;
-  const file = settingsFile(folder);
-  const settings = await readJSON(file, {}, file);
-  const permission = PERMISSIONS.find((p) => p.needsReleaseScript);
   const old = `Bash(${scriptShownOf(site, 'release', from)} *)`;
-  const rule = ruleOf(permission, site);
-  const allow = allowOf(settings);
-  if (old === rule || !allow.includes(old)) return;
-  settings.permissions = { ...settings.permissions, allow: allow.map((r) => (r === old ? rule : r)) };
-  await writeJSON(file, settings);
+  const rule = ruleOf(PERMISSIONS.find((p) => p.needsReleaseScript), site);
+  await changeAllow(settingsFile(folder), (settings) => allowOf(settings).map((r) => (r === old ? rule : r)));
 }
-
-const readRefusals = (site) => readJSON(refusalsFile(site), {}, refusalsFile(site));
 
 // The switch whose rule allows a Bash command, as Claude Code matches it: `*` stands for any run of characters.
 export function permissionFor(command, site) {
@@ -102,9 +103,7 @@ export async function recordRefusal(folder, site, input, now = new Date()) {
   const permission = permissionFor(command, site);
   if (permission && (await readPermissions(folder, site))[permission.id]) return permission.id;
   if (!boardCliCall(command)) return null;
-  const refusals = await readRefusals(site);
-  refusals.boardCli = { command, at: now.toISOString() };
-  await writeJSON(refusalsFile(site), refusals);
+  await editJSON(refusalsFile(site), (refusals) => { refusals.boardCli = { command, at: now.toISOString() }; });
   return 'boardCli';
 }
 const boardCliCall = (command) => typeof command === 'string' && /(?:^|[\s;&|(])(?:kickflip board --site|node \S*board\.mjs)\s/.test(command);

@@ -42,7 +42,8 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
+import { editJSON, itemSources, readEvents, readJSON, replaceJSON, writeJSON } from './files.mjs';
+import { editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
@@ -1140,7 +1141,7 @@ async function keepPastRun(file, before) {
   const past = path.join(path.dirname(file), `${id}@past-${Date.parse(started)}.json`);
   // recordSession archived this run before the next launch stamped its session on the record.
   if (existsSync(past)) return;
-  await writeJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}) });
+  await replaceJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}) });
 }
 
 // The owner's Build tap, in the board server: it refuses what a build's builder start refuses, in the owner's words,
@@ -1376,17 +1377,16 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
 }
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
-// The session id of the agent the board server just launched on a card (headless.mjs launchBuilder), on its builder
+// The session of the agent just launched on a card (headless.mjs launchBuilder), on its builder
 // record, the main one unless agent names another, as session {id, pid, log: the log file's name, at}. The agent's own builder start keeps it (launchedSession).
 export async function recordSession(site, key, id, pid, agent = 'main', log = null) {
   const file = await builderFile(site, key, undefined, agent);
   await settleRuns(site, { file });
-  const record = await readRecord(file);
-  // A launch over a finished run's record archives that run first, while the record still holds its own log.
-  if (!launchedSession(record)) await keepPastRun(file, record);
-  const launched = { ...record, session: { id, pid, log, at: new Date().toISOString() } };
-  await writeJSON(file, launched);
-  await trackRun(site, file, launched);
+  await trackRun(site, file, await editRecord(file, async (record) => {
+    // A launch over a finished run archives it first, while the record still holds its own log.
+    if (!launchedSession(record)) await keepPastRun(file, record);
+    return Object.assign(record, { session: { id, pid, log, at: new Date().toISOString() } });
+  }));
 }
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md

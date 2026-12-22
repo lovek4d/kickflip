@@ -9,7 +9,7 @@ import path from 'node:path';
 import { boardAt } from '../hub/boards.mjs';
 import { transcriptFile } from '../hub/session-activity.mjs';
 import { localDay } from '../shared/retention.mjs';
-import { readJSON, writeJSON } from './files.mjs';
+import { readJSON, replaceJSON } from './files.mjs';
 
 /** @typedef {import('./stored.d.ts').OrchestratorUsage} OrchestratorUsage */
 
@@ -94,6 +94,6 @@ export async function readUsage(site, { home = os.homedir() } = {}) {
       }
       offset = end;
     }
-    if (offset !== was.offset) await writeJSON(usageFile(site), { days, sessions: { ...stored.sessions, [session]: { offset, last, at } } }, { told: false });
+    if (offset !== was.offset) await replaceJSON(usageFile(site), { days, sessions: { ...stored.sessions, [session]: { offset, last, at } } }, { told: false });
   } finally { reading.delete(site); }
 }

@@ -23,7 +23,7 @@ import { citeFault, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replace, replaceJSON, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { backInTodo, CONVERSATION, conversation, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
@@ -279,7 +279,7 @@ export function setHidden(site, eventId, hidden) {
   const write = hiddenWrites.then(async () => {
     const ids = await readHidden(site);
     if (hidden) ids.add(eventId); else ids.delete(eventId);
-    await writeJSON(hiddenFile(site), { events: [...ids] });
+    await replaceJSON(hiddenFile(site), { events: [...ids] });
   });
   hiddenWrites = write.catch(() => {});
   return write;
@@ -300,7 +300,7 @@ export function markRead(site, keys, marks = {}) {
     const now = new Date().toISOString();
     const later = (a, b) => (String(b || '') > a ? b : a);
     const cards = Object.fromEntries([...new Set(keys)].sort().map((key) => [key, later(old[key] || now, marks[key])]));
-    if (JSON.stringify(cards) !== JSON.stringify(old)) await writeJSON(readMarksFile(site), { cards });
+    if (JSON.stringify(cards) !== JSON.stringify(old)) await replaceJSON(readMarksFile(site), { cards });
   });
   readWrites = write.catch(() => {});
   return write;
@@ -492,6 +492,13 @@ export async function appendCommand(site, key, { command, text: words = COMMANDS
 export const askLinksFile = (site) => path.join(site, 'data', 'ask-links.json');
 export async function readAskLinks(site) {
   return (await readJSON(askLinksFile(site), {})).links || {};
+}
+export const editAskLinks = (site, edit) => editJSON(askLinksFile(site), (file) => edit(file.links ||= {}));
+// Takes an ask out of the item it was folded into. → whether it was in one
+export async function unlinkAsk(site, ask) {
+  if (routeRecord(await readAskLinks(site), ask) === undefined) return false;
+  await editAskLinks(site, (links) => { delete links[ask]; });
+  return true;
 }
 
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
@@ -1130,8 +1137,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     await closeBuilders(source.dir, item.id, done, handBack ? { handedBack: new Date().toISOString() } : { endHandBack: true });
   }
   // An ask is in one card's thread: becoming this item moves it out of a card it was folded into.
-  const links = ask ? await readAskLinks(site) : {};
-  if (routeRecord(links, ask) !== undefined) { delete links[ask]; await writeJSON(askLinksFile(site), { links }); }
+  if (ask) await unlinkAsk(site, ask);
   // A block this call ended: its condition cleared, its blockers edited so none is open, or the owner's block lifted.
   if (shown.blocked && after && !after.blocked) {
     const { line } = await appendStatus(site, key, 'unblocked', { lifted: lifted ?? (hold === null ? 'its block was lifted' : 'no task blocks it now') });
@@ -1383,7 +1389,7 @@ export function archiveTag(site, name, archived) {
     const before = await readArchivedTags(site);
     const after = archived ? (before.some((t) => sameTag(t, tag)) ? before : [...before, tag]) : before.filter((t) => !sameTag(t, tag));
     if (after.length === before.length) return false;
-    await writeJSON(tagsFile(site), { archived: after });
+    await replaceJSON(tagsFile(site), { archived: after });
     return true;
   });
   tagWrites = write.catch(() => {});
@@ -2100,8 +2106,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (ask) {
     await appendMessage(site, added, { text: said, refs });
     // An ask is in one card's thread: becoming this item moves it out of a card it was folded into.
-    const links = await readAskLinks(site);
-    if (routeRecord(links, ask) !== undefined) { delete links[ask]; await writeJSON(askLinksFile(site), { links }); }
+    await unlinkAsk(site, ask);
   }
   if (site) await postLinkLines(site, added, { related: new Set(), parent: null }, await linksOf(site, added), { spunOut: true });
   await postTagLines(site, added, 'tagged', tags);
@@ -2147,13 +2152,13 @@ export async function archiveCount(site) {
   if (Number.isInteger(kept)) return kept;
   const count = (await readArchive(site)).length;
   // Counted from the archive as it stands, so no server is told of it.
-  await replace(archiveCountFile(site), JSON.stringify({ count }, null, 2) + '\n', { told: false });
+  await replaceJSON(archiveCountFile(site), { count }, { told: false });
   return count;
 }
 export async function writeArchive(site, cards) {
-  if (cards.length) await writeJSON(archiveFile(site), { cards: cards.sort(byClosed) });
+  if (cards.length) await replaceJSON(archiveFile(site), { cards: cards.sort(byClosed) });
   else await remove(archiveFile(site));
-  await writeJSON(archiveCountFile(site), { count: cards.length });
+  await replaceJSON(archiveCountFile(site), { count: cards.length });
 }
 
 // Moves picks [{key, closed_at, prs?}] (server.mjs from domain.mjs archivedOf) from their item files to the archive,
@@ -2185,7 +2190,7 @@ export const archiveCards = (site, picks) => archiveWrite(site, async () => {
   for (const m of moved) m.asks = m.item.from_ask && routeRecord(links, m.item.from_ask) === undefined ? [m.item.from_ask] : [];
   const keys = new Set(moved.map((m) => m.key));
   await writeArchive(site, [...(await readArchive(site)).filter((a) => !keys.has(a.key)), ...moved.map(({ key, file, archived_at, closed_at, item, questions, asks }) => ({ key, file, archived_at, closed_at, item, questions, asks }))]);
-  if (moved.some((m) => m.asks.length)) await writeJSON(askLinksFile(site), { links: { ...links, ...Object.fromEntries(moved.flatMap((m) => m.asks.map((id) => [id, m.key]))) } });
+  if (moved.some((m) => m.asks.length)) await editAskLinks(site, (now) => { for (const m of moved) for (const id of m.asks) now[id] = m.key; });
   for (const [file, itemFile] of writes) await writeJSON(file, itemFile);
   const kept = (owner.items || []).filter((q) => !(topics.has(q.topic) && q.resolved));
   if (kept.length !== (owner.items || []).length) await writeJSON(ownerFile(site), { ...owner, items: kept });
@@ -2221,9 +2226,7 @@ async function restoreArchived(site, key) {
     const have = new Set((owner.items || []).map((q) => q.id));
     const back = (entry.questions || []).filter((q) => !have.has(q.id));
     if (back.length) await writeJSON(ownerFile(site), { ...owner, items: [...(owner.items || []), ...back] });
-    const links = await readAskLinks(site);
-    const linked = (entry.asks || []).filter((id) => routeRecord(links, id) === key);
-    if (linked.length) await writeJSON(askLinksFile(site), { links: Object.fromEntries(Object.entries(links).filter(([id]) => !linked.includes(id))) });
+    if (entry.asks?.length) await editAskLinks(site, (links) => { for (const id of entry.asks) if (links[id] === key) delete links[id]; });
     await writeArchive(site, archive.filter((a) => a !== entry));
     return true;
   });

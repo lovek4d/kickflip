@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { writeJSON } from './files.mjs';
+import { replaceJSON } from './files.mjs';
 import { fail, needSite, text } from './checks.mjs';
 
 // docs/adr/2026-10-29-1729-a-device-app-card-carries-an-install-link.md
@@ -25,6 +25,6 @@ export async function setMainInstall(site, { install, installSha }) {
   const built = installOf({ install, installSha });
   if (!built) fail('main set needs --install <url>');
   const file = path.join(needSite(site), 'data', 'main.json');
-  await writeJSON(file, { install: built });
+  await replaceJSON(file, { install: built });
   return { file, lines: ['main install set'] };
 }

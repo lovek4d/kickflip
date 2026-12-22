@@ -4,7 +4,7 @@ import path from 'node:path';
 import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { triageOf } from './domain.mjs';
-import { eventId, readEvents, readJSON, writeJSON } from './files.mjs';
+import { eventId, readEvents, readJSON, replaceJSON, writeJSON } from './files.mjs';
 import { fileAsk } from './asks.mjs';
 import { loadItem } from './cards.mjs';
 import { cardQuestions, resolveQuestion } from './questions.mjs';
@@ -47,7 +47,7 @@ export function overnightTriage({ here, home, now, logCall, appendEvents, withRe
     const file = path.join(data, 'triaged.json');
     const marker = await readJSON(file, {});
     const { seen } = triageOf(items);
-    const save = () => writeJSON(file, { seen }, { told: false });
+    const save = () => replaceJSON(file, { seen }, { told: false });
     const last = log.filter((e) => e.kind === 'overnight-triage').at(-1);
     if (last && !(await withReply(last)).reply) { if (marker.seen !== seen) await save(); return; }
     if (!(await triageOn()) || !ready) return;

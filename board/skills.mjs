@@ -9,7 +9,7 @@ import { claudeEnv } from '../hub/claude-login.mjs';
 import { skillsOf } from '../shared/run-log.mjs';
 import { SKILL } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
-import { readJSON, writeJSON } from './files.mjs';
+import { readJSON, replaceJSON } from './files.mjs';
 import { restoreBrief } from './questions.mjs';
 
 const skillsFile = (site) => path.join(site, 'data', 'skills.json');
@@ -22,7 +22,7 @@ export const readSkills = async (site) => (await readJSON(skillsFile(site), null
 // Keeps names, a run's own list, as the board's, writing only a change.
 export async function noteSkills(site, names) {
   const skills = names.filter((n) => !OURS.test(n));
-  if (JSON.stringify(skills) !== JSON.stringify(await readSkills(site))) await writeJSON(skillsFile(site), { skills });
+  if (JSON.stringify(skills) !== JSON.stringify(await readSkills(site))) await replaceJSON(skillsFile(site), { skills });
   return skills;
 }
 

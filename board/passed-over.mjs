@@ -2,7 +2,7 @@
 // The ready cards the pull passes over, as waits on the orchestrator beside the cards' own (domain.mjs orchestratorWaits).
 import path from 'node:path';
 import { pullOf } from './domain.mjs';
-import { readJSON, writeJSON } from './files.mjs';
+import { readJSON, replaceJSON } from './files.mjs';
 import { heldFor } from '../shared/usage-gate.mjs';
 
 // How long the pull may leave a card it could take before the card waits on the orchestrator.
@@ -38,6 +38,6 @@ export async function passedOverWaits(data, items, opts) {
   const file = path.join(data, 'passed-over.json');
   const seen = await readJSON(file, {});
   const step = passedOverStep(seen, items, opts);
-  if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await writeJSON(file, step.seen, { told: false });
+  if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await replaceJSON(file, step.seen, { told: false });
   return step.waits;
 }

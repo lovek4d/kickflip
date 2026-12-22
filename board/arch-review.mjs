@@ -18,7 +18,7 @@ import { addItem, appendStatus, cardName, loadItem, parseKey, setItem } from './
 import { markWaiting, resolveQuestion, topicQuestions } from './questions.mjs';
 import { closeBuilders, startBuilder } from './runs.mjs';
 import { allowed } from './autonomous.mjs';
-import { boardConfig, editJSON, itemSources, readJSON, wavesDir, writeJSON } from './files.mjs';
+import { boardConfig, editJSON, itemSources, readJSON, replaceJSON, wavesDir } from './files.mjs';
 
 const recordsFile = (site) => path.join(site, 'data', 'arch-reviews.json');
 export const readReviews = async (site) => (await readJSON(recordsFile(site), { reviews: [] })).reviews || [];
@@ -81,7 +81,7 @@ export async function startReview(site, board, { now = new Date(), home = os.hom
   if ((await boardConfig(site)).items === 'waves') {
     const fileSlug = await freeSlug(`arch-${stampOf(now)}`, (slug) => exists(path.join(wavesDir(), slug)));
     const file = path.join(wavesDir(), fileSlug, 'wave.json');
-    await writeJSON(file, { title, ...(target.github ? { repo: target.github } : {}), items: [] });
+    await replaceJSON(file, { title, ...(target.github ? { repo: target.github } : {}), items: [] });
     key = (await addItem(site, `${fileSlug}/audit`, audit)).key;
     made = { file: fileSlug };
   } else {

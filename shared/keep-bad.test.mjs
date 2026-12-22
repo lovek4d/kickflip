@@ -14,8 +14,8 @@ for (const [who, read] of [['hub', async (f, fb) => hubReadJSON(f, fb)], ['board
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'manifest.json');
     fs.writeFileSync(file, '{"sites": {"a":');
-    assert.deepEqual(await read(file, { sites: {} }), { sites: {} });
-    assert.deepEqual(await read(file, { sites: {} }), { sites: {} });
+    // As JSON: the board's fallback carries its read mark, a symbol.
+    for (let i = 0; i < 2; i++) assert.equal(JSON.stringify(await read(file, { sites: {} })), '{"sites":{}}');
     const kept = bad(dir, 'manifest.json');
     assert.equal(kept.length, 1);
     assert.equal(fs.readFileSync(path.join(dir, kept[0]), 'utf8'), '{"sites": {"a":');

@@ -2,7 +2,7 @@
 // running build is the builder's, or its lander's while that runs on its own record
 // ([A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)).
 import path from 'node:path';
-import { editJSON, remove, writeJSON } from './files.mjs';
+import { editJSON, remove, replaceJSON } from './files.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { loadItem, shownCard } from './cards.mjs';
@@ -86,7 +86,7 @@ export const liveRun = (site, key, agent, record) => !record.done
 
 // The pointer an open record's hook finds its waiting news by.
 export async function pointNews(site, key, record) {
-  if (!record.done && record.session?.id) await writeJSON(newsPointer(site, record.session.id), { key });
+  if (!record.done && record.session?.id) await replaceJSON(newsPointer(site, record.session.id), { key });
 }
 
 // Writes news on the build record at file, with its pointer.

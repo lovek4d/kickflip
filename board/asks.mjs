@@ -27,7 +27,7 @@ import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
 import { editItem } from './edit-item.mjs';
-import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
 import { skillEntry } from './skills.mjs';
 import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
@@ -206,7 +206,7 @@ export async function askFile(site, slug) {
   }
   if ((await boardConfig(site)).items === 'waves') fail('this board has no wave yet to file a new task in; start a wave first');
   await fs.mkdir(sources[0].dir, { recursive: true });
-  return { source: sources[0], itemFile: { items: [] } };
+  return { source: sources[0], itemFile: await readJSON(sources[0].file, { items: [] }) };
 }
 // What createItem writes in the notes of ask's card: who asked with its words, and under Working notes the notes it came
 // with.
@@ -397,8 +397,7 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
     await appendThreadLine(askThread, { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: 'card-merged', text: hubText('card-merged', { card: await cardName(site, key) }),
       into: key, title: card.item.title, link: `#selectedCard=${encodeURIComponent(key)}` });
   }
-  const links = await readAskLinks(site);
-  await writeJSON(askLinksFile(site), { links: { ...links, [eventId]: key } });
+  await editAskLinks(site, (links) => { links[eventId] = key; });
   await appendMessage(site, key, { text: summary, refs, triaged });
   return askLinksFile(site);
 }
@@ -464,10 +463,7 @@ export const IMPLEMENT_NOT_FILED = (ask) => `ask "${ask}" came with the owner's 
 // Moves a folded ask back out of the card it was folded into, to a card of its own.
 export async function unfoldAsk(site, eventId) {
   await checkAsk(site, eventId, 'the ask');
-  const links = await readAskLinks(site);
-  if (routeRecord(links, eventId) === undefined) fail(`ask "${eventId}" is not folded into a task`);
-  delete links[eventId];
-  await writeJSON(askLinksFile(site), { links });
+  if (!await unlinkAsk(site, eventId)) fail(`ask "${eventId}" is not folded into a task`);
   return askLinksFile(site);
 }
 

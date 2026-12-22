@@ -1,7 +1,7 @@
 // The marks a board keeps on the events handed to its session: working (data/working.json), delivered
 // (data/delivered.json) and the orchestrator's last command on each card (data/acted-on.json), written through files.mjs.
 import path from 'node:path';
-import { editJSON, readJSON, writeJSON } from './files.mjs';
+import { editJSON, readJSON } from './files.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 
 // An event handed to the session, such as an ask or a thread message, reads "Working on it" until Claude replies to it
@@ -63,7 +63,7 @@ export async function readActedOn(site) {
 export async function markActedOn(site, keys) {
   if (!keys.length) return;
   const at = new Date().toISOString();
-  await writeJSON(actedOnFile(site), { cards: { ...await readActedOn(site), ...Object.fromEntries(keys.map((key) => [key, at])) } });
+  await editJSON(actedOnFile(site), (file) => { file.cards = { ...file.cards, ...Object.fromEntries(keys.map((key) => [key, at])) }; });
 }
 
 // The asks whose text the session was just handed again, an edit inbox read printed or a sorting command's refusal,

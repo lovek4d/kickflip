@@ -1,8 +1,9 @@
 // docs/adr/2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md
 // How every process (the CLI through store.mjs, the board server, the hub) reads and writes a board's data files: JSON
-// files replaced by a rename of a tmp file of the write's own, a value read earlier merged under the file's lock with
-// what others wrote since, a locked edit from read to rename, JSON-lines appends, the event log's one append, and the
-// change signal each write sends the board servers that show the file (wrote).
+// files changed by an edit under their lock or replaced whole (Saving a shared file, below), each by a rename of a tmp
+// file of the write's own, JSON-lines appends, the event log's one append, and the change signal each write sends the
+// board servers that show the file (wrote).
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -26,15 +27,14 @@ export async function siteDir(route) {
   return dir;
 }
 
-// An object read from a file carries the text it was read from, so writeJSON can merge in what others wrote meanwhile.
+// An object read from a file, or the fallback read in its place, carries the text it was read as, so writeJSON can merge
+// in what others wrote meanwhile.
 const READ_AS = Symbol('read as');
+const marked = (value, text) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? { ...value, [READ_AS]: text ?? JSON.stringify(value) } : value);
 export const readJSON = async (f, fallback) => {
   let text;
-  try { text = await fs.readFile(f, 'utf8'); } catch { return fallback; }
-  try {
-    const value = JSON.parse(text);
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? { ...value, [READ_AS]: text } : value;
-  } catch { keepBadBytes(f, text); return fallback; }
+  try { text = await fs.readFile(f, 'utf8'); } catch { return marked(fallback); }
+  try { return marked(JSON.parse(text), text); } catch { keepBadBytes(f, text); return marked(fallback); }
 };
 
 export const boardConfig = async (site) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}) : {}) });
@@ -119,7 +119,8 @@ function wrote(file) {
   const ports = new Map(Object.values(readManifest().sites || {}).filter(isBoardSite).map((s) => [path.resolve(s.dir), s.port]));
   for (const site of new Set([...servers.keys(), ...ports.keys()])) {
     const tell = () => {
-      if (servers.has(site)) return servers.get(site)(file);
+      // What the server starts on hearing of it is inside none of the edits this save is.
+      if (servers.has(site)) return editing.run(undefined, () => servers.get(site)(file));
       if (!ports.get(site)) return;
       return fetch(`http://127.0.0.1:${ports.get(site)}/_claude/changed`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file }), signal: AbortSignal.timeout(10000),
@@ -153,34 +154,67 @@ export async function remove(file, { told = true } = {}) {
   if (told) wrote(file);
 }
 const jsonText = (value) => JSON.stringify(value, null, 2) + '\n';
-// value replaces file. One read through readJSON, or passed as from when value was made from such a read, is written
-// under the file's lock, merged with whatever was written to the file since that read (merge3), so concurrent
-// processes' changes to different parts of one file all survive. check, for such a read, is given the file as it reads
-// under that lock, and throws to refuse the write, which then writes nothing.
+
+// ---- Saving a shared file ----
+// [Every change to a shared file is an edit](../docs/adr/2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md)
+// Several processes write a board's JSON files, so a change to one is an edit (editJSON; edit-item.mjs's editItem,
+// editRecord and editOwner over it), and a file written whole says so (replaceJSON). An edit is short: a wait on git,
+// GitHub, a test or a launch comes before it, and the edit then checks the facts it relied on, throwing to save nothing.
+// It may edit another file, never its own.
+
+// The edits the running code is inside, innermost first: {file, open, outer}, open until the edit's function returns.
+const editing = new AsyncLocalStorage();
+// fn under file's lock. Inside an edit of the same file it would wait on itself, so that throws.
+async function locked(file, fn) {
+  file = path.resolve(file);
+  for (let e = editing.getStore(); e; e = e.outer) {
+    if (e.open && e.file === file) throw new Error(`${path.basename(file)} is saved inside its own edit, which holds its lock: change the value the edit was given instead`);
+  }
+  return withFileLock(file, fn);
+}
+// file's value as it stands, or missing's when there is no such file or it doesn't parse, its bytes kept (keep-bad.mjs).
+async function standing(file, missing) {
+  let text;
+  try { text = await fs.readFile(file, 'utf8'); } catch { return JSON.parse(missing); }
+  try { return JSON.parse(text); } catch { keepBadBytes(file, text); return JSON.parse(missing); }
+}
+
+// One locked read, edit and write of a JSON object file ({} when there is none): edit changes the object it is given, the
+// lock held from the read to the rename, so no other save of the file comes between. → edit's answer
+export function editJSON(file, edit, { told = true } = {}) {
+  return locked(file, async () => {
+    const value = await standing(file, '{}');
+    const own = { file: path.resolve(file), open: true, outer: editing.getStore() };
+    let out;
+    try { out = await editing.run(own, () => edit(value)); } finally { own.open = false; }
+    await replace(file, jsonText(value), { told });
+    return out;
+  });
+}
+// value replaces file whole, whatever others wrote to it: for a new file, one only one process writes, or a value that is
+// complete in itself. An edit in progress ends first.
+export const replaceJSON = (file, value, { told = true } = {}) => locked(file, () => replace(file, jsonText(value), { told }));
+
+// Going: only for callers not yet moved to an edit, held to a falling count (write-ceilings.test.mjs). Saves value, read
+// through readJSON or made from such a read (passed as from when value doesn't carry its mark), merged under the file's
+// lock with whatever was written since that read (merge3). A value with no mark would replace the file whole, so it
+// throws. check is given the file as it reads under the lock, and throws to save nothing. A later write of value merges
+// only what changed in it since this one.
 /**
  * @param {string} file
  * @param {any} value
  * @param {{from?: any, told?: boolean, check?: (current: any) => void}} [options]
  */
-export function writeJSON(file, value, { from = value, told = true, check } = {}) {
+export async function writeJSON(file, value, { from = value, told = true, check } = {}) {
   const readAs = from?.[READ_AS];
-  const { [READ_AS]: _, ...mine } = value ?? {};
-  if (readAs === undefined) return replace(file, jsonText(value), { told });
-  return withFileLock(file, async () => {
-    const base = JSON.parse(readAs);
-    const current = JSON.parse(await fs.readFile(file, 'utf8').catch(() => readAs));
+  if (readAs === undefined) throw new Error(`${path.basename(file)}: this value carries no read of the file, so writeJSON would drop what others wrote to it; change the file with editJSON, or replace it whole with replaceJSON`);
+  await locked(file, async () => {
+    const current = await standing(file, readAs);
     check?.(current);
-    await replace(file, jsonText(merge3(base, mine, current)), { told });
-  });
-}
-// One locked read, edit and write of a JSON object file ({} when there is none): edit changes the object it is given, the
-// lock held from the read to the rename, so no other write of the file comes between. → edit's answer
-export function editJSON(file, edit, { told = true } = {}) {
-  return withFileLock(file, async () => {
-    const value = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '{}'));
-    const out = await edit(value);
-    await replace(file, jsonText(value), { told });
-    return out;
+    const { [READ_AS]: _, ...mine } = value;
+    const saved = JSON.stringify(mine);
+    await replace(file, jsonText(merge3(JSON.parse(readAs), mine, current)), { told });
+    value[READ_AS] = saved;
   });
 }
 export async function appendLine(file, value, { told = true } = {}) {

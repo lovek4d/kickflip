@@ -6,7 +6,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readJSON, writeJSON } from './files.mjs';
+import { readJSON, replaceJSON } from './files.mjs';
 import { BoardError, needSite } from './checks.mjs';
 
 export const UPLOAD_LIMIT = 20 * 1024 * 1024;
@@ -28,7 +28,7 @@ async function claim(site, safe, from = Date.now()) {
 }
 
 async function record(site, file, { name, type, size }) {
-  await writeJSON(uploadMeta(site, file), { name, type, size, at: new Date().toISOString() });
+  await replaceJSON(uploadMeta(site, file), { name, type, size, at: new Date().toISOString() });
   return { name, url: `uploads/${file}`, path: path.join(uploadsDir(site), file), type, size };
 }
 
@@ -133,7 +133,7 @@ export async function copyUpload(from, to, f) {
   await copy.handle.close();
   await fs.copyFile(src, copy.full);
   const meta = await readJSON(uploadMeta(from, file), null);
-  if (meta) await writeJSON(uploadMeta(to, copy.file), meta);
+  if (meta) await replaceJSON(uploadMeta(to, copy.file), meta);
   return { ...f, url: `uploads/${copy.file}`, path: copy.full };
 }
 

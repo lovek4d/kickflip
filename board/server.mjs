@@ -390,7 +390,7 @@ import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clea
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { recordEvents } from './talked.mjs';
-import { appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, replaceJSON, tellOnWrite } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
@@ -1682,7 +1682,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
   // [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
-  // The belled tasks' pushes (bellStep), diffed against data/bell-stages.json, each under its task's tag. Done ends the
+  // The belled tasks' pushes (bellStep), against data/bell-stages.json, each under its task's tag. Done ends the
   // bell before its last push, or with none when the owner's own Done closed the task, its earlier push withdrawn
   // (hub/push.mjs withdraw). → the keys pushed for an event a reminder waits on too
   async function pushBells(items, actions) {
@@ -1696,7 +1696,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       await sendOwnPush({ kind: 'bell', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: pushTag(push.key), unseen: push.unseen },
         { key: push.key, reason: "The owner's bell is on this task, and it changed.", inputs: { stage: push.stage, was: seen[push.key] ?? null } });
     }
-    if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await writeJSON(file, step.seen, { told: false });
+    if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await replaceJSON(file, step.seen, { told: false });
     return new Set(step.pushes.filter((p) => ['done', 'question', 'action'].includes(p.stage)).map((p) => p.key));
   }
   async function pushActions() {
@@ -1763,7 +1763,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (over.length) await appendEvent('long-waits', { day, waits: over.map(({ key, ref, kind, since, unpicked }) => ({ key, ref, kind, since, unpicked })) });
     }
     if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous) || step.againAt !== (stored.againAt ?? null) || stored.day !== today) {
-      await writeJSON(file, { waits: step.waits, againAt: step.againAt, day: today });
+      await replaceJSON(file, { waits: step.waits, againAt: step.againAt, day: today });
     }
     const waking = step.opened.filter((w) => !w.picked);
     if (step.added.length || step.again.length) await appendEvent('orchestrator-waits', { opened: waking, again: step.again });

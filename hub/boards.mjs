@@ -460,7 +460,13 @@ export async function handshake(route, manifest = readManifest()) {
     saveJSON(cursorFile(board), watchedCursors(board));
   }
   const ping = { id: await appendEvent(board, 'ping', { title: board.title }), at: new Date().toISOString(), session: board.owner?.session || null };
-  saveJSON(handshakeFile(board.dir), { ping, ack: null });
+  const { editJSON } = await import('../board/files.mjs');
+  await editJSON(handshakeFile(board.dir), (h) => {
+    // A watcher may have answered this ping already.
+    const ack = h.ack?.id === ping.id ? h.ack : null;
+    for (const field of Object.keys(h)) delete h[field];
+    Object.assign(h, { ping, ack });
+  });
   return { route, ping: ping.id };
 }
 

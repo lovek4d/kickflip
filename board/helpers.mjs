@@ -2,7 +2,7 @@
 // A helper's spawner's commands: agent launch asks for one, agent wait reads its hand-back and agent merge brings in its
 // branch. The board server's start of a helper is runs.mjs startHelper.
 import { existsSync } from 'node:fs';
-import { writeJSON } from './files.mjs';
+import { replaceJSON, writeJSON } from './files.mjs';
 import { HELPER } from './agent-kinds.mjs';
 import { mergeHelper } from './worktree.mjs';
 import { fail, needSite, text } from './checks.mjs';
@@ -26,7 +26,7 @@ export async function requestHelper(site, key, { name, task, writes, model }) {
   const file = await builderFile(site, key, undefined, agent);
   if (existsSync(file)) fail(`${key} already has an agent named ${agent}; pick another --name`);
   if (writes && !(await cardWorktree(site, key))) fail(`a helper that writes branches from ${key}'s worktree, and the task has none; start its build first, or drop --writes`);
-  await writeJSON(file, { label: agent, kind: HELPER, task: job, writes: Boolean(writes), ...(model ? { model } : {}), requested: new Date().toISOString() });
+  await replaceJSON(file, { label: agent, kind: HELPER, task: job, writes: Boolean(writes), ...(model ? { model } : {}), requested: new Date().toISOString() });
   await appendStatus(site, key, 'helper-asked', { agent, writes });
   return { lines: [`helper ${agent} requested: the board launches it now`, `wait for it with agent wait ${key} --name ${agent}`] };
 }

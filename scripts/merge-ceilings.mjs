@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// git's merge driver for shared/source-ceilings.json (.gitattributes `merge=ceilings`), run from the worktree's top as
+// git's merge driver for the shared/*-ceilings.json files (.gitattributes `merge=ceilings`), run from the worktree's top as
 // `node scripts/merge-ceilings.mjs %O %A %B` (../shared/merge-drivers.mjs registers it). It writes into %A each file's
 // lower ceiling of the two sides, and drops a file either side dropped from the base %O; a file only one side added
 // keeps that side's value. A side only lowers or deletes ceilings, so two of them merge without a conflict.

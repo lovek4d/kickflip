@@ -55,7 +55,8 @@ test('a transcript written anew counts only the calls after the last one counted
 test('a board with no orchestrator, or no transcript of its session, keeps nothing', async (t) => {
   onHome(t);
   write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, cmd: ['node', '/x/board/server.mjs'] } } });
-  assert.deepEqual(await usage(), {});
+  // As JSON: a fallback readJSON answers carries its read mark, a symbol.
+  assert.equal(JSON.stringify(await usage()), '{}');
   ownedBoard(t);
-  assert.deepEqual(await usage(), {});
+  assert.equal(JSON.stringify(await usage()), '{}');
 });

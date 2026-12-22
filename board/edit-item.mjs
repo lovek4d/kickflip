@@ -1,8 +1,9 @@
-// One edit of a stored task, read and written under its item file's lock.
-import { loadItem, parseKey } from './cards.mjs';
+// The edits (files.mjs editJSON) of a stored task, a run's record and the board's questions.
+import { loadItem, ownerFile, parseKey } from './cards.mjs';
 import { editJSON } from './files.mjs';
 
-/** @typedef {import('./stored.d.ts').Item} Item */
+/** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
+/** @typedef {import('./stored.d.ts').OwnerFile} OwnerFile */
 
 // edit(item) changes the item at key as the file holds it now. → edit's answer
 /** @param {string} site @param {string} key @param {(item: any) => any} edit */
@@ -11,3 +12,16 @@ export async function editItem(site, key, edit) {
   const { id } = parseKey(key);
   return editJSON(source.file, (itemFile) => edit(itemFile.items.find((it) => it.id === id)));
 }
+
+// edit(record) changes the run's record at file (runs.mjs builderFile), {} when it has none yet. → edit's answer
+/** @param {string} file @param {(record: RunRecord) => any} edit */
+export const editRecord = (file, edit) => editJSON(file, edit);
+
+// edit(owner) changes the board's questions, data/owner.json, its topics and items lists there from the first. → edit's
+// answer
+/** @param {string} site @param {(owner: OwnerFile) => any} edit */
+export const editOwner = (site, edit) => editJSON(ownerFile(site), (owner) => {
+  owner.topics ??= [];
+  owner.items ??= [];
+  return edit(owner);
+});
