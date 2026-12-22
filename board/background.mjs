@@ -21,11 +21,21 @@ export function onPath(command, PATH = process.env.PATH || '') {
   return null;
 }
 
-// Whether this process can start a systemd user scope: a scope running `true` exits 0, which needs systemd-run and a
-// user manager to reach. Asked once per process. → boolean
+const scopeStarts = (options) => spawnSync('systemd-run', ['--user', '--scope', '-q', ...options, 'true'], { stdio: 'ignore', timeout: 3000 }).status === 0;
+
+// → the options a systemd user scope on this host needs to hand its command the arguments as they are, or false where
+// no scope starts. A current systemd-run expands $ in them unless told not to; one before 254 refuses the flag and
+// expands nothing in a scope. starts: whether a scope running `true` with these options exits 0, which needs
+// systemd-run and a user manager to reach.
+// [A systemd scope passes a command's arguments as they are](../docs/adr/2026-12-21-2105-a-systemd-scope-passes-a-commands-arguments-as-they-are.md)
+export function scopeOptions(starts = scopeStarts) {
+  return [['--expand-environment=no'], []].find(starts) ?? false;
+}
+
+// scopeOptions, asked once per process.
 let scopes;
 export function userScopes() {
-  scopes ??= spawnSync('systemd-run', ['--user', '--scope', '-q', 'true'], { stdio: 'ignore', timeout: 3000 }).status === 0;
+  scopes ??= scopeOptions();
   return scopes;
 }
 
@@ -34,7 +44,8 @@ export function userScopes() {
 // → the argv to spawn
 export function backgroundArgv(argv, { platform = process.platform, scopes = userScopes } = {}) {
   if (platform === 'darwin') return ['taskpolicy', '-b', ...argv];
-  if (platform === 'linux' && scopes()) return ['systemd-run', '--user', '--scope', '-q', '-p', 'CPUWeight=20', '-p', 'IOWeight=20', ...argv];
+  const options = platform === 'linux' && scopes();
+  if (options) return ['systemd-run', '--user', '--scope', '-q', ...options, '-p', 'CPUWeight=20', '-p', 'IOWeight=20', ...argv];
   return ['nice', '-n', '19', ...argv];
 }
 

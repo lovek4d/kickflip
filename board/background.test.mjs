@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { backgroundArgv, onPath, testSuiteArgv, userScopes } from './background.mjs';
+import { backgroundArgv, onPath, scopeOptions, testSuiteArgv, userScopes } from './background.mjs';
 import { launchAgent } from './agents.mjs';
 import { nodeTests, repoRun } from './test-runs.mjs';
 import { setBuildersNormalPriority, setTestsNormalPriority, settingsFile } from '../shared/hub-settings.mjs';
@@ -16,7 +16,7 @@ process.env.HOME = tempDir('background-home-');
 
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
 const argv = ['claude', '-p', 'Build it.'];
-const scopes = (starts) => () => starts;
+const scopes = (starts) => () => starts && ['--expand-environment=no'];
 
 test('on macOS a build runs under taskpolicy -b, at background priority', () => {
   assert.deepEqual(backgroundArgv(argv, { platform: 'darwin', scopes: scopes(true) }), ['taskpolicy', '-b', ...argv]);
@@ -24,7 +24,15 @@ test('on macOS a build runs under taskpolicy -b, at background priority', () => 
 
 test('on Linux where a systemd user scope starts, a build runs in its own scope at a fifth of the CPU and IO weight', () => {
   assert.deepEqual(backgroundArgv(argv, { platform: 'linux', scopes: scopes(true) }),
-    ['systemd-run', '--user', '--scope', '-q', '-p', 'CPUWeight=20', '-p', 'IOWeight=20', ...argv]);
+    ['systemd-run', '--user', '--scope', '-q', '--expand-environment=no', '-p', 'CPUWeight=20', '-p', 'IOWeight=20', ...argv]);
+});
+
+// [A systemd scope passes a command's arguments as they are](../docs/adr/2026-12-21-2105-a-systemd-scope-passes-a-commands-arguments-as-they-are.md)
+test('a scope is asked to leave arguments as they are where systemd-run takes that, and asked nothing where it does not', () => {
+  const host = (accepts) => (options) => accepts.some((a) => a.join() === options.join());
+  assert.deepEqual(scopeOptions(host([['--expand-environment=no'], []])), ['--expand-environment=no']);
+  assert.deepEqual(scopeOptions(host([[]])), [], 'a systemd before 254 refuses the flag, and expands nothing in a scope');
+  assert.equal(scopeOptions(host([])), false, 'no user scope starts');
 });
 
 test("on Linux where a user scope doesn't start, and elsewhere, a build runs at the lowest nice", () => {

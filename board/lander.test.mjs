@@ -105,7 +105,8 @@ await followLander(${JSON.stringify(site)}, 's/A1', ${JSON.stringify(argv)}, { c
 test("a lander an agent starts runs with the host's temp dir, not the agent's, which goes with the agent", async () => {
   const file = path.join(home, 'lander-tmpdir');
   const cmd = [process.execPath, '-e', `require('node:fs').writeFileSync(${JSON.stringify(file)}, String([process.env.TMPDIR, process.env.KICKFLIP_HOST_TMPDIR]))`];
-  const { ended } = startLander('s/A1', [], { cmd, env: { ...process.env, TMPDIR: '/agents', KICKFLIP_HOST_TMPDIR: '/hosts' } });
+  const { ended, hold } = startLander('s/A1', [], { cmd, env: { ...process.env, TMPDIR: '/agents', KICKFLIP_HOST_TMPDIR: '/hosts' } });
+  hold();
   assert.deepEqual(await ended, { code: 0, signal: null });
   assert.equal(fs.readFileSync(file, 'utf8'), '/hosts,');
 });
