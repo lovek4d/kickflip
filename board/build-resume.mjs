@@ -7,7 +7,7 @@ import { remove, writeJSON } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
 import { settleLand } from './land-moves.mjs';
-import { newsBuild, newsLines, newsPointer, openBuild, withNews } from './builder-news.mjs';
+import { addNews, liveRun, newsBuild, newsLines, newsPointer, openBuild, withNews } from './builder-news.mjs';
 import { appendStatus, shownCard } from './cards.mjs';
 import { clearNext } from './questions.mjs';
 import { readRecord } from './runs.mjs';
@@ -17,22 +17,29 @@ import { resumes } from '../shared/run-log.mjs';
 // Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
 export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean(sessionIdOf(record.session));
 
-// Marks the card's build that isn't running, at file, rerun {at, from, text, pr?} for the board server to resume
-// (takeRerun), unless a mark already waits, whose resume the news joins, and adds news {from, text} to it; pr is the open
-// PR an In Review task's build resumes on (resume.mjs reworkInReview). A land the card has is then being fixed.
+// Gives the card's build, agent's record at file, news {from, text}. One that isn't running is marked rerun {at, from, text, pr?}
+// for the board server to resume (takeRerun), unless a mark already waits, whose resume the news joins; pr is the open
+// PR an In Review task's build resumes on (resume.mjs reworkInReview). A land the card has is then being fixed. A live
+// run (liveRun) reads the news itself and is never marked. → whether the build was marked
 // [A rerun mark is written with its words](../docs/adr/2026-12-20-2130-a-rerun-mark-is-written-with-its-words.md)
-export async function markRerun(site, key, file, news, pr) {
-  const marked = async () => {
-    const record = await readRecord(file);
+// [A live run never carries a rerun mark](../docs/adr/2026-12-22-0320-a-live-run-never-carries-a-rerun-mark.md)
+export async function markRerun(site, key, { agent, file }, news, pr) {
+  const marked = (record) => {
     const rerun = record.rerun ?? { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text, ...(pr ? { pr } : {}) };
     return withNews({ ...record, rerun }, news);
   };
-  await settleLand(site, key, news.text, { file, record: await marked() });
-  // Read again, so the write builds on the record as it reads once the land is settled.
-  const record = await marked();
-  await writeJSON(file, record);
+  const before = await readRecord(file);
+  if (!liveRun(site, key, agent, before)) await settleLand(site, key, news.text, { file, record: marked(before) });
+  // Read again, so the write builds on the record as it reads once the land is settled, a run launched meanwhile included.
+  const record = await readRecord(file);
+  if (liveRun(site, key, agent, record)) {
+    await addNews(site, key, { file, record }, news);
+    return false;
+  }
+  await writeJSON(file, marked(record));
   // The resumed session reads these words in its brief, so no hook of an earlier run's is to fetch them.
   if (record.session?.id) await remove(newsPointer(site, record.session.id));
+  return true;
 }
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
@@ -45,7 +52,7 @@ export async function landFailed(site, key, why) {
   if (blockWordsOf(await shownCard(site, key))) return false;
   const build = await newsBuild(site, key);
   if (!build?.record.done || !resumable(build.record)) return false;
-  await markRerun(site, key, build.file, { from: 'land', text: why });
+  await markRerun(site, key, build, { from: 'land', text: why });
   return true;
 }
 

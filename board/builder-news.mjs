@@ -6,6 +6,7 @@ import { remove, writeJSON } from './files.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { loadItem, shownCard } from './cards.mjs';
+import { launchLives, pidAlive } from './headless.mjs';
 import { openLand } from './land-state.mjs';
 import { builderFile, readRecord } from './runs.mjs';
 
@@ -58,22 +59,37 @@ export async function newsBuild(site, key) {
 // record with news {from, text} waiting on it.
 export const withNews = (record, { from, text: said }) => ({ ...record, news: [...(record.news || []), { at: new Date().toISOString(), from, text: said }] });
 
+// [A live run never carries a rerun mark](../docs/adr/2026-12-22-0320-a-live-run-never-carries-a-rerun-mark.md)
+// Whether the card's agent's open record has a run that will read its news: a launch of it is under way, its process
+// lives, or it has none the board knows of (a session's own build).
+export const liveRun = (site, key, agent, record) => !record.done
+  && (!Number.isInteger(record.session?.pid) || pidAlive(record.session.pid) || launchLives(site, key, agent));
+
+// Writes news on the build record at file, with the pointer an open one's hook finds it by.
+export async function addNews(site, key, { file, record }, news) {
+  await writeJSON(file, withNews(record, news));
+  if (!record.done && record.session?.id) await writeJSON(newsPointer(site, record.session.id), { key });
+}
+
 // Adds news for the card's builder, when it has a running or handed-back build. → whether it did
 export async function passNews(site, key, news) {
   const build = await newsBuild(site, key);
   if (!build) return false;
-  const { file, record } = build;
-  await writeJSON(file, withNews(record, news));
-  if (!record.done && record.session?.id) await writeJSON(newsPointer(site, record.session.id), { key });
+  await addNews(site, key, build, news);
   return true;
 }
 
-// The news waiting for the card's running build, taken off its record. → its lines, none while none waits
+// The news waiting for the card's running build, taken off its record, with any rerun mark a live run carries: a run
+// that reads its news needs no resume. → its lines, none while none waits
 export async function takeNews(site, key) {
   const open = await openBuild(site, key);
-  if (!open?.record.news) return [];
-  const { news, ...rest } = open.record;
+  if (!open) return [];
+  const stuck = open.record.rerun && liveRun(site, key, open.agent, open.record);
+  if (!open.record.news && !stuck) return [];
+  const { news, rerun, ...read } = open.record;
+  const rest = rerun && !stuck ? { ...read, rerun } : read;
   await writeJSON(open.file, rest);
+  if (!news) return [];
   if (rest.session?.id) await remove(newsPointer(site, rest.session.id));
   return newsLines(key, news);
 }

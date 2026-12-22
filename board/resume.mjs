@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { ownerMessages } from './owner-words.mjs';
 import { editJSON, readJSON } from './files.mjs';
-import { pidAlive } from './headless.mjs';
+import { liveRun } from './builder-news.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builds } from './agent-kinds.mjs';
 import { fail, needSite, text } from './checks.mjs';
@@ -11,7 +11,7 @@ import { appendStatus, cardName, loadItem, moveCard, parseKey, shownCard } from 
 import { settledLand } from './land-moves.mjs';
 import { dropLand, LAND_STATES, readLand } from './land-state.mjs';
 import { restartReopened } from './rework.mjs';
-import { builderFile, markRerun, newsBuild, passNews, recordedWorktree, resumable } from './runs.mjs';
+import { builderFile, markRerun, newsBuild, recordedWorktree, resumable } from './runs.mjs';
 
 // The owner's words in the message event id on the card, as a relay quotes them. → "Owner, verbatim: …"
 async function ownerQuote(site, key, id) {
@@ -41,22 +41,23 @@ export async function builderResume(site, key, said, quote, ctx) {
   if (item.lane !== 'progress') fail(`builder resume takes a task In Progress or In Review; ${name} is in ${item.lane ?? 'todo'}`);
   const build = await newsBuild(site, key);
   if (!build) fail(`${name} has no running or handed-back build to resume`);
-  const { file, record } = build;
   // An open record whose board-launched process is gone resumes in its own session, as a handed-back one does.
-  const gone = !record.done && Number.isInteger(record.session?.pid) && !pidAlive(record.session.pid);
-  if (!record.done && !gone) {
-    await passNews(site, key, { from: 'orchestrator', text: words });
-    await appendStatus(site, key, 'builder-told', { text: words });
-    return { running: true };
-  }
+  if (liveRun(site, key, build.agent, build.record)) return resumeOrTell(site, key, build, words);
   const land = await settledLand(site, key);
   if (land && !LAND_STATES[land.state].commands.includes('builder resume')) fail(`${name} is landing: stop it with land stop first, or wait for it`);
   // A block holds the resume of a build that isn't running; its end opens the unblocked wait that asks for it.
   const blocked = blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${name} is blocked ${blocked}; resume its build once nothing blocks it`);
-  if (!resumable(record)) fail(`${name}'s build has no Claude session the board launched to resume; start a new build instead`);
-  await markRerun(site, key, file, { from: 'orchestrator', text: words });
-  return { running: false };
+  if (!resumable(build.record)) fail(`${name}'s build has no Claude session the board launched to resume; start a new build instead`);
+  return resumeOrTell(site, key, build, words);
+}
+
+// The build {agent, file} gets words: marked for the board server to resume (pr as markRerun's), or, its run live, as
+// news with a thread line saying so. → {running: whether a live run got them}
+async function resumeOrTell(site, key, build, words, pr) {
+  if (await markRerun(site, key, build, { from: 'orchestrator', text: words }, pr)) return { running: false };
+  await appendStatus(site, key, 'builder-told', { text: words });
+  return { running: true };
 }
 
 // The PR states that leave a card no PR to push to (ui-enums.js PR_STATE's).
@@ -79,7 +80,8 @@ async function reopenedForWork(site, key, item) {
 // builder's own session in the worktree and branch it kept; domain.mjs reads the mark as a run, so no settle moves the
 // card back first. Its builder done finishes it as any build's does: it pushes to the open PR (finish.mjs
 // sendForReview), or lands. With no PR the card no longer waits for the owner's Done or Merge (takeBack). An owner step
-// stays on it throughout. → {running: false}
+// stays on it throughout. A run already live on the card (a rebase run, whose card stays In Review) gets the words as
+// news instead, the card left in the lane its runs give it. → resumeOrTell's
 async function reworkInReview(site, key, name, item, words) {
   const card = await shownCard(site, key);
   const pr = card.prs.find((p) => !SHUT.includes(p.status));
@@ -95,13 +97,17 @@ async function reworkInReview(site, key, name, item, words) {
   if (blocked) fail(`${name} is blocked ${blocked}; resume its build once nothing blocks it`);
   const file = await builderFile(site, key);
   const record = await readJSON(file, null);
+  const live = record?.started && builds(record) && liveRun(site, key, 'main', record);
+  if (live) {
+    if (!pr) await takeBack(site, key);
+    return resumeOrTell(site, key, { agent: 'main', file }, words);
+  }
   if (!record?.started || !builds(record) || !resumable(record)) fail(`${name}'s build has no Claude session the board launched to resume; start a new build instead`);
   const tree = await recordedWorktree(site, key);
   if (!tree || !existsSync(tree.path)) fail(`${name}'s worktree ${tree?.path ?? ''} is gone, so its builder can't resume there; start a new build instead`);
   if (!pr) await takeBack(site, key);
   await moveCard(site, key, 'progress', pr ? `its builder resumes on its open PR #${pr.number}` : 'its builder resumes in its worktree');
-  await markRerun(site, key, file, { from: 'orchestrator', text: words }, pr?.number);
-  return { running: false };
+  return resumeOrTell(site, key, { agent: 'main', file }, words, pr?.number);
 }
 
 // The card's wait for the owner ends: the Done of a build that landed nothing, or the Merge of a verified one, whose
