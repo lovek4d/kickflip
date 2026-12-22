@@ -10,7 +10,8 @@
   // shows ([The hub page shows the newest answer by the hub's stamp](../../docs/adr/2026-12-18-1810-the-hub-page-shows-the-newest-answer-by-the-hubs-stamp.md)).
   // shown() → the answer the view holds; paint(data) takes one into it, and draws it unless the view is gone; toast(text)
   // says why a save failed.
-  //   offer(data)   takes a live answer → a promise that its copy is saved
+  //   offer(data)   takes a live answer and saves its copy beside it, which nothing waits for, as the browser may never
+  //                 answer a write ([A save never waits for its copy's write](../../docs/adr/2026-12-22-1052-a-save-never-waits-for-its-copys-write.md))
   //   keep()        saves the view's answer to the copy, after a save that answered with only part of it
   //   save(control, action, body, {group, land, answered})   posts the form body for JSON while control waits (ui.js
   //                 waitOn), group's other buttons disabled; one at a time. land(out) takes the hub's answer, offer by
@@ -26,9 +27,9 @@
     const older = (data, than) => data.stamp < than?.stamp;
     const keep = () => BoardUI.pageCopy.saveAnswer(url, shape, shown());
     function offer(data) {
-      if (older(data, held ?? shown())) return Promise.resolve();
+      if (older(data, held ?? shown())) return;
       if (saving) held = data; else paint(data);
-      return BoardUI.pageCopy.saveAnswer(url, shape, data);
+      BoardUI.pageCopy.saveAnswer(url, shape, data);
     }
     function save(control, action, body, { group = [], land = offer, answered = (_out, _action) => {} } = {}) {
       if (saving) return Promise.resolve();

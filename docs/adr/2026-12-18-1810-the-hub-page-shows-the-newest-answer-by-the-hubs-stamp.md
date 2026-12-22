@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#1737. A setting changed on the hub page could read its old value on return. The page drew a save's answer but kept only a load's in this device's copy, so the next visit painted the copy from before the save. A load asked before the tap and landing after it drew the old value over the new one too. A second device saw a change only on its own 30 s timer, which the owner questioned: "Why 30s? Why can't the hub and all boards ride one sync tick?"
 
+Amended by [A save never waits for its copy's write](2026-12-22-1052-a-save-never-waits-for-its-copys-write.md): the control rests once the answer is drawn.
+
 ## Decision
 
 **The hub stamps each answer.** `/_hub/api/hub`, `/_hub/api/settings` and every save that answers with their data carry `stamp`, one rising number the hub takes before it reads any state (`hub/views.mjs` `nextStamp`). A save takes its stamp after its write, so its answer is newer than any read that missed the write. The number is the clock's milliseconds, or one more than the last stamp when that is higher, so it keeps rising across a hub restart.

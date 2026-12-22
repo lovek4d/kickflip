@@ -72,6 +72,28 @@ test('the live answer paints while its copy never answers, and a copy that comes
   }
 });
 
+// docs/adr/2026-12-22-1052-a-save-never-waits-for-its-copys-write.md
+test("a save's button rests while its copy's write never answers, and a later change signal still draws", async () => {
+  let stamp = 0;
+  const { B, context, HubKit } = setup({ answer: async () => ok({ stamp: ++stamp }) });
+  context.BoardUI.pageCopy.saveAnswer = () => new Promise(() => {});
+  let resting = false;
+  context.BoardUI.waitOn = (_control, work) => work.finally(() => { resting = true; });
+  const painted = [];
+  let last = null;
+  const answers = HubKit.answers(B, { url: '/u', shown: () => last, paint: (d) => { last = d; painted.push(d.stamp); }, toast() {} });
+  let changed = () => {};
+  B.own = () => {};
+  HubKit.live(B, { answers, signal: (fn) => { changed = fn; } });
+  await tick();
+  answers.save({}, '/_hub/settings/x', new URLSearchParams());
+  await tick();
+  assert.deepEqual([resting, answers.saving(), painted], [true, false, [1, 2]]);
+  changed();
+  await tick();
+  assert.deepEqual(painted, [1, 2, 3]);
+});
+
 test("a saved answer the page can't draw doesn't stop the live one",async () => {
   const pages = new Map([['/u', { savedAt: new Date().toISOString(), body: { shape: '1', data: { n: 'saved' } } }]]);
   const { live } = setup({ pages, answer: async () => ok({ n: 'live' }) });
