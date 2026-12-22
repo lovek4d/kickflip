@@ -285,7 +285,7 @@ export const TOOLS = {
     properties: { ask: TEXT('the question\'s id'), text: TEXT('the answer, links welcome') },
     required: ['ask', 'text'],
   }),
-  handoff: tool('handoff', 'Hands work to another board: a New ask moves as ask_move does; any other task becomes a Triaging task there linking back, and stays here as a pointer. Prints "handed to <link>".', {
+  handoff: tool('handoff', 'Hands work to another board: a New ask moves as ask_move does; any other task becomes a Triaging task there linking back, and stays here as a pointer. One a Slack request became goes as that request, New there, and its thread goes with it. Prints "handed to <link>".', {
     args: ['key'],
     properties: {
       key: TEXT('the task, <file>/<id>, or an ask\'s event id'),

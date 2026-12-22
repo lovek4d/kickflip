@@ -16,6 +16,7 @@ import { readSlack, slackDay, slackMarkdown } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
+import { handedSlackThreads, isSlackAsk, slackThreadId, slackThreadsFile } from './slack-handed.mjs';
 import { addItem, appendMessage, askTaskOf } from './cards.mjs';
 import { builtBoard, builtCards } from './snapshot.mjs';
 import { boardRepoOf, boardTarget, settingsOf, storedTickets } from './settings.mjs';
@@ -299,16 +300,14 @@ export const markHeard = (site, thread, ts) => editJSON(digestFile(site), (all) 
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md
 // data/slack-threads.json {threads: {"<channel>:<thread_ts>": ts}}: the newest reply the hub has read in each Slack
 // thread a task was filed from.
-const slackThreadsFile = (site) => path.join(site, 'data', 'slack-threads.json');
-const slackThreadId = (t) => `${t.channel}:${t.thread_ts}`;
 // The Slack threads this board's tasks follow: each ask routed from a Slack @kickflip whose card is not Done, as
 // {key, channel, thread_ts, ts, by, link, heard}: routed.slack, the @kickflip's sender and permalink, and heard, the
 // newest reply read, else the @kickflip's ts, since the replies up to it were its words. A thread is followed once, by
 // the first such ask that names it, so each reply is copied to one task once however many asks name the thread.
 export async function followedSlackThreads(site) {
-  const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
+  const { threads: heard = {}, handed = {} } = await readJSON(slackThreadsFile(site), {});
+  const asks = (await readEvents(site)).filter((e) => isSlackAsk(e) && !handed[e.id]);
   if (!asks.length) return [];
-  const { threads: heard = {} } = await readJSON(slackThreadsFile(site), {});
   const out = [];
   for (const e of asks) {
     const card = await askTaskOf(site, e.id);
@@ -383,9 +382,10 @@ function messageStatus(m, { posted, owner, listening }) {
 // task is open. Records each message first seen while its task is open. → [{key, channel, ts, kind, emoji}]
 export async function slackStatusDue(site, { emojis, listening }) {
   const events = await readEvents(site);
-  const asks = events.filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
+  const { replies = {}, reactions = {}, handed = {} } = await readJSON(slackThreadsFile(site), {});
+  const asks = events.filter((e) => isSlackAsk(e) && !handed[e.id]);
   if (!asks.length) return [];
-  const { replies = {}, reactions = {} } = await readJSON(slackThreadsFile(site), {});
+  const gone = await handedSlackThreads(site);
   const tasks = new Map();
   for (const e of asks) {
     const card = await askTaskOf(site, e.id);
@@ -396,7 +396,7 @@ export async function slackStatusDue(site, { emojis, listening }) {
   }
   for (const e of events) {
     const [via, channel, ts] = String(e.data?.sendId || '').split(':');
-    if (e.kind === 'item-message' && via === 'slack' && tasks.has(e.data.key)) tasks.get(e.data.key).messages.push({ id: e.id, channel, ts, had: [] });
+    if (e.kind === 'item-message' && via === 'slack' && tasks.has(e.data.key) && !(e.data.slack?.thread && gone[slackThreadId(e.data.slack.thread)])) tasks.get(e.data.key).messages.push({ id: e.id, channel, ts, had: [] });
   }
   const posted = (id) => Object.entries(replies).some(([name, r]) => r.ts && (name === id || name.startsWith(`${id}~`)));
   const out = [];

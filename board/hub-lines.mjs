@@ -186,7 +186,7 @@ export const HUB_LINES = {
   'screen-timeout': { tone: 'blue', mark: QUESTIONS, text: () => 'Questions passed to you unscreened: the orchestrator didn’t screen them in 15 minutes' },
   'ask-moved': { tone: 'grey', mark: MOVE, text: ({ board }) => fit('Moved to ', board) },
   // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md: on a handed ticket's
-  // thread, grey, linking the task it became on the other board (asks.mjs handoff); and drawn from a handed ask's own
+  // thread, grey, linking the task it became on the other board (handoff.mjs); and drawn from a handed ask's own
   // event (domain.mjs threadOf), never written, above the ask on the receiving board; blue, as created.
   'handed-to': { tone: 'grey', mark: MOVE, text: ({ route, ref }) => fit('Handed to ', `/${route} · ${ref}`) },
   'handed-from': { tone: 'blue', mark: 'ask-link', text: ({ source }) => fit('Handed from ', source) },

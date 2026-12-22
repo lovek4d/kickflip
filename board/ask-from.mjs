@@ -70,7 +70,7 @@ export function routedLine(e) {
   return [{ ...m, ...hubLineOf(m), html: null, link: r.link || null, via: null }];
 }
 // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
-// A handed ask's source, from its event's `from {route, key?, ref?, id?}` (asks.mjs handoff, moveAsk): its words,
+// A handed ask's source, from its event's `from {route, key?, ref?, id?}` (handoff.mjs, asks.mjs moveAsk): its words,
 // "/<route> · <ref>" or "/<route>" for a moved ask, and a link to the card it came from there; or null.
 export function sourceOf(e) {
   const from = e.data?.from;

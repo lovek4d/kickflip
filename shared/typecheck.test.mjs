@@ -42,7 +42,7 @@ const CEILINGS = {
   'board/affected.test.mjs': 5,
   'board/agent-runs.test.mjs': 4,
   'board/ask-cards.test.mjs': 9,
-  'board/asks.mjs': 18,
+  'board/asks.mjs': 13,
   'board/attach.test.mjs': 11,
   'board/audit-records.test.mjs': 1,
   'board/bin/board.mjs': 2,

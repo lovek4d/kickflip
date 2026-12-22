@@ -30,6 +30,7 @@ import { editItem } from './edit-item.mjs';
 import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
 import { skillEntry } from './skills.mjs';
+import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -66,6 +67,8 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   // A reply to a message from outside the board posts there, into its Slack thread or onto its issue, so it cites no
   // task key (cards.mjs refuseCites).
   const outside = outsideOf(event);
+  const handedTo = outside && 'thread' in outside && (await handedSlackThreads(site))[slackThreadId(outside.thread)];
+  if (handedTo) fail(`this Slack thread went with its task to /${handedTo}, which alone replies into it: tell its orchestrator with ask ${handedTo} "<words>"`);
   if (outside) await refuseCites(site, [md]);
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a reply to an ask answers the card
   // it became, which alone takes --title.
@@ -141,7 +144,7 @@ export function leaveNew(item) {
   return true;
 }
 // An ask's words: its latest edit's, else its own.
-function askText(ask, events) {
+export function askText(ask, events) {
   const edit = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === ask.id && typeof e.data?.text === 'string')
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   return String(edit ? edit.data.text : ask.data?.text || '').trim();
@@ -193,7 +196,7 @@ async function postAskLinks(site, key, { links = {}, asked } = {}, options) {
 // The item file an ask's card goes in, {source, itemFile}: the one named slug, else the first there is; a file-items
 // board starts its one file.
 // A board over ~/.claude/waves with no item file yet has nowhere to file it, and filing never makes one, so the ask is refused.
-async function askFile(site, slug) {
+export async function askFile(site, slug) {
   const sources = await itemSources(site);
   for (const source of sources.filter((s) => slug === undefined || s.slug === slug)) {
     const itemFile = await readJSON(source.file, null);
@@ -342,7 +345,7 @@ export async function refuseFiled(site, eventId, key) {
 // with no reply file and no plain orchestrator message after it, a Slack one with no no-reply mark whatever came after
 // it (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md). from reads "Slack · <name>",
 // "Linear · <name>" (a woken Linear comment, whose reply posts on its issue) or "board".
-async function unansweredOn(site, key, item) {
+export async function unansweredOn(site, key, item) {
   const links = await readAskLinks(site);
   const events = (await readEvents(site))
     .filter((e) => (e.kind === 'ask' && (e.id === item.from_ask || routeRecord(links, e.id) === key) && !e.data?.asked) || (e.kind === 'item-message' && e.data?.key === key && !e.data?.intent));
@@ -478,7 +481,7 @@ export async function refuseMoved(site, eventId) {
 
 // Why an ask is no longer New on this board, or null. An ask that became work items is New to moveAsk while none of
 // them has started; it returns them as `items`.
-async function askNotNew(site, eventId, events) {
+export async function askNotNew(site, eventId, events) {
   const named = `ask "${eventId}"`;
   if (events.some((e) => e.kind === 'ask-withdrawn' && e.data?.id === eventId)) return { why: `${named} was deleted by the owner` };
   const moved = await movedLine(site, eventId);
@@ -503,6 +506,7 @@ const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => 
 // thread linking to its card there, which says it lives there now (movedLine). Cards the ask became, none of them started, are dropped, leaving
 // no Done row (docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md).
 // note, from handoff, is the sender's words, which the other board quotes under the ask.
+/** @param {string} site @param {string} eventId @param {string} route @param {{note?: string, command?: string}} [options] */
 export async function moveAsk(site, eventId, route, { note, command = 'ask move' } = {}) {
   needSite(site);
   domId(eventId, 'the event id');
@@ -578,7 +582,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
 
 // The board at route in the hub's manifest, other than this one, that command sends work to. named is how a refusal
 // names the route the command was given.
-function targetBoard(site, route, command, named = `--to ${route}`) {
+export function targetBoard(site, route, command, named = `--to ${route}`) {
   if (typeof route !== 'string' || !route.trim()) fail(`${command} needs --to <route>, the board to move it to`);
   const boards = listBoards();
   const target = boards.find((b) => b.route === currentRoute(route))
@@ -666,34 +670,7 @@ export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2
     await new Promise((resolve) => setTimeout(resolve, every));
   }
 }
-const noteOf = (note) => (String(note ?? '').trim() ? { note: String(note).trim() } : {});
-
-// docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
-// Hands ref, a card's key or an ask's event id, to the board at route. A New ask, or a card still New from one, moves as
-// moveAsk does. Any other card is filed there as an ask, its title and a link to its notes here, with `from {route,
-// title, key, ref}` and note, and filed into its task there at once; here its thread gets a grey Handed to line linking
-// that task, and it stays open as a pointer.
-export async function handoff(site, ref, { to, note } = {}) {
-  needSite(site);
-  if (!String(ref).includes('/')) return moveAsk(site, ref, to, { note, command: 'handoff' });
-  const target = targetBoard(site, to, 'handoff');
-  const { item } = await loadItem(site, ref);
-  const events = await readEvents(site);
-  if (item.from_ask && (await askNotNew(site, item.from_ask, events))?.items?.includes(ref)) return moveAsk(site, item.from_ask, to, { note, command: 'handoff' });
-  // Refused here, before anything is sent, when the other board has nowhere to file the task.
-  await askFile(target.dir);
-  const route = path.basename(site);
-  const notes = item.plan ? `\n\nNotes: /${route}/notes.html?item=${encodeURIComponent(ref)}` : '';
-  const from = { route, title: (await boardConfig(site)).title, key: ref, ref: await cardName(site, ref) };
-  const id = await appendEvent(target, 'ask', { text: `${item.title}${notes}`, from, asked: { by: 'orchestrator', route }, ...noteOf(note) });
-  // A running board files the ask as it takes the event; one that is down, here.
-  await fileAsk(target.dir, id);
-  const made = await askCardOf(target.dir, id);
-  const handed = { route: to, ref: await cardName(target.dir, made.key) };
-  const link = `/${to}/#selectedCard=${encodeURIComponent(made.key)}`;
-  await appendStatus(site, ref, 'handed-to', handed, { link });
-  return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`handed to ${link}`] };
-}
+export const noteOf = (note) => (String(note ?? '').trim() ? { note: String(note).trim() } : {});
 
 // docs/adr/2026-12-08-0500-a-board-files-a-ticket-in-another-boards-project-or-repo.md
 // Files a ticket in the ticket project or repo of the board at route, through its ticket source, for the work on task
