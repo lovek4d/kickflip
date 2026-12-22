@@ -87,7 +87,7 @@ test('state fields follow null fallthrough, and failing and pending read each ch
   const report = reportOf({ view, issueComments: [], reviewComments: [], reviews: [] }, { pr: '7', since, me: 'owner' });
   assert.deepEqual(report, { pr: 7, state: 'OPEN', isDraft: true, reviewDecision: '', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', head: '1234567890', failing: ['failure', 'error', 'legacy', 'null conclusion', 'empty conclusion', 'fallback'], pending: 2, events: [],
     title: null, additions: null, deletions: null, files: null, approved: false,
-    url: null, mergedAt: null, headRefName: null, headRefOid: '1234567890abcdef', updatedAt: null, checks: { total: 10, fail: 6, pending: 2, state: 'fail' }, reviews: {} });
+    url: null, mergedAt: null, headRefName: null, headRefOid: '1234567890abcdef', baseRefName: null, baseTip: null, updatedAt: null, checks: { total: 10, fail: 6, pending: 2, state: 'fail' }, reviews: {} });
   const missing = reportOf({ view: {}, issueComments: [{ user: { login: 'ann' }, created_at: '2026-10-23T11:00:00Z' }], reviewComments: [{ created_at: '2026-10-23T12:00:00Z' }], reviews: [{ submitted_at: '2026-10-23T13:00:00Z' }] }, { ...input, me: 'owner' });
   assert.equal(missing.head, null);
   assert.equal(missing.state, null);
@@ -286,15 +286,15 @@ test("a bot's APPROVED review does not set approved, a person's does", async () 
 });
 
 // docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md
-test("the query brings what a board's badges draw: url, merge time, branch, update time, CI counts and each reviewer's state, Codex's bot among them", async () => {
+test("the query brings what a board's badges draw: url, merge time, branch, its base's tip, update time, CI counts and each reviewer's state, Codex's bot among them", async () => {
   writeUser(dir, { login: 'owner' });
-  writePR(dir, 7, prView({ failing: ['lint'], pending: 1, head: 'f'.repeat(40), url: 'https://github.com/o/r/pull/7', mergedAt: null, headRefName: 'A7', updatedAt: '2026-10-23T11:30:00Z',
+  writePR(dir, 7, prView({ failing: ['lint'], pending: 1, head: 'f'.repeat(40), url: 'https://github.com/o/r/pull/7', mergedAt: null, headRefName: 'A7', baseRefName: 'main', baseRef: { target: { oid: 'b'.repeat(40) } }, updatedAt: '2026-10-23T11:30:00Z',
     latestReviews: { nodes: [{ state: 'APPROVED', author: { __typename: 'User', login: 'ann' } }, { state: 'CHANGES_REQUESTED', author: { __typename: 'User', login: 'bea' } },
       { state: 'COMMENTED', author: { __typename: 'Bot', login: 'chatgpt-codex-connector' } }] } }));
   const { results } = await fetchPRs([{ repo: 'o/r', pr: 7 }]);
   const report = reportOf(results[0], { ...input, me: 'owner' });
-  assert.deepEqual({ url: report.url, mergedAt: report.mergedAt, headRefName: report.headRefName, headRefOid: report.headRefOid, updatedAt: report.updatedAt, checks: report.checks, reviews: report.reviews }, {
-    url: 'https://github.com/o/r/pull/7', mergedAt: null, headRefName: 'A7', headRefOid: 'f'.repeat(40), updatedAt: '2026-10-23T11:30:00Z',
+  assert.deepEqual({ url: report.url, mergedAt: report.mergedAt, headRefName: report.headRefName, headRefOid: report.headRefOid, baseRefName: report.baseRefName, baseTip: report.baseTip, updatedAt: report.updatedAt, checks: report.checks, reviews: report.reviews }, {
+    url: 'https://github.com/o/r/pull/7', mergedAt: null, headRefName: 'A7', headRefOid: 'f'.repeat(40), baseRefName: 'main', baseTip: 'b'.repeat(40), updatedAt: '2026-10-23T11:30:00Z',
     checks: { total: 2, fail: 1, pending: 1, state: 'fail' }, reviews: { ann: 'APPROVED', bea: 'CHANGES_REQUESTED', 'chatgpt-codex-connector': 'COMMENTED' },
   });
 });

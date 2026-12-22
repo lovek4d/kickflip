@@ -142,6 +142,8 @@ export interface Item {
   rebase_run?: { pr: number; base: string; conflict?: string; at: string };
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
   fix_run?: { pr: number; fix: string; failing: string[]; at: string };
+  // The PR head and its base's tip the last fix run started on, base null before the hub read it (ci-fix.mjs redOf).
+  ci_ran?: { head: string | null; base: string | null };
   // The checks a verified fix run found not caused by the change, on the PR head it ran on (ci-fix.mjs excuseChecks).
   ci_excused?: { head: string; checks: string[] };
   upstream_merge?: unknown;

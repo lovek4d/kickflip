@@ -631,7 +631,7 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   ] }));
   const view = (n, over) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: { total: 1, fail: 0, pending: 0, state: 'pass' }, failing: [], reviews: {}, headRefName: `F${n - 4}`, headRefOid: String(n).repeat(40), ...over });
   const write = (over) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'github-state.json'), JSON.stringify({ prs: {
-    'owner/project#5': view(5, { checks: { total: 1, fail: 1, pending: 0, state: 'fail' }, failing: ['unit', 'lint'], ...over }),
+    'owner/project#5': view(5, { checks: { total: 1, fail: 1, pending: 0, state: 'fail' }, failing: ['unit', 'lint'], baseTip: 'base1', ...over }),
     'owner/project#6': view(6),
     'owner/project#7': view(7, { isDraft: true, checks: { total: 1, fail: 1, pending: 0, state: 'fail' }, failing: ['unit'] }),
   } }));
@@ -654,6 +654,18 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
 
   await wrote(board);
   assert.equal(runs.length, 1, 'each red head gets one run');
+
+  // docs/adr/2026-12-22-0025-a-fix-run-that-pushed-nothing-holds-the-next-until-the-base-moves.md
+  assert.deepEqual(read('items.json').items[0].ci_ran, { head: '5'.repeat(40), base: 'base1' });
+  process.kill(runs[0].pid, 'SIGKILL');
+  fs.writeFileSync(path.join(data, 'agents', 'F1.json'), JSON.stringify({ ...read('agents/F1.json'), done: new Date().toISOString() }));
+  write({ failing: ['unit', 'lint', 'e2e'] });
+  await wrote(board);
+  assert.equal(runs.length, 1, 'a run that pushed nothing holds the next, though another check fails');
+  write({ failing: ['unit', 'lint', 'e2e'], baseTip: 'base2' });
+  await wrote(board);
+  assert.equal(runs.length, 2, "the PR's base moved");
+  assert.deepEqual(read('items.json').items[0].ci_ran, { head: '5'.repeat(40), base: 'base2' });
 });
 
 // docs/adr/2026-11-04-2230-a-lander-the-pause-stopped-starts-again.md

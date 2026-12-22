@@ -6,26 +6,37 @@ import { routeRecord } from '../hub/routes.mjs';
 // For built items: the open work cards whose open PR has red CI and no builder on it (a card reading Fix the failing CI
 // in In Review), not blocked and with no reply of the owner's unanswered, each keyed on the PR's head and its failing
 // checks ({key: fix} in sent is the run already started for it, so a head is fixed once). The checks a verified fix run
-// excused on that head (redCI.excused) are left out of the key, and a PR failing only those gets no run.
-// → [{key, pr, branch, failing, fix}]
+// excused on that head (redCI.excused) are left out of the key, and a PR failing only those gets no run. Nor does one
+// whose last run pushed nothing, until its base moves (redCI.held).
+// → [{key, pr, branch, failing, fix, ran: the item's ci_ran once the run starts}]
 const fixOf = ({ head, failing }) => `${head ?? ''}:${failing.join(',')}`;
 export function fixesDue(items, sent) {
-  return items.filter((i) => i.kind === 'work' && i.redCI && !i.blocked && i.lane !== 'done').flatMap((i) => {
-    const failing = [...new Set(i.redCI.failing)].filter((c) => !i.redCI.excused.includes(c));
+  return items.filter((i) => i.kind === 'work' && i.redCI && !i.redCI.held && !i.blocked && i.lane !== 'done').flatMap((i) => {
+    const { pr, head, branch, base, excused } = i.redCI;
+    const failing = i.redCI.failing.filter((c) => !excused.includes(c));
     if (i.redCI.failing.length && !failing.length) return [];
-    const fix = fixOf({ head: i.redCI.head, failing });
-    return routeRecord(sent, i.key) === fix ? [] : [{ key: i.key, pr: i.redCI.pr, branch: i.redCI.branch, failing, fix }];
+    const fix = fixOf({ head, failing });
+    return routeRecord(sent, i.key) === fix ? [] : [{ key: i.key, pr, branch, failing, fix, ran: { head, base } }];
   });
 }
 
-// A ready PR's red CI on a card: the checks excused on its head (excuseChecks below), and its Next. A PR failing only
-// those reads them, for the owner to read (info), since no fix run starts for them
-// (docs/adr/2026-12-10-1900-a-pr-failing-only-excused-checks-reads-them-in-blue.md). → {excused, next, info}
+// A ready PR's red CI on a card: its Next, and ci, the card's redCI but for the PR's number: the PR's head, branch, base's
+// tip and failing checks, the checks excused on its head (excuseChecks below), and whether its last fix run holds the
+// next (held): the PR's head and its base's tip are still those the run started on (item.ci_ran), so the run pushed
+// nothing (docs/adr/2026-12-22-0025-a-fix-run-that-pushed-nothing-holds-the-next-until-the-base-moves.md). No fix run
+// starts on a held PR or one failing only excused checks, so its Next says which, for the owner to read (info), the
+// excused checks first (docs/adr/2026-12-10-1900-a-pr-failing-only-excused-checks-reads-them-in-blue.md).
+// → {ci, next, info}
 export function redOf(item, pr) {
-  const excused = item.ci_excused && item.ci_excused.head === pr.headRefOid ? item.ci_excused.checks : [];
+  const head = pr.headRefOid || null;
+  const base = pr.baseTip || null;
+  const excused = item.ci_excused && item.ci_excused.head === head ? item.ci_excused.checks : [];
+  const held = base !== null && item.ci_ran?.head === head && item.ci_ran.base === base;
   const failing = [...new Set(pr.failing || [])].sort();
-  const info = failing.length > 0 && failing.every((c) => excused.includes(c));
-  return { excused, info, next: info ? `CI fails only on checks this change didn't cause: ${failing.join(', ')}` : 'Fix the failing CI' };
+  const names = failing.join(', ');
+  const wait = failing.length > 0 && failing.every((c) => excused.includes(c)) ? `CI fails only on checks this change didn't cause: ${names}`
+    : held ? `CI still fails after a fix run that changed nothing: ${names}; the next waits for ${pr.baseRefName} to move` : null;
+  return { ci: { head, branch: pr.headRefName || null, base, failing, excused, held }, info: wait !== null, next: wait ?? 'Fix the failing CI' };
 }
 
 // When the orchestrator verifies a card's fix run (item.fix_run {fix: '<head>:<checks>', failing}, runs.mjs startFix), the

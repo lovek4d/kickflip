@@ -222,11 +222,11 @@ export async function fetchPR({ repo, pr, since, comments = true, login = undefi
 // so each PR brings its last 50 comments, reviews and review threads of 20 comments, and reportOf filters them by time.
 const AUTHOR = 'author { __typename login }';
 // Title, size and whether anyone approved are for the PR's Slack link and its reactions; url, merge
-// time, branch, update time and each reviewer's latest state are for the board's badges
+// time, branch, update time and each reviewer's latest state are for the board's badges, and its base and its tip for its fix runs
 // (docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md). Each inline comment's review folds it into that review's one wait
 // ([A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)).
 // The PR's author is for review-requests.mjs, which never asks them.
-const PR_QUERY_FIELDS = `state isDraft reviewDecision mergeable mergeStateStatus headRefOid title additions deletions changedFiles url mergedAt headRefName updatedAt ${AUTHOR}`
+const PR_QUERY_FIELDS = `state isDraft reviewDecision mergeable mergeStateStatus headRefOid title additions deletions changedFiles url mergedAt headRefName baseRefName baseRef { target { oid } } updatedAt ${AUTHOR}`
   + ` latestReviews(first: 50) { nodes { state ${AUTHOR} } }`
   + ' commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 50) { nodes { __typename ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } } ... on StatusContext { context state createdAt } } } } } } }'
   + ` comments(last: 50) { nodes { databaseId ${AUTHOR} createdAt body url } }`
@@ -416,7 +416,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], log
         title: p.title ?? null, additions: p.additions ?? null, deletions: p.deletions ?? null, changedFiles: p.changedFiles ?? null,
         author: user(p.author)?.login ?? null,
         approved: (p.latestReviews?.nodes ?? []).some((r) => r.state === 'APPROVED' && r.author?.__typename !== 'Bot'),
-        url: p.url ?? null, mergedAt: p.mergedAt ?? null, headRefName: p.headRefName ?? null, updatedAt: p.updatedAt ?? null,
+        url: p.url ?? null, mergedAt: p.mergedAt ?? null, headRefName: p.headRefName ?? null, baseRefName: p.baseRefName ?? null, baseTip: p.baseRef?.target?.oid ?? null, updatedAt: p.updatedAt ?? null,
         reviews: Object.fromEntries((p.latestReviews?.nodes ?? []).filter((r) => r.author?.login).map((r) => [r.author.login, r.state])) },
       issueComments: (p.comments?.nodes ?? []).map(comment),
       reviewComments,
@@ -449,7 +449,7 @@ export function reportOf({ view, issueComments, reviewComments, reviews }, { pr,
     approved: Boolean(view.approved),
     // The board's badges (fetchPRs; a REST fetchPR view has none but the CI and the full head).
     url: view.url ?? null, mergedAt: view.mergedAt ?? null, headRefName: view.headRefName ?? null, headRefOid: view.headRefOid ?? null,
-    updatedAt: view.updatedAt ?? null, checks: checksOf(checks), reviews: view.reviews ?? {},
+    baseRefName: view.baseRefName ?? null, baseTip: view.baseTip ?? null, updatedAt: view.updatedAt ?? null, checks: checksOf(checks), reviews: view.reviews ?? {},
   };
 }
 

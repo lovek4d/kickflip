@@ -71,6 +71,8 @@ export function summarize(out) {
     // What a board's badges draw, which boards read from here (board/snapshot.mjs readSnapshot,
     // docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md)
     url: out.url ?? null, mergedAt: out.mergedAt ?? null, headRefName: out.headRefName ?? null, headRefOid: out.headRefOid ?? null,
+    // The base branch and its newest commit, which a board's fix runs wait on (board/ci-fix.mjs redOf)
+    baseRefName: out.baseRefName ?? null, baseTip: out.baseTip ?? null,
     updatedAt: out.updatedAt ?? null, checks: out.checks ?? null, reviews: out.reviews ?? {},
   };
 }

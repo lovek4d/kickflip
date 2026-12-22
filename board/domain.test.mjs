@@ -3870,7 +3870,7 @@ test("a land's second test try says so on the card and why, with its builder's r
 test('fixesDue lists each card whose ready PR has red CI and no builder, once per head and failing checks', () => {
   const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', checks: { state: 'fail' }, failing: ['lint', 'unit'], ...extra });
   const items = (p, extra = {}) => board({ pr: p, ...extra }).items;
-  assert.deepEqual(fixesDue(items(red()), {}), [{ key: 'w/A1', pr: 7, branch: 'feat-a', failing: ['lint', 'unit'], fix: 'aaaaaaaaaa:lint,unit' }]);
+  assert.deepEqual(fixesDue(items(red()), {}), [{ key: 'w/A1', pr: 7, branch: 'feat-a', failing: ['lint', 'unit'], fix: 'aaaaaaaaaa:lint,unit', ran: { head: 'aaaaaaaaaa', base: null } }]);
   assert.deepEqual(fixesDue(items(red()), { 'w/A1': 'aaaaaaaaaa:lint,unit' }), [], 'one run per head and failing set');
   assert.deepEqual(fixesDue(items(red({ headRefOid: 'bbbbbbbbbb' })), { 'w/A1': 'aaaaaaaaaa:lint,unit' }).map((d) => d.fix), ['bbbbbbbbbb:lint,unit'], 'a new head gone red again');
   assert.deepEqual(fixesDue(items(red({ failing: ['e2e'] })), { 'w/A1': 'aaaaaaaaaa:lint,unit' }).map((d) => d.fix), ['aaaaaaaaaa:e2e'], 'another check failing');
@@ -3897,6 +3897,34 @@ test("fixesDue leaves out the checks a verified fix run excused on the PR's head
   assert.deepEqual(due(red({ failing: ['format', 'unit'] })).map((d) => [d.fix, d.failing]), [['aaaaaaaaaa:unit', ['unit']]], 'another check failing is keyed without the excused one');
   assert.deepEqual(due(red({ failing: ['format', 'unit'] }), { 'w/A1': 'aaaaaaaaaa:unit' }), [], 'and runs once for it');
   assert.deepEqual(due(red({ headRefOid: 'bbbbbbbbbb' }), { 'w/A1': 'aaaaaaaaaa:format' }).map((d) => d.fix), ['bbbbbbbbbb:format'], 'a new head starts one');
+});
+
+// docs/adr/2026-12-22-0025-a-fix-run-that-pushed-nothing-holds-the-next-until-the-base-moves.md
+test("fixesDue holds a card whose last fix run left the PR's head as it was, until its base moves or the branch gets a commit", () => {
+  const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', baseTip: 'base1', checks: { state: 'fail' }, failing: ['lint', 'unit'], ...extra });
+  const sent = { 'w/A1': 'aaaaaaaaaa:lint' };
+  const due = (p, item = { ci_ran: { head: 'aaaaaaaaaa', base: 'base1' } }) => fixesDue(board({ pr: p, item }).items, sent).map((d) => [d.fix, d.ran]);
+  assert.deepEqual(due(red()), [], 'another check failing on the same head and base');
+  assert.deepEqual(due(red({ baseTip: 'base2' })), [['aaaaaaaaaa:lint,unit', { head: 'aaaaaaaaaa', base: 'base2' }]], 'the base moved');
+  assert.deepEqual(due(red({ headRefOid: 'bbbbbbbbbb' })), [['bbbbbbbbbb:lint,unit', { head: 'bbbbbbbbbb', base: 'base1' }]], 'a commit or a rebase on the branch');
+  assert.deepEqual(due(red({ baseTip: 'base2', failing: ['lint'] })), [], 'the base moving repeats no run for the same head and checks');
+  assert.deepEqual(due(red(), {}).map(([fix]) => fix), ['aaaaaaaaaa:lint,unit'], 'no run has started');
+  assert.deepEqual(due(red({ baseTip: null }), { ci_ran: { head: 'aaaaaaaaaa', base: null } }).map(([fix]) => fix), ['aaaaaaaaaa:lint,unit'], "a base the hub hasn't read holds nothing");
+});
+
+test("a held card's blue Next names its failing checks and the branch it waits for, unless every one is excused", () => {
+  const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', baseRefName: 'develop', baseTip: 'base1', checks: { state: 'fail' }, failing: ['unit', 'lint'], ...extra });
+  const look = (p, item) => {
+    const c = board({ pr: p, item: { ci_ran: { head: 'aaaaaaaaaa', base: 'base1' }, ...item } }).items.find((i) => i.key === 'w/A1');
+    return [c.next, c.nextInfo];
+  };
+  const excused = (...checks) => ({ ci_excused: { head: 'aaaaaaaaaa', checks } });
+  const held = ['CI still fails after a fix run that changed nothing: lint, unit; the next waits for develop to move', true];
+  assert.deepEqual(look(red()), held);
+  assert.deepEqual(look(red(), excused('lint')), held, 'one of them excused');
+  assert.deepEqual(look(red(), excused('lint', 'unit')), ["CI fails only on checks this change didn't cause: lint, unit", true]);
+  assert.deepEqual(look(red({ baseTip: 'base2' })), ['Fix the failing CI', false], 'the base moved');
+  assert.deepEqual(look(red({ headRefOid: 'bbbbbbbbbb' })), ['Fix the failing CI', false], 'the branch got a commit');
 });
 
 test("a PR failing only checks excused on its head reads them as its blue Next, not Fix the failing CI", () => {

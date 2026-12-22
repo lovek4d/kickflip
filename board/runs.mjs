@@ -665,7 +665,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 // Each card due a fix run (ci-fix.mjs fixesDue) gets one (startFix), once per red head and failing set, recorded in
 // fixes.json. A start that fails leaves a thread line and keeps its entry, so it isn't retried until the PR's head or
-// its failing checks change. The run is the card's builder after that, tracked and relaunched as any build is.
+// its failing checks change. The run is then tracked as any build is.
 async function launchFixes(site, due, io, pass) {
   if (!due.length) return;
   const file = fileOf(site, FIXES);
@@ -1316,28 +1316,28 @@ async function endRebaseRun(site, key) {
   await writeJSON(source.file, itemFile);
 }
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-// The board server's fix run on a card whose open PR has red CI ({pr, fix, failing}, ci-fix.mjs fixesDue): the card's
-// main builder record opens dispatched 'hub', labelled Fix CI, in the worktree its last build kept, else the one worktree
-// makes from the PR's branch, and the card records fix_run {pr, fix, failing, at} until the run pushes or another build
-// starts. → {key, kind, model, worktree}, as startTappedBuild's
-async function startFix(site, key, { pr, fix, failing }, worktree) {
+// The board server's fix run on a card whose open PR has red CI (due, of ci-fix.mjs fixesDue): the card's main builder
+// record opens dispatched 'hub', labelled Fix CI, in its last build's worktree, else the one worktree makes from the PR's
+// branch. The card keeps fix_run until the run pushes or another build starts, and ci_ran unless the start fails.
+// → {key, kind, model, worktree}, as startTappedBuild's
+async function startFix(site, key, { pr, fix, failing, ran }, worktree) {
   const { source, itemFile, item } = await loadItem(site, key);
   item.fix_run = { pr, fix, failing, at: new Date().toISOString() };
+  item.ci_ran = ran;
   await writeJSON(source.file, itemFile);
   try {
     const started = await startBuilder(site, key, { kind: 'build', label: FIX_LABEL, dispatch: 'hub', ownWorktree: worktree });
     return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };
   } catch (e) {
-    await endFixRun(site, key);
+    await endFixRun(site, key, ['fix_run', 'ci_ran']);
     throw e;
   }
 }
-// The label a fix run's builder record carries.
 export const FIX_LABEL = 'Fix CI';
-export async function endFixRun(site, key) {
+export async function endFixRun(site, key, fields = ['fix_run']) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (!item.fix_run) return;
-  delete item.fix_run;
+  for (const f of fields) delete item[f];
   await writeJSON(source.file, itemFile);
 }
 // A push to the card's open PR: from a rebase run (rebase_run), recorded in rebased [{from, to, base, replayed, at}], the
