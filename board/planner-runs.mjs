@@ -1,15 +1,18 @@
-// A planner's run record on its card (a grill, prototype, research, visual agent or reviewer), apart from the launch
+// A planner's run record on its card (a grill, prototype, research, visual agent, reviewer or skill), apart from the launch
 // passes and the builds' records (runs.mjs): the board server's start of one, as the card's work on its main record or
 // beside that work on its own, its stop, and the close of one whose process is gone.
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { appendStatus, loadItem, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
-import { ANSWER, beside, besideAgent, plans, PLANNER_PHASE, RESEARCH, REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { appendStatus, cardName, loadItem, parseKey, readThreadLog, shownCard, threadFile } from './cards.mjs';
+import { ANSWER, beside, besideAgent, plans, PLANNER_PHASE, RESEARCH, REVIEWER, SKILL, VISUAL } from './agent-kinds.mjs';
+import { fail } from './checks.mjs';
+import { orchestratorDid } from './domain.mjs';
 import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { stopRuns } from './headless.mjs';
 import { ranFor } from './hub-lines.mjs';
-import { briefOn, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
-import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, startBuilder } from './runs.mjs';
+import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
+import { abandonPlanner, builderFile, builderFiles, closeRecord, pidLines, readRecord, startBuilder } from './runs.mjs';
 
 // What a start hands the launch of the owner's request on the briefs entry: a prototype's asks, or the one ask's words.
 const askedOf = (kind, entry) => (kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.ask);
@@ -38,8 +41,8 @@ export async function startPlanner(site, key, kind, kept = null) {
 // oldest written brief of its kind: its own record, agent <kind>-<the brief's time in ms>, opens dispatched 'hub' beside
 // any other agent on the card, and the brief moves onto it. A grill's, prototype's or research's is marked beside, since
 // its kind doesn't say so. A reviewer reviews the diff while the card's newest worktree is on disk, else the plan, and
-// its record keeps which as target. → {key, kind, model, agent, brief, target?, ...its ask or asks}, or null while one of
-// its kind runs on the card; a card with no brief of the kind is refused.
+// its record keeps which as target. A skill's names it. → {key, kind, model, agent, brief, target?, skill?, ...its ask or
+// asks}, or null while one of its kind runs on the card; a card with no brief of the kind is refused.
 export async function startBeside(site, key, kind) {
   const { source } = await loadItem(site, key);
   const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
@@ -50,7 +53,7 @@ export async function startBeside(site, key, kind) {
   const target = kind === REVIEWER ? (worktree && existsSync(worktree) ? 'diff' : 'plan') : undefined;
   const started = await startBuilder(site, key, { kind, agent, dispatch: 'hub', brief: waiting, target, ownRecord: !beside({ kind }) });
   await dropBrief(site, key, kind);
-  return { key, kind, model: started.model, agent, brief: waiting.brief, ...(target ? { target } : {}), ...askedOf(kind, waiting) };
+  return { key, kind, model: started.model, agent, brief: waiting.brief, ...(target ? { target } : {}), ...(kind === SKILL ? { skill: waiting.skill } : {}), ...askedOf(kind, waiting) };
 }
 export const startVisual = (site, key) => startBeside(site, key, VISUAL);
 export const startReviewer = (site, key) => startBeside(site, key, REVIEWER);
@@ -72,13 +75,40 @@ export async function restoreHeldBeside(site, key) {
 // since started.
 const postedSince = async (site, key, started, kinds) => (await readThreadLog(threadFile(site, key))).some((m) => kinds.includes(m.kind) && String(m.ts) >= started);
 
+// Whether the skill that started then gave the owner anything on the card: its answer, a page, or a question it asked.
+const skillAnswered = async (site, key, started) => await postedSince(site, key, started, [ANSWER, VISUAL])
+  || (await cardQuestions(site, key)).asked.some((q) => String(q.asked_at) >= started);
+
+// `builder stop --skill`: the owner's skill running on the card stops with every process under it (headless.mjs stopRuns,
+// or stop) and its record closes, and whatever else runs there goes on. → {lines}
+/**
+ * @param {string} site
+ * @param {string} key
+ * @param {{ps?: any, grace?: number, stop?: (leaders: number[], runner: {ps?: any, grace?: number}) => Promise<any>}} [runner]
+ */
+export async function stopSkill(site, key, { ps, grace, stop = stopRuns } = {}) {
+  const { source } = await loadItem(site, key);
+  for (const file of await builderFiles(source.dir, parseKey(key).id)) {
+    const record = await readRecord(file);
+    if (record?.kind !== SKILL || !record.started || record.done) continue;
+    // Closed first, so the pass that finds its process gone writes no line of its own.
+    await closeRecord(site, key, { agent: besideAgent(SKILL, record.brief.brief) });
+    const processes = record.session?.pid ? await stop([record.session.pid], { ps, grace }) : [];
+    const words = orchestratorDid(`/${record.brief.skill}`, 'stopped');
+    await appendStatus(site, key, 'run-stopped', { words });
+    return { lines: [`${await cardName(site, key)}: ${words}`, ...pidLines(processes)] };
+  }
+  return fail(`${await cardName(site, key)} has no skill running`);
+}
+
 // A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open for
 // it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
 // prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A research
 // planner asks nothing: once its report is on the thread (its written answer or a page, since it started) its card goes back to
 // discussing, and with none it is the fault
 // (docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md). A planner beside the card's work reads
-// and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs runWaits).
+// and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs runWaits). A skill's waits on
+// nobody, as its answer is the owner's, and one that gave none says so in the thread.
 // → {file, lines}
 export async function stopPlanner(site, key, flags) {
   const record = await readRecord(await builderFile(site, key, undefined, flags.agent));
@@ -91,6 +121,7 @@ export async function stopPlanner(site, key, flags) {
     const { line } = await appendStatus(site, key, 'visual-unplaced', {});
     return { file, lines: [line.text] };
   }
+  if (kind === SKILL) return { file, lines: record.done || await skillAnswered(site, key, record.started) ? [] : [(await appendStatus(site, key, 'skill-unanswered', { skill: record.brief.skill })).line.text] };
   if (record && beside(record)) return { file, lines: [] };
   const { item } = await loadItem(site, key);
   const { phase, gates } = item;
@@ -135,7 +166,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
         continue;
       }
       const failed = failure(record);
-      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === VISUAL ? 'visual agent' : record.kind, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
+      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === VISUAL ? 'visual agent' : record.kind === SKILL ? `/${record.brief.skill}` : record.kind, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
       else await stopPlanner(site, key, { agent });
       closed.push({ key, kind: record.kind, failed });
     }

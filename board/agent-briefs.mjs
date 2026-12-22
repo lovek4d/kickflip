@@ -23,10 +23,10 @@ const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // a draft.
 const DRAFT = 'a draft .md of your own outside the board\'s data folder (such as in /tmp)';
 const notesCommand = (b, key, heading) => `\`${b} item notes ${key} --heading "${heading}" --file <draft.md>\``;
-const ORCHESTRATORS_RULES = "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:";
-const ruleLines = (rules, heading = 'Rules from the hub and this board:') => (rules.length ? [heading, ...rules.map((r) => `- ${r}`), ''] : []);
+export const ORCHESTRATORS_RULES = "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:";
+export const ruleLines = (rules, heading = 'Rules from the hub and this board:') => (rules.length ? [heading, ...rules.map((r) => `- ${r}`), ''] : []);
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md: the cards the card links (briefFacts' links).
-const linkLines = (links) => (links.length ? [
+export const linkLines = (links) => (links.length ? [
   "Related tasks: read their notes for context; don't build their scope.",
   ...links.map((l) => `- ${l.ref} "${l.title}" (${l.relation}, ${l.lane}): ${l.notes ? `notes ${l.notes}` : 'no notes'}, thread ${l.thread}`),
   '',
@@ -34,14 +34,14 @@ const linkLines = (links) => (links.length ? [
 // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: any agent asks another board
 // when its own repo doesn't explain why.
 // docs/adr/2026-11-17-1940-a-question-and-its-options-stand-alone.md: said in each brief of a planner that writes questions.
-const STANDALONE = "A question stands alone: its context and each option's label and detail are answerable as they stand, with no code or label defined elsewhere (L1, take B, finding 3) unless the option says what each one is. A question about something a visual or prototype shows carries that page as its url, which the sheet links; the page gives detail, never the meaning. question add refuses a code-only option label and a context that names the card's visual or prototype with no url. A question about changing behaviour that exists today includes one option with existing: true, the current logic unchanged, worded as what happens now (it can also be recommended); a question about something with no current behaviour, such as a new feature's choice, has none, and question add refuses a second.";
+export const STANDALONE = "A question stands alone: its context and each option's label and detail are answerable as they stand, with no code or label defined elsewhere (L1, take B, finding 3) unless the option says what each one is. A question about something a visual or prototype shows carries that page as its url, which the sheet links; the page gives detail, never the meaning. question add refuses a code-only option label and a context that names the card's visual or prototype with no url. A question about changing behaviour that exists today includes one option with existing: true, the current logic unchanged, worded as what happens now (it can also be recommended); a question about something with no current behaviour, such as a new feature's choice, has none, and question add refuses a second.";
 // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: said in each brief whose agent
 // writes words on the board.
-const REFS = "Your words on the board (questions, notes, thread lines) name a PR, issue or Linear ticket only as {ref1}, {ref2} …, each with a --ref '{\"type\":\"pr\"|\"issue\"|\"linear\",\"project\":\"owner/repo\"|\"ENG\",\"id\":12}' in that order; a bare #12, repo#12 or owner/repo#12 is refused. Task keys stay T-12.";
+export const REFS = "Your words on the board (questions, notes, thread lines) name a PR, issue or Linear ticket only as {ref1}, {ref2} …, each with a --ref '{\"type\":\"pr\"|\"issue\"|\"linear\",\"project\":\"owner/repo\"|\"ENG\",\"id\":12}' in that order; a bare #12, repo#12 or owner/repo#12 is refused. Task keys stay T-12.";
 const askBoardLine =(b, key) => `When this repo doesn't explain why something is the way it is and another board in the hub owns that part, ask that board's orchestrator with \`${b} ask <route> "<question>" --from ${key}\` and carry on; \`${b} boards\` lists the boards. \`${b} asks\` prints its answer, and \`${b} asks --wait\` waits for it.`;
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md: the thread is the owner's record,
 // read with item thread; the notes hold the orchestrator's and planners' decisions and never quote it.
-const threadCommand = (b, key) => `\`${b} item thread ${key}\``;
+export const threadCommand = (b, key) => `\`${b} item thread ${key}\``;
 // The glossary a brief tells its agent to read: the one at base's root, CONTEXT.md in a repo with none.
 const glossaryName = (repo, base) => glossaryOf(repo, base) ?? 'CONTEXT.md';
 const threadLine = (b, key) => `The task's thread is the owner's record: ${threadCommand(b, key)} prints it in order, the owner's messages (who: love), their Start and Reply words, their answers, and the board's and agents' lines. Read it first, and live; the notes never quote it.`;
@@ -269,7 +269,7 @@ export function researchBrief({ route, key, ref, title, notes, agent = 'main', r
     `5. Write the answer in markdown, the conclusion first, then its evidence, in ${DRAFT}, and post it with ${answerCommand(b, key)}, which puts it whole in the thread as your own message. ${REFS} Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, never with pages of prose, and place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault visual add names.`,
     `6. Record the findings in the task's notes: write them in ${DRAFT}, then run ${notesCommand(b, key, 'Research (<MM/DD>)')}, which appends them as a section. The notes file is read-only; never write into it. Notes hold what you found and what it means for the code, never quotes of the owner's words, so a build from them later stands on its own.`,
     `7. Ask no questions and no Start${own ? '.' : ': once the answer is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or taps Start to build from it.'}`,
-    // A /research ask's question is its brief already.
+    // A research ask's question is its brief already.
     ...(text && text !== brief?.text ? [`   The owner asked, writing: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     '',

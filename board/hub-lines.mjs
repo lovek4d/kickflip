@@ -290,6 +290,8 @@ export const HUB_LINES = {
   'tool-denied': { mark: FAULT, fault: true, whole: true, detail: ({ tool, input, reason }) => `${deniedCall(tool, input)}\n\n${reason}`, text: () => 'Auto mode denied action' },
   'planner-unasked': { mark: FAULT, fault: true, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
   'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
+  // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
+  'skill-unanswered': { mark: FAULT, fault: true, detail: ({ skill }) => skill, text: ({ skill }) => fit(`/${skill} ended without an answer`, ''), longest: { skill: 'x'.repeat(40) } },
   // docs/adr/2026-12-07-1500-a-run-that-dies-mid-work-reads-ended-early-and-its-row-waits-on-the-orchestrator.md
   // A planner run that started and then died (runs.mjs closeGonePlanners), after the time it ran (ranFor); its row reads failed.
   'planner-ended': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, after, error }) => fit(`${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `, error), longest: { kind: 'visual agent', after: '99 h 59 m' } },

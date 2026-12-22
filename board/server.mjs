@@ -113,8 +113,7 @@
 //                                with since: <n>, which isn't recorded, that board is a patch since n as ?since= gives;
 //                                ?board=0, as the hub posts, answers with no board; x-kickflip-board of another folder: 421
 //                                ask, item-message and owner-answer may carry files: [upload]
-//                                ask may carry request: 'prototype', 'grill', 'visual' or 'reviewer', the New task box's Prototype,
-//                                Grill, Visual or Review: its filed card owes that kind's brief, with the task's text and files.
+//                                ask may carry request, a brief kind (ui-requests.js REQUESTS): its filed card owes that brief.
 //                                item-message may carry intent: 'reply' or 'build', a Todo card's Reply or Start.
 //                                any kind may carry sendId, the page's id for a reply-box tap: one the board holds
 //                                (recordedSend) answers 200 with the recorded event's id (null for a thread line) and
@@ -135,32 +134,25 @@
 //                                line per answer, appended in one write with each answer's side effects → {ids, board};
 //                                an answer naming no question in owner.json, or none at all, → 400 {error} and nothing
 //                                recorded (docs/adr/2026-11-03-1519-send-records-every-ready-answer-in-one-request.md).
-//                                prototype-request {key?, text?, files?, question?, note?, choice?} and grill-more {key, text?, files?, question?, note?, choice?}
-//                                ask for prototypes or a grill of a card, with the owner's text, or of one question,
-//                                with its note and pick; a question's request takes it off the owner's open questions
-//                                at once, reading requested until a question naming it in round_of (a prototype's) or
-//                                the grill's next questions resolve it (domain.mjs ownerQuestion), and a question's
-//                                visual or review request resolves it (questions.mjs settleRequested;
+//                                prototype-request, grill-more, visual-request, review-request and research-request
+//                                {key, text?, files?, question?, note?, choice?} ask for that of a card, with the owner's
+//                                text, or of one question, with its note and pick. A question's prototype or grill takes
+//                                it off the owner's open questions at once, reading requested until a question naming it
+//                                in round_of or the grill's next questions resolve it (domain.mjs ownerQuestion); any
+//                                other resolves it (questions.mjs settleRequested;
 //                                docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
 //                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
 //                                PROTOTYPE_WAIT with no prototype agent running on the card (prototype-waits.mjs).
-//                                Either one owes the orchestrator's brief for its planner, an orchestrator
-//                                wait, and first moves a discussing or ready Todo card to grilling or
-//                                prototyping (questions.mjs planAgain).
-//                                visual-request {key, text?, files?, question?, note?, choice?} asks for a visual, of one question too: it owes the orchestrator's
-//                                visual brief, the card's phase as it is. Once the orchestrator writes a brief (item
-//                                brief), the server launches its agent, a Todo card's planner once no build or planner
+//                                Each owes the orchestrator's brief for its agent, an orchestrator wait, and a grill,
+//                                prototype or research first moves a discussing or ready Todo card to its phase
+//                                (questions.mjs planAgain). Once the orchestrator writes the brief (item
+//                                brief), the server launches the agent, a Todo card's planner once no build or planner
 //                                runs on it, any other beside the build once none of its kind runs there
 //                                (runs.mjs tick; docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md)
-//                                review-request {key, text?, files?} is /review in a task's thread: it owes the orchestrator's
-//                                reviewer brief on any open card, and once written the server launches a reviewer beside
-//                                any other agent once no other reviewer runs there
-//                                (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md)
-//                                research-request {key, text?, files?} is /research in a task's thread: it owes the
-//                                orchestrator's research brief and moves a discussing or ready Todo card to
-//                                researching (questions.mjs planAgain;
-//                                docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md)
+//                                skill-run {key, skill, text?, files?} runs a skill of GET /api/skills beside the card's
+//                                work (skills.mjs), as an ask's skill does on its card; another name → 400, and any
+//                                event naming one with no sign-in → 401
 //                                reask-request {key?, question} asks the session to ask a resolved question again from the
 //                                card's current notes; one naming a question that isn't resolved → 400 {error}. The
 //                                question reads reask until question add names it in reask_of (domain.mjs ownerQuestion)
@@ -436,6 +428,7 @@ import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
+import { listSkills, oweSkill, probeSkills, refuseSkill } from './skills.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
 // The taps a board copied under another HOME refuses: Build, Merge and Run (startServer's copy).
@@ -1002,6 +995,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         id = null;
       }
       else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask);
+      else if (effect.do === 'skill') await oweSkill(here, key, effect.ask);
       else if (effect.do === 'settle') await settleRequested(here, kind, body);
       else if (effect.do === 'moveLand') moveQueuedLand(here, key, effect.first ? now().toISOString() : null);
       else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });
@@ -1107,7 +1101,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const body = await readBody(req, 512 * 1024);
         const kind = String(body.kind || 'message').slice(0, 64);
         delete body.kind;
-        if (!owner && ownerKind(kind, body)) return refuse(req, res, 'signed-out');
+        if (!owner && (ownerKind(kind, body) || body.skill !== undefined)) return refuse(req, res, 'signed-out');
         // A Start with no sign-in is dropped: the ask is a plain New task.
         if (!owner && kind === 'ask' && body.quick && !(await implementOnRecord(body))) delete body.quick;
         // The version of the board the page holds, so the answer's board is a patch from it.
@@ -1128,6 +1122,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         try {
           const recorded = await recordedSend(sendId ?? body.answers?.[0]?.sendId, String(body.key || ''));
           if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
+          if (kind === 'skill-run' || body.skill !== undefined) {
+            try { await refuseSkill(here, body.skill); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+          }
           // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
           // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
           if (COPY_TAPS.includes(kind)) { const copied = await copy(); if (copied) return json(res, 409, { error: copied }); }
@@ -1241,6 +1238,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
           return json(res, 200, { id, board: await answerBoard(req, since) });
         } finally { release?.(); }
+      }
+      if (p === '/api/skills') {
+        const copied = await copy();
+        if (copied) return json(res, 409, { error: copied });
+        try { return json(res, 200, { skills: await listSkills(here, { probe: () => probeSkills(builderRepo(here).lands.dir) }) }); }
+        catch (e) { return json(res, 409, { error: e.message }); }
       }
       if (p === '/api/rules' && req.method === 'GET') return json(res, 200, { board: await readBoardRules(here), hub: readHubRules() });
       if (p === '/api/rules' && req.method === 'POST') {

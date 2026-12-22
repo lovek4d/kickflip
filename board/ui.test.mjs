@@ -1082,14 +1082,16 @@ test('an open question has its Prototype on and nothing locked, a resolved one h
   // docs/adr/2026-12-05-2345-a-drafted-text-box-holds-20000-characters.md
   assert.match(card, /<textarea class="note"[^>]* maxlength="20000"/);
   assert.ok(card.includes(`<div class="note-tools"><div class="pending-files" data-files></div>${ui.requestRow('q:q1', { protoLabel: 'Ask for a prototype instead' })}</div>`));
-  assert.deepEqual([...ui.requestRow('q:q1').matchAll(/data-(proto|grill|visual|review|attach)/g)].map((m) => m[1]), ['grill', 'proto', 'visual', 'review']);
+  assert.deepEqual([...ui.requestRow('q:q1').matchAll(/data-(proto|grill|visual|review|research|attach)/g)].map((m) => m[1]), ['grill', 'proto', 'visual', 'review', 'research']);
   assert.match(ui.requestRow('q:q1'), /^<span class="request-row">/);
   // Each word carries its key hint, ⌥ on a Mac and Alt+ elsewhere (threads.css shows it where there is a keyboard).
   assert.doesNotMatch(ui.requestRow('q:q1'), /data-quick|What's left/);
   // Each word is in its own span that wraps, beside the hint (threads.css .req-word).
   assert.match(ui.requestRow('q:q1'), /<span class="req-word">Grill<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)G<\/span>/);
-  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: Review is the fifth word of every request row, after Visual.
-  assert.match(ui.requestRow('q:q1'),/Review<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)R<\/span>/);
+  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: Review follows Visual in every request row, and Research follows it.
+  assert.match(ui.requestRow('q:q1'), /Research<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)S<\/span>/);
+  assert.equal(ui.requestOf({ hasAttribute: (a) => a === 'data-research' }), 'research');
+  assert.match(ui.requestRow('q:q1'), /Review<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)R<\/span>/);
   assert.equal(ui.requestOf({ hasAttribute: (a) => a === 'data-review' }), 'review');
   // Alt+letter presses its word's button within a scope: not with Ctrl or ⌘, not a button that is disabled or absent.
   const grill = { disabled: false };

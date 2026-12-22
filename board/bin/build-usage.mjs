@@ -82,11 +82,12 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       --text and an open one's stays. builder verified takes it too, replacing the build's. Refused empty, with --dir,
       or on a helper's done
     builder takes --dir <dir> for an item file in <dir>; its records go in <dir>/agents
-  builder stop <file>/<id>   the orchestrator's stop of the task's run the board launched, its headless builder,
+  builder stop <file>/<id> [--skill]   the orchestrator's stop of the task's run the board launched, its headless builder,
       lander or rebase run, with every process under it: the record stays open, marked stopped, so the server
       relaunches nothing and the task stays In Progress reading "build stopped by orchestrator" ("land …" while it
       lands), waiting on the orchestrator; the same words go in its thread. Prints what it stopped, one process a
-      line. Refuses a planner, a builder a session started itself, or none running
+      line. Refuses a planner, a builder a session started itself, or none running. With --skill it stops the /name the
+      owner ran on the task instead and closes its record, leaving a build beside it
   item stall <file>/<id> --reason "<why>"   the orchestrator's flag on a stale task it can't restart: the task stays
       in its lane reading red "stalled", an Action needed "stalled: <why>" with one push, waiting on nobody else; its
       run stops as builder stop stops it (nothing to stop when it is gone), its record stays open and stopped and its

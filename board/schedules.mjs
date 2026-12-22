@@ -6,7 +6,6 @@
 import { fail, text, domId } from './checks.mjs';
 import { fileAsk } from './asks.mjs';
 import { appendEvents, eventId } from './files.mjs';
-import { askIntent } from './requests.mjs';
 import { readBoardJSON, writeBoardJSON } from './settings.mjs';
 
 // The shortest `every`, so a schedule can't flood the board with tasks.
@@ -106,7 +105,7 @@ export async function fireSchedules(site, items, now = new Date()) {
       lines.push(`schedule ${s.id}: skipped, ${s.last} is not Done`);
     } else {
       const id = eventId(now);
-      const data = askIntent({ text: s.text, quick: true, asked: { by: 'schedule', schedule: s.id }, ...(lastCard ? { links: { related: [s.last] } } : {}) });
+      const data = { text: s.text, quick: true, asked: { by: 'schedule', schedule: s.id }, ...(lastCard ? { links: { related: [s.last] } } : {}) };
       const key = await fileAsk(site, id, { id, ts: now.toISOString(), kind: 'ask', data });
       await appendEvents(site, [['ask', data, id]], now);
       Object.assign(update, { last: key, fired_at: now.toISOString(), skipped: undefined });

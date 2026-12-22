@@ -34,10 +34,10 @@
     const label = look.label ? { title, attrs: { ...EXTERNAL, 'aria-label': `${name}: ${title}`, ...dim } } : { title: note || undefined, attrs: { ...EXTERNAL, ...dim } };
     return badge(look.tone, `${esc(name)}${look.mark}`, { href: pr.url, ...label });
   }
-  // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: beside the PR badges, in orange (Claude's
-  // work), how many PR comments wait on the card for a reply; the waits sheet lists each.
+  // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: beside the PR badges,
+  // orange as Claude's work; the waits sheet lists each.
   const commentsChip = (it) => (it.queuedComments ? badge('notice', plural(it.queuedComments, 'comment'), { title: `${plural(it.queuedComments, 'PR comment')} waiting for a reply` }) : '');
-  // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: a Merge-mode Done card's commit, in the PR badge's place: the short sha in mono, purple, linking the commit on GitHub.
+  // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: in the PR badge's place.
   const commitChip = (it) => !it.commit ? '' : badge('merged', `<code>${esc(it.commit.sha)}</code>`, { href: it.commit.url, title: 'Landed commit', attrs: it.commit.url ? EXTERNAL : {} });
   // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
   // The board search's words: what was typed, lowercased, split on spaces. Something matches when every word appears in
@@ -647,9 +647,10 @@
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
       : it.working ? orchestratorStatus(it, links)
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
-    // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row under the status
-    // line, whatever else the card shows: what it reviews and for how long.
+    // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row and a
+    // skill's blue one, under the status line always.
     const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${countedText('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since, links)}</div>` : '';
+    const skill = it.skillRun ? `<div class="line3 sub agent planner">${countedText('', `Running /${it.skillRun.skill}`, it.skillRun.since, links)}</div>` : '';
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     const ownerCheck = it.action?.check;
@@ -657,7 +658,7 @@
       : `<div class="line3 sub check">${linkText(`Checks: ${ownerCheck.words}`, links)}</div>`;
     const tags = tagChips(it);
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
-      ${status}${releaseLine(it.release, links)}${reviewer}${check}${eta}
+      ${status}${releaseLine(it.release, links)}${reviewer}${skill}${check}${eta}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links)}`;
   }

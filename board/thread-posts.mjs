@@ -36,15 +36,15 @@ export async function addVisual(site, key, { file, title }, readsCheck = async (
 }
 
 // docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
-// `answer post <file/id> --file <answer.md>`: words, the markdown answer of the research or reviewer agent running the
+// `answer post <file/id> --text|--file`: words, the markdown answer of the research, reviewer or skill agent running the
 // command on its own card, as one thread message under that agent's name, whole at any length (the page clamps a long one
 // under Show more), with refs, its --ref values.
 export async function postAnswer(site, key, { words, refs }) {
   needSite(site);
   const { run } = actorNow();
   const record = run?.key === key ? await readRecord(await builderFile(site, key, undefined, run.agent)) : null;
-  if (!ANSWERS.includes(record?.kind)) fail("answer post is a research or reviewer agent's own answer on the task it runs on; the orchestrator writes with thread");
-  const answer = text(words, '--file');
+  if (!ANSWERS.includes(record?.kind)) fail("answer post is a research, reviewer or skill agent's own answer on the task it runs on; the orchestrator writes with thread");
+  const answer = text(words, 'the answer in --text or --file');
   refuseLocalPaths([answer], key);
   await refuseQuestionIds(site, [answer]);
   await refuseUnborn(site, answer);

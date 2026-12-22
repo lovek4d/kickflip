@@ -80,22 +80,24 @@ globalThis.BoardNewTask = (function () {
     // and the task goes through the outbox (app-threads.js enqueue), its New strip row reading sending… until the board
     // has it. docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md: the box's files go
     // with the task, uploads still running, and it is sent once every one is up; its row shows them meanwhile.
-    // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md: the Grill, Prototype, Visual and Review under the box send
-    // the task at once with request visual, grill, prototype or reviewer, as /visual, /grill, /prototype or /review in its
-    // text does on either button; a Review's reviewer brief is the orchestrator's next step
-    // (docs/adr/2026-11-19-0930-review-sits-in-every-request-row.md); a request takes the place of Start's quick, as a thread's request takes the place of its intent.
+    // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md: the request row's buttons under the box send
+    // the task at once with their request, its brief kind (ui-requests.js REQUESTS): a Review is a reviewer, whose brief
+    // is the orchestrator's next step (docs/adr/2026-11-19-0930-review-sits-in-every-request-row.md). A request takes the
+    // place of Start's quick, as a thread's request takes the place of its intent, and so does a skill the words start
+    // with (ui.js boxSkill, by B.skills), whose refusal toasts over the open box.
+    const { boxSkill, requestBy, requestOf, typedText, REQUEST_BUTTON } = BoardUI;
+    let toasts = null;
+    const toast = (text) => (toasts ||= BoardToasts.create(sheet)).toast(text);
+    B.atUnmount(() => toasts?.destroy());
     async function sendAsk(button, flag = null) {
+      const skill = flag ? null : await boxSkill(button, $('#askText').value, B.skills, toast);
+      if (skill === undefined || !B.alive()) return;
       $('#askText').blur();
-      const slash = BoardUI.slashOf($('#askText').value);
-      // The ask's request is its brief kind (ui-requests.js REQUESTS): a Review is a reviewer. The board's intake reads
-      // an ask from anywhere else with the same parse (board/requests.mjs askIntent).
-      const asked = flag || slash.flag;
-      const request = asked && BoardUI.requestBy('flag', asked).brief;
-      const text = request ? slash.text : $('#askText').value.trim();
-      const quick = !request && button?.dataset.intent === 'quick';
+      const text = skill ? skill.text : $('#askText').value.trim();
+      const quick = !flag && button.dataset.intent === 'quick';
       const attached = BoardAttach.list('ask', B.site.root).length > 0;
-      if (!text && !attached) return;
-      const fields = request ? { request } : quick ? { quick: true } : null;
+      if (!text && !attached && !skill) return;
+      const fields = flag ? { request: requestBy('flag', flag).brief } : skill ? { skill: skill.skill } : quick ? { quick: true } : null;
       await B.drafts.send('ask', $('#askText'), () => $('#askText'), async () => B.enqueue(undefined, { kind: 'ask', text, ...(attached ? { attached: 'ask' } : {}), ...(fields ? { fields } : {}) }));
       closeSheet();
     }
@@ -104,13 +106,13 @@ globalThis.BoardNewTask = (function () {
       sendAsk(ev.submitter);
     });
     B.on(B.root, 'click', (ev) => {
-      const b = ev.target.closest('#askForm button[data-proto], #askForm button[data-grill], #askForm button[data-visual], #askForm button[data-review]');
-      if (b) sendAsk(null, BoardUI.requestOf(b));
+      const b = ev.target.closest(`#askForm ${REQUEST_BUTTON}`);
+      if (b) sendAsk(null, requestOf(b));
     });
     // X on a New task the board didn't take (app-threads.js) puts its text back in the box, before whatever is typed
     // there, and its files with it, those still in its own box as they are, a failed one still marked, and opens the box.
     B.reopenAsk = (m) => {
-      B.drafts.put('ask', [m.text, $('#askText').value].filter(Boolean).join('\n\n'));
+      B.drafts.put('ask', [typedText({ skill: m.fields?.skill, text: m.text }), $('#askText').value].filter(Boolean).join('\n\n'));
       if (m.uploads) BoardAttach.move(B.sendBox(m), 'ask', B.site.root);
       else BoardAttach.restore('ask', m.files, B.site.root);
       openSheet();

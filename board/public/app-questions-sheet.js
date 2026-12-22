@@ -29,7 +29,7 @@
 // The answer outbox entries in flight, by sendId, so none is sent twice at once.
 const answersInFlight = new Set();
 globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, online, unreachable, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved }) => {
-  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox } = BoardUI;
+  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox, REQUEST_BUTTON } = BoardUI;
   const body = sheet.querySelector('.reader-body');
   let topic = null;
   // The view's timer: a close still playing when the view goes is dropped with it.
@@ -468,7 +468,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     if (ev.target.closest?.('[data-qs="below"]')) { body.querySelector('section.q.q-new')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     const again = ev.target.closest?.('section.q [data-resend], section.q [data-unsend]');
     if (again) { if (again.hasAttribute('data-resend')) retry(again.dataset.resend); else drop(again.dataset.unsend); return; }
-    const request = ev.target.closest?.('section.q [data-proto], section.q [data-grill], section.q [data-visual], section.q [data-review]');
+    const request = ev.target.closest?.(`section.q ${REQUEST_BUTTON}`);
     if (!request || request.disabled) return;
     const q = questionsOf(topic).find((x) => x.id === request.closest('section.q').dataset.q);
     if (q) ask(q, BoardUI.requestOf(request));

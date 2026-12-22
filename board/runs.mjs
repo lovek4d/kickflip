@@ -45,8 +45,9 @@ import path from 'node:path';
 import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
-import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
-import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, VISUAL } from './agent-kinds.mjs';
+import { modelName } from './agent-names.mjs';
+import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
+import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { carriedNews, newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
@@ -1004,10 +1005,9 @@ export async function cardOfWorktree(site, dir) {
   return null;
 }
 
-// The model a planner runs without --model (owner, #111's grill).
-// A visual agent writes one page and should come back fast (owner, gh298-agent). A reviewer hunts for what is wrong,
-// which takes the stronger model.
-const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', [VISUAL]: 'sonnet', [REVIEWER]: 'opus' };
+// A planner's model without --model (owner, #111's grill).
+// A visual agent should be fast (owner, gh298-agent); a reviewer takes a stronger model.
+const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', [VISUAL]: 'sonnet', [REVIEWER]: 'opus', [SKILL]: 'opus' };
 
 // A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
 // Every build start but the owner's tap asks that a Todo card read Ready (ready-gate.mjs).

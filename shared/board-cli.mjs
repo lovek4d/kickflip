@@ -12,12 +12,13 @@ export const boardCli = (route) => `kickflip board --site ${route}`;
 // this host, and the line that tells it the tools are the commands its brief names. --mcp-config takes values until
 // the next flag, so --append-system-prompt, which takes one, comes after it and a positional prompt may follow both.
 // MCP_TOOLS is the prefix of every tool's name. run, for an agent the board launched, is its run {key, agent, label},
-// which the URL carries so each call acts as that run (board/actor.mjs mcpActor).
+// which the URL carries so each call acts as that run (board/actor.mjs mcpActor). system is more words for the session's
+// system prompt, after that line, as claude takes one --append-system-prompt.
 const MCP_TOOLS = 'mcp__kickflip';
 const MCP_LINE = `Your board's commands are MCP tools here, ${MCP_TOOLS}__<the command's words joined by _> (builder progress is ${MCP_TOOLS}__builder_progress), each flag a field of the same name and the task the field key. Call the tool wherever your instructions name a \`kickflip board --site <route> <command>\`; the command stays the fallback when the tool is missing or can't connect.`;
-export const mcpArgs = (route, role, port = Number(process.env.KICKFLIP_HUB_PORT || 4500), run = null) => [
+export const mcpArgs = (route, role, port = Number(process.env.KICKFLIP_HUB_PORT || 4500), run = null, system = '') => [
   '--mcp-config', JSON.stringify({ mcpServers: { kickflip: { type: 'http', url: `http://127.0.0.1:${port}/${route}/mcp/${role}${run ? `?run=${encodeURIComponent(JSON.stringify(run))}` : ''}` } } }),
-  '--append-system-prompt', MCP_LINE,
+  '--append-system-prompt', [MCP_LINE, system].filter(Boolean).join('\n\n'),
 ];
 
 // A folder holding `kickflip`, a link to this install's bin/kickflip.mjs, which every session and builder the hub or a

@@ -123,12 +123,14 @@ const AGENTS = {
   // With role, the board's MCP tools for that role, left to auto mode as Bash is
   // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md). With run ({key, agent, label}), the
   // card and agent it runs as, which its MCP URL carries, and a PermissionDenied hook that puts auto mode's denials on its run's row
-  // (denialHookSettings), and for a card's own build, its worktree's allow rules and git guard (runSettings).
+  // (denialHookSettings), and for a card's own build, its worktree's allow rules and git guard (runSettings). system is
+  // words for its system prompt, for a run whose prompt is the owner's own, and deny the tools it launches without.
   claude: {
     bin: claudeBin,
-    args: ({ prompt, model = 'opus', resume, cwd, site, role, run }) => [
+    args: ({ prompt, model = 'opus', resume, cwd, site, role, run, system, deny }) => [
       ...(resume ? ['--resume', resume] : []), '-p', prompt,
-      ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role, undefined, run)] : []),
+      ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role, undefined, run, system)] : []),
+      ...(deny ? ['--disallowedTools', deny.join(',')] : []),
       ...(run ? ['--settings', JSON.stringify(runSettings(site, cwd, role, run))] : []),
       '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
     ],
@@ -184,14 +186,15 @@ function sessionOf(child, log, offset, session, wait) {
 // Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), unless it is a builder and
 // Hub settings' Builders priority is Normal, detached in cwd, in its kind's env (no launching session's CLAUDE_*), its
 // output going to log as it runs. builder is false for a planner or reviewer, which stays at background priority.
-// role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual or
-// reviewer; none, the CLI alone. A Codex agent keeps the CLI.
+// role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual, reviewer
+// or skill; none, the CLI alone. A Codex agent keeps the CLI. system, with a role, is more words for a Claude agent's
+// system prompt, and deny the tools it launches without.
 // model is Claude's (opus | sonnet); resume a Claude session id to carry
 // on; site is the board's site folder. bin overrides the kind's binary. sessionWait is how many ms to wait for the session
 // id. onSpawn(pid) is called as the process starts, before it names its session. → {pid, sessionId, log} once it has named its session (sessionId null if it exited or took too long first); rejects
 // when it can't start.
-/** @param {{ kind: string, model?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, builder?: boolean, sessionWait?: number, onSpawn?: (pid: number) => void }} options */
-export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, role, run, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
+/** @param {{ kind: string, model?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, system?: string, deny?: string[], builder?: boolean, sessionWait?: number, onSpawn?: (pid: number) => void }} options */
+export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, role, run, system, deny, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
   const agent = AGENTS[kind];
   if (!agent) throw new Error(`no agent of kind ${kind}`);
   const command = bin ?? agent.bin();
@@ -207,7 +210,7 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.
   if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
   // docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md: its TMPDIR is a run folder of its pid.
-  const argv = inRunDir([command, ...agent.args({ prompt, model, cwd, site, resume, role, run })]);
+  const argv = inRunDir([command, ...agent.args({ prompt, model, cwd, site, resume, role, run, system, deny })]);
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
   const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : backgroundArgv(argv);
   return new Promise((resolve, reject) => {

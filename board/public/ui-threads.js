@@ -244,7 +244,7 @@
       .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed,
         since: [sum?.since, s.since].filter(Boolean).sort()[0] }), null);
     const section = first.section ?? null;
-    return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end, subagents,
+    return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), skill: first.skill, lines, state, end, subagents,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
   // A thread's runs, each section of one its own, oldest first. A run of several sections gives each its part of the
@@ -272,7 +272,8 @@
   // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
   // reads "subagent failed" in red, and one still running after the run ended reads running in orange, over a planner's
   // blue too.
-  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section.
+  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section. A skill's reads "Running
+  // /name" while it runs, as its card does.
   function runRow(m, links) {
     const run = m.folded;
     const kids = run.subagents;
@@ -285,7 +286,9 @@
     const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
     const resumed = run.section ? ` · resumed · ${linkText(run.why, links)}` : '';
-    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${linkText(run.agent, links)}${resumed} · ${count}<span class="run-state">${word}</span> · ${notes}`, run.lines.at(-1).ts);
+    const words = run.skill && run.state === 'running' ? `${count}<span class="run-state">${counted('run-count', `Running /${run.skill}`, m.ts, '')}</span>`
+      : `${linkText(run.agent, links)}${resumed} · ${count}<span class="run-state">${word}</span>`;
+    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${words} · ${notes}`, run.lines.at(-1).ts);
   }
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');

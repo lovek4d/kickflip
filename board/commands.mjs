@@ -392,7 +392,9 @@ export const COMMANDS = {
       return { lines: kept ? [`kept its worktree ${tree.path}: ${kept}`] : [`worktree removed: ${tree.path}`, `branch deleted: ${tree.branch}`] };
     });
   }],
-  'builder stop': [['file/id'], [], (site, [key], f, { ps, grace }) => runs.stop(needSite(site, 'builder stop'), key, { kill: true, ps, grace })],
+  'builder stop': [['file/id'], ['skill'], async (site, [key], f, { ps, grace }) => (f.skill
+    ? (await import('./planner-runs.mjs')).stopSkill(needSite(site, 'builder stop'), key, { ps, grace })
+    : runs.stop(needSite(site, 'builder stop'), key, { kill: true, ps, grace }))],
   // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
   'item recommend': [['file/id', 'message-id'], ['text', 'file', '...ref'], async (site, [key, id], f) => {
     if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('item recommend takes --text or --file: the reply you recommend to the owner');

@@ -37,8 +37,8 @@ test("a research or reviewer agent's answer is one thread message under its own 
   assert.deepEqual([reviewer.who, reviewer.kind, reviewer.text], ['Reviewer', 'agent-answer', 'The lock holds.']);
 });
 
-test("only a research or reviewer agent posts an answer, on its own task, and it names nothing the owner can't open or read", async () => {
-  const own = /a research or reviewer agent's own answer/;
+test("only a research, reviewer or skill agent posts an answer, on its own task, and it names nothing the owner can't open or read", async () => {
+  const own = /a research, reviewer or skill agent's own answer/;
   assert.match((await board('answer', 'post', 'audit/A1', '--file', draft('Mine.'), '--site', 'audit')).err, own);
   assert.match((await post('grill', 'Mine.')).err, own);
   assert.match((await post('research', '  \n')).err, /--file/);

@@ -24,15 +24,16 @@ import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
-import { ADAPTERS, providerOf } from '../shared/run-log.mjs';
+import { providerOf } from '../shared/run-log.mjs';
 import { actorWord } from './actor.mjs';
 import { NOT_THE_OWNER, OUTSIDE, TRIAGING,askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
 import { newestMessage } from './bell-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
-import { REQUESTS } from './requests.mjs';
-import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { REQUESTS, typedText } from './requests.mjs';
+import { agentName } from './agent-names.mjs';
+import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { briefsDue, STAGED_PHASES } from './briefs-due.mjs';
 import { handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
@@ -60,7 +61,9 @@ const { ASKING, laneOrder, isMessage } = enums.BoardUI;
 // The owner's requests on a card, one event each (ui-requests.js REQUESTS): grill-more, prototype-request,
 // visual-request, review-request and research-request.
 const REQUEST_EVENTS = REQUESTS.map((r) => r.event);
-export const ITEM_EVENTS = ['item-message', 'mark-ready', ...REQUEST_EVENTS, 'reask-request'];
+// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md: the owner's /name on a card.
+const SKILL_RUN = 'skill-run';
+export const ITEM_EVENTS = ['item-message', 'mark-ready', SKILL_RUN, ...REQUEST_EVENTS, 'reask-request'];
 // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
 // The events of a script offer on a card, each {key, id}: the owner's Run (with the script's sha), its result (exit,
 // output, timedOut, log, ms), written when the run ends, and the owner's Decline.
@@ -411,8 +414,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     briefs: it.briefs || [], briefing,
     planning: owed ? BRIEF_WORD[briefing] : drawing ? PLANNER_WORD[drawing.kind] : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the running reviewer's grey row, what it
-    // reviews (diff or plan) and since when.
-    reviewer: reviewerOf(agents),
+    // reviews (diff or plan) and since when, and the running skill's, its name and since when.
+    reviewer: reviewerOf(agents), skillRun: skillRunOf(agents),
     storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
@@ -760,11 +763,11 @@ const answersRun = (m) => m.who === 'claude' && (m.command ? true : !m.kind || m
 const repliedAt = (events) => events.flatMap((e) => [e?.reply, ...(e?.replies || [])]).map((r) => r?.at).filter(Boolean).map(String);
 // Whether planner run a, among the card's agents, waits on the orchestrator: ended since RUN_WAITS_FROM with no answering
 // line (answersRun), reply (repliedAt) or other agent's start after its end. A build's hand-back has its own waits (calls,
-// checking).
+// checking), and a skill's end has none: its answer is the owner's.
 const unanswered = (end, agents, lines, replies) => !lines.some((m) => String(m.ts) > String(end) && answersRun(m))
   && !replies.some((t) => t > String(end))
-  && !agents.some((x) => x.started && String(x.started) > String(end));
-const runWaits = (a, agents, lines, replies) => plans(a) && Boolean(a.done) && String(a.done) >= RUN_WAITS_FROM && unanswered(a.done, agents, lines, replies);
+  && !agents.some((x) => x.kind !== SKILL && x.started && String(x.started) > String(end));
+const runWaits = (a, agents, lines, replies) => plans(a) && a.kind !== SKILL && Boolean(a.done) && String(a.done) >= RUN_WAITS_FROM && unanswered(a.done, agents, lines, replies);
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The words for what the orchestrator did to a card's run (build, land), as its status line and thread line read:
@@ -793,7 +796,7 @@ function agentsOf(records = {}, withPast = false) {
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, finished: r.finished || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
-    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.beside ? { beside: true } : {}),
+    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.kind === SKILL ? { skill: r.brief.skill } : {}), ...(r.beside ? { beside: true } : {}),
   })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
 }
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
@@ -830,6 +833,10 @@ const stepOf = (phase) => (phase === 'testing' ? 'building' : phase);
 function reviewerOf(agents) {
   const running = agents.filter((a) => a.kind === REVIEWER && a.started && !a.done).at(-1);
   return running ? { target: running.target || 'plan', since: running.started } : null;
+}
+function skillRunOf(agents) {
+  const running = agents.find((a) => a.skill && a.started && !a.done);
+  return running ? { skill: running.skill, since: running.started } : null;
 }
 // The words of a card whose run's log ends on Claude's login error, as its live line and its thread's status line.
 export const LOGGED_OUT_WORDS = 'Claude is logged out: tap Reauth on the hub page';
@@ -927,30 +934,6 @@ export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEM
 export function confirmedDrops(drops, fresh, opts) {
   const again = pauseWork(fresh, opts).drop;
   return drops.filter((key) => again.includes(key));
-}
-
-// The model the agent runs: a Claude kind's record holds it as model (opus or sonnet), a record without one reads from
-// its kind (a legacy opus or sonnet, run-log.mjs providerOf), else its kind's adapter's model.
-const MODEL_NAMES = { opus: 'Claude Opus', sonnet: 'Claude Sonnet', codex: 'Codex' };
-export const modelName = ({ model, kind }) => MODEL_NAMES[model] || MODEL_NAMES[kind] || MODEL_NAMES[ADAPTERS[kind]?.model] || null;
-
-// "Claude Opus agent", "Claude Sonnet agent", "Codex benchmarks": the model once, never "Claude Opus · Opus agent"
-// (owner, question int42-agents-look; owner ask on #89). A label's builder or implementer reads agent, since Build
-// means the package (docs/adr/2026-12-21-1230-the-todo-button-reads-start.md). A planner with a model is named by its
-// kind: "Claude Sonnet prototype", "Claude Opus grill". A kind that is no model keeps its own word ("Prototype sketch").
-function agentName(a) {
-  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the owner's prototype pick names it Reviewer.
-  if (a.kind === REVIEWER) return 'Reviewer';
-  const model = modelName(a);
-  const { kind } = a;
-  const label = a.label?.replace(/\b(?:builder|implementer)\b/, 'agent').replace(/\b(?:Builder|Implementer)\b/, 'Agent');
-  const lower = (t) => t[0].toLowerCase() + t.slice(1);
-  if (model && plans(a)) return `${model} ${kind}`;
-  if (model) return `${model} ${lower(label?.replace(/^(?:claude\s+)?(?:opus|sonnet|codex)\b\s*/i, '') || 'agent')}`;
-  const k = kind ? kind[0].toUpperCase() + kind.slice(1) : '';
-  if (!k) return label || 'Agent';
-  if (!label) return k;
-  return label.toLowerCase().includes(kind.toLowerCase()) ? label : `${k} ${lower(label)}`;
 }
 
 // docs/adr/2026-11-03-1313-an-answer-stops-waiting-once-its-acted-on.md
@@ -1112,6 +1095,7 @@ export const ANSWERS_SUBMITTED = 'answers submitted';
 export const INTENT_LABELS = { build: 'Start' };
 const intentLabel = (e) => INTENT_LABELS[e.data.intent];
 const actionText = (e, asked) => {
+  if (e.kind === SKILL_RUN) return typedText(e.data);
   if (!REQUEST_EVENTS.includes(e.kind) || !asked.has(e.data.question)) return e.data.text || (e.data.files?.length ? '' : routeRecord(ACTION_LABELS, e.kind)) || '';
   const q = asked.get(e.data.question);
   const o = (q.options || []).find((x) => x.id === e.data.choice);
@@ -1263,7 +1247,7 @@ export function pendingState({ replied = false, cleared = false, handed = '', an
 // its exit when no event woke it. A board with no watcher record has no bound ('').
 export const turnOf = (watcher) => (!watcher ? '' : String(watcher.exited_at ? watcher.woke_at || watcher.exited_at : watcher.since));
 const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
-const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true } : {});
+const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(a.skill && { skill: a.skill }) } : {});
 export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, topic = undefined, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(lines);
@@ -1308,7 +1292,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, VISUAL, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, VISUAL, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, as the page's "by" reads it; a line
       // written before the actor field has none.
@@ -1325,7 +1309,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     }),
     ...inLogOrder(index, [...new Set(askIds)].map((id) => (index.asks.has(id) ? [index.asks.get(id)] : [])))
       // The message is under its author (ask-from.mjs authorOf), an asked one below its From line.
-      .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, via: 'ask', kind: e.kind, text: e.data?.text || '', files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...authorOf(e), ...viaOf(e),
+      .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, via: 'ask', kind: e.kind, text: typedText(e.data ?? {}), files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...authorOf(e), ...viaOf(e),
         ...(sourceOf(e) ? { from: sourceOf(e) } : {}), ...(typeof e.data?.note === 'string' ? { note: e.data.note } : {}), ...(BRIEF_KINDS.includes(e.data?.request) ? { status: COMMANDS[e.data.request] } : {}) },
         ...links.map((l) => naming({ ts: e.ts, who: 'claude', kind: 'ask-link', html: null, via: null }, l.folded ? 'Moved to' : l.became ? 'Became' : 'Added to', l.key, new Map([[l.key, l]])))]),
   ].sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || isStatusLine(a) - isStatusLine(b));
@@ -1350,7 +1334,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     Object.assign(m, pendingState(m.via === 'slack'
       ? { replied: Boolean(m.reply), cleared: Boolean(routeRecord(noReply, m.eventId)) || String(clearedAt || '') > String(m.ts), picked: mark, topic }
       : owesReply(m) ? { replied: repliedSubmits.has(String(m.ts)), picked: mark, topic }
-      : { replied: Boolean(m.reply), cleared: linked || acted.has(m.eventId) || String(clearedAt || '') > String(m.ts),
+      : { replied: Boolean(m.reply), cleared: linked || m.kind === SKILL_RUN || acted.has(m.eventId) || String(clearedAt || '') > String(m.ts),
         handed: m.handed, answeredAt: lastClaude, picked: mark, topic }));
   }
   return foldSubmits(sectionRuns(msgs, replies));
@@ -2175,9 +2159,9 @@ export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in 
 // The taps that move a card, each carrying the version of the card the page drew it from.
 const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
 // The requests from a question that no round of questions follows, so the tap itself settles the question.
-const SETTLING_REQUESTS = ['visual-request', 'review-request'];
+const SETTLING_REQUESTS = ['visual-request', 'review-request', 'research-request'];
 // The event kinds tapPlan decides.
-export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
+export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
 
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
 // What the owner's tap of kind, with its event's data body, does to card (the built card its key names, or undefined
@@ -2192,6 +2176,7 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'ca
 //   {do: 'merge', held}              a held card's Merge starts its land; any other merges the PR
 //   {do: 'build'}                    a Build starts the card's build, whose launch is the tap's answer
 //   {do: 'plan', kind, ask}          the card owes kind's brief, answering ask
+//   {do: 'skill', ask}               the card owes the run of ask's skill (skills.mjs oweSkill)
 //   {do: 'settle'}                   the question the request came from resolves, noted with it (questions.mjs settleRequested)
 //   {do: 'moveLand', first}          the card's queued lands move to the front, or back
 //   {do: 'line', command}            the owner's line for a tap that writes none of its own (COMMANDS[command]), with its sendId
@@ -2271,11 +2256,12 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request names its task, so one naming none, as from an
   // old question with no task, is refused rather than dropped.
   if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
-  // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md: a typed /grill, /prototype, /visual
-  // or /review on a staged card is refused as its buttons are disabled; only Cancel and the orchestrator's review move it.
+  // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md: a request on a staged card is
+  // refused, as its buttons are disabled. A skill moves no card, so it runs there.
   // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md: nothing launches on a Done card, so a request
   // there is refused rather than left as a line nothing follows.
   if (card && closedLane(card)) return { refuse: { status: 409, words: `${ref} is Done, so nothing can run on it. Reopen it to ask for one; nothing changed.` } };
+  if (kind === SKILL_RUN) return [event, { do: 'skill', ask: { skill: body.skill, text: body.text, files: body.files } }];
   if (card?.lane === 'todo' && card.storedPhase === 'staging') return { refuse: { status: 409, words: `${ref} is staged, so only your Cancel or my review moves it; nothing changed.` } };
   const ask = {
     ...(body.text ? { text: String(body.text) } : {}),

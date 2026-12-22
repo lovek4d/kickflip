@@ -1,5 +1,7 @@
 # A slash word is its button's intent, from every source
 
+Superseded by [a /name runs a Claude Code skill beside the work](2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md): the words are gone, research has a button, and a request comes only from a button or `--request`. The one request table stays.
+
 Slash words had two parses with two behaviours. The page read /grill, /prototype, /visual and /review anywhere in a box's words and sent what the matching button sends. The server read /research alone, only as an ask's first word, from the stored text (`domain.mjs` `slashAsk`), as a true command: /research did nothing in a card's thread, nothing later in an ask's words, and the page's four words did nothing from Slack or a CLI ask. The owner (12/09): a slash command should be the same as clicking the button, an intent and not a command, through one seam. Research stays words-only, with no button; slash words count from every source.
 
 ## Decision

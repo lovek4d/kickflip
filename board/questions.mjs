@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, RESOLVED_AS, ownerQuestion, refOf, roundOf, roundSettledBy, OWES_IMPLEMENT, markedState } from './domain.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
-import { plans, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside, runsBeside } from './agent-kinds.mjs';
+import { plans, SKILL, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside, runsBeside } from './agent-kinds.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
@@ -703,8 +703,8 @@ export async function discuss(site, key) {
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-// A Start wins over whatever is in flight on the card: open planner records close, owed briefs and unresolved
-// questions go ("Skipped: you tapped Start"), and every prototype chain ends (domain.mjs noTakePicked).
+// A Start ends what plans the card: open planner records close, owed briefs and unresolved questions go
+// ("Skipped: you tapped Start"), as do prototype chains (domain.mjs noTakePicked). A skill stays.
 // → the closed planners' {pid, at}, for the board server to stop.
 async function endPlanners(site, key) {
   const { source, item } = await loadItem(site, key);
@@ -712,7 +712,7 @@ async function endPlanners(site, key) {
   const stopped = [];
   for (const file of await builderFiles(source.dir, item.id)) {
     const record = await readJSON(file, null);
-    if (!record?.started || record.done || !plans(record)) continue;
+    if (!record?.started || record.done || !plans(record) || record.kind === SKILL) continue;
     await writeJSON(file, { ...record, done: now, note: 'Stopped by your Start tap' });
     stopped.push({ pid: record.session?.pid ?? null, at: record.session?.at ?? null });
   }
@@ -726,7 +726,7 @@ async function endPlanners(site, key) {
   }
   const { source: file, itemFile, item: card } = await loadItem(site, key);
   if (card.briefs) {
-    delete card.briefs;
+    card.briefs = card.briefs.filter((b) => b.kind === SKILL);
     await writeJSON(file.file, itemFile);
   }
   return stopped;
@@ -787,8 +787,7 @@ export async function stageReply(site, key) {
   await stage(site, key);
 }
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// A card's briefs, item.briefs [{kind, at, ask?, asks?, brief?: {heading, text, at}}], kind grill, prototype, research,
-// visual or reviewer.
+// A card's briefs, item.briefs [{kind, at, ask?, asks?, brief?: {heading, text, at}}], kind one of BRIEF_KINDS or SKILL.
 // An entry with no brief is owed: the orchestrator writes it (item brief, writeBrief). One with a brief waits for the
 // board server to launch its agent (domain.mjs briefsDue), which takes the entry off the card onto the agent's record
 // (startPlanner, startBeside). An owner's request it answers is {text?, files?, question?, note?, choice?}: a prototype
@@ -866,8 +865,8 @@ export async function placeBrief(site, key, kind, body) {
     delete briefed.staged_at;
   }
   await writeJSON(source.file, itemFile);
-  // The owner's tap wrote its own "<Kind> requested" line; a brief nobody tapped for is the orchestrator's own start, and its line reads "<Kind> started". The event wakes the
-  // board's auto pass, which launches the agent.
+  // The owner's tap wrote its own "<Kind> requested" line; an untapped brief, the orchestrator's own start, reads
+  // "<Kind> started". The event wakes the board's auto pass, which launches the agent.
   if (!tapped) await appendCommand(site, key, { command: `${kind}-started` });
   await appendEvent({ dir: site }, 'brief-written', { key, kind });
   return heading;
@@ -881,7 +880,7 @@ export async function dropBrief(site, key, kind) {
   if (!item.briefs.length) delete item.briefs;
   await writeJSON(source.file, itemFile);
 }
-// A brief put back on the card for its agent to launch from again (a visual agent the usage limit stopped).
+// Puts a written brief on the card for its agent to launch from.
 export async function restoreBrief(site, key, entry) {
   const { source, itemFile, item } = await loadItem(site, key);
   item.briefs = [...(item.briefs || []), entry];

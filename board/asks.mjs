@@ -26,6 +26,7 @@ import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
 import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
+import { skillEntry } from './skills.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -144,7 +145,7 @@ function askText(ask, events) {
 }
 // An ask's title as its card takes it: the first line of its words, else its files' names.
 function askTitle(ask, events) {
-  return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
+  return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || (ask.data?.skill ? `/${ask.data.skill}` : 'Ask');
 }
 
 // Files ask eventId as a T-<n> card (newAskCard) in the board's first item file, with no thread line (its thread opens
@@ -204,11 +205,10 @@ async function askFile(site, slug) {
   await fs.mkdir(sources[0].dir, { recursive: true });
   return { source: sources[0], itemFile: { items: [] } };
 }
-// A T-<n> card for ask, New for a person's, else Triaging, with its notes file, headed by its title over the ask's own
-// notes. An ask with a request (its button, or the word typed anywhere it came from) owes that kind's brief,
-// with its words and files, as the tap on a card does (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
-// A research ask is sorted at once into researching, owing its research brief (fileAsk writes it). The board reads the
-// request alone: the slash word became it at intake (requests.mjs askIntent). Run under the tickets lock.
+// A T-<n> card for ask, New for a person's, else Triaging, with its notes file, headed by its title over the ask's
+// notes. An ask's request owes that kind's brief, with its words and files, as a card's tap does
+// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A research ask goes straight to researching,
+// owing its brief (fileAsk writes it). A skill's owes its run. Run under the tickets lock.
 async function newAskCard(site, source, ask, title, events) {
   const created = new Date().toISOString();
   const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
@@ -219,6 +219,7 @@ async function newAskCard(site, source, ask, title, events) {
   if (BRIEF_KINDS.includes(request)) {
     owe(item, request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
   }
+  if (ask.data?.skill) item.briefs = [skillEntry(ask.data)];
   if (request === RESEARCH) Object.assign(item, { phase: PLANNER_PHASE[RESEARCH], sorted_at: created });
   else if (!fromPerson(ask)) item.phase = TRIAGING;
   item.plan = freeNotesName(source.dir, item.id);

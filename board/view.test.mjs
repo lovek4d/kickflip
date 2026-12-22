@@ -4183,6 +4183,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     if (u.pathname.endsWith('/api/done')) return { ok: true, status: 200, json: async () => structuredClone(server.done(u.searchParams)) };
     // A typed outside blocker's check, as board/server.mjs /api/blocker answers it: server.blocker(params) gives the answer.
     if (u.pathname.endsWith('/api/blocker')) { const answer = server.blocker(u.searchParams); return { ok: !answer.error, status: answer.error ? 400 : 200, json: async () => answer }; }
+    // The board's skills, or why it can't list them, as board/server.mjs /api/skills answers.
+    if (u.pathname.endsWith('/api/skills')) return { ok: !server.skills.error, status: server.skills.error ? 409 : 200, text: async () => JSON.stringify(server.skills) };
     // The sent check answers whether the board holds a send, as board/server.mjs /api/sent does: server.recorded lists the sendIds it holds.
     if (u.pathname.endsWith('/api/sent')) return { ok: true, status: 200, json: async () => ({ recorded: (server.recorded || []).includes(u.searchParams.get('id')) }) };
     const body = u.pathname.endsWith('/api/board') ? server.board : server.threads[u.searchParams.get('key')] || [];
@@ -4381,7 +4383,7 @@ test("an open card shows its workflow buttons below a final details line of Note
 });
 
 // docs/adr/2026-11-05-0430-the-eye-and-fire-send-their-request-at-once.md
-test("the thread's Prototype and Grill send their request at once: nothing typed sends the bare request, typed text goes with it, /prototype and /grill in the text still work on Reply, and no toggle or hint remains", async () => {
+test("the thread's Prototype and Grill send their request at once: nothing typed sends the bare request, typed text goes with it, and no toggle or hint remains", async () => {
   const cards = [workCard('A1'), workCard('A2', { prototyping: true })];
   const b = boardOnDom({ open: ['w/A1'], board: boardOf(cards), threads: { 'w/A1': [] } });
   await b.settle();
@@ -4391,19 +4393,69 @@ test("the thread's Prototype and Grill send their request at once: nothing typed
   const box = () => form().querySelector('textarea');
   const tap = async (button, text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: button }); await b.settle(); };
   const send = async (text) => { box().value = text; b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-nth="0"]') }); await b.settle(); };
-  assert.match(box().getAttribute('placeholder'), /\/visual, \/grill, \/prototype or \/review/);
+  assert.equal(box().getAttribute('placeholder'), 'Reply in this thread…');
   assert.equal(form().querySelector('[data-hint]'), null);
   assert.deepEqual([eye().getAttribute('aria-pressed'), fire().getAttribute('aria-pressed')], [null, null]);
   await tap(eye());
   await tap(fire(), 'Ask about the colours');
   assert.equal(box().value, '', 'the draft clears');
-  await send('/prototype Phone width first');
-  await send('/grill');
   await send('Just a reply');
   assert.deepEqual(sentNoIds(b), [
-    ['prototype-request', { key: 'w/A1' }], ['grill-more', { key: 'w/A1', text: 'Ask about the colours' }],
-    ['prototype-request', { key: 'w/A1', text: 'Phone width first' }], ['grill-more', { key: 'w/A1' }], ['item-message', { key: 'w/A1', text: 'Just a reply', intent: 'reply' }],
+    ['prototype-request', { key: 'w/A1' }], ['grill-more', { key: 'w/A1', text: 'Ask about the colours' }], ['item-message', { key: 'w/A1', text: 'Just a reply', intent: 'reply' }],
   ]);
+  b.view.unmount();
+});
+
+// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
+test("/name at the start of a thread's message sends the skill and the words after it; a name the board has no skill of, or a list it can't read, sends nothing, says so and keeps the words; anywhere else it is text", async () => {
+  const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
+  b.server.skills = { skills: ['grill-me', 'tdd'] };
+  await b.settle();
+  const form = () => b.root.querySelector('form[data-reply="w/A1"]');
+  const box = () => form().querySelector('textarea');
+  const toast = () => b.root.querySelectorAll('.toast').at(-1)?.textContent;
+  const send = async (text, nth = 0) => { box().value = text; b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelectorAll('.send-actions button')[nth] }); await b.settle(); };
+  await send('/grill-me weekly or monthly?');
+  assert.equal(box().value, '', 'the draft clears');
+  await send('/tdd', 1);
+  await send('Look at /tdd first', 1);
+  const ran = [
+    ['skill-run', { key: 'w/A1', skill: 'grill-me', text: 'weekly or monthly?' }], ['skill-run', { key: 'w/A1', skill: 'tdd' }],
+    ['item-message', { key: 'w/A1', text: 'Look at /tdd first', intent: 'reply' }],
+  ];
+  assert.deepEqual(sentNoIds(b), ran);
+  for (const name of ['grill', 'nope']) {
+    await send(`/${name} the flow`);
+    assert.deepEqual([box().value, toast()], [`/${name} the flow`, `/${name} isn’t a skill on this board. Your words are still here.`]);
+  }
+  b.server.skills = { error: 'Claude couldn’t list its skills' };
+  await send('/tdd the flow');
+  assert.deepEqual([box().value, toast()], ['/tdd the flow', 'Couldn’t run /tdd: Claude couldn’t list its skills']);
+  assert.deepEqual(sentNoIds(b), ran, 'nothing more was sent');
+  b.view.unmount();
+});
+
+test('/name at the start of a New task files it with that skill; an unknown name keeps the box open with its words and says so there', async () => {
+  const b = boardOnDom({ board: boardOf([]), threads: {} });
+  b.server.skills = { skills: ['tdd'] };
+  await b.settle();
+  const form = b.root.querySelector('#askForm');
+  const sheet = b.root.querySelector('#sheet');
+  const send = async (text, intent = 'discuss') => {
+    if (!sheet.open) b.page.fire(b.root.querySelector('#compose'), 'click');
+    b.root.querySelector('#askText').value = text;
+    b.page.fire(form, 'submit', { target: form, submitter: form.querySelector(`button[data-intent="${intent}"]`) });
+    await b.settle();
+    b.page.runTimers(180);
+    await b.settle();
+  };
+  await send('/grill the flow');
+  assert.deepEqual([sheet.open, b.root.querySelector('#askText').value, sheet.querySelector('.toast').textContent, b.sent.length],
+    [true, '/grill the flow', '/grill isn’t a skill on this board. Your words are still here.', 0]);
+  await send('/tdd the parser', 'quick');
+  assert.equal(sheet.open, false);
+  await send('/tdd');
+  assert.deepEqual(sentNoIds(b), [['ask', { text: 'the parser', skill: 'tdd' }], ['ask', { text: '', skill: 'tdd' }]]);
   b.view.unmount();
 });
 
@@ -4437,7 +4489,7 @@ test("a thread's request words show only while its card is in Todo, disabled wit
     return [el.dataset.requestWords, [...el.querySelectorAll('.request-row button')].map((x) => x.disabled).join()];
   };
   assert.deepEqual([row('w/T1'), row('w/S1'), row('w/P1'), row('w/R1')],
-    [['shown', 'false,false,false,false'], ['shown', 'true,true,true,true'], ['hidden', 'false,false,false,false'], ['hidden', 'false,false,false,false']]);
+    [['shown', 'false,false,false,false,false'], ['shown', 'true,true,true,true,true'], ['hidden', 'false,false,false,false,false'], ['hidden', 'false,false,false,false,false']]);
   assert.equal(b.root.querySelectorAll('[data-thread="w/P1"] button[data-intent="reply"]').length, 1, 'send stays');
   b.view.unmount();
 });
@@ -4473,13 +4525,13 @@ test('the New task sheet has two buttons and no Send: Discuss (↵) sends the as
 });
 
 // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md
-test("the New task box has the thread's request words spread under its text box, the attach icon inside the box; each sends the task at once with its request, as /prototype, /grill or /visual in the text does", async () => {
+test("the New task box has the thread's request words spread under its text box, the attach icon inside the box; each sends the task at once with its request", async () => {
   const b = boardOnDom({ board: boardOf([]), threads: {} });
   await b.settle();
   const form = b.root.querySelector('#askForm');
   assert.deepEqual(form.querySelector('.note-tools').children.map((c) => c.getAttribute('class')), ['pending-files', 'request-row']);
-  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for a grill', 'Ask for prototypes', 'Ask for a visual', 'Ask for a review']);
-  assert.deepEqual(form.querySelector('.request-row').children.slice(0, 4).map((c) => c.textContent), ['Grill⌥G', 'Prototype⌥P', 'Visual⌥V', 'Review⌥R']);
+  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for a grill', 'Ask for prototypes', 'Ask for a visual', 'Ask for a review', 'Ask for research']);
+  assert.deepEqual(form.querySelector('.request-row').children.map((c) => c.textContent), ['Grill⌥G', 'Prototype⌥P', 'Visual⌥V', 'Review⌥R', 'Research⌥S']);
   assert.ok(form.querySelector('.dz .attach'));
   assert.equal(form.querySelector('.request-row .attach'), null);
   const tap = async (text, sel) => {
@@ -4495,13 +4547,11 @@ test("the New task box has the thread's request words spread under its text box,
   await tap('Ask me about the footer', '[data-grill]');
   await tap('Draw the queue', '[data-visual]');
   await tap('Check the plan', '[data-review]');
+  await tap('How slow is the CLI?', '[data-research]');
   await tap('', '[data-visual]');
-  b.root.querySelector('#askText').value = 'Pick a colour /grill';
-  b.page.fire(form, 'submit', { target: form, submitter: form.querySelector('button[data-intent="discuss"]') });
-  await b.settle();
   assert.deepEqual(sentNoIds(b), [
     ['ask', { text: 'Show the header', request: 'prototype' }], ['ask', { text: 'Ask me about the footer', request: 'grill' }],
-    ['ask', { text: 'Draw the queue', request: 'visual' }], ['ask', { text: 'Check the plan', request: 'reviewer' }], ['ask', { text: 'Pick a colour', request: 'grill' }],
+    ['ask', { text: 'Draw the queue', request: 'visual' }], ['ask', { text: 'Check the plan', request: 'reviewer' }], ['ask', { text: 'How slow is the CLI?', request: 'research' }],
   ]);
   b.view.unmount();
 });
@@ -5259,16 +5309,16 @@ test("a Todo card's thread box has Reply (↵) and Start (⌥↵), which send th
 });
 
 // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
-test("a thread box's row holds only Grill, Prototype, Visual and Review, with the attach icon inside the text box, and the send pair below", async () => {
+test("a thread box's row holds only Grill, Prototype, Visual, Review and Research, with the attach icon inside the text box, and the send pair below", async () => {
   const b = boardOnDom({ open: ['w/T1', 'w/P1'], board: boardOf([workCard('T1'), workCard('P1', { lane: 'progress' })]), threads: { 'w/T1': [], 'w/P1': [] } });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
   const row = (key) => [...form(key).querySelector('.row').children].map((el) => el.matches('.request-row') ? 'request-row' : el.dataset.sends);
-  const icons = (key) => [...form(key).querySelector('.request-row').children].map((el) => ['quick', 'proto', 'grill', 'visual', 'review'].find((k) => el.hasAttribute('data-' + k)) || (el.matches('label.attach') ? 'attach' : '?'));
+  const icons = (key) => [...form(key).querySelector('.request-row').children].map((el) => ['quick', 'proto', 'grill', 'visual', 'review', 'research'].find((k) => el.hasAttribute('data-' + k)) || (el.matches('label.attach') ? 'attach' : '?'));
   assert.deepEqual(row('w/T1'), ['request-row', 'todo']);
   assert.deepEqual(row('w/P1'), ['request-row', 'progress']);
   for (const key of ['w/T1', 'w/P1']) {
-    assert.deepEqual(icons(key), ['grill', 'proto', 'visual', 'review']);
+    assert.deepEqual(icons(key), ['grill', 'proto', 'visual', 'review', 'research']);
     assert.ok(form(key).querySelector('.dz .attach'));
     assert.equal(form(key).querySelector('.request-row .attach'), null);
     assert.ok(form(key).querySelector('.dz .dz-hint'));
@@ -6982,7 +7032,7 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
   // the open card's Tags, Related to and Blocked by rows (each its dt, dd and add chip) 6px more each.
   assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems], view.scrolls],
-    ['done', false, [], [-122]]);
+    ['done', false, [], [-128]]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };
@@ -9064,19 +9114,18 @@ test("the reader sheet wraps long lines in monospace and never scrolls sideways"
 });
 
 // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-test("the thread's Review button, fifth after Visual, sends what /review sends: a bare tap the bare request, typed text with it", async () => {
+test("the thread's Review and Research buttons, after Visual, each send their request: a bare tap the bare request, typed text with it", async () => {
   const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
   const box = () => form().querySelector('textarea');
-  assert.deepEqual(form().querySelector('.request-row').children.map((c) => c.textContent).map((t) => t.replace(/(⌥|Alt\+).$/, '')), ['Grill', 'Prototype', 'Visual', 'Review']);
-  const tap = async (text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: form().querySelector('button[data-review]') }); await b.settle(); };
-  await tap();
-  await tap('Check the diff');
-  box().value = '/review';
-  b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-nth="0"]') });
-  await b.settle();
-  assert.deepEqual(sentNoIds(b), [['review-request', { key: 'w/A1' }], ['review-request', { key: 'w/A1', text: 'Check the diff' }], ['review-request', { key: 'w/A1' }]]);
+  assert.deepEqual(form().querySelector('.request-row').children.map((c) => c.textContent).map((t) => t.replace(/(⌥|Alt\+).$/, '')), ['Grill', 'Prototype', 'Visual', 'Review', 'Research']);
+  const tap = async (word, text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: form().querySelector(`button[data-${word}]`) }); await b.settle(); };
+  for (const [word, text] of [['review', 'Check the diff'], ['research', 'How slow is it?']]) {
+    await tap(word);
+    await tap(word, text);
+    assert.deepEqual(sentNoIds(b).slice(-2), [[`${word}-request`, { key: 'w/A1' }], [`${word}-request`, { key: 'w/A1', text }]]);
+  }
   b.view.unmount();
 });
 
@@ -10402,25 +10451,19 @@ test('a selected option draws the blue selected look', async () => {
 });
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-test("the thread's Visual button, between Prototype and Review, asks for a visual at once, with the typed text if any, as /visual does on Reply", async () => {
+test("the thread's Visual button, between Prototype and Review, asks for a visual at once, with the typed text if any", async () => {
   const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
   const image = () => form().querySelector('button[data-visual]');
   const box = () => form().querySelector('textarea');
   const icons = [...form().querySelector('.request-row').children];
-  assert.equal(icons[2], image(), 'Grill, Prototype, then Visual, Review last');
+  assert.equal(icons[2], image(), 'Grill, Prototype, then Visual');
   assert.equal(image().getAttribute('aria-label'), 'Ask for a visual');
-  assert.match(box().getAttribute('placeholder'), /\/visual, \/grill, \/prototype or \/review asks for one/);
   const tap = async (text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: image() }); await b.settle(); };
   await tap();
   await tap('Draw the land queue');
-  box().value = '/visual Compare the two takes';
-  b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-nth="0"]') });
-  await b.settle();
-  assert.deepEqual(sentNoIds(b), [
-    ['visual-request', { key: 'w/A1' }], ['visual-request', { key: 'w/A1', text: 'Draw the land queue' }], ['visual-request', { key: 'w/A1', text: 'Compare the two takes' }],
-  ]);
+  assert.deepEqual(sentNoIds(b), [['visual-request', { key: 'w/A1' }], ['visual-request', { key: 'w/A1', text: 'Draw the land queue' }]]);
   b.view.unmount();
 });
 

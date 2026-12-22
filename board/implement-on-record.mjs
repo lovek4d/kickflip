@@ -10,10 +10,8 @@ import { currentRoute } from '../hub/routes.mjs';
 import { queuedRequest } from '../hub/router.mjs';
 import { readRouted } from '../hub/routed-log.mjs';
 import { readEvents } from './files.mjs';
-import { askIntent } from './requests.mjs';
 
-// An ask's words as the board stores them.
-const wordsOf = (text) => askIntent({ text: String(text ?? '') }).text.trim();
+const wordsOf = (text) => String(text ?? '').trim();
 
 // Whether the board at route holds ask id with the owner's Start and text, as sent or as edited since.
 async function boardHolds(route, id, text) {

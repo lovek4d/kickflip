@@ -11,9 +11,9 @@ const VISUAL_ADD = [['file/id'], ['file', 'title'], async (site, [key], f) => (a
 export const POST_COMMANDS = {
   'visual add': VISUAL_ADD,
   'artifact add': VISUAL_ADD,
-  'answer post': [['file/id'], ['file', '...ref'], async (site, [key], f) => {
-    if (f.file === undefined) throw new UsageError('answer post needs --file <answer.md>');
-    const words = fs.readFileSync(f.file, 'utf8');
+  'answer post': [['file/id'], ['text', 'file', '...ref'], async (site, [key], f) => {
+    if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('answer post needs --text <markdown> or --file <answer.md>');
+    const words = f.text ?? fs.readFileSync(f.file, 'utf8');
     return (await posts()).postAnswer(site, key, { words, refs: refsWith(f, [words]) });
   }],
   'reviewer post': [['file/id'], ['file'], async (site, [key], f) => (await posts()).postFindings(site, key, f)],

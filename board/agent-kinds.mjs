@@ -13,14 +13,19 @@ import { REQUESTS } from './requests.mjs';
 // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md).
 export const VISUAL = 'visual';
 // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-// A reviewer is a planner too: the owner's /review has it attack the card's diff, or its plan before there is one, and
+// A reviewer is a planner too: the owner's Review has it attack the card's diff, or its plan before there is one, and
 // post its findings in the thread, beside whatever else runs on the card, moving nothing.
 export const REVIEWER = 'reviewer';
+// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
+// A skill's run is a planner too: the owner's /name has it run that Claude Code skill on the card and answer in the
+// thread, beside whatever else runs there, reading and never editing. Its brief is the owner's own words, so the
+// orchestrator writes none (BRIEF_KINDS leaves it out).
+export const SKILL = 'skill';
 // The runs beside a card's work rather than as it, one of each kind at a time per card: not the card's status line, no
-// hold on its grill, its build, its land or its rebase. A visual agent or reviewer always is one; a grill, prototype or
+// hold on its grill, its build, its land or its rebase. A visual agent, reviewer or skill always is one; a grill, prototype or
 // research run is one when it was launched past Todo, which its record keeps as beside: true
 // ([A planner past Todo runs beside the build](../docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md)).
-const BESIDE = new Set([VISUAL, REVIEWER]);
+const BESIDE = new Set([VISUAL, REVIEWER, SKILL]);
 export const beside = (agent) => BESIDE.has(agent.kind) || Boolean(agent.beside);
 // Whether a run of kind goes beside the work on a card in lane.
 export const runsBeside = (kind, lane) => beside({ kind }) || lane !== 'todo';
@@ -40,8 +45,8 @@ export const RESEARCH = 'research';
 // docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
 // The thread line kind of an agent's written answer (thread-posts.mjs postAnswer), and the agents that post one.
 export const ANSWER = 'agent-answer';
-export const ANSWERS = [RESEARCH, REVIEWER];
-const PLANNERS = new Set(['grill', 'prototype', RESEARCH, VISUAL, REVIEWER]);
+export const ANSWERS = [RESEARCH, REVIEWER, SKILL];
+const PLANNERS = new Set(['grill', 'prototype', RESEARCH, VISUAL, REVIEWER, SKILL]);
 // The Todo phase each planner works its card in, which its brief moves the card to.
 export const PLANNER_PHASE = { grill: 'grilling', prototype: 'prototyping', [RESEARCH]: 'researching' };
 // The planner whose phase phase is, or undefined for any other phase.
@@ -71,6 +76,5 @@ export const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating visual' };
 // orchestrator owes that brief (a reviewer's has none).
 export const BRIEF_KINDS = ['grill', 'prototype', RESEARCH, VISUAL, REVIEWER];
 export const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [RESEARCH]: 'planning research', [VISUAL]: 'planning visual' };
-// The brief kinds an ask's request names, one for each of the page's requests (ui-requests.js REQUESTS), research's
-// included, which has no button: an ask asks for it with /research in its words (requests.mjs askIntent).
+// The brief kinds an ask's request names, one for each of the page's requests (ui-requests.js REQUESTS).
 export const ASK_REQUESTS = REQUESTS.map((r) => r.brief);

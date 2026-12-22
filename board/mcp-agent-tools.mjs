@@ -145,10 +145,10 @@ export const AGENT_TOOLS = {
     properties: { key: KEY, file: PATH('the page (.html)'), title: TEXT('its title') },
     required: ['key', 'file', 'title'],
   }),
-  answer_post: tool('answer post', "Posts a research or reviewer agent's written answer on the task it runs on as one thread message under the agent's name, whole at any length.", {
+  answer_post: tool('answer post', "Posts a research, reviewer or skill agent's written answer, text or file, on the task it runs on as one thread message under the agent's name, whole at any length.", {
     args: ['key'],
-    properties: { key: KEY, file: PATH('the answer, markdown'), ref: REF },
-    required: ['key', 'file'],
+    properties: { key: KEY, text: TEXT('the answer, markdown'), file: PATH('the answer, markdown, in place of text'), ref: REF },
+    required: ['key'],
   }),
   reviewer_post: tool('reviewer post', "Posts a reviewer's findings as one Reviewer message on the task's thread, most severe first, from a JSON list of {severity: high|medium|low, at?: \"<file>:<line>\", text}.", {
     args: ['key'],

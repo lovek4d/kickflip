@@ -1,13 +1,13 @@
 {
   "bin/kickflip-commands.mjs": 52955,
-  "board/asks.mjs": 59714,
+  "board/asks.mjs": 59703,
   "board/cards.mjs": 163444,
-  "board/domain.mjs": 236527,
-  "board/public/ui-cards.js": 60654,
+  "board/domain.mjs": 235814,
+  "board/public/ui-cards.js": 60643,
   "board/public/view-settings.js": 53651,
-  "board/questions.mjs": 77011,
-  "board/runs.mjs": 135003,
-  "board/server.mjs": 150244,
+  "board/questions.mjs": 76982,
+  "board/runs.mjs": 134993,
+  "board/server.mjs": 150053,
   "hub/hub.mjs": 135502,
   "hub/try.mjs": 62760
 }

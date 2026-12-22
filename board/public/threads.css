@@ -122,7 +122,7 @@
 }
 /* The request row (ui.js requestRow): outlined words spread evenly, each with its key hint inside at the right. A thread box's row sits on its own line above Send or a pair
    (docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md). */
-.request-row { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; min-width: 0; margin: var(--request-gap) 0; }
+.request-row { container: request-row / inline-size; display: flex; align-items: center; gap: 4px; flex: 1 1 100%; min-width: 0; margin: var(--request-gap) 0; }
 /* The row has the same space above (the text box) and below (Send, or the box's edge) wherever it shows. */
 :root { --request-gap: 8px; }
 /* A thread box's gap above its buttons belongs to the .row, so it holds whether the request row shows or is hidden. */
@@ -136,6 +136,13 @@ form[data-reply] .row > .send-actions, .note-tools + .send-actions { margin-top:
 .request-row .req .key-hint { color: var(--muted); flex: none; }
 .request-row .req:hover { background: var(--chip); }
 .request-row .req:disabled { opacity: .35; }
+/* The words stay whole on one line by the row's own width, a phone's or a dragged pane's: a middling row gives each
+   word the room it needs, and a narrow one drops the key hints. */
+@container request-row (max-width: 600px) { .request-row .req { flex-basis: auto; padding: 6px 4px; gap: 4px; } }
+@container request-row (max-width: 480px) {
+  .request-row .req { flex-basis: 0; padding: 6px 1px; font-size: 12.5px; }
+  .request-row .req .key-hint { display: none; }
+}
 /* A composer's send buttons (ui.js sendButton), each with its key as a small gray hint where there is a keyboard and
    room. A pair takes a row of two halves; a Todo card's reply box wraps its pair under the row. */
 .send-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }

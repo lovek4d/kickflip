@@ -1,5 +1,5 @@
 // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-// /review in a card's thread: the card owes the orchestrator a reviewer brief on any open lane, the board launches a
+// Review in a card's thread: the card owes the orchestrator a reviewer brief on any open lane, the board launches a
 // reviewer beside whatever else runs, reviewing the diff once a worktree holds one and the plan before, which shows as
 // a grey Reviewer row in the thread and on the card, and posts its findings as one ranked message.
 import { test } from 'node:test';
@@ -195,10 +195,7 @@ for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-links.js',
 const ui = context.BoardUI;
 const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
-test('/review is a request word in every box', () => {
-  assert.deepEqual({ ...ui.slashOf('/review the races') }, { flag: 'review', text: 'the races' });
-  assert.equal(ui.slashOf('/grill it').flag, 'grill');
-  assert.deepEqual([ui.slashOf('/artifact the flow').flag, ui.slashOf('/visual the flow').flag], ['visual', 'visual'], '/visual asks for a visual, and /artifact, its old word, still does');
+test("a review's request line has its mark", () => {
   assert.ok(ui.MARK_ICONS['Review requested']);
 });
 

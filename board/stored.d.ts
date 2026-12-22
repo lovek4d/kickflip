@@ -4,13 +4,15 @@
 // A field is optional unless every stored record has it. Times are ISO strings. A value typed unknown has no shape
 // written down yet: shape it here when code reads into it.
 
-// A planner's or visual's brief on a card, owed (no brief yet) or written (questions.mjs oweBrief, writeBrief).
+// A planner's or visual's brief on a card, owed (no brief yet) or written (questions.mjs oweBrief, writeBrief), or the
+// owner's skill to run (skills.mjs skillEntry), whose words are its ask.
 export interface ItemBrief {
   kind: string;
   at: string;
   tap?: boolean;
-  ask?: { text: string };
-  brief?: { heading: string; text: string; at: string };
+  skill?: string;
+  ask?: { text?: string; files?: unknown[] };
+  brief?: { heading?: string; text?: string; at: string };
 }
 
 // The land of a card's verified build, which land-state.mjs alone writes: one of LAND_STATES, since when, and what that

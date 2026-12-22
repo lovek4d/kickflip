@@ -254,6 +254,8 @@ ${BoardNewTask.markup()}`,
       });
       // The box's draft lives on the hub (drafts.js, POST /_hub/api/drafts), and comes back on each /_hub/api/hub answer.
       B.drafts = BoardDrafts.create(B);
+      // A request's board is the router's to pick, and each board has its own skills, so none runs from here.
+      B.skills = async () => { throw new Error('open the board you want it on and send it there.'); };
       BoardNewTask.wire(B);
       let flash = null;
       B.openSettings = (...args) => settings.B.openSettings(...args);

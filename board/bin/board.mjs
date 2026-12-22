@@ -94,8 +94,8 @@ answer enough. With --keep the line answers and you still hold the topic, and co
       390px and 1280px in headless Chrome (it scrolls, opens no modal dialog, runs no wider than the screen and throws
       nothing), else it is refused naming each fault; copied to public/visuals/<id>/<slug>.html (a new name each time),
       linked by a visual line in the item's thread; prints the page's link. artifact add, its old name, is the same command
-  answer post <file>/<id> --file <answer.md> [--ref '<json>' …]   a research or reviewer agent's written answer on the
-      task it runs on: one message in the thread under the agent's name, whole at any length
+  answer post <file>/<id> (--text <md> | --file <answer.md>) [--ref '<json>' …]   a research, reviewer or skill agent's
+      written answer on the task it runs on: one message in the thread under the agent's name, whole at any length
   reviewer post <file>/<id> --file <findings.json>   a reviewer's findings, a JSON list of {severity: high|medium|low,
       at?: "<file>:<line>", text}: one Reviewer message in the task's thread, most severe first
   item brief <file>/<id> --kind grill|prototype|research|visual|reviewer

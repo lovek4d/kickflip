@@ -1,0 +1,68 @@
+// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
+// The Claude Code skills the owner can run with /name on this board: the list, kept per board from what each Claude run
+// loaded, and the run a task owes once the owner sends one, which the launch passes start beside the task's work
+// (briefs-due.mjs, planner-runs.mjs startBeside).
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { claudeBin } from '../hub/sessions.mjs';
+import { claudeEnv } from '../hub/claude-login.mjs';
+import { skillsOf } from '../shared/run-log.mjs';
+import { SKILL } from './agent-kinds.mjs';
+import { fail } from './checks.mjs';
+import { readJSON, writeJSON } from './files.mjs';
+import { restoreBrief } from './questions.mjs';
+
+const skillsFile = (site) => path.join(site, 'data', 'skills.json');
+// kickflip's own skill and its hooks plugin's run a board, not a task on one.
+const OURS = /^kickflip\b/;
+
+// → the board's skill names, or null while no run has listed any.
+export const readSkills = async (site) => (await readJSON(skillsFile(site), null))?.skills ?? null;
+
+// Keeps names, a run's own list, as the board's, writing only a change.
+export async function noteSkills(site, names) {
+  const skills = names.filter((n) => !OURS.test(n));
+  if (JSON.stringify(skills) !== JSON.stringify(await readSkills(site))) await writeJSON(skillsFile(site), { skills });
+  return skills;
+}
+
+// How long the short run may take to list its skills, which it does before it calls the model.
+const PROBE_MS = 30_000;
+// One short run in cwd, stopped at its init event, so it costs no model call. → the names it loaded; rejects when it
+// ends or times out without listing them.
+export function probeSkills(cwd, { bin = claudeBin(), timeout = PROBE_MS } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ['-p', 'List nothing.', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'],
+      { cwd, env: claudeEnv(), stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    const end = (settle, value) => { clearTimeout(cap); child.kill(); settle(value); };
+    const none = (why) => end(reject, new Error(`Couldn’t list Claude Code’s skills: ${why}`));
+    const cap = setTimeout(() => none(`it took over ${timeout / 1000} seconds`), timeout);
+    child.stdout.on('data', (chunk) => {
+      out += chunk;
+      const names = skillsOf(out);
+      if (names) end(resolve, names);
+    });
+    child.once('error', (e) => none(e.message));
+    child.once('close', () => none('the run ended first'));
+  });
+}
+
+// The board's skills, from probe() when it has none yet; reads that come together share the one run.
+const probing = new Map();
+export async function listSkills(site, { probe }) {
+  const kept = await readSkills(site);
+  if (kept) return kept;
+  if (!probing.has(site)) probing.set(site, probe().then((names) => noteSkills(site, names)).finally(() => probing.delete(site)));
+  return probing.get(site);
+}
+
+export async function refuseSkill(site, name) {
+  if (!(await readSkills(site))?.includes(name)) fail(`/${name} isn’t a skill on this board, so nothing ran.`);
+}
+
+// The briefs entry of a skill's run, due at once: the owner's own words are its brief.
+export const skillEntry = ({ skill, text, files }, at = new Date().toISOString()) => ({ kind: SKILL, at, skill, ask: { text, files }, brief: { at } });
+
+// The card at key owes the run the owner's skill-run asked for ({skill, text?, files?}).
+export const oweSkill = (site, key, ask) => restoreBrief(site, key, skillEntry(ask));

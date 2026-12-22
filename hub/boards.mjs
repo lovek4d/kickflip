@@ -31,7 +31,6 @@ import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
-import { askIntent } from '../board/requests.mjs';
 import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -234,12 +233,9 @@ export const MISDIRECTED = 421;
 // throws rather than write it twice: no answer within `timeout` (signal, which a test aborts with a TimeoutError to
 // stand for it), an answer that isn't ok, or a dropped connection
 // (docs/adr/2026-11-05-0820-a-hub-event-a-board-took-is-never-written-twice.md,
-// docs/adr/2026-11-05-2159-a-land-waits-on-one-file-and-a-hub-event-is-written-once.md). An ask goes with its slash word
-// read as its request, the page's New task's own parse, so an ask from Slack, a handoff, the hub's router or item add
-// --ask asks for what the page's would ([a slash word is its button's intent from every source](../docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md)).
+// docs/adr/2026-11-05-2159-a-land-waits-on-one-file-and-a-hub-event-is-written-once.md).
 // → the event id
-export async function appendEvent(board, kind, eventData, { timeout = 30000, signal = AbortSignal.timeout(timeout) } = {}) {
-  const data = kind === 'ask' ? askIntent(eventData) : eventData;
+export async function appendEvent(board, kind, data, { timeout = 30000, signal = AbortSignal.timeout(timeout) } = {}) {
   if (board.port) {
     let r;
     try {

@@ -46,8 +46,7 @@ test("item triage --phase researching files the card researching owing the orche
   assert.match((await board('item', 'set', 'audit/T-1', '--phase', 'ready', '--site', 'audit')).err, /reads researching, not staging/);
 });
 
-// docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md: intake reads /research into the
-// ask's request, and the board files by the request alone.
+// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: the board files by the ask's request alone.
 test("a research ask is filed straight into researching, titled by its question, with its research brief written, so the board launches the planner with no triage", async () => {
   auditEvents(ask('How slow is the CLI?\nTime ten commands.', 'research'));
   const s = await store();

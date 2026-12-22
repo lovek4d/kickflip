@@ -2,7 +2,7 @@
 // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md). Needs app-core.js and ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, slashOf, doneButton, doneTone, waitOn, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, waitOn, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -116,6 +116,7 @@ BoardView.part((B) => {
   const unfailed = (key) => queuedFor(key).find((m) => !m.failed);
   const setOutbox = (list) => { store.set('outbox', list); BoardUI.outboxChanged(); };
   const eventOf = (m) => m.kind || 'item-message';
+  const typed = (m) => typedText({ skill: m.fields?.skill, text: m.text });
   const bodyOf = (m) => ({ ...(m.key ? { key: m.key } : {}), ...(m.text || !m.kind || m.kind === 'ask' ? { text: m.text } : {}), ...(m.files.length ? { files: m.files } : {}), ...(m.intent ? { intent: m.intent } : {}), ...m.fields, ...(m.version ? { version: m.version } : {}), sendId: m.sendId });
   // A card's sends draw in its thread, the New task box's in the New strip, which the board's first land draws when a
   // task is sent before it.
@@ -130,7 +131,7 @@ BoardView.part((B) => {
   function unsentAsks(d) {
     const have = new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean));
     return queuedFor(undefined).filter((m) => !have.has(m.sendId) && m.kind !== 'ask-withdrawn')
-      .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? m.text, files: m.files, unsent: { sendId: m.sendId, state: pendingOf(m) }, task: m.kind === 'ask',
+      .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? typed(m), files: m.files, unsent: { sendId: m.sendId, state: pendingOf(m) }, task: m.kind === 'ask',
         ...(m.kind === 'ask' && m.fields?.request ? { status: requestBy('brief', m.fields.request).words } : {}),
         ...(m.kind === 'ask' && !m.failed ? { withdraw: true } : {}), ...(m.uploads ? { uploads: uploadsOf(m) } : {}) }));
   }
@@ -171,7 +172,7 @@ BoardView.part((B) => {
     'card-block': (m) => (m.fields.until !== undefined ? (m.fields.on ? `Blocked until ${m.fields.until.trim()}` : 'Cleared blocked until')
       : `${m.fields.on ? 'Blocked by' : 'Removed blocker'} ${state.board?.items.find((i) => i.key === m.fields.dep)?.ref || m.fields.dep}`) };
   function tapOf(m) {
-    if (m.text || m.files.length || m.uploads) return { status: requested(m) || (m.intent === 'build' ? 'Start' : null), waits: true };
+    if (m.text || m.files.length || m.uploads || m.fields?.skill) return { status: requested(m) || (m.intent === 'build' ? 'Start' : null), waits: !m.fields?.skill };
     return { words: requested(m) || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(requested(m)) };
   }
   // landed: the board has it and the thread hasn't loaded its own line yet.
@@ -179,7 +180,7 @@ BoardView.part((B) => {
     const { words, status, waits } = tapOf(m);
     const state = landed ? (waits ? 'waiting' : null) : pendingOf(m);
     return words ? { ts: m.ts, who: 'love', kind: 'command', request: true, mark: words, text: words, sendId: m.sendId, state }
-      : { ts: m.ts, who: 'love', kind: 'item-message', text: m.text, files: m.files, ...(m.uploads ? { uploads: uploadsOf(m) } : {}), ...(status ? { status } : {}), sendId: m.sendId, state };
+      : { ts: m.ts, who: 'love', kind: 'item-message', text: typed(m), files: m.files, ...(m.uploads ? { uploads: uploadsOf(m) } : {}), ...(status ? { status } : {}), sendId: m.sendId, state };
   };
   // The taps the board has recorded whose thread hasn't loaded since, by sendId: {m, at}, at the thread load count when
   // the board answered. The board's line carries the tap's sendId, so a thread holding it takes the tap's place at once,
@@ -312,10 +313,16 @@ BoardView.part((B) => {
 
   // docs/adr/2026-11-05-0430-the-eye-and-fire-send-their-request-at-once.md
   // The composer's Visual asks for a visual, its Grill for a grill and its Prototype for prototypes: a tap sends the
-  // request at once, with whatever is typed, as /visual, /grill or /prototype in the text does on Reply. Nothing typed sends the
-  // bare request (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md). /review, or the Review button,
-  // asks for a reviewer (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md).
-  const PLACEHOLDER = 'Reply in this thread… (/visual, /grill, /prototype or /review asks for one)';
+  // request at once, with whatever is typed. Nothing typed sends the bare request
+  // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md). Review asks for a reviewer
+  // (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md), and Research for a report.
+  const PLACEHOLDER = 'Reply in this thread…';
+  // The board's skills, which /name at the start of a box runs (ui.js boxSkill).
+  B.skills = async () => {
+    const { ok, body } = await fetchJSON(B.site.url('api/skills'), { limit: 0 });
+    if (!ok) throw new Error(body?.error);
+    return body.skills;
+  };
 
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: every card's thread rides the board's sync, so the page
   // holds them all (state.threadCache, saved with the board's copy) and opening a card loads nothing. A board patch's
@@ -422,7 +429,7 @@ BoardView.part((B) => {
   function boxBack(m) {
     const id = 'item:' + m.key;
     const ta = $(`form[data-reply="${CSS.escape(m.key)}"] textarea`);
-    B.drafts.put(id, [m.text, ta?.value ?? B.drafts.text(id)].filter(Boolean).join('\n\n'));
+    B.drafts.put(id, [typed(m), ta?.value ?? B.drafts.text(id)].filter(Boolean).join('\n\n'));
     const attach = BoardAttach;
     if (m.uploads) attach.move(sendBox(m), id, B.site.root);
     else if (m.files.length) attach.restore(id, m.files, B.site.root);
@@ -559,21 +566,23 @@ BoardView.part((B) => {
     flush(m.key);
   });
 
-  // Sends the composer's draft through the outbox, as a request when flag names one, else as a message with the tapped
-  // button's intent; no button waits.
+  // Sends the composer's draft through the outbox, as a request when flag names one, as a skill's run when its words
+  // start with /name (ui.js boxSkill, whose check alone holds the button), else as a message with the button's intent.
   async function post(f, flag, button) {
     const ta = f.querySelector('textarea');
+    const skill = flag ? null : await boxSkill(button, ta.value, B.skills, B.toast);
+    if (skill === undefined || !B.alive()) return;
     ta.blur();
-    const text = flag ? slashOf(ta.value).text : ta.value.trim();
+    const text = skill ? skill.text : ta.value.trim();
     const id = f.dataset.composer;
     const attached = hasFiles(id);
     // An empty box still sends Start, the card's build action: the board server stages the card for the
     // orchestrator's review (docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md).
-    const intent = flag ? null : button.dataset.intent || null;
-    if (!flag && !text && !attached && intent !== 'build') return;
+    const intent = flag || skill ? null : button.dataset.intent || null;
+    if (!flag && !skill && !text && !attached && intent !== 'build') return;
     const key = f.dataset.reply;
     await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
-      async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
+      async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : skill ? { kind: 'skill-run', fields: { skill: skill.skill } } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
   }
   // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
   // A card tap from the thread box, a Block, Unblock, Done, Reopen or Cancel: what the box holds goes with it in one
@@ -591,7 +600,7 @@ BoardView.part((B) => {
       async () => enqueue(key, { ...tap, text, ...(attached ? { attached: id } : {}) }));
   }
   B.on(B.root, 'click', (ev) => {
-    const b = ev.target.closest('form[data-reply] button[data-proto], form[data-reply] button[data-grill], form[data-reply] button[data-visual], form[data-reply] button[data-review]');
+    const b = ev.target.closest(`form[data-reply] ${REQUEST_BUTTON}`);
     if (b) post(b.closest('form'), requestOf(b), b);
   });
   B.on(B.root, 'submit', (ev) => {
@@ -600,7 +609,7 @@ BoardView.part((B) => {
     ev.preventDefault();
     // Block, Unblock, Done or Reopen on ⌥↵ (app-asks.js) does what its tap does (app-cards.js confirmTap).
     if (ev.submitter?.dataset.confirm) { B.confirmTap(ev.submitter); return; }
-    post(f, slashOf(f.querySelector('textarea').value).flag, ev.submitter);
+    post(f, null, ev.submitter);
   });
   // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
   // A script offer's Run is held (dialogs.js hold,docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it sends only after
