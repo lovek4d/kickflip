@@ -46,7 +46,7 @@ import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
-import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
+import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
 import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
@@ -71,6 +71,7 @@ import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
+import { bumpedFirst } from '../shared/turns.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
@@ -107,9 +108,9 @@ async function heldNow(site, pass, { key, kind, bumped, planner }) {
   if (key) await appendHold(site, key, 'held', { words: `Launch held: ${planner ? pausedWords(gate) : launchHeldWords(gate, kind, bumped)}` });
   return held;
 }
-// Whether gate holds a launch of kind on the card key, a planner's when planner, reading its standing bump (landFirst)
+// Whether gate holds a launch of kind on the card key, a planner's when planner, reading its standing bump (isBumped)
 // only when a hold stands.
-const heldOn = async (gate, site, key, kind, planner = false) => heldFor(gate, kind, false, planner) && heldFor(gate, kind, Boolean(await landFirst(site, key)), planner);
+const heldOn = async (gate, site, key, kind, planner = false) => heldFor(gate, kind, false, planner) && heldFor(gate, kind, await isBumped(site, key), planner);
 
 const finishing = async (site, key) => runningFinish(await cardName(site, key));
 
@@ -424,7 +425,7 @@ export async function restartLander(site, key) {
 // ---- The launch passes ----
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-// Every pass below walks its runs in the one bump order (domain.mjs byBump) and stops at the first a hold keeps, so a
+// Every pass below walks its runs bumped first (shared/turns.mjs bumpedFirst) and stops at the first a hold keeps, so a
 // busy host, which holds no bumped card's launch, lets the bumped ones through and holds the rest.
 
 // docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md
@@ -508,7 +509,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     if (await finishing(site, key)) { pass.refused = true; continue; }
     const limited = stoppedByHold(held, key, run);
     // landStep reads a run's conflict where it reads a lander's verification.
-    const step = landStep({ verified: run.conflict, entry: { ...run, verified: run.conflict }, limited, session: true, held: launchHeldWords(gate, open.kind ?? 'claude', Boolean(bump(key))) });
+    const step = landStep({ verified: run.conflict, entry: { ...run, verified: run.conflict }, limited, session: true, held: launchHeldWords(gate, open.kind ?? 'claude', bump(key)) });
     const inputs = { conflict: run.conflict, before: run };
     if (step.step === 'fault') {
       io.log({ call: 'rebase-run', key, result: 'handed back', reason: 'Its rebase run was relaunched and exited again with its record open.', inputs });
@@ -741,14 +742,14 @@ export async function unstarted(site, key) {
 // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). One whose process exited on
 // the usage limit (limitedUntil(entry), its reset, else null) doesn't spend its relaunch: atLimit(card, until) pauses it,
 // pid null. launch({key, kind, model}) → {pid, log}, or null when refused its claim, leaving the entry as it is.
-// Bumped cards' builds (bumpOf(key): its bump or null) go first, earliest first; held(kind, bumped) reads whether a
-// hold keeps a bumped one (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md).
+// Bumped cards' builds (isBumped(key)) go first; held(kind, bumped) reads whether a hold keeps a bumped one
+// (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md).
 // → the tracked map.
-export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, landing = async (_key) => null, held = () => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, bumpOf = () => null }) {
+export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, landing = async (_key) => null, held = () => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, isBumped = () => false }) {
   // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: domain.mjs reviveStep
   // decides each entry's step, as the launches due read it.
   const next = {};
-  for (const [key, entry] of byBump(Object.entries(tracked), ([k]) => bumpOf(k))) {
+  for (const [key, entry] of bumpedFirst(Object.entries(tracked), ([k]) => isBumped(k))) {
     const alive = entry.pid !== null && (lives(entry.pid) || await landing(key));
     const until = entry.pid !== null && !alive ? limitedUntil(entry) : null;
     const step = reviveStep(key, { ...entry, alive, limited: Boolean(until) }, { open, stopped, paused });
@@ -757,7 +758,7 @@ export async function reviveBuilders(tracked, open, { launch, handBack, alive: l
     if (step === 'keep') { next[key] = entry; continue; }
     const card = { key, ...(entry.kind ? { kind: entry.kind } : {}), ...(entry.model ? { model: entry.model } : {}) };
     if (step === 'limited') { await atLimit(card, until); next[key] = { ...entry, pid: null }; continue; }
-    if (held(entry.kind ?? 'claude', Boolean(bumpOf(key)))) { next[key] = entry; continue; }
+    if (held(entry.kind ?? 'claude', isBumped(key))) { next[key] = entry; continue; }
     if (step === 'handBack') { await handBack(card); next[key] = { ...entry, handedBack: true }; continue; }
     const { key: _, ...kept } = card;
     const launched = await launch(card);
@@ -815,7 +816,7 @@ async function reviveHeadless(site, built, io) {
     };
     // A paused build, or one a block holds, waits as it is: its block's end relaunches it.
     const next = await reviveBuilders(tracked, open, { launch: relaunch, handBack, landing: (key) => finishing(site, key), held: (kind, bumped) => heldFor(readUsageGate({ dir: site }), kind, bumped), stopped, paused,
-      limitedUntil: (entry) => limitStop(entry.log), atLimit, bumpOf: bumpIn(items) });
+      limitedUntil: (entry) => limitStop(entry.log), atLimit, isBumped: bumpIn(items) });
     if (JSON.stringify(next) !== JSON.stringify(tracked)) await writeJSON(file, next, { from: tracked });
   } finally {
     reviving.delete(site);
@@ -1433,23 +1434,22 @@ export async function clearStall(site, key) {
   delete item.stalled;
   await writeJSON(source.file, itemFile);
 }
-// The card's standing bump, which its land queues with and lets its starts pass a busy host (heldOn): its latest
-// card-bump when no card-unbump came after it and it was made after the card last closed, Done or merged, as the
-// board reads a bump (domain.mjs workItem), else null.
-export async function landFirst(site, key) {
+// Whether the card's bump stands, which its land queues with and lets its starts pass a busy host (heldOn): its latest
+// card-bump has no card-unbump after it and was made after the card last closed, Done or merged, as the board reads a
+// bump (domain.mjs workItem).
+export async function isBumped(site, key) {
   const { item } = await loadItem(site, key);
   const events = await readEvents(site);
   const latest = (kind) => events.filter((e) => e.kind === kind && e.data?.key === key).map((e) => String(e.ts)).sort().pop() || '';
   const bump = latest('card-bump');
-  if (!bump || latest('card-unbump') > bump) return null;
+  if (!bump || latest('card-unbump') > bump) return false;
   const closedAt = [item.closed_at, ...storedPRs(item).map((p) => p.merged_at)].filter(Boolean).map(String).sort().pop() || '';
-  return bump > closedAt ? bump : null;
+  return bump > closedAt;
 }
-// The orchestrator's bump of a card, the event the owner's Bump sends. → the event's time
+// The orchestrator's bump of a card, the event the owner's Bump sends.
 export async function bumpCard(site, key) {
   if ((await shownCard(site, key)).finished) fail(`${await cardName(site, key)} is done; there is nothing to bump`);
-  const id = await appendEvent({ dir: site }, 'card-bump', { key });
-  return (await readEvents(site)).find((e) => e.id === id).ts;
+  await appendEvent({ dir: site }, 'card-bump', { key });
 }
 
 // Whether the card's latest status line is the finish step's landing line.

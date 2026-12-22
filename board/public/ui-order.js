@@ -4,7 +4,7 @@
 // Needs nothing else: board/domain.mjs runs this file in a vm context.
 (function () {
   const LANE_ORDER = { review: 0, progress: 1, todo: 2, done: 3 };
-  // Every lane but Done lists bumped cards first, the earliest bump on top, a bumped New ask included
+  // Every lane but Done lists bumped cards first, in the lane's own order among themselves, a bumped New ask included
   // (docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md,
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md). Todo, In Progress and In Review list the rest oldest first by sortAt (when the card was made), a card with no
   // time last, the first added to its item file on top, so a New ask joins the bottom, a card keeps its place among the
@@ -12,15 +12,13 @@
   // (docs/adr/2026-12-03-2348-open-lanes-list-oldest-made-first.md,
   // docs/adr/2026-11-06-0300-a-new-task-lands-at-the-bottom-of-todo-and-flashes-blue.md). Done lists its
   // cards newest first by sortAt, a card with no time last, the last added to its item file on top.
-  // Present times first, the earliest on top.
-  const earliest = (x, y) => (x ? 0 : 1) - (y ? 0 : 1) || String(x || '').localeCompare(String(y || ''));
   function laneOrder(a, b) {
     const at = (i) => String(i.sortAt || '');
     const oldestFirst = a.lane !== 'done';
     const timeless = (i) => (at(i) ? 0 : 1);
     const age = oldestFirst ? timeless(a) - timeless(b) || at(a).localeCompare(at(b)) : at(b).localeCompare(at(a));
     const added = oldestFirst ? a.order - b.order : b.order - a.order;
-    return LANE_ORDER[a.lane] - LANE_ORDER[b.lane] || earliest(a.bumpedAt, b.bumpedAt) || age || added || a.key.localeCompare(b.key);
+    return LANE_ORDER[a.lane] - LANE_ORDER[b.lane] || Number(!a.bumpedAt) - Number(!b.bumpedAt) || age || added || a.key.localeCompare(b.key);
   }
   Object.assign(globalThis.BoardUI ||= {}, { laneOrder });
 })();

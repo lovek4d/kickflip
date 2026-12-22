@@ -8,7 +8,8 @@ import { boardAt } from '../hub/boards.mjs';
 import { launchHeldWords, readUsageGate } from '../shared/usage-gate.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { appendHold, appendHoldEnd, appendStatus } from './cards.mjs';
-import { bumpIn, byBump, LANDER, landSkipOf, landWordsOf } from './domain.mjs';
+import { bumpIn, LANDER, landSkipOf, landWordsOf } from './domain.mjs';
+import { bumpedFirst } from '../shared/turns.mjs';
 import { readJSON, writeJSON } from './files.mjs';
 import { landByBuilder, pidAlive, underClaim } from './headless.mjs';
 import { landTo } from './land-moves.mjs';
@@ -63,11 +64,11 @@ export async function launchLanders(site, items, stopped, io, pass) {
   const due = waiting.filter((c) => cards.has(c.key) && !cards.get(c.key).finished);
   const bump = bumpIn(items);
   if (items.some((i) => ['checking', 'landing'].includes(i.land?.state))) pass.refused = true;
-  for (const c of byBump(due, (d) => bump(d.key))) {
+  for (const c of bumpedFirst(due, (d) => bump(d.key))) {
     const last = sent[c.key];
     // A land that comes to need a session starts its count over: the process that ended was no try of that session.
     const entry = last && (last.alive || Boolean(last.session) === Boolean(c.session)) ? last : undefined;
-    const step = landStep({ land: c.land, verified: c.verified, entry, alive: last?.alive, limited: last?.limited, skip: landSkipOf(cards.get(c.key), c.skip), session: Boolean(c.session), held: launchHeldWords(gate, c.kind ?? 'claude', Boolean(bump(c.key))) });
+    const step = landStep({ land: c.land, verified: c.verified, entry, alive: last?.alive, limited: last?.limited, skip: landSkipOf(cards.get(c.key), c.skip), session: Boolean(c.session), held: launchHeldWords(gate, c.kind ?? 'claude', bump(c.key)) });
     const inputs = { verified: c.verified, before: kept[c.key] ?? null };
     const at = new Date().toISOString();
     if (step.step === 'held') pass.held = true;

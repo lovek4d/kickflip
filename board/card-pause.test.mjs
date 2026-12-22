@@ -185,7 +185,7 @@ test('a card In Progress blocked by any task takes no slot; its ready blockers w
   assert.deepEqual(pullOf([{ ...blocked, blocked: false, blockedBy: [] }, running, todo('w/T1')], { cap: 2 }).pulls, [], 'unblocked it holds its slot again');
 });
 
-test('paused builds resume bumped first, the earliest bump first, then the oldest pause', () => {
+test('paused builds resume bumped first, then the rest, each the oldest pause first, whenever each was bumped', () => {
   const pause = (paused) => ({ pause: { cause: 'held', at: paused, paused } });
   const items = [
     card('w/A', {}, pause('2026-11-09T10:00:00.000Z')),
@@ -193,7 +193,7 @@ test('paused builds resume bumped first, the earliest bump first, then the oldes
     card('w/C', { bumpedAt: '2026-11-09T11:20:00.000Z' }, pause('2026-11-09T11:10:00.000Z')),
     card('w/D', {}, pause('2026-11-09T10:30:00.000Z')),
   ];
-  assert.deepEqual(pauseWork(items, { now: Date.parse('2026-11-09T12:00:00.000Z'), cap: 20, usageHeld: () => false }).resume, ['w/C', 'w/B', 'w/A', 'w/D']);
+  assert.deepEqual(pauseWork(items, { now: Date.parse('2026-11-09T12:00:00.000Z'), cap: 20, usageHeld: () => false }).resume, ['w/B', 'w/C', 'w/A', 'w/D']);
 });
 
 test('a blocked build resumes once its blocker lands only while the cards holding a slot are fewer than the cap, the oldest pause first', () => {

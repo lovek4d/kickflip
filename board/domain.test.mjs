@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { holdKindOf } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
-import { ACTION_KIND, BUTTON, resolvedByOf, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
+import { ACTION_KIND, BUTTON, resolvedByOf, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
 import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
@@ -1001,14 +1001,16 @@ test('a new task is a New card in Todo with no action while it waits or works, a
   assert.deepEqual(msgs.map(({ who, text, state, reply }) => [who, text, state, reply]), [['love', 'a3 first line\nmore', 'replied', { html: 'Yes.' }]]);
 });
 
-test('Todo lists bumped cards first, the earliest bump on top, then the rest oldest first, so a New ask\'s card sits below the older work', () => {
+test('Todo lists bumped cards first, then the rest, each oldest first, so a New ask\'s card sits below the older work', () => {
   const bump = (key, ts) => ({ id: 'b' + ts, ts, kind: 'card-bump', data: { key }, reply: null });
   const asks = [askAt('a1', '2026-10-23T09:00:00Z'), askAt('a2', '2026-10-23T10:00:00Z'), askAt('a3', '2026-10-23T11:00:00Z')];
   const items = [{ id: 'T1', title: 'Planned' }, ...['a1', 'a2', 'a3'].map((id, n) => ({ id: `T-${n + 1}`, title: id, created: '2026-10-23T11:59:00Z', from_ask: id }))];
   const order = (events) => askBoard([...asks, ...events, bump('w/T1', '2026-10-23T11:50:00Z')], { items }).items.filter((i) => i.lane === 'todo').map((i) => i.key);
   assert.deepEqual(order([]), ['w/T1', 'w/T-1', 'w/T-2', 'w/T-3']);
-  assert.deepEqual(order([bump('w/T-3', '2026-10-23T11:10:00Z'), bump('w/T-2', '2026-10-23T11:20:00Z')]), ['w/T-3', 'w/T-2', 'w/T1', 'w/T-1']);
-  assert.deepEqual(order([bump('w/T-3', '2026-10-23T11:30:00Z'), bump('w/T-2', '2026-10-23T11:20:00Z')]), ['w/T-2', 'w/T-3', 'w/T1', 'w/T-1']);
+  // Whichever was bumped first, the bumped keep their lane's order: by when each was made, w/T1, with no time, last.
+  for (const [t3, t2] of [['11:10', '11:20'], ['11:30', '11:20']]) {
+    assert.deepEqual(order([bump('w/T-3', `2026-10-23T${t3}:00Z`), bump('w/T-2', `2026-10-23T${t2}:00Z`)]), ['w/T-2', 'w/T-3', 'w/T1', 'w/T-1']);
+  }
 });
 
 // docs/adr/2026-11-10-1200-an-ask-is-titled-in-place-and-wears-an-ask-badge.md
@@ -1569,7 +1571,7 @@ test('a withdrawn ask leaves the board', () => {
 });
 
 // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
-test('a bumped card tops its lane, the earliest bump first, a held Todo card bumps too, and so does a draft waiting on Ready', () => {
+test('a bumped card tops its lane, the bumped in the lane\'s own order, a held Todo card bumps too, and so does a draft waiting on Ready', () => {
   const bump = (key, ts) => ({ id: 'c' + ts, ts, kind: 'card-bump', data: { key }, reply: null });
   const items = [
     { id: 'A1', title: 'One' },
@@ -1591,7 +1593,7 @@ test('a bumped card tops its lane, the earliest bump first, a held Todo card bum
     ['w/A4', 'todo', true, at2],
     ['w/A3', 'todo', true, null],
   ]);
-  assert.deepEqual(cards([bump('w/A1', at1), bump('w/A2', at2), bump('w/A1', '2026-10-23T11:30:00Z')]).slice(2, 4).map(([key]) => key), ['w/A2', 'w/A1'], 'a bump again goes behind the earlier bumps');
+  assert.deepEqual(cards([bump('w/A2', at1), bump('w/A1', at2), bump('w/A1', '2026-10-23T11:30:00Z')]).slice(2, 4).map(([key]) => key), ['w/A1', 'w/A2'], 'bumping the newer first, or one again, moves nothing among the bumped');
   const draft = buildBoard({ fromWaves: false, prs: { 'o/r#7': greenDraft }, files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'D1', title: 'Draft', prs: [{ number: 7 }] }] } }], events: [bump('w/D1', at1)] }).items[0];
   assert.deepEqual([draft.lane, draft.waitsOn, draft.bumpable, draft.bumpedAt], ['review', 'ready', true, at1]);
 });
@@ -2231,11 +2233,11 @@ test('a bumped ready card goes first in the pull but waits for a slot like any o
 });
 
 // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
-test("the orchestrator's waits list bumped cards first across lanes, the earliest bump first, each carrying its bump", () => {
+test("the orchestrator's waits list bumped cards first across lanes, in the waits' own order, each carrying its bump", () => {
   const wait = (key, lane, bumpedAt = null) => ({ key, ref: key, title: key, lane, bumpedAt, waits: [{ kind: 'calls', since: '2026-11-06T10:00:00Z', picked: null, next: 'Verify' }] });
-  const items = [wait('w/R1', 'review'), wait('w/P1', 'progress'), wait('w/P2', 'progress', '2026-11-06T09:30:00Z'), wait('w/T1', 'todo', '2026-11-06T09:00:00Z'), { key: 'w/X', waits: [] }];
+  const items = [wait('w/R1', 'review'), wait('w/P1', 'progress'), wait('w/P2', 'progress', '2026-11-06T09:00:00Z'), wait('w/T1', 'todo', '2026-11-06T09:30:00Z'), { key: 'w/X', waits: [] }];
   const waits = orchestratorWaits({ items });
-  assert.deepEqual(waits.map((w) => [w.key, w.bumpedAt]), [['w/T1', '2026-11-06T09:00:00Z'], ['w/P2', '2026-11-06T09:30:00Z'], ['w/P1', null], ['w/R1', null]]);
+  assert.deepEqual(waits.map((w) => [w.key, w.bumpedAt]), [['w/T1', '2026-11-06T09:30:00Z'], ['w/P2', '2026-11-06T09:00:00Z'], ['w/P1', null], ['w/R1', null]]);
 });
 
 // docs/adr/2026-11-18-0200-the-orchestrators-waits-run-the-owners-words-then-new-todo-in-progress-in-review.md
@@ -2252,15 +2254,6 @@ test("the orchestrator's waits run the owner's words and new asks, Todo, In Prog
     wait('w/P2', 'progress', 'answer', '2026-11-06T13:00:00Z', 'board'),
   ];
   assert.deepEqual(orchestratorWaits({ items }).map((w) => w.key), ['w/N1', 'w/T2', 'w/P2', 'w/T1', 'w/P0', 'w/P1', 'w/R1', 'w/L1']);
-});
-
-// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-test('byBump puts the bumped entries first, the earliest bump first, and keeps the rest in their order', () => {
-  const items = [{ key: 'w/A' }, { key: 'w/B', bumpedAt: '2026-11-18T11:00:00.000Z' }, { key: 'w/C' }, { key: 'w/D', bumpedAt: '2026-11-18T10:00:00.000Z' }];
-  const bump = bumpIn(items);
-  assert.deepEqual(byBump(['w/C', 'w/B', 'w/A', 'w/D'], bump), ['w/D', 'w/B', 'w/C', 'w/A']);
-  assert.deepEqual(byBump([{ key: 'w/A', n: 1 }, { key: 'w/B' }], (e) => bump(e.key)).map((e) => e.key), ['w/B', 'w/A']);
-  assert.equal(bump('w/Z'), null);
 });
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md

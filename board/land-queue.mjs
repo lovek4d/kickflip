@@ -2,9 +2,9 @@
 // One land at a time on the host: ~/.claude/kickflip/land.lock
 // {card, pid, at} names the card landing. A land that finds it held waits its turn across every process, in a file per
 // ask in ~/.claude/kickflip/land.queue, named <asked ms>-<count>-<pid> and holding {card, site, key, first}, calling
-// onWait(card) with the card it waits for. The queue goes in the hub's turns (queuedAsks): bumped first, the earliest
-// bump (first) ahead, then the boards in turn, each board's first in first out by asked, when the land was asked for, so
-// a land that lets go of the lock to test again keeps its place
+// onWait(card) with the card it waits for. The queue goes in the hub's turns (queuedAsks): bumped (first) ahead, then
+// the boards in turn, each group and each board's first in first out by asked, when the land was asked for, so a land
+// that lets go of the lock to test again keeps its place
 // (docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md,
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). A bump never stops the land holding the
 // lock. A waiter wakes when its own ask is moved, the queue's turn moves, or the one file it waits on goes: the lock,
@@ -82,8 +82,8 @@ const writeJSON = (file, content) => {
 const writeTicket = (queue, ticket, content) => writeJSON(path.join(queue, ticket), content);
 let asks = 0;
 // The lock named name (<name>.lock, queue in <name>.queue) held while fn runs; onWait(card) names who it waits for.
-// site and key name the board card the ask is for, and first its standing bump, so a bump can move it.
-async function holdingQueuedLock(name, card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = null } = {}) {
+// site and key name the board card the ask is for, and first whether it is bumped, so a bump can move it.
+async function holdingQueuedLock(name, card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false } = {}) {
   const file = path.join(kickflipDir(), `${name}.lock`);
   const queue = queueDir(name);
   fs.mkdirSync(queue, { recursive: true });
@@ -128,8 +128,8 @@ export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', car
 // blocked one whose task is blocked. The ask at the head of the queue starts once no run is live; onWait(card) names
 // the run it waits for. A run whose process is gone is not counted. An ask reads the queue and takes the slot under one
 // lock (landtest.lock), so two that each find themselves at the head can't both take it.
-/** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean}} [ask] */
-export async function holdingTestSlot(card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = null, check = false, blocked = false } = {}) {
+/** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: boolean, check?: boolean, blocked?: boolean}} [ask] */
+export async function holdingTestSlot(card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false, check = false, blocked = false } = {}) {
   const queue = queueDir('landtest');
   const running = path.join(kickflipDir(), 'landtest.running');
   fs.mkdirSync(queue, { recursive: true });
@@ -168,9 +168,9 @@ export async function holdingTestSlot(card, fn, { onWait, onTurn, asked = Date.n
   try { return await fn(); } finally { fs.rmSync(path.join(running, ticket), { force: true }); }
 }
 
-// A bump of the card key on the board at site moves its queued lands and every test run of it waiting: first, the
-// bump's time, puts them ahead of every ask not bumped and behind the ones bumped earlier; null puts them back in ask
-// order. → how many of a land's asks it moved
+// A bump of the card key on the board at site moves its queued lands and every test run of it waiting: first puts
+// them ahead of every ask not bumped, and false puts them back among those; either group goes in ask order.
+// → how many of a land's asks it moved
 export function moveQueuedLand(site, key, first) {
   let moved = 0;
   for (const name of ['land', 'landtest']) {
@@ -187,8 +187,8 @@ export function moveQueuedLand(site, key, first) {
 export function landQueue() {
   const holder = landLock();
   return [
-    ...(holder ? [{ card: holder.card, running: true, first: null }] : []),
-    ...queuedAsks('land').map(({ card, first }) => ({ card, running: false, first: first ?? null })),
+    ...(holder ? [{ card: holder.card, running: true, first: false }] : []),
+    ...queuedAsks('land').map(({ card, first }) => ({ card, running: false, first: Boolean(first) })),
   ];
 }
 

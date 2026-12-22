@@ -28,3 +28,5 @@ Superseded in part by [a card pause stops its builder at its next stopping point
 Superseded in part by [a bump goes first in every queue](2026-11-19-0242-a-bump-goes-first-in-every-queue.md): a busy host holds no bumped card's launch, so "A busy host holds a bump too" and the "held while host recovers" word no longer hold.
 
 Superseded in part on 2026-12-22 by the amendment to [the orchestrator's waits run the owner's words first](2026-11-18-0200-the-orchestrators-waits-run-the-owners-words-then-new-todo-in-progress-in-review.md): in the orchestrator's wait list, the owner's words on any task come before a bumped task's other waits.
+
+Superseded in part by [a bump says whether a task goes first, never where among the bumped](2026-12-22-1213-a-bump-says-whether-a-task-goes-first-never-where.md): "Earliest bump first" no longer holds.

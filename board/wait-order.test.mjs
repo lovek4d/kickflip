@@ -19,18 +19,22 @@ test("the owner's words on an unbumped task come before a bumped task's other wa
   ]), [['w/R1', 'reply'], ['w/B1', 'calls'], ['w/T1', 'staging']]);
 });
 
-test("the owner's replies, answers and new asks are one group, the bumped tasks' first, the earliest bump first, then the oldest", () => {
+test("the owner's replies, answers and new asks are one group, the bumped tasks' first, each oldest first whenever bumped", () => {
   assert.deepEqual(order([
     card('w/R1', 'review', null, ['reply', 5, board]),
     card('w/N1', 'todo', null, ['intake', 4, board]),
     card('w/P1', 'progress', null, ['answer', 3, board]),
     card('w/B2', 'todo', at(2), ['answer', 6, board]),
     card('w/B1', 'todo', at(1), ['reply', 7, board], ['calls', 0]),
-  ]), [['w/B1', 'reply'], ['w/B2', 'answer'], ['w/P1', 'answer'], ['w/N1', 'intake'], ['w/R1', 'reply'], ['w/B1', 'calls']]);
+  ]), [['w/B2', 'answer'], ['w/B1', 'reply'], ['w/P1', 'answer'], ['w/N1', 'intake'], ['w/R1', 'reply'], ['w/B1', 'calls']]);
 });
 
-test("a bumped task's other waits keep the order the task lists them in", () => {
-  assert.deepEqual(order([card('w/B1', 'progress', at(1), ['ask', 8], ['calls', 2])]), [['w/B1', 'ask'], ['w/B1', 'calls']]);
+test("bumped tasks' other waits run in the order unbumped ones do: down the lanes, the oldest first", () => {
+  assert.deepEqual(order([
+    card('w/R1', 'review', at(1), ['stale', 1]),
+    card('w/B1', 'progress', at(2), ['ask', 8], ['calls', 2]),
+    card('w/T1', 'todo', at(3), ['staging', 9]),
+  ]), [['w/T1', 'staging'], ['w/B1', 'calls'], ['w/B1', 'ask'], ['w/R1', 'stale']]);
 });
 
 test("messages from outside the board are one group right behind the owner's words on it, the bumped tasks' first, then the oldest", () => {

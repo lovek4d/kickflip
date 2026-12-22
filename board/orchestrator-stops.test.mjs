@@ -230,8 +230,8 @@ test("land stop on a headless builder's land stops that builder, and refuses a l
   assert.deepEqual([land.state, land.reason], ['failed', 'its run was stopped']);
 });
 
-// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: the earliest bump first, as every queue takes it.
-test('a bump orders the land queue: a bumped land goes ahead of the ones asked before it, the earliest bump first, and a running land is never stopped', async (t) => {
+// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
+test('a bump orders the land queue: a bumped land goes ahead of the ones asked before it, the bumped in ask order, and a running land is never stopped', async (t) => {
   const old = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = old; });
@@ -241,17 +241,18 @@ test('a bump orders the land queue: a bumped land goes ahead of the ones asked b
   const held = new Promise((resolve) => { release = resolve; });
   const hold = holdingLandLock('#1', () => held.then(() => order.push('#1')));
   const queued = [];
-  for (const [card, first] of [['#2', null], ['#3', '2026-11-05T10:00:00.000Z'], ['#4', null], ['#5', '2026-11-05T11:00:00.000Z']]) {
-    queued.push(holdingLandLock(card, async () => { order.push(card); }, { site: '/s', key: `w/${card.slice(1)}`, first }));
+  for (const card of ['#2', '#3', '#4', '#5']) {
+    queued.push(holdingLandLock(card, async () => { order.push(card); }, { site: '/s', key: `w/${card.slice(1)}`, first: ['#3', '#5'].includes(card) }));
   }
   await until(() => landQueue().length === 5, 'every land is queued');
   assert.deepEqual(landQueue().map((q) => [q.card, q.running, Boolean(q.first)]), [['#1', true, false], ['#3', false, true], ['#5', false, true], ['#2', false, false], ['#4', false, false]]);
-  // The orchestrator's bump of a land already waiting moves it ahead of the unbumped, behind the earlier bumps; #1 keeps running.
-  assert.equal(moveQueuedLand('/s', 'w/4', '2026-11-05T12:00:00.000Z'), 1);
-  assert.equal(moveQueuedLand('/s', 'w/9', '2026-11-05T12:00:00.000Z'), 0);
+  // The orchestrator's bump of a land already waiting moves it ahead of the unbumped, among the bumped by when it was
+  // asked for; #1 keeps running.
+  assert.equal(moveQueuedLand('/s', 'w/4', true), 1);
+  assert.equal(moveQueuedLand('/s', 'w/9', true), 0);
   release();
   await Promise.all([hold, ...queued]);
-  assert.deepEqual(order, ['#1', '#3', '#5', '#4', '#2']);
+  assert.deepEqual(order, ['#1', '#3', '#4', '#5', '#2']);
 });
 
 test('item bump moves a queued land first with a thread line, and land queue lists the queue', async (t) => {

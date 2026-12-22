@@ -76,7 +76,7 @@ test('a bump that arrives while a land says whom it waits for counts at once: th
     onWait: (card) => {
       steps.push(`waits for ${card}`);
       if (card === '#1') release();
-      else moveQueuedLand('/s', 'w/3', '2026-11-16T10:00:00.000Z');
+      else moveQueuedLand('/s', 'w/3', true);
     },
   });
   await Promise.all([hold, second, third]);
@@ -413,10 +413,10 @@ test('lands take turns round the boards, one each, a bump going first without mo
   await held;
   const queued = [];
   // Each land is queued, waiting, before the next is asked for, so the asks keep their order.
-  for (const [card, site, first] of [['#2', '/a', null], ['#3', '/a', null], ['#4', '/b', null], ['#5', '/a', '2026-11-19T01:00:00.000Z']]) {
+  for (const [card, site] of [['#2', '/a'], ['#3', '/a'], ['#4', '/b'], ['#5', '/a']]) {
     let waits;
     const waiting = new Promise((r) => { waits = r; });
-    queued.push(holdingLandLock(card, async () => { order.push(card); }, { site, key: `${site.slice(1)}/${card.slice(1)}`, first, onWait: () => waits() }));
+    queued.push(holdingLandLock(card, async () => { order.push(card); }, { site, key: `${site.slice(1)}/${card.slice(1)}`, first: card === '#5', onWait: () => waits() }));
     await waiting;
   }
   release();

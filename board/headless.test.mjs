@@ -938,19 +938,18 @@ test("a tracked builder whose kind its usage holds waits, launched or not, while
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-test('held builders launch bumped first, the earliest bump first, and a busy host holds only the unbumped ones', async () => {
+test('held builders launch bumped first, in the tracked order, and a busy host holds only the unbumped ones', async () => {
   const launched = [];
   const launch = async ({ key }) => { launched.push(key); return { pid: 900 + launched.length }; };
   const tracked = Object.fromEntries(['w/A', 'w/B', 'w/C', 'w/D'].map((k) => [k, { kind: 'claude', model: 'opus', pid: null, relaunched: false }]));
-  const bumps = { 'w/C': '2026-11-18T11:00:00.000Z', 'w/D': '2026-11-18T10:00:00.000Z' };
-  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, bumpOf: (key) => bumps[key] ?? null };
+  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, isBumped: (key) => ['w/C', 'w/D'].includes(key) };
   const busy = await reviveBuilders(tracked, new Set(Object.keys(tracked)), { ...opts, held: (_, bumped) => !bumped });
-  assert.deepEqual(launched, ['w/D', 'w/C']);
+  assert.deepEqual(launched, ['w/C', 'w/D']);
   assert.deepEqual(Object.keys(busy), ['w/A', 'w/B', 'w/C', 'w/D'], 'the map keeps its own order');
-  assert.deepEqual([busy['w/A'], busy['w/D'].pid], [tracked['w/A'], 901]);
+  assert.deepEqual([busy['w/A'], busy['w/D'].pid], [tracked['w/A'], 902]);
   launched.length = 0;
   await reviveBuilders(tracked, new Set(Object.keys(tracked)), opts);
-  assert.deepEqual(launched, ['w/D', 'w/C', 'w/A', 'w/B']);
+  assert.deepEqual(launched, ['w/C', 'w/D', 'w/A', 'w/B']);
 });
 
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md,

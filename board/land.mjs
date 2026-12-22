@@ -221,7 +221,7 @@ function onBase(repo, base) {
 // while the branch was tested, the lock is let go and the branch is prepared again. hold stops once the tests pass, before the
 // fast-forward: the verified branch waits in its worktree for the owner's Merge
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). sync runs under the lock before the fast-forward. queue
-// {site, key, first, blocked} names the board card the land is for, its standing bump and whether it is blocked, for its
+// {site, key, first, blocked} names the board card the land is for, whether it is bumped and whether blocked, for its
 // place in the land queue and the test line, and a bumped land's tests don't wait for a busy host (wait: test-runs.mjs
 // untilHostEases).
 // → landPrepared's {release, commit} once it landed.
@@ -236,7 +236,7 @@ function onBase(repo, base) {
 // turn ends, when it had one, whether it got its turn or its land stopped. tries is told when the land starts to wait to
 // test (waits) and when nothing is left to wait for (ready): the turn and the host before its first run, the host alone
 // before a retest.
-/** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, runOnBase?: any, found?: any, tries?: any, push?: any}} [opts] */
+/** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: boolean, blocked?: boolean}, say?: any, report?: any, runTests?: any, runOnBase?: any, found?: any, tries?: any, push?: any}} [opts] */
 export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, wait, sync = () => {}, queue = {}, ...opts } = {}) {
   const { say = console.log, report, tries = NO_TRIES } = opts;
   const asked = Date.now();

@@ -24,10 +24,10 @@ test('the land queue takes a bump made before the first build, and drops one mad
   setA1({ lane: 'progress' });
   write(recordFile(), { started: '2026-11-06T10:00:00.000Z', kind: 'claude' });
   addEvent('card-bump', '2026-11-06T09:00:00.000Z', { key: 'w/A1' });
-  assert.equal(await store.landFirst(site('orch'), 'w/A1'), '2026-11-06T09:00:00.000Z');
+  assert.equal(await store.isBumped(site('orch'), 'w/A1'), true);
   setA1({ lane: 'progress', closed_at: '2026-11-06T09:30:00.000Z', reopened_at: '2026-11-06T09:40:00.000Z' });
-  assert.equal(await store.landFirst(site('orch'), 'w/A1'), null);
+  assert.equal(await store.isBumped(site('orch'), 'w/A1'), false);
   addEvent('card-unbump', '2026-11-06T09:50:00.000Z', { key: 'w/A1' });
   addEvent('card-bump', '2026-11-06T09:55:00.000Z', { key: 'w/A1' });
-  assert.equal(await store.landFirst(site('orch'), 'w/A1'), '2026-11-06T09:55:00.000Z');
+  assert.equal(await store.isBumped(site('orch'), 'w/A1'), true);
 });

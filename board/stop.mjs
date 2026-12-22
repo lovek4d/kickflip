@@ -135,7 +135,8 @@ export async function stopLand(site, key, runner = {}) {
 // The orchestrator's bump: the board's bump of the card, and its place in the land queue.
 export async function bump(site, key) {
   const ref = await cardName(site, key);
-  const moved = moveQueuedLand(site, key, await bumpCard(site, key));
+  await bumpCard(site, key);
+  const moved = moveQueuedLand(site, key, true);
   if (moved) await appendStatus(site, key, 'land-moved-first', { words: orchestratorDid('land', 'moved first') });
   return { lines: [`${ref} bumped${moved ? ': its land moved first' : ''}`] };
 }

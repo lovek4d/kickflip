@@ -28,7 +28,7 @@ test('the cap counts every board\'s held and granted slots', () => {
   assert.deepEqual(grants(turnsOf(boards, { cap: 2 })), {}, 'over the cap, nothing');
 });
 
-test('a bumped card takes the next slot ahead of the turns, the earliest bump first, and moves no turn', () => {
+test('a bumped card takes the next slot ahead of the turns, the one readied first ahead whichever board, and moves no turn', () => {
   const boards = [board('/a', 0, [want('a/1')]), board('/b', 0, [want('b/1'), want('b/2', '2026-11-19T02:00:00Z')]), board('/c', 0, [want('c/1', '2026-11-19T01:00:00Z')])];
   const one = turnsOf(boards, { cap: 1, last: '/c' });
   assert.deepEqual([grants(one), one.last], [{ '/c': ['c/1'] }, '/c']);

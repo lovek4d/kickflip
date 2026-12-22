@@ -33,3 +33,5 @@ In groups 1 and 2 the bumped tasks' come first, the earliest bump first, then th
 - **The mark.** Each wait on someone's words carries `from`, `board`, `outside` or `agent`, read off stored fields: the event's outside source (`ask-from.mjs outsideOf`), and who asked. It replaces `notOwner`, and is dropped once the waits are ordered.
 - **One reply wait can hold several messages.** It is the board's while any of them was written on the board, so an outside comment beside the owner's words never holds them back.
 - **What keeps its old place.** A day-thread message that expects no answer stays at the end. A PR comment Codex wrote (`bot`, stored as the hub queues it) and one its running builder answers stay with their task's lane.
+
+Superseded in part by [a bump says whether a task goes first, never where among the bumped](2026-12-22-1213-a-bump-says-whether-a-task-goes-first-never-where.md): bumped tasks' waits no longer go the earliest bump first.

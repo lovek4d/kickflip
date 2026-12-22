@@ -34,11 +34,14 @@ const counted = (b) => b.held + b.granted.length;
 
 // boards [{site, held, wants, granted}], cap the hub's number of slots, last the board the last turn went to.
 // The free slots, the cap less every board's held and granted ones, go to the wanted cards not yet granted in the
-// hub's turn order (shared/turns.mjs inTurns): bumped first, then one card per board per turn from the board after last.
+// hub's turn order (shared/turns.mjs inTurns): bumped first, the one readied first ahead, then one card per board per
+// turn from the board after last.
 // → {grants: Map site → keys granted now, last: the board the last turn went to}
 export function turnsOf(boards, { cap, last = null }) {
   const free = cap - boards.reduce((n, b) => n + counted(b), 0);
-  const waiters = boards.flatMap((b) => b.wants.filter((w) => !b.granted.includes(w.key)).map((w) => ({ ...w, site: b.site })));
+  // By first, so the bumped of every board go in the order they were readied; the sort leaves the rest, all null, alone.
+  const waiters = boards.flatMap((b) => b.wants.filter((w) => !b.granted.includes(w.key)).map((w) => ({ ...w, site: b.site })))
+    .sort((a, b) => String(a.first).localeCompare(String(b.first)));
   const taken = free > 0 ? inTurns(waiters, last).slice(0, free) : [];
   const grants = new Map(boards.map((b) => [b.site, taken.filter((w) => w.site === b.site).map((w) => w.key)]));
   return { grants, last: turnAfter(taken, last) };

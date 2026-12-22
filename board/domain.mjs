@@ -25,6 +25,7 @@ import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
+import { bumpedFirst } from '../shared/turns.mjs';
 import { actorWord } from './actor.mjs';
 import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, intakeFrom, outsideOf, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
 import { newestMessage } from './bell-step.mjs';
@@ -897,7 +898,7 @@ const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usage
 // One pass of the board's card pauses over built items. → {ask, drop, stop, resume}, each a list of keys: ask the
 // running builds a usage pause on their kind (usageHeld(kind)) now holds, neither pausing already nor landing; drop
 // the pauses whose cause cleared before their builder stopped; stop the builds still running PAUSE_HARD_STOP after
-// they were asked; resume the paused builds nothing pauses any more, bumped cards' first (byBump), then the oldest
+// they were asked; resume the paused builds nothing pauses any more, bumped cards' first, each group the oldest
 // pause first, each on its card's own slot.
 export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEMENTERS }) {
   const out = { ask: [], drop: [], stop: [], resume: [] };
@@ -923,7 +924,7 @@ export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEM
     else if (now - Date.parse(pause.at) >= PAUSE_HARD_STOP) out.stop.push(it.key);
   }
   const bump = bumpIn(items);
-  for (const { key } of byBump(resumes.sort((a, b) => String(a.at).localeCompare(String(b.at))), (r) => bump(r.key))) {
+  for (const { key } of bumpedFirst(resumes.sort((a, b) => String(a.at).localeCompare(String(b.at))), (r) => bump(r.key))) {
     if (!waits(items.find((i) => i.key === key))) out.resume.push(key);
     else if (held < cap) { held++; out.resume.push(key); }
   }
@@ -1817,7 +1818,7 @@ export const reviveSets = (items) => ({
 
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launches due on built items, the one list the server's launch passes launch from (runs.mjs tick and
-// revive, and the pull) and the cards' hold line reads (busyHolds), each run's in bump order (byBump), the pulls in pullOf's:
+// revive, and the pull) and the cards' hold line reads (busyHolds), each run's bumped first (bumpedFirst), the pulls in pullOf's:
 // - planner: a planner a hold, the usage limit or a refused claim queued (queued, queued-planners.json), once its
 //   until has passed: {queuedKey, agent: its kind, kept}.
 // - brief: an agent due from a written brief (briefsDue), {agent: its kind}, a planner unless it builds.
@@ -1836,7 +1837,7 @@ export const reviveSets = (items) => ({
 export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, now = Date.now() } = {}) {
   const bump = bumpIn(items);
   const byKey = new Map(items.map((i) => [i.key, i]));
-  const of = (run, list, more) => byBump(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: Boolean(bump(e.key)), planner: false, from: null, ...e, ...more(e) }));
+  const of = (run, list, more) => bumpedFirst(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: bump(e.key), planner: false, from: null, ...e, ...more(e) }));
   const sets = reviveSets(items);
   const { queue, helpers } = pullOf(items, { cap, hold });
   const queuedDue = Object.entries(queued).filter(([, q]) => !(q.until && Date.parse(q.until) > now)).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind, kept: q.kept ?? null }));
@@ -1849,7 +1850,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     // pauseWork orders the resumes.
     ...pauseWork(items, { now, cap, usageHeld: (kind) => Boolean(pausing[kind]) }).resume.map((key) => {
       const run = mainBuild(byKey.get(key));
-      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: Boolean(bump(key)), planner: false, from: run.pause.paused };
+      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: bump(key), planner: false, from: run.pause.paused };
     }),
     ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun.at })),
     ...of('helper', helpers, () => ({})),
@@ -1857,7 +1858,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
       (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
     // pullOf orders the pulls.
-    ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: Boolean(bump(key)), planner: false, from: byKey.get(key).readiedAt })),
+    ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: bump(key), planner: false, from: byKey.get(key).readiedAt })),
   ];
 }
 
@@ -1867,17 +1868,11 @@ const MAX_IMPLEMENTERS = 5;
 
 // docs/adr/2026-11-02-1754-an-idle-board-pulls-in-its-top-todo-card.md
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
-// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-// The one order every queue on the board takes but the pull (pull-queue.mjs): list's entries whose card is bumped first, the earliest bump first,
-// then the rest in the order they came. bumpOf(entry) → its card's bump time, or null. bumpIn(items) is the bumpOf
-// of built items, for a list of their keys; a list of {key} entries passes (e) => bump(e.key).
-export function byBump(list, bumpOf) {
-  const at = (e) => bumpOf(e) || '';
-  return [...list.filter(at).sort((a, b) => at(a).localeCompare(at(b))), ...list.filter((e) => !at(e))];
-}
+// Whether a built item is bumped, by its key: what bumpedFirst (shared/turns.mjs) reads for a list of keys; a list of
+// {key} entries passes (e) => bumped(e.key).
 export const bumpIn = (items) => {
-  const bumps = new Map(items.map((i) => [i.key, i.bumpedAt]));
-  return (key) => bumps.get(key) ?? null;
+  const bumped = new Set(items.filter((i) => i.bumpedAt).map((i) => i.key));
+  return (key) => bumped.has(key);
 };
 
 // For built items in board order and cap the slots the board may fill, read from the lanes alone

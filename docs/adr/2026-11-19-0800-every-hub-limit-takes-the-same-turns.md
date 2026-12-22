@@ -47,3 +47,5 @@ who holds Maximum parallel serves.
   board's land waits: the boards alternate.
 - The land and test queues' order still puts bumps first, earliest first, so `moveQueuedLand` works as before.
 - The hub knows no bumps for serves: a serve waiter's bump is always null, so serves take plain turns.
+
+Superseded in part by [a bump says whether a task goes first, never where among the bumped](2026-12-22-1213-a-bump-says-whether-a-task-goes-first-never-where.md): `inTurns` keeps bumped waiters in the order given, not the earliest bump first.

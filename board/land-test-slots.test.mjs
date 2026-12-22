@@ -50,27 +50,30 @@ test('a bumped land test run goes ahead of the ones asked before it', async (t) 
   await second.waits;
   const third = waiting('#3', { site: '/s', key: 'w/3' }, order);
   await third.waits;
-  assert.equal(moveQueuedLand('/s', 'w/3', '2026-11-16T10:00:00.000Z'), 1);
+  assert.equal(moveQueuedLand('/s', 'w/3', true), 1);
   first.release();
   await Promise.all([first.done, second.done, third.done]);
   assert.deepEqual(order, ['#3', '#2']);
 });
 
-// docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
-test('bumped land test runs go earliest bump first, as every queue takes them', async (t) => {
+// [A bump says whether a task goes first, never where among the bumped](../docs/adr/2026-12-22-1213-a-bump-says-whether-a-task-goes-first-never-where.md)
+// An ask queued before the change holds its bump's time as first, which reads as bumped.
+test('bumped land test runs go in the order they were asked, however each was bumped', async (t) => {
   home(t);
   const order = [];
   const first = held('#1');
   await first.started;
   const runs = [];
-  for (const [card, bump] of [['#2', null], ['#3', '2026-11-16T11:00:00.000Z'], ['#4', '2026-11-16T10:00:00.000Z']]) {
-    const run = waiting(card, { site: '/s', key: `w/${card.slice(1)}`, first: bump }, order);
+  for (const [card, bumped] of /** @type {[string, any][]} */ ([['#2', false], ['#3', '2026-11-16T11:00:00.000Z'], ['#4', true]])) {
+    const run = waiting(card, { site: '/s', key: `w/${card.slice(1)}`, first: bumped }, order);
     await run.waits;
     runs.push(run);
   }
+  // The newest ask bumped again moves nothing.
+  assert.equal(moveQueuedLand('/s', 'w/4', true), 1);
   first.release();
   await Promise.all([first.done, ...runs.map((r) => r.done)]);
-  assert.deepEqual(order, ['#4', '#3', '#2']);
+  assert.deepEqual(order, ['#3', '#4', '#2']);
 });
 
 // [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
@@ -86,7 +89,7 @@ test('a land waiting for the turn runs before a hand-back that asked before or a
     { card: 'blocked land', blocked: true },
     { card: 'land' },
     { card: 'later check', check: true },
-    { card: 'bumped check', check: true, first: '2026-11-16T10:00:00.000Z' },
+    { card: 'bumped check', check: true, first: true },
   ]) {
     const run = waiting(card, { site: '/s', key: `w/${card}`, ...ask }, order);
     await run.waits;
@@ -106,7 +109,7 @@ test("a bump moves a waiting hand-back's test run and counts only the lands it m
   await landing.waits;
   const check = waiting('#3', { site: '/s', key: 'w/3', check: true }, order);
   await check.waits;
-  assert.equal(moveQueuedLand('/s', 'w/3', '2026-11-16T10:00:00.000Z'), 0);
+  assert.equal(moveQueuedLand('/s', 'w/3', true), 0);
   first.release();
   await Promise.all([first.done, landing.done, check.done]);
   assert.deepEqual(order, ['#3', '#2']);
@@ -119,7 +122,7 @@ test('asks that arrive together never take more turns than there are', async (t)
     assert.equal(++running, 1);
     await new Promise(setImmediate);
     running--;
-  }, { check: i % 2 === 0, first: i === 5 ? '2026-11-16T10:00:00.000Z' : null })));
+  }, { check: i % 2 === 0, first: i === 5 })));
 });
 
 test('a slot held by a process that is gone is taken over', async (t) => {

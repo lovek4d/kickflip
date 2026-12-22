@@ -988,7 +988,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask);
       else if (effect.do === 'skill') await oweSkill(here, key, effect.ask);
       else if (effect.do === 'settle') await settleRequested(here, kind, body);
-      else if (effect.do === 'moveLand') moveQueuedLand(here, key, effect.first ? now().toISOString() : null);
+      else if (effect.do === 'moveLand') moveQueuedLand(here, key, effect.first);
       else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });
       else throw new Error(`tapPlan gave an effect applyTap doesn't run: ${effect.do}`);
     }

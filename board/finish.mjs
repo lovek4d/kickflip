@@ -25,7 +25,7 @@ import { askItem } from './ask-item.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { allowed } from './autonomous.mjs';
 import { checkCallsVerified, handBackLateCalls, workToCheck } from './hand-back-calls.mjs';
-import { recordedWorktree, landFailed, refuseNews, landingLine, landFirst, testReport, isVerified, recordRebase, endFixRun } from './runs.mjs';
+import { recordedWorktree, landFailed, refuseNews, landingLine, isBumped, testReport, isVerified, recordRebase, endFixRun } from './runs.mjs';
 import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
@@ -62,8 +62,8 @@ async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, 
   return typecheckedRun(tests, { since: since.out, on });
 }
 
-// The card's place in the host's test line and land queue (land-queue.mjs): its standing bump, and whether it is blocked.
-const askOf = async (site, key) => ({ site, key, first: await landFirst(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
+// The card's place in the host's test line and land queue (land-queue.mjs): whether it is bumped, and blocked.
+const askOf = async (site, key) => ({ site, key, first: await isBumped(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
 
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 // The tests between a build and the orchestrator, which the board runs on a build its builder handed off (build-check.mjs

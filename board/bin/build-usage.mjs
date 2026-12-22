@@ -126,7 +126,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       its land or hand-back refuses as on a failure. The run waits for one until the orchestrator has been idle 15
       minutes, then stops
   item bump <file>/<id>   the task's bump, as the owner's Bump sends it (card-bump). A bumped task's land goes ahead in the land queue of every land not bumped,
-      the earliest bump first, without stopping the one running; a bump of a queued land says so in its thread ("land
+      the bumped ones in the order they were asked for, without stopping the one running; a bump of a queued land says so in its thread ("land
       moved first by orchestrator")
   lander <file>/<id>   restart a task's land, as after one that failed or didn't reach origin: an open record closes as
       handed back, the server forgets its last land, and its next pass lands it with its relaunch to spend again. A
