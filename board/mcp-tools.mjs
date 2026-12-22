@@ -263,6 +263,11 @@ export const TOOLS = {
   waits: tool('waits', 'Prints each wait open on the orchestrator in full, with its next step, or those of the named tasks alone: how a session that has compacted reads them again.', {
     args: ['keys'], properties: { keys: LIST('tasks, <file>/<id> or a ref') }, required: [], read: true,
   }),
+  test_answer: tool('test answer', "Answers tests past their repo's time limit, which their wait names. normal: they are only slow, so once the run ends the limit becomes its length plus 25%. leave: this run goes on and the limit stays. stop: the run ends now, and its land or hand-back refuses. Look for a bad pattern in what grew first, and file a task for one.", {
+    args: ['run', 'choice'],
+    properties: { run: TEXT('the task, <file>/<id>, or the run id the wait names'), choice: { type: 'string', enum: ['normal', 'leave', 'stop'] }, text: TEXT('why, in a few words') },
+    required: ['run', 'choice', 'text'],
+  }),
   waits_history: tool('waits history', "Audits the orchestrator's waits: per kind, the count and the median and longest wait to pickup and to clear, then each wait left 15 minutes or more unpicked, worst first.", {
     properties: { since: TEXT('a date (local midnight) or ISO time'), kind: TEXT('one wait kind') },
     read: true,

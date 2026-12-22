@@ -1,0 +1,10 @@
+// The page's taps the server applies at once and records no event for (server.mjs), by the tap's kind, each
+// (site, key, id, {sendId}): the thread line they write says what they did. The session is told of neither
+// (bin/event-lines.mjs RECORD_ONLY).
+import { RECOMMEND_TAPS } from './recommend.mjs';
+import { stopTests } from './test-watch.mjs';
+
+/** @type {Map<string, (site: string, key: string, id: string, opts: {sendId?: string}) => Promise<any>>} */
+export const UNLOGGED_TAPS = new Map();
+for (const [kind, tap] of RECOMMEND_TAPS) UNLOGGED_TAPS.set(kind, tap);
+UNLOGGED_TAPS.set('tests-stop', stopTests);

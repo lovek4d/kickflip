@@ -4,9 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { passTests, repoRun } from './test-runs.mjs';
-import { manualClock } from './manual-clock.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { setTestMinutes } from '../shared/hub-settings.mjs';
 
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 function home(t) {
@@ -80,65 +78,31 @@ test('a failing test script refuses the land with its exit and last lines, saves
   assert.equal(reported.at(-1).failed, 1);
 });
 
-test('a test script still running at the limit is killed with its whole process group, and the land refuses naming it', async (t) => {
+// [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+test('a test script its watch stops is killed with its whole process group, and the land refuses naming it', async (t) => {
   const dir = home(t);
   const pidFifo = path.join(dir, 'child.pid');
   const heldFifo = path.join(dir, 'child.held');
   execFileSync('mkfifo', [pidFifo, heldFifo]);
   // The child holds heldFifo's write end until it dies, and outlasts the runner's limit on a test.
   const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 3600 3> ${heldFifo} &\necho $! > ${pidFifo}\nwait\n` });
-  const clock = manualClock();
-  const run = repoRun({ base: 'main', say: () => {}, limit: 2000 });
-  const refused = passTests(repo, { say: () => {}, runTests: (d) => run(d, { clock }), outcome: 'nothing landed' }).catch((err) => err);
+  let part, stopped = null;
+  const covered = [];
+  const watch = { attach: (p) => { part = p; }, covers: (files) => covered.push(files), stopped: () => stopped };
+  const run = repoRun({ base: 'main', say: () => {} });
+  const refused = passTests(repo, { say: () => {}, runTests: (d) => run(d, { watch }), outcome: 'nothing landed' }).catch((err) => err);
   const child = Number(await fs.promises.readFile(pidFifo, 'utf8'));
   t.after(() => {
     try { process.kill(child, 'SIGKILL'); console.error(`the script's child ${child} outlived the run`); } catch {}
   });
   const held = await fs.promises.open(heldFifo); // opens once the child has the write end
-  clock.advance(2000);
+  assert.deepEqual([covered, part.running()], [[null], ['.kickflip/test']], 'a script is the whole suite');
+  stopped = { after: '5 minutes', why: 'a loop' };
+  part.stop();
   const e = await refused;
-  assert.match(e.message, /^tests hung past 2 seconds in \.kickflip\/test; nothing landed\nFull test output: /);
+  assert.match(e.message, /^tests stopped past their time limit of 5 minutes in \.kickflip\/test \(a loop\); nothing landed\nFull test output: /);
   await held.readFile(); // ends once every holder of the write end has died
   await held.close();
-});
-
-// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
-test("a test script with no limit given runs to Hub settings' Test time limit, read as the run starts", async (t) => {
-  const dir = home(t);
-  await setTestMinutes(20, dir);
-  const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\nexec sleep 300\n' });
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const run = repoRun({ base: 'main', say: () => {} })(repo);
-  await new Promise((resolve) => setImmediate(resolve)); // the run starts, and its cutoff is set
-  t.mock.timers.tick(20 * 60_000);
-  const r = await run;
-  assert.equal(r.ok, false);
-  assert.deepEqual(r.hung, { after: '20 minutes', files: ['.kickflip/test'] });
-});
-
-// docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md
-test("a board's own test minutes bound its test script, the land's for a land and the nightly's for the nightly, and an unset one takes the hub's", async (t) => {
-  const dir = home(t);
-  await setTestMinutes(20, dir);
-  const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\nexec sleep 300\n' });
-  const site = tempDir('repo-tests-site-');
-  const hungAfter = async (board, suite) => {
-    fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(board));
-    const manual = manualClock();
-    let cutoffSet;
-    const set = new Promise((resolve) => { cutoffSet = resolve; });
-    const setOnManual = manual.setTimeout; // the run's cutoff is set on the manual clock, which advance moves
-    const clock = { ...manual, setTimeout: (...a) => { const timer = setOnManual(...a); cutoffSet(); return timer; } };
-    const run = repoRun({ site, base: 'main', say: () => {}, suite })(repo, { clock });
-    await set;
-    manual.advance(240 * 60_000);
-    return (await run).hung.after;
-  };
-  const board = { test_minutes_land: 30, test_minutes_nightly: 60 };
-  assert.equal(await hungAfter(board), '30 minutes');
-  assert.equal(await hungAfter(board, 'nightly'), '60 minutes');
-  assert.equal(await hungAfter({ test_minutes_land: 30 }, 'nightly'), '20 minutes');
-  assert.equal(await hungAfter({ test_minutes_land: 7 }), '20 minutes', 'a value the setting refuses reads as unset');
 });
 
 test("a repo with no test script and no test files refuses to land, naming where its script goes; a stub that exits 0 opts out and says so", async (t) => {

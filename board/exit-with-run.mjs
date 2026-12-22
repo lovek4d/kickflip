@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { stalledMessage } from './test-cut-off.mjs';
 
@@ -28,6 +29,14 @@ if (process.env.NODE_TEST_CONTEXT && process.argv[1]?.endsWith('.test.mjs')) {
     process.stderr.write(stalledMessage({ limit: fileLimit, finished, running: [...running].map((t) => t.fullName), holding, waiting: childCommands() }));
     process.exit(1);
   }, fileLimit).unref();
+  // Its start and end, a line each in the run's KICKFLIP_TEST_TIMES (test-runs.mjs fileTimes): the TAP names no file for
+  // a passing test. A run a test starts by hand has none.
+  const times = process.env.KICKFLIP_TEST_TIMES;
+  if (times) {
+    const tell = (state) => fs.appendFileSync(times, `${JSON.stringify({ file: process.argv[1], state, at: Date.now() })}\n`);
+    tell('began');
+    process.once('exit', () => tell('ended'));
+  }
   const { beforeEach, afterEach } = await import('node:test');
   beforeEach((t) => { running.add(t); });
   afterEach((t) => { running.delete(t); finished = true; stalled.refresh(); });

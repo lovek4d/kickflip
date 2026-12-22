@@ -435,15 +435,8 @@ test("settings prints the board's settings as JSON, off when absent, and setting
   assert.deepEqual(await board('settings', 'set', 'build-target', 'default', '--site', 'orch'), { code: 0, out: "build-target default\nmain's build started; log data/try/main.log\n", err: '' });
   assert.ok(!('build_target' in cfg()));
 
-  // docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md
-  assert.deepEqual(await board('settings', 'set', 'test-minutes-land', '30', '--site', 'orch'), { code: 0, out: 'test-minutes-land 30\n', err: '' });
-  assert.deepEqual(await board('settings', 'set', 'test-minutes-nightly', '60', '--site', 'orch'), { code: 0, out: 'test-minutes-nightly 60\n', err: '' });
-  assert.deepEqual([cfg().test_minutes_land, cfg().test_minutes_nightly], [30, 60]);
-  assert.equal(JSON.parse((await board('settings', '--site', 'orch')).out).test_minutes_nightly, 60);
-  for (const bad of ['7', '0', '245', 'x']) assert.match((await board('settings', 'set', 'test-minutes-land', bad, '--site', 'orch')).err, /test_minutes_land takes 5 to 240 minutes, in steps of 5, or default for the hub’s/);
-  assert.deepEqual(await board('settings', 'set', 'test-minutes-land', 'default', '--site', 'orch'), { code: 0, out: 'test-minutes-land default\n', err: '' });
-  assert.ok(!('test_minutes_land' in cfg()));
-  assert.ok(!('test_minutes_land' in JSON.parse((await board('settings', '--site', 'orch')).out)));
+  // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+  assert.match((await board('settings', 'set', 'test-minutes-land', '30', '--site', 'orch')).err, /no board setting "test-minutes-land"/);
 
   // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md: each script has its own
   // home, so there is no scripts setting.
@@ -453,7 +446,7 @@ test("settings prints the board's settings as JSON, off when absent, and setting
   assert.ok(!('tool_use' in JSON.parse((await board('settings', '--site', 'orch')).out)));
   const noToolUse = await board('settings', 'set', 'tool-use', 'high', '--site', 'orch');
   assert.equal(noToolUse.code, 1);
-  assert.match(noToolUse.err, /no board setting "tool-use"; settings are .*build-target, test-minutes-land, test-minutes-nightly$/m);
+  assert.match(noToolUse.err, /no board setting "tool-use"; settings are .*build-target$/m);
 
   const bad = [
     [['settings'], 1, /needs --site/],

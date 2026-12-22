@@ -1,6 +1,6 @@
 # Hub settings set the test time limit and test script priority
 
-Status: accepted (#1386, owner 12/04: "Both settings", "Hub level, trying to move away from board settings that don't need to be"). Amends [builds run at background priority](2026-11-18-0400-builds-run-at-background-priority.md) for a board's test script, and the fixed 15-minute cut-off of [land suites run side by side under a time limit](2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md) and [a land runs its repo's own test script](2026-11-21-2310-a-land-runs-its-repos-own-test-script.md).
+Status: accepted (#1386, owner 12/04: "Both settings", "Hub level, trying to move away from board settings that don't need to be"). Its Test time limit is superseded by [each repo's test time limit adjusts itself](2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md) (lovek4d/kickflip#1840). Amends [builds run at background priority](2026-11-18-0400-builds-run-at-background-priority.md) for a board's test script, and the fixed 15-minute cut-off of [land suites run side by side under a time limit](2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md) and [a land runs its repo's own test script](2026-11-21-2310-a-land-runs-its-repos-own-test-script.md).
 
 ## Context
 

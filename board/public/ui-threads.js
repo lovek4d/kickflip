@@ -182,6 +182,10 @@
     const rest = m.findings.slice(TOP_FINDINGS);
     return `<div class="msg reviewer"><div class="who">Reviewer</div><div class="body"><p>${linkText(m.text, links)}</p>${top.length ? findingList(top, links) : ''}${rest.length ? `<details class="findings-more"><summary>Show all ${m.findings.length}</summary>${findingList(rest, links, TOP_FINDINGS + 1)}</details>` : ''}</div>${msgFooter(m, [])}</div>`;
   };
+  // [Each repo's test time limit adjusts itself](../../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+  // Tests past their limit take the owner's Stop on their line until they end, when the line turns grey (domain.mjs threadOf).
+  const testsOpen = (m) => m.line === 'tests-past-limit' && m.tone !== 'grey';
+  const STOP_TESTS = '<button type="button" class="link-text" data-tests-stop>Stop</button>';
   // A line naming a card (domain.mjs namedLine): its words, then the card's reference as it stands (ui-links.js cardRef).
   const named = (m, links) => `${linkText(m.words, links)} ${cardRef(m.card, links, { ref: m.ref })}${linkText(m.after, links)}`;
   // A line with stored refs draws each {refN} in its words from them (ui-links.js storedRef).
@@ -201,7 +205,7 @@
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault.
     : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), rest: faultFold(m) })
-    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m, links) : m.link ? linked(m.link, refText(m.text, links)) : m.ticket && !m.refs ? ticketLine(m, links) : linkText(m.text, links)), m.ts, { by: byOf(m, links, folded) })
+    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m, links) : m.link ? linked(m.link, refText(m.text, links)) : m.ticket && !m.refs ? ticketLine(m, links) : linkText(m.text, links)), m.ts, { by: byOf(m, links, folded), after: testsOpen(m) && STOP_TESTS })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + linkText(m.text, links), m.ts, { by: byOf(m, links, folded) })
     // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark, and

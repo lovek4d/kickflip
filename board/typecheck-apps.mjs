@@ -28,7 +28,7 @@ function typechecks(dir, folder) {
 // The shell's exits for a command it can't run: not executable, and not found.
 const CANT_RUN = [126, 127];
 
-const typecheck = (dir, app, { site, shown, report }) => commandTests(path.join(dir, app), { site, argv: ['npm', 'run', 'typecheck'], shown, report });
+const typecheck = (dir, app, { shown, report, watch }) => commandTests(path.join(dir, app), { argv: ['npm', 'run', 'typecheck'], shown, report, watch });
 
 // Whether app's typecheck fails on the commit at of the repo at dir too, in a checkout of its own: it runs there and
 // exits with an error. false when it can't be run there: no such script, its dependencies aren't there, the command
@@ -42,16 +42,17 @@ const failsOn = (dir, at, app, opts) => onCheckout(dir, at, `to typecheck ${app}
 // runTests (passTests'), run only once `npm run typecheck` passes in each app touched since the commit since; a failing
 // one answers as the failed run, unless it fails on the commit on (the base's, under the branch) too, which it says.
 // An app in a nested package whose dependencies the worktree lacks is left out, saying so.
-export const typecheckedRun = (runTests, { site, since, on, say = console.log }) => async (dir, opts = {}) => {
+export const typecheckedRun = (runTests, { since, on, say = console.log }) => async (dir, opts = {}) => {
+  const { report, watch } = opts;
   for (const app of typecheckedApps(dir, since)) {
     if (app !== '.' && lacksDependencies(dir, app)) {
       say(`not typechecking ${app}: its dependencies aren't installed in the worktree`);
       continue;
     }
     const shown = app === '.' ? 'typecheck' : `typecheck in ${app}`;
-    const checked = await typecheck(dir, app, { site, shown, report: opts.report });
+    const checked = await typecheck(dir, app, { shown, report, watch });
     if (checked.ok) say(checked.passed);
-    else if (!checked.hung && await failsOn(dir, git(dir, 'merge-base', 'HEAD', on).out, app, { site, shown: `${shown} on the base`, report: opts.report })) {
+    else if (!checked.hung && await failsOn(dir, git(dir, 'merge-base', 'HEAD', on).out, app, { shown: `${shown} on the base`, report, watch })) {
       say(`${shown} fails on the base too, so it doesn't hold the rebase; CI still shows it`);
     } else return checked;
   }

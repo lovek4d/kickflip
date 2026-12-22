@@ -118,6 +118,11 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       for the task whose open build keeps that worktree, it writes the task's live status: its start and result in the
       status log, its progress every 2 minutes on the live status only. It waits while the host is busy, unless that
       task is bumped.
+  test answer <file>/<id>|<run id> normal|leave|stop --text "<why>"   the orchestrator's answer to tests past their repo's
+      time limit, by the task or, for the nightly suite's, the run its wait names. normal: they are only slow, so once the
+      run ends the limit becomes its length plus 25%; leave: this run goes on and the limit stays; stop: it ends now, and
+      its land or hand-back refuses as on a failure. The run waits for one until the orchestrator has been idle 15
+      minutes, then stops
   item bump <file>/<id>   the task's bump, as the owner's Bump sends it (card-bump). A bumped task's land goes ahead in the land queue of every land not bumped,
       the earliest bump first, without stopping the one running; a bump of a queued land says so in its thread ("land
       moved first by orchestrator")

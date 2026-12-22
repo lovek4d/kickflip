@@ -12,7 +12,7 @@ import { openTab } from '../shared/chrome.mjs';
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const app = fs.readFileSync(path.join(pub, 'app.html'), 'utf8');
 const files = (re) => [...app.matchAll(re)].map((m) => m[1]);
-const CSS = files(/<link rel="stylesheet" href="(\/_hub\/app\/[^"]+)"/g);
+const CSS = files(/<link rel="stylesheet" href="(\/_hub\/[^"]+)"/g);
 const SCRIPTS = files(/<script src="(\/_hub\/app\/[^"]+)"/g);
 
 // The fake host, in the page. api: each URL's answer. A GET waits on the gate, then answers api; gate() holds the ones
@@ -117,8 +117,9 @@ before(async () => {
     const { pathname } = new URL(req.url, 'http://x');
     if (pathname === '/orch/') { res.setHeader('content-type', 'text/html'); res.end(PAGE); return; }
     const name = path.basename(pathname);
-    const file = name === 'claude.js' ? fileURLToPath(new URL('../starter/public/claude.js', import.meta.url)) : path.join(pub, name);
-    if (!pathname.startsWith('/_hub/app/') || !fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
+    const elsewhere = { 'claude.js': '../starter/public/claude.js', 'colors.css': '../shared/colors.css' }[name];
+    const file = elsewhere ? fileURLToPath(new URL(elsewhere, import.meta.url)) : path.join(pub, name);
+    if (!pathname.startsWith('/_hub/') ||!fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
     res.setHeader('content-type', file.endsWith('.css') ? 'text/css' : 'text/javascript');
     res.end(fs.readFileSync(file));
   });
@@ -155,9 +156,40 @@ async function settings({ width = 1000 } = {}) {
     await when(`(await Promise.all(Object.keys(api).map(copied))).every(Boolean)`, 'every answer is saved');
     await run('closeSettings().then(() => { posts.length = 0; asked.length = 0; gate(); })');
   };
-  return { run, when, tap, drawn, seed, close: () => tab.close() };
+  // The tab as an image in file, scrolled to sel.
+  const shot = async (sel, file) => {
+    await run(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'start', behavior: 'instant' })`);
+    fs.writeFileSync(file, Buffer.from((await tab.cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  };
+  return { run, when, tap, drawn, seed, shot, close: () => tab.close() };
 }
 const skip = !chromeInstalled;
+
+// [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+// KICKFLIP_SETTINGS_SHOTS names a folder that keeps a shot of the section.
+test("at 390px the Repo section's facts sit under the repo row, each whole on its own line, with no control among them", { skip }, async () => {
+  const p = await settings({ width: 390 });
+  const run = (more) => ({ minutes: 9, runs: 10, longest: '7m 0s', ...more });
+  const facts = {
+    folder: '~/dev/a-long-folder-name/a-repo-with-a-long-name-of-its-own', boards: ['orch', 'web'], branch: 'main',
+    limits: { land: run({ changed: { at: '2026-12-20T10:00:00Z', from: 5, why: 'raised', length: '7m 0s', reason: 'the browser tests grew with the new pages' } }), nightly: run({ minutes: 5, runs: 0, longest: undefined }) },
+    main: { ok: false, at: '2026-12-21T10:00:00Z', href: '/orch/#selectedCard=w%2FF' }, nightly: { ok: true, at: '2026-12-21T09:00:00Z' },
+  };
+  try {
+    await p.run(`api['/_hub/board-repo/orch'].facts = ${JSON.stringify(facts)}`);
+    await p.run('openSettings()');
+    await p.drawn('the live answers draw');
+    const seen = await p.run(`(() => {
+      const box = document.querySelector('#repoFacts'), row = document.querySelector('#boardRepo').getBoundingClientRect();
+      const lines = [...box.querySelectorAll('.repo-fact')];
+      return { names: lines.map((l) => (l.querySelector('.muted') ?? l).textContent), controls: box.querySelectorAll('button, input, select, textarea').length, under: box.getBoundingClientRect().top >= row.bottom,
+        over: lines.filter((l) => l.scrollWidth > l.clientWidth || l.getBoundingClientRect().right > innerWidth).length, stacked: lines.every((l, i) => !i || l.getBoundingClientRect().top >= lines[i - 1].getBoundingClientRect().bottom),
+        red: getComputedStyle(box.querySelector('.bad a')).color === getComputedStyle(box.querySelector('.bad')).color && getComputedStyle(box.querySelector('.bad')).color !== getComputedStyle(lines[0]).color };
+    })()`);
+    assert.deepEqual(seen, { names: ['Folder', 'Boards', 'Land test time limit', 'Nightly test time limit', 'Last tests on main', 'Last nightly', 'The same on every board of this repo.'], controls: 0, under: true, over: 0, stacked: true, red: true });
+    if (process.env.KICKFLIP_SETTINGS_SHOTS) await p.shot('#boardRepo', path.join(process.env.KICKFLIP_SETTINGS_SHOTS, 'repo-facts-390.png'));
+  } finally { await p.close(); }
+});
 
 test('with every answer saved and the live ones held, every part is drawn, and nothing is changed or sent', { skip }, async () => {
   const p = await settings();

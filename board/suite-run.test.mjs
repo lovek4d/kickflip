@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { HOST_BUSY, TEST_TURN, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
-import { manualClock } from './manual-clock.mjs';
 import { until } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -31,11 +29,12 @@ function manualFileTimers(t) {
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-// docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
-// The file blocks its own event loop, so its per-file limit can't end it and only the run's cutoff does. The cutoff
-// is a trigger, pulled once the hung file has started its child, the quick file's result is in and its process is gone,
-// not a time limit. A file's result can be heard while its process is still exiting, when ps would name it as hung too.
-test('a suite still running at the run cutoff is killed with its whole process group, and the land refuses naming the file that hung, saving the partial output and the processes left', async (t) => {
+// [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+// The file blocks its own event loop, so its per-file limit can't end it and only the run's watch does (test-watch.mjs,
+// whose own tests cover when). The watch here stops it once the hung file has started its child, the quick file's
+// result is in and its process is gone, not at a time limit. A file's result can be heard while its process is still
+// exiting, when ps would name it as running too.
+test('a suite its watch stops is killed with its whole process group, and the land refuses naming the file still running, saving the partial output and the processes left', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(path.join(tree, 'board'), { recursive: true });
@@ -61,11 +60,22 @@ test('quick', () => { fs.openSync(${JSON.stringify(quickFifo)}, 'w'); });
   // The quick file never closes its write end, so this read ends as its process exits.
   const quickExit = fs.promises.readFile(quickFifo);
   const said = [];
+  let stopped = null, running;
+  const watch = {
+    covers() {}, stopped: () => stopped,
+    async attach(part) {
+      await Promise.all([grandchild, quickExit, until(() => /^ok \d+ - quick$/m.test(part.output()), 'the quick file never passed')]);
+      running = part.running();
+      stopped = { after: '5 minutes', why: 'nobody answered in 15 minutes' };
+      part.stop();
+    },
+  };
   await assert.rejects(
-    passTests(tree, { say: (l) => said.push(l), runTests: (d) => nodeTests(d, { cutoff: ({ heard }) => Promise.all([grandchild, quickExit, heard(/^ok \d+ - quick$/m)]) }), outcome: 'nothing landed' }),
+    passTests(tree, { say: (l) => said.push(l), runTests: (d) => nodeTests(d, { watch }), outcome: 'nothing landed' }),
     (e) => {
+      assert.deepEqual(running, ['board/hang.test.mjs']);
       const [first, logLine] = e.message.split('\n');
-      assert.equal(first, 'tests hung past 15 minutes in board/hang.test.mjs; nothing landed');
+      assert.equal(first, 'tests stopped past their time limit of 5 minutes in board/hang.test.mjs (nobody answered in 15 minutes); nothing landed');
       const log = logLine.match(/^Full test output: (.+)$/)?.[1];
       assert.equal(path.dirname(log), path.join(dir, '.claude', 'kickflip', 'logs'));
       const saved = fs.readFileSync(log, 'utf8');
@@ -87,7 +97,12 @@ test('a test that runs past the per-test limit fails as timed out, and the rest 
   fs.writeFileSync(path.join(tree, 'after.test.mjs'), "import test from 'node:test';\ntest('after', () => {});\n");
   // The limit is long enough for the other file to start under load: on Node 22 it covers the file's start too.
   assert.ok(testArgs(2000, ['slow.test.mjs']).includes('--test-timeout=2000'));
-  const r = await nodeTests(tree, { testLimit: 2000 });
+  let part, covered;
+  const watch = { attach: (p) => { part = p; }, covers: (files, of) => { covered = [files.toSorted(), of]; }, stopped: () => null };
+  const r = await nodeTests(tree, { testLimit: 2000, watch });
+  // What the run's watch is told, from each file's own start and end, still there once the run's folder is gone.
+  assert.deepEqual([covered, Object.keys(part.times()), part.running()], [[['after.test.mjs', 'slow.test.mjs'], 2], ['slow.test.mjs'], []]);
+  assert.ok(part.times()['slow.test.mjs'] >= 2);
   assert.equal(r.ok, false);
   assert.equal(r.pass, 1);
   assert.equal(r.hung, undefined);
@@ -108,8 +123,7 @@ test('a test file gone the per-file limit with no test finishing, held open afte
   fs.writeFileSync(path.join(tree, 'stalls.test.mjs'), `import test from 'node:test';\ntest('first', () => {});\ntest('waits', () => new Promise(() => { setInterval(() => {}, 1000); ${moveOn}; }));\n`);
   fs.writeFileSync(path.join(tree, 'stuck.test.mjs'), `import test from 'node:test';\n${moveOn};\nawait new Promise(() => setInterval(() => {}, 1000));\ntest('never', () => {});\n`);
   fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
-  // The run's clock never moves, so only the per-file limit can end a file.
-  const r = await nodeTests(tree, { fileLimit: 4000, limit: 30000, clock: manualClock() });
+  const r = await nodeTests(tree, { fileLimit: 4000 });
   assert.equal(r.ok, false);
   assert.equal(r.hung, undefined);
   assert.equal(r.pass, 3);
@@ -123,32 +137,15 @@ test('a test file gone the per-file limit with no test finishing, held open afte
 });
 
 // docs/adr/2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md
-// A file and a run whose tests keep finishing run past both limits: each limit counts from the last finished test.
-// Each step moves its file's clock, then connects here and waits. The test moves the run's clock, once it has counted
-// the step before, and lets the step finish. Each move is under a limit, and all of them together over it.
-test('a test file and a run still finishing tests past their limits are cut off by neither', async (t) => {
+// A file whose tests keep finishing runs past its limit, which counts from the last finished test. Each step moves the
+// file's clock by less than the limit, and all of them together over it.
+test('a test file still finishing tests past its limit is not cut off', async (t) => {
   const dir = home(t);
   manualFileTimers(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
-  const clock = manualClock();
-  let counted;
-  const gate = net.createServer(async (step) => {
-    await counted;
-    clock.advance(5000);
-    counted = clock.refreshed();
-    step.end();
-  });
-  await new Promise((resolve) => gate.listen(0, '127.0.0.1', resolve));
-  t.after(() => gate.close());
-  fs.writeFileSync(path.join(tree, 'steady.test.mjs'), `import test from 'node:test';
-import net from 'node:net';
-for (const n of [1, 2, 3]) test(\`step \${n}\`, () => new Promise((resolve) => {
-  advanceTimers(5000);
-  net.connect(${gate.address().port}, '127.0.0.1').on('end', resolve).resume();
-}));
-`);
-  assert.deepEqual(await nodeTests(tree, { fileLimit: 7000, limit: 7000, clock }), { ok: true, pass: 3, fail: 0 });
+  fs.writeFileSync(path.join(tree, 'steady.test.mjs'), "import test from 'node:test';\nfor (const n of [1, 2, 3]) test(`step ${n}`, () => { advanceTimers(5000); });\n");
+  assert.deepEqual(await nodeTests(tree, { fileLimit: 7000 }), { ok: true, pass: 3, fail: 0 });
 });
 
 // One real process shows exit-with-run.mjs wires the per-file limit: a ps that never answers is cut short, so the file
@@ -415,8 +412,8 @@ test("a land passes a run whose failing files fail on the base too, each untouch
   assert.match(own.message, /tests failed in \/wt/);
   assert.equal(own.failsOnBase, undefined, 'x.test.mjs passes on the base, so the change broke it');
   assert.deepEqual([differs.refusal, own.refusal], ['tests', 'tests'], 'the refusal says a lander can fix it');
-  const hung = await passTests('/wt', { runTests: () => ({ ok: false, hung: { after: '5 min', files: ['x.test.mjs'] } }), outcome: 'nothing landed' }).catch((e) => e);
-  assert.deepEqual([/^tests hung/.test(hung.message), hung.refusal], [true, undefined]);
+  const hung = await passTests('/wt', { runTests: () => ({ ok: false, hung: { after: '5 minutes', why: 'x', files: ['x.test.mjs'] } }), outcome: 'nothing landed' }).catch((e) => e);
+  assert.deepEqual([/^tests stopped past/.test(hung.message), hung.refusal], [true, undefined]);
 });
 
 // docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md

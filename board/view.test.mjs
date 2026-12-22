@@ -29,7 +29,7 @@ const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-markdown.js', 'ui-hub.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
-  'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
+  'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'ui-repo-facts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
 // (docs/adr/2026-11-13-1417-ui-tests-freeze-date-in-their-sandbox.md). Local noon, so a day either side stays a day.
@@ -1466,7 +1466,7 @@ test("a copy of the Hub page's data saved while the page listed its sites paints
   const page = fakePage(memoryStorage().localStorage);
   const { Element } = miniDom(page.Target, page.win.document);
   const site = (route, title) => ({ route, title, icon: '', href: `/${route}/`, tone: 'ok', word: 'up · listening · every link passes', lines: [], remembered: [{ session: 's1', rules: ['WebSearch'] }] });
-  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
+  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
     groups: [{ label: 'Boards', sites: [site('shop', 'The <Shop>')] }, { label: 'Pages', sites: [site('learn', 'Learn')] }], pause: { state: 'normal', machine: { state: 'normal', reason: null } } };
   const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
   page.win.fetch = async (url) => ({ ok: true, headers: { get: () => null }, json: async () => structuredClone(url === '/_hub/api/hub' ? hub : settings) });
@@ -1495,7 +1495,7 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   page.win.document.getElementById = () => true;
   page.win.FormData = class { constructor(form) { return form.querySelectorAll('input[name]').filter((i) => !i.disabled && (i.getAttribute('type') !== 'checkbox' || i.checked)).map((i) => [i.getAttribute('name'), i.value]); } };
   const choices = (on) => ['half', 'auto', 'off'].map((value) => ({ value, label: value, on: value === on }));
-  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '0 sites', host: 'mac', groups: [],
+  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '0 sites', host: 'mac', groups: [],
     usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
     pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } };
   const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(false)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
@@ -1554,7 +1554,7 @@ function stampedHub() {
   /** @type {any} */
   const hub = { state, stamp: 1000, held: false, streaming: true, loads: [], saves: [], asked: [], signals: new Set() };
   const answers = {
-    '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
+    '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
       usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
       pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } }),
     '/_hub/api/settings': () => ({ devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(state.overnight)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] }),
@@ -6657,6 +6657,21 @@ test("an open recommended reply's skip turns it down with no confirm, waiting un
   b.page.fire(b.root, 'click', { target: tap(), detail: 1 });
   await b.settle();
   assert.deepEqual([JSON.parse(JSON.stringify(b.sent)), b.confirms, tap().disabled], [[['recommend-dismiss', { key: 'w/Z', id: 'r1' }]], [], true]);
+  sends.answer();
+  await b.settle();
+  b.view.unmount();
+});
+
+// [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+test('Stop on tests past their limit confirms first, then sends once, waiting until the board answers', async () => {
+  const line = { ts: '2026-12-22T07:00:00Z', who: 'claude', kind: 'hub', line: 'tests-past-limit', tone: 'orange', text: 'Tests past their 5 minute limit, still running: orchestrator asked' };
+  const sends = heldSends();
+  const b = boardOnDom({ open: ['w/Z'], board: boardOf([workCard('Z', { lane: 'progress' })]), threads: { 'w/Z': [line] }, send: sends.send, confirm: true });
+  await b.settle();
+  const tap = () => b.root.querySelector('[data-thread="w/Z"] button[data-tests-stop]');
+  b.page.fire(b.root, 'click', { target: tap(), detail: 1 });
+  await b.settle();
+  assert.deepEqual([b.confirms, JSON.parse(JSON.stringify(b.sent)), tap().disabled], [['Stop these tests? Their land or hand-back fails, and the builder picks it up.'], [['tests-stop', { key: 'w/Z' }]], true]);
   sends.answer();
   await b.settle();
   b.view.unmount();

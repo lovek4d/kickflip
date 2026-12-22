@@ -405,6 +405,10 @@ export const COMMANDS = {
   'land stop': [['file/id'], [], async (site, [key], f, { ps, grace }) => (await stop()).stopLand(needSite(site, 'land stop'), key, { ps, grace })],
   'land queue': [[], [], async () => (await stop()).queueLines()],
   test: [[], ['dir', 'base', '...file'], async (site, _, f) => (await import('./test-command.mjs')).testBuild(site, f)],
+  'test answer': [['file/id|run-id', 'normal|leave|stop'], ['text'], async (site, [target, choice], f) => {
+    if (f.text === undefined) throw new UsageError('test answer takes --text: why, in a few words');
+    return (await import('./test-watch.mjs')).answerTests(needSite(site, 'test answer'), target, choice, f.text);
+  }],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
   'item implement': [['file/id'], ['quote'], async (site, [key], f) => (await import('./implement-words.mjs')).implementItem(needSite(site, 'item implement'), key, f.quote)],
   lander: [['file/id'], [], async (site, [key]) => {

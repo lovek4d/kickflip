@@ -385,7 +385,7 @@ import { askedBy, createRebuildStats } from './rebuild-stats.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
-import { RECOMMEND_TAPS } from './recommend.mjs';
+import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
@@ -414,6 +414,7 @@ import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
+import { pastLimitWaits } from './test-limits.mjs';
 import { keepOwnerWaits } from './owner-waits.mjs';
 import { pageHeaders, touchIcon } from './page-headers.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
@@ -1160,9 +1161,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
               return json(res, 200, { id: eventId, board: await answerBoard(req, since) });
             } finally { scriptTaps.delete(id); }
           }
-          // The owner's skip or send of a recommended reply (recommend.mjs, its ADRs) records no event.
-          if (RECOMMEND_TAPS.has(kind)) {
-            try { await RECOMMEND_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId }); }
+          // Records no event.
+          if (UNLOGGED_TAPS.has(kind)) {
+            try { await UNLOGGED_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId }); }
             catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
             return json(res, 200, { id: null, board: await answerBoard(req, since) });
           }
@@ -1757,10 +1758,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // holds, after the triage.
     const unhandled = eventWaits(log, { items: built.items, incoming: await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
     const cardWaits = orchestratorWaits(built);
-    // The ready cards the pull passes over (passed-over.mjs).
     const gate = readUsageGate({ dir: here });
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
-    const current = [...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
+    const current = [...pastLimitWaits(here, built.items), ...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null);
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.

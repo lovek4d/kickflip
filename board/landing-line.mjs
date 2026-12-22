@@ -6,6 +6,7 @@ import { retestWords } from './land-state.mjs';
 const LAND_WAITS = {
   'test-waiting': (m) => (m.retry ? ['Retrying', `Retrying: waiting to test · ${m.waitFor} is testing first`] : ['Waiting to test', `Waiting to test · ${m.waitFor} is testing first`]),
   'land-waiting': (m) => ['Waiting to land', `Waiting to land · ${m.waitFor} lands first`],
+  'tests-past-limit': (m) => ['Testing', m.text],
 };
 // lines are the card's thread lines, line the run's newest status line, and land the card's stored land. An open wait for
 // a test slot or the land lock (hub-lines.mjs waitsOf), the newest, over every status line, aged from when it began; else,

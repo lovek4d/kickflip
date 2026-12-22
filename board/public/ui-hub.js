@@ -123,14 +123,13 @@
       + `<p class="u-share-desc">${esc(model.description)}</p></div>`;
   }
 
-  // A hub-wide number, 1 to 99 unless {step, min, max} say otherwise, drawn as Pause work at's stepper: its form posts n
-  // a step either way to action, which view-hub.js sends; unit, when given, follows n.
-  function countControl(title, n, action, desc, { step = 1, min = 1, max = 99, unit = '' } = {}) {
-    const words = step === 1 ? ['One fewer', 'One more'] : [`${step} fewer`, `${step} more`];
+  // A hub-wide number, 1 to 99, drawn as Pause work at's stepper: its form posts n one either way to action, which
+  // view-hub.js sends.
+  function countControl(title, n, action, desc) {
     return `<div class="block"><div class="ub-row"><span class="ub-label"><span class="title">${title}</span></span>`
-      + `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}"><button name="value" value="${n - step}" aria-label="${words[0]}"${n <= min ? ' disabled' : ''}>−</button>`
-      + `<output aria-live="polite">${n}${unit}</output>`
-      + `<button name="value" value="${n + step}" aria-label="${words[1]}"${n >= max ? ' disabled' : ''}>+</button></form></div>`
+      + `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}"><button name="value" value="${n - 1}" aria-label="One fewer"${n <= 1 ? ' disabled' : ''}>−</button>`
+      + `<output aria-live="polite">${n}</output>`
+      + `<button name="value" value="${n + 1}" aria-label="One more"${n >= 99 ? ' disabled' : ''}>+</button></form></div>`
       + `<p class="u-share-desc">${desc}</p></div>`;
   }
 
@@ -154,8 +153,6 @@
   const capacityCard = (capacity) => `<section class="capacity"><h2 class="label">Capacity</h2><div class="group">`
     + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it lands. Boards take turns, one card each.')
     + countControl('Maximum parallel serves', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each task you serve keeps one serve up. Installs aren’t counted. A busy host asks before it starts another.')
-    // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
-    + countControl('Test time limit', capacity.testMinutes, '/_hub/settings/test-minutes', 'Hub-wide. A land’s test suite is cut off once this passes with no test finishing, or a test script once it passes at all.', { step: 5, min: 5, max: 240, unit: ' min' })
     + '</div></section>';
 
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

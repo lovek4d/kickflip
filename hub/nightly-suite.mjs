@@ -10,7 +10,8 @@ import { boardRepo, mainRefOf } from './board-repo.mjs';
 import { localDay, nightAt } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { git } from '../board/git.mjs';
-import { onCheckout, repoRun, testTurn, untilHostEases } from '../board/test-runs.mjs';
+import { onCheckout, repoRun, stoppedTests, testTurn, untilHostEases } from '../board/test-runs.mjs';
+import { withinLimit } from '../board/test-watch.mjs';
 
 // The night (the localDay it began) whose suite is due at `now`, else null: due in the night from the nightly time,
 // unless state.night already names it. s: push.mjs readSettings.
@@ -24,7 +25,7 @@ export function suiteDue(now, s, state = {}) {
 // The task a failed run files: its first line is its title.
 function failureText(base, sha, tests) {
   const total = tests.pass + tests.fail;
-  const what = tests.hung ? `it hung past ${tests.hung.after} in ${tests.hung.files.join(', ') || 'the test runner'}`
+  const what = tests.hung ? stoppedTests(tests.hung)
     : total ? `${tests.fail} of ${total} tests failed` : tests.error;
   const failures = tests.failures || [];
   return [
@@ -35,13 +36,16 @@ function failureText(base, sha, tests) {
   ].join('\n');
 }
 
+const nightlyRun = (dir, board) => testTurn('the nightly suite', () => withinLimit(dir, { site: board.dir, name: 'Nightly full suite', suite: 'nightly' },
+  (watch) => repoRun({ site: board.dir, say: () => {} })(dir, { env: { KICKFLIP_UPGRADE_TEST: '1' }, watch }), (tests) => tests.ok), { say: () => {}, site: board.dir, check: true });
+
 const cardHref = (route, eventId) => `/${route}/#selectedCard=${encodeURIComponent(`ask:${eventId}`)}`;
 
 // Runs the night's suite when it is due and Nightly full suite is on. runTests(dir, board) is the board's repo's whole
-// run (board/test-runs.mjs repoRun with no base: its test script handed nothing, under the board's nightly minutes, else every
-// node test file), in its turn in the host's one test line, behind the lands (board/test-runs.mjs testTurn), with
+// run (board/test-runs.mjs repoRun with no base: its test script handed nothing, else every node test file), under its
+// repo's nightly time limit (board/test-watch.mjs withinLimit), in its turn in the host's one test line, behind the lands (board/test-runs.mjs testTurn), with
 // KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases() waits out a busy host. → {night, runs}, or null when nothing was due
-export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = (dir, board) => testTurn('the nightly suite', () => repoRun({ site: board.dir, suite: 'nightly', say: () => {} })(dir, { env: { KICKFLIP_UPGRADE_TEST: '1' } }), { say: () => {}, site: board.dir, check: true }), eases = () => untilHostEases({ say: () => {} }) }) {
+export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, eases = () => untilHostEases({ say: () => {} }) }) {
   if (!overnightOn('suite')) return null;
   const state = readJSON(suiteStateFile(), {});
   const night = suiteDue(now, settings, state);

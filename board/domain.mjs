@@ -216,8 +216,8 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // questions.
 // prs is the card's PRs, [{repo, number, gh}], gh being GitHub's state or null before it is read; the least-ready one
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
-// The board's lines while a land waits its turn or a lander takes it over, which leave the card merging.
-const STILL_MERGING = ['lander-handoff', 'land-waiting', 'test-waiting'];
+// The board's lines of a land still under way, which leave the card merging.
+const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
 function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(thread);

@@ -144,6 +144,9 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .view-settings .repo-row { width: 100%; gap: 12px; text-align: left; }
 .view-settings .repo-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .view-settings .repo-row > :last-child { flex: none; }
+.view-settings .repo-fact { margin: 4px 0; overflow-wrap: anywhere; }
+.view-settings .repo-fact .bad { color: var(--color-danger); }
+.view-settings .repo-fact .bad a { color: inherit; }
 .view-settings .rename-board-row { width: 100%; text-align: left; }
 .view-settings :is(.rename-board-row, .close-board-row) .sub { display: block; margin-top: 3px; }
 .view-settings .close-board-sheet { text-align: left; line-height: 1.5; }

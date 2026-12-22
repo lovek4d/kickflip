@@ -78,6 +78,55 @@ export interface LandTry {
   result?: string;
 }
 
+// A test run that ended: when, its whole length, and each test file's seconds (none for a test script's run).
+export interface TimedRun {
+  at: string;
+  seconds: number;
+  files: Record<string, number>;
+}
+
+// One of a repo's two test time limits.
+export interface TestLimit {
+  minutes: number;
+  /** the runs it follows, the oldest first (test-limits.mjs KEPT_RUNS) */
+  runs: TimedRun[];
+  /** its last change: raised by a run called normal, lowered by its runs, or moved from a board's old setting. seconds
+   *  is the length it followed, reason the orchestrator's, site and key the PastRun's it was given for, whose board's
+   *  tasks its words name */
+  changed?: { at: string; from: number; why: 'raised' | 'lowered' | 'moved'; seconds?: number; reason?: string; site?: string; key?: string | null };
+}
+
+// A test run past its repo's limit, as it stood at the limit.
+export interface PastRun {
+  repo: string;
+  suite: 'land' | 'nightly';
+  /** the board's folder, and the task's key when the run is a task's */
+  site: string;
+  key: string | null;
+  name: string;
+  /** the limit it ran under */
+  minutes: number;
+  /** the test files still running */
+  running: string[];
+  /** the lengths in seconds of the runs before it */
+  last: number[];
+  grew: { file: string; from: number | null; to: number }[];
+  /** the end of its output */
+  tail: string;
+  at: string;
+  /** the process running the tests */
+  pid: number;
+  answer?: { choice: string; reason: string; at: string };
+  /** it passed before anybody answered, so it can still be called normal */
+  ended?: TimedRun;
+}
+
+// ~/.claude/kickflip/test-limits.json (test-limits.mjs): each repo's limits by its key, and the runs past one by id.
+export interface TestLimits {
+  repos: Record<string, { land?: TestLimit; nightly?: TestLimit }>;
+  past: Record<string, PastRun>;
+}
+
 // A resume point on a line of a run (resumed-rows.mjs): where a new row of it may begin.
 export interface Resume {
   /** land, orchestrator or pr (a builder resume's), a pause's cause, lander, landing (a land's start) or retest */

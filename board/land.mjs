@@ -166,8 +166,8 @@ function prepareLand(tree, { say = console.log } = {}) {
 // The repo's tests (repoRun: its test script, else the node tests the change affects) on prepared, prepareLand's
 // answer, unless that commit passed them already; a pass marks it tested, so a head testedAsIs is not tested again.
 // tries, the card's land-moves.mjs landTries, is told each test run's start, with base's name when base moved past the
-// commit tested last and the commits base gained since, and its result. runOnBase(repo, commit, files) reruns a failed
-// run's files on the commit base names (test-runs.mjs failingOnBase).
+// commit tested last and the commits base gained since, and its result. runOnBase(repo, commit, files, {watch})
+// reruns a failed run's files on the commit base names (test-runs.mjs failingOnBase).
 /** @param {any} tree @param {{head: string, testedOn: string, tested: boolean}} prepared @param {{say?: any, runTests?: any, runOnBase?: any, report?: any, found?: any, tries?: any}} [opts] */
 async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), runOnBase = failingOnBase, report, found = () => {}, tries = NO_TRIES } = {}) {
   if (tested) return;
@@ -178,7 +178,8 @@ async function testPrepared(tree, { head, testedOn, tested }, { say = console.lo
   await tries.start(moved, gained);
   let passed;
   try {
-    passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, onBaseRun: (files) => runOnBase(repo, testedOn, files) });
+    const whose = tree.site ? { site: tree.site, key: tree.key, name: tree.ref ?? branch } : undefined;
+    passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, onBaseRun: (files, of) => runOnBase(repo, testedOn, files, of), whose });
   } catch (e) {
     await tries.end('failed');
     throw e;

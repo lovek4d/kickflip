@@ -92,6 +92,12 @@ export const HUB_LINES = {
   'land-waiting': { tone: 'orange', mark: HELD, text: ({ card }) => fit('Waiting for ', card, ' to land') },
   // retry: the card's newest test run was its land's and failed (landRetry), so this wait is the land's retry.
   'test-waiting': { tone: 'orange', mark: HELD, text: ({ card, retry }) => fit(retry ? 'Retrying: waiting to test, ' : 'Waiting to test: ', card, ' is testing first'), longest: { retry: true } },
+  // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md):
+  // a task's run past the limit, open with the owner's Stop until it ends, and what became of it (test-watch.mjs).
+  'tests-past-limit': { tone: 'orange', mark: HELD, text: ({ minutes }) => `Tests past their ${minutes} minute limit, still running: orchestrator asked`, longest: { minutes: 1000 } },
+  'tests-normal': { tone: 'orange', mark: RESUMED, text: ({ why }) => fit('Slow tests are normal, so the limit goes up: ', why) },
+  'tests-leave': { tone: 'orange', mark: RESUMED, text: ({ why }) => fit('Slow tests left to run, limit kept: ', why) },
+  'tests-stopped': { tone: 'orange', mark: HELD, text: ({ why }) => fit('Stopped its tests past their limit: ', why) },
   // Resumes and unblocks.
   resumed: { tone: 'orange', mark: RESUMED, text: ({ clear }) => `Resumed: ${clear}`, longest: { clear: 'the usage pause lifted' } },
   // 'prototype-round', 'discussing-start' and 'new-question' are no longer written: a phase change within
@@ -381,10 +387,10 @@ export const faultOf = (m) => (m.fault ? { fault: true, tone: 'red', ...(m.detai
 export const hubLineOf = (m) => ({ mark: HUB_LINES[m.line]?.mark || '', fault: Boolean(HUB_LINES[m.line]?.fault), tone: HUB_LINES[m.line]?.fault ? 'red' : HUB_LINES[m.line]?.tone });
 // The thread line kind of every line cards.mjs appendStatus writes.
 export const HUB = 'hub';
-// A wait line (a land waiting for a card to land or to test) is orange while its wait is on. Its land records the
-// wait's end as a WAIT_OVER line, {of: the wait line's ts}, which draws nothing; a wait line carries the pid of the
-// process that waits, so one whose land died without recording an end reads as over too.
-export const WAIT_LINES = ['land-waiting', 'test-waiting'];
+// A wait line (a land waiting for a card to land or to test, or tests running past their limit) is orange while its wait
+// is on. Its process records the wait's end as a WAIT_OVER line, {of: the wait line's ts}, which draws nothing; a wait
+// line carries the pid of the process that waits, so one that died without recording an end reads as over too.
+export const WAIT_LINES = ['land-waiting', 'test-waiting', 'tests-past-limit'];
 export const WAIT_OVER = 'wait-over';
 // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: a call the code made on its own that
 // names the task (cards.mjs appendRecord).

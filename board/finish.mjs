@@ -59,7 +59,7 @@ async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, 
   if (!(await loadItem(site, key)).item.rebase_run) return tests;
   const since = git(dir, 'merge-base', `refs/remotes/origin/${branch}`, on);
   if (!since.ok) fail(`can't tell what the rebase of ${branch} touched: ${since.err}`);
-  return typecheckedRun(tests, { site, since: since.out, on });
+  return typecheckedRun(tests, { since: since.out, on });
 }
 
 // The card's place in the host's test line and land queue (land-queue.mjs): its standing bump, and whether it is blocked.
@@ -93,6 +93,7 @@ export async function testHandBack(site, key) {
   const runTests = whole ? await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }) : repoRun({ site, base: on, nodeRun: checksRun(on) });
   const ask = await askOf(site, key);
   const asked = new Date().toISOString();
+  const name = await cardName(site, key);
   const run = async () => {
     await untilHostEases({ report, bumped: Boolean(ask.first) });
     if (whole && !remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
@@ -104,7 +105,7 @@ export async function testHandBack(site, key) {
     try {
       const answer = await passTests(tree.path, {
         runTests, outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
-        report, onBaseRun: (files) => failingOnBase(tree.repo, testedOn, files),
+        report, onBaseRun: (files, of) => failingOnBase(tree.repo, testedOn, files, of), whose: { site, key, name },
       });
       await ended('passed');
       return answer;
@@ -114,7 +115,7 @@ export async function testHandBack(site, key) {
     }
   };
   let failing;
-  const passed = await (whole ? testTurn(await cardName(site, key), run, { report, ...ask, check: true }) : run()).catch((e) => {
+  const passed = await (whole ? testTurn(name, run, { report, ...ask, check: true }) : run()).catch((e) => {
     if (e.failsOnBase) {
       console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);
       return { failingOnBase: e.failsOnBase };
@@ -374,7 +375,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const push = (commit) => { if (permissions.pushMain) pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
+    landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
   } catch (e) {
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
@@ -527,9 +528,10 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   else {
     const runTests = await buildTests(site, key, { dir, branch, on, tests: tests.runTests });
     const ask = await askOf(site, key);
-    await testTurn(await cardName(site, key), async () => {
+    const name = await cardName(site, key);
+    await testTurn(name, async () => {
       await untilHostEases({ report, bumped: Boolean(ask.first) });
-      await passTests(dir, { runTests, outcome: 'nothing was pushed', report });
+      await passTests(dir, { runTests, outcome: 'nothing was pushed', report, whose: { site, key, name } });
     }, { report, ...ask });
     markTested(dir, branch, git(dir, 'rev-parse', 'HEAD').out);
   }

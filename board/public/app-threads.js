@@ -654,6 +654,14 @@ BoardView.part((B) => {
     const key = b.closest('[data-thread]').dataset.thread;
     waitOn(b, B.send('recommend-dismiss', { key, id: b.dataset.recommendDismiss })).catch(B.failed);
   });
+  // Stop on tests past their time limit. The line keeps its button until the tests end; a refusal, such as tests that
+  // ended meanwhile, toasts and draws the thread again.
+  B.on(B.root, 'click', async (ev) => {
+    const b = ev.target.closest('[data-thread] button[data-tests-stop]');
+    if (!b || !(await B.confirm('Stop these tests? Their land or hand-back fails, and the builder picks it up.', { ok: 'Stop' }) && B.alive())) return;
+    const key = b.closest('[data-thread]').dataset.thread;
+    waitOn(b, B.send('tests-stop', { key })).catch((e) => { B.failed(e); loadThread(key, { force: true }); });
+  });
 
   Object.assign(B, {
     thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,

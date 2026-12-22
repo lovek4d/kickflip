@@ -22,6 +22,7 @@ import { moveLand } from './land-state.mjs';
 import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { storeRereviews, storeState } from './stored-state-migration.mjs';
+import { repoOf, startLimit } from './test-limits.mjs';
 import { builderRepo } from './worktree.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
@@ -56,6 +57,8 @@ export const MIGRATIONS = [
   { id: 'drop-land-tests', scope: 'hub', run: () => dropHubSetting('landTests') },
   { id: 'auto-start-hub', scope: 'hub', run: () => autoStartHub() },
   { id: 'auto-start-board', scope: 'board', run: ({ site }) => autoStartBoard(site) },
+  { id: 'drop-test-minutes', scope: 'hub', run: () => dropHubSetting('testMinutes') },
+  { id: 'test-minutes-to-repo', scope: 'board', run: ({ site }) => minutesToRepo(site) },
 ];
 
 // [A split's tasks start on their own only with Auto start on](../docs/adr/2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md)
@@ -80,6 +83,19 @@ async function autoStartBoard(site) {
     Object.assign(cfg, moved);
   }, { told: false });
   return ['board.json: auto_implement is now auto_start; dropped stage_splits'];
+}
+
+// [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+// The board's own test_minutes_land and test_minutes_nightly start its repo's limits (test-limits.mjs startLimit) and go
+// from board.json. → a line for each
+async function minutesToRepo(site) {
+  const file = path.join(site, 'board.json');
+  const cfg = await readPlain(file);
+  const suites = /** @type {('land' | 'nightly')[]} */ (['land', 'nightly']).filter((suite) => `test_minutes_${suite}` in cfg);
+  if (!suites.length) return [];
+  for (const suite of suites) await startLimit(repoOf(site, site), suite, cfg[`test_minutes_${suite}`]);
+  await editJSON(file, (now) => { for (const suite of suites) delete now[`test_minutes_${suite}`]; }, { told: false });
+  return suites.map((suite) => `board.json: moved test_minutes_${suite} to its repo's limit`);
 }
 
 // [A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)

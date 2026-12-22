@@ -2,7 +2,7 @@
 // Which requests the board server (server.mjs) answers without the owner's sign-in cookie, and which events it refuses
 // from anyone but the owner.
 import { TAP_KINDS, SCRIPT_EVENTS } from './domain.mjs';
-import { RECOMMEND_TAPS } from './recommend.mjs';
+import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 
 // The paths a process on this host gets with no sign-in cookie, as `<method> <path>`: the hub's probes, needs and
 // sidebar stream, the watcher's stop hook's working list (hooks-plugin/hooks/watcher-stop.mjs), and the CLI's and the
@@ -18,6 +18,6 @@ export const agentPath = (method, p) => AGENT_PATHS.has(`${method} ${p}`) || (me
 export const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
 // The event kinds only the owner's page posts: the owner's taps on a card (domain.mjs TAP_KINDS; a thread message is
 // one when it carries Reply's or Start's intent, while the hub's Slack intake posts a plain one), a script's Run
-// or Decline, a recommended reply's Dismiss or Send, answers, a held review's Post it or Skip, and the reviewers Save.
-const OWNER_KINDS = new Set([SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, ...RECOMMEND_TAPS.keys(), 'owner-answer', 'owner-answers', 'review-answer', 'reviewers']);
+// or Decline, a recommended reply's Dismiss or Send, the Stop on tests past their time limit, answers, a held review's Post it or Skip, and the reviewers Save.
+const OWNER_KINDS = new Set([SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, ...UNLOGGED_TAPS.keys(), 'owner-answer', 'owner-answers', 'review-answer', 'reviewers']);
 export const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) && (kind !== 'item-message' || Boolean(body.intent)));

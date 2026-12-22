@@ -25,5 +25,6 @@ export async function testBuild(site, { dir: at = '.', base = 'main', file: name
   const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
   const runTests = scripted ? repoRun({ site, base }) : (tree, opts) => nodeTests(tree, { ...opts, files });
   await untilHostEases({ report, bumped: Boolean(card && await landFirst(site, card)) });
-  await passTests(dir, { runTests, outcome: 'fix them and run board.mjs test again', report });
+  const whose = site ? { site, key: card, name: card ? await store.cardName(site, card) : dir } : undefined;
+  await passTests(dir, { runTests, outcome: 'fix them and run board.mjs test again', report, whose });
 }

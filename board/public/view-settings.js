@@ -2,9 +2,8 @@
 // Reviewers ticks people from the hub's reviewer list (api/board's reviewers), kept in Hub settings › Reviewers; Save
 // sends a `reviewers` event {picks: [id]}, which the server writes itself, and the ticks redraw from its answer
 // ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
-// External tickets save on each change, and Done, ✕,
-// Escape and the backdrop wait for that save to land before closing. An unsaved edit marks [data-dirty], and the shell
-// asks before closing the modal then.
+// External tickets save on each change, and closing waits for that save. An unsaved edit marks [data-dirty],
+// and the shell asks before closing the modal then.
 (globalThis.AppViews ||= {}).settings = {
   className: 'view-settings',
   // The Schedules list (GET api/schedules, board/schedules.mjs): each schedule's text, then its cadence, next fire, last
@@ -43,6 +42,7 @@
   <h2>Repo</h2>
   <button type="button" class="who repo-row" id="boardRepo" aria-haspopup="dialog" disabled><span id="boardRepoValue">Loading…</span><span class="muted small" id="boardRepoChange">Change branch ›</span></button>
   <p class="muted small" id="boardRepoStatus"></p>
+  <div id="repoFacts"></div>
   <label class="who" for="buildTarget"><span><span>Build target</span>
     <span class="muted small sub" id="buildTargetSub">The hub runs <code>.kickflip/build</code> from each task’s branch and from main. Claude wrote it when it set up this board; if builds break, file a task.</span></span>
     <select id="buildTarget" disabled><option value="">Default</option></select></label>
@@ -314,8 +314,7 @@
     let repo = {}, closeRepo = () => {};
     let tickets, savedTickets, savingTickets = null, ticketsTouched = false;
     // Landing shows on a board on GitHub that builds from its shared clone and on the hub board, which builds from its
-    // folder, starts on Merge and opens PRs on Draft PR or Ready PR; any other local board never opens PRs. Reviewers show
-    // only while cards open PRs
+    // folder and starts on Merge; any other local board opens no PRs. Reviewers show only while cards open PRs
     // (docs/adr/2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md).
     const LANDING = {
       draft: { set: { prs: true, skip_draft: false }, sub: 'Each task opens a draft PR and waits for you to mark it ready for review.', saved: 'Saved. Each task opens a draft PR.' },
@@ -334,6 +333,7 @@
     };
     const showRepo = () => {
       $('#boardRepoValue').textContent = repo.github || repo.remote ? `${repo.github || repo.remote} · ${repo.branch || 'Branch not recorded'}` : `Local only, lands don’t push · ${repo.branch || 'main'}`;
+      $('#repoFacts').innerHTML = BoardUI.repoFacts(repo.facts);
       syncPRs();
     };
     answers.load(repoURL, (body) => {

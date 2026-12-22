@@ -1,6 +1,6 @@
 # A board sets its own test script limits
 
-Status: accepted (#1636, owner 12/13: "30 minutes for lands and PR-push runs", "60 minutes for the nightly suite"). Amends [hub settings set the test time limit and test script priority](2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md), whose Test time limit was the only one.
+Status: superseded by [each repo's test time limit adjusts itself](2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md) (lovek4d/kickflip#1840). Was accepted (#1636, owner 12/13: "30 minutes for lands and PR-push runs", "60 minutes for the nightly suite"). Amends [hub settings set the test time limit and test script priority](2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md), whose Test time limit was the only one.
 
 ## Context
 

@@ -173,7 +173,6 @@ const CEILINGS = {
   'board/snapshot.mjs': 3,
   'board/suite-run.test.mjs': 10,
   'board/test-progress.test.mjs': 3,
-  'board/test-runs.mjs': 15,
   'board/ticket-paths.test.mjs': 6,
   'board/topmost-anchor.test.mjs': 35,
   'board/transcript.test.mjs': 2,

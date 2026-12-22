@@ -35,7 +35,7 @@
 //   /_hub/folder     GET ?path=<folder> what New board finds there: {folder, path, git, github?, remote?, branch,
 //                     branches}, or {error} when it can't be a board's repo (folders.mjs folderInfo); with &read=1
 //                     what New course finds: {folder, path, git}, or {error} (folders.mjs readableFolder)
-//   /_hub/board-repo/<route> GET repo and branch; POST {branch} fetches it in the board's clone and sends
+//   /_hub/board-repo/<route> GET repo, branch and the repo's facts (repo-facts.mjs); POST {branch} fetches it in the board's clone and sends
 //                     repo-changed (board-repo.mjs); a repo field, and a board on a folder, are refused
 //   /_hub/new-board  POST {name, github | remote, branch, purpose, tickets} → {route}: a starting reservation, then the board's session starts
 //                     without holding the response; DELETE /_hub/new-board/<route> dismisses a start that failed
@@ -108,8 +108,6 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/serves POST value=1..99, Maximum parallel serves (hub-settings.mjs setServes) → /_hub/api/hub's
 //                     JSON, or 400 {error}
-//   /_hub/settings/test-minutes POST value=5..240 in steps of 5, Test time limit (hub-settings.mjs setTestMinutes)
-//                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's Builders and
 //                     Test Suites (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's
 //                     JSON, or 400 {error}
@@ -234,7 +232,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
-import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
+import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
@@ -263,6 +261,7 @@ import { hubFaults } from './faults.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
 import { folderInfo, folderSuggestions, readableFolder, recentSources } from './folders.mjs';
 import { boardRepo, changeBoardRepo } from './board-repo.mjs';
+import { repoFacts } from './repo-facts.mjs';
 import { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } from './new-board.mjs';
 import { requestCourse, resumeCourse, courseLessons } from './new-course.mjs';
 import { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } from './close-board.mjs';
@@ -328,7 +327,6 @@ const VALUE_SETTINGS = {
   }])),
   '/_hub/settings/tasks-in-progress': (form) => setTasksInProgress(form.get('value')),
   '/_hub/settings/serves': (form) => setServes(form.get('value')),
-  '/_hub/settings/test-minutes': (form) => setTestMinutes(form.get('value')),
   '/_hub/settings/builders-normal-priority': (form) => setBuildersNormalPriority(form.get('value')),
   '/_hub/settings/tests-normal-priority': (form) => setTestsNormalPriority(form.get('value')),
 };
@@ -1269,7 +1267,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       stamp,
       ...hubView({
         st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
-        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), testMinutes: readTestMinutes(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
+        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
         routed: await routedRows({ manifest: loadManifest() }),
       }),
       login: loginView(),
@@ -1440,7 +1438,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try {
         const result = req.method === 'GET' ? boardRepo(repoRoute[1]) : await changeBoardRepo(repoRoute[1], await readJSONBody(req), { repos });
         if (req.method === 'POST') stream.refresh();
-        return sendJSON(200, result);
+        return sendJSON(200, { ...result, facts: repoFacts(repoRoute[1]) });
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     if (p === '/_hub/new-board' && req.method === 'POST') {

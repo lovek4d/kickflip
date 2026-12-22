@@ -3081,9 +3081,9 @@ test('the sidebar shows Claude’s week as a second bar once it is within the ne
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
 test('Capacity, its own section, draws Maximum tasks in progress then Maximum parallel serves, steppers posting one fewer or one more, from 1 to 99', () => {
-  const card = (tasksInProgress, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves, testMinutes: 15 });
+  const card = (tasksInProgress, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves });
   const both = card(4, 6);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel serves − 6 \+ Hub-wide\. Each task you serve keeps one serve up\. Installs aren’t counted\. A busy host asks before it starts another\. Test time limit − 15 min \+ Hub-wide\. A land’s test suite is cut off once this passes with no test finishing, or a test script once it passes at all\.$/);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel serves − 6 \+ Hub-wide\. Each task you serve keeps one serve up\. Installs aren’t counted\. A busy host asks before it starts another\.$/);
   assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);
@@ -3091,14 +3091,6 @@ test('Capacity, its own section, draws Maximum tasks in progress then Maximum pa
   assert.match(card(99), /value="100" aria-label="One more" disabled/);
   const usage = context.HubUI.usageCard({ claude: { at: new Date(NOW).toISOString(), five_hour: null, seven_day: null } }, null, null, { model: 'auto', builder: 'Claude', builders: buildersView('auto'), orchestrators: orchestratorsView('opus') });
   assert.doesNotMatch(usage, /tasks-in-progress/, 'Usage keeps no capacity row');
-});
-
-// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
-test('Capacity draws Test time limit as a stepper of 5 minutes from 5 to 240', () => {
-  const card = (testMinutes) => context.HubUI.capacityCard({ tasksInProgress: 5, serves: 10, testMinutes });
-  assert.match(card(15), /action="\/_hub\/settings\/test-minutes" role="group" aria-label="Test time limit"><button name="value" value="10" aria-label="5 fewer">−<\/button><output aria-live="polite">15 min<\/output><button name="value" value="20" aria-label="5 more">/);
-  assert.match(card(5), /value="0" aria-label="5 fewer" disabled/);
-  assert.match(card(240), /value="245" aria-label="5 more" disabled/);
 });
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

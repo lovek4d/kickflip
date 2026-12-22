@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BoardError, landRefusal } from './checks.mjs';
-import { readTestMinutes, readTestsNormalPriority, validMinutes } from '../shared/hub-settings.mjs';
+import { readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { affectedTests, checkTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
@@ -19,7 +19,7 @@ import { holdingTestSlot } from './land-queue.mjs';
 import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
-import { heard } from './heard.mjs';
+import { withinLimit } from './test-watch.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { linkNodeModules } from './node-modules-link.mjs';
 import { tapFailures } from './tap-failures.mjs';
@@ -57,19 +57,19 @@ export const testArgs = (testLimit, files) => ['--test', '--test-reporter=tap', 
 // testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
 // tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
 // child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
-// (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md); and the whole run is cut off
-// once limit passes with no test of any file finishing, or once cutoff, when given, resolves (inGroup), so a run still
-// finishing tests runs on however long a busy host makes it
-// (docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md): its process group is killed, so a hung
-// file's child dies with it, and → {hung: {after, files}} naming the files still running, with the partial output and
+// (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md). watch, when given, holds the
+// whole run to its repo's time limit (test-watch.mjs). A run it stops has its process group killed, so a hung file's
+// child dies with it, and → {hung: {after, why, files}} naming the files still running, with the partial output and
 // those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md).
 // Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
 // left behind are swept at its end, and those of runs that were killed at its start (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
-export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, clock, report, every = REPORT_EVERY, env: added } = {}) {
+/** @param {string} dir @param {{files?: string[], testLimit?: number, fileLimit?: number, watch?: import('./test-watch.mjs').Watch, report?: any, every?: number, env?: any}} [opts] @returns {Promise<any>} */
+export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, watch, report, every = REPORT_EVERY, env: added } = {}) {
   sweepOrphanChromes(deadRunDirs()).catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
+  watch?.covers(files.map((f) => path.relative(dir, f)), chosen ? testFiles(dir).length : files.length);
   const began = Date.now();
   const said = [report?.start(chosen ? `${files.length} test files` : `full suite, ${files.length} test files`)];
   // The runner's TAP lists every test of every file at the top level, each with its own "ok" or "not ok" line, and
@@ -87,9 +87,12 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
   // The run's own temp folder, its TMPDIR, removed as it ends: a test file killed outright leaves its temp dirs there.
   // A run that is itself killed leaves it to the hub's sweep (docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md).
   const tmp = makeRunDir();
-  const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options, ...added };
-  const run = inGroup([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE });
+  const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), KICKFLIP_TEST_TIMES: path.join(tmp, TIMES_FILE), NODE_OPTIONS: options, ...added };
+  let ended = null;
+  const timed = () => ended ?? fileTimes(path.join(tmp, TIMES_FILE), dir);
+  const run = inGroup([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, watch, running: () => timed().running, times: () => timed().times });
   return run.closed.then(async ({ status, signal }) => {
+    ended = timed();
     await sweepOrphanChromes([tmp]).catch(() => {});
     const { stdout, stderr, left } = run;
     clearInterval(ticker);
@@ -104,7 +107,7 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
     Object.assign(result, saveLog(stdout + stderr, left, 'tap'));
     // The runner's own args name every file, so only its children's name the files still running.
     const children = left?.filter((line) => Number(line.split(/\s+/)[1]) !== run.pid);
-    if (left) result.hung = { after: duration(limit), files: files.filter((f) => children.some((p) => p.includes(f))).map((f) => path.relative(dir, f)) };
+    if (left) result.hung = { ...watch.stopped(), files: files.filter((f) => children.some((p) => p.includes(f))).map((f) => path.relative(dir, f)) };
     result.failures = failed.map((f) => f.text);
     // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys.
     result.failedFiles = files.map((f) => path.relative(dir, f)).filter((rel) => failed.some((f) => f.location?.includes(`/${rel}:`)));
@@ -116,14 +119,30 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
     return result;
   });
 }
-// Hub settings' Test time limit in ms, read as each run starts
-// (docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md).
-const runLimit = () => readTestMinutes() * 60 * 1000;
 // A test's line in the runner's TAP, once it finished: "ok" or "not ok", its number and name.
 const TEST_DONE = /^(not )?ok \d+ /m;
 // How often a run's progress is reported.
 const REPORT_EVERY = 2 * 60 * 1000;
-const duration = (ms) => ms % 60000 ? `${ms / 1000} seconds` : `${ms / 60000} minutes`;
+// The file in the run's temp folder where each test file's process writes its start and end (exit-with-run.mjs).
+const TIMES_FILE = 'test-file-times';
+// file read so far, for a run in dir: → {times: each ended test file's seconds, one under a second left out, and each
+// running one's so far, running: the files that began and haven't ended}, repo-relative
+function fileTimes(file, dir) {
+  const began = new Map();
+  const times = {};
+  const shown = (f) => path.relative(f.startsWith(`${dir}/`) ? dir : fs.realpathSync(dir), f);
+  const took = (f, ms) => { if (ms >= 1000) times[shown(f)] = Math.round(ms / 100) / 10; };
+  for (const line of fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []) {
+    const { file: test, state, at } = JSON.parse(line);
+    // A test file that a test started itself, in a scratch folder, is no file of the run.
+    if (shown(test).startsWith('..')) continue;
+    if (state === 'began') { began.set(test, at); continue; }
+    took(test, at - began.get(test));
+    began.delete(test);
+  }
+  for (const [test, at] of began) took(test, Date.now() - at);
+  return { times, running: [...began.keys()].map(shown) };
+}
 const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 
 // SIGKILL to the process group pgid. macOS answers EPERM, not ESRCH, for a group whose processes have all died but
@@ -133,29 +152,20 @@ export function killGroup(pgid) {
 }
 
 // A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir, in a process group
-// of its own, killed with its group as it exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
-// stdout line matching progress when that is given, on clock's setTimeout (the global one unless a test gives its own,
-// docs/adr/2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md); or, when cutoff is given, once the
-// promise cutoff({heard}) returns resolves; heard(pattern) resolves once the run's stdout matches pattern
-// (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md).
+// of its own, killed with its group as it exits, and with whatever of the group still runs when watch stops the run
+// (test-watch.mjs), which is given what running() still runs and the seconds times() of its test files.
 // → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
-// null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
-function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress }) {
+// null unless the run was stopped, the group's processes then; closed, a promise of {status, signal}.
+/** @param {string[]} argv @param {{cwd: string, env: any, watch?: import('./test-watch.mjs').Watch, running: () => string[], times?: () => Record<string, number>}} opts */
+function inGroup(argv, { cwd, env, watch, running, times = () => ({}) }) {
   const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
   child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
   let ended = false;
-  let timer;
-  let checked = 0; // where stdout's last whole line ends, past which progress hasn't been looked for
-  child.stdout.setEncoding('utf8').on('data', (d) => {
-    run.stdout += d;
-    run.both += d;
-    if (progress && timer && progress.test(run.stdout.slice(checked, run.stdout.lastIndexOf('\n') + 1))) timer.refresh();
-    checked = run.stdout.lastIndexOf('\n') + 1;
-  });
+  child.stdout.setEncoding('utf8').on('data', (d) => { run.stdout += d; run.both += d; });
   child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
-  const cutOff = () => {
+  const stop = () => {
     if (ended) return;
     run.left = spawnSync('ps', ['-A', '-o', 'pgid=,pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
       .filter((line) => Number(line.trim().split(/\s+/)[0]) === child.pid).map((line) => line.trim());
@@ -164,13 +174,12 @@ function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress }
     const release = () => { child.stdout.destroy(); child.stderr.destroy(); };
     if (child.exitCode === null && child.signalCode === null) child.once('exit', release); else release();
   };
-  if (cutoff) cutoff({ heard: (pattern) => heard(child.stdout, pattern) }).then(cutOff);
-  else timer = clock.setTimeout(cutOff, limit);
-  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { ended = true; clock.clearTimeout(timer); resolve({ status, signal }); }));
+  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { ended = true; resolve({ status, signal }); }));
+  watch?.attach({ stop, output: () => run.both, running, times });
   return run;
 }
 
-// A failed run's output, with the processes still running at its cutoff, saved to ~/.claude/kickflip/logs as
+// A failed run's output, with the processes still running when it was stopped, saved to ~/.claude/kickflip/logs as
 // land-<uuid>.tap or .log, which LAND_LOG matches. → {log: the file} or {logError}
 export const LAND_LOG = /^land-[0-9a-f-]{36}\.(?:tap|log)$/;
 function saveLog(output, left, extension) {
@@ -186,16 +195,15 @@ function saveLog(output, left, extension) {
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 // A repo's tests as passTests' runTests, for a run in a worktree or checkout: the board's test script, found as its
 // release script is (build-script.mjs scriptFileOf: the board in site's scripts/test, else the run's `.kickflip/test`), run
-// whole and handed base when there is one, under limit, else the board's own minutes for suite, land (a land, a PR push,
-// `board.mjs test`) or nightly, read as the run starts (scriptLimit); else nodeRun, the node test files the change since base affects
+// whole and handed base when there is one; else nodeRun, the node test files the change since base affects
 // (affectedRun), or every one with no base; else a refusal naming where the script goes. A script that exits 0 having
 // run nothing opts a repo out.
-/** @param {{site?: any, base?: string, say?: any, suite?: 'land' | 'nightly', limit?: any, nodeRun?: any}} opts */
-export const repoRun = ({ site, base, say = console.log, suite = 'land', limit, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
+/** @param {{site?: any, base?: string, say?: any, nodeRun?: any}} opts */
+export const repoRun = ({ site, base, say = console.log, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
   const file = scriptFileOf(site, 'test', dir);
   if (fs.existsSync(file)) {
     say(`testing with ${testShown(site)}${base ? `, handed ${base}` : ''}`);
-    return scriptTests(dir, { site, file, args: base ? [base] : [], limit: limit ?? scriptLimit(site, suite), ...opts });
+    return scriptTests(dir, { site, file, args: base ? [base] : [], ...opts });
   }
   if (!testFiles(dir).length) {
     const name = path.basename(path.dirname(git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').out));
@@ -203,38 +211,32 @@ export const repoRun = ({ site, base, say = console.log, suite = 'land', limit, 
   }
   return nodeRun(dir, opts);
 };
-// The board's own minutes for its test script in suite, land or nightly, in ms: board.json's test_minutes_<suite>
-// (settings.mjs settingsOf), else Hub settings' Test time limit
-// ([A board sets its own test script limits](../docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md)).
-function scriptLimit(site, suite) {
-  const file = site && path.join(site, 'board.json');
-  const minutes = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'))[`test_minutes_${suite}`] : undefined;
-  return validMinutes(minutes) ? minutes * 60 * 1000 : runLimit();
-}
 // How a run's lines name the board's test script.
 const testShown = (site) => (scriptHomeOf(site, 'test') === 'kickflip' ? 'scripts/test in kickflip' : '.kickflip/test');
 const SCRIPT_LINES = 20;
 
 // The board's test script file run in dir with args and no shell, checked as a build script is (build-script.mjs
 // buildScriptError), as commandTests runs it.
-function scriptTests(dir, { site, file, args, limit, clock, report }) {
+/** @param {string} dir @param {{site: any, file: string, args: string[], watch?: import('./test-watch.mjs').Watch, report?: any}} opts */
+function scriptTests(dir, { site, file, args, watch, report }) {
   const shown = testShown(site);
   const invalid = buildScriptError(file);
   if (invalid) fail(invalid.replace(/^Build script( \S+(?= must))?/, shown));
-  return commandTests(dir, { argv: [file, ...args], shown, limit, clock, report });
+  watch?.covers(null, 0);
+  return commandTests(dir, { argv: [file, ...args], shown, watch, report });
 }
 
-// argv run in dir with no shell, under nodeTests' limit and process-group kill, at Hub settings' Test Suites priority;
+// argv run in dir with no shell, under nodeTests' watch and process-group kill, at Hub settings' Test Suites priority;
 // shown names it in its lines. report, when given, is told its start and result, the result ending with its last line.
 // → {ok, status, pass: 0, fail: 0, passed: the words a pass says}, and on a failure {failures: its exit and last lines, log,
-// logError, hung: {after, files: [shown]}, error}. A failure names no test file, so passTests never reruns it on the base.
-/** @param {string} dir @param {{site?: any, argv: string[], shown: string, limit?: any, clock?: any, report?: any}} opts
+// logError, hung: {after, why, files: [shown]}, error}. A failure names no test file, so passTests never reruns it on the base.
+/** @param {string} dir @param {{argv: string[], shown: string, watch?: import('./test-watch.mjs').Watch, report?: any}} opts
  *  @returns {Promise<any>} */
-export async function commandTests(dir, { site, argv, shown, limit = site ? scriptLimit(site, 'land') : runLimit(), clock, report }) {
+export async function commandTests(dir, { argv, shown, watch, report }) {
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = inGroup(argv, { cwd: dir, env: hostTmpEnv(env), limit, clock });
+  const run = inGroup(argv, { cwd: dir, env: hostTmpEnv(env), watch, running: () => [shown] });
   const { status, signal } = await run.closed;
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
   const last = printed.at(-1) ?? '';
@@ -246,7 +248,7 @@ export async function commandTests(dir, { site, argv, shown, limit = site ? scri
   const exit = signal ? `${shown} was killed by ${signal}` : `${shown} exited ${status}`;
   return {
     ok, status, pass: 0, fail: 0, error: exit, failures: [exit, ...printed.slice(-SCRIPT_LINES)],
-    ...(run.left ? { hung: { after: duration(limit), files: [shown] } } : {}),
+    ...(run.left ? { hung: { ...watch.stopped(), files: [shown] } } : {}),
     ...saveLog(run.both, run.left, 'log'),
   };
 }
@@ -265,8 +267,8 @@ function stagedTests(dir, base, say) {
   return { files, full, touched, early, stage, what };
 }
 // One stage's files run (nodeTests), its report's start led by the stage's name, for the card's live line.
-const runStage = (dir, stage, files, report) => nodeTests(dir, {
-  files, report: report && { ...report, start: (words, opts) => report.start(`${stage}, ${words}`, opts) },
+const runStage = (dir, stage, files, { report, watch }) => nodeTests(dir, {
+  files, watch, report: report && { ...report, start: (words, opts) => report.start(`${stage}, ${words}`, opts) },
 });
 
 // The tests the change in a worktree since base affects, as passTests' runTests, saying which run.
@@ -274,37 +276,39 @@ const runStage = (dir, stage, files, report) => nodeTests(dir, {
 // the early ones (stagedTests) run first, the rest only once they pass, answering as one (counts summed, else the
 // failing run's). A first run that fails answers with rest(), the other files' run, for passTests to start once it
 // excuses the failure.
-export const affectedRun = (base, say = console.log) => async (dir, { report } = {}) => {
+/** @param {string} base @param {(line: string) => void} [say] @returns {(dir: string, opts?: {report?: any, watch?: any}) => Promise<any>} */
+export const affectedRun = (base, say = console.log) => async (dir, { report, watch } = {}) => {
   const { files, full, touched, early, stage, what } = stagedTests(dir, base, say);
   if (!early.length || early.length === files.length) {
     say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
-    return { ...await nodeTests(dir, { files, report }), touched };
+    return { ...await nodeTests(dir, { files, report, watch }), touched };
   }
   say(`testing ${what} first, ${early.length} test files`);
-  const first = await runStage(dir, stage, early, report);
+  const first = await runStage(dir, stage, early, { report, watch });
   const rest = async () => {
     const others = files.filter((f) => !early.includes(f));
     say(full ? `testing every other test file, as ${full}` : `testing the other ${others.length} test files the change affects`);
-    const second = await runStage(dir, 'other tests', others, report);
+    const second = await runStage(dir, 'other tests', others, { report, watch });
     return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched };
   };
   return first.ok ? rest() : { ...first, touched, rest };
 };
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 // affectedRun's first stage alone, as passTests' runTests: the early tests (stagedTests), the rest left to the land.
-/** @param {string} base @param {(line: string) => void} [say] @returns {(dir: string, opts?: {report?: any}) => Promise<any>} */
-export const checksRun = (base, say = console.log) => async (dir, { report } = {}) => {
+/** @param {string} base @param {(line: string) => void} [say] @returns {(dir: string, opts?: {report?: any, watch?: any}) => Promise<any>} */
+export const checksRun = (base, say = console.log) => async (dir, { report, watch } = {}) => {
   const { touched, early, stage, what } = stagedTests(dir, base, say);
   if (!early.length) return { ok: true, passed: "no repo check and no test of the change's own to run; the land runs the tests it affects" };
   say(`testing ${what}, ${early.length} test files; the land runs the rest`);
-  return { ...await runStage(dir, stage, early, report), touched };
+  return { ...await runStage(dir, stage, early, { report, watch }), touched };
 };
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 // Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that
 // fail there too, signatures: each one's failures' keys, setupFiles: those that failed before their checks (nodeTests)}.
-export function failingOnBase(repo, base, files) {
+/** @param {string} repo @param {string} base @param {string[]} files @param {{watch?: import('./test-watch.mjs').Watch}} [of] the run they failed in */
+export function failingOnBase(repo, base, files, { watch } = {}) {
   return onCheckout(repo, base, `to rerun ${files.join(', ')}`, async (dir) => {
-    const rerun = await nodeTests(dir, { files: files.filter((f) => fs.existsSync(path.join(dir, f))) });
+    const rerun = await nodeTests(dir, { watch, files: files.filter((f) => fs.existsSync(path.join(dir, f))) });
     return rerun.ok ? { failedFiles: [], signatures: {}, setupFiles: [] } : { failedFiles: rerun.failedFiles, signatures: rerun.signatures, setupFiles: rerun.setupFiles };
   });
 }
@@ -367,8 +371,12 @@ export function testTurn(card, fn, { say = console.log, report, onWait, ...ask }
   return holdingTestSlot(card, fn, { onWait: onWait ?? tell, ...ask });
 }
 
+// What became of a run stopped past its time limit, in a refusal's and the nightly's words, from its result's hung.
+/** @param {{after: string, why: string, files: string[]}} hung */
+export const stoppedTests = ({ after, why, files }) => `tests stopped past their time limit of ${after} in ${files.join(', ') || 'the test runner'} (${why})`;
+
 // Runs the worktree's tests (runTests, else the full suite) at once, the caller having waited for its turn (testTurn)
-// and the host (untilHostEases), refusing on a failure with each failing test, or on a run cut off at its time limit
+// and the host (untilHostEases), refusing on a failure with each failing test, or on a run stopped past its time limit
 // with the files still running, and outcome, what the refusal left undone.
 // report, when given, is told the run's start, progress and result ({start, update, end}, each taking words; nodeTests).
 // onBaseRun, when given, runs the failing test files on base (failingOnBase's answer) once the run fails
@@ -381,13 +389,16 @@ export function testTurn(card, fn, { say = console.log, report, onWait, ...ask }
 // A file that failed before its checks ran, in the run or on base (setupFiles), excuses nothing: a check that never ran
 // on main can't say the change kept it, so the run refuses as the change's own failure
 // (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
-/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any}} opts */
-export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun }) {
+// whose, when given, is whose run it is, held to its repo's time limit from here to the verdict (test-watch.mjs
+// withinLimit).
+/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, whose?: import('./test-watch.mjs').Whose}} opts */
+export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, whose }) {
   linkNodeModules(dir);
   // What a run's failure comes to once its failing files are rerun on the base.
-  const judge = async (tests) => {
+  const judge = async (tests, watch) => {
     if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
-    const onBase = await onBaseRun(tests.failedFiles);
+    const onBase = await onBaseRun(tests.failedFiles, { watch });
+    if (watch?.stopped()) return { tests: { ...tests, hung: { ...watch.stopped(), files: tests.failedFiles } } };
     if (!tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) return { tests };
     const unchecked = tests.failedFiles.filter((f) => tests.setupFiles?.includes(f) || onBase.setupFiles?.includes(f));
     if (unchecked.length) return { tests, unchecked };
@@ -395,21 +406,22 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
       || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
     return tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
   };
-  const verdict = async () => {
-    const first = await judge(await runTests(dir, { report }));
+  /** @param {import('./test-watch.mjs').Watch} [watch] @returns {Promise<any>} */
+  const verdict = async (watch) => {
+    const first = await judge(await runTests(dir, { report, watch }), watch);
     // An excused first stage left the other files unrun (affectedRun): they still have to pass.
     if (!first.excused || !first.tests.rest) return first;
-    const others = await judge(await first.tests.rest());
+    const others = await judge(await first.tests.rest(), watch);
     if (!others.tests.ok && !others.excused) return others;
     return { tests: others.tests, excused: [...first.excused, ...(others.excused ?? [])] };
   };
-  const { tests, failsOnBase, excused, unchecked = [] } = await verdict();
+  const { tests, failsOnBase, excused, unchecked = [] } = await withinLimit(dir, whose, verdict, (v) => v.tests.ok && !v.excused);
   if (excused) {
     say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);
     return { failingOnBase: excused };
   }
   const log = tests.log ? [`Full test output: ${tests.log}`] : tests.logError ? [tests.logError] : [];
-  if (tests.hung) fail([`tests hung past ${tests.hung.after} in ${tests.hung.files.join(', ') || 'the test runner'}; ${outcome}`, ...log].join('\n'));
+  if (tests.hung) fail([`${stoppedTests(tests.hung)}; ${outcome}`, ...log].join('\n'));
   if (!tests.ok) landRefusal('tests', [
     `tests failed in ${dir}${tests.fail ? ` (${tests.fail} failing)` : ''}; ${outcome}`,
     ...(tests.failures?.length ? tests.failures : [tests.error || 'test runner failed without test diagnostics']),

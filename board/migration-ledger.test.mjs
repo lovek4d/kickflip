@@ -10,6 +10,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const home = fs.realpathSync(tempDir('migration-ledger-'));
 process.env.HOME = home;
 const { MIGRATIONS, RETIRED, requireMigrated, runMigrations, migrationsLeft } = await import('./migrations.mjs');
+const { limitOf } = await import('./test-limits.mjs');
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const sites = path.join(home, '.claude', 'kickflip', 'sites');
@@ -222,6 +223,30 @@ test('the Auto serve migrations remove auto_build from the hub’s Board default
   assert.deepEqual(await own.run({ site }), ['board.json: dropped auto_build']);
   assert.deepEqual(read(file), { title: 'Serves', auto_merge: true });
   assert.deepEqual(await own.run({ site }), []);
+});
+
+// [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
+test("the test minutes migrations start a repo's limits from its boards' saved numbers, the larger of two, and drop the hub's own", async () => {
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  const hub = MIGRATIONS.find((x) => x.id === 'drop-test-minutes');
+  assert.equal(hub.scope, 'hub');
+  write(settings, { testMinutes: 30, codexShare: 'off' });
+  assert.deepEqual(await hub.run({ site: null }), ['settings.json: dropped testMinutes']);
+  assert.deepEqual(read(settings), { codexShare: 'off' });
+
+  const own = MIGRATIONS.find((x) => x.id === 'test-minutes-to-repo');
+  assert.equal(own.scope, 'board');
+  write(manifestFile, { sites: Object.fromEntries([['one', 'o/r'], ['two', 'o/r'], ['none', 'o/none']].map(([route, github]) => [route, { ...board(route), github }])) });
+  const cfg = (route) => path.join(sites, route, 'board.json');
+  write(cfg('one'), { title: 'One', test_minutes_land: 40, test_minutes_nightly: 60 });
+  write(cfg('two'), { title: 'Two', test_minutes_land: 25 });
+  write(cfg('none'), { title: 'None' });
+  assert.deepEqual(await own.run({ site: path.join(sites, 'one') }), ["board.json: moved test_minutes_land to its repo's limit", "board.json: moved test_minutes_nightly to its repo's limit"]);
+  assert.deepEqual(await own.run({ site: path.join(sites, 'two') }), ["board.json: moved test_minutes_land to its repo's limit"]);
+  assert.deepEqual(await own.run({ site: path.join(sites, 'none') }), []);
+  assert.deepEqual([read(cfg('one')), read(cfg('two'))], [{ title: 'One' }, { title: 'Two' }]);
+  assert.deepEqual([limitOf('o/r', 'land').minutes, limitOf('o/r', 'nightly').minutes], [40, 60]);
+  assert.equal(limitOf('o/none', 'land').minutes, 5, "the hub's 30 doesn't carry over");
 });
 
 // docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md

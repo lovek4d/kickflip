@@ -43,6 +43,9 @@ export const RECORD_ONLY = ['main-pulled', 'settings', 'reviewers-removed', 'rev
   // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: the owner's skip
   // or Send, which the board applies itself.
   'recommend-dismiss', 'recommend-send',
+  // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md):
+  // the owner's Stop on tests past their limit, which the board applies itself.
+  'tests-stop',
   // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: a slack command's record.
   'slack-handled',
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the waits that cleared,
