@@ -336,7 +336,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const testWaits = waitLines(site, key, 'test-waiting');
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
   const permissions = go ? await readPermissions(tree.lands.dir, site) : null;
-  const push = () => { if (permissions.pushMain) pushBase(tree.lands, base); };
+  const push = (commit) => { if (permissions.pushMain) pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
     landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries: landTries(site, key), push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); if (remote) syncBase(tree.lands, base); } });
@@ -404,11 +404,15 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
   }
 }
 
-// The land's push, under the land lock and before its card closes. One that fails refuses the finish with the branch
-// on base and the card open (pushFailed, git's reason), so the card's next finish pushes again.
-function pushBase({ dir, branch }, base) {
-  const pushed = git(dir, 'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${base}`);
-  if (!pushed.ok) throw Object.assign(new BoardError(`${base} didn't reach origin: ${pushed.err}; its worktree is kept, and finishing again pushes ${base} without testing again`), { pushFailed: pushed.err });
+// The land's push, under the land lock and before its card closes. It pushes the landed commit by its id, since a pull
+// can reset the branch at any time (docs/adr/2026-12-22-0600-a-land-pushes-its-commit-not-its-branch.md). A refused push
+// stands when origin's base holds the commit already, taken there by a later land's push. One that fails refuses the
+// finish with the card open (pushFailed, git's reason), so the card's next finish pushes again.
+function pushBase(dir, base, commit) {
+  const pushed = git(dir, 'push', '--quiet', 'origin', `${commit}:refs/heads/${base}`);
+  const onOrigin = () => git(dir, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`).ok
+    && git(dir, 'merge-base', '--is-ancestor', commit, `refs/remotes/origin/${base}`).ok;
+  if (!pushed.ok && !onOrigin()) throw Object.assign(new BoardError(`${base} didn't reach origin: ${pushed.err}; its worktree is kept, and finishing again pushes ${base} without testing again`), { pushFailed: pushed.err });
 }
 
 // What follows base reaching origin, with the card closed: its ticket's comment, then release, the land's (release.mjs

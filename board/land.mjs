@@ -276,11 +276,11 @@ export async function land(tree, { hold = false, ...opts } = {}) {
 }
 
 // Under the land lock: fast-forwards base to tested, the commit testPrepared tested, unless an earlier land did, takes its
-// release when it is one (release.mjs landRelease) and runs push, which throws when base didn't reach origin. The
+// release when it is one (release.mjs landRelease) and runs push with that commit, which throws when it didn't reach origin. The
 // worktree, branch and tested ref stay, so a land that stops before its card closes is finished by the card's next land
 // (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit}, landRelease's release
 // the commit it landed and whether this land fast-forwarded base, or false, changing nothing, when base moved past tested or the branch moved.
-function landPrepared(tree, tested, { say = console.log, push = () => {} } = {}) {
+function landPrepared(tree, tested, { say = console.log, push = (_commit) => {} } = {}) {
   const { branch, base } = tree;
   const { repo, onto } = landsIn(tree);
   onBase(repo, onto);
@@ -296,6 +296,6 @@ function landPrepared(tree, tested, { say = console.log, push = () => {} } = {})
 
   // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md: the release is the commit as it landed.
   const release = landRelease(repo, tested);
-  push();
+  push(tested);
   return { release, commit: tested, fastForwarded };
 }

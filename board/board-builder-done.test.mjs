@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
@@ -170,6 +170,28 @@ test('a push that fails refuses the finish with its reason and keeps the worktre
   assert.ok(again.out.includes('\npushed main to origin\n'), again.out);
   assert.deepEqual([git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main')], [landed, landed]);
   assert.deepEqual([fs.existsSync(treeOf('A1')), itemOf('A1').lane, itemOf('A1').landed_sha], [false, 'done', landed]);
+});
+
+// docs/adr/2026-12-22-0600-a-land-pushes-its-commit-not-its-branch.md
+test("a pull that resets the branch to origin's between a land's fast-forward and its push can't keep the commit from origin", async (t) => {
+  const { repo, origin, finish } = pushBoard();
+  allowPush(repo);
+  const before = git(repo, 'rev-parse', 'main');
+  // A git that runs the pull's reset (hub/try.mjs resetBranch) ahead of the land's push.
+  const shim = path.join(home, 'shim');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  write(path.join(shim, 'git'), '');
+  fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\ncase " $* " in *" push "*) ${real} -C '${repo}' checkout --quiet --force -B main refs/remotes/origin/main;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
+  fs.chmodSync(path.join(shim, 'git'), 0o755);
+  const PATH = process.env.PATH;
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = `${shim}${path.delimiter}${PATH}`;
+
+  const r = await finish('A1');
+  assert.equal(r.code, 0, r.err);
+  const landed = itemOf('A1').landed_sha;
+  assert.notEqual(landed, before);
+  assert.equal(git(origin, 'rev-parse', 'main'), landed);
 });
 
 test('a land killed after its fast-forward, before its push, is finished by the next finish', async () => {
