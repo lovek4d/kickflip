@@ -24,10 +24,11 @@ import { STAMP, asActor, stampEnv } from './actor.mjs';
 export const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
 
-// The commands that own the process they run in: a land and a test run record its pid as the run's, which the board
-// reads to tell a live run from a dead one and a stop kills, and the build turns hold a slot for it. In the server
-// that process would be the server, which never dies and must never be killed, so each runs as the CLI in a child.
-const OWN_PROCESS = new Set(['builder done', 'land', 'merge', 'test', 'build', 'install']);
+// The commands that own the process they run in: a run records its pid as its own, which the board reads to tell a live
+// run from a dead one and a stop kills, and the build turns hold a slot for it. In the server that process would be the
+// server, which never dies and must never be killed, so each runs as the CLI in a child. A finishing command and a test
+// run do too, each in a lander (inLander).
+const OWN_PROCESS = new Set(['build', 'install']);
 
 export const roles = Object.keys(ROLES);
 
@@ -73,22 +74,28 @@ function inChild(route, actor, call) {
 }
 
 // [A land started from a tool call runs as a detached lander](../docs/adr/2026-12-10-1100-a-land-started-from-a-tool-call-runs-as-a-detached-lander.md)
-// The commands that finish a build, whose tests take minutes (lander.mjs LANDS), each run as the CLI in a lander of its
-// own (lander.mjs startLander), which the call waits on for HANDOFF_MS at most: one that ends by then answers as the
-// CLI does, and one still running runs on, its outcome arriving as its usual event and thread line. The same command called again on the task while its lander runs waits on that lander instead.
-export const HANDOFF_MS = 60_000;
+// [A tool call hands off a long run before Claude cuts it off](../docs/adr/2026-12-22-1105-a-tool-call-hands-off-a-long-run-before-claude-cuts-it-off.md)
+// The commands that finish a build (lander.mjs LANDS) and test, whose tests take minutes, each run as the CLI in a
+// lander of its own (lander.mjs startLander), which the call waits on for HANDOFF_MS at most, short of the 60 s Claude
+// waits for a call: one that ends by then answers as the CLI does, and one still running runs on. The same call made
+// again while its lander runs waits on that lander instead.
+export const HANDOFF_MS = 45_000;
 const landers = new Map();
 
 // The wait before a call hands its lander off; unref'd, so a call its lander answered first holds nothing open. The call
 // holds its lander (startLander hold) until it answers or hands off, so a call waiting on it keeps the process alive.
-const minute = () => new Promise((resolve) => { setTimeout(resolve, HANDOFF_MS).unref(); });
+const handoffDue = () => new Promise((resolve) => { setTimeout(resolve, HANDOFF_MS).unref(); });
+
+// The run a call joins: a finishing command's on its task, or a test's of the same worktree, base and files.
+const runId = ({ name, args, flags }) => (name === 'test' ? `${name} ${JSON.stringify(Object.entries(flags).sort())}` : `${name} ${args[0]}`);
 
 // → {ok, text}, as inChild's. cmd and handoff (→ a promise that settles when the call hands off) are for tests.
 /** @param {{site: string, route: string, actor: any}} board @param {any} call @param {{cmd?: string[], handoff?: () => Promise<any>}} [options] */
-export async function inLander({ site, route, actor }, call, { cmd, handoff = minute } = {}) {
-  const key = call.args[0];
-  const id = `${call.name} ${key}`;
+export async function inLander({ site, route, actor }, call, { cmd, handoff = handoffDue } = {}) {
+  const testing = call.name === 'test';
+  const id = runId(call);
   let run = landers.get(id);
+  const joined = Boolean(run);
   if (!run) {
     run = startCallLander(site, route, actor, call, cmd);
     landers.set(id, run);
@@ -97,23 +104,31 @@ export async function inLander({ site, route, actor }, call, { cmd, handoff = mi
   const release = run.hold();
   const outcome = await Promise.race([run.ended, handoff().then(() => null)]);
   release();
-  if (outcome) return outcome;
+  // A test run has no event to say which code it tested, so an answer from a run already going says so.
+  if (outcome) return testing && joined ? { ok: outcome.ok, text: `${outcome.text}\nThis is the run that was already going when you called: call test again if you changed files since it started.` } : outcome;
   run.handedOff = true;
-  return { ok: true, text: `${call.name} ${key} runs on as its own process (log ${run.log}); its outcome arrives as its usual event and thread line. Call ${call.name.replace(' ', '_')} again to wait on it: it joins this run rather than starting another.` };
+  const what = testing ? 'test' : id;
+  const tool = call.name.replace(' ', '_');
+  return { ok: true, text: `${what} runs on as its own process (log ${run.log}); ${testing
+    ? 'Call test again now with the same inputs to wait on it: it joins this run rather than starting another. A call made after the run ends starts a new one, so read the log then.'
+    : `its outcome arrives as its usual event and thread line. Call ${tool} again to wait on it: it joins this run rather than starting another.`}` };
 }
 
-// A lander killed once its call handed it off, which leaves no outcome of its own, says so on the task's thread. A refusal
-// is the land's own to report.
+// A land's lander killed once its call handed it off, which leaves no outcome of its own, says so on the task's thread.
+// A refusal is the land's own to report.
 function startCallLander(site, route, actor, call, cmd) {
   const env = { ...process.env };
   delete env[STAMP];
   if (actor.run) Object.assign(env, stampEnv(actor.role, actor.run));
-  const { log, ended, hold } = startLander(call.args[0], ['--site', route, ...argvOf(call)], { cmd, env });
+  const testing = call.name === 'test';
+  // A test has no task in its call, so its log is named for its worktree; the "__" the "/" becomes marks it no agent's log.
+  const key = testing ? `test/${path.basename(call.flags.dir?.[0] ?? route)}` : call.args[0];
+  const { log, ended, hold } = startLander(key, ['--site', route, ...argvOf(call)], { cmd, env });
   const run = { log, hold, handedOff: false, ended: null };
   run.ended = ended.then(async ({ code, signal, error }) => {
-    if (error) return { ok: false, text: `the land couldn't start (${error.message})` };
+    if (error) return { ok: false, text: `the ${testing ? 'test run' : 'land'} couldn't start (${error.message})` };
     const text = fs.readFileSync(log, 'utf8').trimEnd();
-    if (run.handedOff && signal) await landerStopped(site, call.args[0], signal);
+    if (run.handedOff && signal && !testing) await landerStopped(site, key, signal);
     return { ok: code === 0, text: text || (signal ? `stopped by ${signal}` : `exit ${code}`) };
   });
   return run;
@@ -166,7 +181,7 @@ const METHODS = {
       if (e instanceof UsageError) return { isError: true, content: [{ type: 'text', text: e.message }] };
       throw e;
     }
-    const { ok, text } = LANDS.has(call.name) ? await inLander(board, call)
+    const { ok, text } = LANDS.has(call.name) || call.name === 'test' ? await inLander(board, call)
       : OWN_PROCESS.has(call.name) ? await inChild(board.route, board.actor, call) : await inServer(board.site, board.actor, call);
     return { isError: !ok, content: [{ type: 'text', text: text || 'done' }] };
   },

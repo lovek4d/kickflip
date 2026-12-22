@@ -15,6 +15,8 @@ Decided:
 - **agent wait as a tool gives up after 4 minutes by default.** That is well inside the client's tool timeout. The CLI keeps its 9.
 - **The rest stay in the call.** `test` and `builder start` are a builder's own run, and the builder reads their outcome. `build` and `install` are the orchestrator's and stay in a child as before. Every other command is a file write or a quick gh read.
 
+The wait's length and `test` staying in the call are replaced by [A tool call hands off a long run before Claude cuts it off](2026-12-22-1105-a-tool-call-hands-off-a-long-run-before-claude-cuts-it-off.md).
+
 Considered:
 
 - Returning as soon as the lander starts. Most `builder done` calls hand back, and a missing `--summary` is refused in milliseconds, so the caller would lose its answer. The minute covers what fails fast.

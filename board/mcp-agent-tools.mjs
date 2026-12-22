@@ -56,7 +56,7 @@ export const AGENT_TOOLS = {
     properties: { key: KEY, wait: FLAG('block until every ask is answered'), timeout: MINUTES },
     read: true,
   }),
-  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it runs the change's own tests and the repo-wide checks (a repo's own test script whole) and hands the task back to the orchestrator; the board runs the full suite when the task lands and brings the builder back if a test fails there. With none, the main build's done leaves it ready to land and returns, and the board lands it or opens the draft PR. A refusal says why and leaves the record open. One still running its tests after a minute runs on as its own process and the call says so: call it again to wait on it. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
+  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it runs the change's own tests and the repo-wide checks (a repo's own test script whole) and hands the task back to the orchestrator; the board runs the full suite when the task lands and brings the builder back if a test fails there. With none, the main build's done leaves it ready to land and returns, and the board lands it or opens the draft PR. A refusal says why and leaves the record open. One still running its tests after 45 seconds runs on as its own process and the call says so: call it again to wait on it. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
     args: ['key'],
     properties: {
       key: KEY, agent: AGENT,
@@ -95,7 +95,7 @@ export const AGENT_TOOLS = {
     properties: { key: KEY, name: TEXT('the helper\'s name') },
     required: ['key', 'name'],
   }),
-  test: tool('test', "Runs only the test files the change in the worktree adds or edits since its merge base with base, or the repo's test script whole where it has one, and fails naming each failing test. With file, runs those test files instead, such as the ones a failed land names. It waits while the host is busy.", {
+  test: tool('test', "Runs only the test files the change in the worktree adds or edits since its merge base with base, or the repo's test script whole where it has one, and fails naming each failing test. With file, runs those test files instead, such as the ones a failed land names. It waits while the host is busy. A run still going after 45 seconds runs on and the call says so: call it again with the same inputs to wait on it.", {
     properties: { dir: PATH('the worktree'), base: TEXT('the branch the change is measured from, main by default'), file: LIST('each test file to run in place of the change\'s own, an absolute path') },
     required: ['dir'],
   }),
