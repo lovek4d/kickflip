@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { advance, calls, clock, commit, fakeRelays, git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
+import { EventEmitter } from 'node:events';
+import { advance,calls, clock, commit, fakeRelays, git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
 
 test('the hub build route enforces loopback and fixed inputs', async (t) => {
   setScript("require('node:http').createServer((req, res) => res.end('ok')).listen(0, '127.0.0.1', function () { console.log('port ' + this.address().port); });");
@@ -216,4 +217,44 @@ test('try builds refuse with 409 while waiting and main rebuilds wait without a 
   assert.equal(Object.values(state().cards).some((card) => card.state === 'failed' || card.state === 'running'), false);
   assert.deepEqual(thread(), []);
   assert.deepEqual(messages, []);
+});
+
+// The manager's own probe, asking a page that starts its every response after delay ms of the test's clock: a probe that
+// gives up sooner times out. → the time limit of each probe made.
+function slowPage(t, delay) {
+  const limits = [];
+  t.mock.method(http, 'get', (options, respond) => {
+    limits.push(options.timeout);
+    const req = Object.assign(new EventEmitter(), { destroy: () => req.emit('error', new Error('socket hang up')) });
+    queueMicrotask(() => {
+      advance(Math.min(delay, options.timeout));
+      if (delay <= options.timeout) respond({ destroy() {} });
+      else req.emit('timeout');
+    });
+    return req;
+  });
+  return limits;
+}
+
+async function serveSlowPage(t, delay) {
+  fakeRelays(t);
+  const limits = slowPage(t, delay);
+  setManager(tryManager({ now: () => clock, log() {}, lingers: async () => false }));
+  setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
+  commit(worktree);
+  await start();
+  await manager.settled();
+  return limits;
+}
+
+test('a page that takes 1.5 seconds to start every response is served', async (t) => {
+  const limits = await serveSlowPage(t, 1500);
+  assert.equal(state().cards['w/A1'].state, 'ready');
+  assert.deepEqual(limits, [60_000]);
+});
+
+test('a page that accepts and never answers fails at the end of the 60 seconds, after one probe', async (t) => {
+  const limits = await serveSlowPage(t, Infinity);
+  assert.deepEqual([state().cards['w/A1'].state, state().cards['w/A1'].error], ['failed', 'Nothing answered on the build script’s port within 60 seconds.']);
+  assert.deepEqual(limits, [60_000]);
 });

@@ -24,6 +24,7 @@ import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { endGroup, groupMembers, groupUp, inWorktree } from './try-group.mjs';
+import { probe } from './try-probe.mjs';
 
 // ask: 'busy' or 'cap' when the refusal is a serve the board holds back, which the card's Serve tap words as a dialog.
 export class BuildError extends Error {
@@ -78,11 +79,6 @@ function failureLog(board, key, error) {
   fs.chmodSync(file, 0o600);
   return file;
 }
-const probe = (port) => new Promise((resolve) => {
-  const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: 1000 }, (res) => { res.destroy(); resolve(true); });
-  req.on('timeout', () => req.destroy());
-  req.on('error', () => resolve(false));
-});
 // Listens server on 127.0.0.1:port, trying again for up to PORT_HELD_MS while another process holds the port, which it
 // logs once.
 async function listenOn(server, port, log) {
@@ -520,7 +516,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         if (probing || run.stopped || run.ready || child.exitCode !== null || child.signalCode !== null) return;
         probing = true;
         try {
-          if (await answers(port)) {
+          if (await answers(port, Math.max(1, until - now()))) {
             if (run.stopped || failed || child.exitCode !== null || child.signalCode !== null) return;
             run.opening = openPort(run);
             await run.opening;
