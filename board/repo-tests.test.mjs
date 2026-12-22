@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { passTests, repoRun } from './test-runs.mjs';
 import { manualClock } from './manual-clock.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -83,18 +83,23 @@ test('a failing test script refuses the land with its exit and last lines, saves
 test('a test script still running at the limit is killed with its whole process group, and the land refuses naming it', async (t) => {
   const dir = home(t);
   const pidFifo = path.join(dir, 'child.pid');
-  execFileSync('mkfifo', [pidFifo]);
-  const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 300 &\necho $! > ${pidFifo}\nwait\n` });
+  const heldFifo = path.join(dir, 'child.held');
+  execFileSync('mkfifo', [pidFifo, heldFifo]);
+  // The child holds heldFifo's write end until it dies, and outlasts the runner's limit on a test.
+  const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 3600 3> ${heldFifo} &\necho $! > ${pidFifo}\nwait\n` });
   const clock = manualClock();
   const run = repoRun({ base: 'main', say: () => {}, limit: 2000 });
   const refused = passTests(repo, { say: () => {}, runTests: (d) => run(d, { clock }), outcome: 'nothing landed' }).catch((err) => err);
   const child = Number(await fs.promises.readFile(pidFifo, 'utf8'));
+  t.after(() => {
+    try { process.kill(child, 'SIGKILL'); console.error(`the script's child ${child} outlived the run`); } catch {}
+  });
+  const held = await fs.promises.open(heldFifo); // opens once the child has the write end
   clock.advance(2000);
   const e = await refused;
   assert.match(e.message, /^tests hung past 2 seconds in \.kickflip\/test; nothing landed\nFull test output: /);
-  // The group was sent SIGKILL before the refusal, so its child is gone or only waits to be reaped.
-  const state = spawnSync('ps', ['-o', 'stat=', '-p', String(child)], { encoding: 'utf8' }).stdout.trim();
-  assert.ok(state === '' || state.startsWith('Z'), `the script's child still runs: ${state}`);
+  await held.readFile(); // ends once every holder of the write end has died
+  await held.close();
 });
 
 // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md

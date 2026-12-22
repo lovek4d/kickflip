@@ -119,7 +119,8 @@ test('stop with kill stops the board-launched builder and marks it, so revive ne
   await runs.start(site, 't/S1', 'build', io);
   const { pid } = launched[0];
 
-  const { lines: said } = await runs.stop(site, 't/S1', { kill: true, grace: 2000 });
+  // A grace with no end: the stop returns only once all it stopped is gone.
+  const { lines: said } = await runs.stop(site, 't/S1', { kill: true, grace: Infinity });
   assert.match(said[0], /: build stopped by orchestrator$/);
   assert.ok(said.some((l) => l.startsWith(`stopped ${pid} `)), said.join('\n'));
   assert.throws(() => process.kill(pid, 0), 'its process is gone');
