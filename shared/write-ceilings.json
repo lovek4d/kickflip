@@ -1,19 +1,9 @@
 {
-  "board/asks.mjs": 3,
-  "board/blockers.mjs": 2,
-  "board/card-reviewers.mjs": 2,
-  "board/cards.mjs": 15,
+  "board/asks.mjs": 1,
+  "board/cards.mjs": 2,
   "board/create-item.mjs": 1,
-  "board/drop-card.mjs": 1,
   "board/finish.mjs": 2,
-  "board/handoff.mjs": 1,
   "board/land-pass.mjs": 1,
-  "board/overnight-triage.mjs": 1,
-  "board/owner-step.mjs": 1,
-  "board/pr-comments.mjs": 2,
-  "board/questions.mjs": 10,
-  "board/recommend.mjs": 3,
-  "board/runs.mjs": 17,
-  "board/settings.mjs": 1,
-  "board/task-ticket.mjs": 1
+  "board/runs.mjs": 4,
+  "board/settings.mjs": 1
 }

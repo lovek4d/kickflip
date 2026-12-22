@@ -20,7 +20,7 @@ Each change to the questions file and to a run's record is an edit, and what it 
 - **`agent launch` checks its name inside the edit** that writes the helper's record.
 - **A change to an open record does nothing to one closed meanwhile**: a pause, a stop or a second close.
 
-An edit writes its file even when it changes nothing, and makes one that isn't there. So a change that often has nothing to do reads first and skips the edit, and the edit decides again.
+An edit that changes nothing writes nothing ([an edit that changes nothing saves nothing](2026-12-22-1416-an-edit-that-changes-nothing-saves-nothing.md)), but it still takes the file's lock. A change here that often has nothing to do reads first and skips the edit, and the edit decides again.
 
 ## Considered
 

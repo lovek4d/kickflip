@@ -57,6 +57,24 @@ test('a throw in an edit saves nothing and lets the next edit in', async () => {
   assert.deepEqual(held(file), { n: 3 });
 });
 
+test('an edit that changes nothing leaves the file as it was, or absent, and tells no board', async () => {
+  const site = siteOf('unchanged');
+  const file = path.join(site, 'data', 'state.json');
+  const told = [];
+  const stop = tellOnWrite(site, (changed) => told.push(changed));
+  try {
+    assert.equal(await editJSON(file, () => 'none'), 'none');
+    assert.equal(fs.existsSync(file), false);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"n":1}');
+    await editJSON(file, (value) => { value.n = 1; });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"n":1}');
+    assert.deepEqual(told, []);
+    await editJSON(file, (value) => { value.n = 2; });
+    assert.deepEqual(told, [file]);
+  } finally { stop(); }
+});
+
 test('a file saved inside its own edit fails at once, whichever way it is saved', async () => {
   const file = stateFile('nested');
   const other = path.join(path.dirname(file), 'other.json');

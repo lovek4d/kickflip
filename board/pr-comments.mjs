@@ -2,7 +2,8 @@
 // `pr rereview`), and the queue of comments waiting on a card until answered or skipped (`pr skip`).
 import { fail, needSite, text } from './checks.mjs';
 import { PR_NOUNS, inThread, threadOf } from './pr-waits.mjs';
-import { itemSources, boardConfig, readJSON, writeJSON } from './files.mjs';
+import { editItem } from './edit-item.mjs';
+import { itemSources, boardConfig, readJSON } from './files.mjs';
 import { settingsOf, boardRepoOf } from './settings.mjs';
 import { recordPost } from './outside-posts.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
@@ -83,10 +84,10 @@ export async function postPR(site, pr, { replyTo, body, answers }) {
 // The hub's poll queues comment, a PR comment that needs a reply ({id, kind, repo, pr, at, who, words, url, in_reply_to?}),
 // on card key once: it waits there until answered or skipped.
 export async function queuePRComment(site, key, comment) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (prComments(item).some((c) => c.kind === comment.kind && c.id === comment.id)) return;
-  item.pr_comments = [...prComments(item), comment];
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => {
+    if (prComments(item).some((c) => c.kind === comment.kind && c.id === comment.id)) return;
+    item.pr_comments = [...prComments(item), comment];
+  });
 }
 // Every comment waiting on a card of the board: [{key, comment}].
 async function waitingComments(site) {
@@ -111,9 +112,7 @@ export function takeOffQueue(item, comment, findings) {
 // Takes comment, or some of a review's findings, off card key's queue, with the thread line kind saying how it ended,
 // linking link.
 async function clearPRComment(site, key, comment, line, inputs, link, findings) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  takeOffQueue(item, comment, findings);
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => takeOffQueue(item, comment, findings));
   await appendStatus(site, key, line, inputs, { link });
 }
 // The comment or review with id waiting on item, or the review holding inline comment id, with that one as finding.

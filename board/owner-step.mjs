@@ -5,7 +5,7 @@ import { checkText, parseCheck } from '../shared/owner-check.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { appendStatus, loadItem, setItem } from './cards.mjs';
 import { fail } from './checks.mjs';
-import { writeJSON } from './files.mjs';
+import { editItem } from './edit-item.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
 
 const WAITS = 'After it lands it waits for you: ';
@@ -34,10 +34,12 @@ export async function passOwnerCheck(site, key, check, found) {
 // running it, a thread line says so and owner-check-broken {key, check, error} wakes the session to fix it with item set
 // --check. The owner's Done still closes the card. → true when it marked the check, false when the card moved on.
 export async function breakOwnerCheck(site, key, check, error) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (!item.owner_step || item.owner_check?.check !== check) return false;
-  item.owner_check.broken = error;
-  await writeJSON(source.file, itemFile);
+  const marked = await editItem(site, key, (item) => {
+    if (!item.owner_step || item.owner_check?.check !== check) return false;
+    item.owner_check.broken = error;
+    return true;
+  });
+  if (!marked) return false;
   await appendStatus(site, key, 'check-broken', { error });
   await appendEvent({ dir: site }, 'owner-check-broken', { key, check, error });
   return true;

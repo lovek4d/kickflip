@@ -4,9 +4,9 @@ import path from 'node:path';
 import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { triageOf } from './domain.mjs';
-import { eventId, readEvents, readJSON, replaceJSON, writeJSON } from './files.mjs';
+import { eventId, readEvents, readJSON, replaceJSON } from './files.mjs';
 import { fileAsk } from './asks.mjs';
-import { loadItem } from './cards.mjs';
+import { editItem } from './edit-item.mjs';
 import { cardQuestions, resolveQuestion } from './questions.mjs';
 import { descriptionDue } from './settings.mjs';
 
@@ -15,9 +15,7 @@ import { descriptionDue } from './settings.mjs';
 // each of its open questions resolves as replaced by this night's triage, which asks again whatever still stands.
 // → the ids it resolved
 export async function rerunTriageTask(site, key, title, date) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  item.title = title;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { item.title = title; });
   const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
   for (const id of open) await resolveQuestion(site, id, `Replaced by the overnight triage of ${date}`, { skipAnswered: true });
   return open;

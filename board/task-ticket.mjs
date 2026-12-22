@@ -7,7 +7,8 @@ import { renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { planPath } from './questions.mjs';
-import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { editItem } from './edit-item.mjs';
+import { itemSources, readJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
 import { holderOf } from './shared-ticket.mjs';
 import { ticketPlace } from './lane-of.mjs';
@@ -44,10 +45,7 @@ export const ticketShared = async (site, file, item) => Boolean(item.ticket && a
 // as ticket_retry, the target it asked for ('reopen' for a reopen), for the hub's poll to try again
 // (hub/ticket-retry.mjs); a later move of the card's ticket that went through, or needed nothing, clears it.
 export async function keepTicketRetry(site, key, target) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if ((item.ticket_retry ?? null) === target) return;
-  if (target) item.ticket_retry = target; else delete item.ticket_retry;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { if (target) item.ticket_retry = target; else delete item.ticket_retry; });
 }
 
 // The stored ticket_retry targets that reopen a ticket: a reopen's, and 'restart', whose work starts too.

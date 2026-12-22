@@ -130,7 +130,7 @@ export async function stopPlanner(site, key, flags) {
   const { item } = await loadItem(site, key);
   const { phase, gates } = item;
   if (kind === RESEARCH && phase === PLANNER_PHASE[RESEARCH] && record?.started && !record.done && await postedSince(site, key, record.started, [ANSWER, VISUAL])) {
-    await discuss(site, key);
+    await discuss(site, key, phase);
     return { file, lines: [] };
   }
   if (phase !== PLANNER_PHASE[kind] || await hasOpenQuestion(site, key)) return { file, lines: [] };

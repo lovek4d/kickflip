@@ -43,7 +43,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, itemSources, readEvents, readJSON, replaceJSON, writeJSON } from './files.mjs';
-import { editRecord } from './edit-item.mjs';
+import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
@@ -1190,12 +1190,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
 // A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
 // hold lifts. → {key, waits: why}
 async function leaveReady(site, key, why) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (item.phase !== 'ready') {
-    item.phase = 'ready';
-    item.ready_at = new Date().toISOString();
-    await writeJSON(source.file, itemFile);
-  }
+  await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) Object.assign(item, { phase: 'ready', ready_at: new Date().toISOString() }); });
   await clearRefusal(site, key);
   await appendHold(site, key, 'held', { words: `Start held: ${why}` });
   return { key, waits: why };
@@ -1207,9 +1202,7 @@ async function leaveReady(site, key, why) {
 // worktree makes from the PR's branch, and the card records rebase_run {pr, base, conflict, at} until the run's push
 // (recordRebase). → {key, kind, model, worktree}, as startTappedBuild's
 export async function startRebase(site, key, { pr, conflict, base }, worktree) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  item.rebase_run = { pr, base, conflict, at: new Date().toISOString() };
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { item.rebase_run = { pr, base, conflict, at: new Date().toISOString() }; });
   try {
     const started = await startBuilder(site, key, { kind: 'build', label: REBASE_LABEL, dispatch: 'hub', ownWorktree: worktree });
     return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };
@@ -1220,21 +1213,14 @@ export async function startRebase(site, key, { pr, conflict, base }, worktree) {
 }
 // The label a rebase run's builder record carries.
 export const REBASE_LABEL = 'Rebase';
-async function endRebaseRun(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  delete item.rebase_run;
-  await writeJSON(source.file, itemFile);
-}
+const endRebaseRun = (site, key) => editItem(site, key, (item) => { delete item.rebase_run; });
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 // The board server's fix run on a card whose open PR has red CI (due, of ci-fix.mjs fixesDue): the card's main builder
 // record opens dispatched 'hub', labelled Fix CI, in its last build's worktree, else the one worktree makes from the PR's
 // branch. The card keeps fix_run until the run pushes or another build starts, and ci_ran unless the start fails.
 // → {key, kind, model, worktree}, as startTappedBuild's
 async function startFix(site, key, { pr, fix, failing, ran }, worktree) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  item.fix_run = { pr, fix, failing, at: new Date().toISOString() };
-  item.ci_ran = ran;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { Object.assign(item, { fix_run: { pr, fix, failing, at: new Date().toISOString() }, ci_ran: ran }); });
   try {
     const started = await startBuilder(site, key, { kind: 'build', label: FIX_LABEL, dispatch: 'hub', ownWorktree: worktree });
     return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };
@@ -1245,22 +1231,17 @@ async function startFix(site, key, { pr, fix, failing, ran }, worktree) {
 }
 export const FIX_LABEL = 'Fix CI';
 export async function endFixRun(site, key, fields = ['fix_run']) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (!item.fix_run) return;
-  for (const f of fields) delete item[f];
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { if (item.fix_run) for (const f of fields) delete item[f]; });
 }
 // A push to the card's open PR: from a rebase run (rebase_run), recorded in rebased [{from, to, base, replayed, at}], the
 // commits the run pushed, replayed when the push only replayed the PR's commits onto the base (finish.mjs), which
 // mergeCard then counts as trivial after an approval. → whether it was a rebase run's
-export async function recordRebase(site, key, { from, to, replayed }) {
-  const { source, itemFile, item } = await loadItem(site, key);
+export const recordRebase = (site, key, { from, to, replayed }) => editItem(site, key, (item) => {
   if (!item.rebase_run) return false;
   item.rebased = [...(item.rebased || []), { from, to, base: item.rebase_run.base, replayed, at: new Date().toISOString() }];
   delete item.rebase_run;
-  await writeJSON(source.file, itemFile);
   return true;
-}
+});
 // Whether the card's rebase-only pushes lead from the approved commit to head, so only the board's rebases came after it.
 // A run's push that added commits of its own breaks the chain.
 export const onlyRebased = (item, approved, head) => {
@@ -1332,9 +1313,7 @@ export async function abandonLaunch(site, key, why) {
   const now = new Date().toISOString();
   if (record && !record.done) await editRecord(file, (open) => { open.done ??= now; });
   releaseLaunch(site, key);
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (item.lane === 'progress') placeIn(item, 'todo', now);
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { if (item.lane === 'progress') placeIn(item, 'todo', now); });
   await appendStatus(site, key, BUILD_REFUSED, { why });
 }
 
@@ -1383,28 +1362,23 @@ export async function markStopped(site, key, run) {
 }
 // The orchestrator's stop of the land a held card's Merge tap started: merge_ready.stopped, read until the next tap.
 export async function stopHeldMerge(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (!item.merge_ready) return;
-  item.merge_ready.stopped = new Date().toISOString();
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { if (item.merge_ready) item.merge_ready.stopped = new Date().toISOString(); });
 }
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 // The orchestrator's stall of a card (item stall): stalled {reason, at} on its item file entry, which the card reads as red
 // stalled and an Action needed until a message on the card clears it (clearStall). → the reason
 export async function markStalled(site, key, reason) {
   const words = text(reason, 'item stall --reason');
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (item.lane === 'done') fail(`${await cardName(site, key)} is done; there is nothing to stall`);
-  item.stalled = { reason: words, at: new Date().toISOString() };
-  await writeJSON(source.file, itemFile);
+  const name = await cardName(site, key);
+  await editItem(site, key, (item) => {
+    if (item.lane === 'done') fail(`${name} is done; there is nothing to stall`);
+    item.stalled = { reason: words, at: new Date().toISOString() };
+  });
   return words;
 }
 // A message on a stalled card clears its stall, so the card reads as it is and the message reaches the orchestrator.
 export async function clearStall(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (!item.stalled) return;
-  delete item.stalled;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { delete item.stalled; });
 }
 // Whether the card's bump stands, which its land queues with and lets its starts pass a busy host (heldOn): its latest
 // card-bump has no card-unbump after it and was made after the card last closed, Done or merged, as the board reads a
@@ -1509,9 +1483,7 @@ export async function cutOffBuilds(site) {
 
 // A build that failed to start puts back its card's lane, or the hold its tap cleared.
 async function restore(site, key, was, fields = Object.keys(was)) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  for (const field of fields) if (was[field] === undefined) delete item[field]; else item[field] = was[field];
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { for (const field of fields) if (was[field] === undefined) delete item[field]; else item[field] = was[field]; });
 }
 
 // `audit [<file/id>]`: the board's audit log of its board-wide calls (shared/audit.mjs), or, given a card, the records
@@ -1694,9 +1666,10 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note, title 
     const put = new Set((await readOwner(site, { items: [] })).items?.filter((q) => q.topic === `item:${key}` && q.ask).map((q) => q.ask));
     const owed = (await builderAsks(site, key)).find((a) => a.deferred && a.agent === agent && !put.has(a.id));
     if (owed) fail(`${owed.id} on ${key} was deferred to the owner; add its question with "ask": "${owed.id}" first`);
-    const { source, itemFile, item } = await loadItem(site, key);
-    if (item.land?.state === 'checking') fail('the board is still checking the build; verify it once that passes');
-    if (agent === 'main' && excuseChecks(item, unverifiedCalls(record))) await writeJSON(source.file, itemFile);
+    await editItem(site, key, (item) => {
+      if (item.land?.state === 'checking') fail('the board is still checking the build; verify it once that passes');
+      if (agent === 'main') excuseChecks(item, unverifiedCalls(record));
+    });
   }
   await editRecord(file, (now) => {
     // The stamp covers every call made before it, so one recorded since the read above would pass unread.
@@ -1897,10 +1870,13 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
   const fileDir = path.dirname(path.dirname(file));
   const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? { ...record, ...end } : readRecord(f))));
   const source = dir ? { file: path.join(fileDir, 'wave.json') } : (await loadItem(site, key)).source;
-  const itemFile = await readJSON(source.file, null);
-  const item = itemFile?.items?.find((it) => it.id === id);
+  const itemIn = (itemFile) => itemFile?.items?.find((it) => it.id === id);
+  const item = itemIn(await readJSON(source.file, null));
+  // The Next is checked on the item as read, then set by an edit once the record is written.
+  const asking = next !== undefined && await hasOpenQuestion(site, key);
+  const placeNext = (it) => setNext(it || fail(`${key} has no item to set --next on`), next, asking);
   if (next !== undefined) {
-    setNext(item || fail(`${key} has no item to set --next on`), next, await hasOpenQuestion(site, key));
+    placeNext(item);
     if (site) await checkNextDeps(site, key, item, item.next);
   }
   if (requireNext && !beside(record) && item && owesNext(item, records)) {
@@ -1914,7 +1890,7 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
   });
   if (!closed) return file;
   if (site) releaseLaunch(site, key, agent);
-  if (next !== undefined) await writeJSON(source.file, itemFile);
+  if (next !== undefined) await editJSON(source.file, (itemFile) => placeNext(itemIn(itemFile)));
   if (site && !dir && ownsBuild(agent ?? 'main') && item?.land?.state === 'fixing') await leaveFix(site, key, item.land);
   return file;
 }

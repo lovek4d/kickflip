@@ -314,9 +314,7 @@ async function checkGateFact(site, q, flag, name) {
 // Card key keeps what its gate flag's choice keeps (GATES), and its other questions of that gate's kind resolve with
 // note (resolveGate).
 async function keepGate(site, key, flag, choice, note) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  item.gates = { ...item.gates, ...GATES[flag].keeps[choice] };
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { item.gates = { ...item.gates, ...GATES[flag].keeps[choice] }; });
   await resolveGate(site, key, GATES[flag].kind, note);
 }
 // A gate whose fact is set has no question: an open question of its kind resolves with note, as one the orchestrator
@@ -396,12 +394,12 @@ export async function moveOnAnswered(site, key, take) {
   // A card the owner's Start already staged keeps its place: the pick is in its notes.
   if (take && ['staging', 'ready'].includes(item.phase)) return null;
   if (take || ['prototyping', 'discussing'].includes(item.phase)) {
-    await discuss(site, key);
+    await discuss(site, key, item.phase);
     return 'discussing';
   }
   if (item.phase !== 'grilling') return null;
   // The answers wait on the orchestrator's review, which offers Start or asks more.
-  await discuss(site, key);
+  await discuss(site, key, item.phase);
   return 'discussing';
 }
 
@@ -463,21 +461,21 @@ function written(notes, key, section, heading, body) {
 export async function appendNotes(site, key, heading, body, { section = 'working' } = {}) {
   const { source, item: { id } } = await loadItem(site, key);
   return notesLock(source.dir, id, async () => {
-    const { source, itemFile, item } = await loadItem(site, key);
+    const { source, item } = await loadItem(site, key);
     const file = item.plan ? await planPath(source.dir, item.plan, { missingOk: true }) : path.join(source.dir, freeNotesName(source.dir, item.id));
     const notes = existsSync(file) ? await fs.readFile(file, 'utf8') : `# ${item.title}\n`;
     const next = written(notes, key, section, heading, body);
+    const plan = item.plan || path.basename(file);
     if (!item.plan) {
-      item.plan = path.basename(file);
-      await writeJSON(source.file, itemFile);
+      await editItem(site, key, (now) => {
+        if (now.plan) fail(`${key} was given the notes ${now.plan} while this section was written; run it again`);
+        now.plan = plan;
+      });
     } else if (!existsSync(file)) await appendStatus(site, key, 'notes-missing');
     await writeNotesFile(file, next);
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
-    if (item.triaged && !item.triaged.investigated_at) {
-      item.triaged.investigated_at = new Date().toISOString();
-      await writeJSON(source.file, itemFile);
-    }
-    return item.plan;
+    await editItem(site, key, ({ triaged }) => { if (triaged && !triaged.investigated_at) triaged.investigated_at = new Date().toISOString(); });
+    return plan;
   });
 }
 
@@ -489,14 +487,15 @@ export async function appendNotes(site, key, heading, body, { section = 'working
 export async function leadNotes(site, key, { original, summary }) {
   const { source, item: { id } } = await loadItem(site, key);
   return notesLock(source.dir, id, async () => {
-    const { source, itemFile, item } = await loadItem(site, key);
-    item.plan ??= freeNotesName(source.dir, item.id);
-    await writeJSON(source.file, itemFile);
-    const file = path.join(source.dir, item.plan);
+    const { plan, title } = await editItem(site, key, (item) => {
+      item.plan ??= freeNotesName(source.dir, id);
+      return item;
+    });
+    const file = path.join(source.dir, plan);
     const had = existsSync(file) ? await fs.readFile(file, 'utf8') : '';
-    const led = LED.test(had) ? had : ledNotes(item.title, original, { working: untitled(had) });
-    await writeNotesFile(file, summary === undefined ? withOriginal(led, item.title, original) : withTriage(led, item.title, summary));
-    return item.plan;
+    const led = LED.test(had) ? had : ledNotes(title, original, { working: untitled(had) });
+    await writeNotesFile(file, summary === undefined ? withOriginal(led, title, original) : withTriage(led, title, summary));
+    return plan;
   });
 }
 
@@ -577,27 +576,30 @@ async function stageable(site, key) {
 // Stages the card, keeping the time of a stage it is already in, with a "Marked as staged" status line when it newly
 // stages.
 async function stage(site, key, sendId) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (item.phase === 'staging') return;
-  leaveNew(item);
   // The line and the wait share one moment, so the line's footer finds its wait by it.
   const at = new Date().toISOString();
-  Object.assign(item, { phase: 'staging', staged_at: at });
-  delete item.unfiled;
-  delete item.filed_held;
-  delete item.ready_at;
-  await writeJSON(source.file, itemFile);
-  await appendCommand(site, key, { command: 'staged', sendId, ts: at });
+  const staged = await editItem(site, key, (item) => {
+    if (item.phase === 'staging') return false;
+    leaveNew(item);
+    Object.assign(item, { phase: 'staging', staged_at: at });
+    delete item.unfiled;
+    delete item.filed_held;
+    delete item.ready_at;
+    return true;
+  });
+  if (staged) await appendCommand(site, key, { command: 'staged', sendId, ts: at });
 }
-// Returns the card to discussing, with a "Marked as discussing" line when it newly moves there.
-export async function discuss(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (item.phase === 'discussing') return;
-  leaveNew(item);
-  talk(item);
-  item.phase = 'discussing';
-  await writeJSON(source.file, itemFile);
-  await appendCommand(site, key, { command: 'discussing' });
+// Returns the card to discussing from the phase its caller read, with a "Marked as discussing" line when it newly moves
+// there. One in another phase by now, such as staged by the owner's Start, stays in it.
+export async function discuss(site, key, from) {
+  const moved = await editItem(site, key, (item) => {
+    if (item.phase === 'discussing' || item.phase !== from) return false;
+    leaveNew(item);
+    talk(item);
+    item.phase = 'discussing';
+    return true;
+  });
+  if (moved) await appendCommand(site, key, { command: 'discussing' });
 }
 // A thread message's text then attached files, as one notes body, or ''.
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
@@ -639,20 +641,17 @@ export async function stageImplement(site, key, message) {
 // docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md
 // An owner's Start, Done, Prototype, Grill or Visual tap, or message, on a card ends the orchestrator's waits_on_owner mark (implement or close).
 export async function clearOwnerWait(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (!item.waits_on_owner) return;
-  delete item.waits_on_owner;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { delete item.waits_on_owner; });
 }
 // thread <card> --implement or --close: marks a card waiting on the owner's Start, or (a work card) only on their Done (docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md).
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the mark holds the phase
 // and lane it was set in, and the board reads it only while the card keeps both (domain.mjs ownerWaitOf). Start is
 // refused on a card already staged, ready or past Todo, which has had it.
 export async function markWaiting(site, key, on) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (on === 'implement') refuseImplementOwed(key, item);
-  item.waits_on_owner = ownerMark(item, on);
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => {
+    if (on === 'implement') refuseImplementOwed(key, item);
+    item.waits_on_owner = ownerMark(item, on);
+  });
 }
 export const ownerMark = (item, on) => ({ on, at: new Date().toISOString(), ...markedState(item) });
 // The word for what raw item already had of Start (staged, ready or past Todo), or undefined while it owes one.
@@ -786,11 +785,12 @@ export const noBrief = async (site, key, kind) => fail(`${await cardName(site, k
 // A question published on a ready card leaves the owner something to decide, so the card is grilling until
 // the answer's Send returns it to discussing, its Start ask waiting.
 async function grillAgain(site, key) {
-  const loaded = await loadItem(site, key).catch(() => null);
-  if (!loaded || loaded.item.phase !== 'ready' || leftTodo(loaded.item)) return;
-  loaded.item.phase = 'grilling';
-  delete loaded.item.staged_at;
-  await writeJSON(loaded.source.file, loaded.itemFile);
+  if (!(await loadItem(site, key).catch(() => null))) return;
+  await editItem(site, key, (item) => {
+    if (item.phase !== 'ready' || leftTodo(item)) return;
+    item.phase = 'grilling';
+    delete item.staged_at;
+  });
 }
 
 // The ids of a topic's answered questions that Claude acting on the card resolves.
@@ -991,19 +991,19 @@ async function clearWaitedNext(site, topic) {
   if (!key) return;
   let item;
   try { ({ item } = await loadItem(site, key)); } catch (e) { if (e instanceof BoardError) return; throw e; }
-  if (item.next_on_questions && (await cardQuestions(site, key)).asked.every((q) => q.state === 'resolved')) await clearNext(site, key);
+  if (!item.next_on_questions || !(await cardQuestions(site, key)).asked.every((q) => q.state === 'resolved')) return;
+  // A Next set since the questions were read stays.
+  await editItem(site, key, (now) => { if (now.next_on_questions && now.next_at === item.next_at) dropNext(now); });
+}
+function dropNext(item) {
+  delete item.next;
+  delete item.next_at;
+  delete item.next_on_questions;
 }
 
 // A build's start clears the card's Next, whatever it waits on: the card reads its builder line
 // (docs/adr/2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark.md).
-export async function clearNext(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (item.next === undefined && item.next_on_questions === undefined) return;
-  delete item.next;
-  delete item.next_at;
-  delete item.next_on_questions;
-  await writeJSON(source.file, itemFile);
-}
+export const clearNext = (site, key) => editItem(site, key, dropNext);
 
 // The owner's Done waits until every open question on the card is answered or resolved
 // (docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md).

@@ -83,7 +83,7 @@ test('a planner starts from Backlog, and its finished round reads Discussing fro
   process.env.HOME = home;
   await planAgain(dir(), 'audit/B1', 'grill');
   assert.equal(item('B1').phase, 'grilling');
-  await discuss(dir(), 'audit/B1');
+  await discuss(dir(), 'audit/B1', 'grilling');
   assert.deepEqual([item('B1').phase, Boolean(item('B1').talked_at)], ['discussing', true]);
 });
 

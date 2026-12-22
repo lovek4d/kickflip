@@ -125,11 +125,11 @@ export async function markNoReply(site, eventId) {
   const key = event.kind === 'ask' ? (await askTaskOf(site, eventId))?.key : event.data.key;
   if (!key) fail(`the Slack ask "${eventId}" has no task yet; triage it first`);
   if ((await replyFilesOf(path.join(site, 'data', 'replies'), eventId)).length) fail(`"${eventId}" already has a reply, which answered it`);
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (item.lane === 'done') fail(`${key} is Done, so its Slack messages owe nothing`);
-  item.no_reply = { ...item.no_reply, [eventId]: new Date().toISOString() };
-  await writeJSON(source.file, itemFile);
-  return { file: source.file, lines: [], key };
+  await editItem(site, key, (item) => {
+    if (item.lane === 'done') fail(`${key} is Done, so its Slack messages owe nothing`);
+    item.no_reply = { ...item.no_reply, [eventId]: new Date().toISOString() };
+  });
+  return { file: (await loadItem(site, key)).source.file, lines: [], key };
 }
 
 // Whether the card an ask became is still New or Triaging: nothing has sorted or started it.
@@ -278,15 +278,14 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
   return filed;
 });
 
-// Retitles the New card ask eventId became, and rewrites its notes' Original task, from the ask's latest text. → its key,
-// or null.
+// Retitles the New card ask eventId became, and rewrites its notes' Original task, from the ask's latest text. → key or null.
 export const retitleAskCard = (site, eventId) => ticketWrite(site, async () => {
   const card = await askCardOf(needSite(site), eventId);
-  if (!card || !stillNew(card.item)) return null;
+  if (!card) return null;
   const events = await readEvents(site);
   const ask = events.find((e) => e.id === eventId && e.kind === 'ask');
-  card.item.title = askTitle(ask, events);
-  await writeJSON(card.source.file, card.itemFile);
+  const title = askTitle(ask, events);
+  if (!(await editItem(site, card.key, (item) => stillNew(item) && Object.assign(item, { title })))) return null;
   await leadNotes(site, card.key, { original: askedOriginal(askNotes(ask, events).from) });
   return card.key;
 });

@@ -5,9 +5,10 @@
 import { COMMANDS } from './domain.mjs';
 import { outside } from './deps.mjs';
 import { BoardError } from './checks.mjs';
-import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { itemSources, readJSON } from './files.mjs';
+import { editItem } from './edit-item.mjs';
 import { builtCards } from './snapshot.mjs';
-import { appendCommand, appendStatus, blockEnded, cardName, depKey, loadItem, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
+import { appendCommand, appendStatus, blockEnded, cardName, depKey, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
 
 // docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
 // → a "related ready: <key>" line for each open Todo task, ready or staged, that key relates to, blocks or was blocked
@@ -62,15 +63,20 @@ export async function announceBlockers(site, key, { added, removed }, { by = /**
 // Each waiter of the split card key (cards.mjs splitPlan) trades its dep on key for the split's entries, each card entry
 // by bare id in the waiter's own item file, and gets a line in its thread.
 export async function moveWaiters(site, key, { entries, words, waiters }) {
+  const moved = [];
   for (const w of waiters) {
-    const { source, itemFile, item } = await loadItem(site, w);
     const slug = parseKey(w).file;
-    const moved = entries.map((d) => (parseKey(d).file === slug ? parseKey(d).id : d));
-    setDeps(item, slug, { list: [...new Set([...item.deps.filter((d) => depKey(slug, d) !== key), ...moved])], ended: item.deps_ended || {} });
-    await writeJSON(source.file, itemFile);
+    const stored = entries.map((d) => (parseKey(d).file === slug ? parseKey(d).id : d));
+    const waited = await editItem(site, w, (item) => {
+      const kept = (item.deps || []).filter((d) => depKey(slug, d) !== key);
+      if (kept.length === (item.deps || []).length) return false;
+      setDeps(item, slug, { list: [...new Set([...kept, ...stored])], ended: item.deps_ended || {} });
+      return true;
+    });
+    if (waited) moved.push(w);
   }
   const card = await cardName(site, key);
-  for (const w of waiters) await appendStatus(site, w, 'split-moved', { card, to: words });
+  for (const w of moved) await appendStatus(site, w, 'split-moved', { card, to: words });
 }
 
 // Card gone, a New card that is about to leave its item file, is no blocker any more: each open card waiting on it
@@ -85,11 +91,11 @@ export async function rewireWaiters(site, gone, into) {
       if (!open.has(key) || !(waiting.deps || []).some((d) => !outside(d) && depKey(s.slug, d) === gone)) continue;
       const to = into && (await joinsWaiter(site, key, into)) ? into : null;
       const was = (await shownCard(site, key)).blocked;
-      const { source, itemFile, item } = await loadItem(site, key);
       const stored = to && (parseKey(to).file === s.slug ? parseKey(to).id : to);
-      const list = [...new Set(item.deps.flatMap((d) => (!outside(d) && depKey(s.slug, d) === gone ? (stored ? [stored] : []) : [d])))];
-      const change = setDeps(item, s.slug, { list, ended: item.deps_ended || {} });
-      await writeJSON(source.file, itemFile);
+      const change = await editItem(site, key, (item) => {
+        const list = [...new Set((item.deps || []).flatMap((d) => (!outside(d) && depKey(s.slug, d) === gone ? (stored ? [stored] : []) : [d])))];
+        return setDeps(item, s.slug, { list, ended: item.deps_ended || {} });
+      });
       await announceBlockers(site, key, change, { except: [gone] });
       const now = await shownCard(site, key);
       if (was && !now.blocked && !now.finished) {

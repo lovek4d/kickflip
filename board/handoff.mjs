@@ -4,7 +4,8 @@ import { askFile, askNotNew, askText, fileAsk, moveAsk, noteOf, targetBoard, una
 import { keptAsked } from './ask-from.mjs';
 import { appendStatus, askCardOf, cardName, loadItem } from './cards.mjs';
 import { appendEvent } from '../hub/boards.mjs';
-import { boardConfig, readEvents, writeJSON } from './files.mjs';
+import { editItem } from './edit-item.mjs';
+import { boardConfig, readEvents } from './files.mjs';
 import { needSite } from './checks.mjs';
 import { handedSlackThreads, handSlackThread, isSlackAsk, slackThreadId } from './slack-handed.mjs';
 
@@ -54,7 +55,5 @@ async function passThread(site, key, slack, to) {
   await handSlackThread(site, slack, to, { messages: [slack.data.routed.slack.ts, ...copied.map((m) => m.ts)], owed: copied.filter((m) => open.has(m.id)).map((m) => m.ts) });
   const owing = [slack.id, ...copied.map((m) => m.id)].filter((e) => open.has(e));
   if (!owing.length) return;
-  const { source, itemFile, item } = await loadItem(site, key);
-  item.no_reply = { ...item.no_reply, ...Object.fromEntries(owing.map((e) => [e, new Date().toISOString()])) };
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { item.no_reply = { ...item.no_reply, ...Object.fromEntries(owing.map((e) => [e, new Date().toISOString()])) }; });
 }

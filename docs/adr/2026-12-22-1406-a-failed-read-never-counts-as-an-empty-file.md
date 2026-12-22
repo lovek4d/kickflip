@@ -20,4 +20,4 @@ The start-up passes no longer share one read of the archive. One pass was left t
 
 ## Left open
 
-`replaceJSON` can't tell that its value came from a read that failed and then worked a moment later. The hidden asks, read marks and archived tags are still saved that way, each by its board's server alone.
+`replaceJSON` can't tell that its value came from a read that failed and then worked a moment later. The hidden asks, read marks and archived tags were still saved that way; they are edits since [an edit that changes nothing saves nothing](2026-12-22-1416-an-edit-that-changes-nothing-saves-nothing.md).

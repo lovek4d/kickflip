@@ -61,7 +61,7 @@ const CEILINGS = {
   'board/board-threads.test.mjs': 7,
   'board/build-script.test.mjs': 3,
   'board/card-focus-ring.test.mjs': 1,
-  'board/cards.mjs': 21,
+  'board/cards.mjs': 19,
   'board/commands.mjs': 4,
   'board/commit-message.mjs': 4,
   'board/denials.mjs': 1,

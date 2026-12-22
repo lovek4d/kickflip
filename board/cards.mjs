@@ -23,7 +23,7 @@ import { citeFault, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replace, replaceJSON, sitesDir, wavesDir, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { backInTodo, CONVERSATION, conversation, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
@@ -271,18 +271,14 @@ export function pushUrl(url) {
 export const hiddenFile = (site) => path.join(site, 'data', 'hidden.json');
 export const readHidden = async (site) => new Set((await readJSON(hiddenFile(site), { events: [] })).events || []);
 
-// A withdrawn ask's event leaves every device's list. Writes run one at a
-// time, since overlapping read-modify-writes drop each other's changes.
-let hiddenWrites = Promise.resolve();
+// A withdrawn ask's event leaves every device's list.
 export function setHidden(site, eventId, hidden) {
   domId(eventId, 'the event id');
-  const write = hiddenWrites.then(async () => {
-    const ids = await readHidden(site);
+  return editJSON(hiddenFile(site), (file) => {
+    const ids = new Set(file.events);
     if (hidden) ids.add(eventId); else ids.delete(eventId);
-    await replaceJSON(hiddenFile(site), { events: [...ids] });
+    file.events = [...ids];
   });
-  hiddenWrites = write.catch(() => {});
-  return write;
 }
 
 // docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md
@@ -291,20 +287,13 @@ export const readMarksFile = (site) => path.join(site, 'data', 'read.json');
 export const readMarks = async (site) => (await readJSON(readMarksFile(site), {})).cards || {};
 
 // keys: the cards on the board. Each keeps the later of its mark and marks[key]; a card with no mark yet is read up to
-// now, so a card new to the board badges only what comes after it; a key not on the board loses its mark. Writes run
-// one at a time, sorted by key, and only when a mark changed.
-let readWrites = Promise.resolve();
-export function markRead(site, keys, marks = {}) {
-  const write = readWrites.then(async () => {
-    const old = await readMarks(site);
-    const now = new Date().toISOString();
-    const later = (a, b) => (String(b || '') > a ? b : a);
-    const cards = Object.fromEntries([...new Set(keys)].sort().map((key) => [key, later(old[key] || now, marks[key])]));
-    if (JSON.stringify(cards) !== JSON.stringify(old)) await replaceJSON(readMarksFile(site), { cards });
-  });
-  readWrites = write.catch(() => {});
-  return write;
-}
+// now, so a card new to the board badges only what comes after it; a key not on the board loses its mark. The marks are
+// sorted by key.
+export const markRead = (site, keys, marks = {}) => editJSON(readMarksFile(site), (file) => {
+  const now = new Date().toISOString();
+  const later = (a, b) => (String(b || '') > a ? b : a);
+  file.cards = Object.fromEntries([...new Set(keys)].sort().map((key) => [key, later(file.cards?.[key] || now, marks[key])]));
+});
 
 // board: an answer another board's orchestrator wrote (answerBoardAsk), who naming that board's route.
 const VIA = ['github', 'slack', 'linear', 'board'];
@@ -658,18 +647,13 @@ function setPhase(item, to, phase) {
 // written under its lock, so a tap written while the move waited for the lock is the one it checks
 // (docs/adr/2026-11-09-2230-a-settle-move-checks-its-snapshot-under-the-item-files-lock.md).
 export async function moveCard(site, key, to, why, phase, snapshot) {
-  const { source } = await loadItem(site, key);
-  const { id } = parseKey(key);
   const now = new Date().toISOString();
-  const moved = await withFileLock(source.file, async () => {
-    const itemFile = JSON.parse(await fs.readFile(source.file, 'utf8'));
-    const item = itemFile.items.find((it) => it.id === id) || fail(`item file "${source.slug}" has no item "${id}"`);
+  const moved = await editItem(site, key, (item) => {
     if (snapshot && ((item.lane ?? null) !== snapshot.lane || (item.phase ?? null) !== snapshot.phase)) return false;
     if (item.lane === to && (phase === undefined || (item.phase ?? null) === phase)) return false;
     let from;
     if (item.lane === to) setPhase(item, to, phase);
     else from = placeIn(item, to, now, phase);
-    await replace(source.file, JSON.stringify(itemFile, null, 2) + '\n');
     // A phase change within the lane and a first placement write no line.
     return from !== undefined;
   });
@@ -750,11 +734,11 @@ async function splitPlan(site, key, splitInto) {
 // past Todo, or in Todo on until (unblock_timed) on a card neither staged nor ready. closedBy, a blocker closed without
 // landing, is kept as unblock_check: that wait then asks if the task still applies, in any lane.
 export async function blockEnded(site, key, ts, { closedBy = null, until } = {}) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  item.unblocked_at = ts;
-  if (closedBy) item.unblock_check = closedBy; else delete item.unblock_check;
-  if (until) item.unblock_timed = true; else delete item.unblock_timed;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => {
+    item.unblocked_at = ts;
+    if (closedBy) item.unblock_check = closedBy; else delete item.unblock_check;
+    if (until) item.unblock_timed = true; else delete item.unblock_timed;
+  });
   await appendEvent({ dir: site }, 'card-unblocked', { key, ...(until ? { until } : {}) });
 }
 
@@ -1240,11 +1224,13 @@ export async function remindItem(site, key, { when, cancel }) {
   needSite(site);
   if (Boolean(cancel) === (when !== undefined)) fail('remind needs --when done|needs-you, or --cancel');
   if (!cancel && !REMIND_WHEN.includes(when)) fail(`--when takes done or needs-you, not "${when}"`);
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (cancel && !item.remind_when) fail(`${await cardName(site, key)} has no reminder to cancel`);
-  if (!cancel && (await shownCard(site, key)).lane === 'done') fail(`${await cardName(site, key)} is already done`);
-  if (cancel) delete item.remind_when; else item.remind_when = when;
-  await writeJSON(source.file, itemFile);
+  const name = await cardName(site, key);
+  const done = !cancel && (await shownCard(site, key)).lane === 'done';
+  await editItem(site, key, (item) => {
+    if (cancel && !item.remind_when) fail(`${name} has no reminder to cancel`);
+    if (done || (!cancel && item.lane === 'done')) fail(`${name} is already done`);
+    if (cancel) delete item.remind_when; else item.remind_when = when;
+  });
   await appendStatus(site, key, cancel ? 'reminder-cancelled' : 'reminder-set', cancel ? {} : { when });
   return cancel ? { cancelled: true } : { when };
 }
@@ -1253,10 +1239,13 @@ export async function remindItem(site, key, { when, cancel }) {
 // and any reminder. Each is the owner's Bell on or Bell off line, with the tap's sendId. A Done task takes no bell.
 // → {on}, or null when nothing changed.
 export async function bellItem(site, key, on, { sendId } = {}) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (on ? item.bell || (await shownCard(site, key)).lane === 'done' : !item.bell && !item.remind_when) return null;
-  if (on) item.bell = true; else { delete item.bell; delete item.remind_when; }
-  await writeJSON(source.file, itemFile);
+  if (on && (await shownCard(site, key)).lane === 'done') return null;
+  const changed = await editItem(site, key, (item) => {
+    if (on ? item.bell || item.lane === 'done' : !item.bell && !item.remind_when) return false;
+    if (on) item.bell = true; else { delete item.bell; delete item.remind_when; }
+    return true;
+  });
+  if (!changed) return null;
   await appendCommand(site, key, { who: 'love', command: on ? 'belled' : 'unbelled', sendId });
   return { on };
 }
@@ -1297,14 +1286,13 @@ export async function tagItem(site, key, { tag, untag, who = 'claude', sendId })
   const names = (list) => (list === undefined ? [] : Array.isArray(list) ? list : String(list).split(',')).map(tagName);
   const add = names(tag);
   const drop = names(untag);
-  const { source, itemFile, item } = await loadItem(site, key);
-  const before = item.tags || [];
-  const after = retagged(before, { add, drop });
-  const tagged = after.filter((t) => !before.includes(t));
-  const untagged = before.filter((t) => !after.includes(t));
+  const { tagged, untagged } = await editItem(site, key, (item) => {
+    const before = item.tags || [];
+    const after = retagged(before, { add, drop });
+    if (after.length) item.tags = after; else delete item.tags;
+    return { tagged: after.filter((t) => !before.includes(t)), untagged: before.filter((t) => !after.includes(t)) };
+  });
   if (!tagged.length && !untagged.length) return null;
-  if (after.length) item.tags = after; else delete item.tags;
-  await writeJSON(source.file, itemFile);
   // An item file off any board (no --site) has no thread.
   if (!site) return { tagged, untagged };
   await postTagLines(site, key, 'untagged', untagged, { who, sendId });
@@ -1338,11 +1326,12 @@ async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
   const [target] = await relatedKeys(site, key, other, on ? 'relate' : 'unrelate');
   const before = await linksOf(site, key);
   if (before.related.has(target) === on) return null;
-  const { source, itemFile, item } = await loadItem(site, key);
   const file = parseKey(key).file;
-  if (on) item.related = [...new Set([...(item.related || []).map((r) => depKey(file, r)), target])];
-  const unlink = on ? null : unrelateCards(site, key, item, [target]);
-  await writeJSON(source.file, itemFile);
+  const unlink = await editItem(site, key, (item) => {
+    if (!on) return unrelateCards(site, key, item, [target]);
+    item.related = [...new Set([...(item.related || []).map((r) => depKey(file, r)), target])];
+    return null;
+  });
   if (unlink) await unlink();
   await postLinkLines(site, key, before, await linksOf(site, key), { who, sendId });
   return on ? { related: [target], unrelated: [] } : { related: [], unrelated: [target] };
@@ -1378,22 +1367,18 @@ async function blockItem(site, key, { dep, until, on, sendId }) {
 
 // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
 // The board's archived tags, data/tags.json {archived: [names]}: tags the Tags search no longer offers, still on their cards.
-// Names match whatever their case; a tag no card carries can be archived too. Writes run one at a time.
+// Names match whatever their case; a tag no card carries can be archived too.
 const tagsFile = (site) => path.join(site, 'data', 'tags.json');
 export const readArchivedTags = async (site) => (await readJSON(tagsFile(site), { archived: [] })).archived || [];
-let tagWrites = Promise.resolve();
 // Archives tag name (archived true) or restores it. → true, or false when it already was so.
 export function archiveTag(site, name, archived) {
   const tag = tagName(name);
-  const write = tagWrites.then(async () => {
-    const before = await readArchivedTags(site);
-    const after = archived ? (before.some((t) => sameTag(t, tag)) ? before : [...before, tag]) : before.filter((t) => !sameTag(t, tag));
-    if (after.length === before.length) return false;
-    await replaceJSON(tagsFile(site), { archived: after });
+  return editJSON(tagsFile(site), (file) => {
+    const before = file.archived || [];
+    if (before.some((t) => sameTag(t, tag)) === archived) return false;
+    file.archived = archived ? [...before, tag] : before.filter((t) => !sameTag(t, tag));
     return true;
   });
-  tagWrites = write.catch(() => {});
-  return write;
 }
 
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),
@@ -1434,14 +1419,18 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   // A staged or ready card's Cancel takes it back to its conversation, its Start owed again, its ticket kept;
   // any other has nothing to cancel.
   if (kind === 'card-cancel') {
-    if (item.lane !== 'todo' || !['staging', 'ready'].includes(item.phase)) return null;
-    await appendCommand(site, key, { who: 'love', command: 'cancelled', sendId });
-    delete item.staged_at;
-    delete item.ready_at;
-    item.phase = conversation(item);
-    item.waits_on_owner = ownerMark(item, 'implement');
-    await writeJSON(source.file, itemFile);
-    return item.phase;
+    // The line's moment, just before the wait's.
+    const ts = new Date().toISOString();
+    const phase = await editItem(site, key, (now) => {
+      if (now.lane !== 'todo' || !['staging', 'ready'].includes(now.phase)) return null;
+      delete now.staged_at;
+      delete now.ready_at;
+      now.phase = conversation(now);
+      now.waits_on_owner = ownerMark(now, 'implement');
+      return now.phase;
+    });
+    if (phase) await appendCommand(site, key, { who: 'love', command: 'cancelled', ts, sendId });
+    return phase;
   }
   // A Done card waiting on its owner step, its release or its Next closes on the owner's Done; others have nothing
   // to write.
@@ -1449,9 +1438,13 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   if (!stillOpen && item.lane === 'done') return null;
   if (kind === 'card-done') return setItem(site, key, { done: true, force: true, ownerDone: true, ownerClosed: true, ...said });
   const until = data.hold ? (typeof data.until === 'string' ? new Date(data.until).toISOString() : null) : undefined;
-  const wasHeld = Boolean(item.held);
-  setHold(item, data.hold ? { until } : null);
-  await writeJSON(source.file, itemFile);
+  const wasHeld = await editItem(site, key, (now) => {
+    if (now.lane === 'done') return null;
+    const held = Boolean(now.held);
+    setHold(now, data.hold ? { until } : null);
+    return held;
+  });
+  if (wasHeld === null) return null;
   // A block pauses the card's running build at its next stopping point, and stops its other agents, a landing build's
   // included, so their records close: an open record with an exited process is relaunched
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its pause keeps the cause
@@ -1476,13 +1469,15 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
 // orchestrator with release-failed {key, version, url, failure}. A card whose release moved on is left alone.
 // → true when it wrote.
 export async function markRelease(site, key, version, { state, url, failure, target, words }) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  const was = item.release;
-  if (!was || was.version !== version || item.lane !== 'done') return false;
-  if (was.state === state && was.url === url) return false;
-  item.release = { ...was, state, ...(was.state === state ? {} : { state_at: new Date().toISOString() }), ...(url ? { url } : {}), ...(failure ? { failure } : {}) };
-  if (!failure) delete item.release.failure;
-  await writeJSON(source.file, itemFile);
+  const was = await editItem(site, key, (item) => {
+    const { release } = item;
+    if (!release || release.version !== version || item.lane !== 'done') return null;
+    if (release.state === state && release.url === url) return null;
+    item.release = { ...release, state, ...(release.state === state ? {} : { state_at: new Date().toISOString() }), ...(url ? { url } : {}), ...(failure ? { failure } : {}) };
+    if (!failure) delete item.release.failure;
+    return release;
+  });
+  if (!was) return false;
   const link = url ? { link: url } : {};
   if (state === 'published') await appendStatus(site, key, 'release-published', { version, target }, link);
   if (state === 'publishing' && was.state !== 'publishing') await appendStatus(site, key, 'release-publishing', { version, words }, link);
@@ -1599,11 +1594,13 @@ const END_LINES = { task: { done: 'unblocked-done', closed: 'unblocked-closed' }
 // card then, a line names how it ended and its block ends (blockEnded); one that closed without landing or merging
 // leaves the check that the task still applies. → whether this call recorded it
 export async function endOutsideDep(site, key, name, how) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (!(item.deps || []).includes(name) || item.deps_ended?.[name]) return false;
   const was = await shownCard(site, key);
-  item.deps_ended = { ...item.deps_ended, [name]: { at: new Date().toISOString(), how } };
-  await writeJSON(source.file, itemFile);
+  const recorded = await editItem(site, key, (item) => {
+    if (!(item.deps || []).includes(name) || item.deps_ended?.[name]) return false;
+    item.deps_ended = { ...item.deps_ended, [name]: { at: new Date().toISOString(), how } };
+    return true;
+  });
+  if (!recorded) return false;
   const now = await shownCard(site, key);
   if (was.blocked && !now.blocked && !now.finished) {
     const dep = parseDep(name, parseKey(key).file);
@@ -1817,16 +1814,14 @@ export async function linkedWith(site, key) {
 // file is written.
 const dropLinksTo = (site, key, drop) => async () => {
   for (const entry of await itemSources(site)) {
-    const itemFile = await readJSON(entry.file, null);
-    let changed = false;
-    for (const it of Array.isArray(itemFile?.items) ? itemFile.items : []) {
-      const own = `${entry.slug}/${it.id}`;
-      if (own === key || !drop(own) || !(it.related || []).some((r) => depKey(entry.slug, r) === key)) continue;
-      it.related = it.related.filter((r) => depKey(entry.slug, r) !== key);
-      if (!it.related.length) delete it.related;
-      changed = true;
-    }
-    if (changed) await writeJSON(entry.file, itemFile);
+    await editJSON(entry.file, (itemFile) => {
+      for (const it of Array.isArray(itemFile.items) ? itemFile.items : []) {
+        const own = `${entry.slug}/${it.id}`;
+        if (own === key || !drop(own) || !(it.related || []).some((r) => depKey(entry.slug, r) === key)) continue;
+        it.related = it.related.filter((r) => depKey(entry.slug, r) !== key);
+        if (!it.related.length) delete it.related;
+      }
+    });
   }
 };
 
@@ -1888,14 +1883,14 @@ export async function heldMerge(site, key) {
 // The owner's Merge on a held card. tapped, the tap's time, is the go that the land it starts, and a lander after it,
 // finish on. → the held merge
 export async function tapMerge(site, key) {
-  const { source, itemFile, item } = await loadItem(site, key);
   const card = await shownCard(site, key);
-  if (!item.merge_ready || card.finished) fail(`${key} isn't waiting for its Merge`);
   const blocked = blockWordsOf(card);
-  if (blocked) fail(`${key} is blocked ${blocked}, so its Merge waits until nothing blocks it`);
-  item.merge_ready.tapped = new Date().toISOString();
-  await writeJSON(source.file, itemFile);
-  return item.merge_ready;
+  return editItem(site, key, (item) => {
+    if (!item.merge_ready || card.finished) fail(`${key} isn't waiting for its Merge`);
+    if (blocked) fail(`${key} is blocked ${blocked}, so its Merge waits until nothing blocks it`);
+    item.merge_ready.tapped = new Date().toISOString();
+    return item.merge_ready;
+  });
 }
 // The Claude model of the card's newest builder record that kept a worktree, for its lander.
 export async function builderModel(site, key) {
@@ -2160,39 +2155,43 @@ async function writeArchive(site, change) {
 }
 
 // Moves picks [{key, closed_at, prs?}] (server.mjs from domain.mjs archivedOf) from their item files to the archive,
-// with their resolved questions; a pick no longer finished in its item file stays. The archive is written first, so
-// a stop part way leaves a card in both, and the next run moves it again. prs is the card's PR views as the board
+// with their resolved questions; a pick no longer finished in its item file stays. The archive is written inside the edit
+// that takes the cards out, so it holds them as they last stood, and a stop part way leaves a card in both, which the
+// next run moves again. prs is the card's PR views as the board
 // last read them: each PR GitHub was read for keeps its CI, reviews and Codex count on the archived item (keptPRs).
 // → the keys moved.
 export const archiveCards = (site, picks) => archiveWrite(site, async () => {
   const wanted = new Map(picks.map((p) => [p.key, p]));
   const at = new Date().toISOString();
-  const moved = [];
-  const writes = [];
-  for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
-    if (!Array.isArray(itemFile?.items)) continue;
-    const leaving = itemFile.items.filter((it) => wanted.has(`${source.slug}/${it.id}`) && it.lane === 'done');
-    if (!leaving.length) continue;
-    for (const item of leaving) {
-      const pick = wanted.get(`${source.slug}/${item.id}`);
-      moved.push({ ...pick, file: source.slug, archived_at: at, item: pick.prs ? keptPRs(item, pick.prs) : item });
-    }
-    writes.push([source.file, { ...itemFile, items: itemFile.items.filter((it) => !leaving.includes(it)) }]);
-  }
-  if (!moved.length) return [];
   const owner = await readOwner(site, { items: [] });
-  for (const m of moved) m.questions = (owner.items || []).filter((q) => q.topic === `item:${m.key}` && q.resolved);
   const links = await readAskLinks(site);
-  for (const m of moved) m.asks = m.item.from_ask && routeRecord(links, m.item.from_ask) === undefined ? [m.item.from_ask] : [];
-  const keys = new Set(moved.map((m) => m.key));
-  await writeArchive(site, (cards) => [...cards.filter((a) => !keys.has(a.key)), ...moved.map(({ key, file, archived_at, closed_at, item, questions, asks }) => ({ key, file, archived_at, closed_at, item, questions, asks }))]);
-  if (moved.some((m) => m.asks.length)) await editAskLinks(site, (now) => { for (const m of moved) for (const id of m.asks) now[id] = m.key; });
-  for (const [file, itemFile] of writes) await writeJSON(file, itemFile);
-  // Only what the archive now holds leaves the file.
-  const gone = new Set(moved.flatMap((m) => m.questions.map((q) => q.id)));
+  const keys = [];
+  // The questions the archive now holds.
+  const gone = new Set();
+  for (const source of await itemSources(site)) {
+    if (!picks.some((p) => parseKey(p.key).file === source.slug)) continue;
+    keys.push(...await editJSON(source.file, async (itemFile) => {
+      const leaving = (itemFile.items || []).filter((it) => wanted.has(`${source.slug}/${it.id}`) && it.lane === 'done');
+      if (!leaving.length) return [];
+      const moved = leaving.map((item) => {
+        const { key, closed_at, prs } = wanted.get(`${source.slug}/${item.id}`);
+        return {
+          key, file: source.slug, archived_at: at, closed_at, item: prs ? keptPRs(item, prs) : item,
+          questions: (owner.items || []).filter((q) => q.topic === `item:${key}` && q.resolved),
+          asks: item.from_ask && routeRecord(links, item.from_ask) === undefined ? [item.from_ask] : [],
+        };
+      });
+      await writeArchive(site, (cards) => [...cards.filter((a) => !moved.some((m) => m.key === a.key)), ...moved]);
+      if (moved.some((m) => m.asks.length)) await editAskLinks(site, (now) => { for (const m of moved) for (const id of m.asks) now[id] = m.key; });
+      for (const m of moved) for (const q of m.questions) gone.add(q.id);
+      itemFile.items = itemFile.items.filter((it) => !leaving.includes(it));
+      return moved.map((m) => m.key);
+    }));
+  }
+  // Only what the archive now holds leaves the file, and only once no item file is held: a save of the questions may
+  // edit a task inside it (questions.mjs resolveQuestion).
   if (gone.size) await editOwner(site, (now) => { now.items = now.items.filter((q) => !gone.has(q.id)); });
-  return [...keys];
+  return keys;
 });
 
 // docs/adr/2026-11-06-1547-a-cards-pr-badges-stay-once-added.md
@@ -2216,9 +2215,12 @@ async function restoreArchived(site, key) {
     const entry = (await readArchive(site)).find((a) => a.key === key);
     if (!entry) return false;
     const source = (await itemSources(site)).find((s) => s.slug === entry.file);
-    const itemFile = source && await readJSON(source.file, null);
-    if (!Array.isArray(itemFile?.items)) return false;
-    if (!itemFile.items.some((it) => it.id === entry.item.id)) await writeJSON(source.file, { ...itemFile, items: [...itemFile.items, entry.item] });
+    const placed = source && await editJSON(source.file, ({ items }) => {
+      if (!Array.isArray(items)) return false;
+      if (!items.some((it) => it.id === entry.item.id)) items.push(entry.item);
+      return true;
+    });
+    if (!placed) return false;
     if (entry.questions?.length) await editOwner(site, ({ items }) => { items.push(...entry.questions.filter((q) => !items.some((had) => had.id === q.id))); });
     if (entry.asks?.length) await editAskLinks(site, (links) => { for (const id of entry.asks) if (links[id] === key) delete links[id]; });
     await writeArchive(site, (cards) => cards.filter((a) => a.key !== key));

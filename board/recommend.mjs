@@ -9,7 +9,8 @@
 import { appendCommand, appendThreadLine, loadItem, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
 import { outsideOf, respondLabel } from './domain.mjs';
 import { takeOffQueue, waitingOn } from './pr-comments.mjs';
-import { boardConfig, readEvents, writeJSON } from './files.mjs';
+import { editItem } from './edit-item.mjs';
+import { boardConfig, readEvents } from './files.mjs';
 import { fail, needSite } from './checks.mjs';
 import { settingsOf } from './settings.mjs';
 import { recordPost } from './outside-posts.mjs';
@@ -35,11 +36,13 @@ async function sourceOf(site, key, id, waiting) {
     return { source: 'github', url: outside.link, repo, pr: Number(n), thread: null, ...by };
   }
   if (event) fail(`item recommend takes a Slack, GitHub or Linear message: "${id}" is a board message, which the thread answers`);
-  if (!waiting) fail(`no Slack or Linear message "${id}" on ${key} and no PR comment ${id} waits on it: item recommend takes the id its wait names`);
+  if (!waiting) refuseNotWaiting(key, id);
   const { comment, finding } = waiting;
   const inline = finding || (comment.kind === 'review_comment' ? comment : undefined);
   return { source: 'github', url: (finding || comment).url, repo: comment.repo, pr: comment.pr, thread: inline ? inline.in_reply_to ?? inline.id : null, ...(comment.who ? { by: comment.who } : {}) };
 }
+
+const refuseNotWaiting = (key, id) => fail(`no Slack or Linear message "${id}" on ${key} and no PR comment ${id} waits on it: item recommend takes the id its wait names`);
 
 // `item recommend <task> <message id> --text|--file`: records words, the reply the orchestrator recommends to the owner
 // for message id, and ends the message's wait as handling it does: a Slack message's no-reply mark, a PR comment off its
@@ -51,15 +54,18 @@ export async function recommendReply(site, key, messageId, words) {
   const reply = messageText(words);
   // The owner's Send posts it where the message was written, off the board.
   await refuseCites(site, [reply]);
-  const { source: file, itemFile, item } = await loadItem(site, key);
   const at = new Date().toISOString();
-  const waiting = waitingOn(item, id);
-  const rec = { id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at, message: id, ...await sourceOf(site, key, id, waiting) };
-  if (rec.source === 'slack') item.no_reply = { ...item.no_reply, [id]: at };
-  // A GitHub issue comment's message is an event, with nothing queued.
-  if (rec.source === 'github' && waiting) takeOffQueue(item, waiting.comment, waiting.finding && [waiting.finding]);
-  item.recommends = [...(item.recommends || []).filter((r) => r.message !== id), rec];
-  await writeJSON(file.file, itemFile);
+  const queued = waitingOn((await loadItem(site, key)).item, id);
+  const rec = { id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at, message: id, ...await sourceOf(site, key, id, queued) };
+  await editItem(site, key, (item) => {
+    if (rec.source === 'slack') item.no_reply = { ...item.no_reply, [id]: at };
+    // A GitHub issue comment's message is an event, with nothing queued.
+    if (rec.source === 'github' && queued) {
+      const { comment, finding } = waitingOn(item, id) || refuseNotWaiting(key, id);
+      takeOffQueue(item, comment, finding && [finding]);
+    }
+    item.recommends = [...(item.recommends || []).filter((r) => r.message !== id), rec];
+  });
   await appendThreadLine(threadFile(site, key), { ts: at, who: 'claude', text: reply, recommend: { id: rec.id, source: rec.source, url: rec.url } });
   return { lines: [`recommended a reply to message ${id} on ${key}: it reads Action needed, ${respondLabel(rec)}`] };
 }
@@ -73,20 +79,18 @@ const answers = (heard, r) => heard.source === r.source && String(heard.at) > St
   github: () => heard.repo === r.repo && heard.pr === r.pr && (heard.thread == null || heard.thread === r.thread),
 })[r.source]();
 
-async function takeOff(site, key, gone) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  const kept = (item.recommends || []).filter((r) => !gone.some((g) => g.id === r.id));
+// Takes each recommendation picks(r) says off card key. → those taken off
+const takeOff = (site, key, picks) => editItem(site, key, (item) => {
+  const gone = (item.recommends || []).filter(picks);
+  const kept = (item.recommends || []).filter((r) => !gone.includes(r));
   if (kept.length) item.recommends = kept; else delete item.recommends;
-  await writeJSON(source.file, itemFile);
-}
+  return gone;
+});
 
 // The hub's read of the owner's own message heard on card key clears each recommendation it answers, with a grey line
 // for each. One sent or sending stays, so its line keeps reading Sent once it goes.
 export async function clearRecommends(site, key, heard) {
-  const gone = ((await loadItem(site, key)).item.recommends || []).filter((r) => !r.sent && !r.sending && answers(heard, r));
-  if (!gone.length) return;
-  await takeOff(site, key, gone);
-  for (const r of gone) await appendCommand(site, key, { command: 'recommend-cleared', text: `${respondLabel(r)} cleared: you answered there` });
+  for (const r of await takeOff(site, key, (r) => !r.sent && !r.sending && answers(heard, r))) await appendCommand(site, key, { command: 'recommend-cleared', text: `${respondLabel(r)} cleared: you answered there` });
 }
 
 const stored = async (site, key, id) => ((await loadItem(site, key)).item.recommends || []).find((x) => x.id === id);
@@ -94,19 +98,20 @@ const waiting = async (site, key, id) => (await stored(site, key, id)) || fail(`
 
 // The owner's skip in the reply's footer: recommendation id needs no answer.
 export async function dismissRecommend(site, key, id, { sendId } = {}) {
-  const r = await waiting(site, key, id);
-  if (r.sending) fail(`the recommended reply ${id} on ${key} is sending, so it takes no skip`);
-  await takeOff(site, key, [r]);
+  await waiting(site, key, id);
+  const [r] = await takeOff(site, key, (x) => x.id === id && !x.sending);
+  if (!r) fail(`the recommended reply ${id} on ${key} is sending, so it takes no skip`);
   await appendCommand(site, key, { who: 'love', command: 'recommend-dismissed', text: `Dismissed ${respondLabel(r)}`, sendId });
 }
 
-// Sets recommendation id's fields, deleting each set undefined.
-async function setRec(site, key, id, fields) {
-  const { source, itemFile, item } = await loadItem(site, key);
+// Refuses a Send of recommendation r that went, or is going, already.
+const refuseSent = (key, r) => { if (r.sent || r.sending) fail(`the recommended reply ${r.id} on ${key} is already ${r.sent ? 'sent' : 'sending'}`); };
+// Sets recommendation id's fields, deleting each set undefined. check is given it as stored, and throws to set nothing.
+const setRec = (site, key, id, fields, check = (_key, _r) => {}) => editItem(site, key, (item) => {
   const r = (item.recommends || []).find((x) => x.id === id) || fail(`no recommended reply ${id} waits on ${key}`);
+  check(key, r);
   for (const [k, v] of Object.entries(fields)) if (v === undefined) delete r[k]; else r[k] = v;
-  await writeJSON(source.file, itemFile);
-}
+});
 // Recommendation r's post as recordPost (outside-posts.mjs) records it: link once it went, else error.
 const postOf = (key, r, { link = undefined, error = undefined }) => ({ key, source: r.source, what: 'a recommended reply', reply: undefined, link, error,
   pr: r.source === 'github' ? { type: 'pr', project: r.repo, id: r.pr } : undefined, ticket: r.source === 'linear' ? ticketRef(r.issue) : undefined });
@@ -135,11 +140,11 @@ const inFlight = new Set();
 
 async function sendOnce(site, key, id, writers) {
   const r = await waiting(site, key, id);
-  if (r.sent || r.sending) fail(`the recommended reply ${id} on ${key} is already ${r.sent ? 'sent' : 'sending'}`);
+  refuseSent(key, r);
   const line = (await readThreadLog(threadFile(site, key))).find((m) => m.recommend?.id === id) || fail(`no line on ${key} holds the recommended reply ${id}`);
   if (r.source === 'slack') {
     if (!slackOn()) fail(`${SLACK_OFF}, so this reply can't be sent`);
-    await setRec(site, key, id, { sending: new Date().toISOString(), failed: undefined });
+    await setRec(site, key, id, { sending: new Date().toISOString(), failed: undefined }, refuseSent);
     await writers.queue({ what: `${key}'s recommended reply`, channel: r.channel, thread_ts: r.thread_ts, text: slackMarkdown(line.text), signed: false, recommend: { site, key, id } });
     return;
   }

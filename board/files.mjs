@@ -196,14 +196,16 @@ async function standing(file, missing) {
 }
 
 // One locked read, edit and write of a JSON object file ({} when there is none): edit changes the object it is given, the
-// lock held from the read to the rename, so no other save of the file comes between. → edit's answer
+// lock held from the read to the rename, so no other save of the file comes between. An edit that changes nothing saves
+// nothing and tells no board. → edit's answer
 export function editJSON(file, edit, { told = true } = {}) {
   return locked(file, async (ready) => {
     const value = await standing(file, '{}');
+    const was = JSON.stringify(value);
     const own = { file: path.resolve(file), open: true, outer: editing.getStore() };
     let out;
     try { out = await editing.run(own, () => edit(value)); } finally { own.open = false; }
-    await replace(file, jsonText(value), { told, ready });
+    if (JSON.stringify(value) !== was) await replace(file, jsonText(value), { told, ready });
     return out;
   });
 }
