@@ -31,7 +31,8 @@ import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, worktreePath } from './worktree.mjs';
 import { git } from './git.mjs';
-import { failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
+import { checksRun, failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
+import { scriptFileOf } from './build-script.mjs';
 import { typecheckedRun } from './typecheck-apps.mjs';
 import { landInTurn, markTested, rebaseOnto, testedAsIs } from './land.mjs';
 import { readPermissions } from './permissions.mjs';
@@ -65,15 +66,19 @@ async function buildTests(site, key, { dir, branch, on }) {
 // The card's place in the host's test line and land queue (land-queue.mjs): its standing bump, and whether it is blocked.
 const askOf = async (site, key) => ({ site, key, first: await landFirst(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
 
-// [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
+// [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 // builder done's hand-back of the main build to the orchestrator (hand-back-calls.mjs handBackCalls, builder-done.mjs handBackPage), first: the
-// tests the build's land will run, as the land runs them (repoRun on the base it lands on, in a land's test turn, a
-// failure main shares excused), refusing on a failure before anything is handed back, so its builder fixes it. A clean
-// pass marks the branch's tip tested (land.mjs markTested), so the land of the same tree on the same base doesn't
-// run them again. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's fix
-// (failsOnBase), and a pass that excused one, are left for the land to run again and file. A rebase run (the card's
-// rebase_run) is not refused: nothing of it is pushed, so it hands back, its record keeping the refusal (failing), which
-// builder calls prints ([A rebase run hands back with its tests still failing](../docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md)).
+// repo's checks and the change's own tests (test-runs.mjs checksRun), on the branch as it is, refusing on a failure
+// before anything is handed back, so its builder fixes it. It takes no test turn and marks nothing tested: the land
+// runs the full set. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's
+// fix (failsOnBase), and one the base shares, don't refuse it.
+// Two builds run the whole set instead, as a land does: in a repo with its own test script, which can't be split, and a
+// rebase run (the card's rebase_run), whose failures the orchestrator needs in full. That run takes a check's test turn
+// and, on a board that lands here, is rebased onto the base as it is once its turn starts and the host has eased
+// (land.mjs rebaseOnto); a clean pass marks the branch's tip tested (land.mjs markTested), so the land of the same tree
+// on the same base doesn't run it again. A rebase run is not refused: nothing of it is pushed, so it hands back, its
+// record keeping the refusal (failing), which builder calls prints
+// ([A rebase run hands back with its tests still failing](../docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md)).
 export async function testHandBack(site, key) {
   const file = await builderFile(site, key);
   const tree = (await readJSON(file, null))?.worktree;
@@ -83,25 +88,23 @@ export async function testHandBack(site, key) {
   if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return;
   if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
   const report = await testReport(site, key, { phase: 'checking' });
-  // [A hand-back rebases onto its base when its test turn starts](../docs/adr/2026-12-19-0900-a-hand-back-rebases-onto-its-base-when-its-test-turn-starts.md)
-  // In its turn, once the host has eased too, the branch is rebased onto the base as it is
-  // then, the land's own step (land.mjs rebaseOnto), and tested there, so the pass marks a tip the land finds on its base.
-  // A board that opens pull requests tests on origin's base and rebases nothing.
   const rebasing = Boolean((await loadItem(site, key)).item.rebase_run);
-  const runTests = await buildTests(site, key, { dir: tree.path, branch: tree.branch, on });
+  const whole = rebasing || fs.existsSync(scriptFileOf(site, 'test', tree.path));
+  const runTests = whole ? await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }) : repoRun({ site, base: on, nodeRun: checksRun(on) });
   const ask = await askOf(site, key);
-  let failing;
-  const passed = await testTurn(await cardName(site, key), async ({ concurrency }) => {
+  const run = async (/** @type {{concurrency?: number}} */ { concurrency } = {}) => {
     await untilHostEases({ report, bumped: Boolean(ask.first) });
-    if (!remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
-    // The base's commit under the tests, where main's failures are rerun however the base moves meanwhile
+    if (whole && !remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
+    // The base's commit under the branch, where main's failures are rerun however the base moves meanwhile
     // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
-    const testedOn = git(tree.path, 'rev-parse', on).out;
+    const testedOn = git(tree.path, 'merge-base', 'HEAD', on).out;
     return passTests(tree.path, {
       runTests, outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
       report, concurrency, onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts),
     });
-  }, { report, ...ask, check: true }).catch((e) => {
+  };
+  let failing;
+  const passed = await (whole ? testTurn(await cardName(site, key), run, { report, ...ask, check: true }) : run()).catch((e) => {
     if (e.failsOnBase) {
       console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);
       return { failingOnBase: e.failsOnBase };
@@ -112,7 +115,7 @@ export async function testHandBack(site, key) {
   });
   // Read again: the tests ran long enough for the record to have changed.
   if (rebasing) await writeJSON(file, { ...await readJSON(file, null), failing });
-  if (!failing && !passed?.failingOnBase) markTested(tree.repo, tree.branch, git(tree.path, 'rev-parse', 'HEAD').out);
+  if (whole && !failing && !passed?.failingOnBase) markTested(tree.repo, tree.branch, git(tree.path, 'rev-parse', 'HEAD').out);
 }
 
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names
@@ -144,7 +147,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     if (e.lateCalls) return handBackLateCalls(site, key);
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
     const why = e.message.split('\n')[0];
-    if (resume && e instanceof BoardError && await landFailed(site, key, why)) e.resumes = true;
+    if (resume && e instanceof BoardError && await landFailed(site, key, e.message)) e.resumes = true;
     else if (e.pushFailed) await landTo(site, key, 'unpushed', { base, error: e.pushFailed });
     else await settleLand(site, key, why);
     throw e;

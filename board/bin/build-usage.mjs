@@ -43,7 +43,9 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       marks that agent's record done; the item's thread shows when it started and finished. On a record with
       unverified judgment calls it hands the task back: its records close marked handed back, with Next "Answer the
       builder's questions" when a call is of kind question, else "Verify the builder's judgment calls"; --next is
-      refused there. Else, on a board, the main build's record that keeps a worktree finishes the task, as land does,
+      refused there. A hand-back first runs the change's own tests and the repo's checks, refusing on a failure, and
+      no more: the board runs the full suite when the task lands, and brings the builder back with the failing tests
+      if one fails there. A repo's own test script, and a rebase run's tests, run whole before the hand-back. Else, on a board, the main build's record that keeps a worktree finishes the task, as land does,
       --text its closing line: lands it, closes the task and its ticket and, with the board's "Push main after a land"
       on, pushes the branch to origin; on a GitHub board it pushes the task's branch, opens a draft PR and moves the
       task to it, and on a plain git remote pushes the branch for the owner's merge (item set --pushed). A finish that
@@ -101,9 +103,10 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       land queue, and the task's Merge shows again, reading "land stopped by orchestrator". Refuses while the land
       fast-forwards main, or a land in a session the board didn't launch
   land queue   the host's land queue in order: the land running, then each waiting, "(bumped)" on one a bump moved
-  test [--dir <dir>] [--base <branch>]   runs only the test files the change in the worktree at --dir (else the
+  test [--dir <dir>] [--base <branch>] [--file <test file> …]   runs only the test files the change in the worktree at --dir (else the
       current folder) adds or edits since its merge base with --base (else main): in its commits, uncommitted edits
-      and untracked files; the land runs the tests the change affects. Says how many it runs, or that there are none,
+      and untracked files, or each --file (from --dir, or absolute) in their place, such as the ones a failed land
+      names; the land runs the tests the change affects. A repo's own test script runs whole. Says how many it runs, or that there are none,
       and passes; fails naming each failing test and saving the TAP output under ~/.claude/kickflip/logs. With --site,
       for the task whose open build keeps that worktree, it writes the task's live status: its start and result in the
       status log, its progress every 2 minutes on the live status only. It waits while the host is busy, unless that

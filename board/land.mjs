@@ -88,7 +88,7 @@ function landUpstreamMerge(dir, repo, onto, branch, { base, commit }) {
 }
 
 // The worktree dir's branch rebased onto onto (a ref in repo, which base names in messages) when it isn't on it yet, a
-// land's own step and a hand-back's (finish.mjs testHandBack). A conflict is refused, naming the files, with the
+// land's own step and that of a hand-back that runs the whole set (finish.mjs testHandBack). A conflict is refused, naming the files, with the
 // rebase undone; again is what the refusal tells the builder to run next.
 export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, again }) {
   if (git(repo, 'merge-base', '--is-ancestor', onto, branch).ok) return;
@@ -173,10 +173,10 @@ function needsNoTests(tree) {
   const { repo, onto } = landsIn(tree);
   return Number(git(repo, 'rev-list', '--count', `${onto}..${tree.branch}`).out) === 0 || testedAsIs(repo, tree.branch, tree.branch, onto);
 }
-// [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
-// refs/kickflip/tested/<branch> (worktree.mjs testedRef) keeps the commit whose tests passed last, a land's or a
-// hand-back's (finish.mjs testHandBack); testedAsIs: it holds head's tree and sits on base as it is now, so its pass
-// holds for head.
+// [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
+// refs/kickflip/tested/<branch> (worktree.mjs testedRef) keeps the commit whose whole set passed last: a land's, a PR
+// push's or, where a hand-back runs the whole set, a hand-back's (finish.mjs). testedAsIs: it holds head's tree and sits
+// on base as it is now, so its pass holds for head.
 export const markTested = (repo, branch, commit) => git(repo, 'update-ref', testedRef(branch), commit);
 export function testedAsIs(repo, branch, head, base) {
   const tested = git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out;

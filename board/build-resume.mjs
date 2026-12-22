@@ -20,16 +20,19 @@ export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean
 // Gives the card's build, agent's record at file, news {from, text}. One that isn't running is marked rerun {at, from, text, pr?}
 // for the board server to resume (takeRerun), unless a mark already waits, whose resume the news joins; pr is the open
 // PR an In Review task's build resumes on (resume.mjs reworkInReview). A land the card has is then being fixed. A live
-// run (liveRun) reads the news itself and is never marked. → whether the build was marked
+// run (liveRun) reads the news itself and is never marked. A failed land's news is its whole refusal, of which the mark
+// and the land keep the first line, for the thread and the card. → whether the build was marked
 // [A rerun mark is written with its words](../docs/adr/2026-12-20-2130-a-rerun-mark-is-written-with-its-words.md)
 // [A live run never carries a rerun mark](../docs/adr/2026-12-22-0320-a-live-run-never-carries-a-rerun-mark.md)
 export async function markRerun(site, key, { agent, file }, news, pr) {
+  const land = news.from === 'land';
+  const why = land ? news.text.split('\n')[0] : news.text;
   const marked = (record) => {
-    const rerun = record.rerun ?? { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text, ...(pr ? { pr } : {}) };
+    const rerun = record.rerun ?? { at: new Date().toISOString(), from: news.from, text: land ? `Its land failed: ${why}` : why, ...(pr ? { pr } : {}) };
     return withNews({ ...record, rerun }, news);
   };
   const before = await readRecord(file);
-  if (!liveRun(site, key, agent, before)) await settleLand(site, key, news.text, { file, record: marked(before) });
+  if (!liveRun(site, key, agent, before)) await settleLand(site, key, why, { file, record: marked(before) });
   // Read again, so the write builds on the record as it reads once the land is settled, a run launched meanwhile included.
   const record = await readRecord(file);
   if (liveRun(site, key, agent, record)) {
@@ -44,8 +47,8 @@ export async function markRerun(site, key, { agent, file }, news, pr) {
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
 // A land of a closed, verified build that refused (builder verified's finish: failing tests, a conflict, any other
-// refusal), why its first line: the build's own builder resumes with it (markRerun), joining any words the orchestrator
-// queued, and keeps its verification, so its builder done lands it; its land reads fixing meanwhile, so no lander takes
+// refusal), why the whole refusal, its failing tests named: the build's own builder resumes with it (markRerun), joining
+// any words the orchestrator queued, and keeps its verification, so its builder done lands it; its land reads fixing meanwhile, so no lander takes
 // it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
 // (no Claude session it launched) is left to the land pass. → whether its builder resumes
 export async function landFailed(site, key, why) {

@@ -185,6 +185,10 @@ test("a builder's brief runs only the tests it writes or changes, as it builds, 
   }
   const brief = builderBrief(card);
   assert.ok(brief.includes(`run only the test files you write or change, with \`${b} test --dir /wt/A1 --base main\`, as part of building`), brief);
+  // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
+  for (const want of ['the board runs the full suite itself when the task lands, so a run of yours would only do it twice', "builder done runs your change's own tests and the repo-wide checks", 'the board brings you back with the failing tests']) {
+    assert.ok(brief.includes(want), `the brief says ${want}`);
+  }
   assert.ok(brief.includes("don't rebase before you finish"), 'the land rebases');
   assert.ok(brief.includes("don't start the text with it"), 'the brief says not to lead with the phase word');
   assert.ok(!brief.includes(`${b} land`), 'done finishes the task, so the brief never runs land');

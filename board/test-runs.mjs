@@ -252,34 +252,53 @@ export async function commandTests(dir, { site, argv, shown, limit = site ? scri
   };
 }
 
-// The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run and
-// what it leaves out. [A land runs the repo-wide checks with the change's own tests first](../docs/adr/2026-12-21-1800-a-land-runs-the-repo-wide-checks-with-the-changes-own-tests-first.md):
-// the repo's whole-repo checks (checkTests) and the tests the change adds or edits (ownTests) run first, the rest only
-// once they pass, answering as one (counts summed, else the failing run's). A first run that fails answers with rest(),
-// the other files' run, for passTests to start once it excuses the failure. Each stage's report starts with its name,
-// for the card's live line.
-export const affectedRun = (base, say = console.log) => async (dir, { report, concurrency } = {}) => {
+// The tests the change in a worktree since base affects (affected.mjs affectedTests' answer), saying the packages it
+// leaves out, with early, those a run starts with: the repo's whole-repo checks (checkTests) and the tests the change
+// adds or edits (ownTests); stage names early in a live line and what in a sentence.
+function stagedTests(dir, base, say) {
   const { files, full, touched, skipped } = affectedTests(dir, base);
   for (const pkg of skipped) say(`not testing ${pkg}: its dependencies aren't installed in the worktree`);
   const own = ownTests(dir, base).filter((f) => files.includes(f));
   const checks = checkTests(dir).filter((f) => files.includes(f));
   const early = files.filter((f) => own.includes(f) || checks.includes(f));
+  const [stage, what] = !checks.length ? ['own tests', "the change's own tests"]
+    : own.length ? ['checks and own tests', "the repo's checks and the change's own tests"] : ['checks', "the repo's checks"];
+  return { files, full, touched, early, stage, what };
+}
+// One stage's files run (nodeTests), its report's start led by the stage's name, for the card's live line.
+const runStage = (dir, stage, files, { report, concurrency }) => nodeTests(dir, {
+  files, concurrency, report: report && { ...report, start: (words, opts) => report.start(`${stage}, ${words}`, opts) },
+});
+
+// The tests the change in a worktree since base affects, as passTests' runTests, saying which run.
+// [A land runs the repo-wide checks with the change's own tests first](../docs/adr/2026-12-21-1800-a-land-runs-the-repo-wide-checks-with-the-changes-own-tests-first.md):
+// the early ones (stagedTests) run first, the rest only once they pass, answering as one (counts summed, else the
+// failing run's). A first run that fails answers with rest(), the other files' run, for passTests to start once it
+// excuses the failure.
+export const affectedRun = (base, say = console.log) => async (dir, { report, concurrency } = {}) => {
+  const { files, full, touched, early, stage, what } = stagedTests(dir, base, say);
   if (!early.length || early.length === files.length) {
     say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
     return { ...await nodeTests(dir, { files, report, concurrency }), touched };
   }
-  const stage = (name) => report && { ...report, start: (words, opts) => report.start(`${name}, ${words}`, opts) };
-  const name = !checks.length ? 'own tests' : own.length ? 'checks and own tests' : 'checks';
-  say(!checks.length ? `testing the change's ${own.length} own test files first`
-    : `testing the repo's ${own.length ? "checks and the change's own tests" : 'checks'} first, ${early.length} test files`);
-  const first = await nodeTests(dir, { files: early, report: stage(name), concurrency });
+  say(`testing ${what} first, ${early.length} test files`);
+  const first = await runStage(dir, stage, early, { report, concurrency });
   const rest = async () => {
     const others = files.filter((f) => !early.includes(f));
     say(full ? `testing every other test file, as ${full}` : `testing the other ${others.length} test files the change affects`);
-    const second = await nodeTests(dir, { files: others, report: stage('other tests'), concurrency });
+    const second = await runStage(dir, 'other tests', others, { report, concurrency });
     return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched };
   };
   return first.ok ? rest() : { ...first, touched, rest };
+};
+// [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
+// affectedRun's first stage alone, as passTests' runTests: the early tests (stagedTests), the rest left to the land.
+/** @param {string} base @param {(line: string) => void} [say] @returns {(dir: string, opts?: {report?: any, concurrency?: number}) => Promise<any>} */
+export const checksRun = (base, say = console.log) => async (dir, opts = {}) => {
+  const { touched, early, stage, what } = stagedTests(dir, base, say);
+  if (!early.length) return { ok: true, passed: "no repo check and no test of the change's own to run; the land runs the tests it affects" };
+  say(`testing ${what}, ${early.length} test files; the land runs the rest`);
+  return { ...await runStage(dir, stage, early, opts), touched };
 };
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 // Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that

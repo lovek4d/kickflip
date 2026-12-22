@@ -8,12 +8,11 @@ import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { followReleaseHome } from './permissions.mjs';
-import { ownTests } from './affected.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readEvents, siteDir } from './files.mjs';
 import { BoardError } from './checks.mjs';
 import { readBoardSettings } from './settings.mjs';
-import { readScript, savedScriptLines, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
+import { readScript, savedScriptLines, scriptHomeOf, writeScript } from './build-script.mjs';
 import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, checkInputs, flagsOf, intoParts, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
@@ -406,25 +405,7 @@ export const COMMANDS = {
   'item stall': [['file/id'], ['reason'], async (site, [key], f, { ps, grace }) => (await stop()).stallCard(needSite(site, 'item stall'), key, f.reason, { ps, grace })],
   'land stop': [['file/id'], [], async (site, [key], f, { ps, grace }) => (await stop()).stopLand(needSite(site, 'land stop'), key, { ps, grace })],
   'land queue': [[], [], async () => (await stop()).queueLines()],
-  // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md: a builder runs only
-  // its own tests; the land runs the tests the change affects, once, after its rebase. A repo with a test script runs it
-  // whole here too, handed the base, so its failures show in the build
-  // (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md). A bumped card's run doesn't wait for a busy
-  // host (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
-  test: [[], ['dir', 'base'], async (site, args, f) => {
-    const dir = path.resolve(f.dir ?? '.');
-    const base = f.base ?? 'main';
-    const scripted = fs.existsSync(scriptFileOf(site, 'test', dir));
-    const files = scripted ? [] : ownTests(dir, base);
-    if (!scripted && !files.length) return console.log('the change adds or edits no test file; the land runs the tests it affects');
-    if (!scripted) console.log(`testing the ${files.length} test file${files.length === 1 ? '' : 's'} the change adds or edits; the land runs the tests it affects`);
-    const card = site ? await store.cardOfWorktree(site, dir) : null;
-    const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
-    const { nodeTests, passTests, repoRun, untilHostEases } = await import('./test-runs.mjs');
-    const runTests = scripted ? repoRun({ site, base }) : (at, opts) => nodeTests(at, { ...opts, files });
-    await untilHostEases({ report, bumped: Boolean(card && await runs.landFirst(site, card)) });
-    await passTests(dir, { runTests, outcome: 'fix them and run board.mjs test again', report });
-  }],
+  test: [[], ['dir', 'base', '...file'], async (site, _, f) => (await import('./test-command.mjs')).testBuild(site, f)],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
   'item implement': [['file/id'], ['quote'], async (site, [key], f) => (await import('./implement-words.mjs')).implementItem(needSite(site, 'item implement'), key, f.quote)],
   lander: [['file/id'], [], async (site, [key]) => {

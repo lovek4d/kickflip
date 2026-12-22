@@ -42,7 +42,11 @@ export async function openBuild(site, key) {
 // which names the card), or the refusal of its builder done; a handed-back one in the brief it is resumed with (build-resume.mjs takeRerun).
 const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner wrote: ', notes: 'its notes gained ', land: 'its land failed: ' };
 export const newsPointer = (site, session) => path.join(site, 'data', 'builder-news', `${session}.json`);
+// A failed land's words have the builder rerun the tests it names: a hand-back runs only the change's own and the repo's
+// checks (finish.mjs testHandBack), so it may never run them.
+const LAND_RERUN = "Where the land failed tests, rerun those files yourself until they pass, with the board's test command and a --file <test file> for each: builder done may not run them before it hands back.";
 export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
+  ...(news.some((n) => n.from === 'land') ? [LAND_RERUN] : []),
   'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
 
 // [A builder start keeps the words waiting for its run](../docs/adr/2026-12-22-0445-a-builder-start-keeps-the-words-waiting-for-its-run.md)

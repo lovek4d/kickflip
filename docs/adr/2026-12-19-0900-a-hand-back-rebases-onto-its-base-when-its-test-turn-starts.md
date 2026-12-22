@@ -1,6 +1,7 @@
 # A hand-back rebases onto its base when its test turn starts
 
 Amended by [every test run on the host waits in one line](2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md): the hand-back waits behind the lands, and for a busy host before it rebases.
+Amended by [a hand-back runs the change's own tests and the repo checks](2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md): only a hand-back that runs the whole set takes a turn and rebases.
 
 Status: accepted (orchestrator's triage of the benchmark, 12/18)
 

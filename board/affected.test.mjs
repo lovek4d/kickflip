@@ -218,7 +218,7 @@ test('a nested package that declares no dependencies runs its tests with nothing
 const BOARD = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 // HOME is a scratch one, so the run reads no busy state the hub's tick kept (shared/machine-gate.mjs) and never prints
 // "waiting: the host is busy": its output doesn't depend on the host's load.
-const testCommand = (dir) => execFileSync(process.execPath, [BOARD, 'test', '--dir', dir, '--base', 'main'], { encoding: 'utf8', env: { ...process.env, HOME: tempDir('affected-home-') } });
+const testCommand = (dir, ...flags) => execFileSync(process.execPath, [BOARD, 'test', '--dir', dir, '--base', 'main', ...flags], { encoding: 'utf8', env: { ...process.env, HOME: tempDir('affected-home-') } });
 
 // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md
 test('a builder\'s own tests are the test files its change adds or edits, committed or not, and none it deleted', (t) => {
@@ -237,6 +237,15 @@ test('board.mjs test runs only the test files the worktree\'s change adds or edi
   put(dir, 'lib/b.mjs', 'export const b = 2;\n');
   put(dir, 'lone.test.mjs', "import test from 'node:test';\ntest('lone holds', () => {});\n");
   assert.equal(testCommand(dir), 'testing the 1 test file the change adds or edits; the land runs the tests it affects\ntests passed: 1\n');
+});
+
+// [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
+test("board.mjs test --file runs the test files named, from the worktree or absolute, in place of the change's own", (t) => {
+  const dir = repo(t);
+  put(dir, 'new.test.mjs', "import test from 'node:test';\ntest('breaks', () => { throw new Error('no'); });\n");
+  put(dir, 'x.test.mjs', "import test from 'node:test';\ntest('x', () => {});\n");
+  put(dir, 'y.test.mjs', "import test from 'node:test';\ntest('y', () => {});\n");
+  assert.equal(testCommand(dir, '--file', 'x.test.mjs', '--file', path.join(dir, 'y.test.mjs')), 'testing the 2 test files named; the land runs the tests it affects\ntests passed: 2\n');
 });
 
 test('board.mjs test with no test file changed runs nothing and passes', (t) => {

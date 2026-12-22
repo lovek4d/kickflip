@@ -56,7 +56,7 @@ export const AGENT_TOOLS = {
     properties: { key: KEY, wait: FLAG('block until every ask is answered'), timeout: MINUTES },
     read: true,
   }),
-  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it hands the task back to the orchestrator; else the main build's done finishes the task: it rebases once, runs the tests the change affects, and lands or opens the draft PR. A refusal says why and leaves the record open. A land still running after a minute runs on as its own process and the call says so: call it again to wait on that land. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
+  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it runs the change's own tests and the repo-wide checks (a repo's own test script whole) and hands the task back to the orchestrator; the board runs the full suite when the task lands and brings the builder back if a test fails there. With none, the main build's done finishes the task: it rebases once, runs the tests the change affects, and lands or opens the draft PR. A refusal says why and leaves the record open. A land still running after a minute runs on as its own process and the call says so: call it again to wait on that land. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
     args: ['key'],
     properties: {
       key: KEY, agent: AGENT,
@@ -95,8 +95,8 @@ export const AGENT_TOOLS = {
     properties: { key: KEY, name: TEXT('the helper\'s name') },
     required: ['key', 'name'],
   }),
-  test: tool('test', "Runs only the test files the change in the worktree adds or edits since its merge base with base, or the repo's test script whole where it has one, and fails naming each failing test. It waits while the host is busy.", {
-    properties: { dir: PATH('the worktree'), base: TEXT('the branch the change is measured from, main by default') },
+  test: tool('test', "Runs only the test files the change in the worktree adds or edits since its merge base with base, or the repo's test script whole where it has one, and fails naming each failing test. With file, runs those test files instead, such as the ones a failed land names. It waits while the host is busy.", {
+    properties: { dir: PATH('the worktree'), base: TEXT('the branch the change is measured from, main by default'), file: LIST('each test file to run in place of the change\'s own, an absolute path') },
     required: ['dir'],
   }),
   item_thread: tool('item thread', "Prints the task's thread in order: the owner's messages, their Start and Reply words and answers (each love, with its event id), and the board's and agents' lines. The owner's record, which the notes never copy.", {

@@ -1,5 +1,7 @@
 # A build hands back only once its land's tests pass
 
+Amended by [a hand-back runs the change's own tests and the repo checks](2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md): the hand-back runs only those, and the land always runs the full set.
+
 Status: accepted (owner's Implement on the recommended option, 12/10)
 
 Amends [builders run only their own tests; the land runs affected once](2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md):

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
+import { HOST_BUSY, TEST_TURN, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { setLandTests } from '../shared/hub-settings.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { manualClock } from './manual-clock.mjs';
@@ -286,7 +286,7 @@ test("a land runs the test files its change adds or edits first, and stops there
   assert.deepEqual(run.failedFiles, ['own.test.mjs']);
   assert.deepEqual(run.touched, ['other.test.mjs', 'own.test.mjs']);
   assert.equal(fs.existsSync(mark), false);
-  assert.deepEqual(said, ["testing the change's 1 own test files first"]);
+  assert.deepEqual(said, ["testing the change's own tests first, 1 test files"]);
   assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'own tests, 1 test files']]);
 });
 
@@ -299,7 +299,7 @@ test('a passing own stage goes on to the other test files the change affects, an
   assert.deepEqual([run.pass, run.fail], [3, 0]);
   assert.deepEqual(run.touched, ['other.test.mjs', 'own.test.mjs']);
   assert.equal(fs.existsSync(mark), true);
-  assert.deepEqual(said, ["testing the change's 1 own test files first", 'testing the other 1 test files the change affects']);
+  assert.deepEqual(said, ["testing the change's own tests first, 1 test files", 'testing the other 1 test files the change affects']);
   assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'own tests, 1 test files'], ['start', 'other tests, 1 test files']]);
 });
 
@@ -364,6 +364,35 @@ test('after a check is excused, a failure among the other files still refuses', 
   fs.appendFileSync(path.join(repo, 'other.test.mjs'), "import * as all from './shared.mjs';\ntest('other three', () => { if (all.broken) throw new Error('broken'); });\n");
   const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
   await assert.rejects(passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun }), /other three/);
+});
+
+// [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
+test("the first stage alone runs the checks and the change's own tests, and never the other files, an excused check included", async (t) => {
+  for (const checkPasses of [true, false]) {
+    const { repo, mark } = checksRepo(t, { checkPasses });
+    const said = [];
+    const { lines, report } = recorder();
+    const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
+    const passed = await passTests(repo, { say: () => {}, runTests: checksRun('main', (l) => said.push(l)), outcome: 'nothing was handed back', report, onBaseRun, concurrency: 1 });
+    assert.deepEqual(passed, checkPasses ? undefined : { failingOnBase: ['check.test.mjs'] });
+    assert.equal(fs.existsSync(mark), false);
+    assert.deepEqual(said, ["testing the repo's checks and the change's own tests, 2 test files; the land runs the rest"]);
+    assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'checks and own tests, 2 test files']]);
+  }
+});
+
+test('the first stage alone refuses on a failing test of the change', async (t) => {
+  const { repo, mark } = ownFirstRepo(t, false);
+  const run = await checksRun('main', () => {})(repo, { concurrency: 1 });
+  assert.deepEqual([run.ok, run.failedFiles, fs.existsSync(mark)], [false, ['own.test.mjs'], false]);
+});
+
+test('the first stage alone passes, saying so, on a change with no test of its own in a repo with no checks', async (t) => {
+  const { repo, mark } = ownFirstRepo(t, true);
+  execFileSync('git', ['-C', repo, 'rm', '--quiet', '-f', 'own.test.mjs']);
+  const said = [];
+  await passTests(repo, { say: (l) => said.push(l), runTests: checksRun('main', (l) => said.push(l)), outcome: 'nothing was handed back' });
+  assert.deepEqual([said, fs.existsSync(mark)], [["no repo check and no test of the change's own to run; the land runs the tests it affects"], false]);
 });
 
 // [A land skips a nested package's tests when its dependencies aren't installed](../docs/adr/2026-12-10-0915-a-land-skips-a-nested-packages-tests-when-its-dependencies-arent-installed.md)

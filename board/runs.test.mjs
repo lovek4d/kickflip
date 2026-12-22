@@ -476,7 +476,7 @@ async function failedLand(t) {
   await handBackCalls(b.site, 't/R1', {});
   await verifyCalls(b.site, 't/R1', {});
   await b.gone(b.pid);
-  assert.equal(await runs.landFailed(b.site, 't/R1', LAND_FAILED), true);
+  assert.equal(await runs.landFailed(b.site, 't/R1', `${LAND_FAILED}\na holds\n  /wt/board/a.test.mjs:3:1`), true);
   return b;
 }
 
@@ -487,7 +487,7 @@ test("a failed land resumes its builder with the failure, not a lander, and the 
   await b.tick();
   assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
   assert.match(b.launched[1].prompt, /^The board resumes your handed-back build of task R1: its land failed\. Carry on in /);
-  assert.match(b.launched[1].prompt, /^New on t\/R1 while you build: its land failed: tests failed in board\/a\.test\.mjs$/m);
+  assert.match(b.launched[1].prompt, /^New on t\/R1 while you build: its land failed: tests failed in board\/a\.test\.mjs\na holds\n  \/wt\/board\/a\.test\.mjs:3:1\nWhere the land failed tests, rerun those files yourself until they pass, .*--file <test file>/m);
   assert.deepEqual(b.logged.filter((e) => e.call === 'lander'), []);
   assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'resumed');
   const { done, handed_back, rerun, news, verified } = b.record();

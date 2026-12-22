@@ -29,8 +29,8 @@ export async function keepBody(site, key, file, f) {
   await store.keepPRBody(site, key, body);
 }
 
-// A main build's hand-back, for its calls or its page change, runs the tests its land will run first (finish.mjs
-// testHandBack): [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md).
+// A main build's hand-back, for its calls or its page change, runs its own tests and the repo's checks first (finish.mjs
+// testHandBack): [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md).
 export async function builderDone(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, 'body-file': bodyFile, ...f }) {
   if (risk !== undefined && (!site || f.dir)) throw new UsageError('--risk goes on a board task: pass --site, not --dir');
   if (risk !== undefined) await store.setItem(site, key, { risk });
@@ -79,7 +79,7 @@ async function finishesCard(site, key, { agent = 'main' }) {
   return true;
 }
 
-// The card's own build's hand-back step before its records close, its builder's or lander's: run (the tests its land will run, finish.mjs testHandBack),
+// The card's own build's hand-back step before its records close, its builder's or lander's: run (its tests, finish.mjs testHandBack),
 // then refuse, delivering it, the news that reached the build while they ran, as builder done's start refuses what
 // came before, so words the orchestrator passed to the running builder never close unread with the build.
 // [A resume marked on a lander's record is the card's run](../docs/adr/2026-12-14-1928-a-resume-marked-on-a-landers-record-is-the-cards-run.md)

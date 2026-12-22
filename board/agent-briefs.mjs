@@ -2,10 +2,9 @@
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // The brief each agent the board launches gets (headless.mjs launchBuilder), one builder per role in plain steps either
 // agent follows, built from the card: its notes file, the hub's and board's rules, and the board's CLI.
-import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRIEF_LINE_LIMIT } from './hub-lines.mjs';
+import { guideWords } from './pr-guide.mjs';
 import { standardWords } from './commit-message.mjs';
 import { REVIEWER } from './agent-kinds.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
@@ -68,30 +67,6 @@ const helperSteps = (b, key) => [
   `5. To run a separate part of the work in parallel, ask the board for a helper: \`${b} agent launch ${key} --name <short-name> --task "<the whole task, with the files and what to hand back>"\`, adding --writes when it changes code or runs tests (it gets its own worktree off your branch, and waits for a free task slot). Then \`${b} agent wait ${key} --name <short-name>\`, which prints its hand-back; it returns within 10 minutes, so run it again while it says still running, and do the task yourself if it says the helper exited. Merge a writing helper's work with \`${b} agent merge ${key} --name <short-name>\` before you finish. The Agent tool's subagents share your folder, so use them only to read, search and measure; a helper with --writes, in its own worktree, is the one for writing code in parallel.`,
 ];
 
-// docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
-// docs/adr/2026-12-10-0930-a-builders-pr-guide-is-read-per-agents-md-item.md
-// docs/adr/2026-12-10-1400-a-builder-gets-no-kickflip-pr-format.md
-// The guide a builder writes its PR's body by, from its worktree: a doc (a link or a backticked path to a .md file there)
-// that an AGENTS.md item about describing a PR names, else .github's PR template, else a doc an item about PRs names,
-// else none. An item is a list item or a paragraph, its wrapped lines included.
-function prGuide(worktree) {
-  if (!worktree) return null;
-  let agents = '';
-  try { agents = fs.readFileSync(path.join(worktree, 'AGENTS.md'), 'utf8'); } catch {}
-  // A blank line, a heading or a list marker starts an item; any other line continues the one before.
-  const items = agents.split('\n').reduce((all, l) => {
-    if (!l.trim() || /^\s*(#|[-*+]\s|\d+[.)]\s)/.test(l) || !all.length) all.push(l);
-    else all[all.length - 1] += `\n${l}`;
-    return all;
-  }, []).filter((item) => /\b(PRs?|pull requests?)\b/i.test(item));
-  const docs = (item) => [...item.matchAll(/\]\(([^)\s#]+\.md)\)|`([^`\s]+\.md)`/g)].map((m) => path.normalize(m[1] ?? m[2]));
-  const describing = (item) => /\b(descri(be|bes|bing|ption|ptions)|body|bodies)\b/i.test(item);
-  const guide = [...items.filter(describing).flatMap(docs), '.github/PULL_REQUEST_TEMPLATE.md', '.github/pull_request_template.md',
-    ...items.filter((item) => !describing(item)).flatMap(docs)].find((rel) => fs.existsSync(path.join(worktree, rel)));
-  return guide ? `the repo's PR guide, ${guide}, in the worktree: read it first` : null;
-}
-// With no guide to name, kickflip gives no format of its own: the repo's guidance rules, else the session's CLAUDE.md.
-const guideWords = (worktree) => prGuide(worktree) ?? "the repo's own guidance, and the session's CLAUDE.md where the repo has none";
 const bodyLine = (worktree, fix) => (fix
   ? `- --body-file <path> replaces the open PR's body; leave it out to keep the body as it is. A new body follows ${guideWords(worktree)}.`
   : `- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by ${guideWords(worktree)}.`);
@@ -127,7 +102,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     '',
     ...linkLines(links),
     ...ruleLines(rules),
-    `Write tests first, and run only the test files you write or change, with \`${b} test --dir ${worktree} --base ${base}\`, as part of building: it runs just those, or the repo's test script whole where it has one. Run no other test set, and don't rebase before you finish: builder done runs the tests your land will run, the repo-wide checks among them, before it hands the task back or lands it, and refuses naming each failing test, so you fix them, commit and run it again; the finish step rebases once and runs the tests your change affects once. Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
+    `Write tests first, and run only the test files you write or change, with \`${b} test --dir ${worktree} --base ${base}\`, as part of building: it runs just those, or the repo's test script whole where it has one. Run no other test set, the full suite above all, and don't rebase before you finish: the board runs the full suite itself when the task lands, so a run of yours would only do it twice and slow every other build and land on this host. Before it hands the task back, builder done runs your change's own tests and the repo-wide checks (a repo's own test script whole) and refuses naming each failing test, so you fix them, commit and run it again. When a test fails as the task lands, the board brings you back with the failing tests, for you to fix and rerun. Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
     "A process you start in the background (CPU load such as `yes` to reproduce a flake, a server, a watcher) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached. builder done refuses while one still runs in your worktree, and names it.",
     'A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub, and its Build, Land and Run refuse, saying it is a copy.',
     EDITS,
