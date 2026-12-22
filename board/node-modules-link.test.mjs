@@ -56,7 +56,7 @@ test("a worktree made with no link gets one at its land's tests, before they run
   onHome(t);
   const tree = unlinkedWorktree(repo);
   let seen = null;
-  await passTests(tree, { say: () => {}, outcome: 'nothing landed', bumped: true, report: undefined, onBaseRun: undefined, wait: undefined, runTests: async (dir) => { seen = fs.realpathSync(path.join(dir, 'node_modules')); return { ok: true, pass: 1, fail: 0 }; } });
+  await passTests(tree, { say: () => {}, outcome: 'nothing landed', report: undefined, onBaseRun: undefined, runTests: async (dir) => { seen = fs.realpathSync(path.join(dir, 'node_modules')); return { ok: true, pass: 1, fail: 0 }; } });
   assert.equal(seen, fs.realpathSync(path.join(repo, 'node_modules')));
   assert.equal(git(tree, 'status', '--porcelain'), '');
 });

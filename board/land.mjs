@@ -2,7 +2,6 @@
 // its turn on the host's land queue (land-queue.mjs), for `board.mjs land` (commands.mjs) and a finish (finish.mjs).
 import fs from 'node:fs';
 import { BoardError, landRefusal, nothingToLand } from './checks.mjs';
-import { readLandTests } from '../shared/hub-settings.mjs';
 import { releaseVersion, squashMessage, subjectFault } from './commit-message.mjs';
 import { checkRelease, landRelease } from './release.mjs';
 import { refuseNumberedAdr } from './adr-names.mjs';
@@ -10,8 +9,8 @@ import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { git } from './git.mjs';
 import { resetCeilings } from './ceilings.mjs';
 import { removeClosedWorktree, testedRef } from './worktree.mjs';
-import { failingOnBase, landTurn, passTests, repoRun } from './test-runs.mjs';
-import { holdingLandLock, holdingTestSlot } from './land-queue.mjs';
+import { failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
+import { holdingLandLock } from './land-queue.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
 const short = (repo, ref) => git(repo, 'rev-parse', '--short', ref).out;
@@ -108,15 +107,13 @@ export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, a
 // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md
 // The part of a land that runs outside the land lock: the checks, the squash of the branch into one commit (squash),
 // or a Merge upstream task's one merge commit on base (landUpstreamMerge, when commit.upstream names its tag), the rebase
-// of that commit onto base when base moved, a release's check (release.mjs checkRelease), and the repo's
-// tests (repoRun: its test script, else the node tests the change affects).
-// title is the builder's --title, the squash commit's subject, and commit the card's store.commitRefs. → the commit it tested, marked
-// tested, so a head testedAsIs is not tested again; a branch whose tested commit an earlier land already
-// fast-forwarded base to is answered as it is, for its land to finish
-// (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose release script the
-// check runs. tries, the card's land-moves.mjs landTries, is told each test run's start, with base's name when base moved
-// past the commit tested last, and its result.
-async function prepareLand(tree, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, bumped = false, tries = { start: (_moved) => {}, end: (_result) => {} } } = {}) {
+// of that commit onto base when base moved, and a release's check (release.mjs checkRelease); its tests come next
+// (testPrepared). title is the builder's --title, the squash commit's subject, and commit the card's store.commitRefs.
+// → {head, the commit to test and land, testedOn, base's commit it sits on, tested, whether its tests passed there
+// already}; a branch whose tested commit an earlier land already fast-forwarded base to is answered as it is, for its
+// land to finish (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose
+// release script the check runs.
+function prepareLand(tree, { say = console.log } = {}) {
   const { path: dir, branch, base, commit, title, site } = tree;
   const { repo, onto } = landsIn(tree);
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
@@ -127,7 +124,7 @@ async function prepareLand(tree, { say = console.log, runTests = repoRun({ site:
     const tip = git(repo, 'rev-parse', branch).out;
     if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out !== tip) nothingToLand(`${branch} has no commits beyond ${base}; nothing to land`);
     say(`${branch} is on ${base} already, tested; finishing its land`);
-    return tip;
+    return { head: tip, testedOn: tip, tested: true };
   }
   const fault = title !== undefined && subjectFault(title);
   if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
@@ -143,24 +140,38 @@ async function prepareLand(tree, { say = console.log, runTests = repoRun({ site:
   // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
   const testedOn = git(repo, 'rev-parse', onto).out;
   checkRelease(repo, dir, head, site);
-  if (testedAsIs(repo, branch, head, onto)) {
-    say(`${branch} was tested on ${base} as it is now; not testing it again`);
-    return head;
-  }
-  const moved = git(repo, 'merge-base', '--is-ancestor', onto, testedRef(branch)).ok ? null : base;
-  let started = false;
-  const tried = async (...args) => { await tries.start(moved); started = true; return runTests(...args); };
+  const tested = testedAsIs(repo, branch, head, onto);
+  if (tested) say(`${branch} was tested on ${base} as it is now; not testing it again`);
+  return { head, testedOn, tested };
+}
+
+// The repo's tests (repoRun: its test script, else the node tests the change affects) on prepared, prepareLand's
+// answer, unless that commit passed them already; a pass marks it tested, so a head testedAsIs is not tested again.
+// concurrency is its test turn's (test-runs.mjs testTurn). tries, the card's land-moves.mjs landTries, is told each test
+// run's start, with base's name when base moved past the commit tested last, and its result.
+/** @param {any} tree @param {{head: string, testedOn: string, tested: boolean}} prepared @param {{say?: any, runTests?: any, report?: any, found?: any, concurrency?: number, tries?: any}} [opts] */
+async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, concurrency, tries = { start: () => {}, end: () => {} } } = {}) {
+  if (tested) return;
+  const { path: dir, branch, base } = tree;
+  const { repo } = landsIn(tree);
+  await tries.start(git(repo, 'merge-base', '--is-ancestor', testedOn, testedRef(branch)).ok ? null : base);
   let passed;
   try {
-    passed = await passTests(dir, { say, runTests: tried, outcome: 'nothing landed', report, bumped, onBaseRun: (files, opts) => failingOnBase(repo, testedOn, files, opts), turn: (fn) => landTurn(fn, { say, report }) });
+    passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, concurrency, onBaseRun: (files, opts) => failingOnBase(repo, testedOn, files, opts) });
   } catch (e) {
-    if (started) await tries.end('failed');
+    await tries.end('failed');
     throw e;
   }
   await tries.end('passed');
   if (passed?.failingOnBase) await found(passed.failingOnBase);
   markTested(repo, branch, head);
-  return head;
+}
+
+// Whether tree's land has no tests to run as things stand, so it needs no test turn: its pass holds on base as it is
+// now, or its branch adds nothing base lacks, which prepareLand finishes or refuses.
+function needsNoTests(tree) {
+  const { repo, onto } = landsIn(tree);
+  return Number(git(repo, 'rev-list', '--count', `${onto}..${tree.branch}`).out) === 0 || testedAsIs(repo, tree.branch, tree.branch, onto);
 }
 // [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
 // refs/kickflip/tested/<branch> (worktree.mjs testedRef) keeps the commit whose tests passed last, a land's or a
@@ -180,48 +191,66 @@ function onBase(repo, base) {
 // Brings a checked worktree's branch into the live repo's base branch (worktree.mjs builderRepo's base), saying each
 // step: refuses unless the repo has base checked out, naming it, or while the worktree has uncommitted changes or the
 // branch adds nothing; squashes it into one commit and rebases that onto base when base moved, refusing on a conflict
-// with the rebase undone; runs the repo's tests unless that commit passed them already (prepareLand); fast-forwards base
+// with the rebase undone; runs the repo's tests unless that commit passed them already (testPrepared); fast-forwards base
 // (landPrepared); pushes it when the caller asks (push). The worktree and branch go once its card is closed
 // (worktree.mjs removeClosedWorktree). It restarts nothing: the hub restarts what runs new code once idle
 // (docs/adr/2026-11-15-2221-new-server-code-waits-behind-a-restart-row-and-restarts-itself-once-idle.md).
-// A whole land: prepareLand, then, under the land lock, the fast-forward (landPrepared). When base moved while the
-// branch was prepared, the lock is let go and the branch is prepared again. hold stops once the tests pass, before the
+// A whole land: prepareLand and testPrepared, then, under the land lock, the fast-forward (landPrepared). When base moved
+// while the branch was tested, the lock is let go and the branch is prepared again. hold stops once the tests pass, before the
 // fast-forward: the verified branch waits in its worktree for the owner's Merge
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). sync runs under the lock before the fast-forward. queue
-// {site, key, first} names the board card the land is for and its standing bump, for its place in the land queue, and
-// a bumped land's tests don't wait for a busy host (passTests).
+// {site, key, first, blocked} names the board card the land is for, its standing bump and whether it is blocked, for its
+// place in the land queue and the test line, and a bumped land's tests don't wait for a busy host (wait: test-runs.mjs
+// untilHostEases).
 // → landPrepared's {release, commit} once it landed.
-// The whole turn runs in a test slot (holdingTestSlot): the rebase onto base as it is when the turn starts, the tests
-// and the fast-forward, so with one slot nothing else moves base in between and each land tests once, in queue order
-// (docs/adr/2026-11-18-2300-a-land-rebases-when-its-test-turn-starts-and-keeps-it-through-the-fast-forward.md). A land
-// that finds base moved anyway tests again at once, in its own slot. A hold gives the slot up once the tests pass.
-// The hub's land test runs at once (hub-settings.mjs readLandTests), and onTestWait(card) names the run a land waits for;
-// onTurn and onTestTurn run once its wait for the land lock or a test slot ends, when it had one, whether it got its
-// turn or its land stopped.
-export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, slots = readLandTests(), sync = () => {}, queue = {}, ...opts } = {}) {
-  const { say = console.log } = opts;
+// The land runs in one test turn (test-runs.mjs testTurn), slots of them on the host: once it has the turn and the host
+// eases, with nothing left to wait for, it rebases onto base as it is then, tests, and keeps the turn through the
+// fast-forward, so with one slot no other test run starts in between
+// ([Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)).
+// A land with no tests to run (needsNoTests) takes no turn, unless base moves before its fast-forward. A land that finds
+// base moved anyway tests again at once, in its own turn. A hold gives the turn up once the tests pass.
+// onTestWait(card) names the run a land waits for; onTurn and onTestTurn run once its wait for the land lock or a test
+// turn ends, when it had one, whether it got its turn or its land stopped.
+/** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, slots?: number, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, found?: any, tries?: any, push?: any}} [opts] */
+export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, slots, wait, sync = () => {}, queue = {}, ...opts } = {}) {
+  const { say = console.log, report } = opts;
   const asked = Date.now();
   const card = tree.ref ?? tree.branch;
-  return holdingTestSlot(card, async () => {
-    for (;;) {
-      const tested = await prepareLand(tree, { ...opts, bumped: Boolean(queue.first) });
+  const moveBase = async (head) => {
+    const landed = await holdingLandLock(card, async () => { await sync(); return landPrepared(tree, head, opts); }, { onWait, asked, ...queue });
+    if (!landed) say(`${tree.base} moved while ${tree.branch} was tested; testing it on ${tree.base} again`);
+    return landed;
+  };
+  if (needsNoTests(tree)) {
+    const { head, tested } = prepareLand(tree, opts);
+    if (tested) {
       if (hold) return;
-      const landed = await holdingLandLock(card, async () => { await sync(); return landPrepared(tree, tested, opts); }, { onWait, asked, ...queue });
+      const landed = await moveBase(head);
       if (landed) return landed;
-      say(`${tree.base} moved while ${tree.branch} was tested; testing it on ${tree.base} again`);
     }
-  }, { slots, onWait: onTestWait, onTurn: onTestTurn, asked, ...queue });
+  }
+  return testTurn(card, async ({ concurrency }) => {
+    for (;;) {
+      await untilHostEases({ say, report, wait, bumped: Boolean(queue.first) });
+      const prepared = prepareLand(tree, opts);
+      await testPrepared(tree, prepared, { ...opts, concurrency });
+      if (hold) return;
+      const landed = await moveBase(prepared.head);
+      if (landed) return landed;
+    }
+  }, { say, report, slots, onWait: onTestWait, onTurn: onTestTurn, asked, ...queue });
 }
 
 // The land as one step with its cleanup, for a caller that holds the land lock already.
 export async function land(tree, { hold = false, ...opts } = {}) {
-  const tested = await prepareLand(tree, opts);
+  const prepared = prepareLand(tree, opts);
+  await testPrepared(tree, prepared, opts);
   if (hold) return;
-  if (!landPrepared(tree, tested, opts)) fail(`${tree.base} moved while ${tree.branch} was tested; land again`);
+  if (!landPrepared(tree, prepared.head, opts)) fail(`${tree.base} moved while ${tree.branch} was tested; land again`);
   await removeClosedWorktree(tree, tree);
 }
 
-// Under the land lock: fast-forwards base to tested, the commit prepareLand tested, unless an earlier land did, takes its
+// Under the land lock: fast-forwards base to tested, the commit testPrepared tested, unless an earlier land did, takes its
 // release when it is one (release.mjs landRelease) and runs push, which throws when base didn't reach origin. The
 // worktree, branch and tested ref stay, so a land that stops before its card closes is finished by the card's next land
 // (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit}, landRelease's release

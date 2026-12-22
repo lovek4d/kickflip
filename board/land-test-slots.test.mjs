@@ -86,6 +86,55 @@ test('bumped land test runs go earliest bump first, as every queue takes them', 
   assert.deepEqual(order, ['#4', '#3', '#2']);
 });
 
+// [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
+test('a land waiting for the turn runs before a hand-back that asked before or after it; a blocked task goes last and a bumped one first', async (t) => {
+  home(t);
+  const order = [];
+  const first = held('#1', { slots: 1 });
+  await first.started;
+  const runs = [];
+  for (const { card, ...ask } of [
+    { card: 'blocked check', check: true, blocked: true },
+    { card: 'check', check: true },
+    { card: 'blocked land', blocked: true },
+    { card: 'land' },
+    { card: 'later check', check: true },
+    { card: 'bumped check', check: true, first: '2026-11-16T10:00:00.000Z' },
+  ]) {
+    const run = waiting(card, { slots: 1, site: '/s', key: `w/${card}`, ...ask }, order);
+    await run.waits;
+    runs.push(run);
+  }
+  first.release();
+  await Promise.all([first.done, ...runs.map((r) => r.done)]);
+  assert.deepEqual(order, ['bumped check', 'land', 'check', 'later check', 'blocked land', 'blocked check']);
+});
+
+test("a bump moves a waiting hand-back's test run and counts only the lands it moved", async (t) => {
+  home(t);
+  const order = [];
+  const first = held('#1', { slots: 1 });
+  await first.started;
+  const landing = waiting('#2', { slots: 1, site: '/s', key: 'w/2' }, order);
+  await landing.waits;
+  const check = waiting('#3', { slots: 1, site: '/s', key: 'w/3', check: true }, order);
+  await check.waits;
+  assert.equal(moveQueuedLand('/s', 'w/3', '2026-11-16T10:00:00.000Z'), 0);
+  first.release();
+  await Promise.all([first.done, landing.done, check.done]);
+  assert.deepEqual(order, ['#3', '#2']);
+});
+
+test('asks that arrive together never take more turns than there are', async (t) => {
+  home(t);
+  let running = 0;
+  await Promise.all(Array.from({ length: 6 }, (_, i) => holdingTestSlot(`#${i}`, async () => {
+    assert.equal(++running, 1);
+    await new Promise(setImmediate);
+    running--;
+  }, { slots: 1, check: i % 2 === 0, first: i === 5 ? '2026-11-16T10:00:00.000Z' : null })));
+});
+
 test('a slot held by a process that is gone is taken over', async (t) => {
   const dir = home(t);
   const running = path.join(dir, '.claude', 'kickflip', 'landtest.running');

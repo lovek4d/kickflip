@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { git, commit, scratchRepo, boardWorktree, onOrch, record, itemOf } from './board-fixture.mjs';
+import fs from 'node:fs';
+import { git, commit, scratchRepo, boardWorktree, onHome, onOrch, record, itemOf } from './board-fixture.mjs';
+import { testTurn } from './test-runs.mjs';
 
 // [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
 
@@ -73,6 +75,32 @@ test('a branch behind main hands back on main as it is, and its land runs no tes
   assert.equal(verified.code, 0, verified.err);
   assert.ok(verified.out.includes('was tested on main as it is now; not testing it again'), verified.out);
   assert.equal(verified.out.includes('tests passed'), false, verified.out);
+});
+
+// [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
+test("a hand-back waits in the lands' own line, as a check, and rebases onto main as it is once its turn starts", async (t) => {
+  onHome(t);
+  const repo = guarded();
+  await started(repo);
+  let release;
+  const ahead = testTurn('#9', () => new Promise((resolve) => { release = resolve; }), {});
+  // The hand-back's ask joins the line behind #9's run: main moves there, and #9's run ends.
+  let ask;
+  const { renameSync } = fs;
+  const mocked = t.mock.method(fs, 'renameSync', (from, to) => {
+    renameSync(from, to);
+    if (ask || !String(to).includes('landtest.queue')) return;
+    ask = JSON.parse(fs.readFileSync(to, 'utf8'));
+    commit(repo, 'later.txt', 'main moved\n');
+    release();
+  });
+  const handed = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.');
+  mocked.mock.restore();
+  await ahead;
+  assert.equal(handed.code, 0, handed.err);
+  assert.deepEqual([ask.key, ask.check, ask.blocked], ['w/A1', true, false]);
+  assert.ok(handed.out.includes('rebased me/orch/a1 onto main'), handed.out);
+  assert.equal(git(repo, 'merge-base', '--is-ancestor', 'main', 'me/orch/a1'), '');
 });
 
 test('a branch that conflicts with main is refused before any test runs, naming the files, and nothing is handed back', async () => {

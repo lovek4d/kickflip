@@ -15,7 +15,7 @@ import { affectedTests, checkTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
-import { withFileLock } from '../hub/locks.mjs';
+import { holdingTestSlot } from './land-queue.mjs';
 import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
@@ -322,43 +322,39 @@ export async function onCheckout(repo, ref, why, fn) {
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
 // Resolves once the host doesn't read busy by the rule that holds new work (shared/machine-gate.mjs readMachineState:
 // the sidebar's busy dot and a launch's hold), saying HOST_BUSY once, to say and to report's live line, when it has to
-// wait. wait(ms) is the pause between reads.
+// wait, and at once for a bumped card's run (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). wait(ms) is
+// the pause between reads.
 export const HOST_BUSY = 'waiting: the host is busy';
 const HOST_RECHECK_MS = 30_000;
-export async function untilHostEases({ say = console.log, report, wait = sleep } = {}) {
-  if (readMachineState().state !== 'busy') return;
+/** @param {{say?: any, report?: any, wait?: any, bumped?: boolean}} [opts] */
+export async function untilHostEases({ say = console.log, report, wait = sleep, bumped = false } = {}) {
+  if (bumped || readMachineState().state !== 'busy') return;
   say(HOST_BUSY);
   await report?.update(HOST_BUSY, { busy: true });
   do await wait(HOST_RECHECK_MS); while (readMachineState().state === 'busy');
 }
 
 // docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
-// A land's turn to run its tests on the host: fn runs holding one of the host's land-tests locks (hub/locks.mjs), as
-// many as Maximum parallel test suites says (hub-settings.mjs readLandTests), and is handed {concurrency}, that run's
-// share of the cores (testConcurrency). A land finding every turn held waits for a run to end. The wait has no time
-// limit, and a holder that died hands its turn on at once. The first wait says TEST_TURN, to say and to report's live
-// line. A land inside a test run (inTest: the run's KICKFLIP_TEST_RUN, or a node --test file's NODE_TEST_CONTEXT)
-// takes no turn, since the runs around it may hold them all. wait(ms) is the pause between tries.
+// [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
+// The one way a land, a hand-back, a PR push and the nightly suite get a turn to run tests on the host: fn runs holding
+// one of the host's test slots (land-queue.mjs holdingTestSlot, whose ask, the card's place in the line, the rest of the
+// options is), as many as Maximum parallel test suites says (hub-settings.mjs readLandTests), and is handed
+// {concurrency}, that run's share of the cores (testConcurrency). Without an onWait of its own the first wait says
+// TEST_TURN, to say and to report's live line. fn never asks for a second turn, which with one slot would wait on itself.
 export const TEST_TURN = 'waiting: another land is running its tests';
-/** @param {any} fn @param {{say?: any, report?: any, home?: string, wait?: any, inTest?: boolean}} [opts] */
-export function landTurn(fn, { say = console.log, report, home = os.homedir(), wait = sleep, inTest = Boolean(process.env.KICKFLIP_TEST_RUN || process.env.NODE_TEST_CONTEXT) } = {}) {
-  if (inTest) return fn();
+/** @param {string} card @param {(turn: {concurrency: number}) => any} fn
+ *  @param {{say?: any, report?: any, slots?: number, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean}} [opts] */
+export function testTurn(card, fn, { say = console.log, report, slots = readLandTests(), onWait, ...ask } = {}) {
   let told;
-  const waitTurn = async (ms) => {
-    told ??= Promise.all([say(TEST_TURN), report?.update(TEST_TURN, { busy: true })]);
-    await told;
-    await wait(ms);
-  };
-  const slots = readLandTests(home);
-  return withFileLock(path.join(home, '.claude', 'kickflip', 'land-tests'), () => fn({ concurrency: testConcurrency(slots) }), { slots, timeout: Infinity, heartbeat: true, wait: waitTurn });
+  const tell = () => (told ??= Promise.all([say(TEST_TURN), report?.update(TEST_TURN, { busy: true })]));
+  return holdingTestSlot(card, () => fn({ concurrency: testConcurrency(slots) }), { slots, onWait: onWait ?? tell, ...ask });
 }
 
-// Runs the worktree's tests (runTests, else the full suite) in its turn (turn: a land's landTurn, else at once), and
-// there once the host eases (untilHostEases), at once for a bumped card's run
-// (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), refusing on a failure with each failing
-// test, or on a run cut off at its time limit with the files still running, and outcome, what the refusal left undone.
+// Runs the worktree's tests (runTests, else the full suite) at once, the caller having waited for its turn (testTurn)
+// and the host (untilHostEases), refusing on a failure with each failing test, or on a run cut off at its time limit
+// with the files still running, and outcome, what the refusal left undone.
 // report, when given, is told the run's start, progress and result ({start, update, end}, each taking words; nodeTests).
-// A turn that hands over {concurrency} (landTurn) sets how many test files the run and the base's rerun start at once.
+// concurrency, a turn's, sets how many test files the run and the base's rerun start at once.
 // onBaseRun, when given, runs the failing test files on base (failingOnBase's answer) once the run fails
 // (docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md). When every one fails there too,
 // and each is one the change doesn't reach (the run's touched; a run with none touched every file) or fails there with
@@ -369,11 +365,11 @@ export function landTurn(fn, { say = console.log, report, home = os.homedir(), w
 // A file that failed before its checks ran, in the run or on base (setupFiles), excuses nothing: a check that never ran
 // on main can't say the change kept it, so the run refuses as the change's own failure
 // (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
-/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, wait?: any, bumped?: boolean, turn?: any}} opts */
-export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
+/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, concurrency?: number}} opts */
+export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, concurrency }) {
   linkNodeModules(dir);
   // What a run's failure comes to once its failing files are rerun on the base.
-  const judge = async (tests, concurrency) => {
+  const judge = async (tests) => {
     if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
     const onBase = await onBaseRun(tests.failedFiles, { concurrency });
     if (!tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) return { tests };
@@ -383,15 +379,15 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
       || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
     return tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
   };
-  const { tests, failsOnBase, excused, unchecked = [] } = await turn(async ({ concurrency } = {}) => {
-    if (!bumped) await untilHostEases({ say, report, wait });
-    const first = await judge(await runTests(dir, { report, concurrency }), concurrency);
+  const verdict = async () => {
+    const first = await judge(await runTests(dir, { report, concurrency }));
     // An excused first stage left the other files unrun (affectedRun): they still have to pass.
     if (!first.excused || !first.tests.rest) return first;
-    const others = await judge(await first.tests.rest(), concurrency);
+    const others = await judge(await first.tests.rest());
     if (!others.tests.ok && !others.excused) return others;
     return { tests: others.tests, excused: [...first.excused, ...(others.excused ?? [])] };
-  });
+  };
+  const { tests, failsOnBase, excused, unchecked = [] } = await verdict();
   if (excused) {
     say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);
     return { failingOnBase: excused };

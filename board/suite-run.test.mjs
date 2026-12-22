@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, landTurn, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency } from './test-runs.mjs';
+import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { setLandTests } from '../shared/hub-settings.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { manualClock } from './manual-clock.mjs';
@@ -353,7 +353,7 @@ test('passing checks and own tests go on to the other files', async (t) => {
 test("a check that fails on the base too is excused only after the other files have run", async (t) => {
   const { repo, mark } = checksRepo(t, { checkPasses: false });
   const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
-  const passed = await passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun, wait: async () => {}, bumped: true });
+  const passed = await passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun });
   assert.deepEqual(passed, { failingOnBase: ['check.test.mjs'] });
   assert.equal(fs.existsSync(mark), true);
 });
@@ -363,7 +363,7 @@ test('after a check is excused, a failure among the other files still refuses', 
   fs.writeFileSync(path.join(repo, 'shared.mjs'), 'export const n = 2;\nexport const broken = true;\n');
   fs.appendFileSync(path.join(repo, 'other.test.mjs'), "import * as all from './shared.mjs';\ntest('other three', () => { if (all.broken) throw new Error('broken'); });\n");
   const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
-  await assert.rejects(passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun, wait: async () => {}, bumped: true }), /other three/);
+  await assert.rejects(passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun }), /other three/);
 });
 
 // [A land skips a nested package's tests when its dependencies aren't installed](../docs/adr/2026-12-10-0915-a-land-skips-a-nested-packages-tests-when-its-dependencies-arent-installed.md)
@@ -441,7 +441,7 @@ test("a land isn't excused by a file that fails on the base before its checks: i
   const run = (setupFiles = []) => () => ({ ok: false, fail: 1, failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, setupFiles, touched: ['x.test.mjs'], failures: ['x'] });
   const base = (setupFiles = []) => async () => ({ failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, setupFiles });
   for (const [here, there] of [[[], ['x.test.mjs']], [['x.test.mjs'], ['x.test.mjs']], [['x.test.mjs'], []]]) {
-    const e = await passTests('/wt', { say: () => assert.fail('excused'), runTests: run(here), outcome: 'nothing landed', onBaseRun: base(there), report: undefined, wait: undefined }).catch((err) => err);
+    const e = await passTests('/wt', { say: () => assert.fail('excused'), runTests: run(here), outcome: 'nothing landed', onBaseRun: base(there), report: undefined }).catch((err) => err);
     assert.match(e.message, /tests failed in \/wt/);
     assert.match(e.message, /x\.test\.mjs fails on the base too, but before its checks ran, so it doesn't excuse the change/);
     assert.equal(e.failsOnBase, undefined, "the land refuses as the change's own failure, not main's");
@@ -515,69 +515,53 @@ test('a test run waits while the host reads busy, saying so on its line, and sta
   let reads = 0;
   // The host reads busy at the first recheck too, and eased at the second.
   const wait = async () => { steps.push('waited'); if (++reads === 2) keep({ state: 'normal' }); };
-  const runTests = async () => { steps.push('ran'); return { ok: true, pass: 1 }; };
-  await passTests('/wt', { say: (l) => steps.push(`said: ${l}`), runTests, outcome: 'nothing landed', report, wait });
-  assert.deepEqual(steps, [`said: ${HOST_BUSY}`, `line: ${HOST_BUSY}`, 'waited', 'waited', 'ran', 'said: tests passed: 1']);
+  const say = (l) => steps.push(`said: ${l}`);
+  await untilHostEases({ say, report, wait });
+  assert.deepEqual(steps, [`said: ${HOST_BUSY}`, `line: ${HOST_BUSY}`, 'waited', 'waited']);
   assert.equal(HOST_BUSY, 'waiting: the host is busy');
+  // A host that isn't busy holds nothing, and says nothing.
+  steps.length = 0;
+  await untilHostEases({ say, report, wait });
   // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card's land tests at once.
   keep({ state: 'busy', reason: 'memory pressure critical', since: '2026-11-14T10:00:00.000Z' });
-  steps.length = 0;
-  await passTests('/wt', { say: (l) => steps.push(`said: ${l}`), runTests, outcome: 'nothing landed', report, wait, bumped: true });
-  assert.deepEqual(steps, ['ran', 'said: tests passed: 1']);
+  await untilHostEases({ say, report, wait, bumped: true });
+  assert.deepEqual(steps, []);
 });
 
 // docs/adr/2026-12-01-2334-a-land-runs-its-tests-one-at-a-time-and-reaches-fewer-tests.md
 test("at the default setting one land runs its tests at a time: a second waits for the first's run to end, saying so once on its line", async (t) => {
-  const dir = home(t);
-  let release;
-  const first = landTurn(() => new Promise((resolve) => { release = resolve; }), { home: dir, inTest: false });
+  home(t);
+  const first = turnHeld('#1');
+  await first.started;
   const steps = [];
-  const report = { update: async (words, { busy }) => { steps.push(`line: ${words}${busy ? ', busy' : ''}`); } };
-  let waits = 0;
-  // The first run ends during the second's second wait.
-  const wait = async () => { steps.push('waited'); if (++waits === 2) { release(); await first; } };
-  await landTurn(async () => { steps.push('ran'); }, { home: dir, inTest: false, say: (l) => steps.push(`said: ${l}`), report, wait });
-  assert.deepEqual(steps, [`said: ${TEST_TURN}`, `line: ${TEST_TURN}, busy`, 'waited', 'waited', 'ran']);
+  // The first run ends once the second's wait is on its line.
+  const report = { update: async (words, { busy }) => { steps.push(`line: ${words}${busy ? ', busy' : ''}`); first.release(); } };
+  await testTurn('#2', async () => { steps.push('ran'); }, { say: (l) => steps.push(`said: ${l}`), report });
+  await first.done;
+  assert.deepEqual(steps, [`said: ${TEST_TURN}`, `line: ${TEST_TURN}, busy`, 'ran']);
   assert.equal(TEST_TURN, 'waiting: another land is running its tests');
 });
 
 // docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
 // A land's run that holds its turn until released; started resolves with what the turn handed it.
-function turnHeld(dir) {
+function turnHeld(card) {
   let release, begin;
   const started = new Promise((r) => { begin = r; });
-  const done = landTurn((turn) => new Promise((resolve) => { release = resolve; begin(turn); }), { home: dir, inTest: false, wait: () => assert.fail('a free turn is taken at once') });
+  const done = testTurn(card, (turn) => new Promise((resolve) => { release = resolve; begin(turn); }), { onWait: () => assert.fail('a free turn is taken at once') });
   return { started, release: () => release(), done };
 }
 
 test('with the setting at two, two lands run their tests at once on split cores and a third waits for either to end', async (t) => {
   const dir = home(t);
   await setLandTests(2, dir);
-  const one = turnHeld(dir);
-  const two = turnHeld(dir);
+  const one = turnHeld('#1');
+  const two = turnHeld('#2');
   for (const turn of [await one.started, await two.started]) assert.deepEqual(turn, { concurrency: testConcurrency(2) });
   const steps = [];
-  let waits = 0;
-  // The second run, not the first, ends during the third's second wait.
-  const wait = async () => { steps.push('waited'); if (++waits === 2) { two.release(); await two.done; } };
-  await landTurn(async () => { steps.push('ran'); }, { home: dir, inTest: false, say: (l) => steps.push(`said: ${l}`), wait });
-  assert.deepEqual(steps, [`said: ${TEST_TURN}`, 'waited', 'waited', 'ran']);
+  // The second run, not the first, ends once the third waits.
+  await testTurn('#3', async () => { steps.push('ran'); }, { say: (l) => { steps.push(`said: ${l}`); two.release(); } });
+  assert.deepEqual(steps, [`said: ${TEST_TURN}`, 'ran']);
   one.release();
-  await one.done;
-});
-
-test("a turn whose holder is gone is taken over at once, whichever of the setting's turns it is", async (t) => {
-  const dir = home(t);
-  await setLandTests(2, dir);
-  const one = turnHeld(dir);
-  await one.started;
-  const gone = path.join(dir, '.claude', 'kickflip', 'land-tests.2.lock');
-  fs.mkdirSync(gone);
-  fs.writeFileSync(path.join(gone, 'pid'), String(2 ** 22 + 1));
-  const two = turnHeld(dir);
-  await two.started;
-  one.release();
-  two.release();
   await Promise.all([one.done, two.done]);
 });
 
@@ -588,35 +572,9 @@ test("a land's run and its rerun on the base take its turn's concurrency; a run 
   const failing = { ok: false, fail: 1, failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, touched: [], failures: ['x'] };
   const runTests = async (_, { concurrency }) => { seen.push(concurrency); return failing; };
   const onBaseRun = async (_, { concurrency }) => { seen.push(concurrency); return failing; };
-  await passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun, bumped: true, turn: (fn) => landTurn(fn, { home: dir, inTest: false }) });
-  await passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun, bumped: true });
+  await testTurn('#1', ({ concurrency }) => passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun, concurrency }));
+  await passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun });
   assert.deepEqual(seen, [testConcurrency(2), testConcurrency(2), undefined, undefined]);
-});
-
-test("a land inside a test run takes no turn, since the run around it holds it", async (t) => {
-  const dir = home(t);
-  let release;
-  const outer = landTurn(() => new Promise((resolve) => { release = resolve; }), { home: dir, inTest: false });
-  let ran = false;
-  await landTurn(async () => { ran = true; }, { home: dir, wait: () => assert.fail('nothing waits') });
-  assert.ok(ran);
-  release();
-  await outer;
-});
-
-test('a land takes its turn before it waits for a busy host and runs its tests', async (t) => {
-  home(t);
-  const steps = [];
-  const turn = async (fn) => { steps.push('turn'); const out = await fn(); steps.push('turn ends'); return out; };
-  await passTests('/wt', { say: (l) => steps.push(l), runTests: async () => { steps.push('ran'); return { ok: true, pass: 1 }; }, outcome: 'nothing landed', turn });
-  assert.deepEqual(steps, ['turn', 'ran', 'turn ends', 'tests passed: 1']);
-});
-
-test('a test run on a host that is not busy starts at once, without a waiting line', async (t) => {
-  home(t);
-  const steps = [];
-  await passTests('/wt', { say: (l) => steps.push(l), runTests: async () => ({ ok: true, pass: 1 }), outcome: 'nothing landed', wait: () => assert.fail('nothing waits') });
-  assert.deepEqual(steps, ['tests passed: 1']);
 });
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md

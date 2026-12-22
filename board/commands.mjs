@@ -412,19 +412,18 @@ export const COMMANDS = {
   // (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md). A bumped card's run doesn't wait for a busy
   // host (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
   test: [[], ['dir', 'base'], async (site, args, f) => {
-    const say = (line) => console.log(line);
     const dir = path.resolve(f.dir ?? '.');
     const base = f.base ?? 'main';
     const scripted = fs.existsSync(scriptFileOf(site, 'test', dir));
     const files = scripted ? [] : ownTests(dir, base);
-    if (!scripted && !files.length) return say('the change adds or edits no test file; the land runs the tests it affects');
-    if (!scripted) say(`testing the ${files.length} test file${files.length === 1 ? '' : 's'} the change adds or edits; the land runs the tests it affects`);
+    if (!scripted && !files.length) return console.log('the change adds or edits no test file; the land runs the tests it affects');
+    if (!scripted) console.log(`testing the ${files.length} test file${files.length === 1 ? '' : 's'} the change adds or edits; the land runs the tests it affects`);
     const card = site ? await store.cardOfWorktree(site, dir) : null;
     const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
-    const { nodeTests, passTests, repoRun } = await import('./test-runs.mjs');
-    const runTests = scripted ? repoRun({ site, base, say }) : (at, opts) => nodeTests(at, { ...opts, files });
-    const bumped = card ? Boolean(await runs.landFirst(site, card)) : false;
-    await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
+    const { nodeTests, passTests, repoRun, untilHostEases } = await import('./test-runs.mjs');
+    const runTests = scripted ? repoRun({ site, base }) : (at, opts) => nodeTests(at, { ...opts, files });
+    await untilHostEases({ report, bumped: Boolean(card && await runs.landFirst(site, card)) });
+    await passTests(dir, { runTests, outcome: 'fix them and run board.mjs test again', report });
   }],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
   'item implement': [['file/id'], ['quote'], async (site, [key], f) => (await import('./implement-words.mjs')).implementItem(needSite(site, 'item implement'), key, f.quote)],

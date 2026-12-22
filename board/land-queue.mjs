@@ -15,6 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { inTurns, turnAfter } from '../shared/turns.mjs';
 import { samePath } from '../hub/boards.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 
 export const kickflipDir = () => path.join(os.homedir(), '.claude', 'kickflip');
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -50,14 +51,20 @@ const readTicket = (queue, ticket) => { try { return JSON.parse(fs.readFileSync(
 // <name>.turn {last}: the board the queue's last turn went to.
 const turnOf = (name) => path.join(kickflipDir(), `${name}.turn`);
 const lastTurn = (name) => { try { return JSON.parse(fs.readFileSync(turnOf(name), 'utf8')).last ?? null; } catch { return null; } };
-// The live asks of queue name (a dead process's ticket is removed as it is read), in the hub's turn order (shared/turns.mjs inTurns), each board's by name, which starts
-// with asked, each {ticket, card, site, key, first}.
+// The groups a queue's asks go in: the bumped ones with the lands, then the checks (a hand-back's tests, the nightly
+// suite), then a blocked task's lands and its checks. inTurns puts the bumped ones at the head of the first.
+const groupOf = (ask) => (ask.first ? 0 : (ask.blocked ? 2 : 0) + (ask.check ? 1 : 0));
+// The live asks of queue name (a dead process's ticket is removed as it is read), group by group (groupOf), each in the
+// hub's turn order (shared/turns.mjs inTurns), each board's by name, which starts with asked, each {ticket, card, site,
+// key, first, check, blocked}.
 export function queuedAsks(name) {
   const queue = queueDir(name);
   let tickets = [];
   try { tickets = fs.readdirSync(queue).filter((t) => !t.endsWith('.tmp')).sort(); } catch {}
   for (const t of tickets) if (!alive(ticketPid(t))) fs.rmSync(path.join(queue, t), { force: true });
-  return inTurns(tickets.filter((t) => alive(ticketPid(t))).map((ticket) => ({ ticket, ...readTicket(queue, ticket) })), lastTurn(name));
+  const live = tickets.filter((t) => alive(ticketPid(t))).map((ticket) => ({ ticket, ...readTicket(queue, ticket) }));
+  const last = lastTurn(name);
+  return [0, 1, 2, 3].flatMap((group) => inTurns(live.filter((ask) => groupOf(ask) === group), last));
 }
 // The ask that takes queue name's next place moves its turn on (turnAfter), which wakes every ask waiting there to
 // read its place again. The turn file is there before any ask waits on it.
@@ -113,33 +120,45 @@ async function holdingQueuedLock(name, card, fn, { onWait, onTurn, asked = Date.
 export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', card, fn, opts);
 
 // docs/adr/2026-11-16-0700-land-test-runs-take-turns-on-the-host.md
+// [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
 // fn run in one of slots test slots on the host, a file per run in ~/.claude/kickflip/landtest.running named like its
-// ask in landtest.queue, which orders the asks as the land queue does (bumped, then the boards in turn). The ask at the head
-// of the queue starts once fewer than slots runs are live; onWait(card) names the run it waits for. A run whose process
-// is gone is not counted.
-export async function holdingTestSlot(card, fn, { slots, onWait, onTurn, asked = Date.now(), site = null, key = null, first = null } = {}) {
+// ask in landtest.queue, which queuedAsks orders: check marks a run that isn't a land's (a hand-back's, the nightly
+// suite's), blocked one whose task is blocked. The ask at the head of the queue starts once fewer than slots runs are
+// live; onWait(card) names the run it waits for. A run whose process is gone is not counted. An ask reads the queue and
+// takes its slot under one lock (landtest.lock), so two that each find themselves at the head can't both take the last.
+/** @param {string} card @param {() => any} fn @param {{slots: number, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean}} ask */
+export async function holdingTestSlot(card, fn, { slots, onWait, onTurn, asked = Date.now(), site = null, key = null, first = null, check = false, blocked = false }) {
   const queue = queueDir('landtest');
   const running = path.join(kickflipDir(), 'landtest.running');
   fs.mkdirSync(queue, { recursive: true });
   fs.mkdirSync(running, { recursive: true });
   const ticket = `${String(asked).padStart(15, '0')}-${String(asks++).padStart(6, '0')}-${process.pid}`;
-  writeTicket(queue, ticket, { card, site, key, first });
+  writeTicket(queue, ticket, { card, site, key, first, check, blocked });
   turnKept('landtest');
+  // Takes a slot, → null, or {who, files}: the card this ask waits for and the files whose end may give it its turn.
+  const claim = async () => {
+    const all = queuedAsks('landtest');
+    const mine = all.findIndex((a) => a.ticket === ticket);
+    const ahead = all.slice(0, mine);
+    if (ahead.length) return { who: ahead.at(-1).card, files: [path.join(queue, ahead.at(-1).ticket)] };
+    const live = [];
+    for (const name of fs.readdirSync(running).filter((t) => !t.endsWith('.tmp'))) {
+      if (alive(ticketPid(name))) live.push(name);
+      else fs.rmSync(path.join(running, name), { force: true });
+    }
+    if (live.length >= slots) return { who: readTicket(running, live[0]).card, files: live.map((t) => path.join(running, t)) };
+    writeTicket(running, ticket, { card });
+    takeTurn('landtest', all[mine]);
+    return null;
+  };
   let waitingFor = null;
   try {
     for (;;) {
-      const all = queuedAsks('landtest');
-      const mine = all.findIndex((a) => a.ticket === ticket);
-      const ahead = all.slice(0, mine);
-      const live = [];
-      for (const name of fs.readdirSync(running).filter((t) => !t.endsWith('.tmp'))) {
-        if (alive(ticketPid(name))) live.push(name);
-        else fs.rmSync(path.join(running, name), { force: true });
-      }
-      if (!ahead.length && live.length < slots) { writeTicket(running, ticket, { card }); takeTurn('landtest', all[mine]); break; }
-      const who = ahead.length ? ahead.at(-1).card : readTicket(running, live[0]).card;
-      if (who && who !== waitingFor) { waitingFor = who; await onWait?.(who); }
-      await untilGone([...(ahead.length ? [path.join(queue, ahead.at(-1).ticket)] : live.map((t) => path.join(running, t))), path.join(queue, ticket), turnOf('landtest')]);
+      const behind = await withFileLock(path.join(kickflipDir(), 'landtest'), claim, { timeout: Infinity });
+      if (!behind) break;
+      // The line may have moved while onWait ran, before any file of it was watched, so it is read again.
+      if (behind.who && behind.who !== waitingFor) { waitingFor = behind.who; await onWait?.(waitingFor); continue; }
+      await untilGone([...behind.files, path.join(queue, ticket), turnOf('landtest')]);
     }
   } finally {
     fs.rmSync(path.join(queue, ticket), { force: true });
@@ -148,16 +167,16 @@ export async function holdingTestSlot(card, fn, { slots, onWait, onTurn, asked =
   try { return await fn(); } finally { fs.rmSync(path.join(running, ticket), { force: true }); }
 }
 
-// A bump of the card key on the board at site moves its queued lands and their test runs: first, the bump's time,
-// puts them ahead of every ask not bumped and behind the ones bumped earlier; null puts them back in ask order.
-// → how many asks it moved
+// A bump of the card key on the board at site moves its queued lands and every test run of it waiting: first, the
+// bump's time, puts them ahead of every ask not bumped and behind the ones bumped earlier; null puts them back in ask
+// order. → how many of a land's asks it moved
 export function moveQueuedLand(site, key, first) {
   let moved = 0;
   for (const name of ['land', 'landtest']) {
     const queue = queueDir(name);
     const mine = queuedAsks(name).filter((a) => a.key === key && a.site && samePath(a.site, site));
     for (const { ticket, ...content } of mine) writeTicket(queue, ticket, { ...content, first });
-    moved += mine.length;
+    moved += mine.filter((a) => !a.check).length;
   }
   return moved;
 }

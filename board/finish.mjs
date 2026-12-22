@@ -31,7 +31,7 @@ import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, worktreePath } from './worktree.mjs';
 import { git } from './git.mjs';
-import { failingOnBase, landTurn, passTests, repoRun } from './test-runs.mjs';
+import { failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
 import { typecheckedRun } from './typecheck-apps.mjs';
 import { landInTurn, markTested, rebaseOnto, testedAsIs } from './land.mjs';
 import { readPermissions } from './permissions.mjs';
@@ -62,6 +62,9 @@ async function buildTests(site, key, { dir, branch, on }) {
   return typecheckedRun(tests, { site, since: since.out, on });
 }
 
+// The card's place in the host's test line and land queue (land-queue.mjs): its standing bump, and whether it is blocked.
+const askOf = async (site, key) => ({ site, key, first: await landFirst(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
+
 // [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
 // builder done's hand-back of the main build to the orchestrator (hand-back-calls.mjs handBackCalls, builder-done.mjs handBackPage), first: the
 // tests the build's land will run, as the land runs them (repoRun on the base it lands on, in a land's test turn, a
@@ -77,28 +80,28 @@ export async function testHandBack(site, key) {
   if (!tree?.path) return;
   const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
   const on = remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
-  // The base's commit as the hand-back starts, where main's failures are rerun however the base moves meanwhile
-  // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
-  let testedOn = git(tree.path, 'rev-parse', on).out;
   if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return;
   if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
   const report = await testReport(site, key, { phase: 'checking' });
   // [A hand-back rebases onto its base when its test turn starts](../docs/adr/2026-12-19-0900-a-hand-back-rebases-onto-its-base-when-its-test-turn-starts.md)
-  // In its turn, once the wait is over and main has stopped moving under it, the branch is rebased onto the base as it is
+  // In its turn, once the host has eased too, the branch is rebased onto the base as it is
   // then, the land's own step (land.mjs rebaseOnto), and tested there, so the pass marks a tip the land finds on its base.
   // A board that opens pull requests tests on origin's base and rebases nothing.
-  const inTurn = (fn) => landTurn((slot) => {
-    if (!remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
-    testedOn = git(tree.path, 'rev-parse', on).out;
-    return fn(slot);
-  }, { report });
   const rebasing = Boolean((await loadItem(site, key)).item.rebase_run);
+  const runTests = await buildTests(site, key, { dir: tree.path, branch: tree.branch, on });
+  const ask = await askOf(site, key);
   let failing;
-  const passed = await passTests(tree.path, {
-    runTests: await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }),
-    outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
-    report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts), turn: inTurn,
-  }).catch((e) => {
+  const passed = await testTurn(await cardName(site, key), async ({ concurrency }) => {
+    await untilHostEases({ report, bumped: Boolean(ask.first) });
+    if (!remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
+    // The base's commit under the tests, where main's failures are rerun however the base moves meanwhile
+    // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
+    const testedOn = git(tree.path, 'rev-parse', on).out;
+    return passTests(tree.path, {
+      runTests, outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
+      report, concurrency, onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts),
+    });
+  }, { report, ...ask, check: true }).catch((e) => {
     if (e.failsOnBase) {
       console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);
       return { failingOnBase: e.failsOnBase };
@@ -299,7 +302,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: only the fast-forward waits for the land lock,
   // and base is brought up to origin's again under it.
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bumped card's land goes ahead in the queue.
-  const queue = { site, key, first: await landFirst(site, key) };
+  const queue = await askOf(site, key);
   const report = await testReport(site, key, { phase: 'landing' });
   const testWaits = waitLines(site, key, 'test-waiting');
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
@@ -437,11 +440,15 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   const body = github ? await keptPRBody(site, key) : null;
   if (github) await refuseCites(site, [title, opens ? body ?? text : body]);
   const report = await testReport(site, key, { phase: 'landing' });
-  const bumped = Boolean(await landFirst(site, key));
   const on = `refs/remotes/origin/${base}`;
   if (testedAsIs(dir, branch, 'HEAD', on)) console.log(`${branch} was tested on ${base} as it is now; not testing it again`);
   else {
-    await passTests(dir, { runTests: await buildTests(site, key, { dir, branch, on }), outcome: 'nothing was pushed', report, bumped, turn: (fn) => landTurn(fn, { report }) });
+    const runTests = await buildTests(site, key, { dir, branch, on });
+    const ask = await askOf(site, key);
+    await testTurn(await cardName(site, key), async ({ concurrency }) => {
+      await untilHostEases({ report, bumped: Boolean(ask.first) });
+      await passTests(dir, { runTests, outcome: 'nothing was pushed', report, concurrency });
+    }, { report, ...ask });
     markTested(dir, branch, git(dir, 'rev-parse', 'HEAD').out);
   }
   await lastCheck();

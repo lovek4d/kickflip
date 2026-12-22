@@ -1,5 +1,7 @@
 # A hand-back rebases onto its base when its test turn starts
 
+Amended by [every test run on the host waits in one line](2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md): the hand-back waits behind the lands, and for a busy host before it rebases.
+
 Status: accepted (orchestrator's triage of the benchmark, 12/18)
 
 Amends [A build hands back only once its land's tests pass](2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md):

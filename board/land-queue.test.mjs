@@ -6,7 +6,8 @@ import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { queuedAsks, holdingLandLock } from './land-queue.mjs';
 import { land, landInTurn } from './land.mjs';
-import { nodeTests } from './test-runs.mjs';
+import { nodeTests, testTurn } from './test-runs.mjs';
+import { machineFile } from '../shared/machine-gate.mjs';
 import { landingAlone } from './land-marker.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -157,6 +158,84 @@ test('a queued land rebases when its test turn starts and tests once, after the 
   assert.deepEqual(secondRuns, [second.path]);
   assert.deepEqual(seenOnSecond, [true], 'the second land tested on a main that already had the first land');
   assert.deepEqual([git(tree.repo, 'show', 'main:b.txt'), git(tree.repo, 'show', 'main:d.txt')], ['b', 'd']);
+});
+
+// [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
+// A test turn held by card until release; started resolves once it holds the turn.
+function turnHeld(card, opts) {
+  let release, begin;
+  const started = new Promise((r) => { begin = r; });
+  const done = testTurn(card, () => new Promise((resolve) => { release = resolve; begin(); }), { say: () => {}, ...opts });
+  return { started, release: () => release(), done };
+}
+
+test('main moving while a land waits for its turn costs no test run: it rebases when the turn starts, tests once and lands', async (t) => {
+  const tree = scratch(home(t));
+  const check = turnHeld('#9', { check: true });
+  await check.started;
+  const seen = [];
+  await landInTurn(tree, {
+    ...quiet,
+    onTestWait: () => { commit(tree.repo, 'c.txt', 'c\n', 'moved'); check.release(); },
+    runTests: (cwd) => { seen.push(fs.existsSync(path.join(cwd, 'c.txt'))); return { ok: true, pass: 1 }; },
+  });
+  await check.done;
+  assert.deepEqual(seen, [true], 'one run, on the main that moved');
+  assert.equal(git(tree.repo, 'show', 'main:b.txt'), 'b');
+});
+
+test('main moving while a land waits for a busy host costs no test run either', async (t) => {
+  const dir = home(t);
+  const tree = scratch(dir);
+  const keep = (state) => { fs.mkdirSync(path.dirname(machineFile(dir)), { recursive: true }); fs.writeFileSync(machineFile(dir), JSON.stringify({ state })); };
+  keep('busy');
+  const seen = [];
+  await landInTurn(tree, {
+    ...quiet,
+    wait: async () => { commit(tree.repo, 'c.txt', 'c\n', 'moved'); keep('normal'); },
+    runTests: (cwd) => { seen.push(fs.existsSync(path.join(cwd, 'c.txt'))); return { ok: true, pass: 1 }; },
+  });
+  assert.deepEqual(seen, [true]);
+});
+
+test('a land that conflicts once its turn starts refuses, naming the files, and gives the turn up', async (t) => {
+  const tree = scratch(home(t));
+  const check = turnHeld('#9', { check: true });
+  await check.started;
+  await assert.rejects(landInTurn(tree, {
+    ...quiet,
+    onTestWait: () => { commit(tree.repo, 'b.txt', 'main\n', 'moved'); check.release(); },
+    runTests: () => assert.fail('a conflict runs no tests'),
+  }), /rebasing A1 onto main conflicts in b\.txt; resolve it in .* and land again/);
+  await check.done;
+  await testTurn('#2', () => {}, { onWait: () => assert.fail('the turn is free') });
+});
+
+test('at one suite at a time a hand-back that asks during a land starts only once main has moved, and the land never waits on itself', async (t) => {
+  const tree = scratch(home(t));
+  let check;
+  await landInTurn(tree, {
+    ...quiet,
+    onTestWait: () => assert.fail('the land has its turn'),
+    runTests: async () => {
+      await new Promise((waiting) => { check = testTurn('#2', () => git(tree.repo, 'show', 'main:b.txt'), { onWait: waiting, check: true }); });
+      return { ok: true, pass: 1 };
+    },
+  });
+  assert.equal(await check, 'b');
+});
+
+test('a land with nothing to test takes no turn: it lands while another run holds the only one', async (t) => {
+  const tree = scratch(home(t));
+  let runs = 0;
+  const opts = { ...quiet, runTests: () => { runs++; return { ok: true, pass: 1 }; }, onTestWait: () => assert.fail('it waits for no turn') };
+  await landInTurn(tree, { ...opts, hold: true });
+  const check = turnHeld('#9', { check: true });
+  await check.started;
+  await landInTurn(tree, opts);
+  assert.deepEqual([runs, git(tree.repo, 'show', 'main:b.txt')], [1, 'b']);
+  check.release();
+  await check.done;
 });
 
 test('a held land whose tested commit is still on top of main lands without testing again; one main moved past is retested', async (t) => {

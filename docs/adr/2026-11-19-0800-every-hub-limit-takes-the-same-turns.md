@@ -1,5 +1,7 @@
 # Every hub limit takes the same turns
 
+Amended by [every test run on the host waits in one line](2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md): the test line puts lands ahead of hand-backs and blocked tasks last, and the boards take turns inside each group.
+
 Superseded in part by [a task serves only on its button](2026-12-21-1655-a-task-serves-only-on-its-button.md): no serve waits for a slot, so Maximum parallel serves takes no turns.
 
 Status: accepted (owner, T-754: "also should include round robin for test lands etc. all limits should use the same
