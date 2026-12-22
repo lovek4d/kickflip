@@ -45,6 +45,16 @@ export const newsPointer = (site, session) => path.join(site, 'data', 'builder-n
 export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
   'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
 
+// [A builder start keeps the words waiting for its run](../docs/adr/2026-12-22-0445-a-builder-start-keeps-the-words-waiting-for-its-run.md)
+// The news a builder start takes from before, the record it writes over: an open one's, or a marked one's, whose resume
+// the start takes the place of. A dispatch keeps it on the new record; the agent's own start prints it.
+// → {record: the new record's fields, lines: the start's reply}
+export function carriedNews(key, before, dispatch) {
+  const news = before && (!before.done || before.rerun) ? before.news : undefined;
+  if (!news) return { record: {}, lines: [] };
+  return dispatch ? { record: { news }, lines: [] } : { record: {}, lines: newsLines(key, news) };
+}
+
 // The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun, or
 // closed with its land unfinished (land-state.mjs openLand). → {agent, file, record} or null
 export async function newsBuild(site, key) {

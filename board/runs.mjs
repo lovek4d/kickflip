@@ -48,7 +48,7 @@ import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
 import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
-import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
+import { carriedNews, newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
 import { landable } from './landable.mjs';
@@ -1083,7 +1083,6 @@ const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', 
 // until main's tap-opened record is taken up (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md,
 // docs/adr/2026-11-03-0513-the-session-opens-the-builder-record-when-it-dispatches-an-agent.md,
 // docs/adr/2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark.md).
-// A build's start clears the card's Next.
 // worktree({busy}) makes the card's worktree once every flag has passed, as --worktree and the tap ask, → {path, branch,
 // repo, remade, reattached}, the last two lines for the output. ownWorktree makes it only for a main build whose record
 // keeps none, so every build on a board works in a worktree
@@ -1156,7 +1155,9 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const claude = takes ? askedModel ?? pick?.model ?? (providerOf(takeUp?.kind) === k ? takeUp.model : undefined) ?? takes
     : plans({ kind: k }) ? askedModel ?? (takeUp?.kind === k ? takeUp.model : undefined) ?? PLANNER_MODEL[k]
     : k === HELPER ? askedModel ?? before?.model : undefined;
+  const carried = carriedNews(key, before, dispatch);
   const record = {
+    ...carried.record,
     label: label === undefined ? 'Builder' : text(label, '--label'), ...(k ? { kind: k } : {}), ...(claude ? { model: claude } : {}), started: now,
     // Printed to the agent that runs the start, so its SubagentStop hook knows the record as its own (bin/builder-stop-hook.mjs).
     ...(dispatch ? {} : { start_id: randomUUID() }),
@@ -1171,7 +1172,6 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     ...(besideWork ? { beside: true } : {}),
     // A reviewer's record keeps what it reviews, diff or plan (startReviewer).
     ...((target ?? takeUp?.target) && k === REVIEWER ? { target: target ?? takeUp.target } : {}),
-    // A helper's record keeps what agent launch asked of it.
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),
   };
   const marked = marking ? await setItem(site, key, { start: true, pulled: pull }) : { lines: [] };
@@ -1191,7 +1191,6 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
       ({ remade, reattached, ...wt } = await make({ busy, reattach: agent === 'main' && Boolean(before?.started) }));
     } else wt = kept;
   } catch (e) {
-    // A worktree that can't be made leaves the card unstarted, as it was.
     if (marking) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase']);
     throw e;
   }
@@ -1215,7 +1214,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   if (site && build) await clearNext(site, key);
   return {
     file, kind: k ?? null, model: claude ?? null, reason: pick?.reason ?? null, worktree: wt?.path ?? null,
-    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved],
+    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved, ...carried.lines],
   };
 }
 
