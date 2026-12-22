@@ -49,7 +49,8 @@ import { modelName } from './agent-names.mjs';
 import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
 import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
-import { carriedNews, newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
+import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
+import { addCall } from './judgment-calls.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
 import { launchLanders } from './land-pass.mjs';
@@ -80,7 +81,7 @@ import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, restoreBrie
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
-import { runsOf, settleRuns, trackRun } from './run-figures.mjs';
+import { settleRuns, trackRun } from './run-figures.mjs';
 import { readUsage } from './orchestrator-usage.mjs';
 import { boardTarget } from './settings.mjs';
 
@@ -1092,14 +1093,11 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const claude = takes ? askedModel ?? pick?.model ?? (providerOf(takeUp?.kind) === k ? takeUp.model : undefined) ?? takes
     : plans({ kind: k }) ? askedModel ?? (takeUp?.kind === k ? takeUp.model : undefined) ?? PLANNER_MODEL[k]
     : k === HELPER ? askedModel ?? before?.model : undefined;
-  const carried = carriedNews(key, before, dispatch);
   const record = {
-    ...carried.record,
     label: label === undefined ? 'Builder' : text(label, '--label'), ...(k ? { kind: k } : {}), ...(claude ? { model: claude } : {}), started: now,
     // Printed to the agent that runs the start, so its SubagentStop hook knows the record as its own (bin/builder-stop-hook.mjs).
     ...(dispatch ? {} : { start_id: randomUUID() }),
     ...(eta === undefined ? {} : { eta: isoTime(eta, '--eta') }), ...(dispatch ? { dispatched: dispatch } : {}),
-    ...(resumed ? { calls: resumed.calls, ...(resumed.verified ? { verified: resumed.verified } : {}) } : {}),
     // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a lander's record keeps the verification
     // or finish it lands, so a lander that stops partway hands the card back still ready (relaunchLander).
     ...(!resumed && label === LANDER && landed?.verified ? { verified: landed.verified } : {}),
@@ -1133,7 +1131,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     throw e;
   }
   await keepPastRun(file, before);
-  await writeJSON(file, { ...record, ...(wt && { worktree: wt }), ...await runsOf(file) });
+  const newsReply = await writeStart(file, key, { ...record, ...(wt && { worktree: wt }) }, { dispatch, resumed });
   if (boardBuild && label !== LANDER) await endLand(site, key);
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: any other main build, not the
   // rebase run nor the lander of its hand-back, ends the card's rebase run, so its push isn't counted as one.
@@ -1152,7 +1150,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   if (site && build) await clearNext(site, key);
   return {
     file, kind: k ?? null, model: claude ?? null, reason: pick?.reason ?? null, worktree: wt?.path ?? null,
-    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved, ...carried.lines],
+    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved, ...newsReply],
   };
 }
 
@@ -1701,8 +1699,7 @@ export async function answerBuilder(site, key, id, reply, { deferred = false } =
   await appendThreadLine(threadFile(site, key), { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
   if (deferred) {
     const file = await builderFile(site, key, undefined, ask.agent);
-    const record = await readRecord(file);
-    if (record) await writeJSON(file, { ...record, calls: [...(record.calls || []), { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` }] });
+    if (await readRecord(file)) await addCall(file, { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` });
   }
   return { lines: [] };
 }

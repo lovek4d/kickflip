@@ -3,11 +3,11 @@
 // of each under its launch claim, and the resume line each writes once its session is up.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { remove, writeJSON } from './files.mjs';
+import { editJSON, remove, writeJSON } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
 import { settleLand } from './land-moves.mjs';
-import { addNews, liveRun, newsBuild, newsLines, newsPointer, openBuild, withNews } from './builder-news.mjs';
+import { liveRun, newsBuild, newsLines, newsPointer, openBuild, pointNews, withNews } from './builder-news.mjs';
 import { appendStatus, shownCard } from './cards.mjs';
 import { clearNext } from './questions.mjs';
 import { readRecord } from './runs.mjs';
@@ -33,16 +33,16 @@ export async function markRerun(site, key, { agent, file }, news, pr) {
   };
   const before = await readRecord(file);
   if (!liveRun(site, key, agent, before)) await settleLand(site, key, why, { file, record: marked(before) });
-  // Read again, so the write builds on the record as it reads once the land is settled, a run launched meanwhile included.
-  const record = await readRecord(file);
-  if (liveRun(site, key, agent, record)) {
-    await addNews(site, key, { file, record }, news);
-    return false;
-  }
-  await writeJSON(file, marked(record));
+  // Whether the run is live is decided in the edit that writes, so one launched meanwhile is never marked.
+  const { live, record } = await editJSON(file, (current) => {
+    const live = liveRun(site, key, agent, current);
+    Object.assign(current, live ? withNews(current, news) : marked(current));
+    return { live, record: current };
+  });
+  if (live) await pointNews(site, key, record);
   // The resumed session reads these words in its brief, so no hook of an earlier run's is to fetch them.
-  if (record.session?.id) await remove(newsPointer(site, record.session.id));
-  return true;
+  else if (record.session?.id) await remove(newsPointer(site, record.session.id));
+  return !live;
 }
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
@@ -87,17 +87,27 @@ const resumedRun = (session, resume) => (session ? resume : {});
 export async function takeRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return null;
-  const { file, record: { done, handed_back, rerun, news = [], ...open } } = build;
-  // A main record a lander ran on, from before landers kept their own, resumes as the build, not as a landing a land
-  // pass would end.
-  const rest = open.label === LANDER ? { ...open, label: 'Builder' } : open;
-  await writeJSON(file, rest);
+  const { file } = build;
+  const taken = await editJSON(file, (record) => {
+    const { done, handed_back, rerun, news = [], label } = record;
+    if (!rerun) return null;
+    delete record.done;
+    delete record.handed_back;
+    delete record.rerun;
+    delete record.news;
+    // A main record a lander ran on, from before landers kept their own, resumes as the build, not as a landing a land
+    // pass would end.
+    if (label === LANDER) record.label = 'Builder';
+    return { done, handed_back, rerun, news, label, open: { ...record } };
+  });
+  if (!taken) return null;
+  const { done, handed_back, rerun, news, label, open } = taken;
   const resume = await resumeOf(site, open, rerun.pr ? 'pr' : rerun.from);
   return {
     news: newsLines(key, news),
     undo: async () => {
-      const now = await openBuild(site, key);
-      if (now) await writeJSON(file, { ...now.record, done, handed_back, rerun, label: open.label, news: [...news, ...(now.record.news ?? [])] });
+      if (!(await openBuild(site, key))) return;
+      await editJSON(file, (record) => { Object.assign(record, { done, handed_back, rerun, label, news: [...news, ...(record.news ?? [])] }); });
     },
     resumed: async (session) => {
       await clearNext(site, key);

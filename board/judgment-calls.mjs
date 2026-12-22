@@ -3,7 +3,7 @@
 // ([A task's state is stored where its sentence is written](../docs/adr/2026-12-20-1636-a-tasks-state-is-stored-where-its-sentence-is-written.md)).
 import { fail, text } from './checks.mjs';
 import { loadItem } from './cards.mjs';
-import { writeJSON } from './files.mjs';
+import { editJSON } from './files.mjs';
 import { CALL, unverifiedCalls } from './land-records.mjs';
 import { builderFile, builderReply, readRecord } from './runs.mjs';
 
@@ -12,6 +12,10 @@ const worded = (kind, words, checks) => ({
   [CALL.question]: `Question: ${words}`,
   [CALL.notCaused]: `Not caused by this change: ${checks.join(', ')}, ${words}`,
 })[kind] ?? words;
+
+// [A list on a build record changes only under its file's lock](../docs/adr/2026-12-22-0700-a-list-on-a-build-record-changes-only-under-its-files-lock.md)
+/** @param {string} file @param {import('./stored.d.ts').RunCall} call */
+export const addCall = (file, call) => editJSON(file, (record) => { record.calls = [...(record.calls || []), call]; });
 
 /** @param {any} site @param {string} key @param {string} call @param {{dir?: string, agent?: string, kind?: import('./stored.d.ts').RunCall['kind'], check?: string[]}} f */
 export async function recordCall(site, key, call, { dir, agent = 'main', kind, check: checks = [] }) {
@@ -28,7 +32,7 @@ export async function recordCall(site, key, call, { dir, agent = 'main', kind, c
     if (unknown.length) fail(`--check "${unknown.join('", "')}" is no failing check of ${key}'s fix run, which has ${failing.length ? `"${failing.join('", "')}"` : 'none'}`);
   }
   const stored = { at: new Date().toISOString(), ...(kind && { kind }), ...(checks.length && { checks }), text: worded(kind, words, checks) };
-  await writeJSON(file, { ...record, calls: [...(record.calls || []), stored] });
+  await addCall(file, stored);
   return { file, lines: await builderReply(site, key, { dir, agent }) };
 }
 

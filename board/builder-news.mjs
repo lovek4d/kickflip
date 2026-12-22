@@ -2,7 +2,7 @@
 // running build is the builder's, or its lander's while that runs on its own record
 // ([A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)).
 import path from 'node:path';
-import { remove, writeJSON } from './files.mjs';
+import { editJSON, remove, writeJSON } from './files.mjs';
 import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { loadItem, shownCard } from './cards.mjs';
@@ -50,13 +50,18 @@ export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while
   'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
 
 // [A builder start keeps the words waiting for its run](../docs/adr/2026-12-22-0445-a-builder-start-keeps-the-words-waiting-for-its-run.md)
-// The news a builder start takes from before, the record it writes over: an open one's, or a marked one's, whose resume
-// the start takes the place of. A dispatch keeps it on the new record; the agent's own start prints it.
-// → {record: the new record's fields, lines: the start's reply}
-export function carriedNews(key, before, dispatch) {
-  const news = before && (!before.done || before.rerun) ? before.news : undefined;
-  if (!news) return { record: {}, lines: [] };
-  return dispatch ? { record: { news }, lines: [] } : { record: {}, lines: newsLines(key, news) };
+// A builder start's write of its new record over the one at file, in one edit, so what the old one holds at the write
+// carries over: its runs' figures, a resumed build's calls, and the news of an open one, or of a marked one, whose
+// resume the start takes the place of. A dispatch keeps that news on the new record; the agent's own start prints it.
+// → the news's lines for the start's reply
+export function writeStart(file, key, record, { dispatch, resumed }) {
+  return editJSON(file, (current) => {
+    const { runs, calls, verified } = current;
+    const news = !current.done || current.rerun ? current.news : undefined;
+    for (const field of Object.keys(current)) delete current[field];
+    Object.assign(current, record, runs && { runs }, resumed && { calls }, resumed && verified && { verified }, dispatch && news && { news });
+    return news && !dispatch ? newsLines(key, news) : [];
+  });
 }
 
 // The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun, or
@@ -79,10 +84,16 @@ export const withNews = (record, { from, text: said }) => ({ ...record, news: [.
 export const liveRun = (site, key, agent, record) => !record.done
   && (!Number.isInteger(record.session?.pid) || pidAlive(record.session.pid) || launchLives(site, key, agent));
 
-// Writes news on the build record at file, with the pointer an open one's hook finds it by.
-export async function addNews(site, key, { file, record }, news) {
-  await writeJSON(file, withNews(record, news));
+// The pointer an open record's hook finds its waiting news by.
+export async function pointNews(site, key, record) {
   if (!record.done && record.session?.id) await writeJSON(newsPointer(site, record.session.id), { key });
+}
+
+// Writes news on the build record at file, with its pointer.
+// [A list on a build record changes only under its file's lock](../docs/adr/2026-12-22-0700-a-list-on-a-build-record-changes-only-under-its-files-lock.md)
+export async function addNews(site, key, { file }, news) {
+  const record = await editJSON(file, (current) => Object.assign(current, withNews(current, news)));
+  await pointNews(site, key, record);
 }
 
 // Adds news for the card's builder, when it has a running or handed-back build. → whether it did
@@ -98,13 +109,16 @@ export async function passNews(site, key, news) {
 export async function takeNews(site, key) {
   const open = await openBuild(site, key);
   if (!open) return [];
-  const stuck = open.record.rerun && liveRun(site, key, open.agent, open.record);
-  if (!open.record.news && !stuck) return [];
-  const { news, rerun, ...read } = open.record;
-  const rest = rerun && !stuck ? { ...read, rerun } : read;
-  await writeJSON(open.file, rest);
+  const stuck = (record) => record.rerun && liveRun(site, key, open.agent, record);
+  if (!open.record.news && !stuck(open.record)) return [];
+  const { news, session } = await editJSON(open.file, (record) => {
+    const taken = { news: record.news, session: record.session };
+    if (stuck(record)) delete record.rerun;
+    delete record.news;
+    return taken;
+  });
   if (!news) return [];
-  if (rest.session?.id) await remove(newsPointer(site, rest.session.id));
+  if (session?.id) await remove(newsPointer(site, session.id));
   return newsLines(key, news);
 }
 

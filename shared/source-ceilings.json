@@ -6,7 +6,7 @@
   "board/public/ui-cards.js": 60643,
   "board/public/view-settings.js": 53651,
   "board/questions.mjs": 76982,
-  "board/runs.mjs": 134993,
+  "board/runs.mjs": 134786,
   "board/server.mjs": 150053,
   "hub/hub.mjs": 135502,
   "hub/try.mjs": 62760
