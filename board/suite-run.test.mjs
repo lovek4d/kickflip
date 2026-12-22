@@ -64,7 +64,9 @@ test('quick', () => { fs.openSync(${JSON.stringify(quickFifo)}, 'w'); });
   const watch = {
     covers() {}, stopped: () => stopped,
     async attach(part) {
-      await Promise.all([grandchild, quickExit, until(() => /^ok \d+ - quick$/m.test(part.output()), 'the quick file never passed')]);
+      // The runner writes the quick file's end once it sees the exit, just after quickExit's read ends.
+      const quickEnded = () => /^ok \d+ - quick$/m.test(part.output()) && !part.running().includes('a-quick.test.mjs');
+      await Promise.all([grandchild, quickExit, until(quickEnded, 'the quick file never passed and ended')]);
       running = part.running();
       stopped = { after: '5 minutes', why: 'nobody answered in 15 minutes' };
       part.stop();
@@ -100,8 +102,9 @@ test('a test that runs past the per-test limit fails as timed out, and the rest 
   let part, covered;
   const watch = { attach: (p) => { part = p; }, covers: (files, of) => { covered = [files.toSorted(), of]; }, stopped: () => null };
   const r = await nodeTests(tree, { testLimit: 2000, watch });
-  // What the run's watch is told, from each file's own start and end, still there once the run's folder is gone.
-  assert.deepEqual([covered, Object.keys(part.times()), part.running()], [[['after.test.mjs', 'slow.test.mjs'], 2], ['slow.test.mjs'], []]);
+  // What the run's watch is told, from each file's start and end, still there once the run's folder is gone. The other
+  // file has seconds too when a loaded host takes one to start it.
+  assert.deepEqual([covered, part.running()], [[['after.test.mjs', 'slow.test.mjs'], 2], []]);
   assert.ok(part.times()['slow.test.mjs'] >= 2);
   assert.equal(r.ok, false);
   assert.equal(r.pass, 1);
@@ -109,6 +112,17 @@ test('a test that runs past the per-test limit fails as timed out, and the rest 
   assert.equal(r.failures.length, 1);
   // Node 22 times out the whole file and names it; Node 26 times out the one test and names it.
   assert.match(r.failures[0], /^(slow|\S*slow\.test\.mjs)\n.*slow\.test\.mjs:\d+:\d+\n  test timed out after 2000ms/);
+});
+
+test('a test file whose process is killed outright counts as ended', async (t) => {
+  const dir = home(t);
+  const tree = path.join(dir, 'tree');
+  fs.mkdirSync(tree);
+  fs.writeFileSync(path.join(tree, 'killed.test.mjs'), "process.kill(process.pid, 'SIGKILL');\n");
+  let part;
+  const r = await nodeTests(tree, { watch: { attach: (p) => { part = p; }, covers() {}, stopped: () => null } });
+  assert.equal(r.ok, false);
+  assert.deepEqual(part.running(), []);
 });
 
 // docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md

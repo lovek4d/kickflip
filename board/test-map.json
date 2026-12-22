@@ -76,7 +76,8 @@
       "shared/temp-dir.mjs"
     ],
     "board/suite-run.test.mjs": [
-      "board/exit-with-run.mjs"
+      "board/exit-with-run.mjs",
+      "board/test-file-times.cjs"
     ],
     "shared/tailnet.mjs": [
       "shared/tailscale.mjs",

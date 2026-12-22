@@ -41,19 +41,20 @@ function testFiles(dir) {
 }
 
 const EXIT_WITH_RUN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'exit-with-run.mjs');
+const TEST_FILE_TIMES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'test-file-times.cjs');
 
 // The test files a run starts at once: half the host's cores, at least two, so a suite and the builders' own test runs
 // don't pile their files up on a loaded Mac (docs/adr/2026-11-12-1600-the-test-runner-caps-concurrency-to-half-the-cores.md,
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md).
 export const testConcurrency = () => Math.max(2, Math.floor(os.availableParallelism() / 2));
 
-// The `node --test` arguments of a run over files.
-export const testArgs = (testLimit, files) => ['--test', '--test-reporter=tap', `--test-concurrency=${testConcurrency()}`, `--test-timeout=${testLimit}`, ...files];
+// The `node --test` arguments of a run over files, whose starts and ends the runner writes (test-file-times.cjs).
+export const testArgs = (testLimit, files) => ['--test', `--require=${TEST_FILE_TIMES}`, '--test-reporter=tap', `--test-concurrency=${testConcurrency()}`, `--test-timeout=${testLimit}`, ...files];
 
 // The worktree's tests, as a promise, at Hub settings' Test Suites priority (inGroup): files, repo-relative, else every
 // *.test.mjs file in it, testConcurrency() of them at once. NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
 // stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. Every node process of the
-// run loads exit-with-run.mjs, which exits it once this process is gone. Each test fails once it runs past
+// run but the runner loads exit-with-run.mjs, which exits it once this process is gone. Each test fails once it runs past
 // testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
 // tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
 // child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
@@ -123,7 +124,7 @@ export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileL
 const TEST_DONE = /^(not )?ok \d+ /m;
 // How often a run's progress is reported.
 const REPORT_EVERY = 2 * 60 * 1000;
-// The file in the run's temp folder where each test file's process writes its start and end (exit-with-run.mjs).
+// The file in the run's temp folder where the test runner writes each test file's start and end (test-file-times.cjs).
 const TIMES_FILE = 'test-file-times';
 // file read so far, for a run in dir: → {times: each ended test file's seconds, one under a second left out, and each
 // running one's so far, running: the files that began and haven't ended}, repo-relative

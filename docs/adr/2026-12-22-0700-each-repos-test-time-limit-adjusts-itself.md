@@ -39,8 +39,10 @@ meet it, the run was killed: work lost, with no one asked whether it was stuck o
   script's run always counts. A run called normal counts whatever it ran.
 - **A run that passes after its limit but before its answer keeps its wait**, so it can still be called normal: one just
   over the limit always ends before anybody can answer. A normal answer settles the other ended runs it covers.
-- **Each test file's own process writes when it began and ended**, in a file the run names (`exit-with-run.mjs`). Node's
-  TAP gives no file for a passing test, so neither a file's time nor what still runs can be read from it.
+- **The test runner writes when each test file's process began and ended**, in a file the run names
+  (`test-file-times.cjs`). Node's TAP gives no file for a passing test, so neither a file's time nor what still runs can be
+  read from it. The file's own process can't write its end when it is killed, as Node 22 does at the per-test limit, so
+  the runner, which sees every exit, writes both (lovek4d/kickflip#1860).
 - **The nightly has no task**, so its run is answered by the id its wait names, on the board whose run it is, and a stopped
   one is filed as any failed night.
 - **The limits are read only**, in the Repo section of Board settings, with facts the hub or a board already keeps: the

@@ -1,12 +1,12 @@
-import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { stalledMessage } from './test-cut-off.mjs';
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
-// Loaded into every node process of a test run through NODE_OPTIONS (test-runs.mjs nodeTests): the runner, each test
-// file, and every node process they start that keeps the environment, such as fake claude scripts, servers and
-// keep-alive stand-ins. It exits the process once the process that started the run, KICKFLIP_TEST_RUN, is gone, so a
-// run that is killed or cut off leaves nothing running. Its check never holds a process open.
+// Loaded through NODE_OPTIONS (test-runs.mjs nodeTests) into each test file's process of a run and every node process
+// they start that keeps the environment, such as fake claude scripts, servers and keep-alive stand-ins. Node loads no
+// --import module in the runner itself, which ends once its files have. It exits the process once the process that
+// started the run, KICKFLIP_TEST_RUN, is gone, so a run that is killed or cut off leaves nothing running. Its check
+// never holds a process open.
 const run = Number(process.env.KICKFLIP_TEST_RUN);
 const alive = () => { try { process.kill(run, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 setInterval(() => { if (!alive()) process.exit(1); }, 1000).unref(); // poll: test-run-watch
@@ -29,14 +29,6 @@ if (process.env.NODE_TEST_CONTEXT && process.argv[1]?.endsWith('.test.mjs')) {
     process.stderr.write(stalledMessage({ limit: fileLimit, finished, running: [...running].map((t) => t.fullName), holding, waiting: childCommands() }));
     process.exit(1);
   }, fileLimit).unref();
-  // Its start and end, a line each in the run's KICKFLIP_TEST_TIMES (test-runs.mjs fileTimes): the TAP names no file for
-  // a passing test. A run a test starts by hand has none.
-  const times = process.env.KICKFLIP_TEST_TIMES;
-  if (times) {
-    const tell = (state) => fs.appendFileSync(times, `${JSON.stringify({ file: process.argv[1], state, at: Date.now() })}\n`);
-    tell('began');
-    process.once('exit', () => tell('ended'));
-  }
   const { beforeEach, afterEach } = await import('node:test');
   beforeEach((t) => { running.add(t); });
   afterEach((t) => { running.delete(t); finished = true; stalled.refresh(); });
