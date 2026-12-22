@@ -46,9 +46,12 @@ const ledger = () => JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'migr
 const thread = (root) => boardCli(root, 'item', 'thread', 'hub/T-1');
 // This checkout's settings gain keys the published release never printed, and a release must not be blocked by its own
 // newer keys: the settings are read as the keys the release prints (`only`), and the checkout's other keys are left out.
+// A setting this checkout dropped on purpose is listed in DROPPED_SETTINGS and left out too
+// (docs/adr/2026-12-21-2230-the-upgrade-test-names-each-setting-dropped-on-purpose.md).
+const DROPPED_SETTINGS = ['auto_build'];
 const readings = (root, only) => {
   const settings = JSON.parse(boardCli(root, 'settings'));
-  const keys = only ?? Object.keys(settings);
+  const keys = only ?? Object.keys(settings).filter((k) => !DROPPED_SETTINGS.includes(k));
   return { thread: thread(root), rules: boardCli(root, 'rules', 'list'), settings: Object.fromEntries(keys.map((k) => [k, settings[k]])) };
 };
 
