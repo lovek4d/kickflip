@@ -48,13 +48,16 @@ const TEST_FILE_TIMES = path.join(path.dirname(fileURLToPath(import.meta.url)), 
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md).
 export const testConcurrency = () => Math.max(2, Math.floor(os.availableParallelism() / 2));
 
-// The `node --test` arguments of a run over files, whose starts and ends the runner writes (test-file-times.cjs).
-export const testArgs = (testLimit, files) => ['--test', `--require=${TEST_FILE_TIMES}`, '--test-reporter=tap', `--test-concurrency=${testConcurrency()}`, `--test-timeout=${testLimit}`, ...files];
+const EXIT_WITH_STARTER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'exit-with-starter.cjs');
+
+// The `node --test` arguments of a run over files, whose runner writes their starts and ends (test-file-times.cjs) and
+// exits once the run's starter is gone (exit-with-starter.cjs).
+export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_STARTER}`, `--require=${TEST_FILE_TIMES}`, '--test-reporter=tap', `--test-concurrency=${testConcurrency()}`, `--test-timeout=${testLimit}`, ...files];
 
 // The worktree's tests, as a promise, at Hub settings' Test Suites priority (inGroup): files, repo-relative, else every
 // *.test.mjs file in it, testConcurrency() of them at once. NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
-// stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. Every node process of the
-// run but the runner loads exit-with-run.mjs, which exits it once this process is gone. Each test fails once it runs past
+// stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. The runner and every node
+// process of the run exit once this process is gone, the runner by testArgs and the rest by exit-with-run.mjs. Each test fails once it runs past
 // testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
 // tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
 // child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds

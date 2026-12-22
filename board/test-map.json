@@ -77,6 +77,7 @@
     ],
     "board/suite-run.test.mjs": [
       "board/exit-with-run.mjs",
+      "board/exit-with-starter.cjs",
       "board/test-file-times.cjs"
     ],
     "shared/tailnet.mjs": [

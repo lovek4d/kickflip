@@ -1,15 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import './exit-with-starter.cjs';
 import { stalledMessage } from './test-cut-off.mjs';
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
 // Loaded through NODE_OPTIONS (test-runs.mjs nodeTests) into each test file's process of a run and every node process
-// they start that keeps the environment, such as fake claude scripts, servers and keep-alive stand-ins. Node loads no
-// --import module in the runner itself, which ends once its files have. It exits the process once the process that
-// started the run, KICKFLIP_TEST_RUN, is gone, so a run that is killed or cut off leaves nothing running. Its check
-// never holds a process open.
-const run = Number(process.env.KICKFLIP_TEST_RUN);
-const alive = () => { try { process.kill(run, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-setInterval(() => { if (!alive()) process.exit(1); }, 1000).unref(); // poll: test-run-watch
+// they start that keeps the environment, such as fake claude scripts, servers and keep-alive stand-ins. It exits the
+// process once the process that started the run is gone (exit-with-starter.cjs), so a run that is killed or cut off
+// leaves nothing running.
 
 // docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md
 // docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md

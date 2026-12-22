@@ -591,6 +591,39 @@ test('holds', () => {
   await ended;
 });
 
+// The file blocks its event loop, so it can't end itself and writes nothing the runner could fail to pass on: only the
+// runner's own check of the starter ends the runner. The runner alone holds the write end of a FIFO open, through a
+// preload of the test's, so the read end sees its end once the runner is gone.
+test('the test runner of a killed run ends while a test file of it is still blocked', async (t) => {
+  const dir = home(t);
+  const tree = path.join(dir, 'tree');
+  fs.mkdirSync(tree);
+  const fifo = path.join(dir, 'held');
+  execFileSync('mkfifo', [fifo]);
+  const held = path.join(dir, 'held-by-runner.cjs');
+  fs.writeFileSync(held, `if (process.execArgv.includes('--test')) require('node:fs').openSync(${JSON.stringify(fifo)}, 'w');\n`);
+  fs.writeFileSync(path.join(tree, 'blocked.test.mjs'), `import test from 'node:test';
+import fs from 'node:fs';
+test('blocks', () => {
+  fs.writeFileSync(${JSON.stringify(fifo)}, process.pid + ' ' + process.ppid + '\\n');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+});
+`);
+  // The test's own write end keeps the read end from seeing an end before the runner opens its own.
+  const reader = fs.createReadStream(fifo, 'utf8');
+  const own = await fs.promises.open(fifo, 'w');
+  let heard = '';
+  const ended = new Promise((resolve) => reader.on('end', resolve));
+  const pids = new Promise((resolve) => reader.on('data', (d) => { heard += d; if (heard.includes('\n')) resolve(heard.trim().split(' ').map(Number)); }));
+  const starter = spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=${JSON.stringify(held)}` } });
+  t.after(async () => { starter.kill('SIGKILL'); for (const pid of await pids) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
+  const [file] = await pids;
+  starter.kill('SIGKILL');
+  await own.close();
+  await ended;
+  assert.ok(alive(file));
+});
+
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
 test('a test run makes its temp dirs in a folder of its own, which goes as the run ends, with what a killed test file left there', async (t) => {
   const dir = home(t);

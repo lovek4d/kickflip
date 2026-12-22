@@ -69,7 +69,7 @@ export const POLLS = Object.freeze([
   { id: 'try-relay-wait', where: 'hub/try.mjs' },
   { id: 'restart-hub-wait', where: 'board/public/view-hub.js' },
   { id: 'stream-reopen', where: 'board/public/shell.js' },
-  { id: 'test-run-watch', where: 'board/exit-with-run.mjs' },
+  { id: 'test-run-watch', where: 'board/exit-with-starter.cjs' },
   { id: 'lock-heartbeat', where: 'hub/locks.mjs' },
   { id: 'down-retry', where: 'board/public/app.js' },
   { id: 'settings-retry', where: 'board/public/settings-answers.js' },
