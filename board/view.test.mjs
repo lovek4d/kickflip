@@ -531,7 +531,7 @@ test("the board's Settings view, mounted then unmounted, leaves no listener, int
 // dom: a mini-dom.mjs root that parses what the view draws, for a test that reads inside it.
 // overrides and defaults are the board's Auto overrides and the hub's Board defaults, off unless given, which the
 // server's settings answer carries, its settings taking the override else the default.
-const AUTO_KEYS = ['auto_build', 'auto_review', 'auto_merge', 'stage_splits', 'auto_close', 'auto_implement', 'pull_issues', 'linear_mirror'];
+const AUTO_KEYS = ['auto_review', 'auto_merge', 'stage_splits', 'auto_close', 'auto_implement', 'pull_issues', 'linear_mirror'];
 function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
@@ -608,13 +608,13 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.equal($('#overrides').tagName, 'DETAILS');
   assert.equal($('#overrides').open, false, 'collapsed');
   assert.equal($('#overrides summary').textContent, 'Overrides · 1');
-  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto start']);
+  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto start']);
   // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous switches come last,
-  // under their own head, which sits right above Auto serve.
+  // under their own head, which sits right above Auto review.
   const head = $('#overrideRows h2');
   assert.equal(head.textContent, 'Autonomous');
   assert.equal(head.nextSibling.textContent, 'What this board does without your tap. Only you change these.');
-  assert.equal(head.nextSibling.nextSibling, $('[data-override-row="auto_build"]'));
+  assert.equal(head.nextSibling.nextSibling, $('[data-override-row="auto_review"]'));
   assert.deepEqual(row('auto_review'), [['Hub default (On)', 'true'], ['On', 'false'], ['Off', 'false']]);
   assert.deepEqual(row('auto_merge'), [['Hub default (Off)', 'false'], ['On', 'true'], ['Off', 'false']]);
   assert.match(s.root.querySelector('[data-override-row="auto_review"]').textContent, /May use a lot of usage\./);
@@ -640,8 +640,8 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   await tap('auto_merge', 'on');
   assert.deepEqual([s.posts.at(-1), $('#auto_mergeStatus').textContent], [{ auto_merge: true }, 'Saved. Each verified task lands on the base branch by itself.']);
   s.refuse = 'Cannot save';
-  await tap('auto_build', 'on');
-  assert.deepEqual([row('auto_build')[0][1], $('#auto_buildStatus').textContent], ['true', 'Cannot save']);
+  await tap('auto_close', 'on');
+  assert.deepEqual([row('auto_close')[0][1], $('#auto_closeStatus').textContent], ['true', 'Cannot save']);
   s.view.unmount();
 });
 
@@ -2230,7 +2230,7 @@ test("out of reach, Board Settings shows each part's last answer here, read only
   const page = fakePage(memoryStorage().localStorage);
   const idb = memoryIndexedDB();
   page.win.indexedDB = idb;
-  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web' } : url.endsWith('/api/settings') ? { settings: { auto_build: true }, overrides: { auto_build: true }, defaults: {} } : {}; return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }; };
+  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web' } : url.endsWith('/api/settings') ? { settings: { auto_review: true }, overrides: { auto_review: true }, defaults: {} } : {}; return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }; };
   const live = page.win.AppViews.settings.create(new page.El(), '/orch', {});
   live.mount();
   await drain(() => idb.pages?.has('https://mac.ts.net/orch/api/settings'), 'the answers saved');
@@ -8515,7 +8515,7 @@ test('Board Settings holds every automatic job in one collapsed Overrides group,
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   assert.match(html, /<details class="overrides" id="overrides"><summary><h2>Overrides<span class="count" id="overridesCount"><\/span><\/h2><\/summary>/);
   assert.doesNotMatch(html, /<h2>(Auto|Merging|Builds|Todo)<\/h2>/);
-  assert.doesNotMatch(html, /type="checkbox" class="toggle" id="(autoBuild|autoReview|autoMerge)"/);
+  assert.doesNotMatch(html, /type="checkbox" class="toggle" id="(autoReview|autoMerge)"/);
 });
 
 // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md

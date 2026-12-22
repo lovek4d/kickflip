@@ -420,7 +420,7 @@ export const TOOLS = {
     args: ['id'], properties: { id: TEXT('the schedule\'s id') },
   }),
   settings: tool('settings', "Prints the board's settings as JSON, the auto settings with the hub's Board default filled in.", { read: true }),
-  settings_set: tool('settings set', "Sets one board setting: auto-merge, auto-build, auto-review, stage-splits, pull-issues or linear-mirror (on, off or default), or skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word, except release-status (on or off), which says whether the board's release script has a status step; kickflip board --site <route> settings set --help says what each does.", {
+  settings_set: tool('settings set', "Sets one board setting: auto-merge, auto-review, stage-splits, pull-issues or linear-mirror (on, off or default), or skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word, except release-status (on or off), which says whether the board's release script has a status step; kickflip board --site <route> settings set --help says what each does.", {
     args: ['name', 'value'],
     properties: { name: TEXT('the setting'), value: TEXT('its value') },
   }),

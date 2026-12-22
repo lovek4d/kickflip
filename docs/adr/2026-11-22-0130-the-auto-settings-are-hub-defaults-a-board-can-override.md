@@ -1,5 +1,7 @@
 # The Auto settings are hub defaults a board can override
 
+Superseded in part by [a task serves only on its button](2026-12-21-1655-a-task-serves-only-on-its-button.md): Auto serve is no longer one of them.
+
 Auto serve, Auto review, Auto-merge and Idle notification were each a board's own switch in board.json, off when
 absent, set in Board settings' Auto section. The owner wants settings of this kind set once for the hub, with a board
 offering only overrides (T-545, decided 11/21; this is its first split, T-806).

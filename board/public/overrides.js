@@ -3,8 +3,8 @@
 // under the row and after a save, and a setting's own choices. The Board defaults come first, then the Autonomous
 // switches, which view-settings.js draws under their own head
 // ([The Autonomous switches are one permissions seam](../../docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md)).
-// serveWords: → ui.js tryWords for the board's build kind; opensPRs: → whether a land opens a PR; linear: → whether the tickets are in Linear.
-(globalThis.BoardOverrides ||= {}).rows = ({ serveWords, opensPRs, linear }) => [
+// opensPRs: → whether a land opens a PR; linear: → whether the tickets are in Linear.
+(globalThis.BoardOverrides ||= {}).rows = ({ opensPRs, linear }) => [
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   { key: 'pull_issues', label: 'Pull in issues', choices: ['off', 'assigned', 'all'], sub: () => 'The hub files each open issue on this board’s GitHub repo or Linear project that no task names as a task to discuss. Needs GitHub issues or Linear as the ticket source.',
     saved: (value) => ({ off: 'Saved. Issues come onto this board only when you add them.', assigned: 'Saved. Open issues assigned to you come in as tasks to discuss.',
@@ -13,7 +13,6 @@
   { key: 'linear_mirror', label: 'Mirror Linear issues', only: linear,
     sub: () => 'Each task’s thread posts to its Linear issue, and every comment there reaches the task as your message does, kickflip named or not.',
     saved: (on) => (on ? 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.' : 'Saved. Only Linear comments naming kickflip wake the orchestrator.') },
-  { key: 'auto_build', autonomous: true, label: 'Auto serve', sub: () => serveWords().autoSub, saved: (on) => serveWords().saved(on) },
   { key: 'auto_review', autonomous: true, label: 'Auto review', sub: () => 'Claude reviews teammates’ PRs that touch this board’s work. May use a lot of usage.',
     saved: (on) => (on ? 'Saved. When idle, Claude reviews incoming PRs that touch this board’s work.' : 'Saved. Claude leaves incoming PRs alone.') },
   { key: 'auto_merge', autonomous: true, label: 'Auto-merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',

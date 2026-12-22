@@ -199,7 +199,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
   const picked = pickedReviewers(cfg, list);
   const onCards = { extra_reviewers: files.flatMap(({ itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done').flatMap((it) => it.extra_reviewers || [])) };
   return {
-    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), auto_build: auto('auto_build'), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
+    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
     // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md (tickets/issue-pull.mjs)
     pullIssues: auto('pull_issues'), pullSince: pullSinceOf(cfg),
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)

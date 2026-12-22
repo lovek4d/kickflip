@@ -3,8 +3,7 @@
 // runs it with PORT and PREFIX (/<route>) set, and strips the prefix before forwarding.
 // It writes page events, hidden events, uploads, the owner's card taps and its own passes' files; agent sessions write
 // the other files below through board/bin/board.mjs's commands (store.mjs). Every write goes through files.mjs, as every process's does.
-// <site dir>/board.json: {title, items, slug, reviewer_picks, rules, auto_merge, auto_build, auto_review, stage_splits, auto_close, auto_implement, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}. auto_build asks the hub to
-// run each card's build script after each push, and hides the cards' Serve / Build; main always builds after a merge.
+// <site dir>/board.json: {title, items, slug, reviewer_picks, rules, auto_merge, auto_review, stage_splits, auto_close, auto_implement, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}.
 // build_target names the script, build-<target>, else build; each script runs from the site's scripts/ when it holds one,
 // else from the repo's .kickflip/ (build-script.mjs scriptFileOf).
 // auto_merge (false when absent) lets the session merge
@@ -314,7 +313,7 @@
 //   POST /api/pause              {pause: <usage-gate.mjs pauseEnd choice | off>} → Pause board, board.json's paused_until
 //                                (settings.mjs setBoardPause; docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md),
 //                                then an Auto check. → {paused_until}; a bad choice → 400 {error}
-//   POST /api/settings           {auto_merge?, auto_build?, auto_review?, stage_splits?, auto_close?, auto_implement?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), linear_mirror?: boolean | null, pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
+//   POST /api/settings           {auto_merge?, auto_review?, stage_splits?, auto_close?, auto_implement?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), linear_mirror?: boolean | null, pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
 //                                than a silent Board default (settings.mjs SILENT_DEFAULTS) moved a `settings {<changed setting>: value}` event, which wakes Claude, then, when auto_merge turned on,
 //                                `check-github {reason: "auto-merge"}` for one GitHub tick. → {settings, overrides, defaults, id}; a bad body → 400 {error}
 //   GET  /api/permissions        {file, permissions: [{id, name, allows, rule, on, refused, unavailable}]}: the board's session

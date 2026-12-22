@@ -2309,12 +2309,13 @@ test('try badges share ready, stale, running, failed and absent states for both 
   }
 });
 
-test('try buttons show only while Auto-build is off on a branch with changes, explain an app’s running and current runs, and offer Retry after failure only on scripted work cards', () => {
+// docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md
+test('try buttons show on every branch with changes, explain an app’s running and current runs, and offer Retry after failure only on scripted work cards', () => {
   for (const kind of ['web', 'app']) {
-    const card = { ...workCard, kind: 'work', try: { kind, script: true, changes: true, autoBuild: false } };
+    const card = { ...workCard, kind: 'work', try: { kind, script: true, changes: true } };
     assert.equal(text(ui.tryButton(card)), 'Serve');
     assert.equal(ui.tryButton({ ...card, try: { ...card.try, changes: false } }), '');
-    for (const state of [undefined, 'failed', ...kind === 'app' ? ['ready'] : []]) assert.equal(ui.tryButton({ ...card, try: { ...card.try, state, stale: true, autoBuild: true } }), '');
+    assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, sha: 'abc1234', stale: true } })), 'Serve', 'a new head after a serve that ended');
     for (const [change, reason] of kind === 'app' ? [[{ state: 'running' }, 'Serving now.'], [{ state: 'ready' }, 'Nothing new to']] : []) {
       const html = ui.tryButton({ ...card, try: { ...card.try, ...change } });
       assert.match(html, /aria-disabled="true"/);
@@ -2327,9 +2328,9 @@ test('try buttons show only while Auto-build is off on a branch with changes, ex
   }
 });
 
-test('a web card whose serve is running or up shows Kill in place of Serve, whatever Auto serve and its changes say', () => {
-  const card = { ...workCard, kind: 'work', try: { kind: 'web', script: true, changes: true, autoBuild: false } };
-  for (const change of [{ state: 'running' }, { state: 'ready' }, { state: 'ready', stale: true }, { state: 'ready', autoBuild: true, changes: false }]) {
+test('a web card whose serve is running or up shows Kill in place of Serve, whatever its changes say', () => {
+  const card = { ...workCard, kind: 'work', try: { kind: 'web', script: true, changes: true } };
+  for (const change of [{ state: 'running' }, { state: 'ready' }, { state: 'ready', stale: true }, { state: 'ready', changes: false }]) {
     const html = ui.tryButton({ ...card, try: { ...card.try, ...change } });
     assert.equal(text(html), 'Kill');
     assert.match(html, new RegExp(`data-try-kill="${card.key}"`));
@@ -2337,18 +2338,6 @@ test('a web card whose serve is running or up shows Kill in place of Serve, what
   }
   assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, state: 'failed' } })), 'Retry');
   assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, kind: 'app', state: 'ready', stale: true } })), 'Serve');
-  assert.equal(ui.tryButton({ ...card, try: { ...card.try, state: 'failed', autoBuild: true } }), '');
-});
-
-test('a killed serve offers Serve with Auto-build on, and Kill once it runs again', () => {
-  const card = { ...workCard, kind: 'work', try: { kind: 'web', script: true, changes: true, autoBuild: true, killed: true, sha: 'abc1234' } };
-  const html = ui.tryButton(card);
-  assert.equal(text(html), 'Serve');
-  assert.match(html, new RegExp(`data-try="${card.key}"`));
-  assert.doesNotMatch(html, /aria-disabled/);
-  for (const state of ['running', 'ready']) assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, state, killed: false } })), 'Kill');
-  assert.equal(ui.tryButton({ ...card, try: { ...card.try, killed: false } }), '');
-  assert.equal(ui.tryButton({ ...card, try: { ...card.try, script: false } }), '');
 });
 
 test('main\'s repo and commit link to GitHub when the repo is known, plain text when not', () => {
@@ -3091,7 +3080,7 @@ test('the sidebar shows Claude’s week as a second bar once it is within the ne
 test('Capacity, its own section, draws Maximum tasks in progress, Maximum parallel serves then Maximum parallel test suites, steppers posting one fewer or one more, from 1 to 99', () => {
   const card = (tasksInProgress, landTests, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves, landTests, testMinutes: 15 });
   const both = card(4, 3, 6);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel serves − 6 \+ Hub-wide\. Each open task worktree keeps one serve up\. Installs aren’t counted\. A busy host asks before it starts another\. Boards take turns, one card each\. Maximum parallel test suites − 3 \+ Hub-wide\. How many test suites share half the Mac’s cores\. Lands run the tests their change affects\. Boards take turns, one card each\. Test time limit − 15 min \+ Hub-wide\. A land’s test suite is cut off once this passes with no test finishing, or a test script once it passes at all\.$/);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel serves − 6 \+ Hub-wide\. Each task you serve keeps one serve up\. Installs aren’t counted\. A busy host asks before it starts another\. Maximum parallel test suites − 3 \+ Hub-wide\. How many test suites share half the Mac’s cores\. Lands run the tests their change affects\. Boards take turns, one card each\. Test time limit − 15 min \+ Hub-wide\. A land’s test suite is cut off once this passes with no test finishing, or a test script once it passes at all\.$/);
   assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);

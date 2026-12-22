@@ -288,9 +288,9 @@ ${ITEM_USAGE}
       is "every <n>m|h" (at least 15m; the first fire comes at once) or "at HH:MM [daily|weekdays|mon,wed,…]"
   schedule set <id> [--cadence <c>] [--text <t>]   rewords it or changes its cadence, which counts from now
   schedule rm <id>   refuses an id the board doesn't have
-  settings   the board's settings as JSON; auto-merge, auto-build, auto-review, stage-splits, auto-close,
+  settings   the board's settings as JSON; auto-merge, auto-review, stage-splits, auto-close,
       auto-implement, pull-issues and linear-mirror are the board's override, else Hub settings' Board default; other
-      flags default off, optional settings appear when set: {"auto_merge": false, "auto_build": false,
+      flags default off, optional settings appear when set: {"auto_merge": false,
       "auto_review": false, "stage_splits": true, "auto_close": false, "auto_implement": false, "pull_issues": "off",
       "linear_mirror": false, "skip_draft": false, "prs": true,
       "github_login": "owner"}
@@ -303,7 +303,7 @@ ${ITEM_USAGE}
   description set <text>   writes the description an overnight triage proposed, at most 240 characters, as from
       triage. Only on the owner's Use this on the proposal's question, or their note's words
   settings set pull-issues|linear-mirror default   drops the board's override, so it takes Hub settings' Board
-      default; on or off sets an override. Auto-merge, auto-build, auto-review, stage-splits, auto-close and
+      default; on or off sets an override. Auto-merge, auto-review, stage-splits, auto-close and
       auto-implement are Autonomous switches, which only the owner changes in Board or Hub settings: settings set refuses them. Automatically stage
       split tickets, on by default: on, a split of a staged task files into Todo as staging (item add --title …
       --parent --split --phase staging); off, it files in backlog (--phase discussing --text)
@@ -324,7 +324,7 @@ ${ITEM_USAGE}
       on main and main is pushed, which needs Push main after a land granted. A local board never opens PRs. Without
       auto-merge, a task with no PR waits in In Review for the owner's Merge
   build <file>/<id> --site <route> --asked <event id>   asks the hub to run this task's build script; prints started
-      and exits. install is an alias. Only the owner's Serve / Build and Auto-build start a task run, so --asked names
+      and exits. install is an alias. Only the owner's Serve / Build starts a task run, so --asked names
       the owner's ask, task message or answer note on this board that asked for it, by the id item thread prints after
       "love"; its words go in a thread line on the task. The hub records data/try/<id>.log and writes failures to the thread. Web Visit opens
       https://<host>:<try port>/ at its root

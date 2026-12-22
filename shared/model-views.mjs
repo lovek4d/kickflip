@@ -31,10 +31,6 @@ export const orchestratorsView = (value) => view('orchestrators', 'Orchestrators
 
 // The Auto settings by board.json key, in the section's order: each one's label and words for on and off.
 const AUTO = {
-  auto_build: ['Auto serve', {
-    on: 'The hub serves each task after each push, and main after each merge.',
-    off: 'Tasks wait for your Serve. Main still serves after each merge.',
-  }],
   auto_review: ['Auto review', {
     on: 'When idle, Claude reviews teammates’ PRs that touch a board’s work. May use a lot of usage.',
     off: 'Claude leaves teammates’ PRs alone.',

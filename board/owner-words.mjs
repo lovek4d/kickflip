@@ -38,10 +38,10 @@ export async function ownerWords(site, id, flag) {
   return text || fail(`${flag}: the owner's message ${id} has no words to go on`);
 }
 
-// docs/adr/2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md
+// [A task serves only on its button](../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)
 // The owner's words a session's run of the task's build script goes on.
 export async function askedGate(site, key, asked) {
   needSite(site);
-  if (asked === undefined) fail(`only the owner's Serve / Build and the hub's Auto-build start a task run; pass --asked <event id>, the owner's message that asked for ${key}'s run`);
+  if (asked === undefined) fail(`only the owner's Serve / Build starts a task run; pass --asked <event id>, the owner's message that asked for ${key}'s run`);
   return ownerWords(site, asked, '--asked');
 }

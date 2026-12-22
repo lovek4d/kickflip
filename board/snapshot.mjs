@@ -212,7 +212,7 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
   const settings = settingsOf(cfg);
   const hubReviewers = opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? readReviewerList() : null;
   return { github, remote, branch, reviewers: hubReviewers ? pickedReviewers(cfg, hubReviewers) : [], hubReviewers, fromWaves: cfg.items === 'waves',
-    autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, autoBuild: settings.auto_build, tickets: settings.tickets, files, threads: threadLines,
+    autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads: threadLines,
     working: await readWorking(site), delivered: await readDelivered(site), actedOn: await readActedOn(site), topic: await readTopic(site), autoReview: settings.auto_review,
     incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };
 }

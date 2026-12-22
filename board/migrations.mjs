@@ -49,7 +49,27 @@ export const MIGRATIONS = [
   { id: 'backlog', scope: 'board', run: ({ site }) => fileInBacklog(site) },
   { id: 'done-clears-ready', scope: 'board', run: ({ site, archived }) => clearDoneReady(site, archived) },
   { id: 'bell-field', scope: 'board', run: ({ site }) => bellField(site) },
+  { id: 'drop-auto-serve-default', scope: 'hub', run: () => dropAutoServeDefault() },
+  { id: 'drop-auto-serve', scope: 'board', run: ({ site }) => dropAutoServe(site) },
 ];
+
+// [A task serves only on its button](../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)
+// Auto serve's key, auto_build, goes from Hub settings' Board defaults. → one line when it was there
+async function dropAutoServeDefault() {
+  if (!('auto_build' in (readHubSettings().boardDefaults ?? {}))) return [];
+  await updateHubSettings((file) => {
+    const { auto_build: _, ...boardDefaults } = file.boardDefaults;
+    return { ...file, boardDefaults };
+  });
+  return ['settings.json: dropped boardDefaults auto_build'];
+}
+// The board's own auto_build goes from board.json. → one line when it was there
+async function dropAutoServe(site) {
+  const file = path.join(site, 'board.json');
+  if (!('auto_build' in await readPlain(file))) return [];
+  await editJSON(file, (cfg) => { delete cfg.auto_build; }, { told: false });
+  return ['board.json: dropped auto_build'];
+}
 
 // [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)
 // Every card stored Done, in an item file or the Done archive, loses its ready and staged state and its blockers. → a

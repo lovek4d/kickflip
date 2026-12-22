@@ -1,5 +1,7 @@
 # Every hub limit takes the same turns
 
+Superseded in part by [a task serves only on its button](2026-12-21-1655-a-task-serves-only-on-its-button.md): no serve waits for a slot, so Maximum parallel serves takes no turns.
+
 Status: accepted (owner, T-754: "also should include round robin for test lands etc. all limits should use the same
 queue mechanism in the end"; t749-turns "Strict rotation, one card per board per turn", t749-caps "Both caps move to
 the hub; boards keep no limit", t749-board-rows "Remove the rows; caps live only in hub settings", 11/18)

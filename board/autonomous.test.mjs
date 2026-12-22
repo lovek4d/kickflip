@@ -25,10 +25,10 @@ function world(t, { board = {}, hub } = {}) {
 const answers = async (site) => Object.fromEntries(await Promise.all(Object.keys(AUTONOMOUS).map(async (a) => [a, await allowed(site, a)])));
 
 test('each Autonomous action takes its built-in until the hub sets a default, and a board override beats the default', async (t) => {
-  assert.deepEqual(await answers(world(t)), { serve: false, review: false, merge: false, 'stage-splits': true, close: false, implement: false });
-  assert.deepEqual(await answers(world(t, { hub: { auto_merge: true, stage_splits: false } })), { serve: false, review: false, merge: true, 'stage-splits': false, close: false, implement: false });
-  assert.deepEqual(await answers(world(t, { hub: { auto_merge: true, auto_build: true, auto_close: true }, board: { auto_merge: false, auto_review: true, auto_implement: true } })),
-    { serve: true, review: true, merge: false, 'stage-splits': true, close: true, implement: true });
+  assert.deepEqual(await answers(world(t)), {review: false, merge: false, 'stage-splits': true, close: false, implement: false });
+  assert.deepEqual(await answers(world(t, { hub: { auto_merge: true, stage_splits: false } })), {review: false, merge: true, 'stage-splits': false, close: false, implement: false });
+  assert.deepEqual(await answers(world(t, { hub: { auto_merge: true, auto_close: true }, board: { auto_merge: false, auto_review: true, auto_implement: true } })),
+    { review: true, merge: false, 'stage-splits': true, close: true, implement: true });
 });
 
 test('an action that is no Autonomous switch is a hard error, not a quiet no', async (t) => {

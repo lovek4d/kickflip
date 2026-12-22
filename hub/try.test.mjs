@@ -170,7 +170,6 @@ test('a web run waits for its port and stays up with no visits while its card is
   setManager(tryManager({ now: () => clock, answers, log() {} }));
   setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
   commit(worktree);
-  config({ auto_build: true });
   await start();
   await asked(32123);
   assert.equal(state().cards['w/A1'].state, 'running');
@@ -267,7 +266,7 @@ if (runs <= Number(fs.readFileSync(${JSON.stringify(exits)}, 'utf8'))) setInterv
   assert.match(thread()[0].detail, /The serve exited on its own 4 times within 10 minutes/);
 });
 
-test('a serve past the hub’s Maximum parallel serves is refused, a busy host asks first, and Auto serve waits for room', async (t) => {
+test('a serve past the hub’s Maximum parallel serves is refused, and a busy host asks first', async (t) => {
   fakeRelays(t);
   t.after(() => setServes(MAX_SERVES));
   let busy = false;
@@ -292,84 +291,38 @@ test('a serve past the hub’s Maximum parallel serves is refused, a busy host a
   assert.deepEqual(await start({ key: 'w/A3', anyway: true }), { status: 'started' });
   await manager.settled();
   assert.equal(state().cards['w/A3'].state, 'ready');
-  await kill('w/A3');
-  // Auto serve starts nothing new on a busy host or at the cap, and serves once there is room.
-  config({ auto_build: true });
-  await setServes(1);
-  write(path.join(worktree, 'next'), 'next');
-  commit(worktree, 'next');
-  await kill();
-  busy = true;
-  await tick();
-  assert.equal(Object.values(state().cards).some((card) => card.state), false);
-  busy = false;
-  await tick();
-  await manager.settled();
-  assert.equal(Object.values(state().cards).filter((card) => card.state === 'ready').length, 1);
-  await tick();
-  assert.equal(Object.values(state().cards).filter((card) => card.state).length, 1);
 });
 
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-test('Auto serve counts every board’s serves against the hub’s number, and the boards take turns at a free slot', async (t) => {
+test('a Serve on one board counts every board’s serves against the hub’s number', async (t) => {
   fakeRelays(t);
   t.after(() => setServes(MAX_SERVES));
   t.after(() => { delete manifest.sites.other; });
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
   const other = fs.mkdtempSync(path.join(home, 'site-'));
-  write(path.join(other, 'board.json'), { items: 'data/items.json', slug: 'w', auto_build: true });
+  write(path.join(other, 'board.json'), { items: 'data/items.json', slug: 'w' });
   write(path.join(other, 'data/items.json'), { items: [{ id: 'B1' }] });
   write(path.join(other, 'data/agents/B1.json'), { worktree: { path: worktree, repo } });
   manifest.sites.other = { ...manifest.sites.orch, dir: other };
-  write(path.join(site, 'data/items.json'), { items: [{ id: 'A1' }, { id: 'A2' }, { id: 'A3' }] });
-  for (const id of ['A2', 'A3']) write(path.join(site, `data/agents/${id}.json`), { worktree: { path: worktree, repo } });
-  config({ auto_build: true });
-  await setServes(2);
-  setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
-  commit(worktree);
-  await tick();
-  await manager.settled();
-  const serving = (dir) => Object.entries(read(path.join(dir, 'data', 'try.json')).cards).filter(([, card]) => card.state).map(([key]) => key);
-  assert.equal(serving(site).length, 1, 'the board with three cards waiting takes one turn');
-  assert.deepEqual(serving(other), ['w/B1'], 'and the board with one takes the other');
-  await tick();
-  assert.equal(serving(site).length + serving(other).length, 2, 'two serves fill the hub');
-});
-
-// docs/adr/2026-11-19-1300-a-bumped-cards-serve-goes-first.md
-test('a bumped card’s serve takes the free slot before the boards’ turns', async (t) => {
-  fakeRelays(t);
-  t.after(() => setServes(MAX_SERVES));
-  t.after(() => { delete manifest.sites.other; });
-  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
-  const other = fs.mkdtempSync(path.join(home, 'site-'));
-  write(path.join(other, 'board.json'), { items: 'data/items.json', slug: 'w', auto_build: true });
-  write(path.join(other, 'data/items.json'), { items: [{ id: 'B1' }] });
-  write(path.join(other, 'data/agents/B1.json'), { worktree: { path: worktree, repo } });
-    manifest.sites.other = { ...manifest.sites.orch, dir: other };
-  write(path.join(site, 'data/items.json'), { items: [{ id: 'A1' }, { id: 'A2' }] });
-  write(path.join(site, 'data/agents/A2.json'), { worktree: { path: worktree, repo } });
-  fs.writeFileSync(path.join(site, 'data/events.jsonl'), JSON.stringify({ id: 'e1', ts: '2026-11-19T10:00:00.000Z', kind: 'card-bump', data: { key: 'w/A2' } }) + '\n');
-  config({ auto_build: true });
   await setServes(1);
   setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
   commit(worktree);
-  await tick();
+  await start();
   await manager.settled();
-  const serving = (dir) => Object.entries(read(path.join(dir, 'data', 'try.json')).cards).filter(([, card]) => card.state).map(([key]) => key);
-  assert.deepEqual(serving(site), ['w/A2'], 'the bumped card takes the one slot');
-  assert.equal(serving(other).length, 0);
+  await assert.rejects(start({ route: 'other', key: 'w/B1' }), { status: 409, ask: 'cap' });
+  await kill();
+  assert.deepEqual(await start({ route: 'other', key: 'w/B1' }), { status: 'started' });
+  await manager.settled();
 });
 
-test('Kill stops a running or ready serve, frees its port, and Auto serve leaves it until its head moves, across a hub restart', async (t) => {
+test('Kill stops a running or ready serve, frees its port, and it stays down through a new head and a hub restart', async (t) => {
   fakeRelays(t);
   let answering = false;
   const { answers, asked } = prober(() => answering);
   setManager(tryManager({ now: () => clock, answers, log() {} }));
   setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
   commit(worktree);
-  config({ auto_build: true });
-  await tick();
+  await start();
   await asked(32123);
   assert.equal(state().cards['w/A1'].state, 'running');
   assert.deepEqual(await kill(), { status: 'stopped' });
@@ -393,11 +346,10 @@ test('Kill stops a running or ready serve, frees its port, and Auto serve leaves
   commit(worktree, 'moved');
   await tick();
   await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  assert.equal(state().cards['w/A1'].killed, undefined);
+  assert.equal(state().cards['w/A1'].state, undefined);
 });
 
-test('a hub restart serves each card that was up again, with Auto serve off', async (t) => {
+test('a hub restart serves each card that was up again', async (t) => {
   fakeRelays(t);
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
   setScript("require('node:fs').appendFileSync('runs', 'run\\n'); console.log('port 32123'); setInterval(() => {}, 1000);");
@@ -425,34 +377,29 @@ test('a port announcement followed by exit before readiness fails, even with exi
   assert.match(thread()[0].detail, /^Build script exited before its port answered/);
 });
 
-test('the auto-build tick refreshes head, changes and script and runs each new head only when enabled', async () => {
+// docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md
+test('a tick refreshes head, changes and script and starts nothing for a new head, before a serve or after one', async () => {
   setScript('process.exit(0);');
   const sha = commit(worktree);
   await tick();
+  await manager.settled();
   assert.deepEqual(state().cards['w/A1'], { head: sha, ahead: 1, script: true });
   const before = fs.statSync(path.join(site, 'data/try.json')).mtimeMs;
   await tick();
   assert.equal(fs.statSync(path.join(site, 'data/try.json')).mtimeMs, before);
-  config({ auto_build: true });
-  await tick();
+  await start();
   await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  const first = state().cards['w/A1'].at;
+  const { at } = state().cards['w/A1'];
   advance(1000);
-  await tick();
-  assert.equal(state().cards['w/A1'].at, first);
-  setScript('process.exit(9);');
-  const failedSha = commit(worktree, 'failure');
+  write(path.join(worktree, 'next'), 'next');
+  const next = commit(worktree, 'next');
   await tick();
   await manager.settled();
-  assert.equal(thread().length, 1);
-  assert.equal(state().cards['w/A1'].sha, failedSha);
-  await tick();
-  assert.equal(state().cards['w/A1'].state, 'failed');
-  assert.equal(thread().length, 1);
+  const card = state().cards['w/A1'];
+  assert.deepEqual([card.head, card.sha, card.state, card.at], [next, sha, 'ready', at]);
 });
 
-test('main builds at the remote tip regardless of auto_build, uses a detached worktree, and does not repeat a failed tip', async (t) => {
+test('main builds at the remote tip, uses a detached worktree, and does not repeat a failed tip', async (t) => {
   setScript('process.exit(0);', repo);
   const sha = commit(repo, 'main script');
   git(repo, 'update-ref', 'refs/remotes/origin/main', sha);
@@ -618,10 +565,10 @@ test('a tick that sees main lose its build script, here by a fetch with no land,
   assert.match(asks()[0], /^chore\(kickflip\): build script for /);
 });
 
-test('a restart serves ready web cards again, keeps killed ones, clears the rest and stops main so the next tick serves it again', async () => {
-  write(path.join(site, 'data/try.json'), { kind: 'web', cards: { 'w/A1': { state: 'ready', port: 1, https: 8500, sha: 'a' }, 'w/A2': { killed: true, sha: 'b', head: 'b' }, 'w/A3': { state: 'failed' } }, main: { state: 'running', sha: 'old', script: true, serving: { sha: 'older', https: 8500 } } });
+test('a restart serves ready web cards again, clears the rest and stops main so the next tick serves it again', async () => {
+  write(path.join(site, 'data/try.json'), { kind: 'web', cards: { 'w/A1': { state: 'ready', port: 1, https: 8500, sha: 'a' }, 'w/A2': { sha: 'b', head: 'b' }, 'w/A3': { state: 'failed' } }, main: { state: 'running', sha: 'old', script: true, serving: { sha: 'older', https: 8500 } } });
   await manager.initialize(manifest);
-  assert.deepEqual(state(), { kind: 'web', cards: { 'w/A1': { state: 'running', sha: 'a' }, 'w/A2': { killed: true, sha: 'b', head: 'b' } }, main: { sha: 'old', script: true } });
+  assert.deepEqual(state(), { kind: 'web', cards: { 'w/A1': { state: 'running', sha: 'a' } }, main: { sha: 'old', script: true } });
 });
 
 test('builds waiting on each other when the hub restarts run after it, and one that can no longer start fails in its thread', async () => {

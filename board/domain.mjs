@@ -1392,7 +1392,6 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 //   autoMerge: board.json's auto_merge (true leaves merging to the GitHub tick, so no card gets the owner's Merge),
 //   skipDraft: board.json's skip_draft (true leaves a draft to the hub's poll, which marks it ready once CI passes, so
 //   no draft gets the owner's review),
-//   autoBuild: board.json's auto_build (true leaves card runs to the hub: only a killed serve gets the owner's Serve),
 //   threads also holds each ask's lines under ask:<event id>; github: the board's owner/name, or remote: its git link
 //   on another host, and branch: the board's branch;
 //   prSlack: data/pr-slack.json, prompts: this board's pending prompts (../hub/prompts.mjs shown), now: ms,
@@ -1499,7 +1498,6 @@ export function buildBoard(snapshot) {
   // links to it open that card.
   const moved = new Map();
   const tries = snapshot.try || {};
-  const autoBuild = snapshot.autoBuild === true;
   const kind = ['web', 'app'].includes(tries.kind) ? tries.kind : snapshot.files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web';
   const web = kind === 'web';
   for (const it of items) {
@@ -1510,7 +1508,7 @@ export function buildBoard(snapshot) {
     const state = it.builder?.kind === BUILDER_KIND.install ? 'running' : run.state || (kind === 'app' && it.install ? 'ready' : null);
     it.try = { kind, state, since: run.since || null, stale: Boolean(sha && head && !String(head).toLowerCase().startsWith(String(sha).toLowerCase())),
       url: web ? null : it.install?.url || null, port: web && state === 'ready' ? run.https || null : null,
-      sha: sha || null, changes: run.ahead > 0, script: run.script === true, killed: run.killed === true, autoBuild, hostBusy: Boolean(snapshot.hostBusy) };
+      sha: sha || null, changes: run.ahead > 0, script: run.script === true, hostBusy: Boolean(snapshot.hostBusy) };
   }
   const run = tries.main;
   const main = run?.script && run.sha ? { slug: run.slug, branch: run.branch || 'main', sha: run.sha.slice(0, 7), at: run.at,

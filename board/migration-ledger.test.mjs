@@ -190,6 +190,29 @@ test("the drop-push-minutes hub migration removes the stored pushMinutes and lea
   assert.deepEqual(read(settings), { testMinutes: 20 });
 });
 
+// docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md
+test('the Auto serve migrations remove auto_build from the hub’s Board defaults and from a board.json, and leave the rest', async () => {
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  const site = path.join(sites, 'serves');
+  const hub = MIGRATIONS.find((x) => x.id === 'drop-auto-serve-default');
+  assert.equal(hub.scope, 'hub');
+  write(settings, { boardDefaults: { auto_build: true, auto_review: true }, testMinutes: 20 });
+  assert.deepEqual(await hub.run({ site }), ['settings.json: dropped boardDefaults auto_build']);
+  assert.deepEqual(read(settings), { boardDefaults: { auto_review: true }, testMinutes: 20 });
+  assert.deepEqual(await hub.run({ site }), []);
+  write(settings, { testMinutes: 20 });
+  assert.deepEqual(await hub.run({ site }), []);
+  assert.deepEqual(read(settings), { testMinutes: 20 });
+
+  const file = path.join(site, 'board.json');
+  const own = MIGRATIONS.find((x) => x.id === 'drop-auto-serve');
+  assert.equal(own.scope, 'board');
+  write(file, { title: 'Serves', auto_build: false, auto_merge: true });
+  assert.deepEqual(await own.run({ site }), ['board.json: dropped auto_build']);
+  assert.deepEqual(read(file), { title: 'Serves', auto_merge: true });
+  assert.deepEqual(await own.run({ site }), []);
+});
+
 test('kickflip migrations prints each migration with the ledgers that lack it, and nothing while there are none', async () => {
   write(manifestFile, { sites: { a: board('a') }, migrated: HUB_RETIRED });
   write(ledger('a'), { migrated: BOARD_RETIRED });

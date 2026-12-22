@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { advance, calls, clock, commit, config, fakeRelays, git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
+import { advance, calls, clock, commit, fakeRelays, git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
 
 test('the hub build route enforces loopback and fixed inputs', async (t) => {
   setScript("require('node:http').createServer((req, res) => res.end('ok')).listen(0, '127.0.0.1', function () { console.log('port ' + this.address().port); });");
@@ -85,13 +85,13 @@ setInterval(() => {}, 1000);`);
   await assert.rejects(start(), /hub is stopping/);
 });
 
-test('an automatic validation refusal records one failed head and useful thread log, while a main failure survives restart', async () => {
-  config({ auto_build: true });
+test('a serve a hub restart can’t start again reads failed with one useful thread line, and a main failure survives a restart', async () => {
   setScript('process.exit(0);');
   fs.chmodSync(script(), 0o600);
   const sha = commit(worktree, 'not executable');
+  write(path.join(site, 'data/try.json'), { kind: 'web', main: null, cards: { 'w/A1': { head: sha, sha, ahead: 1, script: true, state: 'ready' } } });
+  setManager(tryManager({ log() {} }));
   await tick();
-  assert.equal(state().cards['w/A1'].sha, sha);
   assert.equal(state().cards['w/A1'].state, 'failed');
   assert.match(thread()[0].detail, /^Build script must be executable/);
   await tick();

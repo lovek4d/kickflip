@@ -3,10 +3,7 @@
 (function () {
   const { esc, lasted, counted, badge, BUILDER_KIND, LINK_ARROW } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
-  const serveWords = { go: 'Serve', going: 'serving…', failed: 'serve failed',
-    autoSub: 'The hub serves each task after each push, and main after each merge.',
-    saved: (on) => on ? 'Saved. Each push serves its task.' : 'Saved. Tasks wait for your Serve.' };
-  const tryWords = (kind) => ({ ...serveWords, ...kind === 'app' ? {
+  const tryWords = (kind) => ({ go: 'Serve', going: 'serving…', failed: 'serve failed', ...kind === 'app' ? {
     done: 'Install',
     current: 'Nothing new to serve: Install already has this task’s latest push.',
     busy: 'Serving now. The badge turns back into Install when the new build is ready.',
@@ -48,16 +45,16 @@
     const tag = s.href ? 'a' : 'span';
     return `<${tag} class="install tone-${s.tone}"${attrs}>${s.html}</${tag}>`;
   }
-  // A card's Serve / Build, on a branch with changes while the board's Auto-build is off
-  // (docs/adr/2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md) or its serve was killed
-  // (docs/adr/2026-12-10-0604-a-killed-serve-offers-serve-with-auto-build-on.md). A website card's serve that is
-  // running or up has Kill in its place (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
+  // A card's Serve / Build, on every branch with a build script and changes
+  // ([A task serves only on its button](../../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)). A website
+  // card's serve that is running or up has Kill in its place
+  // (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
   function tryButton(it) {
     const t = tryOf(it);
     if (it.kind === 'work' && t?.kind === 'web' && ['running', 'ready'].includes(t.state)) {
       return `<button type="button" data-try-kill="${esc(it.key)}">Kill</button>`;
     }
-    if (it.kind !== 'work' || !t?.script || (t.autoBuild && !t.killed) || !t.changes) return '';
+    if (it.kind !== 'work' || !t?.script || !t.changes) return '';
     const words = tryWords(t.kind);
     const reason = t.state === 'running' ? words.busy : t.state === 'ready' && !t.stale ? words.current : '';
     const attrs = reason ? ` aria-disabled="true" title="${esc(reason)}" data-tip="${esc(reason)}"` : '';

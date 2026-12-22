@@ -1,5 +1,7 @@
 # The Autonomous switches are one permissions seam
 
+Superseded in part by [a task serves only on its button](2026-12-21-1655-a-task-serves-only-on-its-button.md): Auto serve, the `serve` action, is no longer one of them.
+
 The owner wants the board itself to check, per command, whether they have let the orchestrator act on its own, and
 refuse otherwise, with every such switch in one "Autonomous" settings section (decided 12/12, on lovek4d/kickflip#1626's
 parent). They asked for it behind a single permissions seam, not checks scattered through the commands. This is the

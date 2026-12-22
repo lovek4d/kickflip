@@ -16,9 +16,8 @@ import { appendStatus, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { servedRoundsOpen } from '../board/questions.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
-import { inTurns, turnAfter } from '../shared/turns.mjs';
 import { backgroundArgv } from '../board/background.mjs';
-import { recordedWorktree, landFirst } from '../board/runs.mjs';
+import { recordedWorktree } from '../board/runs.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { BASE_KEY, baseWorktreeOf } from '../board/prototype-base.mjs';
 import { cardPRs, hasPR, prKeyOf } from '../shared/card-prs.mjs';
@@ -172,15 +171,12 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const portLines = new Map();
   const portLog = (port, line) => { if (portLines.get(Number(port)) !== line) log(line); portLines.set(Number(port), line); };
   const mainPorts = new Map();
-  const lastHeads = new Map();
   // When each card's serve last started again after an exit: runKey → [ms]
   const restarts = new Map();
   const pulls = new Map();
   let stopping = false;
   let ticking = null;
   let queued = null;
-  // The board dir the last serve slot's turn went to (shared/turns.mjs).
-  let lastServe = null;
   let initializing = null;
   // What a caller awaits instead of reading try.json again and again: settled() once every run is ready or has ended and
   // no start, kill, tick, pull, probe, stop or run's end is under way; next(key, state) once key's entry next moves into
@@ -220,8 +216,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const record = { state, file, written: JSON.stringify(saved) };
     boards.set(board.dir, record);
     if (state.main_port) mainPorts.set(board.dir, state.main_port);
-    // A web card's serve that was up when the hub stopped serves again, as a build the stop interrupted, and a killed
-    // one stays killed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
+    // A web card's serve that was up when the hub stopped serves again, as a build the stop interrupted
+    // (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
     if (state.kind === 'web') for (const card of Object.values(state.cards)) {
       if (card.state !== 'ready') continue;
       card.state = 'running';
@@ -231,7 +227,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const unfinished = Object.entries(state.cards).filter(([, card]) => card.state === 'running');
     for (const [key] of unfinished) interrupted.add(runKey(board, key));
     if (state.kind === 'web') {
-      state.cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => card.state === 'running' || card.killed));
+      state.cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => card.state === 'running'));
       if (state.main && state.main.state !== 'failed') { delete state.main.state; delete state.main.port; delete state.main.https; }
     } else if (state.main?.state === 'running') { delete state.main.state; delete state.main.sha; }
     // A hub stops every server it started, so no old Main server outlives it.
@@ -468,26 +464,22 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     restarts.set(id, recent);
     return recent.length < RESTARTS;
   }
-  // Whether a new serve of a card takes a slot: a card already serving takes no new one, and an app board's builds,
-  // which keep no server up, none at all.
-  const takesSlot = (board, id) => !runs.has(id) && stateOf(board).state.kind !== 'app';
-  // The card serves up on every board, which the hub's Maximum parallel serves counts (hub-settings.mjs readServes).
-  const cardServes = () => [...runs.values()].filter((run) => isCard(run.key) && !run.stopped && !run.finished).length;
-  // Why a new serve of a card can't start now: {ask: 'cap', cap} once the card serves reach the hub's Maximum parallel
-  // serves, {ask: 'busy'} while the host is busy, else null.
+  // Why a new serve of a card can't start now: {ask: 'cap', cap} once the card serves up on every board reach the hub's
+  // Maximum parallel serves (hub-settings.mjs readServes), {ask: 'busy'} while the host is busy, else null. A card
+  // already serving takes no new slot, and an app board's builds, which keep no server up, none at all.
   function servesHeld(board, id) {
-    if (!takesSlot(board, id)) return null;
+    if (runs.has(id) || stateOf(board).state.kind === 'app') return null;
     const cap = readServes();
-    if (cardServes() >= cap) return { ask: 'cap', cap };
+    const up = [...runs.values()].filter((run) => isCard(run.key) && !run.stopped && !run.finished).length;
+    if (up >= cap) return { ask: 'cap', cap };
     return busy() ? { ask: 'busy' } : null;
   }
-  // Auto serve's start of the card key, whose try.json entry is entry: a refusal leaves it for a later tick, and a
-  // failure marks its head tried and says so.
-  async function autoServe(board, key, entry, manifest) {
-    try { await start({ route: board.route, key }, { manifest, auto: true }); }
+  // Starts the interrupted serve or build of the card key again: a refusal leaves it for a later tick, and a failure says
+  // so on the card.
+  async function resume(board, key, manifest) {
+    try { await start({ route: board.route, key }, { manifest }); }
     catch (e) {
       if ([409, 503].includes(e.status)) return;
-      update(board, key, { sha: entry.head });
       await failure({ board, key, logFile: failureLog(board, key, e) }, 1);
       throw e;
     }
@@ -495,7 +487,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   async function stopRun(run, keepPort = false) {
     await halt(run, keepPort);
     update(run.board, run.key, { state: undefined, port: undefined, https: undefined, ...(!run.ready ? { sha: undefined } : {}) });
-    if (!run.ready) lastHeads.delete(runKey(run.board, run.key));
   }
   async function launch(board, key, worktree, metadata = {}, preface = '') {
     if (!worktree) throw new BuildError('This task has no valid worktree.');
@@ -515,7 +506,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       ...(key === BASE_KEY ? { step: 'building', stepAt: stamp(), steps: [] } : {}) };
     delete entry.port;
     delete entry.https;
-    delete entry.killed;
     delete entry.error;
     const logFile = logFileOf(board, key);
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
@@ -530,7 +520,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const run = { child, board, key, worktree, sha, at: metadata.at, metadata, logFile, stopped: false, port: null, ready: false, visited: now() };
     recordGroup(run);
     runs.set(id, run);
-    lastHeads.set(id, sha);
     // The base serve moves on to its next start step, keeping the finished one's time.
     const stepTo = (step) => {
       if (key !== BASE_KEY) return;
@@ -704,8 +693,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       throw e;
     } finally { starting.delete(id); }
   }
-  // auto: the tick's own start, which has checked the board's room for it.
-  async function start(input, { manifest = readManifest(), auto = false, moved = false } = {}) {
+  async function start(input, { manifest = readManifest(), moved = false } = {}) {
     await initialize(manifest);
     reserveMains(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
@@ -733,8 +721,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const { sha, branch, slug, at, script } = entry;
       return launchMain(board, boardRepo(route, manifest).repo, { sha, branch, slug, at, script, ...(board.build_target ? { target: board.build_target } : {}), ...(savedOf(board) ? { saved: savedOf(board) } : {}) });
     }
-    // The tick checks its own serves before it starts one; an owner's Serve is refused here, a busy host's unless anyway.
-    const held = isCard(key) && !auto && !interrupted.has(id) ? servesHeld(board, id) : null;
+    // A Serve past the cap is refused, and one on a busy host unless anyway; an interrupted one takes back its slot.
+    const held = isCard(key) && !interrupted.has(id) ? servesHeld(board, id) : null;
     if (held?.ask === 'cap') throw new BuildError(`The hub is at its cap of ${held.cap} parallel serves. Kill another serve, or raise Maximum parallel serves in Hub settings.`, 409, 'cap');
     if (held?.ask === 'busy' && !input.anyway) throw new BuildError(BUSY_ASK, 409, 'busy');
     starting.add(id);
@@ -750,8 +738,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     }
     finally { starting.delete(id); }
   }
-  // A card's Kill: stops its serve, running or up, and frees its port and slot. The entry keeps the killed run's commit
-  // and killed, so Auto serve leaves the card until its head moves, a hub restart included.
+  // A card's Kill: stops its serve, running or up, and frees its port and slot.
   async function kill(input, { manifest = readManifest() } = {}) {
     await initialize(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
@@ -764,8 +751,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (!run || run.stopped || run.finished) throw new BuildError('This task has no serve running.', 409);
     await stopRun(run);
     restarts.delete(id);
-    lastHeads.set(id, run.sha);
-    update(board, input.key, { sha: run.sha, killed: true });
     log(`build /${board.route} ${input.key}: killed`);
     return { status: 'stopped' };
   }
@@ -842,8 +827,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           persist(run.board);
         }
       }
-      // The card serves that wait for a new slot, each {site, first, board, key, entry}.
-      const waiters = [];
       for (const board of listed) {
         if (stopping) return;
         if (routes && !routes.includes(board.route)) continue;
@@ -868,16 +851,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
               Object.assign(state.cards[key] ||= {}, { head, ahead, script: exists(scriptAt(board, worktree)) });
               persist(board);
             } else continue;
-            const entry = state.cards[key];
-            const resume = interrupted.has(id);
-            const wanted = resume
-              || (board.auto_build && entry.script && entry.ahead > 0 && (entry.sha || lastHeads.get(id)) !== entry.head && entry.state !== 'running');
-            // A serve that takes no new slot starts now; one that does waits for the boards' turns below, and on a busy
-            // host for a later tick.
-            if (wanted && !starting.has(id)) {
-              if (resume || !takesSlot(board, id)) await autoServe(board, key, entry, manifest);
-              else if (!busy()) waiters.push({ site: board.dir, first: await landFirst(board.dir, key), board, key, entry });
-            }
+            // The tick starts no serve of its own, only one the last hub's stop interrupted
+            // ([A task serves only on its button](../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)).
+            if (interrupted.has(id) && !starting.has(id)) await resume(board, key, manifest);
           } catch (e) { log(`try /${board.route} ${key}: ${e.message}`); }
         }
         for (const run of [...runs.values()]) {
@@ -914,14 +890,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           const metadata = { sha, branch, slug: slug || '', at, script, ...(board.build_target ? { target: board.build_target } : {}), ...(saved ? { saved } : {}) };
           await launchMain(board, source.repo, metadata);
         } catch (e) { log(`try /${board.route} main: ${e.message}`); }
-      }
-      // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md: the free serve slots, the hub's Maximum
-      // parallel serves less every board's card serves, go to the waiting serves in the hub's turn order.
-      const taken = inTurns(waiters, lastServe).slice(0, Math.max(0, readServes() - cardServes()));
-      lastServe = turnAfter(taken, lastServe);
-      for (const { board, key, entry } of taken) {
-        if (stopping) return;
-        try { await autoServe(board, key, entry, manifest); } catch (e) { log(`try /${board.route} ${key}: ${e.message}`); }
       }
     })().finally(() => { ticking = null; });
     return ticking;

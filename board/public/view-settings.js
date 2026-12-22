@@ -413,7 +413,6 @@
         { group: ticketsForm.querySelectorAll('button, select, input') });
     }
     B.on(ticketsForm, 'submit', (e) => { e.preventDefault(); saveTickets(); });
-    let buildKind = 'web';
     // Reviewers: everyone on the hub's list (api/board's reviewers), each ticked while this board picks them; ticks wait
     // for Save. reviewers is null until the board answers; ticked holds the ids ticked now.
     let reviewers = null;
@@ -439,11 +438,8 @@
     }
 
     const boardURL = site.url('api/board');
-    answers.load(boardURL, (d) => {
-      buildKind = d.kind || 'web';
-      paintOverrides();
-      showReviewers(d.reviewers);
-    }, { holds: '#list, #save', onWait: waitIn('#list'), pick: ({ kind, reviewers }) => ({ kind, reviewers }) }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    answers.load(boardURL, (d) => showReviewers(d.reviewers),
+      { holds: '#list, #save', onWait: waitIn('#list'), pick: ({ reviewers }) => ({ reviewers }) }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
 
     B.on($('#list'), 'change', (ev) => {
       const id = ev.target.dataset?.pick;
@@ -469,7 +465,7 @@
     // (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md); Hub default posts null. Only a tap
     // that turns Auto-merge on, or turns Pull in issues on from Off, asks first. The head counts the overrides. The rows
     // are overrides.js's, the Autonomous switches last under their own head.
-    const OVERRIDES = BoardOverrides.rows({ serveWords: () => BoardUI.tryWords(buildKind), opensPRs, linear: () => auto.settings.tickets?.source === 'linear' });
+    const OVERRIDES = BoardOverrides.rows({ opensPRs, linear: () => auto.settings.tickets?.source === 'linear' });
     const CHOICE_WORDS = { on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All' };
     const choicesOf = (row) => row.choices || ['on', 'off'];
     // A stored value as its choice: on or off for a switch, the word itself for a setting with choices.

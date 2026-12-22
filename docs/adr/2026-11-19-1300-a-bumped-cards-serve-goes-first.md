@@ -1,5 +1,7 @@
 # A bumped card's serve goes first too
 
+Superseded by [a task serves only on its button](2026-12-21-1655-a-task-serves-only-on-its-button.md): no serve waits for a slot.
+
 Status: accepted (card #1107, T-778, found verifying T-754)
 
 Amends [every hub limit takes the same turns](2026-11-19-0800-every-hub-limit-takes-the-same-turns.md), whose
