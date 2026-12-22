@@ -662,6 +662,10 @@ _Avoid_: fold, section
 What one agent run came to: its cost, tokens, working time, start, end and how it ended (finished, failed, stopped or crashed), kept for good on its record once its process is gone. An unknown cost is said to be unknown, never zero. The orchestrator is no run: its cost is an estimate by day. `kickflip board --site <route> figures` reports both ([every agent run keeps its figures for good](docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md)).
 _Avoid_: stats, metrics
 
+**Land times**:
+Where the time of one run of a task's land went, from its start to its end: waiting to test (for a test turn and a host that isn't busy), testing, and landing, which is all the rest. Kept for good on the task with how it ended and each test run's why. A **retest** is any test run of a land but its first; the count starts again once the build is handed back or its task has landed. A hand-back's own tests are no land's and are kept apart. `kickflip board --site <route> figures` adds up both ([every land keeps its times](docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)).
+_Avoid_: land duration, land stats
+
 **Owner wait**:
 A stretch a task waited on the owner: while its **Action needed** was up, or from a question's asking to its resolving. Each is kept for good, and `kickflip board --site <route> figures` splits a closed task's time into waiting on the owner, agents working and in a queue, which is all the rest ([each task keeps when it waited on the owner](docs/adr/2026-12-20-2045-each-task-keeps-when-it-waited-on-the-owner.md)).
 _Avoid_: blocked time, idle time

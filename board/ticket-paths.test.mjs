@@ -294,6 +294,7 @@ const KNOWN = {
   'board/server.mjs thread': "an archived task's questions read beside owner.json's, read only",
   'board/snapshot.mjs withArchived': 'archived tasks read beside their wave files to build a Done page, read only',
   'board/snapshot.mjs readSnapshot': "archived tasks' questions read beside owner.json's to build a Done page, read only",
+  'board/task-times.mjs tasksBySource': 'archived tasks read beside their wave files for the figures, read only',
   'bin/doctor.mjs doctorReport': "doctor's report rows",
   'hub/push.mjs deliver': 'the push queue',
   'hub/push.mjs flushQueue': 'the push queue',

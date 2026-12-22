@@ -8,7 +8,7 @@ import { editJSON, itemSources, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
 import { runningLand } from './land-marker.mjs';
 import { isBuild, waitsToLand } from './land-records.mjs';
-import { dropLand, endTry, moveLand, readLand, startTry } from './land-state.mjs';
+import { dropLand, endTimes, endTry, endWait, moveLand, readLand, startTry, startWait } from './land-state.mjs';
 import { resumeOf } from './resumed-rows.mjs';
 import { builderFiles, landingLine, readRecord } from './runs.mjs';
 import { unpushedOf } from './unpushed.mjs';
@@ -28,8 +28,10 @@ async function changeLand(site, key, change) {
 export const landTo = (site, key, to, fields) => changeLand(site, key, (item) => { if (item.lane !== 'done') moveLand(item, to, fields); });
 
 // [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
-// What land.mjs landInTurn tells of one land's test runs and its commit on the base branch, kept on the card's land. A
-// card closed or handed back under its land has no landing land to keep them.
+// [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
+// What land.mjs landInTurn tells of one land's waits, its test runs and its commit on the base branch, and over what
+// finish.mjs says it ended as (LAND_ENDS), kept on the card's land. A card closed or handed back under its land has no
+// landing land to keep them.
 // [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md):
 // each test run after the land's first writes its line, a resume point with the stored try's why and the tasks whose
 // lands are among commits, the base branch's new ones.
@@ -48,8 +50,21 @@ export function landTries(site, key) {
       retest = true;
     },
     end: (result) => kept((item) => endTry(item, result)),
-    landed: (commit) => kept((item) => { item.land.sha = commit; }),
+    waits: () => kept(startWait),
+    ready: () => kept(endWait),
+    landed: (commit) => kept((item) => { item.land.sha = commit; endTimes(item, 'landed'); }),
+    over: (end) => kept((item) => endTimes(item, end)),
   };
+}
+
+// The test run of the card's hand-back, asked for at asked, starts now, kept on the card as a step of its own: it is no
+// land's. → what ends it, taking passed or failed
+export async function startHandBackTests(site, key, asked) {
+  const { source } = await loadItem(site, key);
+  const at = new Date().toISOString();
+  const change = (edit) => editJSON(source.file, (itemFile) => edit(itemFile.items.find((it) => it.id === parseKey(key).id)));
+  await change((item) => { (item.hand_back_tests ??= []).push({ asked, at }); });
+  return (result) => change((item) => { Object.assign(item.hand_back_tests.find((run) => run.at === at), { ended: new Date().toISOString(), result }); });
 }
 // The keys of the board's tasks that landed one of commits, a land that hasn't closed its task yet included.
 async function landedIn(site, commits) {

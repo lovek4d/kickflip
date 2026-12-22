@@ -267,7 +267,7 @@ export const TOOLS = {
     properties: { since: TEXT('a date (local midnight) or ISO time'), kind: TEXT('one wait kind') },
     read: true,
   }),
-  figures: tool('figures', "Where the time of each task that closed went (waiting on the owner, agents working, in a queue) and what the board's agent runs and its orchestrator came to, by day or week: how many runs,their cost, working time, tokens and how they ended, by role, and the orchestrator's cost as an estimate, then the jumps, slow taps and freezes on the owner's devices. The last 7 days by default, or the last 4 weeks by week.", {
+  figures: tool('figures', "Where the time of each task that closed went (waiting on the owner, agents working, in a queue), where each land's went (waiting to test, testing, landing) with its retests by why and how it ended, the hand-backs' own tests, and what the board's agent runs and its orchestrator came to, by day or week: how many runs, their cost, working time, tokens and how they ended, by role, and the orchestrator's cost as an estimate, then the jumps, slow taps and freezes on the owner's devices. The last 7 days by default, or the last 4 weeks by week.", {
     properties: {
       since: TEXT('the first day, YYYY-MM-DD'), until: TEXT('the last day, YYYY-MM-DD; today by default'),
       by: { type: 'string', enum: ['day', 'week'], description: 'day by default; a week starts on Monday' },

@@ -78,14 +78,50 @@ export function openLand(item) {
   return land?.state === 'landed' ? null : land;
 }
 
-// Moves item's land to state `to` with its fields, in place of the fields it had but its test tries, which go with the
-// land until a landed card lands anew. A move the table lacks throws: some step of the board's is wrong.
+// Moves item's land to state `to` with its fields, in place of the fields it had but its test tries and times, which go
+// with the land until a landed card lands anew. Each move to landing starts new times, and any move ends the times that
+// run, as stopped when their land didn't say how it ended. A move the table lacks throws: some step of the board's is
+// wrong.
 /** @param {any} item @param {string} to @param {Record<string, any>} [fields] */
 export function moveLand(item, to, fields = {}) {
   const from = readLand(item)?.state;
   if (!(from ? LAND_STATES[from].to : FROM_NONE).includes(to)) throw new Error(`the land of ${item.id} can't move from ${from ?? 'none'} to ${to}`);
-  const tries = from === 'landed' && to === 'landing' ? undefined : item.land?.tries;
-  item.land = { state: to, since: new Date().toISOString(), ...fields, ...(tries ? { tries } : {}) };
+  endTimes(item, 'stopped');
+  if (from === 'landed' && to === 'landing') dropLand(item);
+  const { tries, times } = item.land ?? {};
+  const since = new Date().toISOString();
+  const kept = to === 'landing' ? [...times ?? [], { asked: since }] : times;
+  item.land = { state: to, since, ...fields, ...(tries ? { tries } : {}), ...(kept ? { times: kept } : {}) };
+}
+
+// [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
+// How a land ended, by its times' end (stored.d.ts LandTimes), in the figures' words.
+/** @type {Record<string, string>} */
+export const LAND_ENDS = {
+  landed: 'landed',
+  held: 'held for your Merge',
+  nothing: 'nothing to land',
+  'tests-failed': 'failed its tests',
+  conflicts: 'conflicted',
+  'base-fails': "stopped by the base branch's own failing tests",
+  unpushed: "didn't reach origin",
+  'handed-back': 'handed back for a late call',
+  refused: 'refused',
+  crashed: 'crashed',
+  stopped: 'stopped',
+};
+
+// item's land waits for a test turn and a host that isn't busy, or that wait is over.
+/** @param {any} item */
+export function startWait(item) { (item.land.times.at(-1).waits ??= []).push({ from: new Date().toISOString() }); }
+/** @param {any} item */
+export function endWait(item) { item.land.times.at(-1).waits.at(-1).to = new Date().toISOString(); }
+
+// The times of item's land that still run, if any, end now, as end says.
+/** @param {any} item @param {string} end one of LAND_ENDS */
+export function endTimes(item, end) {
+  const times = item.land?.times?.at(-1);
+  if (times && !times.ended) Object.assign(times, { ended: new Date().toISOString(), end });
 }
 
 // [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
@@ -112,7 +148,7 @@ export function startTry(item, moved) {
 
 // The test run of item's land ended: result is passed or failed. A try with none was stopped, or still runs.
 /** @param {any} item @param {'passed' | 'failed'} result */
-export function endTry(item, result) { item.land.tries.at(-1).result = result; }
+export function endTry(item, result) { Object.assign(item.land.tries.at(-1), { ended: new Date().toISOString(), result }); }
 
 // The card's words while a landing land tests again, or null on its first try and while it tests nothing.
 /** @param {import('./stored.d.ts').Land | null} land */
@@ -122,8 +158,15 @@ export function retestWords(land) {
   return `Landing: testing (try ${land.tries.length}), ${tryWords(last)}`;
 }
 
-// The card has no land any more: its build isn't verified, its work went to review, or the card closed another way.
-export function dropLand(item) { delete item.land; }
+// The card has no land any more: its build isn't verified, its work went to review, the card closed another way, or a
+// landed card lands anew. The land's times and tries stay on the card for good, in past_lands.
+/** @param {any} item */
+export function dropLand(item) {
+  endTimes(item, 'stopped');
+  const { times, tries } = item.land ?? {};
+  if (times) (item.past_lands ??= []).push({ times, ...(tries ? { tries } : {}) });
+  delete item.land;
+}
 
 // The land a card's own write leaves (cards.mjs changeItem, with the flags it was given): landed with its commit, landed
 // with nothing to land, waiting for the owner's Merge, or none once its work goes to review or it closes another way.

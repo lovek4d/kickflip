@@ -217,8 +217,9 @@ ${ITEM_USAGE}
       or more unpicked, worst first, intake (a task stuck in New) first. --since keeps the waits from a date (local
       midnight) or ISO time, --kind one kind
   figures [--since <date>] [--until <date>] [--by day|week] [--all] [--json]   prints, by day or by week (from
-      Monday), where the time of each task that closed went (waiting on the owner, agents working, in a queue), what
-      the board's ended agent runs came to (the count, cost, working time, tokens and how they ended, in all and by
+      Monday), where the time of each task that closed went (waiting on the owner, agents working, in a queue), where
+      each land's went (waiting to test, testing, landing) with its retests by why and how it ended, the hand-backs'
+      own tests, what the board's ended agent runs came to (the count, cost, working time, tokens and how they ended, in all and by
       role), and the orchestrator's own cost, an estimate from its tokens. The last 7 days, or with --by week the last
       4 weeks. --all takes every board and their total, with no --site needed; --json prints the same as JSON.
       Either way it ends with the jumps, slow taps and freezes on the owner's devices, by kind, page and device

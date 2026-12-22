@@ -12,11 +12,17 @@ import { landable, takeRerun } from './store.mjs';
 import { at, boardWorktree as worktree, commit, git, heldBoard, home, itemOf, launched, lines, onHome, onOrch, read, record, scratchRepo, site, tapMerge, threadOf, write } from './board-fixture.mjs';
 
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
-// The card's land less its time and its test tries, which tries() reads, each less its time.
-const tries = () => itemOf().land.tries.map(({ at: ran, ...rest }) => { assert.ok(Date.parse(ran)); return rest; });
+// The card's land less its time, its own times and its test tries, which tries() reads, each less its start and end.
+const tries = () => itemOf().land.tries.map(({ at: ran, ended, ...rest }) => { assert.ok(Date.parse(ran)); assert.equal(ended >= ran, Boolean(rest.result)); return rest; });
+// How each land the card had ended, oldest first, with how many waits it kept.
+const ends = () => [...itemOf().past_lands ?? [], itemOf().land ?? {}].flatMap((l) => l.times ?? []).map((t) => {
+  assert.ok(t.ended >= t.asked);
+  for (const w of t.waits ?? []) assert.ok(w.from >= t.asked && w.to >= w.from);
+  return [t.end, t.waits?.length ?? 0];
+});
 const land = () => {
   if (!itemOf().land) return null;
-  const { since, tries: _, ...rest } = itemOf().land;
+  const { since, tries: _, times: __, ...rest } = itemOf().land;
   assert.ok(Date.parse(since));
   return rest;
 };
@@ -70,7 +76,7 @@ test('a land names its process while it runs', async (t) => {
   assert.equal(land().state, 'landed');
 });
 
-test("a hand-back's own test run writes no land", async (t) => {
+test("a hand-back's own test run writes no land, and is kept as a step of its own", async (t) => {
   onHome(t);
   const repo = scratchRepo();
   const wave = JSON.stringify(at('waves', 'w', 'wave.json'));
@@ -79,8 +85,14 @@ test("a hand-back's own test run writes no land", async (t) => {
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   await ok('builder', 'call', 'w/A1', 'Kept the old name');
   await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  assert.equal(read(path.join(home, 'seen.json')).items.find((i) => i.id === 'A1').land, undefined);
+  const during = read(path.join(home, 'seen.json')).items.find((i) => i.id === 'A1');
+  assert.equal(during.land, undefined);
   assert.equal(land(), null);
+  const [run, ...others] = itemOf().hand_back_tests;
+  assert.deepEqual([others, during.hand_back_tests], [[], [{ asked: run.asked, at: run.at }]]);
+  assert.ok(run.at >= run.asked && run.ended >= run.at);
+  assert.equal(run.result, 'passed');
+  assert.deepEqual(ends(), []);
 });
 
 test("builder verified while a question holds the card leaves its land verified, and a new build's start drops it", async (t) => {
@@ -99,6 +111,7 @@ test('a refused land is being fixed by the builder the board resumes, with what 
   onHome(t);
   await fixing(scratchRepo());
   assert.deepEqual(land(), { state: 'fixing', from: 'land', reason: `rebasing me/orch/a1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again` });
+  assert.deepEqual(ends(), [['conflicts', 1]]);
 });
 
 // docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
@@ -164,6 +177,7 @@ test("a land with nothing to land ends landed with no commit, and one held for t
   tapMerge();
   await ok('land', 'w/A1', '--text', 'Checked it.');
   assert.deepEqual(land(), { state: 'landed', sha: git(repo, 'rev-parse', 'main') });
+  assert.deepEqual(ends(), [['nothing', 0], ['held', 1], ['landed', 0]], 'every land is kept, and one with nothing to test waits for no turn');
 });
 
 test('a landing whose process is gone settles on the next pass, with no line of its own', async (t) => {
@@ -176,6 +190,7 @@ test('a landing whose process is gone settles on the next pass, with no line of 
   const pass = async () => closeStoppedLands(site('orch'), [...(await builtCards(site('orch'))).values()], { log() {}, stale() {} });
   assert.equal(await pass(), 0);
   assert.deepEqual(land(), { state: 'verified' });
+  assert.deepEqual(ends(), [['stopped', 0]]);
   assert.equal(said(), before);
   await landTo(site('orch'), 'w/A1', 'landing', { run: { pid: process.pid } });
   await pass();
@@ -206,6 +221,7 @@ test('seen', () => {
   assert.equal(LAND_STATES.landing.card(during(2)), 'Landing: testing (try 2), main moved');
   assert.equal(land().state, 'landed');
   assert.deepEqual(tries(), [{ why: 'first', result: 'passed' }, { why: 'base-moved', base: 'main', result: 'passed' }]);
+  assert.deepEqual(ends(), [['landed', 2]], 'one land, which waited before each of its runs');
 });
 
 // [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md)
@@ -275,6 +291,7 @@ test('a land refused by its tests keeps the failed try, and the land after the f
   testing('');
   await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }, { why: 'tests-failed', result: 'passed' }]);
+  assert.deepEqual(ends(), [['tests-failed', 1], ['landed', 1]]);
 });
 
 test('a card in Done takes no new land', async (t) => {

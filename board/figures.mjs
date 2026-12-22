@@ -6,6 +6,8 @@
 // all the days. A new figure is one more entry: the period, the boards and both outputs are this module's.
 import { itemSources } from './files.mjs';
 import { ranFor } from './hub-lines.mjs';
+import { LAND_ENDS } from './land-state.mjs';
+import { handBackRows, landRows } from './land-times.mjs';
 import { storedUsage } from './orchestrator-usage.mjs';
 import { agentRecords, taskRows } from './task-times.mjs';
 import { readJank } from '../hub/jank.mjs';
@@ -81,6 +83,41 @@ const TASKS = {
   lines: (sum, whole) => (sum.count ? [`${counted(sum.count, 'task')} closed · ${splitWords(sum)}`, ...(whole ? [] : sum.by_task.map((t) => `${t.key} ${t.title}: ${splitWords(t)}`))] : []),
 };
 
+// [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
+// A retest is any test run whose why isn't first: retests holds how many ran for each why (stored.d.ts LandTry). In text a
+// land is under the day or week it ended in, and not again under the total.
+const RETESTS = { 'base-moved': 'after the base branch moved', 'tests-failed': 'after failing tests', stopped: 'after a stopped run', 'build-changed': 'after the build changed' };
+const countsOf = (words, list) => Object.fromEntries(Object.keys(words).map((k) => [k, list.filter((x) => x === k).length]));
+const countWords = (words, counts) => Object.keys(words).filter((k) => counts[k]).map((k) => `${counts[k]} ${words[k]}`).join(', ');
+const landTotals = (rows) => {
+  const why = rows.flatMap((r) => r.why);
+  return { ...Object.fromEntries(['ms', 'waited_ms', 'tested_ms', 'landing_ms'].map((k) => [k, total(rows.map((r) => r[k]))])),
+    test_runs: why.length, retests: countsOf(RETESTS, why) };
+};
+const landWords = (t) => {
+  const again = countWords(RETESTS, t.retests);
+  return [`${ranFor(t.ms)} in all`, `${ranFor(t.waited_ms)} waiting to test`, `${ranFor(t.tested_ms)} testing`, `${ranFor(t.landing_ms)} landing`,
+    `${counted(t.test_runs, 'test run')}${again ? `, ${counted(total(Object.values(t.retests)), 'retest')} (${again})` : ''}`].join(' · ');
+};
+const LANDS = {
+  name: 'lands',
+  rows: landRows,
+  sum: (rows) => ({ count: rows.length, ...landTotals(rows), ends: countsOf(LAND_ENDS, rows.map((r) => r.end)),
+    by_land: rows.map(({ key, title, ended, end, ...row }) => ({ key, title, ended, end, ...landTotals([row]) })).sort((a, b) => a.ended.localeCompare(b.ended)) }),
+  lines: (sum, whole) => (sum.count ? [`${counted(sum.count, 'land')} · ${landWords(sum)} · ${countWords(LAND_ENDS, sum.ends)}`,
+    ...(whole ? [] : sum.by_land.map((l) => `${l.key} ${l.title}: ${landWords(l)} · ${LAND_ENDS[l.end]}`))] : []),
+};
+// A hand-back's own tests, which are no land's.
+const RESULTS = { passed: 'passed', failed: 'failed' };
+const HAND_BACKS = {
+  name: 'hand-backs',
+  rows: handBackRows,
+  sum: (rows) => ({ count: rows.length, waited_ms: total(rows.map((r) => r.waited_ms)), tested_ms: total(rows.map((r) => r.tested_ms ?? 0)),
+    results: countsOf(RESULTS, rows.map((r) => r.result)), unfinished: rows.filter((r) => r.tested_ms === null).length }),
+  lines: (sum) => (sum.count ? [[counted(sum.count, 'test run'), `${ranFor(sum.waited_ms)} waiting to test`, `${ranFor(sum.tested_ms)} testing`,
+    [countWords(RESULTS, sum.results), sum.unfinished ? `${sum.unfinished} unfinished` : ''].filter(Boolean).join(', ')].join(' · ')] : []),
+};
+
 // [The page records its jumps, slow taps and freezes](../docs/adr/2026-12-18-2245-the-page-records-its-jumps-slow-taps-and-freezes.md)
 // By kind, page (with the sheet open on it) and device, the most frequent first, each with its largest event whole.
 const JANK_KINDS = { jump: ['jump', 'px'], tap: ['slow tap', 'ms'], freeze: ['freeze', 'ms'] };
@@ -103,7 +140,7 @@ const JANK = {
   ] : []),
 };
 
-const FIGURES = [TASKS, RUNS, ORCHESTRATOR];
+const FIGURES = [TASKS, LANDS, HAND_BACKS, RUNS, ORCHESTRATOR];
 // What the hub keeps of the owner's devices, on no board: rows(since) reads it from that local day on.
 const DEVICE_FIGURES = [JANK];
 

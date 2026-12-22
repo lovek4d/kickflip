@@ -1,7 +1,7 @@
 // [A card holds one land state](../docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dropLand, endTry, LAND_STATES, landAsWritten, moveLand, readLand, startTry, WAITING } from './land-state.mjs';
+import { dropLand, endTimes, endTry, endWait, LAND_ENDS, LAND_STATES, landAsWritten, moveLand, readLand, startTry, startWait, WAITING } from './land-state.mjs';
 
 // The fields each state is written with.
 const FIELDS = { landing: { run: { pid: 7 } }, fixing: { from: 'land', reason: 'tests failed' }, failed: { reason: 'tests failed' }, unpushed: { base: 'main', error: 'rejected' }, landed: { sha: 'abc1234' } };
@@ -27,7 +27,9 @@ test('a land moves only where its state allows, keeps only its new fields, and a
       const item = held(from);
       if (LAND_STATES[from].to.includes(to)) {
         moveLand(item, to, FIELDS[to]);
-        assert.deepEqual({ ...item.land, since: null }, { state: to, since: null, ...FIELDS[to] });
+        const { times, ...land } = item.land;
+        assert.deepEqual({ ...land, since: null }, { state: to, since: null, ...FIELDS[to] });
+        assert.deepEqual(times, to === 'landing' ? [{ asked: land.since }] : undefined);
         assert.ok(Date.parse(item.land.since) > Date.parse('2026-12-18T10:00:00.000Z'));
       } else {
         assert.throws(() => moveLand(item, to, FIELDS[to]), new Error(`the land of A1 can't move from ${from} to ${to}`));
@@ -43,7 +45,12 @@ test('a land moves only where its state allows, keeps only its new fields, and a
 test('a land keeps each test run as a try with why it ran, and its card says so from the second on, while it runs', () => {
   const item = held('landing');
   const words = () => LAND_STATES.landing.card(item.land);
-  const newest = () => { const { at, ...rest } = item.land.tries.at(-1); assert.ok(Date.parse(at)); return rest; };
+  const newest = () => {
+    const { at, ended, ...rest } = item.land.tries.at(-1);
+    assert.ok(Date.parse(at));
+    assert.equal(ended >= at, Boolean(rest.result), 'a try with a result has its end');
+    return rest;
+  };
   assert.equal(words(), 'Landing');
   startTry(item, null);
   assert.deepEqual([newest(), words()], [{ why: 'first' }, 'Landing']);
@@ -80,6 +87,44 @@ test('the tries outlast every move of their land, and a landed or dropped land l
   assert.equal(item.land.tries, undefined);
 });
 
+// [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
+test('each landing starts new times, a move ends the ones that run as stopped, and an end once said stays', () => {
+  const item = { id: 'A1' };
+  const ends = () => item.land.times.map((t) => t.end);
+  moveLand(item, 'landing', FIELDS.landing);
+  startWait(item);
+  assert.equal(item.land.times[0].waits[0].to, undefined);
+  endWait(item);
+  assert.ok(item.land.times[0].waits[0].to >= item.land.times[0].waits[0].from);
+  assert.deepEqual(ends(), [undefined]);
+  endTimes(item, 'tests-failed');
+  const { ended } = item.land.times[0];
+  assert.ok(ended >= item.land.times[0].asked);
+  moveLand(item, 'fixing', FIELDS.fixing);
+  assert.deepEqual([ends(), item.land.times[0].ended], [['tests-failed'], ended]);
+  moveLand(item, 'landing', FIELDS.landing);
+  moveLand(item, 'landing', FIELDS.landing);
+  assert.deepEqual(ends(), ['tests-failed', 'stopped', undefined], 'a land whose process died is stopped by the next');
+  endTimes(item, 'landed');
+  assert.ok(ends().every((end) => LAND_ENDS[end]));
+});
+
+test('the times and tries of a landed or dropped land stay on the card for good, apart from the next land', () => {
+  const item = { id: 'A1' };
+  dropLand(item);
+  assert.equal(item.past_lands, undefined, 'a card with no land has none to keep');
+  moveLand(item, 'landing', FIELDS.landing);
+  startTry(item, null);
+  endTry(item, 'passed');
+  endTimes(item, 'landed');
+  moveLand(item, 'landed', FIELDS.landed);
+  const { times, tries } = item.land;
+  moveLand(item, 'landing', FIELDS.landing);
+  assert.deepEqual([item.past_lands, item.land.times.length, item.land.tries], [[{ times, tries }], 1, undefined]);
+  dropLand(item);
+  assert.deepEqual([item.land, item.past_lands.length, item.past_lands[1].times[0].end], [undefined, 2, 'stopped']);
+});
+
 test('a card with no land reads as none, and a state the table lacks as failed with that reason', () => {
   assert.equal(readLand({}), null);
   const unknown = { id: 'A1', land: { state: 'parked', since: '2026-12-18T10:00:00.000Z' } };
@@ -88,7 +133,7 @@ test('a card with no land reads as none, and a state the table lacks as failed w
   moveLand(unknown, 'landing', FIELDS.landing);
   assert.equal(unknown.land.state, 'landing', 'it lands as a failed one does');
   dropLand(unknown);
-  assert.deepEqual(unknown, { id: 'A1' });
+  assert.equal(unknown.land, undefined);
 });
 
 test("a card's own write leaves its land landed, waiting for the owner's Merge, or gone", () => {

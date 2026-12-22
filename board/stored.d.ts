@@ -35,11 +35,37 @@ export interface Land {
   sha?: string;
   /** any state: the land's test runs in order, kept through each move; none before the first */
   tries?: LandTry[];
+  /** any state: each time the build landed or tried to, in order, kept through each move as the tries are */
+  times?: LandTimes[];
+}
+
+// One run of a card's land from its start to its end (land-state.mjs moveLand, endTimes). Its test runs are the land's
+// tries that started in between.
+export interface LandTimes {
+  asked: string;
+  /** each wait for a test turn and a host that isn't busy, before a test run; no to while it waits, or once it stopped waiting */
+  waits?: { from: string; to?: string }[];
+  /** when the commit was on the base branch, or the land stopped short of it; none while it runs */
+  ended?: string;
+  /** how it ended, one of LAND_ENDS */
+  end?: string;
+}
+
+// A test run of a build before it is handed back (finish.mjs testHandBack), which is no land's.
+export interface HandBackTests {
+  asked: string;
+  /** when its tests started, its wait over */
+  at: string;
+  /** none while it runs or once it was stopped, and so is result: passed or failed */
+  ended?: string;
+  result?: string;
 }
 
 // One test run of a land (land-state.mjs startTry, endTry).
 export interface LandTry {
   at: string;
+  /** when it passed or failed; none on one stored before ends were kept */
+  ended?: string;
   /** first; base-moved (since the last try passed); tests-failed; stopped (the last try never ended); or build-changed */
   why: string;
   /** base-moved: the base branch that moved */
@@ -121,6 +147,10 @@ export interface Item {
   landed_sha?: string;
   nothing_landed_at?: string;
   land?: Land;
+  /** the times and tries of each land it had before the one it has, oldest first, kept for good (land-state.mjs) */
+  past_lands?: Pick<Land, 'times' | 'tries'>[];
+  /** the test runs of its hand-backs, oldest first, kept for good */
+  hand_back_tests?: HandBackTests[];
   held?: boolean;
   held_at?: string;
   filed_held?: boolean;

@@ -84,6 +84,7 @@ test("a call recorded while a land's tests run holds the land, a question naming
   const { done } = await built({ during: 'Question: keep the old name?', kind: 'question' });
   await handedBack(await done(), "Answer the builder's questions");
   assert.deepEqual([git(repo, 'rev-parse', 'main'), testRuns()], [main, 1]);
+  assert.deepEqual(itemOf().past_lands.map((l) => [l.times.map((t) => t.end), l.tries.length]), [[['handed-back'], 1]], 'its land and its try stay on the card');
 });
 
 test("a call recorded while a land's tests run is still owed its check when they fail on main too", async (t) => {

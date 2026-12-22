@@ -104,8 +104,8 @@ export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, a
   say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);
 }
 
-// A land of no card, which keeps no tries.
-const NO_TRIES = { start: (_moved, _commits) => {}, end: (_result) => {}, landed: (_commit) => {} };
+// A land of no card, which keeps no tries and no times.
+const NO_TRIES = { waits: () => {}, ready: () => {}, start: (_moved, _commits) => {}, end: (_result) => {}, landed: (_commit) => {} };
 
 // A land's checks that change nothing and run no test, which a build made ready to land passes first (finish.mjs
 // checkReady). → the branch's tip when an earlier land tested it and fast-forwarded base to it, else null
@@ -228,7 +228,9 @@ function onBase(repo, base) {
 // what keeps its fast-forward and another land's apart. Such a land, or a commit made by hand, can still move base under
 // a land that is testing, which then tests again at once, in its own turn. A hold gives the turn up once the tests pass.
 // onTestWait(card) names the run a land waits for; onTurn and onTestTurn run once its wait for the land lock or a test
-// turn ends, when it had one, whether it got its turn or its land stopped.
+// turn ends, when it had one, whether it got its turn or its land stopped. tries is told when the land starts to wait to
+// test (waits) and when nothing is left to wait for (ready): the turn and the host before its first run, the host alone
+// before a retest.
 /** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, found?: any, tries?: any, push?: any}} [opts] */
 export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, wait, sync = () => {}, queue = {}, ...opts } = {}) {
   const { say = console.log, report, tries = NO_TRIES } = opts;
@@ -254,14 +256,17 @@ export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWai
       if (landed) return landed;
     }
   }
+  await tries.waits();
   return testTurn(card, async () => {
     for (;;) {
       await untilHostEases({ say, report, wait, bumped: Boolean(queue.first) });
+      await tries.ready();
       const prepared = prepareLand(tree, opts);
       await testPrepared(tree, prepared, opts);
       if (hold) return;
       const landed = await moveBase(prepared.head);
       if (landed) return landed;
+      await tries.waits();
     }
   }, { say, report, onWait: onTestWait, onTurn: onTestTurn, asked, ...queue });
 }

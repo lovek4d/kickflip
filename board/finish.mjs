@@ -39,7 +39,7 @@ import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
 import { landingAlone } from './land-marker.mjs';
-import { landTo, landTries, settleLand } from './land-moves.mjs';
+import { landTo, landTries, settleLand, startHandBackTests } from './land-moves.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
@@ -92,16 +92,26 @@ export async function testHandBack(site, key) {
   const whole = rebasing || fs.existsSync(scriptFileOf(site, 'test', tree.path));
   const runTests = whole ? await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }) : repoRun({ site, base: on, nodeRun: checksRun(on) });
   const ask = await askOf(site, key);
+  const asked = new Date().toISOString();
   const run = async () => {
     await untilHostEases({ report, bumped: Boolean(ask.first) });
     if (whole && !remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
     // The base's commit under the branch, where main's failures are rerun however the base moves meanwhile
     // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
     const testedOn = git(tree.path, 'merge-base', 'HEAD', on).out;
-    return passTests(tree.path, {
-      runTests, outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
-      report, onBaseRun: (files) => failingOnBase(tree.repo, testedOn, files),
-    });
+    // [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
+    const ended = await startHandBackTests(site, key, asked);
+    try {
+      const answer = await passTests(tree.path, {
+        runTests, outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
+        report, onBaseRun: (files) => failingOnBase(tree.repo, testedOn, files),
+      });
+      await ended('passed');
+      return answer;
+    } catch (e) {
+      await ended('failed');
+      throw e;
+    }
   };
   let failing;
   const passed = await (whole ? testTurn(await cardName(site, key), run, { report, ...ask, check: true }) : run()).catch((e) => {
@@ -197,10 +207,21 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, lastCheck })), { merge });
+  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, lastCheck })
+    .catch(async (e) => { await landTries(site, key).over(landEndOf(e)); throw e; });
+  const ran = await landingAlone(ref, () => refusable(landing), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
   return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onWait, onTurn, merge, title, resume, news });
+}
+
+// How a land that threw e ended (land-state.mjs LAND_ENDS), by the marks its refusal carries.
+function landEndOf(e) {
+  if (e.lateCalls) return 'handed-back';
+  if (e.nothingToLand) return 'nothing';
+  if (e.pushFailed) return 'unpushed';
+  if (e.refusal) return { tests: 'tests-failed', conflicts: 'conflicts' }[e.refusal];
+  return e instanceof BoardError ? 'refused' : 'crashed';
 }
 
 // A verified build whose branch has nothing to land: its builders close, its worktree stays, and the card waits In
@@ -334,24 +355,27 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const queue = await askOf(site, key);
   const report = await testReport(site, key, { phase: 'landing' });
   const testWaits = waitLines(site, key, 'test-waiting');
+  const tries = landTries(site, key);
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
   const permissions = go ? await readPermissions(tree.lands.dir, site) : null;
   const push = (commit) => { if (permissions.pushMain) pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries: landTries(site, key), push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); if (remote) syncBase(tree.lands, base); } });
+    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); if (remote) syncBase(tree.lands, base); } });
   } catch (e) {
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
     if (!e.failsOnBase) throw e;
     // The wait stamps the build verified, which a call nobody checked must not pass under.
     await lastCheck();
+    await tries.over('base-fails');
     return waitOnMainFix(site, key, { files: e.failsOnBase, log: e.log, base, text });
   } finally {
     await testWaits.over();
   }
   if (!go) {
     await lastCheck();
+    await tries.over('held');
     const set = await setItem(site, key, { mergeReady: tree.branch, ownerStep, check });
     await appendMessage(site, key, { text });
     return { said: 'verified; waits for your Merge', lines: set.lines };
