@@ -1,5 +1,8 @@
 # A review and its inline comments are one wait
 
+Amended by [Each inline comment of a review is answered in its own thread](2026-12-22-1201-each-inline-comment-of-a-review-is-answered-in-its-own-thread.md):
+a review's inline comments are answered one at a time, and it clears with the last.
+
 The orchestrator's waits panel showed a Codex review three times: the review, whose body is only boilerplate, as an
 empty quote, and each of its two inline comments as its own `pr-comment` wait. A task's builder told to answer the
 review after its push left the wait ageing red on the orchestrator, and a stale review the orchestrator had already
@@ -7,14 +10,14 @@ answered (posted why, pinged the code owners) stayed red with nothing left for i
 
 - **One wait per review.** GitHub names the review each inline comment belongs to (`pullRequestReview` in the hub's
   GraphQL check, `pull_request_review_id` in REST). The hub's poll (`hub/github.mjs` `recordOnCard`) folds a review's
-  inline comments into the review's one queued entry as `findings` [{id, url, in_reply_to?}]; they no longer queue on
-  their own. A review with findings queues whatever its body; one with no body and no finding still never does.
+  inline comments into the review's one queued entry as `findings` [{id, url, in_reply_to?, words?, path?, line?}]; they
+  no longer queue on their own. A review with findings queues whatever its body; one with no body and no finding still never does.
 - **Boilerplate reads as nothing.** A review body stripped of a bot's wrapping (a Codex Review heading, its "automated
   review suggestions" and "Reviewed commit" lines, a `<details>` block, an HTML comment) that leaves nothing is empty:
   no thread line, and the wait's words are its first finding's title (its first line with words, badges and emphasis
   gone), else "Codex review: N findings" ("Review: N findings" for anyone else).
-- **Answering it.** The review clears whole by `pr comment --answers <review>`, `pr skip` or `pr fixed` on the review's
-  id, or by `pr reply` in any of its findings' threads (`board/pr-waits.mjs` `inThread`).
+- **Answering it.** The review clears whole by `pr comment --answers <review>` or `pr skip` on the review's id; `pr
+  reply`, `pr fixed` and `pr skip` take its inline comments off one at a time.
 - **Handed to the builder.** `builder resume` to a running builder writes its `builder-told` line; each PR comment
   queued before that line is the builder's to answer: its wait reads "The builder answers after its push" and is in
   another's hands (owed null, grey, waking nobody) until a build on the card is done after the line, then owed from that

@@ -303,12 +303,13 @@ test('a review and its inline comments queue as one wait, a boilerplate body rea
   ]);
   assert.deepEqual((await board.poll()).failed, []);
   const queued = () => board.wave().items[0].pr_comments;
-  const findings = (...ids) => ids.map((id) => ({ id, url: url(`discussion_r${id}`) }));
+  // Each keeps where it was written and its title, which the wait names it by.
+  const found = (id, words) => ({ id, url: url(`discussion_r${id}`), path: 'a.mjs', line: id, ...(words ? { words } : {}) });
   const once = [
-    { id: 60, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:00:00Z', who: codex, words: 'Keep the cursor before the queue', url: url('pullrequestreview-60'), findings: findings(61, 62), bot: true },
-    { id: 70, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:10:00Z', who: 'bea', words: 'Two nits, kickflip.', url: url('pullrequestreview-70'), findings: findings(71), kickflip: true },
+    { id: 60, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:00:00Z', who: codex, words: 'Keep the cursor before the queue', url: url('pullrequestreview-60'), findings: [found(61, 'Keep the cursor before the queue'), found(62, 'Clear the wait on merge')], bot: true },
+    { id: 70, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:10:00Z', who: 'bea', words: 'Two nits, kickflip.', url: url('pullrequestreview-70'), findings: [found(71, 'Rename it.')], kickflip: true },
     // No finding with words to title it.
-    { id: 80, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:20:00Z', who: codex, words: 'Codex review: 2 findings', url: url('pullrequestreview-80'), findings: findings(81, 82), bot: true },
+    { id: 80, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:20:00Z', who: codex, words: 'Codex review: 2 findings', url: url('pullrequestreview-80'), findings: [found(81), found(82)], bot: true },
   ];
   assert.deepEqual(queued(), once, 'a boilerplate review with no finding asks nothing');
   assert.deepEqual(board.thread('q/A1').map((l) => l.text), [finding('Keep the cursor before the queue'), finding('Clear the wait on merge'), 'Rename it.', 'Two nits, kickflip.', '![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)'],

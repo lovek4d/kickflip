@@ -320,13 +320,19 @@ function lineText(event) {
 // bot marks Codex's, the only bot whose comments reach a card.
 const waitsOnUs = (e, findings) => findings.length > 0 || (Boolean(saidIn(e)) && !(e.kind === 'review' && e.state === 'APPROVED'));
 const WORDS = 120;
+// One inline comment of a review as the wait keeps it: what pr fixed, pr skip and pr reply answer it by, and the title,
+// file and line its wait names it with.
+function finding(f) {
+  const words = titleOf(f.body);
+  return { id: f.id, url: f.url, ...(f.in_reply_to ? { in_reply_to: f.in_reply_to } : {}), ...(words ? { words } : {}), ...(f.path ? { path: f.path } : {}), ...(f.line ? { line: f.line } : {}) };
+}
 function queued(e, findings, { who, link, p }) {
   const titled = findings.map((f) => titleOf(f.body)).find(Boolean);
   const count = `${e.who === 'codex' ? 'Codex review' : 'Review'}: ${findings.length} finding${findings.length === 1 ? '' : 's'}`;
   const said = (saidIn(e) || titled || count).replace(/\s+/g, ' ').trim();
   const words = said.length > WORDS ? `${said.slice(0, WORDS - 1).trimEnd()}…` : said;
   return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who: who === 'love' ? 'You' : who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}),
-    ...(findings.length ? { findings: findings.map((f) => ({ id: f.id, url: f.url, ...(f.in_reply_to ? { in_reply_to: f.in_reply_to } : {}) })) } : {}),
+    ...(findings.length ? { findings: findings.map(finding) } : {}),
     ...([e, ...findings].some((x) => namesKickflip(x.body)) ? { kickflip: true } : {}), ...(e.who === 'codex' ? { bot: true } : {}) };
 }
 

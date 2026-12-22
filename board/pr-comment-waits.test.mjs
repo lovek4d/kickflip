@@ -63,19 +63,79 @@ test("builder resume to a running builder hands it the PR comments waiting then,
   assert.match(done[0].next, /^Handle Ann's comment/);
 });
 
-// A review's inline findings wait in its one wait, and a reply in a finding's thread answers it.
-test("a folded review's wait names its findings, and pr reply in a finding's thread clears it", async () => {
-  const review = { id: 60, kind: 'review', repo: 'o/r', pr: 53, at: t(11), who: 'chatgpt-codex-connector[bot]', words: 'Keep the cursor before the queue', url: url('pullrequestreview-60'),
-    findings: [{ id: 61, url: url('discussion_r61') }, { id: 62, url: url('discussion_r62') }], kickflip: true };
-  const [wait] = orchestratorWaits(built([card({ pr_comments: [review] })]));
-  assert.equal(wait.next, 'Handle chatgpt-codex-connector[bot]\'s review and its 2 inline findings on PR #53, which names kickflip: answer it where it was written with pr comment 53 --answers 60 --body "<answer>", or act on it and pr skip w/A1 60 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 60 --verb removed|fixed|added --commit <sha>');
-  const { cli, waiting } = cqBoard();
+// A review's inline comments wait in its one wait, each answered in its own thread. 63 replies in the thread 40 opened,
+// and 61 was queued before findings kept their words and place.
+const review = { id: 60, kind: 'review', repo: 'o/r', pr: 53, at: t(11), who: 'bea', words: 'Looks good, see the comments, kickflip.', url: url('pullrequestreview-60'),
+  findings: [{ id: 61, url: url('discussion_r61') }, { id: 62, url: url('discussion_r62'), words: 'Add a log link', path: 'a.mjs', line: 3 },
+    { id: 63, url: url('discussion_r63'), words: 'Rename it', path: 'b.mjs', in_reply_to: 40 }], kickflip: true };
+// cqBoard with comments as what waits on A1, and its queue as ids with each review's inline comments.
+function reviewBoard(...comments) {
+  const board = cqBoard();
   const items = read(site('cq', 'data', 'items.json'));
-  items.items[0].pr_comments = [review];
+  items.items[0].pr_comments = comments;
   write(site('cq', 'data', 'items.json'), items);
-  const reply = await cli('pr', 'reply', '53', '62', '--body', 'Moved it.');
+  const left = () => (read(site('cq', 'data', 'items.json')).items[0].pr_comments || []).map((c) => (c.findings ? [c.id, c.findings.map((f) => f.id)] : c.id));
+  writePRCommits(board.dir, 53, [{ sha: SHA }]);
+  return { ...board, left, fixed: (id) => board.cli('pr', 'fixed', 'cq/A1', id, '--verb', 'fixed', '--commit', SHA) };
+}
+const replies = (thread) => `repos/o/r/pulls/53/comments/${thread}/replies`;
+
+test("a review's wait lists each inline comment with its id, words and place, and how to answer it in its thread", () => {
+  const [wait] = orchestratorWaits(built([card({ pr_comments: [review] })]));
+  assert.equal(wait.next, 'Handle bea\'s review and its 3 inline comments on PR #53, which names kickflip: answer each in its own thread. '
+    + '61: pr reply 53 61 --body "<answer>". 62 (a.mjs:3) "Add a log link": pr reply 53 62 --body "<answer>". 63 (b.mjs) "Rename it": pr reply 53 40 --body "<answer>". '
+    + 'Or act on one and pr skip w/A1 <its id> --why "<what you did>"; a pushed fix ends one with pr fixed w/A1 <its id> --verb removed|fixed|added --commit <sha>; '
+    + 'the review\'s own words are answered with pr comment 53 --answers 60 --body "<answer>", which ends the whole review');
+  const [plain] = orchestratorWaits(built([card({ pr_comments: [{ ...review, kickflip: undefined, findings: [review.findings[1]] }] })]));
+  assert.equal(plain.next, 'Handle bea\'s review and its 1 inline comment on PR #53: 62 (a.mjs:3) "Add a log link". '
+    + 'For each, act on it (a fix, a question for the owner, or nothing), then pr skip w/A1 <its id> --why "<what you did>", or, when it wants the owner\'s answer, item recommend w/A1 60 --text "<the reply you recommend>"; '
+    + 'a pushed fix ends one with pr fixed w/A1 <its id> --verb removed|fixed|added --commit <sha>; it names no kickflip, so nothing posts back to it');
+});
+
+test('each inline comment of a review is fixed or skipped in its own thread, and the review clears with the last one', async () => {
+  const { fixed, cli, left, thread, bodies } = reviewBoard(review);
+  const whole = await fixed('60');
+  assert.equal(whole.code, 1);
+  assert.match(whole.err, /review 60 has 3 inline comments, each answered in its own thread: pr fixed takes one of 61, 62, 63/);
+  assert.deepEqual(bodies(), []);
+  const first = await fixed('62');
+  assert.equal(first.code, 0, first.err);
+  assert.equal(first.out, `posted on PR #53: https://github.com/o/r/pulls/53/comments/62/replies\nfixed bea's PR comment 62 on cq/A1\n`);
+  assert.deepEqual(left(), [[60, [61, 63]]]);
+  assert.equal((await fixed('62')).code, 1, 'one already answered is not waiting');
+  // The same commit fixed this one too: a line in its thread, which GitHub names by its first comment.
+  assert.equal((await fixed('63')).code, 0);
+  assert.deepEqual(left(), [[60, [61]]]);
+  assert.equal((await cli('pr', 'skip', 'cq/A1', '61', '--why', 'Agreed')).code, 0);
+  assert.deepEqual(left(), []);
+  assert.deepEqual(bodies().map(([endpoint]) => endpoint), [replies(62), replies(40)]);
+  assert.deepEqual(thread().map(([line, , link]) => [line, link]), [
+    ['pr-comment-fixed', 'https://github.com/o/r/pulls/53/comments/62/replies'],
+    ['pr-comment-fixed', 'https://github.com/o/r/pulls/53/comments/40/replies'],
+    ['pr-comment-skipped', url('discussion_r61')],
+  ]);
+});
+
+test('a review with one inline comment left is fixed by its own id, in that comment\'s thread', async () => {
+  const one = { ...review, findings: [review.findings[2]] };
+  for (const id of ['60', '63']) {
+    const { fixed, left, bodies } = reviewBoard(one);
+    const before = bodies().length;
+    const r = await fixed(id);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(bodies().slice(before).map(([endpoint]) => endpoint), [replies(40)]);
+    assert.deepEqual(left(), []);
+  }
+});
+
+test("pr reply in one inline comment's thread answers that one alone, and pr skip by the review's id ends it whole", async () => {
+  const { cli, left } = reviewBoard(review);
+  const reply = await cli('pr', 'reply', '53', '40', '--body', 'Renamed.');
   assert.equal(reply.code, 0, reply.err);
-  assert.deepEqual(waiting(), []);
+  assert.match(reply.out, /answered bea's PR comment 63 on cq\/A1/);
+  assert.deepEqual(left(), [[60, [61, 62]]]);
+  assert.equal((await cli('pr', 'skip', 'cq/A1', '60', '--why', 'Done')).code, 0);
+  assert.deepEqual(left(), []);
 });
 
 // The board "cq" on o/r with card A1 holding queued, and gh faked with the board's github-login's token.
@@ -194,16 +254,20 @@ test('pr fixed posts only "🛹 <verb> in <commit>" where the comment was writte
   const inline = await cli('pr', 'fixed', 'cq/A1', '31', '--verb', 'fixed', '--commit', 'abc1234');
   assert.equal(inline.code, 0, inline.err);
   assert.equal(inline.out, "posted on PR #53: https://github.com/o/r/pulls/53/comments/30/replies\nfixed Ann's PR comment 31 on cq/A1\n");
-  // A comment naming no kickflip takes the fixed line too, in the PR's conversation.
+  // A comment naming no kickflip takes the fixed line too. GitHub has no threads in the PR's conversation, so there the
+  // verb links the comment the line answers, a plain comment or a review with only a body.
   assert.equal((await cli('pr', 'fixed', 'cq/A1', '5', '--verb', 'removed', '--commit', SHA)).code, 0);
+  assert.equal((await cli('pr', 'fixed', 'cq/A1', '23', '--verb', 'added', '--commit', SHA)).code, 0);
   assert.deepEqual(bodies(), [
     ['repos/o/r/pulls/53/comments/30/replies', `body=🛹 fixed in ${link}\n\n<!-- claude-bridge -->`],
-    ['repos/o/r/issues/53/comments', `body=🛹 removed in ${link}\n\n<!-- claude-bridge -->`],
+    ['repos/o/r/issues/53/comments', `body=🛹 [removed](${url('issuecomment-5')}) in ${link}\n\n<!-- claude-bridge -->`],
+    ['repos/o/r/issues/53/comments', `body=🛹 [added](${url('pullrequestreview-23')}) in ${link}\n\n<!-- claude-bridge -->`],
   ]);
-  assert.deepEqual(waiting(), [23, 2]);
+  assert.deepEqual(waiting(), [2]);
   assert.deepEqual(thread(), [
     ['pr-comment-fixed', 'Fixed the PR comment from Ann: fixed in abc1234', 'https://github.com/o/r/pulls/53/comments/30/replies'],
     ['pr-comment-fixed', 'Fixed the PR comment from Ann: removed in abc1234', 'https://github.com/o/r/issues/53/comments'],
+    ['pr-comment-fixed', 'Fixed the PR comment from bea: added in abc1234', 'https://github.com/o/r/issues/53/comments'],
   ]);
 });
 

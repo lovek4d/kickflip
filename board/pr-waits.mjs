@@ -14,19 +14,36 @@ export const RECOMMEND = (key, id) => `, or, when it wants the owner's answer, i
 export const PR_COMMENT = 'pr-comment';
 export const PR_NOUNS = { issue_comment: 'comment', review: 'review', review_comment: 'inline comment' };
 
-// Whether queued comment c is answered by a reply in inline thread replyTo: an inline comment of that thread, or a
-// review one of whose inline comments (findings) is in it
-// ([A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)).
-export const inThread = (c, replyTo) => (c.kind === 'review_comment' ? [c] : c.findings || []).some((f) => [f.id, f.in_reply_to].map(String).includes(String(replyTo)));
+// The thread a reply to inline comment c goes in, which GitHub names by its first comment.
+export const threadOf = (c) => String(c.in_reply_to ?? c.id);
+// Whether inline comment c, queued itself or one of a review's (findings), is answered by a reply in thread replyTo.
+export const inThread = (c, replyTo) => [c.id, c.in_reply_to].map(String).includes(String(replyTo));
+
+// [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md)
+const FIXED_FLAGS = '--verb removed|fixed|added --commit <sha>';
+
+// [Each inline comment of a review is answered in its own thread](../docs/adr/2026-12-22-1201-each-inline-comment-of-a-review-is-answered-in-its-own-thread.md):
+// a review's wait lists the inline comments it still holds, each ended by its own id.
+function REVIEW_NEXT(c, it, ref, on) {
+  const { findings } = c;
+  const comment = `${c.who}'s ${PR_NOUNS[c.kind]} and its ${findings.length} inline comment${findings.length === 1 ? '' : 's'} ${on}`;
+  const named = (f) => `${f.id}${f.path ? ` (${f.path}${f.line ? `:${f.line}` : ''})` : ''}${f.words ? ` "${f.words}"` : ''}`;
+  const skip = `pr skip ${it.key} <its id> --why "<what you did>"`;
+  const fixed = `a pushed fix ends one with pr fixed ${it.key} <its id> ${FIXED_FLAGS}`;
+  if (!c.kickflip) return `Handle ${comment}: ${findings.map(named).join('. ')}. For each, ${HANDLE}, then ${skip}${RECOMMEND(it.key, c.id)}; ${fixed}; ${UNNAMED}`;
+  const replies = findings.map((f) => `${named(f)}: pr reply ${ref} ${threadOf(f)} --body "<answer>"`).join('. ');
+  return `Handle ${comment}, which names kickflip: answer each in its own thread. ${replies}. Or act on one and ${skip}; ${fixed}; `
+    + `the review's own words are answered with pr comment ${ref} --answers ${c.id} --body "<answer>", which ends the whole review`;
+}
 
 function PR_COMMENT_NEXT(c, it) {
   const ref = c.repo === it.repo ? `${c.pr}` : `${c.repo}#${c.pr}`;
-  const answer = c.kind === 'review_comment' ? `pr reply ${ref} ${c.in_reply_to ?? c.id}` : `pr comment ${ref} --answers ${c.id}`;
-  const findings = c.findings?.length ? ` and its ${c.findings.length} inline finding${c.findings.length === 1 ? '' : 's'}` : '';
-  const comment = `${c.who}'s ${PR_NOUNS[c.kind]}${findings} on PR ${c.repo === it.repo ? '#' : ''}${ref}`;
+  const on = `on PR ${c.repo === it.repo ? '#' : ''}${ref}`;
+  if (c.findings?.length) return REVIEW_NEXT(c, it, ref, on);
+  const answer = c.kind === 'review_comment' ? `pr reply ${ref} ${threadOf(c)}` : `pr comment ${ref} --answers ${c.id}`;
+  const comment = `${c.who}'s ${PR_NOUNS[c.kind]} ${on}`;
   const skip = `pr skip ${it.key} ${c.id} --why "<what you did>"`;
-  // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md)
-  const fixed = `a pushed fix ends it with pr fixed ${it.key} ${c.id} --verb removed|fixed|added --commit <sha>`;
+  const fixed = `a pushed fix ends it with pr fixed ${it.key} ${c.id} ${FIXED_FLAGS}`;
   return c.kickflip ? `Handle ${comment}, which names kickflip: answer it where it was written with ${answer} --body "<answer>", or act on it and ${skip}; ${fixed}`
     : `Handle ${comment}: ${HANDLE}, then ${skip}${RECOMMEND(it.key, c.id)}; ${fixed}; ${UNNAMED}`;
 }

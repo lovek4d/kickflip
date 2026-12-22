@@ -24,7 +24,7 @@ export const TOOLS = {
     },
     required: ['pr', 'body'],
   }),
-  pr_reply: tool('pr reply', "Replies in a review comment's thread on a PR, as pr_comment posts, and clears that waiting inline comment and the replies in its thread. Refused unless a comment waiting in that thread names kickflip. Prints the post's url.", {
+  pr_reply: tool('pr reply', "Replies in a review comment's thread on a PR, as pr_comment posts, and clears that waiting inline comment and the replies in its thread, a review\'s one at a time. Refused unless a comment waiting in that thread names kickflip. Prints the post's url.", {
     args: ['pr', 'comment'],
     properties: {
       pr: TEXT("the PR: a number in the board's repo or owner/repo#<n>"),
@@ -38,7 +38,7 @@ export const TOOLS = {
     properties: { pr: TEXT("the PR: a number in the board's repo or owner/repo#<n>"), file: PATH('the whole new description, markdown'), force: FLAG('take a body under half the current length') },
     required: ['pr', 'file'],
   }),
-  pr_fixed: tool('pr fixed', 'Posts "🛹 <verb> in <commit>" on a waiting PR comment, anyone\'s, that a pushed commit fixed, where it was written, and clears its wait. No other words. Refuses a verb other than removed, fixed or added and a commit not on the PR\'s branch.', {
+  pr_fixed: tool('pr fixed', 'Posts "🛹 <verb> in <commit>" on a waiting PR comment, anyone\'s, that a pushed commit fixed, where it was written, and clears its wait. A review\'s inline comment takes it in its thread, by its own id. No other words. Refuses a verb other than removed, fixed or added and a commit not on the PR\'s branch.', {
     args: ['key', 'comment'],
     properties: { key: KEY, comment: TEXT('the comment\'s id'), verb: { type: 'string', enum: ['removed', 'fixed', 'added'], description: 'what the commit did for the comment' }, commit: TEXT('the commit\'s sha, on the PR\'s branch') },
     required: ['key', 'comment', 'verb', 'commit'],

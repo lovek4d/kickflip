@@ -1,7 +1,7 @@
 // A task's PR comments: the report of a PR, the words Claude posts on one (`pr comment`, `pr reply`, `pr fixed`,
 // `pr rereview`), and the queue of comments waiting on a card until answered or skipped (`pr skip`).
 import { fail, needSite, text } from './checks.mjs';
-import { PR_NOUNS, inThread } from './pr-waits.mjs';
+import { PR_NOUNS, inThread, threadOf } from './pr-waits.mjs';
 import { itemSources, boardConfig, readJSON, writeJSON } from './files.mjs';
 import { settingsOf, boardRepoOf } from './settings.mjs';
 import { recordPost } from './outside-posts.mjs';
@@ -26,8 +26,8 @@ export async function prReport(site, key) {
 
 // `pr comment` and `pr reply`: Claude's words on a PR, a number in the board's repo or owner/repo#n in another, posted
 // as the board's github-login with the signature and marker added (hub/pr-report.mjs postToPR), so the next `pr` leaves
-// them out. A reply clears the inline comment it answers, its thread's replies and reviews (inThread); a comment clears the
-// comments and reviews of that PR answers names, each of which must be waiting, refused before anything posts
+// them out. A reply clears the inline comment it answers and its thread's replies, a review's own among them; a comment
+// clears the comments and reviews of that PR answers names, each of which must be waiting, refused before anything posts
 // (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md). Words go back only to a comment naming
 // kickflip, each judged on its own: a reply needs one waiting in its thread, --answers every comment it names, and a
 // comment answering none one waiting on that PR
@@ -47,9 +47,11 @@ export async function postPR(site, pr, { replyTo, body, answers }) {
   const repo = ref.repo || boardRepoOf(needSite(site), {}) || fail(`${command} needs a board on GitHub; this board has no repo there`);
   const name = ref.repo ? pr : `#${pr}`;
   const onPR = (c) => c.repo === repo && c.pr === ref.number;
+  // A reply answers, of a review, only its inline comments in that thread.
+  const inReply = (c) => (c.findings || []).filter((f) => inThread(f, replyTo));
   const answered = replyTo === undefined
     ? (c) => onPR(c) && c.kind !== 'review_comment' && ids.includes(String(c.id))
-    : (c) => onPR(c) && inThread(c, replyTo);
+    : (c) => onPR(c) && (c.kind === 'review_comment' ? inThread(c, replyTo) : inReply(c).length > 0);
   const queue = await waitingComments(site);
   const waiting = queue.filter(({ comment }) => answered(comment));
   const missing = ids.filter((id) => !waiting.some(({ comment }) => String(comment.id) === id));
@@ -70,8 +72,9 @@ export async function postPR(site, pr, { replyTo, body, answers }) {
   for (const key of tasks) await recordPost(site, { ...post, key, link: url });
   const lines = [`posted on PR ${name}: ${url}`];
   for (const { key, comment } of waiting) {
-    await clearPRComment(site, key, comment, 'pr-comment-answered', { who: comment.who }, url);
-    lines.push(`answered ${comment.who}'s PR comment ${comment.id} on ${key}`);
+    const findings = replyTo !== undefined && comment.findings ? inReply(comment) : undefined;
+    await clearPRComment(site, key, comment, 'pr-comment-answered', { who: comment.who }, url, findings);
+    for (const { id } of findings || [comment]) lines.push(`answered ${comment.who}'s PR comment ${id} on ${key}`);
   }
   return { lines };
 }
@@ -94,47 +97,70 @@ async function waitingComments(site) {
   }
   return out;
 }
-// Takes comment off card key's queue, with the thread line kind saying how it ended, linking link.
-async function clearPRComment(site, key, comment, line, inputs, link) {
+// Takes comment off card key's queue, with the thread line kind saying how it ended, linking link. With findings, some
+// of a review's inline comments, only those come off, and the review with its last one.
+async function clearPRComment(site, key, comment, line, inputs, link, findings) {
   const { source, itemFile, item } = await loadItem(site, key);
-  const kept = prComments(item).filter((c) => !(c.kind === comment.kind && c.id === comment.id));
+  const gone = findings && new Set(findings.map((f) => f.id));
+  const kept = prComments(item).flatMap((c) => {
+    if (c.kind !== comment.kind || c.id !== comment.id) return [c];
+    const left = gone ? c.findings.filter((f) => !gone.has(f.id)) : [];
+    return left.length ? [{ ...c, findings: left }] : [];
+  });
   if (kept.length) item.pr_comments = kept; else delete item.pr_comments;
   await writeJSON(source.file, itemFile);
   await appendStatus(site, key, line, inputs, { link });
 }
+// The comment or review with id waiting on item, or the review holding inline comment id, with that one as finding.
+function waitingOn(item, id) {
+  const comments = prComments(item);
+  const comment = comments.find((c) => String(c.id) === String(id));
+  if (comment) return { comment };
+  for (const review of comments) {
+    const finding = review.findings?.find((f) => String(f.id) === String(id));
+    if (finding) return { comment: review, finding };
+  }
+  return null;
+}
 // `pr skip <task> <comment id> --why`: a comment waiting on the task that needs no answer, taken off its queue with a
-// thread line giving why. → {lines}
+// thread line giving why: one inline comment of a review by its own id, or the review whole by the review's. → {lines}
 export async function skipPRComment(site, key, id, why) {
   needSite(site);
   const reason = text(why, '--why').trim();
-  const comment = prComments((await loadItem(site, key)).item).find((c) => String(c.id) === String(id))
+  const { comment, finding } = waitingOn((await loadItem(site, key)).item, id)
     || fail(`no PR comment ${id} waits on ${key}: pr skip takes the id of a comment its waits name`);
-  await clearPRComment(site, key, comment, 'pr-comment-skipped', { who: comment.who, why: reason }, comment.url);
-  return { lines: [`skipped ${comment.who}'s PR comment ${comment.id} on ${key}`] };
+  await clearPRComment(site, key, comment, 'pr-comment-skipped', { who: comment.who, why: reason }, (finding || comment).url, finding && [finding]);
+  return { lines: [`skipped ${comment.who}'s PR comment ${id} on ${key}`] };
 }
 
 // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md)
 export const FIX_VERBS = ['removed', 'fixed', 'added'];
 // `pr fixed <task> <comment id> --verb <verb> --commit <sha>`: a comment waiting on the task, anyone's, that a pushed
-// commit on its PR's branch fixed. Posts "🛹 <verb> in <commit>" where the comment was written (an inline one in its
-// thread, else the PR's conversation), the commit a link, and nothing else, then clears its wait. → {lines}
+// commit on its PR's branch fixed. Posts "🛹 <verb> in <commit>" where the comment was written, the commit a link, and
+// nothing else, then clears its wait. An inline comment's line goes in its thread, a review's inline comment named by
+// its own id or, when it is the only one left, by the review's; in the PR's conversation, which has no threads, the
+// verb links the comment the line answers. → {lines}
 export async function fixPRComment(site, key, id, { verb, commit }) {
   needSite(site);
   if (!FIX_VERBS.includes(verb)) fail(`--verb is removed, fixed or added, not "${verb}"`);
   if (!/^[0-9a-f]{7,40}$/i.test(commit)) fail(`--commit takes a commit's sha, 7 to 40 hex digits, not "${commit}"`);
   const { itemFile, item } = await loadItem(site, key);
-  const comment = prComments(item).find((c) => String(c.id) === String(id))
+  const { comment, finding } = waitingOn(item, id)
     || fail(`no PR comment ${id} waits on ${key}: pr fixed takes the id of a comment its waits name`);
+  const { findings = [] } = comment;
+  if (!finding && findings.length > 1) fail(`review ${id} has ${findings.length} inline comments, each answered in its own thread: pr fixed takes one of ${findings.map((f) => f.id).join(', ')}`);
+  const inline = finding || findings[0] || (comment.kind === 'review_comment' ? comment : undefined);
   const { repo, pr } = comment;
   const name = repo === boardRepoOf(site, itemFile) ? `#${pr}` : `${repo}#${pr}`;
   const login = settingsOf(await boardConfig(site)).github_login;
   let sha, url;
   try { sha = await commitOnPR({ repo, pr, sha: commit, login }); } catch (e) { fail(e.message); }
   if (!sha) fail(`commit ${commit} is not on PR ${name}'s branch: pr fixed takes a commit pushed to it`);
-  const replyTo = comment.kind === 'review_comment' ? String(comment.in_reply_to ?? comment.id) : undefined;
-  try { url = await postToPR({ repo, pr, replyTo, body: marked(`🛹 ${verb} in ${commitLink({ repo, pr, sha })}`), login }); } catch (e) { fail(e.message); }
-  await clearPRComment(site, key, comment, 'pr-comment-fixed', { who: comment.who, verb, sha: sha.slice(0, 7) }, url);
-  return { lines: [`posted on PR ${name}: ${url}`, `fixed ${comment.who}'s PR comment ${comment.id} on ${key}`] };
+  const replyTo = inline && threadOf(inline);
+  const said = inline ? verb : `[${verb}](${comment.url})`;
+  try { url = await postToPR({ repo, pr, replyTo, body: marked(`🛹 ${said} in ${commitLink({ repo, pr, sha })}`), login }); } catch (e) { fail(e.message); }
+  await clearPRComment(site, key, comment, 'pr-comment-fixed', { who: comment.who, verb, sha: sha.slice(0, 7) }, url, finding && [finding]);
+  return { lines: [`posted on PR ${name}: ${url}`, `fixed ${comment.who}'s PR comment ${id} on ${key}`] };
 }
 
 // `pr rereview <task>`: on each open PR of the task whose head moved past its newest approval (not by the board's
