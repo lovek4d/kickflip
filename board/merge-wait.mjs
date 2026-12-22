@@ -25,7 +25,7 @@ const mergeable = (pr, needsApproval) => !mergeBlockers(pr, { needsApproval }).l
 
 // docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
 export const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0));
-export const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 && !it.mergeReady;
+export const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 && !it.mergeReady && !it.merging;
 
 // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md
 // The reasons of the card's newest Merge refusal while it offers Merge anyway: it was refused only for the owner's

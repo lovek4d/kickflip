@@ -1163,7 +1163,7 @@ test("the owner's reply on a Done ask's card, sent on the card or the ask's old 
   }
 });
 
-test("with auto-merge off an approved, green, clean PR waits on the owner's Merge, reads merging until Claude writes after it, and with it on waits on monitor", () => {
+test("with auto-merge off an approved, green, clean PR waits on the owner's Merge, reads merging while its stored merge runs, and with it on waits on monitor", () => {
   const clean = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
   const card = ({ pr = clean, autoMerge, events = [], threads = {}, item = {} } = {}) => buildBoard({
     fromWaves: false, autoMerge, events, threads, prs: { 'o/r#7': pr },
@@ -1186,12 +1186,15 @@ test("with auto-merge off an approved, green, clean PR waits on the owner's Merg
   assert.deepEqual([doneHeld.lane, doneHeld.ownerBlock], ['done', null]);
   assert.equal(card({ item: { manual_steps: ['Run the backfill'] } }).items[0].action.kind, 'steps');
 
-  const tapped = [{ id: 'm1', ts: '2026-10-29T10:00:00Z', kind: 'card-merge', data: { key: 'w/A1' } }];
-  const merging = card({ events: tapped, threads: { 'w/A1': [{ ts: '2026-10-29T10:01:00Z', who: 'claude', kind: 'status', text: 'Merging' }] } }).items[0];
-  assert.deepEqual([merging.lane, merging.merging, merging.action, merging.next, resolvedByOf(merging.action)], ['review', true, null, 'Merging', null]);
-  const declined = card({ events: tapped, threads: { 'w/A1': [{ ts: '2026-10-29T10:02:00Z', who: 'claude', text: 'Not merged: a commit after the approval changes behaviour' }] } }).items[0];
-  assert.deepEqual([declined.merging, declined.action?.kind], [false, 'merge']);
-  const merged = card({ events: tapped, pr: { ...clean, state: 'MERGED' } }).items[0];
+  // docs/adr/2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md
+  const stored = { merging: { at: '2026-10-29T10:00:00Z', pid: 1 } };
+  const said = { 'w/A1': [{ ts: '2026-10-29T10:02:00Z', who: 'claude', text: 'Still on it' }] };
+  for (const autoMerge of [false, true]) {
+    const merging = card({ autoMerge, item: stored, threads: said }).items[0];
+    assert.deepEqual([merging.lane, merging.merging, merging.action, merging.next, resolvedByOf(merging.action)], ['review', true, null, 'Merging', null], `auto-merge ${autoMerge}`);
+  }
+  assert.equal(card({ item: { ...stored, manual_steps: ['Run the backfill'] } }).items[0].action, null, 'its steps action goes too');
+  const merged = card({ item: stored, pr: { ...clean, state: 'MERGED' } }).items[0];
   assert.deepEqual([merged.lane, merged.merging, merged.action], ['done', false, null]);
 
   const on = card({ autoMerge: true }).items[0];
@@ -3709,8 +3712,8 @@ test('tapPlan writes a Block, Unblock, Done, Reopen or Cancel before its event, 
 
 test("tapPlan lands a held card's Merge with the owner's line, merges any other card's PR, and starts a Build, each with no event", () => {
   assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: { branch: 'T-1', at: 'x', base: 'main' } }), 'card-merge', { key: 'w/A1' }), [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }]);
-  assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: null }), 'card-merge', { key: 'w/A1' }), [{ do: 'line', command: 'merge' }, { do: 'merge', held: false }]);
-  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A9' }), [{ do: 'line', command: 'merge' }, { do: 'merge', held: false }]);
+  assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: null }), 'card-merge', { key: 'w/A1' }), [{ do: 'merge', held: false }]);
+  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A9' }), [{ do: 'merge', held: false }]);
   assert.deepEqual(tapPlan(tapCard({ phase: 'ready' }), 'card-build', { key: 'w/A1' }), [{ do: 'build' }]);
 });
 

@@ -1,6 +1,6 @@
 // `board.mjs merge <key>`, the orchestrator's merge (board/commands.mjs). A held land runs here only once the owner has
 // tapped Merge (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). A PR merges here only with the board's
-// auto-merge on: off, its merge is the owner's, from its Merge button, which the board server runs with mergeCard itself
+// auto-merge on: off, its merge is the owner's, from its Merge button, which the board server runs itself (tapPRMerge)
 // ([With auto-merge off, the orchestrator never merges a PR](../docs/adr/2026-12-10-0546-with-auto-merge-off-the-orchestrator-never-merges-a-pr.md)).
 import { heldMerge } from './cards.mjs';
 import { mergeCard } from './merge-card.mjs';

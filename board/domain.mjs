@@ -220,7 +220,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines of a land still under way, which leave the card merging.
 const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
@@ -325,8 +325,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A held Merge handed to a lander (finish.mjs landHeld) is still merging; the card stays In Review while it runs.
   const lastClaudeAt = thread.filter((m) => m.who === 'claude' && !['status', 'command', MOVE].includes(m.kind) && !STILL_MERGING.includes(m.line)).map((m) => String(m.ts)).sort().pop() || '';
   // A held card's tap is recorded on it (cards.mjs tapMerge), and the board server's land writes its outcome there.
-  const tappedAt = [mergeAt, mergeReady && it.merge_ready.tapped].filter(Boolean).map(String).sort().pop();
-  const merging = waitsOn === 'merge' && Boolean(tappedAt) && tappedAt > lastClaudeAt;
+  const tappedAt = mergeReady && it.merge_ready.tapped;
+  // A PR's merge is stored while it runs (merge-card.mjs).
+  const merging = lane !== 'done' && Boolean(it.merging) || waitsOn === 'merge' && Boolean(tappedAt) && tappedAt > lastClaudeAt;
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a tap queued behind another land says so in a status line.
   const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   const mergingNext = WAIT_LINES.includes(lastStatus?.line) ? `${OWNER_MERGE_NEXT.merging} · ${lastStatus.text[0].toLowerCase()}${lastStatus.text.slice(1)}` : OWNER_MERGE_NEXT.merging;
@@ -340,9 +341,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
   const red = redReady ? redOf(it, pr) : null;
-  const reviewNext = pushed && waitsOn === 'owner' ? `merge ${pushed.branch} into ${base}`
-    : mergeReady && waitsOn === 'merge' ? (merging ? mergingNext : heldNext(base))
-    : waitsOn === 'merge' && !autoMerge ? (merging ? mergingNext : (approved ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).waiting)
+  const reviewNext = merging ? mergingNext : pushed && waitsOn === 'owner' ? `merge ${pushed.branch} into ${base}`
+    : mergeReady && waitsOn === 'merge' ? heldNext(base)
+    : waitsOn === 'merge' && !autoMerge ? (approved ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).waiting
     : waitsOn === 'merge' && !approved ? UNREVIEWED_MERGE_NEXT.auto : REVIEW_NEXT[waitsOn];
   // A draft PR waits on the owner's review of it, unless the card was given a Next.
   const draftNext = prStatus === PR_STATE.draft ? `Review draft PR #${views[least].number}` : null;
@@ -1379,7 +1380,6 @@ export function buildBoard(snapshot) {
   const cardUnbumps = latest('card-unbump', 'key');
   const cardBumps = new Map([...latest('card-bump', 'key')].filter(([key, ts]) => !(String(cardUnbumps.get(key) || '') > String(ts))));
   const cardDones = latest('card-done', 'key');
-  const cardMerges = latest('card-merge', 'key');
   const autoMerge = snapshot.autoMerge === true;
   const tickets = snapshot.tickets;
   const cardHolds = new Map(events.filter((e) => e.kind === 'card-hold').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((e) => [e.data?.key, e]));
@@ -1436,7 +1436,7 @@ export function buildBoard(snapshot) {
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
         prSlack: snapshot.prSlack || {}, ...reviewersOn(it, snapshot.reviewers, snapshot.hubReviewers), now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
-        mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landSession: Boolean(snapshot.landSessions?.[key]), plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
+        autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landSession: Boolean(snapshot.landSessions?.[key]), plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       }));
       const card = items[items.length - 1];
       // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it, not held
@@ -2146,7 +2146,7 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card
 //   {do: 'record', nothing, stops}   the tap written to the item file (cards.mjs recordOwnerTap); one with nothing to
 //                                    write refuses with nothing; stops: the agents the write closed are stopped
 //   {do: 'resume'}                   the run a Block stopped starts again
-//   {do: 'merge', held}              a held Merge starts its land; any other merges the PR
+//   {do: 'merge', held}              a held Merge starts its land; any other writes its line, then merges the PR
 //   {do: 'build'}                    the card's build starts; its launch is the tap's answer
 //   {do: 'plan', kind, ask}          the card owes kind's brief, answering ask
 //   {do: 'skill', ask}               the card owes the run of ask's skill (skills.mjs oweSkill)
@@ -2204,8 +2204,8 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   if (kind === 'card-reopen') return [{ do: 'record', nothing: `${ref} isn’t in Done, so there is nothing to reopen.`, stops: false }, event];
   if (kind === 'card-cancel') return [{ do: 'record', nothing: `${ref} isn’t staged or ready, so there is no Start to cancel.`, stops: false }, event];
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
-  // a Merge records no event, so no session wakes. Its line precedes a PR's slow merge.
-  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line('merge')] : [line('merge'), { do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
+  // a Merge records no event, so no session wakes.
+  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line('merge')] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
   // docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md
   if (kind === 'card-build') return [{ do: 'build' }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.

@@ -241,6 +241,8 @@ export interface Item {
   handed_over_at?: string;
   pr_comments?: unknown;
   gh_since?: string;
+  /** its PRs are being merged by process pid since at; no pid once that ended at at with its outcome unknown, failed why, or none when gh got no answer from GitHub (merge-card.mjs) */
+  merging?: { at: string; pid?: number; failed?: string };
   merge_ready?: { branch: string; at: string; tapped?: string; stopped?: string };
   rebase_run?: { pr: number; base: string; conflict?: string; at: string };
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];

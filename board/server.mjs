@@ -186,13 +186,12 @@
 //                                Forever, {key, hold: true}; a choice that ends in the past or past 30 days → 400 {error}.
 //                                card-merge {key} on a card whose verified branch waits for the owner's Merge (no PR)
 //                                records the tap on the card (cards.mjs tapMerge), with the owner's line "Merge
-//                                requested", and runs `board.mjs merge <key>`
-//                                detached, so a land that restarts this server finishes, its output in
-//                                ~/.claude/kickflip/logs/merge-<id>-<time>.log, with no event and no session
+//                                requested", and runs `board.mjs merge <key>` detached (runHeldMerge), its output in
+//                                ~/.claude/kickflip/logs/merge-<id>-<time>.log, with no event
 //                                (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). KICKFLIP_MERGE_CMD='["<cmd>", …]'
 //                                replaces node and board.mjs, called with --site <route> merge <key>. On a card with a
-//                                PR the server merges it (merge-card.mjs mergeCard; {anyway} is Merge anyway) with no
-//                                event; a refusal → 409 {error} and a thread line.
+//                                PR it answers, then merges (merge-card.mjs tapPRMerge; {anyway} is Merge anyway), the
+//                                outcome a thread line; one merging, done or blocked → 409 {error}.
 //                                card-build {key} is the owner's Build: the server starts the build itself (runs.mjs
 //                                startTappedBuild, board/worktree.mjs boardWorktree) and launches its builder, Claude
 //                                or Codex, headless in its worktree (headless.mjs launchBuilder), appending no event; a
@@ -381,7 +380,7 @@ import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, endReminder, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
-import { mergeCard } from './merge-card.mjs';
+import { settleMerges, tapPRMerge } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
@@ -973,11 +972,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         await tapMerge(here, key);
         runHeldMerge(key);
       }
-      // A refusal is a thread line and a 409, which the page's outbox drops rather than sending again
-      // (docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md).
       else if (effect.do === 'merge') {
-        try { await mergeCard(here, key, { tapped: true, anyway: effect.anyway }); }
-        catch (e) { throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e; }
+        const merge = await tapPRMerge(here, key, { anyway: effect.anyway, sendId });
+        track(merge());
       }
       else if (effect.do === 'build') {
         const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate({ dir: here })) }).free;
@@ -1604,6 +1601,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       dataVersion++;
     }
   }
+  // At start and each minute: a merge whose process died ends (merge-card.mjs).
+  const checkMerges = async () => (await copy()) || settleMerges(here, now());
   // The script offers whose Run or Decline is being recorded, so two taps at once record one.
   const scriptTaps = new Set();
   // The send ids being recorded now, each a promise that settles once its send is written.
@@ -1867,6 +1866,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   await checkAuto();
   track(checkActions());
   track(checkWaits());
+  track(checkMerges());
   started();
 
   // A write no one told the server of (a git or hand edit, a write outside board.mjs and this server, a lost POST) sends no change signal,
@@ -1884,6 +1884,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(signalMissedWrites());
     track(checkPrototypeWaits());
     track(copy().then((copied) => copied || runs.revive(here, async () => buildBoard(await readSnapshot(here, await outsideData(), { items: true })).items, runIo)));
+    track(checkMerges());
     track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
     track(checkPickUps());
     track(checkSchedules().catch((err) => console.error('Schedule check failed:', err.message)));

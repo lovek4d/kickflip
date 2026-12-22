@@ -1,5 +1,5 @@
-// A card's merge: the owner's Merge tap (server.mjs), the hub's auto-merge (hub/github.mjs) and `board.mjs merge`
-// (hand-merge.mjs) all run mergeCard.
+// A card's merge: the hub's auto-merge (hub/github.mjs) and `board.mjs merge` (hand-merge.mjs) run mergeCard, and the
+// owner's Merge tap tapPRMerge, whose merge the board server (server.mjs) runs after it answers.
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, subjectFault, withTicket } from './commit-message.mjs';
 import { blockWordsOf } from './domain.mjs';
@@ -8,18 +8,128 @@ import { fetchPR, reportOf } from '../hub/pr-report.mjs';
 import { allLanded, cardPRs, hasPR, prNames } from '../shared/card-prs.mjs';
 import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { reviewersOn } from './review.mjs';
-import { boardConfig } from './files.mjs';
+import { processStarts } from '../hub/live.mjs';
+import { editItem } from './edit-item.mjs';
+import { boardConfig, itemSources, readJSON } from './files.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { ownerWords } from './owner-words.mjs';
 import { onlyRebased } from './runs.mjs';
 import { BoardError, fail, needSite, text } from './checks.mjs';
-import { appendMessage, appendStatus, commitRefs, loadItem, prsInputs, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendMessage, appendStatus, commitRefs, loadItem, prsInputs, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
 
 // The reasons a merge leaves to the owner's judgment, in the owner's words on a tap's refusal.
 const AFTER_APPROVAL = 'commits after the approval';
 const MANUAL_STEPS = 'manual steps';
-// A merge the card or its PRs hold back, which the hub's auto-merge leaves to the session and reports as no fault.
-const notMerged = (why) => { throw Object.assign(new BoardError(`Not merged: ${why}.`), { notMerged: true }); };
+// A merge the card or its PRs hold back, which the hub's auto-merge leaves to the session and reports as no fault. told,
+// here and on a failure, says a tapped merge's thread line has the reason (tapPRMerge).
+const notMerged = (why) => { throw Object.assign(new BoardError(`Not merged: ${why}.`), { notMerged: true, told: true }); };
+// The PRs of prs GitHub merged, each with its time, states being GitHub's view of each.
+const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].mergedAt })).filter((_, i) => states[i].state === 'MERGED');
+
+// ---- One merge at a time ----
+// docs/adr/2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md
+// The card's stored merging, {at, pid}, is there while process pid merges its PRs. Its set and its check are one edit, so
+// of two merges started at once one is refused.
+
+// Refuses a merge of a card with no PR to merge, or one that is done or blocked.
+async function checkMergeable(site, key, tapped) {
+  needSite(site);
+  const { itemFile, item } = await loadItem(site, key);
+  if (!hasPR(item)) fail(`${key} has no PR`);
+  const card = await shownCard(site, key);
+  if (card.finished) fail(`${key} is done`);
+  // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: auto-merge's refusal too.
+  const blocked = blockWordsOf(card);
+  if (blocked) {
+    if (tapped) await appendStatus(site, key, 'merge-blocked', { blocked });
+    notMerged(`blocked ${blocked}`);
+  }
+  if (!cardPRs(item, boardRepoOf(site, itemFile)).length) fail(`${key} has no repo`);
+}
+const claimMerge = (site, key) => editItem(site, key, (item) => {
+  if (item.merging) throw Object.assign(new BoardError(`${key} is already merging. Its thread will say how that ends.`), { notMerged: true });
+  item.merging = { at: new Date().toISOString(), pid: process.pid };
+});
+// → whether the card was merging
+const endMerge = (site, key) => editItem(site, key, (item) => {
+  const was = Boolean(item.merging);
+  delete item.merging;
+  return was;
+});
+
+// Merges the card's PRs (runMerge) and answers once they are merged, or throws why not.
+/** @param {string} site @param {string} key @param {{afterApproval?: string, confirmed?: string}} [opts] */
+export async function mergeCard(site, key, opts) {
+  await checkMergeable(site, key, false);
+  await claimMerge(site, key);
+  try { return await runMerge(site, key, opts); } finally { await endMerge(site, key); }
+}
+
+// The owner's Merge tap: the card reads merging and its "Merge requested" line, with sendId, is written, or it throws why
+// there is nothing to merge, a refusal with status 409, which the page's outbox drops
+// (docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md). → a function that merges, its outcome a thread line, and never
+// rejects. A failure with no line of its own leaves the merge to settleMerges, as GitHub may have merged by then.
+/** @param {string} site @param {string} key @param {{anyway?: boolean, sendId?: string}} [opts] */
+export async function tapPRMerge(site, key, { anyway, sendId } = {}) {
+  try {
+    await checkMergeable(site, key, true);
+    await claimMerge(site, key);
+  } catch (e) { throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e; }
+  try { await appendCommand(site, key, { who: 'love', command: 'merge', sendId }); } catch (e) {
+    await endMerge(site, key);
+    throw e;
+  }
+  const run = async () => {
+    try { await runMerge(site, key, { tapped: true, anyway }); } catch (e) {
+      // With no answer from GitHub it may still be merging, so the wait for it starts now.
+      if (!e.told) return editItem(site, key, (item) => { if (item.merging) item.merging = { at: new Date().toISOString(), ...(e.unanswered ? {} : { failed: e.message }) }; });
+    }
+    await endMerge(site, key);
+  };
+  return () => run().catch((e) => console.error(`Merge of ${key} failed:`, e.message));
+}
+
+// How long GitHub may still finish a merge, from its start with its process gone, past gh pr merge's own time limit, or
+// from when gh ended with no answer.
+const MAY_STILL_MERGE = 3 * 60_000;
+// Whether the process that began the merge still runs. A pid is reused, so one whose process started after the merge
+// began is another's; no answer from ps counts as running.
+function mergeRuns({ at, pid }) {
+  if (!pid) return false;
+  const starts = processStarts([pid]);
+  return starts === null || (starts.has(pid) && starts.get(pid) <= Date.parse(at));
+}
+// Ends each merge of the board at site whose process is gone, by GitHub's own state: its PRs merged records the card
+// merged, else its line says why not, once GitHub can't still be merging. One GitHub gives no answer for waits for the
+// next pass.
+/** @param {string} site @param {Date} now */
+export async function settleMerges(site, now) {
+  for (const { slug, file } of await itemSources(site)) {
+    const { items = [] } = await readJSON(file, {});
+    for (const item of items.filter((it) => it.merging && !mergeRuns(it.merging))) {
+      const key = `${slug}/${item.id}`;
+      await settleMerge(site, key, now).catch((e) => console.error(`Merge of ${key} not settled:`, e.message));
+    }
+  }
+}
+async function settleMerge(site, key, now) {
+  const { itemFile, item } = await loadItem(site, key);
+  // The hub's GitHub check recorded its merge.
+  if (item.lane === 'done') return endMerge(site, key);
+  const repo = boardRepoOf(site, itemFile);
+  const prs = cardPRs(item, repo);
+  let states;
+  try { states = (await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, since: undefined, comments: false })))).map(({ view }) => view); } catch { return; }
+  if (allLanded(states)) {
+    if (await endMerge(site, key)) await setItem(site, key, { merged: mergedOf(prs, states) });
+    return;
+  }
+  const { at, failed } = item.merging ?? {};
+  if (!failed && now.getTime() - Date.parse(at) < MAY_STILL_MERGE) return;
+  const open = prs.filter((_, i) => states[i].state === 'OPEN');
+  const why = failed ?? `the merge stopped before GitHub merged ${prs.length > 1 ? prNames(open, repo) : 'it'}`;
+  if (await endMerge(site, key)) await appendStatus(site, key, 'merge-refused', { why });
+}
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
 // Merges the card's PRs with gh --squash, in the card's order, once GitHub reads every open one approved, green and
@@ -32,31 +142,20 @@ const notMerged = (why) => { throw Object.assign(new BoardError(`Not merged: ${w
 // commits after the approval or manual steps marks its line with the open PRs' heads, which offers Merge anyway; that
 // tap (anyway) merges past those two, and a line says what the owner merged past. Every other reason still refuses it.
 /** @param {string} site @param {string} key @param {{afterApproval?: string, confirmed?: string, tapped?: boolean, anyway?: boolean}} [opts] */
-export async function mergeCard(site, key, { afterApproval, confirmed, tapped, anyway } = {}) {
-  needSite(site);
+async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } = {}) {
   const { itemFile, item } = await loadItem(site, key);
-  if (!hasPR(item)) fail(`${key} has no PR`);
-  const card = await shownCard(site, key);
-  if (card.finished) fail(`${key} is done`);
-  // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: auto-merge's refusal too.
-  const blocked = blockWordsOf(card);
-  if (blocked) {
-    if (tapped) await appendStatus(site, key, 'merge-blocked', { blocked });
-    notMerged(`blocked ${blocked}`);
-  }
   const repo = boardRepoOf(site, itemFile);
   const prs = cardPRs(item, repo);
-  if (!prs.length) fail(`${key} has no repo`);
   const now = new Date().toISOString();
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: GitHub's limit refusing a read or the merge
   // goes in the card's thread with its reset.
   const limited = (until) => appendStatus(site, key, 'gh-limited', { what: 'Not merged', words: limitWords(until) });
-  // A failure after the tap's "Merge requested" line says why in the thread, as the page may have stopped waiting for
-  // the answer; one GitHub's limit refused has its line already.
+  // A failure after the tap's "Merge requested" line says why in the thread, as the tap was answered before the merge
+  // began; one GitHub's limit refused has its line already.
   const failed = async (why, until) => {
     if (until) await limited(until);
     else if (tapped) await appendStatus(site, key, 'merge-refused', { why });
-    fail(why);
+    throw Object.assign(new BoardError(why), { told: true });
   };
   let fetched;
   try { fetched = await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, since: undefined, comments: false }))); } catch (e) {
@@ -64,7 +163,7 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
   }
   const states = fetched.map(({ view }) => view);
   if (allLanded(states)) {
-    const merged = prs.map((p, i) => ({ ...p, at: states[i].mergedAt })).filter((_, i) => states[i].state === 'MERGED');
+    const merged = mergedOf(prs, states);
     return setItem(site, key, { merged, closing: ['already-merged', prsInputs(merged, repo)] });
   }
   const open = prs.map((p, i) => ({ ...p, ...fetched[i] })).filter(({ view }) => view.state === 'OPEN');
@@ -122,6 +221,7 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
     const { title, body, commits } = sources[n];
     const message = ['--subject', withTicket(title, ticket), '--body', squashBody(refs, body, commits)];
     const merged = await gh(['pr', 'merge', String(p.number), '--repo', p.repo, '--squash', ...message], { timeout: 120_000 });
+    if (tapped && merged.unanswered) throw Object.assign(new Error(`gh pr merge ${prNames([p], repo)} ended with no answer from GitHub`), { unanswered: true });
     if (merged.status !== 0) await failed(`gh pr merge ${prNames([p], repo)} failed: ${merged.stderr.trim().split('\n')[0] || `gh exited ${merged.status}`}${done.length ? ` (merged ${prNames(done, repo)} before it)` : ''}`, merged.limited);
     done.push(p);
   }

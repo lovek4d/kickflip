@@ -55,7 +55,7 @@ test('a PR Merge reads sent while gh still merges it, a resend merges once, and 
     waiting = false;
   };
   t.after(let_go);
-  const { base } = await startBoard(t, { site });
+  const { base, settled } = await startBoard(t, { site });
   const { tap, sent } = client(base);
   const body = { kind: 'card-merge', key: 't/A1', sendId: 'merge-1' };
   const first = tap(body);
@@ -64,19 +64,18 @@ test('a PR Merge reads sent while gh still merges it, a resend merges once, and 
   assert.equal(await sent('merge-1', 't/A1'), true);
   assert.deepEqual(words('t/A1'), ['Merge requested']);
   assert.equal(thread('t/A1')[0].sendId, 'merge-1');
-  const again = tap(body);
+  assert.deepEqual([(await first).status, (await tap(body)).status], [200, 200]);
   let_go();
-  assert.deepEqual([(await first).status, (await again).status], [200, 200]);
+  await settled();
   assert.equal(calls(home).filter((a) => a[1] === 'merge' && a[2] === '7').length, 1);
   assert.deepEqual(words('t/A1').filter((w) => /^Merge/.test(w)), ['Merge requested', 'Merged PR o/r#7']);
 });
 
 test('a Merge that gh fails shows the request, then why it did not merge', async (t) => {
-  const { base } = await startBoard(t, { site });
+  const { base, settled } = await startBoard(t, { site });
   const { tap } = client(base);
-  const res = await tap({ kind: 'card-merge', key: 't/A2', sendId: 'merge-2' });
-  assert.equal(res.status, 409);
-  assert.match((await res.json()).error, /Base branch was modified/);
+  assert.equal((await tap({ kind: 'card-merge', key: 't/A2', sendId: 'merge-2' })).status, 200);
+  await settled();
   const [asked, why] = words('t/A2');
   assert.equal(asked, 'Merge requested');
   assert.match(why, /^Not merged: gh pr merge .*Base branch was modified/);
