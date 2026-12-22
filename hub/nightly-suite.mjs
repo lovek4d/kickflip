@@ -55,7 +55,8 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
       const source = boardRepo(board.route, manifest);
       if (!source.repo) throw new Error('it has no repo folder');
       const ref = mainRefOf(source);
-      const key = `${source.copy ?? source.repo}\0${ref}`;
+      // Boards on one folder each have a branch of their own following the same one, so they share its run.
+      const key = `${source.copy ?? source.repo}\0${source.folder && source.local ? `refs/heads/${source.branch || 'main'}` : ref}`;
       if (ran.has(key)) {
         if (ran.get(key)) await appendEvent(board, 'suite-passed', { sha: ran.get(key), night });
         continue;

@@ -129,13 +129,10 @@ test('an old copy stays, and its board keeps using it, when the repos folder alr
   assert.deepEqual(siteOf('stays').base, baseOf('stays', old));
 });
 
-test('a move that fails leaves the board as it was and logs why once; a board in a folder the owner picked never moves', async () => {
+test('a move that fails leaves the board as it was and logs why once', async () => {
   const origin = originRepo();
   const copy = copyOfOrigin(origin);
   boardOn('fails', origin, copy, { branch: 'gone' });
-  const own = copyOfOrigin(origin, path.join(home, 'dev', origin.name));
-  boardOn('own-folder', origin, own, { local: true });
-  boardOn('joined', origin, own);
   const before = readManifest();
   const lines = [];
   const move = boardMover({ log: (...parts) => lines.push(parts.join(' ')) });

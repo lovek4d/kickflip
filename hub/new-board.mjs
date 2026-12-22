@@ -4,7 +4,7 @@ import { ticketSource } from '../tickets/tickets.mjs';
 import { boardFiles, freePort } from './board-site.mjs';
 import { isListening, listBoards, readManifest, withManifestLock, writeManifest } from './boards.mjs';
 import { ROUTE_RE, routeFromName, routeRecord, routeTaken } from './routes.mjs';
-import { makeBase, newBase, removeBase } from './base-worktree.mjs';
+import { localSettings, makeBase, newBase, removeBase } from './base-worktree.mjs';
 import { repoService, validateGithub, validateBranch, validateRemote } from './repos.mjs';
 import { startHealth, startSignals } from './starting-boards.mjs';
 import { liveSessions } from './live.mjs';
@@ -45,12 +45,6 @@ export function repoInput(input) {
   return input.github !== undefined ? { github: validateGithub(input.github) } : { remote: validateRemote(input.remote).remote };
 }
 
-// A board working in its folder in place, as `kickflip join` and a New board on a folder make: a New board's clone
-// there would be reset to origin on every poll, under that board's work. The kickflip board on the checkout
-// `kickflip init --fork` makes in the clone home is one (../bin/fork.mjs).
-const worksInPlace = (manifest, route) => routeRecord(manifest.sites, route)?.local === true || routeRecord(manifest.starting, route)?.folder === true
-  || routeRecord(manifest.closed, route)?.site?.local === true;
-
 const TAKEN = 'That board route already exists. Reopen it from Closed boards if it is closed.';
 
 function errorLine(message) {
@@ -72,9 +66,8 @@ async function recordError(route, error) {
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
 // Makes the route's board from its Starting record once its clone is ready, as `kickflip join` in a folder makes one:
 // the board's files in the sites folder (board-site.mjs boardFiles: board.json with the record's tickets, the item file
-// with the onboarding tasks in Todo) on a free port, with the record's repo, branch and description, and the folder its
-// orchestrator works in as its owner's repo: base's, its base worktree (base-worktree.mjs), or the folder it was started
-// on. The Starting record goes in the same write, and the hub serves the board from then on. → the site
+// with the onboarding tasks in Todo) on a free port, with the record's repo, branch and description, and base, its base
+// worktree (base-worktree.mjs), as its owner's repo, the folder its orchestrator works in. The Starting record goes in the same write, and the hub serves the board from then on. → the site
 async function openBoard(route, base) {
   return withManifestLock(async () => {
     const m = readManifest();
@@ -84,11 +77,11 @@ async function openBoard(route, base) {
     const dir = path.join(os.homedir(), '.claude', 'kickflip', 'sites', route);
     const now = new Date().toISOString();
     const { title, purpose, github, remote, folder, branch, tickets } = pending;
-    const repo = base?.path ?? pending.repo;
+    const repo = base.path;
     const site = {
       dir, port: await freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', tickets, repo, ref: branch }), watch: ['data/events.jsonl'], title,
       ...(purpose ? { description: purpose, description_source: 'new-board', description_at: now } : {}),
-      ...(github ? { github } : remote ? { remote } : {}), ...(folder ? { local: true } : {}), branch, ...(base ? { base } : {}), owner: { repo }, created: now, updated: now,
+      ...(github ? { github } : remote ? { remote } : {}), ...(folder ? { local: true } : {}), branch, base, owner: { repo }, created: now, updated: now,
     };
     m.sites = { ...m.sites, [route]: site };
     delete m.starting[route];
@@ -125,14 +118,15 @@ export async function cloneFor(route, repo, branch, { repos, changed }) {
 }
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-// Prepares the clone and the board's base worktree from it (base-worktree.mjs), which a start on a folder has none of,
-// and opens the board (openBoard), calling opened then, or records the error on its Starting row. The board's onboarding tasks wait on its orchestrator, which the hub's
+// Prepares the clone, which a start on a folder needs none of, and the board's base worktree from it or from the folder,
+// with the folder's session permissions (base-worktree.mjs), and opens the board (openBoard), calling opened then, or records the error on its Starting row. The board's onboarding tasks wait on its orchestrator, which the hub's
 // start flow starts for them (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
 // → a promise that settles once the start's outcome is recorded, as {} or {error}, and never rejects.
 async function start(route, board, { repos, changed, opened }) {
   let base;
   try {
-    if (!board.folder) {
+    if (board.folder) base = await makeBase(newBase(route, board.repo, { folder: true }), { ref: `refs/heads/${board.branch}`, settings: localSettings(board.repo) });
+    else {
       const copy = await cloneFor(route, board.github || board.remote, board.branch, { repos, changed });
       base = await makeBase(newBase(route, copy), { ref: `refs/remotes/origin/${board.branch}` });
     }
@@ -149,11 +143,11 @@ async function start(route, board, { repos, changed, opened }) {
   return {};
 }
 
-// A New board's repo from its typed folder (folders.mjs folderInfo), worked in place: the folder, its branch, and its
+// A New board's repo from its typed folder (folders.mjs folderInfo): the folder, its branch, and its
 // origin as github or remote. A folder that isn't a git repo needs git_init, and is made one on main once the route
 // is known to be free. → {folder: true, repo, github, remote, branch}
 async function onFolder({ route, folder, gitInit, branch, tickets }) {
-  const found = await folderInfo(folder, { manifest: readManifest() });
+  const found = await folderInfo(folder);
   if (!found.git && !gitInit) refuse('Not a git repo. Turn on Make it a git repo to use it.');
   const chosen = found.git ? branch ?? found.branch : 'main';
   if (!found.branches.includes(chosen)) refuse(`That folder has no branch ${chosen}.`);
@@ -184,8 +178,10 @@ export async function requestBoard(input, { repos = repoService(), changed = () 
   await withManifestLock(async () => {
     const manifest = readManifest();
     if (routeTaken(manifest, route)) refuse(TAKEN);
-    const other = boardOnFolder(repo, manifest);
-    if (other && (board.folder || worksInPlace(manifest, other))) refuse(`Already /${other}’s repo.`, 409);
+    // A repo picked by name never uses the owner's own folder, which the checkout `kickflip init --fork` makes in the
+    // clone home is (../bin/fork.mjs).
+    const other = board.folder ? null : boardOnFolder(repo, manifest);
+    if (other) refuse(`Already /${other}’s repo.`, 409);
     manifest.starting = { ...manifest.starting, [route]: startingRecord({ ...board, repo, tickets }) };
     await writeManifest(manifest);
   });

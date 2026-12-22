@@ -255,6 +255,49 @@ test('a pull moves only the base worktrees of the boards on one copy, and each b
   assert.deepEqual(events.map(([route, , data]) => [route, data.from, data.to]), [['orch', copyAt, first], ['orch', first, tip], ['second', copyAt, tip]]);
 });
 
+test('a pull of a board on the owner’s folder moves its worktree, and the folder with it unless an edit is in the way; the board hears of commits made in the folder, with no origin too', async () => {
+  const { makeBase, newBase } = await import('./base-worktree.mjs');
+  const push = originFor();
+  const events = pullEvents();
+  const start = git(repo, 'rev-parse', 'main');
+  const base = await makeBase(newBase('orch', repo, { folder: true }), { ref: 'refs/heads/main' });
+  manifest.sites.orch.base = base;
+  const at = () => [git(base.path, 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main')];
+  const first = push('one');
+  assert.deepEqual(await manager.pullMains({ manifest }), ['orch']);
+  assert.deepEqual(at(), [first, first]);
+  assert.equal(fs.readFileSync(path.join(repo, 'one'), 'utf8'), 'one');
+
+  write(path.join(repo, 'one'), 'edited here');
+  const second = push('one-more');
+  assert.deepEqual(await manager.pullMains({ manifest }), ['orch']);
+  assert.deepEqual(at(), [second, second], 'an edit no commit touches stays, and the folder moves');
+  git(repo, 'checkout', '--quiet', '--', 'one');
+  write(path.join(repo, 'two'), 'not in git yet');
+  const third = push('two');
+  assert.deepEqual(await manager.pull({ route: 'orch' }, { manifest }), { commits: 1, error: `${repo} is behind main: your edits are in the way in two` });
+  assert.deepEqual([at(), state().pull.error, fs.readFileSync(path.join(repo, 'two'), 'utf8')], [[third, second], `${repo} is behind main: your edits are in the way in two`, 'not in git yet']);
+  fs.rmSync(path.join(repo, 'two'));
+  assert.deepEqual(await manager.pullMains({ manifest }), []);
+  assert.deepEqual([at(), state().pull.error], [[third, third], undefined]);
+
+  await withFetchGit(`echo "fatal: Could not resolve host" >&2; exit 128`, async () => {
+    write(path.join(repo, 'offline'), 'offline');
+    commit(repo, 'made offline');
+    const offline = git(repo, 'rev-parse', 'HEAD');
+    assert.deepEqual(await manager.pullMains({ manifest }), ['orch']);
+    assert.deepEqual([at(), state().pull.error], [[offline, offline], 'can’t pull: fatal: Could not resolve host']);
+  });
+  git(repo, 'remote', 'remove', 'origin');
+  write(path.join(repo, 'here'), 'here');
+  commit(repo, 'made here');
+  const here = git(repo, 'rev-parse', 'HEAD');
+  assert.deepEqual(await manager.pullMains({ manifest }), ['orch']);
+  assert.deepEqual([at(), state().pull], [[here, here], undefined]);
+  assert.deepEqual(events.map(([, , data]) => data.commits), [1, 1, 1, 1, 1]);
+  assert.deepEqual(events[0], ['orch', 'main-pulled', { branch: 'main', from: start, to: first, commits: 1 }]);
+});
+
 test('the pull reads running while it fetches, which a restart clears', async () => {
   originFor();
   // The fetch holds until the test has read try.json.

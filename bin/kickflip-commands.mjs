@@ -8,10 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { ICON_KEYS } from '../hub/icons.mjs';
 import { liveSessions } from '../hub/live.mjs';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
-import { currentRoute, joinName, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from '../hub/routes.mjs';
-import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
+import { currentRoute, joinName, routeFromName, routeRecord, validRoute } from '../hub/routes.mjs';
 import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
-import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
+import { connects, freePort as findPort } from '../hub/board-site.mjs';
 import { joinHandshake, setUpBoard } from '../hub/board-join.mjs';
 import { ageOf } from './age-of.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix, offerBoardCliRule } from './install.mjs';
@@ -150,7 +149,6 @@ async function hubStatus() {
 }
 
 const isFolder = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
-const realPath = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
 
 // --name gives a join its title and its route, the name hyphenated (../hub/routes.mjs routeFromName). A name that is
 // the route itself keeps the existing site's title, so a board whose title hyphenates elsewhere rejoins by its route
@@ -195,7 +193,6 @@ async function openHub(repo) {
   process.exitCode = r.status;
 }
 
-const git = (cwd, ...argv) => { const r = spawnSync('git', ['-C', cwd, ...argv], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
 const canAsk = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 async function ask(question, stopped = 'stopped at the prompt; nothing changed') {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -212,60 +209,9 @@ async function forkHostBoard() {
   try { await ensureForkBoard({ dir, node: nodeBin(), ask: canAsk() && !args.json ? askReopen : undefined, stdio: args.json ? ['ignore', 2, 2] : 'inherit', log }); }
   catch (e) { fail(e.message); }
 }
-// Bare `kickflip join` (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md): adds the git repo the
-// cwd is in as a local board, its session starting in the background, with --hub attached to this terminal.
-async function joinFolder() {
-  const top = git(process.cwd(), 'rev-parse', '--show-toplevel');
-  if (!top) fail(`${process.cwd()} is not in a git repo; run kickflip join in the folder of the repo to add as a board`, 2);
-  const folder = fs.realpathSync(top);
-  if (!(await hubStatus())) fail('the hub is not running; run kickflip init to set it up, then kickflip join here again');
-  const had = Object.entries(readManifest().sites).find(([, s]) => isBoardSite(s) && s.owner?.repo && realPath(s.owner.repo) === folder);
-  const branch = await defaultBranch(folder);
-  if (had) return restartFolderBoard(...had, branch);
-  const fallback = path.basename(folder).replace(/[^A-Za-z0-9]+/g, ' ').trim();
-  let name = args.name?.trim();
-  if (name === undefined && !canAsk()) fail('join needs --name "<Board name>" when it has no terminal to ask in', 2);
-  for (;;) {
-    if (name === undefined) name = (await ask(`Board name${fallback ? ` (${fallback})` : ''}: `)) || fallback;
-    const problem = nameProblem(name, readManifest());
-    if (!problem) break;
-    if (args.name !== undefined) fail(problem, 2);
-    out(problem);
-    name = undefined;
-  }
-  const title = name.replace(/\s+/g, ' ');
-  const route = routeFromName(title);
-  const origin = git(folder, 'remote', 'get-url', 'origin');
-  const github = origin ? githubFromOrigin(origin) : null;
-  // Running join in the folder is the owner's consent to Claude Code's workspace trust for it.
-  const { trustFolder } = await import('../hub/trust.mjs');
-  try { trustFolder(folder); } catch (e) { fail(`Couldn't trust this folder for Claude Code: ${e.message}`); }
-  await withLock(async () => {
-    const m = readManifest();
-    if (routeTaken(m, route)) fail(`/${route} is taken; pick another name`, 2);
-    const dir = path.join(HOME, 'sites', route);
-    const now = new Date().toISOString();
-    const site = {
-      dir, port: await freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', repo: folder, ref: branch || 'HEAD' }), watch: ['data/events.jsonl'], title,
-      local: true, ...(github ? { github } : {}), ...(branch ? { branch } : {}), owner: { repo: folder }, created: now, updated: now,
-    };
-    m.sites = { ...m.sites, [route]: site };
-    applyHub(m, route, site);
-    await writeManifest(m);
-  });
-  out(`Made ${title} at ${siteUrl(route)}, working in ${folder}${github ? ` (${github})` : ''}.`);
-  if (args.hub) {
-    out('It is the hub board, so its session opens here.');
-    return openHub(folder);
-  }
-  try { await startRecorded(route, { repo: folder }); }
-  catch (e) { if (e instanceof Exit) fail(`${e.message}\nThe board is made; run kickflip join here again to start its session.`, e.code); throw e; }
-  out('Its session is starting in the background, and joins the board shortly.');
-}
+// What ./join-folder.mjs takes of the CLI.
+const joinIo = { args, ask, canAsk, out, fail, Exit, hubStatus, hubPort: HUB_PORT, readManifest, withLock, freePort, applyHub, siteUrl, startRecorded, openHub };
 
-// A folder that already has a board: names it, records branch (the folder's default branch now) when it changed, and,
-// on a yes, restarts its session as the Hub page's Restart does (../hub/restart-board.mjs), or starts one when none is
-// recorded; the hub board's then opens here.
 // Restarts the hub through its service, failing with `what` and the command to run by hand when it doesn't. why is the
 // stop's in the hub's audit, left for the SIGTERM the service sends it (../hub/hub-runs.mjs askStop).
 function restartHub(what, why) {
@@ -274,32 +220,6 @@ function restartHub(what, why) {
   const error = service.restart();
   if (error) { dropStopAsk(); fail(`${what}: ${error}; run ${service.restartCommand}`); }
   out('restarted the hub');
-}
-
-async function restartFolderBoard(route, site, branch) {
-  const title = site.title || route;
-  out(`This folder already has a board: ${title} (/${route}).`);
-  if (branch && branch !== site.branch) {
-    await withLock(async () => {
-      const m = readManifest();
-      Object.assign(routeRecord(m.sites, route), { branch, updated: new Date().toISOString() });
-      await writeManifest(m);
-    });
-    out(`Its branch is now ${branch}${site.branch ? ` (it was ${site.branch})` : ''}.`);
-  }
-  if (!canAsk()) fail(site.hub === true ? 'Open its session with kickflip hub.' : 'Run kickflip join in a terminal to restart its session, or tap Restart on its row of the Hub page.');
-  const answer = (await ask('Restart its session? (Y/n) ')).toLowerCase();
-  if (answer && !'yes'.startsWith(answer)) return;
-  if (!site.owner.session) {
-    if (site.hub === true) return openHub(site.owner.repo);
-    await startRecorded(route, { repo: site.owner.repo });
-    return out('Its session is starting in the background.');
-  }
-  const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/restart-board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }), signal: AbortSignal.timeout(5 * 60_000) });
-  const body = await r.json();
-  if (!r.ok) fail(body.error);
-  out(site.hub === true ? `Restarted ${title}.` : `Restarted ${title}; the hub starts its orchestrator when something waits on it.`);
-  if (site.hub === true) return openHub(site.owner.repo);
 }
 
 const shellQuote = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`);
@@ -379,7 +299,7 @@ const commands = {
       const page = ['port', 'dir', 'cmd'].some((k) => args[k] !== undefined);
       const watched = ['watch', 'template', 'filter', 'label', 'repo', 'force', 'items', ...(page ? ['hub'] : [])].find((k) => args[k] !== undefined);
       if (watched) fail(`--${watched} needs --session <id> (this session's id)`, 2);
-      return page ? joinPage() : joinFolder();
+      return page ? joinPage() : (await import('./join-folder.mjs')).joinFolder(joinIo);
     }
     const { route, title } = named((r) => routeRecord(readManifest().sites, r));
     if (args.template && args.template !== 'board') fail('--template takes "board"', 2);

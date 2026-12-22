@@ -1432,7 +1432,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (p === '/_hub/repo' && req.method === 'GET') return repoLookupRoute(url, { repos, manifest: loadManifest(), sendJSON });
     if (p === '/_hub/folders' && req.method === 'GET') return sendJSON(200, { folders: folderSuggestions(url.searchParams.get('q')) });
     if (p === '/_hub/folder' && req.method === 'GET') {
-      try { return sendJSON(200, url.searchParams.get('read') === '1' ? readableFolder(url.searchParams.get('path')) : await folderInfo(url.searchParams.get('path'), { manifest: loadManifest() })); }
+      try { return sendJSON(200, url.searchParams.get('read') === '1' ? readableFolder(url.searchParams.get('path')) : await folderInfo(url.searchParams.get('path'))); }
       catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     const repoRoute = /^\/_hub\/board-repo\/([a-z0-9-]+)$/.exec(p);

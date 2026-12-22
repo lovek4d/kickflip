@@ -86,6 +86,15 @@ test('with auto update off the task waits in Todo for the owner\'s Start', async
   assert.deepEqual([item.lane, item.phase, item.waits_on_owner?.on, item.upstream_merge], ['todo', 'backlog', 'implement', 'v0.5.0']);
 });
 
+test('a board working in its own worktree of the checkout gets the task', async () => {
+  const { root, manifest, items } = fork();
+  const site = manifest.sites['kickflip-hub'];
+  const at = path.join(home, 'bases', 'kickflip-hub');
+  Object.assign(site, { base: { path: at, branch: 'kickflip/base/kickflip-hub', copy: root, folder: true }, owner: { repo: at } });
+  await upstreamMerger({ root, manifest: () => manifest, ready: () => true })('0.5.0');
+  assert.deepEqual(items().map((item) => item.upstream_merge), ['v0.5.0']);
+});
+
 test('a tag upstream lacks, or no board on the checkout, files nothing and says why', async () => {
   const { root, manifest, items } = fork();
   const merge = upstreamMerger({ root, manifest: () => manifest, ready: () => true });

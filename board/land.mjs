@@ -5,6 +5,7 @@ import { BoardError, landRefusal, nothingToLand } from './checks.mjs';
 import { releaseVersion, squashMessage, subjectFault } from './commit-message.mjs';
 import { checkRelease, landRelease } from './release.mjs';
 import { refuseNumberedAdr } from './adr-names.mjs';
+import { moveFolder, withFolder } from '../hub/base-worktree.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { git } from './git.mjs';
 import { resetCeilings } from './ceilings.mjs';
@@ -15,8 +16,10 @@ import { holdingLandLock } from './land-queue.mjs';
 const fail = (msg) => { throw new BoardError(msg); };
 const short = (repo, ref) => git(repo, 'rev-parse', '--short', ref).out;
 // Where a land of tree goes (worktree.mjs builderRepo's lands): the folder it fast-forwards and the branch checked out
-// there, onto, which is base itself but in a board's base worktree (hub/base-worktree.mjs). Messages name base.
-const landsIn = ({ repo, base, lands = { dir: repo, branch: base } }) => ({ repo: lands.dir, onto: lands.branch });
+// there, onto, which is base itself but in a board's base worktree (hub/base-worktree.mjs). Messages name base. folder is
+// the owner's folder that worktree came from, which the land moves forward on base after it.
+/** @param {any} tree @returns {{repo: string, onto: string, folder?: string}} */
+const landsIn = ({ repo, base, lands = { dir: repo, branch: base } }) => ({ repo: lands.dir, onto: lands.branch, folder: lands.folder });
 
 // docs/adr/2026-11-11-2318-every-land-squashes-the-branch-into-one-commit.md
 // The commits branch adds since it left base made one commit in the worktree dir, its message squashMessage's (with
@@ -239,7 +242,7 @@ export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWai
   // tries is told the landed commit under the lock, so a land that finds base moved reads whose commit moved it.
   const fastForward = async (head) => {
     await sync();
-    const landed = landPrepared(tree, head, opts);
+    const landed = await landPrepared(tree, head, opts);
     if (landed) await tries.landed(landed.commit);
     return landed;
   };
@@ -276,31 +279,42 @@ export async function land(tree, { hold = false, ...opts } = {}) {
   const prepared = prepareLand(tree, opts);
   await testPrepared(tree, prepared, opts);
   if (hold) return;
-  if (!landPrepared(tree, prepared.head, opts)) fail(`${tree.base} moved while ${tree.branch} was tested; land again`);
+  if (!await landPrepared(tree, prepared.head, opts)) fail(`${tree.base} moved while ${tree.branch} was tested; land again`);
   await removeClosedWorktree(tree, tree);
 }
 
-// Under the land lock: fast-forwards base to tested, the commit testPrepared tested, unless an earlier land did, takes its
+// Under the land lock: fast-forwards base to tested, the commit testPrepared tested, unless an earlier land did, and the
+// owner's folder with it on a board working in a worktree of it (hub/base-worktree.mjs moveFolder), takes its
 // release when it is one (release.mjs landRelease) and runs push with that commit, which throws when it didn't reach origin. The
 // worktree, branch and tested ref stay, so a land that stops before its card closes is finished by the card's next land
-// (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit}, landRelease's release
-// the commit it landed and whether this land fast-forwarded base, or false, changing nothing, when base moved past tested or the branch moved.
-function landPrepared(tree, tested, { say = console.log, push = (_commit) => {} } = {}) {
+// (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit, fastForwarded, behind}:
+// landRelease's release, the commit it landed, whether this land fast-forwarded base, and moveFolder's reason the
+// owner's folder stayed as it was, else null; or false, changing nothing, when base moved past tested or the branch moved.
+async function landPrepared(tree, tested, { say = console.log, push = (_commit) => {} } = {}) {
   const { branch, base } = tree;
-  const { repo, onto } = landsIn(tree);
-  onBase(repo, onto);
-  if (git(repo, 'rev-parse', branch).out !== tested) return false;
-  let fastForwarded = false;
-  if (!git(repo, 'merge-base', '--is-ancestor', tested, onto).ok) {
-    if (!git(repo, 'merge-base', '--is-ancestor', onto, tested).ok) return false;
+  const { repo, onto, folder } = landsIn(tree);
+  // → whether this call moved base to tested, or null when base moved past it or the branch moved
+  const fastForward = () => {
+    onBase(repo, onto);
+    if (git(repo, 'rev-parse', branch).out !== tested) return null;
+    if (git(repo, 'merge-base', '--is-ancestor', tested, onto).ok) return { fastForwarded: false };
+    if (!git(repo, 'merge-base', '--is-ancestor', onto, tested).ok) return null;
     const merged = git(repo, 'merge', '--quiet', '--ff-only', tested);
     if (!merged.ok) fail(`could not fast-forward ${base} in ${repo}: ${merged.err}`);
-    fastForwarded = true;
     say(`${base} fast-forwarded to ${short(repo, onto)} in ${repo}`);
-  }
+    return { fastForwarded: true };
+  };
+  let behind = null;
+  const moved = folder ? await withFolder(folder, async () => {
+    const done = fastForward();
+    if (done) behind = await moveFolder({ path: repo, branch: onto, copy: folder }, base, git(repo, 'rev-parse', onto).out);
+    return done;
+  }) : fastForward();
+  if (!moved) return false;
+  if (behind) say(`${folder} is behind ${base}: ${behind.files.join(', ') || behind.why}`);
 
   // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md: the release is the commit as it landed.
   const release = landRelease(repo, tested);
   push(tested);
-  return { release, commit: tested, fastForwarded };
+  return { release, commit: tested, ...moved, behind };
 }

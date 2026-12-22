@@ -246,6 +246,20 @@ export const HUB_LINES = {
   'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged'), longest: { prs: [PR, PR] } },
   // A land's push to origin: base fast-forwarded when this land moved it, and the release that shipped after it.
   pushed: { tone: 'green', mark: DONE, text: ({ base, fastForwarded, release }) => fit(fastForwarded ? 'Fast-forwarded and pushed ' : 'Pushed ', base, ` to origin${release ? `, shipped release ${release}` : ''}`), longest: { fastForwarded: true, release: VERSION } },
+  // [A board on your own folder works in its own worktree of it](../docs/adr/2026-12-22-0630-a-board-on-your-own-folder-works-in-its-own-worktree-of-it.md):
+  // a land that left the owner's folder as it was (hub/base-worktree.mjs moveFolder): files are the edited ones in the
+  // way, split that its base has commits of its own, why git's reason. onto is the branch the work landed on, and hub
+  // whether the hub runs from that folder.
+  'folder-behind': { tone: 'orange', mark: BLOCKED, whole: true,
+    detail: ({ base, folder, onto, files, split, why, hub }) => [
+      `${folder} is behind ${base}.${hub ? ` The hub runs from this folder, so it runs older code than ${base} until the folder catches up.` : ''}`,
+      files.length ? `Your uncommitted edits are in the way in ${files.join(', ')}. Stash them and the folder catches up on the next pull.`
+        : split ? `Its ${base} has commits of its own. Bring them together with git -C ${folder} merge ${onto}`
+          : `Git couldn't move it: ${why}. The next pull tries again.`,
+    ].join('\n'),
+    text: ({ base, files, split, why, hub }) => fit(hub ? `Landed, but the hub runs older code than ${base}: ` : `Landed, but your folder is behind ${base}: `,
+      files.length ? `your edits are in the way in ${files.join(', ')}` : split ? `its ${base} has commits of its own` : why),
+    longest: { base: 'a-long-base-branch', files: [], split: true, hub: true } },
   'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => fit('Landed on ', base, ' on your Merge') },
   // A land a lander takes over: the card still reads merging (domain.mjs workItem).
   'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => `Not merged yet: ${why}`, longest: { why: 'rebase conflicts' } },

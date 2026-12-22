@@ -24,7 +24,7 @@ The hub opens only on a signed-in device. Run `kickflip link`, open the address 
 
 ## Your first board
 
-- **From the app:** open the hub, tap New, and pick a GitHub repo, another host's git link, or a folder on this Mac, which the board works in place (it offers to make a folder a git repo first).
+- **From the app:** open the hub, tap New, and pick a GitHub repo, another host's git link, or a folder on this Mac, whose repo the board works in from a worktree of its own (it offers to make a folder a git repo first).
 - **From a folder:** in a git repo's folder, run `kickflip join`. It asks for a board name and starts the board's Claude Code session in the background.
 
 ## The loop

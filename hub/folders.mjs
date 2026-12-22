@@ -1,5 +1,6 @@
-// A folder on this Mac as a New board's repo, worked in place with no clone
-// (docs/adr/2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md).
+// A folder on this Mac as a New board's repo, with no clone: the board works in a worktree of it, and any number of boards
+// may use one folder (docs/adr/2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md,
+// docs/adr/2026-12-22-0630-a-board-on-your-own-folder-works-in-its-own-worktree-of-it.md).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,25 +34,24 @@ export function folderPath(input, home = os.homedir()) {
   return dir;
 }
 
-// The route of the board, open, starting or closed, whose repo is dir, or whose base worktree came from it, else null.
+// The route of a board on dir as the owner's own folder (`local`, as a join, a New board on a folder or init --fork's
+// checkout makes), open, starting or closed, else null.
 export function boardOnFolder(dir, manifest) {
   const same = (repo) => typeof repo === 'string' && storedPath(path.resolve(repo)) === storedPath(dir);
-  for (const [route, site] of Object.entries(manifest.sites || {})) if (site && same(copyOf(site))) return route;
-  for (const [route, rec] of Object.entries(manifest.starting || {})) if (same(rec?.repo) && !routeRecord(manifest.sites, route)) return route;
-  for (const [route, rec] of Object.entries(manifest.closed || {})) if (rec?.site && same(copyOf(rec.site))) return route;
+  for (const [route, site] of Object.entries(manifest.sites || {})) if (site?.local === true && same(copyOf(site))) return route;
+  for (const [route, rec] of Object.entries(manifest.starting || {})) if (rec?.folder === true && same(rec.repo) && !routeRecord(manifest.sites, route)) return route;
+  for (const [route, rec] of Object.entries(manifest.closed || {})) if (rec?.site?.local === true && same(copyOf(rec.site))) return route;
   return null;
 }
 
 const out = async (run, cwd, ...argv) => { const r = await run('git', ['-C', cwd, ...argv]); return r.status === 0 ? r.stdout.trim() : null; };
 
-// What New board finds at a typed folder (folderPath's refusals, and a folder that is already a board's repo, inside
-// another repo, or a repo with no commits). → {folder, path, git, github?, remote?, branch, branches}: github when
+// What New board finds at a typed folder (folderPath's refusals, and a folder inside another repo or a repo with no
+// commits). → {folder, path, git, github?, remote?, branch, branches}: github when
 // origin is on GitHub, remote when it is another git host; branch the folder's default (repos.mjs defaultBranch), or
 // main for a folder git init will make a repo, which then has only main.
-export async function folderInfo(input, { manifest = {}, home = os.homedir(), run = runRepo } = {}) {
+export async function folderInfo(input, { home = os.homedir(), run = runRepo } = {}) {
   const dir = folderPath(input, home);
-  const board = boardOnFolder(dir, manifest);
-  if (board) refuse(`Already /${board}’s repo.`, 409);
   const top = await out(run, dir, 'rev-parse', '--show-toplevel');
   const shown = { folder: shownFolder(dir, fs.realpathSync(home)), path: dir };
   if (top === null) return { ...shown, git: false, branch: 'main', branches: ['main'] };
@@ -112,22 +112,21 @@ export function readableFolder(input, home = os.homedir()) {
 
 // The sources the New sheet's one field suggests besides the owner's GitHub repos: the other git remotes and the folders
 // on this Mac that the hub's boards (open, starting, then closed) and starting courses use, each once in that order, by
-// the titles of who uses it. A folder that is a board's repo names that board's route.
-// → {remotes: [{remote, name, by}], folders: [{folder, path, by, board?}]}
+// the titles of who uses it. → {remotes: [{remote, name, by}], folders: [{folder, path, by}]}
 export function recentSources(manifest, home = os.homedir()) {
   const remotes = new Map(), folders = new Map();
   const add = (map, key, entry, title) => { const seen = map.get(key); if (seen) seen.by.push(title); else map.set(key, { ...entry, by: [title] }); };
   const records = [
-    ...Object.entries(manifest.sites || {}).map(([route, s]) => [route, s, s.local ? s.owner?.repo : null]),
+    ...Object.entries(manifest.sites || {}).map(([route, s]) => [route, s, s.local ? copyOf(s) : null]),
     ...Object.entries(manifest.starting || {}).filter(([route]) => !routeRecord(manifest.sites, route)).map(([route, rec]) => [route, rec, rec.folder ? rec.repo : null]),
-    ...Object.entries(manifest.closed || {}).map(([route, rec]) => [route, rec.site || {}, rec.site?.local ? rec.site.owner?.repo : null]),
+    ...Object.entries(manifest.closed || {}).map(([route, rec]) => [route, rec.site || {}, rec.site?.local ? copyOf(rec.site) : null]),
   ];
   for (const [route, rec, boardFolder] of records) {
     const title = rec.title || route;
     const remote = rec.remote || rec.source?.remote;
     if (remote) add(remotes, repoName(remote), { remote, name: repoName(remote) }, title);
     const dir = boardFolder || rec.source?.folder;
-    if (typeof dir === 'string') add(folders, dir, { folder: shownFolder(dir, home), path: dir, ...(boardFolder ? { board: route } : {}) }, title);
+    if (typeof dir === 'string') add(folders, dir, { folder: shownFolder(dir, home), path: dir }, title);
   }
   return { remotes: [...remotes.values()], folders: [...folders.values()] };
 }

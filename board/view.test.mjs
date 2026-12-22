@@ -3211,7 +3211,7 @@ test('New opens on Board, and its Course posts a name, what to learn and an opti
   const hono = { github: 'honojs/hono', private: false, pushedAt: '', description: '', clone: '/clone/.repos/honojs/hono', cloned: false, shared: [], listed: false };
   win.fetch = async (url, options = {}) => {
     if (url === '/_hub/sidebar.json') return repoResponse(data);
-    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList, recent: { remotes: [], folders: [{ folder: '~/dev/shop', path: '/home/o/dev/shop', by: ['Shop'], board: 'shop' }, { folder: '~/Documents/rust-book', path: '/home/o/Documents/rust-book', by: ['Rust'] }] } });
+    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList, recent: { remotes: [], folders: [{ folder: '~/dev/shop', path: '/home/o/dev/shop', by: ['Shop'] }, { folder: '~/Documents/rust-book', path: '/home/o/Documents/rust-book', by: ['Rust'] }] } });
     if (url === '/_hub/repo?github=honojs%2Fhono') return repoResponse(hono);
     if (url === '/_hub/repo?github=acme%2Fgone') return { ok: false, json: async () => ({ error: "Not found, or you don't have access." }) };
     posted.push([url, options.method, JSON.parse(options.body), options.headers?.['content-type']]);
@@ -3231,7 +3231,7 @@ test('New opens on Board, and its Course posts a name, what to learn and an opti
   assert.equal(sheet.querySelector('h2').textContent, 'New');
   assert.equal(pressed(), 'Board');
   assert.match(sheet.textContent, /Newest push first/);
-  assert.equal(sheet.querySelector('[data-source-list]').textContent.includes('~/dev/shop'), false, 'Board never suggests a folder that is already a board’s repo');
+  assert.equal(sheet.querySelector('[data-source-list]').textContent.includes('~/dev/shop'), true, 'Board suggests a folder other boards use');
   click('[data-nb-kind="course"]');
   assert.equal(pressed(), 'Course');
   const start = sheet.querySelector('[type="submit"]');
@@ -3499,7 +3499,7 @@ test('a path in the source field suggests folders as you type, shows what the hu
   page.fire(form, 'click', { target: sheet.querySelector('[data-source-pick="~/dev/diary"]') });
   await tick(); await tick();
   assert.equal(sheet.querySelector('[name="source"]').value, '~/dev/diary');
-  assert.equal(line(), '~/dev/diaryFolder · Git repo · no remote · lands won’t pushBoard joins ~/dev/diary in place: no clone, nothing copied.');
+  assert.equal(line(), '~/dev/diaryFolder · Git repo · no remote · lands won’t pushBoard works in its own worktree of ~/dev/diary: no clone. Lands update the folder while it’s on the board’s branch.');
   assert.equal(next.disabled, false);
   await type('~/dev/poems');
   assert.match(line(), /^~\/dev\/poemsFolder · Not a git repoMake it a git repogit init, and commit what’s there as the first commit\. Applies when you tap Start\./);

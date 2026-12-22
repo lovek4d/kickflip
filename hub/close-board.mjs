@@ -33,7 +33,7 @@ export function closedBoards(manifest = readManifest()) {
 }
 
 // Stops the board's session and builders and moves its site to closed. A board with a base worktree (base-worktree.mjs)
-// then gives up its folders on disk (removeBaseBoardTrees); its entry's base {at, settings} is the commit and permissions
+// then gives up its worktrees on disk (removeBaseBoardTrees), never the folder of the owner's they came from; its entry's base {at, settings} is the commit and permissions
 // a reopen makes the base worktree again from. → {route, filesKept, buildersClosed, kept: what stayed, each with why, next}
 export async function closeBoard(route, name, { live, stop } = {}) {
   checkRoute(route);
@@ -70,16 +70,17 @@ async function removeBaseBoardTrees(route, site) {
   const keep = (at, why) => { if (why) kept.push(`${at}: ${why}`); };
   const { trees } = await boardWork(route, { site });
   for (const t of trees.filter((tree) => tree.branch)) {
-    try { keep(t.path, await removeClosedWorktree(t, { base: site.branch, lands: site.base })); } catch (e) { keep(t.path, e.message); }
+    try { keep(t.path, await removeClosedWorktree(t, { base: site.branch || 'main', lands: site.base })); } catch (e) { keep(t.path, e.message); }
   }
   try {
-    const commits = await unpushedOn(site.base);
-    if (commits) keep(site.base.branch, unpushedWords(commits));
+    const commits = await unpushedOn(site.base, site.branch || 'main');
+    if (commits) keep(site.base.branch, unpushedWords(commits, site));
     else await removeBase(site.base);
   } catch (e) { keep(site.base.path, e.message); }
   return kept;
 }
-const unpushedWords = (count) => `${count} commit${count === 1 ? '' : 's'} not on origin`;
+// A board on the owner's folder is safe to go once its work is on the folder's own branch.
+const unpushedWords = (count, site) => `${count} commit${count === 1 ? '' : 's'} not on ${site.base.folder ? site.branch || 'main' : 'origin'}`;
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
 // Under the route's session lock: restores the closed entry, its recorded session's watcher cursor wound back to the
@@ -168,7 +169,7 @@ async function boardWork(route, entry) {
 // other open, closed or starting board records it, and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
 // builder worktree holds uncommitted work or a builder branch holds commits on neither base nor a remote branch, naming
 // each, and for a site folder outside the hub's sites folder. The owner's
-// own repo, a folder the board worked in place (`local`, as a join or init --fork's checkout makes) even under the
+// own folder (`local`, as a join or init --fork's checkout makes, or a base worktree marked folder) even under the
 // clone home, and GitHub, are never touched.
 export async function deleteClosedBoard(route) {
   checkRoute(route);
@@ -183,14 +184,14 @@ export async function deleteClosedBoard(route) {
     // exist nowhere else: they refuse the delete as uncommitted work does.
     const base = entry.site.branch || 'main';
     const unlanded = [...trees.filter((t) => t.branch), ...branches].map((b) => {
-      const local = git(b.repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${base}`).ok ? [`refs/heads/${base}`] : [];
+      const local = [base, entry.site.base?.branch].filter(Boolean).map((name) => `refs/heads/${name}`).filter((ref) => git(b.repo, 'rev-parse', '--verify', '--quiet', ref).ok);
       return { ...b, count: Number(git(b.repo, 'rev-list', '--count', `refs/heads/${b.branch}`, '--not', '--remotes', ...local).out) };
     }).filter((b) => b.count);
     const dirty = trees.filter((t) => !t.base && git(t.path, 'status', '--porcelain').out);
     // A copy already gone from disk took the base worktree's branch with it.
     const own = entry.site.base && real(entry.site.base.copy) ? entry.site.base : null;
-    const unpushed = own ? await unpushedOn(own) : 0;
-    const faults = [...dirty.map((t) => `${t.path} holds uncommitted work`), ...unlanded.map((b) => `${b.branch} has ${b.count} commit${b.count === 1 ? '' : 's'} not on ${base}`), ...(unpushed ? [`${own.branch} has ${unpushedWords(unpushed)}`] : [])];
+    const unpushed = own ? await unpushedOn(own, base) : 0;
+    const faults = [...dirty.map((t) => `${t.path} holds uncommitted work`), ...unlanded.map((b) => `${b.branch} has ${b.count} commit${b.count === 1 ? '' : 's'} not on ${base}`), ...(unpushed ? [`${own.branch} has ${unpushedWords(unpushed, entry.site)}`] : [])];
     if (faults.length) refuse(`${faults.join('; ')}. Land, push or remove it, then delete again.`, 409);
     const run = (cwd, ...args) => { const r = git(cwd, ...args); if (!r.ok) refuse(`git ${args.join(' ')} failed: ${r.err}`, 500); };
     // --force takes ignored files (node_modules and the like), and the prototype base's untracked pages.
@@ -206,7 +207,7 @@ export async function deleteClosedBoard(route) {
     const clone = copyOf(entry.site);
     const others = [...Object.entries(manifest.sites || {}), ...Object.entries(manifest.closed || {}).map(([r, e]) => [r, e?.site]), ...Object.entries(manifest.starting || {}).map(([r, s]) => [r, { owner: { repo: s?.repo } }])]
       .filter(([other]) => other !== route).map(([, site]) => site && copyOf(site) && real(copyOf(site))).filter(Boolean);
-    const cloneRemoved = Boolean(clone && entry.site.local !== true && isClone(clone) && !others.includes(real(clone)));
+    const cloneRemoved = Boolean(clone && entry.site.local !== true && !entry.site.base?.folder && isClone(clone) && !others.includes(real(clone)));
     if (cloneRemoved) await fs.promises.rm(clone, { recursive: true, force: true });
     delete manifest.closed[route];
     if (!Object.keys(manifest.closed).length) delete manifest.closed;

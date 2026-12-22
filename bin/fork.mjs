@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { runCommand } from '../shared/service.mjs';
 import { reposDir } from '../shared/repos.mjs';
 import { githubFromOrigin, repoPath } from '../hub/repos.mjs';
+import { copyOf } from '../hub/base-worktree.mjs';
 import { isBoardSite, readManifest } from '../hub/boards.mjs';
 
 export const UPSTREAM = 'lovek4d/kickflip';
@@ -118,9 +119,9 @@ export function runningCheckout(root, base = reposDir()) {
 function boardsIn(dir, manifest) {
   const at = realPath(dir) ?? dir;
   const here = (repo) => Boolean(repo) && (realPath(repo) ?? repo) === at;
-  const open = Object.entries(manifest.sites || {}).find(([, s]) => isBoardSite(s) && here(s.owner?.repo))?.[0]
+  const open = Object.entries(manifest.sites || {}).find(([, s]) => isBoardSite(s) && here(copyOf(s)))?.[0]
     ?? Object.entries(manifest.starting || {}).find(([, s]) => here(s?.repo))?.[0];
-  const closed = Object.entries(manifest.closed || {}).filter(([, e]) => isBoardSite(e?.site) && here(e.site.owner?.repo))
+  const closed = Object.entries(manifest.closed || {}).filter(([, e]) => isBoardSite(e?.site) && here(copyOf(e.site)))
     .sort(([, a], [, b]) => String(b.closed_at).localeCompare(String(a.closed_at)))[0]?.[0];
   return { open: open ?? null, closed: closed ?? null };
 }

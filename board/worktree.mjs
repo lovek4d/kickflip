@@ -12,6 +12,7 @@ import { opensPRs, settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from '../tickets/tickets.mjs';
 import { boardAt, readJSON, readManifest, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
+import { followFolder } from '../hub/base-worktree.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { storedPath } from '../bin/install.mjs';
 import { linkNodeModules } from './node-modules-link.mjs';
@@ -32,12 +33,12 @@ const fail = (msg) => { throw new BoardError(msg); };
 // and reattached is the line saying so, else null.
 // The worktree is built under staging and moved to its path whole (buildAside), so the path holds nothing or all of it
 // (docs/adr/2026-11-28-0359-a-worktree-is-built-aside-and-moved-into-place-whole.md).
-export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, busy = [], branch = id, reattach = false } = {}) {
+export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, lands = { branch: base }, busy = [], branch = id, reattach = false } = {}) {
   const root = path.resolve(repo);
   if (!git(root, 'rev-parse', '--git-dir').ok) fail(`--repo ${root} is not a git repo`);
   if (!git(root, 'check-ref-format', '--branch', branch).ok) fail(`--worktree: "${branch}" can't be a branch name`);
   if (!git(root, 'check-ref-format', '--branch', base).ok) fail('--worktree: invalid base branch');
-  const ref = remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
+  const ref = startRef({ base, remote, lands });
   // The shared clone is fetched only when a board picks it; offline, the last fetched tip still serves.
   if (remote) git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`);
   if (!git(root, 'rev-parse', '--verify', '--quiet', ref).ok) fail(`--worktree: ${root} has no ${base} branch`);
@@ -212,9 +213,9 @@ export async function removeClosedWorktree(tree, { base, lands = { branch: base 
 // board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md).
 // lands is where a land goes: the folder it fast-forwards and the branch checked out there, which its push sends to base.
 // A board with a base worktree (hub/base-worktree.mjs) lands there, its repo being the copy that worktree came from;
-// any other lands in repo, on base.
-// → {repo, base, remote, lands: {dir, branch}}
-/** @param {any} site @param {{repo?: string, id?: string, manifest?: any}} [opts] */
+// any other lands in repo, on base. lands.folder is the owner's folder that copy is, which a land then moves forward too.
+// → {repo, base, remote, lands: {dir, branch, folder?}}
+/** @param {any} site @param {{repo?: string, id?: string, manifest?: any}} [opts] @returns {{repo: string, base: any, remote: boolean, lands: {dir: string, branch: string, folder?: string}}} */
 export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) {
   const board = site ? boardAt(site, manifest) : null;
   if (!board) { const folder = repo ?? skillRepo(); return { repo: folder, base: 'main', remote: false, lands: { dir: folder, branch: 'main' } }; }
@@ -225,15 +226,32 @@ export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) 
   const own = remote && id ? board.files.flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id)?.base : null;
   const base = own || chosen.branch || 'main';
   const inBase = chosen.copy && samePath(folder, chosen.copy) && base === (chosen.branch || 'main');
-  return { repo: folder, base, remote, lands: inBase ? { dir: chosen.repo, branch: chosen.on } : { dir: folder, branch: base } };
+  return { repo: folder, base, remote, lands: inBase ? { dir: chosen.repo, branch: chosen.on, ...(chosen.folder ? { folder: chosen.copy } : {}) } : { dir: folder, branch: base } };
 }
 
-// The base as an agent's git names it in a card's worktree, from builderRepo's answer: origin's on a board with a base
-// worktree, whose copy moves no branch of that name.
-export const baseRef = ({ base, lands }) => (lands.branch === base ? base : `origin/${base}`);
+// The ref a build starts from and is measured against, from builderRepo's answer: origin's base on a board whose finish
+// pushes, else the branch it lands on.
+export const startRef = ({ base, remote, lands }) => (remote ? `refs/remotes/origin/${base}` : `refs/heads/${lands.branch}`);
+// startRef as a person or an agent types it: "origin/main".
+export const startName = (at) => startRef(at).replace(/^refs\/(heads|remotes)\//, '');
+// The base as an agent's git names it in a card's worktree, from builderRepo's answer: startName on a board with a base
+// worktree, since the copy's own branch of the base's name can be behind.
+export const baseRef = (at) => (at.lands.branch === at.base ? at.base : startName(at));
 
-// The worktree of card id on the board at site, from builderRepo. → as makeWorktree
-export const boardWorktree = (site, id, { repo, busy, reattach } = {}) => makeWorktree(id, { ...builderRepo(site, { repo, id }), site, busy, reattach, branch: branchName(site, id) });
+// Brings the base worktree of a board on the owner's folder level with the folder's base branch (hub/base-worktree.mjs
+// followFolder), from builderRepo's answer; nothing on any other board, and nothing on one whose finish pushes, which
+// goes by origin's branch.
+export async function followOwnFolder({ base, remote, lands }) {
+  if (!lands.folder || remote) return;
+  try { await followFolder({ path: lands.dir, branch: lands.branch, copy: lands.folder }, base); } catch (e) { fail(e.message); }
+}
+
+// The worktree of card id on the board at site, from builderRepo. → a promise of makeWorktree's answer
+export async function boardWorktree(site, id, { repo, busy, reattach } = {}) {
+  const at = builderRepo(site, { repo, id });
+  await followOwnFolder(at);
+  return makeWorktree(id, { ...at, site, busy, reattach, branch: branchName(site, id) });
+}
 
 // gh's signed-in user, read once per process: it can't change while a hub or board server runs. Null while gh has none,
 // which isn't kept, so a login made later is found.

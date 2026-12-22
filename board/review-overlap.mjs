@@ -11,7 +11,7 @@ import { boardTasks, readAgents } from './cards.mjs';
 import { itemSources, readJSON, boardConfig } from './files.mjs';
 import { itemNotes } from './questions.mjs';
 import { externalRef } from './cites.mjs';
-import { builderRepo } from './worktree.mjs';
+import { builderRepo, startName } from './worktree.mjs';
 import { git } from './git.mjs';
 import { fail, needSite } from './checks.mjs';
 import { settingsOf, boardRepoOf } from './settings.mjs';
@@ -127,15 +127,14 @@ export async function reviewOverlap(site, ref) {
     for (const it of list) items.push({ key: `${source.slug}/${it.id}`, it, dir: source.dir, worktree: worktreeOf(routeRecord(agents, it.id)) ?? it.worktree?.path ?? null });
   }
   const live = items.filter(({ it, worktree }) => it.lane !== 'done' && worktree && fs.existsSync(worktree)).map(({ key, it, worktree }) => {
-    const { base, remote } = builderRepo(site, { id: it.id });
-    return { key, title: it.title, lane: LANES[it.lane || 'todo'], files: worktreeFiles(worktree, remote ? `origin/${base}` : base) };
+    return { key, title: it.title, lane: LANES[it.lane || 'todo'], files: worktreeFiles(worktree, startName(builderRepo(site, { id: it.id }))) };
   });
 
   const main = builderRepo(site);
   // A commit names its ticket in full (owner/repo#n), or as stored before it did (#n).
   const byName = new Map(tasks.flatMap((t) => [[t.ticket, t], [t.cited, t], [t.id, t], ...(t.landed ? [[t.landed, t]] : [])]).filter(([name]) => name));
   const landedBy = new Map();
-  for (const c of commitsSince(main.repo, pr.mergeBase, main.remote ? `origin/${main.base}` : main.base, main)) {
+  for (const c of commitsSince(main.repo, pr.mergeBase, startName(main), main)) {
     const task = byName.get(c.sha) || commitNames(c).map((n) => byName.get(n)).find(Boolean);
     if (!task) continue;
     const entry = landedBy.get(task.key) || { key: task.key, title: items.find((i) => i.key === task.key)?.it.title ?? c.subject, files: [], commits: [] };

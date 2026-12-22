@@ -290,6 +290,29 @@ test("a board for a repo whose main has one build target starts on it, with no t
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'built-app', 'board.json'), 'utf8')).build_target, 'web');
 });
 
+// docs/adr/2026-12-22-0630-a-board-on-your-own-folder-works-in-its-own-worktree-of-it.md
+test('kickflip join works in the board’s own worktree of the folder, a new name adds another board there, and with several boards it names them all', async () => {
+  const repo = gitRepo('shared app');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '--allow-empty', '-m', 'first');
+  const base = (route) => ({ path: path.join(state, 'bases', route), branch: `kickflip/base/${route}`, copy: repo, folder: true });
+  const before = claudeCalls().length;
+  const first = await cliIn(repo, ['join', '--name', 'Shared one']);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, new RegExp(`working in its own worktree of ${repo}\\.\n`));
+  assert.deepEqual([manifest()['shared-one'].base, claudeCalls()[before].cwd], [base('shared-one'), base('shared-one').path]);
+  const second = await cliIn(repo, ['join', '--name', 'Shared two']);
+  assert.equal(second.status, 0, second.stderr);
+  assert.deepEqual(manifest()['shared-two'].base, base('shared-two'));
+  assert.equal(git(repo, 'symbolic-ref', '--short', 'HEAD'), 'main');
+
+  const several = await cliIn(repo, ['join']);
+  assert.deepEqual([several.status, several.stdout], [1, 'This folder has these boards: Shared one (/shared-one), Shared two (/shared-two).\n']);
+  assert.match(several.stderr, /Name one with --name to restart its session, or give a new name to add another board/);
+  const one = await cliIn(repo, ['join', '--name', 'Shared two']);
+  assert.deepEqual([one.status, one.stdout], [1, 'This folder already has a board: Shared two (/shared-two).\n']);
+  assert.equal(claudeCalls().length, before + 2);
+});
+
 test("kickflip join records origin's default branch over the checked-out one, and running it again picks up a renamed default", async () => {
   const repo = gitRepo('legacy', 'git@github.com:owner/legacy.git');
   git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/master');

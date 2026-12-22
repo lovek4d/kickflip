@@ -29,7 +29,7 @@ import { recordedWorktree, landFailed, refuseNews, landingLine, landFirst, testR
 import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
-import { builderRepo, worktreePath } from './worktree.mjs';
+import { builderRepo, followOwnFolder, skillRepo, startRef, worktreePath } from './worktree.mjs';
 import { git } from './git.mjs';
 import { checksRun, failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
 import { scriptFileOf } from './build-script.mjs';
@@ -40,7 +40,7 @@ import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
 import { landingAlone } from './land-marker.mjs';
 import { landTo, landTries, settleLand, startHandBackTests } from './land-moves.mjs';
-import { boardAt } from '../hub/boards.mjs';
+import { boardAt, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
@@ -83,8 +83,9 @@ export async function testHandBack(site, key) {
   const file = await builderFile(site, key);
   const tree = (await readJSON(file, null))?.worktree;
   if (!tree?.path) return;
-  const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  const on = remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
+  const at = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const { base, remote } = at;
+  const on = startRef(at);
   if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return;
   if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
   const report = await testReport(site, key, { phase: 'checking' });
@@ -344,10 +345,9 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   await landTo(site, key, 'landing', { run: { pid: process.pid } });
   // The branch was made from origin's base, which it tracks, and with pushMain off land deletes it before main reaches
   // origin.
-  if (remote) {
-    syncBase(tree.lands, base);
-    git(tree.repo, 'branch', '--unset-upstream', tree.branch);
-  }
+  const sync = () => (remote ? syncBase(tree.lands, base) : followOwnFolder({ base, remote, lands: tree.lands }));
+  await sync();
+  if (remote) git(tree.repo, 'branch', '--unset-upstream', tree.branch);
   await landingLine(site, key, go ? undefined : 'rebasing onto main and testing');
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: only the fast-forward waits for the land lock,
   // and base is brought up to origin's again under it.
@@ -361,7 +361,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const push = (commit) => { if (permissions.pushMain) pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); if (remote) syncBase(tree.lands, base); } });
+    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
   } catch (e) {
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
@@ -385,6 +385,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   // orchestrator does by hand.
   // On a board that pushes main with Run release script off, the tag waits for the owner, which the card reads as untagged.
   await dropPRBody(site, key);
+  if (landed.behind) await appendStatus(site, key, 'folder-behind', { base, folder: tree.lands.folder, onto: tree.lands.branch, ...landed.behind, hub: samePath(tree.lands.folder, skillRepo()) });
   const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: permissions.pushMain && !permissions.runRelease } : undefined;
   const closed = await setItem(site, key, { done: true, landed: landed.commit, landedTree: { path: tree.path, branch: tree.branch, repo: tree.repo }, release, ...(closing ? { closing } : { text }), ownerStep, check });
   const { owner_step: step } = (await loadItem(site, key)).item;

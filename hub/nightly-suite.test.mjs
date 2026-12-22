@@ -99,6 +99,21 @@ test('boards on one repo and branch run it once, each hears it passed, and a cle
   assert.equal(overnightJobs().find((j) => j.id === 'suite').last.failed, '');
 });
 
+test('boards each in their own worktree of one folder of the owner’s run its main once', async () => {
+  fs.rmSync(suiteStateFile(), { force: true });
+  const folder = makeRepo('folder');
+  const sites = {};
+  for (const route of ['left', 'right']) {
+    const at = path.join(home, 'bases', route);
+    git(folder, 'worktree', 'add', '--quiet', '-b', `kickflip/base/${route}`, at, 'main');
+    const [, site] = board(route, at);
+    sites[route] = { ...site, base: { path: at, branch: `kickflip/base/${route}`, copy: folder, folder: true } };
+  }
+  const r = await runNightlySuite({ now: t(3), settings: DEFAULTS, manifest: { sites }, runTests: async () => passing, eases });
+  assert.deepEqual(r.runs.map((x) => x.route), ['left']);
+  assert.deepEqual([passed(sites.left.dir).length, passed(sites.right.dir).length], [1, 1]);
+});
+
 test('with Nightly full suite off in Overnight work, nothing runs', async () => {
   fs.rmSync(suiteStateFile(), { force: true });
   const sites = Object.fromEntries([board('gamma')]);

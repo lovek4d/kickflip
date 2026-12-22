@@ -18,8 +18,8 @@ const fileOf = async (site, key, ext) => path.join(path.dirname(await builderFil
 async function branchMessages(site, key) {
   const tree = await recordedWorktree(site, key);
   if (!tree?.path) return [];
-  const { base } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  const bases = [`refs/heads/${base}`, `refs/remotes/origin/${base}`].filter((ref) => git(tree.path, 'rev-parse', '--verify', '--quiet', ref).ok);
+  const { base, lands } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const bases = [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`].filter((ref) => git(tree.path, 'rev-parse', '--verify', '--quiet', ref).ok);
   const out = git(tree.path, 'log', '--format=%B%x00', 'HEAD', '--not', ...bases).out;
   return out.split('\0').map((m) => m.trim()).filter(Boolean);
 }

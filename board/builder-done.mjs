@@ -13,7 +13,7 @@ import { beside, ownsBuild } from './agent-kinds.mjs';
 import { parseKey, setItem } from './cards.mjs';
 import { pageFiles } from './affected.mjs';
 import { endLand } from './land-moves.mjs';
-import { builderRepo } from './worktree.mjs';
+import { builderRepo, startRef } from './worktree.mjs';
 
 const finish = () => import('./finish.mjs');
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
@@ -107,8 +107,7 @@ async function handBackPage(site, key, agent, tested) {
   const record = await runs.readRecord(file);
   if (record.verified || [LANDER, ...PUSHES].includes(record.label)) return null;
   const tree = await runs.recordedWorktree(site, key);
-  const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  const files = pageFiles(tree.path, remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`);
+  const files = pageFiles(tree.path, startRef(builderRepo(site, { repo: tree.repo, id: parseKey(key).id })));
   if (!files.length) return null;
   await tested();
   // A finish from before the build changed the page no longer stands for it.

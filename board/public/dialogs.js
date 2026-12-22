@@ -83,8 +83,7 @@
           : ((found) => `<p class="nb-help" role="status">${found.length} of ${answer.repos.length} repos · Newest push first</p><div class="nb-repo-list">${found.map(repoRow).join('')}</div>${found.length ? '' : '<p class="nb-help">No matching repos. Try an owner or repo name.</p>'}`)(answer.repos.filter(matches(q)));
       const used = (by) => `Used by ${by.join(', ')}`;
       const remotes = (answer?.recent?.remotes || []).filter((r) => r.name.toLowerCase().includes(q.toLowerCase()));
-      // Board can't anchor on another board's folder, so it suggests only the folders courses read.
-      const folders = (answer?.recent?.folders || []).filter((f) => !(use === 'board' && f.board) && f.folder.toLowerCase().includes(q.toLowerCase()));
+      const folders = (answer?.recent?.folders || []).filter((f) => f.folder.toLowerCase().includes(q.toLowerCase()));
       return group('Your repos', own)
         + (remotes.length ? group('Other remotes', `<div class="nb-repo-list">${remotes.map((r) => pickRow(r.remote, r.name, used(r.by))).join('')}</div>`) : '')
         + group('Folders on this Mac', `${folders.length ? `<div class="nb-repo-list">${folders.map((f) => pickRow(f.folder, f.folder, used(f.by))).join('')}</div>` : ''}<p class="nb-help">Or type a folder’s path, such as ~/dev/…</p>`);
@@ -111,7 +110,7 @@
     function folderLine() {
       if (use === 'course') return okLine(place.folder, 'Folder', place.git ? 'git repo' : 'plain folder', `/teach reads ${place.folder}; lessons are written to the course’s pages folder.`);
       const [colour, text] = found();
-      const meaning = `Board joins ${place.folder} in place: no clone, nothing copied.`;
+      const meaning = `Board works in its own worktree of ${place.folder}: no clone. Lands update the folder while it’s on the board’s branch.`;
       return `${line(colour, `<strong>${esc(place.folder)}</strong><span class="nb-repo-tag">Folder</span> · <span data-folder-line>${esc(text)}</span>${place.git || gitInit ? `<small>${esc(meaning)}</small>` : ''}`)}${place.git ? '' : initToggle()}`;
     }
     // Looks a typed path up after wait ms: the folders under it (/_hub/folders) and, unless it ends in a slash, what is
@@ -200,7 +199,7 @@
   // New opens on a Board | Course switch when course is given: Board's step 1 is the one source field and
   // its step 2 the board's details, posted through save; Course takes a name, what to learn and an optional source, posted
   // through course (docs/adr/2026-11-18-0600-new-starts-a-board-or-a-teach-course.md).
-  // A folder is a board worked in place (docs/adr/2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md).
+  // A folder is a board on the owner's own repo, with no clone (docs/adr/2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md).
   // A disabled Next or Start says why above the buttons.
   function repoSheet({ save, course, onClose = () => {} }) {
     if (document.getElementById('newBoardSheet')) return () => {};

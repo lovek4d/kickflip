@@ -7,7 +7,8 @@ import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile, repoFetchFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
-import { gitReachFault, remoteFromInput, remoteGitEnv } from './repos.mjs';
+import { gitReachFault, remoteFromInput } from './repos.mjs';
+import { ORIGIN_TIMEOUT_MS, originGitBy, pullSource } from './pull-main.mjs';
 import { keychainLocked, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
@@ -894,10 +895,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     })().finally(() => { ticking = null; });
     return ticking;
   }
-  // docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md: fast-forwards a local board's branch
-  // from origin (pullBranch), or resets a clone's to it (resetBranch, docs/adr/2026-11-09-1620-a-kickflip-clone-is-reset-to-origin-on-every-poll-and-refresh.md) and records try.json pull {at, error?, running?}, which Main's refresh icon shows; new commits
+  // docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md: brings a board's main up to date
+  // (pull-main.mjs pullSource) and records try.json pull {at, error?, running?}, which Main's refresh icon shows; new commits
   // send the board main-pulled {branch, from, to, commits}. One pull runs at a time on a board; a second call shares it.
-  // → {commits, error?}, or null for a folder with no origin
+  // → {commits, error?}, or null for a board working in a folder with no origin
   function pullMain(board, manifest) {
     if (pulls.has(board.dir)) return pulls.get(board.dir);
     const running = (async () => {
@@ -907,18 +908,20 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       state.pull = { ...state.pull, running: true };
       persist(board);
       let pulled, error;
-      try { pulled = await (source.local ? pullBranch : resetBranch)(source.repo, branch, { run: originGitBy(exec), on: source.on }); }
+      try { pulled = await pullSource(source, branch, { run: originGitBy(exec) }); error = pulled?.error; }
       catch (e) { error = e.message; }
-      if (pulled === null) delete state.pull;
+      // A repo with no origin has nothing to show on the icon but a fault.
+      if (pulled === null || (pulled?.origin === false && !error)) delete state.pull;
       else state.pull = { at: stamp(), ...(error ? { error } : {}) };
       persist(board);
       if (pulled === null) return null;
-      if (error) { log(`pull /${board.route}: ${error}`); return { commits: 0, error }; }
-      if (pulled.commits) {
-        log(`pull /${board.route}: ${branch} ${source.local ? 'fast-forwarded' : 'reset'} ${pulled.commits} commit${pulled.commits === 1 ? '' : 's'} to ${pulled.to.slice(0, 7)}`);
-        try { await event(board, 'main-pulled', { branch, ...pulled }); } catch (e) { log(`pull /${board.route}: could not send main-pulled (${e.message})`); }
+      if (error) log(`pull /${board.route}: ${error}`);
+      const { from, to, commits = 0 } = pulled ?? {};
+      if (commits) {
+        log(`pull /${board.route}: ${branch} ${source.local ? 'fast-forwarded' : 'reset'} ${commits} commit${commits === 1 ? '' : 's'} to ${to.slice(0, 7)}`);
+        try { await event(board, 'main-pulled', { branch, from, to, commits }); } catch (e) { log(`pull /${board.route}: could not send main-pulled (${e.message})`); }
       }
-      return { commits: pulled.commits };
+      return { commits, ...(error ? { error } : {}) };
     })().finally(() => pulls.delete(board.dir));
     pulls.set(board.dir, running);
     return running;
@@ -961,61 +964,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const tracked = (work) => (...args) => track(work(...args));
   return { start: tracked(start), kill: tracked(kill), tick: tracked(tick), stop: tracked(stop), lookup, initialize, pull: tracked(pull),
     pullMains: tracked(pullMains), settled, next };
-}
-
-// Git that reaches a board repo's origin, GitHub or a remote board's: git's own credential with its prompts off
-// (repos.mjs remoteGitEnv), so a credential it can't get fails with git's error instead of waiting, and 10 s for a
-// fetch from a private https origin, which waits on two round trips and the keychain.
-const ORIGIN_TIMEOUT_MS = 10_000;
-const originGitBy = (run) => async (dir, ...args) => (await run('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: ORIGIN_TIMEOUT_MS, env: remoteGitEnv() })).stdout;
-const originGit = originGitBy(execFileAsync);
-
-// Makes on, the branch repo has checked out, a clone's or a board's base worktree's (base-worktree.mjs), exactly
-// origin's branch: fetched, then checked out forced and cleaned. Throws "can’t pull: <reason>" when either fails.
-// → {from, to, commits}, from being on before the reset (origin's old tip when there was none yet)
-async function resetBranch(repo, branch, { run = originGit, on = branch } = {}) {
-  const git = async (...args) => (await run(...args)).trim();
-  const tip = (ref) => git(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).catch(() => '');
-  const origin = `refs/remotes/origin/${branch}`;
-  const before = await tip(`refs/heads/${on}`) || await tip(origin);
-  try {
-    await git(repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${origin}`);
-    await git(repo, 'checkout', '--quiet', '--force', '-B', on, origin);
-    await git(repo, 'clean', '--quiet', '-fd');
-  } catch (e) { throw new Error(`can’t pull: ${e.killed ? `git fetch timed out after ${ORIGIN_TIMEOUT_MS / 1000} s` : gitReachFault(e.stderr, { repo }).error}`); }
-  const to = await tip(origin);
-  const commits = before && before !== to ? Number(await git(repo, 'rev-list', '--count', `${before}..${to}`)) : 0;
-  return { from: before || to, to, commits };
-}
-
-// Fast-forwards branch in repo to origin's: fetched first with originGit, then merged --ff-only in the worktree that has
-// it checked out, refusing while that worktree has uncommitted changes, or moved in place when no worktree has it. A
-// branch ahead of origin stays as it is. Throws "can’t pull: <reason>" when it can't fast-forward or the fetch fails.
-// → {from, to, commits}, commits 0 when nothing is new, or null when repo has no origin
-async function pullBranch(repo, branch, { run = originGit } = {}) {
-  const git = async (...args) => (await run(...args)).trim();
-  const refuse = (reason) => { throw Object.assign(new Error(`can’t pull: ${reason}`), { refused: true }); };
-  try { await git(repo, 'config', '--get', 'remote.origin.url'); } catch { return null; }
-  try { await git(repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`); }
-  catch (e) { refuse(e.killed ? `git fetch timed out after ${ORIGIN_TIMEOUT_MS / 1000} s` : gitReachFault(e.stderr, { repo }).error); }
-  try {
-    const from = await git(repo, 'rev-parse', '--verify', `refs/heads/${branch}^{commit}`);
-    const to = await git(repo, 'rev-parse', '--verify', `refs/remotes/origin/${branch}^{commit}`);
-    const isAncestor = (a, b) => git(repo, 'merge-base', '--is-ancestor', a, b).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
-    if (from === to || await isAncestor(to, from)) return { from, to: from, commits: 0 };
-    if (!await isAncestor(from, to)) refuse(`${branch} has split from origin`);
-    const commits = Number(await git(repo, 'rev-list', '--count', `${from}..${to}`));
-    const worktree = (await git(repo, 'worktree', 'list', '--porcelain')).split('\n\n')
-      .map((block) => block.split('\n')).find((lines) => lines.includes(`branch refs/heads/${branch}`))?.[0].slice('worktree '.length);
-    if (worktree) {
-      if (await git(worktree, 'status', '--porcelain', '--untracked-files=no')) refuse('local changes');
-      await git(worktree, 'merge', '--ff-only', '--quiet', to);
-    } else await git(repo, 'update-ref', `refs/heads/${branch}`, to, from);
-    return { from, to, commits };
-  } catch (e) {
-    if (e.refused) throw e;
-    refuse(String(e.stderr || e.message).trim().split('\n').at(-1));
-  }
 }
 
 // Fetches the branch of each board that isn't local (board-repo.mjs boardRepo) and writes repo-fetch.json {<route>: {at, ok, error?, hint?}} for the boards it

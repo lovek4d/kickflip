@@ -1,6 +1,8 @@
 // [Each board on a hub repo copy works in its own base worktree](../docs/adr/2026-12-18-1500-each-board-on-a-hub-repo-copy-works-in-its-own-base-worktree.md)
-// Moves each board still working in a hub repo copy itself onto a base worktree of its own (base-worktree.mjs), as the
-// hub starts and on its clock: once none of the board's tasks is building, landing or on Try. A pass killed partway
+// [A board on your own folder works in its own worktree of it](../docs/adr/2026-12-22-0630-a-board-on-your-own-folder-works-in-its-own-worktree-of-it.md)
+// Moves each board still working in a hub repo copy itself, or in a folder the owner picked, onto a base worktree of its
+// own (base-worktree.mjs), as the hub starts and on its clock: once none of the board's tasks is building, landing or on
+// Try. The folder is left exactly as it was. A pass killed partway
 // leaves nothing recorded, so the next one finishes it, and a board whose move fails keeps working as before.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +33,17 @@ function hubCopyOf(route, manifest, repos) {
   if (mark === -1) return isClone(at, repos) ? { at: fs.realpathSync(at), old: false } : null;
   const found = fs.existsSync(at) ? isClone(at, repos) || isClone(at, at.slice(0, mark + OLD_PLACE.length)) : isClone(repoPath(repo, repos), repos);
   return found ? { at, old: true } : null;
+}
+
+// The folder of the owner's a board with no base worktree works in, as {at, folder: true}, or null for a board in a hub
+// copy, one whose session's folder isn't the top of a git checkout, or one whose branch has no commit there yet.
+async function ownFolderOf(route, manifest) {
+  const site = routeRecord(manifest.sites, route);
+  if (!isBoardSite(site) || site.base || !site.owner?.repo) return null;
+  const at = path.resolve(site.owner.repo);
+  const top = await gitAsync(at, 'rev-parse', '--show-toplevel');
+  if (!top.ok || !samePath(top.out, at)) return null;
+  return (await gitAsync(at, 'rev-parse', '--verify', '--quiet', `refs/heads/${site.branch || 'main'}^{commit}`)).ok ? { at, folder: true } : null;
 }
 
 // Whether one of the board's tasks is building, landing or on Try (hub/try.mjs's try.json: a build under way, or a web
@@ -77,7 +90,7 @@ async function moveBoard(route, found, { manifest, repos, run }) {
   const branch = site.branch || 'main';
   const own = `refs/heads/${branch}`;
   const ref = (await gitAsync(copy, 'rev-parse', '--verify', '--quiet', own)).ok ? own : `refs/remotes/origin/${branch}`;
-  const base = await makeBase(newBase(route, copy), { ref, settings: localSettings(copy) });
+  const base = await makeBase(newBase(route, copy, { folder: found.folder }), { ref, settings: localSettings(copy) });
   const moved = await withManifestLock(async () => {
     const now = readManifest();
     const current = routeRecord(now.sites, route);
@@ -102,7 +115,7 @@ export function boardMover({ log, repos = reposDir(), run = runRepo }) {
         const manifest = readManifest();
         const boards = listBoards(manifest);
         const board = boards.find((b) => b.route === route);
-        const found = board && hubCopyOf(route, manifest, repos);
+        const found = board && (hubCopyOf(route, manifest, repos) ?? await ownFolderOf(route, manifest));
         if (!found) continue;
         // A copy changes places only while every board on it is idle.
         const waits = found.old ? boards.filter((b) => samePath(copyOf(manifest.sites[b.route]) ?? '', found.at)) : [board];

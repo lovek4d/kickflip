@@ -12,14 +12,15 @@ export function boardRepo(route, manifest = readManifest()) {
   if (!isBoardSite(site)) refuse('Board not found.', 404);
   // `local` (boards.mjs buildsLocally): builders branch from the repo's local branch (`branch`, else main). A board's
   // repo is its session's folder, the hub board's too, or its base worktree (base-worktree.mjs), whose answer adds copy,
-  // the repo copy it came from, and on, the worktree's own branch, which follows `branch`.
+  // the repo copy it came from, on, the worktree's own branch, which follows `branch`, and folder, that the copy is a
+  // folder the owner picked.
   const local = buildsLocally(site);
-  return { github: site.github || '', ...(site.remote ? { remote: site.remote } : {}), branch: site.branch || '', repo: storedPath(folderOf(site) || ''), ...(site.base ? { copy: storedPath(site.base.copy), on: site.base.branch } : {}), ...(local ? { local: true } : {}), ...(site.hub === true ? { hub: true } : {}) };
+  return { github: site.github || '', ...(site.remote ? { remote: site.remote } : {}), branch: site.branch || '', repo: storedPath(folderOf(site) || ''), ...(site.base ? { copy: storedPath(site.base.copy), on: site.base.branch, ...(site.base.folder ? { folder: true } : {}) } : {}), ...(local ? { local: true } : {}), ...(site.hub === true ? { hub: true } : {}) };
 }
 
-// The ref a board's main builds from: the local branch for a board building from its folder, else the fetched origin
-// branch. source is boardRepo's answer.
-export const mainRefOf = (source) => (source.local ? `refs/heads/${source.branch || 'main'}` : `refs/remotes/origin/${source.branch || 'main'}`);
+// The ref a board's main builds from: the local branch it lands on for a board building from its folder, else the fetched
+// origin branch. source is boardRepo's answer.
+export const mainRefOf = (source) => (source.local ? `refs/heads/${source.on ?? (source.branch || 'main')}` : `refs/remotes/origin/${source.branch || 'main'}`);
 
 // A board's repo is fixed when it is made (docs/adr/2026-11-30-1200-a-boards-repo-is-fixed-only-its-branch-changes.md):
 // input is {branch}, which the board's clone fetches and its base worktree moves onto. A board on a folder builds from the folder's own branch.

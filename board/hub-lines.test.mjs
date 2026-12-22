@@ -118,6 +118,19 @@ test('lineFault is the one length rule of a status line: words fit their room, B
   assert.equal(lineFault('x'.repeat(81), 80), 'runs to 81 characters, past 80');
 });
 
+test('a land that left the owner’s folder behind says why, plainly that the hub runs older code when it runs from there, and its detail names every file whatever their number', () => {
+  const files = Array.from({ length: 300 }, (_, i) => `board/a-file-${i}.mjs`);
+  const at = { base: 'main', folder: '/dev/kickflip', onto: 'kickflip/base/hub', files: ['a.txt'], split: false, why: 'git said so', hub: false };
+  assert.equal(hubText('folder-behind', at), 'Landed, but your folder is behind main: your edits are in the way in a.txt');
+  assert.equal(hubText('folder-behind', { ...at, hub: true }), 'Landed, but the hub runs older code than main: your edits are in the way in a.txt');
+  assert.equal(hubText('folder-behind', { ...at, files: [], split: true }), 'Landed, but your folder is behind main: its main has commits of its own');
+  assert.equal(hubText('folder-behind', { ...at, files: [] }), 'Landed, but your folder is behind main: git said so');
+  const detail = detailOf('folder-behind', { ...at, files, hub: true });
+  assert.match(detail, /^\/dev\/kickflip is behind main\. The hub runs from this folder, so it runs older code than main until the folder catches up\.\n/);
+  assert.ok(files.every((file) => detail.includes(file)));
+  assert.match(detailOf('folder-behind', { ...at, files: [], split: true }), /git -C \/dev\/kickflip merge kickflip\/base\/hub$/);
+});
+
 test('a build refused for its title reads the reason first and whole at any title, and its detail keeps the title and the retitle', () => {
   const long = 'x'.repeat(5000);
   for (const card of [{ title: long }, { title: `feat: ${long}`, type: 'feat' }, { title: `ask(board): ${long}?`, type: 'ask' }, { title: 'One' }]) {

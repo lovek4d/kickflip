@@ -10,6 +10,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { listBoards, readJSON, readManifest, saveJSON, samePath } from './boards.mjs';
+import { copyOf } from './base-worktree.mjs';
 import { githubFromOrigin } from './repos.mjs';
 import { UPSTREAM } from '../bin/fork.mjs';
 import { fileUpstreamMerge } from '../board/cards.mjs';
@@ -41,7 +42,8 @@ const cardHref = (route, key) => `/${route}/#selectedCard=${encodeURIComponent(k
 export function upstreamMerger({ root, manifest = readManifest, ready }) {
   const filing = new Map();
   async function file(version) {
-    const board = listBoards(manifest()).find((b) => b.owner?.repo && samePath(b.owner.repo, root));
+    const now = manifest();
+    const board = listBoards(now).find((b) => { const at = copyOf(now.sites[b.route]); return at && samePath(at, root); });
     if (!board) throw new Error(`no board works in ${root}; run kickflip init --fork`);
     const record = path.join(board.dir, 'data', 'upstream-merges.json');
     const filed = readJSON(record, {})[version];

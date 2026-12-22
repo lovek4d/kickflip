@@ -48,6 +48,7 @@ export async function freePort(m) {
 // dir's scripts/ holds the board's own in kickflip. A new board with one build target starts on it.
 // → the board server's cmd for dir, its server named as storedPath stores it, so the hub and a session that runs
 // kickflip through its link write the same command and the hub never restarts the server between them
+/** @param {string} dir @param {{title: string, items?: string, tickets?: object, repo: string, ref: string}} board */
 export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   const cfgFile = path.join(dir, 'board.json');

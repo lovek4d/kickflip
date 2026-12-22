@@ -12,7 +12,8 @@
 //               Asks for the board name, default the folder's name; with no terminal to ask in, --name is needed. The name
 //               takes letters, digits and spaces, and gives the route, lowercased with dashes for spaces. Records the
 //               folder's origin as `github` and its default branch (origin's, else the checked-out one); the board's
-//               builders branch from the folder's local copy of that branch and land there (`local: true`). Marks the folder trusted for Claude Code, then starts the board's session in
+//               builders branch from the folder's local copy of that branch and land there (`local: true`), from the board's
+//               own worktree of the folder; a new name in a folder with a board adds another. Marks the folder trusted for Claude Code, then starts the board's session in
 //               the background as `start` does; --hub also flags the board as the hub board and attaches this
 //               terminal to its session, as `hub` does. Refuses a folder outside git (exit 2), and exits 1 while the hub isn't
 //               running. A folder that already has a board names it, records its default branch again when that

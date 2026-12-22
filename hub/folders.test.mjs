@@ -76,16 +76,16 @@ test('a folder reads as a GitHub repo, another host, no remote or not a repo, wi
   assert.deepEqual(await folderInfo('~/dev/notes'), { folder: '~/dev/notes', path: path.join(home, 'dev/notes'), git: false, branch: 'main', branches: ['main'] });
 });
 
-test("a folder is refused when it is home, outside it, in ~/.claude, a symlink, a file, missing, inside another repo, a repo with no commits, or a board's repo", async () => {
+test("a folder is refused when it is home, outside it, in ~/.claude, a symlink, a file, missing, inside another repo, or a repo with no commits", async () => {
   folder('.claude/kickflip/repos/x');
   folder('dev/real');
   fs.symlinkSync(path.join(home, 'dev/real'), path.join(home, 'dev/link'));
   fs.writeFileSync(path.join(home, 'dev/file.txt'), '');
-  const inner = repo('dev/outer');
+  repo('dev/outer');
   folder('dev/outer/src');
   const empty = folder('dev/empty');
   git(empty, 'init', '--quiet', '-b', 'main');
-  const refused = async (input, message, manifest = {}) => assert.rejects(folderInfo(input, { manifest }), { message });
+  const refused = async (input, message) => assert.rejects(folderInfo(input), { message });
   await refused('~', /whole home folder/);
   await refused(home, /whole home folder/);
   await refused('/tmp', /inside your home folder/);
@@ -99,9 +99,6 @@ test("a folder is refused when it is home, outside it, in ~/.claude, a symlink, 
   await refused('~/dev/missing', /No folder there/);
   await refused('~/dev/outer/src', /Inside the git repo ~\/dev\/outer/);
   await refused('~/dev/empty', /no commits/);
-  await refused('~/dev/outer', /Already \/outer-board’s repo/, { sites: { 'outer-board': { dir: '/x', owner: { repo: inner } } } });
-  await refused('~/dev/outer', /Already \/old’s repo/, { closed: { old: { site: { owner: { repo: inner } } } } });
-  await refused('~/dev/outer', /Already \/coming’s repo/, { starting: { coming: { repo: inner } } });
 });
 
 test('suggestions list the folders under the typed path, hidden ones only on a dot, never ~/.claude or a symlink', () => {
@@ -131,23 +128,31 @@ test('Make it a git repo commits what is there on main, honouring .gitignore, an
   assert.ok(fs.existsSync(path.join(broken, 'a.txt')));
 });
 
-test('a New board on a folder works there in place: no clone, trusted, a GitHub origin keeps GitHub tickets, and its joined board is local', async () => {
+// The base worktree of the board at route, on the owner's folder dir.
+const baseOn = (route, dir) => ({ path: path.join(home, '.claude', 'kickflip', 'bases', route), branch: `kickflip/base/${route}`, copy: dir, folder: true });
+test('a New board on a folder works in its own worktree of it: no clone, trusted, a GitHub origin keeps GitHub tickets, its joined board is local, and another board can use the folder', async () => {
   saveJSON(manifestFile, { sites: {} });
   const dir = repo('dev/shop', { origin: 'https://github.com/acme/shop.git', branch: 'trunk' });
+  folder('dev/shop/.claude', { 'settings.local.json': '{"permissions":{"allow":["Bash(git push origin trunk)"]}}' });
+  const { path: at, branch: on } = baseOn('shop', dir);
   const { calls, run } = claude();
   const request = await requestBoard({ name: 'Shop', folder: '~/dev/shop', purpose: 'Shop work', tickets: { source: 'github' } }, { repos });
   const pending = readManifest().starting.shop;
   assert.deepEqual([pending.repo, pending.github, pending.folder, pending.branch], [dir, 'acme/shop', true, 'trunk']);
   assert.deepEqual(await request.started, {});
   const { session } = await startOrchestrator('shop', { run, live });
-  assert.deepEqual(calls.map((c) => c.cwd), [dir]);
-  assert.equal(JSON.parse(fs.readFileSync(claudeConfig, 'utf8')).projects[dir].hasTrustDialogAccepted, true);
+  assert.deepEqual(calls.map((c) => c.cwd), [at]);
+  for (const trusted of [dir, at]) assert.equal(JSON.parse(fs.readFileSync(claudeConfig, 'utf8')).projects[trusted].hasTrustDialogAccepted, true);
+  assert.equal(fs.readFileSync(path.join(at, '.claude', 'settings.local.json'), 'utf8'), fs.readFileSync(path.join(dir, '.claude', 'settings.local.json'), 'utf8'), 'its session starts with the folder’s permissions');
   join('shop', session, 4721);
-  assert.deepEqual(boardRepo('shop'), { github: 'acme/shop', branch: 'trunk', repo: dir, local: true });
+  assert.deepEqual(boardRepo('shop'), { github: 'acme/shop', branch: 'trunk', repo: at, copy: dir, on, folder: true, local: true });
   const site = readManifest().sites.shop;
-  assert.deepEqual(builderRepo(site.dir), { repo: dir, base: 'trunk', remote: false, lands: { dir, branch: 'trunk' } }, 'builders branch from the folder’s own trunk, never origin’s');
+  assert.deepEqual(site.base, baseOn('shop', dir));
+  assert.deepEqual(builderRepo(site.dir), { repo: dir, base: 'trunk', remote: false, lands: { dir: at, branch: on, folder: dir } }, 'builders branch from the folder’s own trunk, never origin’s');
   assert.equal(listBoards().find((b) => b.route === 'shop').github, 'acme/shop');
-  await assert.rejects(requestBoard({ name: 'Shop again', folder: '~/dev/shop', purpose: 'x' }, { repos }),{ status: 409, message: /Already \/shop’s repo/ });
+  assert.deepEqual(await (await requestBoard({ name: 'Shop again', folder: '~/dev/shop', purpose: 'x' }, { repos })).started, {});
+  assert.deepEqual(readManifest().sites['shop-again'].base, baseOn('shop-again', dir));
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD'), 'trunk', 'the folder stays on its branch');
 });
 
 test('a folder with no remote makes a local board on its branch, and refuses GitHub issues and a branch it lacks', async () => {
@@ -162,7 +167,7 @@ test('a folder with no remote makes a local board on its branch, and refuses Git
   assert.deepEqual(await (await requestBoard(diary, { repos })).started, {});
   const { session } = await startOrchestrator('diary', { run, live });
   join('diary', session, 4722);
-  assert.deepEqual(boardRepo('diary'), { github: '', branch: 'main', repo: dir, local: true });
+  assert.deepEqual(boardRepo('diary'), { github: '', branch: 'main', repo: baseOn('diary').path, copy: dir, on: 'kickflip/base/diary', folder: true, local: true });
 });
 
 test('a folder that is not a repo needs Make it a git repo; with it the board opens on main after git init, even when its orchestrator fails to start', async () => {
@@ -180,7 +185,7 @@ test('a folder that is not a repo needs Make it a git repo; with it the board op
   await assert.rejects(startOrchestrator('poems', { run: failing, live }), /Not signed in/);
   assert.equal(git(dir, 'log', '--format=%s'), 'Initial commit');
   assert.equal(readManifest().starting, undefined);
-  assert.deepEqual(boardRepo('poems'), { github: '', branch: 'main', repo: dir, local: true });
+  assert.deepEqual(readManifest().sites.poems.base, baseOn('poems', dir));
 });
 
 // docs/adr/2026-11-21-2300-new-board-and-new-course-share-one-source-field.md
@@ -201,6 +206,7 @@ test("recent sources are the remotes and folders the hub's boards and courses us
       deploy: { title: 'Deploy', remote: 'git@git.acme.dev:infra/deploy.git', owner: { repo: '/clones/deploy' } },
       kit: { title: 'Kit', github: 'acme/kit', owner: { repo: '/clones/kit' } },
       notes: { title: 'Notes', local: true, owner: { repo: path.join(home, 'dev/notes-site') } },
+      'notes-too': { title: 'Notes too', local: true, base: baseOn('notes-too', path.join(home, 'dev/notes-site')), owner: { repo: '/bases/notes-too' } },
     },
     starting: {
       ops: { title: 'Ops', remote: 'ssh://git@git.acme.dev/infra/deploy.git', repo: '/clones/deploy' },
@@ -217,8 +223,8 @@ test("recent sources are the remotes and folders the hub's boards and courses us
       { remote: 'https://gitlab.com/o/r.git', name: 'gitlab.com/o/r', by: ['Old'] },
     ],
     folders: [
-      { folder: '~/dev/notes-site', path: path.join(home, 'dev/notes-site'), by: ['Notes'], board: 'notes' },
-      { folder: '~/dev/diary', path: path.join(home, 'dev/diary'), by: ['Diary'], board: 'diary' },
+      { folder: '~/dev/notes-site', path: path.join(home, 'dev/notes-site'), by: ['Notes', 'Notes too'] },
+      { folder: '~/dev/diary', path: path.join(home, 'dev/diary'), by: ['Diary'] },
       { folder: '~/Documents/rust-book', path: path.join(home, 'Documents/rust-book'), by: ['Rust'] },
     ],
   });
