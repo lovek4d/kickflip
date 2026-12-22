@@ -2,7 +2,7 @@
 // (docs/adr/2026-11-12-2104-lands-and-builders-run-only-the-tests-a-change-affects.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { git as run } from './git.mjs';
 
 // A change to one of these runs the full suite: what installs the code, what runs it in CI, and the selector itself.
 const FULL = ['package.json', 'package-lock.json', '.github/', 'board/affected.mjs', 'board/test-map.json'];
@@ -11,9 +11,9 @@ const IMPORT = /\b(?:from|import)\s*\(?\s*(['"])(\.{1,2}\/[^'"\n]+)\1/g;
 const MAP = 'board/test-map.json';
 
 function git(dir, ...args) {
-  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${dir}: ${r.stderr.trim()}`);
-  return r.stdout.split('\n').filter(Boolean);
+  const r = run(dir, ...args);
+  if (!r.ok) throw new Error(`git ${args.join(' ')} failed in ${dir}: ${r.err}`);
+  return r.out.split('\n').filter(Boolean);
 }
 
 const STRING = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g;

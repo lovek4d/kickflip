@@ -71,6 +71,17 @@ test('a test reaches the files it names by path, joined from its literal segment
   assert.deepEqual(affectedTests(dir, 'main').files, ['core.test.mjs', 'spawn.test.mjs']);
 });
 
+test('a file list over 1 MiB is read whole', (t) => {
+  const dir = repo(t);
+  // Index entries alone, with no files written: git lists them all the same.
+  const blob = git(dir, 'hash-object', '-w', '--stdin');
+  const long = 'x'.repeat(200);
+  const index = Array.from({ length: 6000 }, (_, i) => `100644 ${blob}\t${long}/${i}\n`).join('');
+  execFileSync('git', ['-C', dir, 'update-index', '--index-info'], { input: index });
+  put(dir, 'lib/b.mjs', 'export const b = 2;\n');
+  assert.deepEqual(affectedTests(dir, 'main').files, ['a.test.mjs', 'core.test.mjs']);
+});
+
 test('a page a test opens reaches the scripts the page loads', (t) => {
   const dir = repo(t);
   put(dir, 'public/ui.js', 'window.ui = 2;\n');
