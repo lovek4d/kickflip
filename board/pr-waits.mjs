@@ -30,7 +30,8 @@ function REVIEW_NEXT(c, it, ref, on) {
   const named = (f) => `${f.id}${f.path ? ` (${f.path}${f.line ? `:${f.line}` : ''})` : ''}${f.words ? ` "${f.words}"` : ''}`;
   const skip = `pr skip ${it.key} <its id> --why "<what you did>"`;
   const fixed = `a pushed fix ends one with pr fixed ${it.key} <its id> ${FIXED_FLAGS}`;
-  if (!c.kickflip) return `Handle ${comment}: ${findings.map(named).join('. ')}. For each, ${HANDLE}, then ${skip}${RECOMMEND(it.key, c.id)}; ${fixed}; ${UNNAMED}`;
+  if (!c.kickflip) return `Handle ${comment}: ${findings.map(named).join('. ')}. For each, ${HANDLE}, then ${skip}${RECOMMEND(it.key, '<its id>')}; ${fixed}; `
+    + `item recommend ${it.key} ${c.id} answers the review's own words in the conversation and ends the whole review; ${UNNAMED}`;
   const replies = findings.map((f) => `${named(f)}: pr reply ${ref} ${threadOf(f)} --body "<answer>"`).join('. ');
   return `Handle ${comment}, which names kickflip: answer each in its own thread. ${replies}. Or act on one and ${skip}; ${fixed}; `
     + `the review's own words are answered with pr comment ${ref} --answers ${c.id} --body "<answer>", which ends the whole review`;

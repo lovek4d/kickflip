@@ -8,7 +8,7 @@
 // the owner's Send posts it, as their own words, where the message was written (sendRecommend).
 import { appendCommand, appendThreadLine, loadItem, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
 import { outsideOf, respondLabel } from './domain.mjs';
-import { prComments } from '../shared/card-prs.mjs';
+import { takeOffQueue, waitingOn } from './pr-comments.mjs';
 import { boardConfig, readEvents, writeJSON } from './files.mjs';
 import { fail, needSite } from './checks.mjs';
 import { settingsOf } from './settings.mjs';
@@ -20,8 +20,9 @@ import { LINEAR_NEEDS_KEY, savedClient } from '../tickets/linear.mjs';
 import { ticketRef } from '../shared/refs.mjs';
 
 // The source of message id on card key, with what the owner's later message there matches: a Slack or Linear message
-// is its event, a PR comment one waiting on the card (an inline one's thread named by its first comment).
-async function sourceOf(site, key, item, id) {
+// is its event, a PR comment one waiting on the card, a review's inline comment among them, waiting being what
+// waitingOn found for id (an inline one's thread named by its first comment).
+async function sourceOf(site, key, id, waiting) {
   const event = (await readEvents(site)).find((e) => e.id === id && e.kind === 'item-message' && e.data?.key === key);
   const outside = event && outsideOf(event);
   // Who wrote it, which Send's confirm names.
@@ -34,9 +35,10 @@ async function sourceOf(site, key, item, id) {
     return { source: 'github', url: outside.link, repo, pr: Number(n), thread: null, ...by };
   }
   if (event) fail(`item recommend takes a Slack, GitHub or Linear message: "${id}" is a board message, which the thread answers`);
-  const comment = prComments(item).find((c) => String(c.id) === id);
-  if (!comment) fail(`no Slack or Linear message "${id}" on ${key} and no PR comment ${id} waits on it: item recommend takes the id its wait names`);
-  return { source: 'github', url: comment.url, repo: comment.repo, pr: comment.pr, thread: comment.kind === 'review_comment' ? comment.in_reply_to ?? comment.id : null, ...(comment.who ? { by: comment.who } : {}) };
+  if (!waiting) fail(`no Slack or Linear message "${id}" on ${key} and no PR comment ${id} waits on it: item recommend takes the id its wait names`);
+  const { comment, finding } = waiting;
+  const inline = finding || (comment.kind === 'review_comment' ? comment : undefined);
+  return { source: 'github', url: (finding || comment).url, repo: comment.repo, pr: comment.pr, thread: inline ? inline.in_reply_to ?? inline.id : null, ...(comment.who ? { by: comment.who } : {}) };
 }
 
 // `item recommend <task> <message id> --text|--file`: records words, the reply the orchestrator recommends to the owner
@@ -51,12 +53,11 @@ export async function recommendReply(site, key, messageId, words) {
   await refuseCites(site, [reply]);
   const { source: file, itemFile, item } = await loadItem(site, key);
   const at = new Date().toISOString();
-  const rec = { id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at, message: id, ...await sourceOf(site, key, item, id) };
+  const waiting = waitingOn(item, id);
+  const rec = { id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at, message: id, ...await sourceOf(site, key, id, waiting) };
   if (rec.source === 'slack') item.no_reply = { ...item.no_reply, [id]: at };
-  if (rec.source === 'github') {
-    const kept = prComments(item).filter((c) => String(c.id) !== id);
-    if (kept.length) item.pr_comments = kept; else delete item.pr_comments;
-  }
+  // A GitHub issue comment's message is an event, with nothing queued.
+  if (rec.source === 'github' && waiting) takeOffQueue(item, waiting.comment, waiting.finding && [waiting.finding]);
   item.recommends = [...(item.recommends || []).filter((r) => r.message !== id), rec];
   await writeJSON(file.file, itemFile);
   await appendThreadLine(threadFile(site, key), { ts: at, who: 'claude', text: reply, recommend: { id: rec.id, source: rec.source, url: rec.url } });

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { buildBoard, orchestratorWaits, shownWait, waitTone } from './domain.mjs';
+import { sendRecommend } from './recommend.mjs';
 import { fakeGh, writeAccounts, tokens, writePRCommits, writePR, writePostFail, writeReviews, prView } from '../shared/fake-gh.mjs';
 import { boardWith, home, at, site, write, read, lines } from './board-fixture.mjs';
 
@@ -88,8 +89,44 @@ test("a review's wait lists each inline comment with its id, words and place, an
     + 'the review\'s own words are answered with pr comment 53 --answers 60 --body "<answer>", which ends the whole review');
   const [plain] = orchestratorWaits(built([card({ pr_comments: [{ ...review, kickflip: undefined, findings: [review.findings[1]] }] })]));
   assert.equal(plain.next, 'Handle bea\'s review and its 1 inline comment on PR #53: 62 (a.mjs:3) "Add a log link". '
-    + 'For each, act on it (a fix, a question for the owner, or nothing), then pr skip w/A1 <its id> --why "<what you did>", or, when it wants the owner\'s answer, item recommend w/A1 60 --text "<the reply you recommend>"; '
-    + 'a pushed fix ends one with pr fixed w/A1 <its id> --verb removed|fixed|added --commit <sha>; it names no kickflip, so nothing posts back to it');
+    + 'For each, act on it (a fix, a question for the owner, or nothing), then pr skip w/A1 <its id> --why "<what you did>", or, when it wants the owner\'s answer, item recommend w/A1 <its id> --text "<the reply you recommend>"; '
+    + 'a pushed fix ends one with pr fixed w/A1 <its id> --verb removed|fixed|added --commit <sha>; '
+    + 'item recommend w/A1 60 answers the review\'s own words in the conversation and ends the whole review; it names no kickflip, so nothing posts back to it');
+});
+
+// The recommendations stored on card cq/A1, and where the owner's Send posts each.
+async function sentTo(id) {
+  const posts = [];
+  await sendRecommend(site('cq'), 'cq/A1', id, { writers: { post: async (args) => { posts.push(args); return url('sent'); }, linear: () => null, queue: async () => {} } });
+  return posts.map(({ repo, pr, replyTo }) => [repo, pr, replyTo]);
+}
+const recommended = () => read(site('cq', 'data', 'items.json')).items[0].recommends;
+
+test("a reply recommended to one inline comment of a review posts in its thread and leaves the others waiting; the review ends with its last", async () => {
+  // Neither names kickflip: a comment that does takes its words from pr reply.
+  const two = { ...review, kickflip: undefined, findings: [review.findings[1], review.findings[2]] };
+  const { cli, left } = reviewBoard(two);
+  const recommend = (id) => cli('item', 'recommend', 'cq/A1', id, '--text', `Words for ${id}.`);
+  const first = await recommend('63');
+  assert.equal(first.code, 0, first.err);
+  assert.deepEqual(left(), [[60, [62]]]);
+  const [{ id, at: when, ...rec }] = recommended();
+  assert.deepEqual(rec, { message: '63', source: 'github', url: url('discussion_r63'), repo: 'o/r', pr: 53, thread: 40, by: 'bea' });
+  assert.deepEqual(await sentTo(id), [['o/r', 53, '40']]);
+  const last = await recommend('62');
+  assert.equal(last.code, 0, last.err);
+  assert.deepEqual(left(), []);
+  assert.deepEqual(await sentTo(recommended().at(-1).id), [['o/r', 53, '62']]);
+});
+
+test("a reply recommended to a review's own id answers it whole, in the conversation", async () => {
+  const { cli, left } = reviewBoard({ ...review, kickflip: undefined });
+  const r = await cli('item', 'recommend', 'cq/A1', '60', '--text', 'Thanks, agreed.');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(left(), []);
+  const [rec] = recommended();
+  assert.equal(rec.thread, null);
+  assert.deepEqual(await sentTo(rec.id), [['o/r', 53, undefined]]);
 });
 
 test('each inline comment of a review is fixed or skipped in its own thread, and the review clears with the last one', async () => {

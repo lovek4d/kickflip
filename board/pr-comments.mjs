@@ -97,10 +97,9 @@ async function waitingComments(site) {
   }
   return out;
 }
-// Takes comment off card key's queue, with the thread line kind saying how it ended, linking link. With findings, some
-// of a review's inline comments, only those come off, and the review with its last one.
-async function clearPRComment(site, key, comment, line, inputs, link, findings) {
-  const { source, itemFile, item } = await loadItem(site, key);
+// Takes comment off item's queue. With findings, some of a review's inline comments, only those come off, and the
+// review with its last one.
+export function takeOffQueue(item, comment, findings) {
   const gone = findings && new Set(findings.map((f) => f.id));
   const kept = prComments(item).flatMap((c) => {
     if (c.kind !== comment.kind || c.id !== comment.id) return [c];
@@ -108,11 +107,17 @@ async function clearPRComment(site, key, comment, line, inputs, link, findings) 
     return left.length ? [{ ...c, findings: left }] : [];
   });
   if (kept.length) item.pr_comments = kept; else delete item.pr_comments;
+}
+// Takes comment, or some of a review's findings, off card key's queue, with the thread line kind saying how it ended,
+// linking link.
+async function clearPRComment(site, key, comment, line, inputs, link, findings) {
+  const { source, itemFile, item } = await loadItem(site, key);
+  takeOffQueue(item, comment, findings);
   await writeJSON(source.file, itemFile);
   await appendStatus(site, key, line, inputs, { link });
 }
 // The comment or review with id waiting on item, or the review holding inline comment id, with that one as finding.
-function waitingOn(item, id) {
+export function waitingOn(item, id) {
   const comments = prComments(item);
   const comment = comments.find((c) => String(c.id) === String(id));
   if (comment) return { comment };
