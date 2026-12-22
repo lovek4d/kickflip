@@ -47,6 +47,8 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       notes; the key stays. A ticket is one open task's, so one another open task holds is refused; --new-ticket on a
       task sharing its ticket gives it one of its own, part of the shared one
     [--title <t>]   renames the task
+    [--owner-step "<step>"]   a step only the owner can do once it lands, which the task then waits on in In Review;
+      a task going ready says so in its thread. "" takes it off with its check, and closes a landed task it held
     [--check "<name> <args>"]   adds or changes the code check on the task's owner step, as builder done --check takes
       it, clearing a broken mark; --check "" removes it. Refused on a task with no owner step
     [--size small|large] [--model opus|sonnet]   what builder pick reads while the hub's Claude model is Auto: a small

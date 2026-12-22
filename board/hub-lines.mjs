@@ -233,6 +233,10 @@ export const HUB_LINES = {
   // [The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   'switch-closed': { tone: 'green', mark: DONE, text: () => 'Marked Done with the Close switch on' },
   'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => fit('Check passed: ', found) },
+  // [Finished work waits for the owner only when nobody else can check it](../docs/adr/2026-12-21-2127-finished-work-waits-for-the-owner-only-when-nobody-else-can-check-it.md):
+  // the step a task going ready will wait on, which item set holds to this line's room, and the step taken off.
+  'owner-step-waits': { tone: 'blue', mark: MOVE, text: ({ step }) => fit('After it lands it waits for you: ', step) },
+  'owner-step-dropped': { tone: 'grey', mark: MOVE, text: () => 'Its step for you was taken off' },
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md, linking the run.
   'release-published': { tone: 'green', mark: DONE, text: ({ version, target }) => `Published ${version}${target ? ` to ${target}` : ''}`, longest: { version: VERSION, target: 'npm' } },
   'release-publishing': { tone: 'orange', mark: MOVE, text: ({ version, words }) => fit(`Release ${version} publishing: `, words), longest: { version: VERSION } },

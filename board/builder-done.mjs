@@ -35,6 +35,7 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
   if (risk !== undefined && (!site || f.dir)) throw new UsageError('--risk goes on a board task: pass --site, not --dir');
   if (risk !== undefined) await store.setItem(site, key, { risk });
   if (ownerStep !== undefined && (!site || f.dir)) throw new UsageError('--owner-step goes on a board task: pass --site, not --dir');
+  if (ownerStep === '') throw new UsageError('--owner-step takes the step; item set --owner-step "" takes a step off');
   if (check !== undefined && ownerStep === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
   if (ownerStep !== undefined) await store.setItem(site, key, { ownerStep, check });
   const onBoard = site && !f.dir;

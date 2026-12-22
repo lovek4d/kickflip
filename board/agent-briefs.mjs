@@ -9,6 +9,7 @@ import { standardWords } from './commit-message.mjs';
 import { REVIEWER } from './agent-kinds.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
 import { glossaryOf } from './main-tree.mjs';
+import { DESIGN_RULES } from './design-rules.mjs';
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
 // What the summary a build's done owes says (runs.mjs recordSummary).
@@ -114,6 +115,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     `- The PR's title and body, like a commit message, leave the board: cite earlier work by its ticket, PR or commit, never by a task key such as ${key.split('/')[1]}, and work that never left the board not at all. builder done refuses a task key in them.`,
     `- ${REFS}`,
     "- --risk is your judgment of how likely your change is to break something, from what it touches and how well the tests cover it: it colours the PR's Slack message for its reviewers.",
+    '- Pass no --owner-step for what you or the Orchestrator can check with a test, a command or a screenshot: it keeps the finished task waiting on the owner. What only they can check (a real phone, their own account, a step only they can take) you record as a judgment call and pass as --owner-step "<the step>".',
     "- If you recorded a judgment call, it hands the task back, once those tests pass, for the orchestrator to verify your calls; stop there: the orchestrator's verification finishes the task.",
     "- If your change touches the page (board/public, shared/colors.css), it hands the task back for the orchestrator's check, with calls or none; stop there: the orchestrator checks the build and its verification lands the task.",
     ...finishSteps({ route, key, worktree, base }),
@@ -285,8 +287,6 @@ export function researchBrief({ route, key, ref, title, notes, agent = 'main', r
 // The page a visual agent copies and fills, styled by the board's own sheets
 // (docs/adr/2026-12-21-0505-a-visual-draws-with-the-boards-live-stylesheets.md).
 export const VISUAL_SHELL = fileURLToPath(new URL('./visual-shell.html', import.meta.url));
-// How a visual reads, the rules Claude's own artifacts follow.
-const DESIGN_RULES = 'Design rules: lead with the answer, the header saying what was decided in one line and two or three sentences under it; one idea per section, each frame captioned with its point; the shell\'s type scale and spacing, body text at 16px and lines no longer than about 70 characters; neutral surfaces with one accent colour, used for what the owner should notice; no gradients, shadows, emoji or decoration that carries no meaning; real content, never lorem ipsum or placeholders; a table for a comparison, a diagram for a flow, a screen for a look; every colour from the board\'s variables, so it reads in the dark and the light theme alike.';
 
 // The brief for a visual agent: one HTML page answering the owner's request in the card's thread. card as plannerBrief's, with agent its record's name and the owner's text and files when the
 // request carried them.

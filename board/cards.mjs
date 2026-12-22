@@ -40,7 +40,8 @@ import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptInputs, say
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, markedMerged, parsePRRef, prComments, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
-import { parseCheck, checkText } from '../shared/owner-check.mjs';
+import { checkSpec, checkStepLine } from './owner-step.mjs';
+export { checkSpec, passOwnerCheck, breakOwnerCheck } from './owner-step.mjs';
 import { actorNow } from './actor.mjs';
 import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
@@ -824,7 +825,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (split) said = `Split into ${split.words}`;
   if (fromAsk !== undefined && done) fail('--from-ask opens a task; close it in another call');
   if (said !== undefined) messageText(said);
-  if (ownerStep !== undefined) text(ownerStep, '--owner-step');
+  if (ownerStep) text(ownerStep, '--owner-step');
   if (risk !== undefined && !RISKS.includes(risk)) fail(`--risk takes low, medium or high, not "${risk}"`);
   const spec = check === undefined || check === '' ? check : checkSpec(check);
   if (said !== undefined && fromAsk === undefined && !done && phase !== 'ready') fail('--text goes with --from-ask or --phase ready on a staging task');
@@ -854,9 +855,13 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const wasFinished = shown.finished;
   if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't hold it again; only a reopen takes it back, and a Next set after that keeps it open`);
   if (split && wasFinished) fail(`${key} is already Done, so the tasks waiting on it were unblocked then; move them with item set <key> --blocked-by`);
-  if (ownerStep !== undefined && wasFinished) fail(`${key} is already Done, so its ticket closed; an owner step goes on the command that finishes the task: land --owner-step, or item set --owner-step or builder done before the merge`);
-  if (ownerStep !== undefined) item.owner_step = text(ownerStep, '--owner-step');
-  if (ownerDone) delete item.owner_step;
+  if (ownerStep && wasFinished) fail(`${key} is already Done, so its ticket closed; an owner step goes on the command that finishes the task: land --owner-step, or item set --owner-step or builder done before the merge`);
+  const stepOff = ownerStep === '';
+  if (stepOff && !item.owner_step) fail(`${key} has no owner step to take off`);
+  if (ownerStep) item.owner_step = text(ownerStep, '--owner-step');
+  if (ownerDone || stepOff) delete item.owner_step;
+  // A landed task that waited on its step closes, its line saying the step came off.
+  if (stepOff && item.lane === 'done' && !item.release) [done, closing] = [true, ['owner-step-dropped']];
   if (spec !== undefined && !item.owner_step) fail(`--check goes with an owner step, which ${key} doesn't have: pass --owner-step "<the step>" with it on builder done or land`);
   // Setting the same check again clears its broken mark and keeps when it was attached.
   if (spec) item.owner_check = { check: spec, since: item.owner_check?.check === spec ? item.owner_check.since : new Date().toISOString() };
@@ -1000,6 +1005,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
     if (open.length) fail(`${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')}; it is ready once the owner has answered ${open.length === 1 ? 'it' : 'them'}`);
     checkSizeAndNotes(key, item);
+    if (item.owner_step && item.phase !== 'ready') checkStepLine(item.owner_step);
     // A title builder start would refuse is caught here, not at the pull.
     const untitled = startTitleFault(key, item);
     if (untitled) fail(untitled);
@@ -1097,6 +1103,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (pulledMoved) await appendStatus(site, key, 'pulled');
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });
+  if (readied && item.owner_step) await appendStatus(site, key, 'owner-step-waits', { step: item.owner_step });
+  if (stepOff && !done) await appendStatus(site, key, 'owner-step-dropped');
   // The line and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
   if (phase === 'staging') await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
   if (blocked) {
@@ -1459,20 +1467,6 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   return 'resumed';
 }
 
-// --check's text → its stored form, or refuses it (shared/owner-check.mjs parseCheck).
-export function checkSpec(value) {
-  try { return checkText(parseCheck(value)); } catch (e) { return fail(e.message); }
-}
-
-// docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md: the hub's poll found the owner step's check
-// passing, so the card closes as the owner's Done closes it, its line naming what the check found. check is the check
-// the poll ran; a card whose step or check changed since is left alone. → the item set result, or null.
-export async function passOwnerCheck(site, key, check, found) {
-  const { item } = await loadItem(site, key);
-  if (!item.owner_step || item.owner_check?.check !== check) return null;
-  return setItem(site, key, { done: true, force: true, ownerDone: true, closing: ['check-passed', { found }] });
-}
-
 // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: the hub's release watch
 // (hub/release-watch.mjs) read version's state. found: {state, url, failure, target, words}, state publishing, published
 // or failed, failure why it failed or null, target where it published or none, words why it is publishing. A change of state is written on the item with its time, state_at; published, failed and a move to publishing from failed or untagged each post a line, failed red, and failed wakes the
@@ -1493,19 +1487,6 @@ export async function markRelease(site, key, version, { state, url, failure, tar
     await appendStatus(site, key, 'release-failed', { version, failure }, link);
     await appendEvent({ dir: site }, 'release-failed', { key, version, url, failure });
   }
-  return true;
-}
-
-// The hub's poll couldn't run the owner step's check several times in a row: the card reads it broken, the poll stops
-// running it, a thread line says so and owner-check-broken {key, check, error} wakes the session to fix it with item set
-// --check. The owner's Done still closes the card. → true when it marked the check, false when the card moved on.
-export async function breakOwnerCheck(site, key, check, error) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (!item.owner_step || item.owner_check?.check !== check) return false;
-  item.owner_check.broken = error;
-  await writeJSON(source.file, itemFile);
-  await appendStatus(site, key, 'check-broken', { error });
-  await appendEvent({ dir: site }, 'owner-check-broken', { key, check, error });
   return true;
 }
 

@@ -172,7 +172,7 @@ export const TOOLS = {
       model: TEXT('opus or sonnet; "" clears it'),
       ticket: TEXT('links a ticket in the board\'s source'),
       'new-ticket': FLAG('make a ticket from its title and notes'),
-      'owner-step': TEXT('the owner step it waits on'),
+      'owner-step': TEXT('a step only the owner can do once it lands; "" takes it off'),
       check: TEXT('the code check "<name> <args>" on its owner step; "" removes it'),
       'reply-on': TEXT('your reply to the owner, written first on a linked card that waits on one'),
       working: TEXT('takes it as your topic: it reads working… <this> until your answer on it; "" releases it'),
