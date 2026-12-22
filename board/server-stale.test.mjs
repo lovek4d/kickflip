@@ -729,15 +729,16 @@ test('an event no task holds stays on the orchestrator list past its wake, wakes
   append({ id: 'a1', kind: 'arch-review', data: { key: 't/A1', repo: '/code/r', branch: 'main' } });
   append({ id: 's1', kind: 'slack-question', data: { reviewer: 'Ann', from: 'reviewer', answer: true } });
   await board.changed(eventsFile);
-  assert.deepEqual(wakes().at(-1).opened.map((w) => w.key), ['p1', 'r1', 'a1', 's1']);
-  assert.deepEqual(waits(), [['p1', 'pr-review', 'PR #12', null], ['r1', 'review-failed', 'PR #13', null], ['a1', 'arch-review', 'A1', null], ['s1', 'slack-question', 'Slack · Ann', null]]);
+  // A message from outside the board goes ahead of the rest.
+  assert.deepEqual(wakes().at(-1).opened.map((w) => w.key), ['s1', 'p1', 'r1', 'a1']);
+  assert.deepEqual(waits(), [['s1', 'slack-question', 'Slack · Ann', null], ['p1', 'pr-review', 'PR #12', null], ['r1', 'review-failed', 'PR #13', null], ['a1', 'arch-review', 'A1', null]]);
   // The watcher printing the events changes nothing: each stays until its own command runs.
   const woken = wakes().length;
   clock.advance(15);
   await board.minute();
   assert.equal(wakes().length, woken + 1);
-  assert.deepEqual(wakes().at(-1).again.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind]), [['p1', 'pr-review'], ['r1', 'review-failed'], ['a1', 'arch-review'], ['s1', 'slack-question']], 'a re-wake repeats each');
-  assert.match(wakes().at(-1).again[0].next, /review post 12/);
+  assert.deepEqual(wakes().at(-1).again.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind]), [['s1', 'slack-question'], ['p1', 'pr-review'], ['r1', 'review-failed'], ['a1', 'arch-review']], 'a re-wake repeats each');
+  assert.match(wakes().at(-1).again.find((w) => w.key === 'p1').next, /review post 12/);
   // docs/adr/2026-12-17-2340-no-push-fires-on-time-passing-alone.md
   assert.deepEqual(pushes(), [], 'no push 15 minutes on');
   clock.advance(15);
@@ -748,7 +749,7 @@ test('an event no task holds stays on the orchestrator list past its wake, wakes
   put(reviewsFile, JSON.stringify({ 12: { number: 12, head: 'aaa', state: 'posted', text: 'Fine', at: iso(clock.at + 1000) }, 13: { ...held[13], state: 'posted', at: iso(clock.at + 1000) } }));
   await board.changed(reviewsFile);
   await board.minute();
-  assert.deepEqual(waits().map(([key]) => key), ['a1', 's1']);
+  assert.deepEqual(waits().map(([key]) => key), ['s1', 'a1']);
   put(itemsFile, JSON.stringify({ items: [{ id: 'A1', title: 'Architecture review of r', lane: 'done' }] }));
   await board.changed(itemsFile);
   assert.deepEqual(waits().map(([key]) => key), ['s1']);

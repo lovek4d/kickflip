@@ -1721,15 +1721,15 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
   // data/orchestrator-waits.json {waits: [{key, ref, title, kind, since, tone, picked, next, bumped, link?}], againAt, day}: the cards idle on
-  // the orchestrator (wait-order.mjs), in the order to work them, then an unanswered triage, the events no task
+  // the orchestrator (wait-order.mjs), in working order, then an unanswered triage, the events no task
   // holds (domain.mjs eventWaits) and other boards' questions, which bin/wait-events.mjs prints on every wake. Each
   // check appends at most one orchestrator-waits {opened: [{key, ref, title, kind, since, picked}], again: [{key, ref,
   // kind, since, next}]} event once the file is written: opened holds each wait that joins it not picked up, or waits
   // again with a new kind or since; again each one still waiting past its re-wake time (domain.mjs waitsStep), so
-  // reading the event lines alone misses no wait. It appends at most one record-only waits-history {opened, cleared}
-  // too: the waits that joined already picked up, and each that left, with when it was picked up and cleared, which
-  // board.mjs waits history audits. The re-wake is the orchestrator's reminder. Each owner's-last-word wait that ends appends a line to
-  // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one file per local day (shared/retention.mjs). Checked on every board change and each minute; a check asked for while one runs runs again after it.
+  // the event lines alone miss no wait. It appends at most one record-only waits-history {opened, cleared}
+  // too: the waits that joined picked up, and each that left, with when it was picked up and cleared, for
+  // board.mjs waits history. Each owner's-last-word wait that ends appends a line to
+  // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one per local day (shared/retention.mjs). Checked on every board change and each minute; one asked for while one runs follows it.
   let checkingWaits = null;
   let waitsAgain = false;
   function checkWaits() {
@@ -1750,16 +1750,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const triage = await unansweredTriage(log);
     const working = await readWorking(here);
     // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: each question another board
-    // asked, after the cards' waits, as a triage is.
+    // asked, last.
     const questions = boardAskWaits(log, working);
     const built = await sharedBoard();
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
-    // holds, after the triage.
+    // holds, after the triage; one with a from goes with the outside messages.
     const unhandled = eventWaits(log, { items: built.items, incoming: await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
-    const cardWaits = orchestratorWaits(built, pastLimitWaits(here, built.items));
+    const cardWaits = orchestratorWaits(built, { pastLimit: pastLimitWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const gate = readUsageGate({ dir: here });
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
-    const current = [...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
+    const current = [...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled.filter((w) => !w.from), ...questions];
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null);
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.

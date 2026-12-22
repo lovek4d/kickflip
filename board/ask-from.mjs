@@ -93,6 +93,25 @@ export const OUTSIDE = {
   // [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)
   github: { name: 'GitHub', place: 'GitHub issue' },
 };
+// The message event as one from outside the board, {source, link, by?, thread? | issue?}, else null: an ask a Slack
+// @kickflip filed (its routed {by, link, slack}), or a message the hub copied onto a task from outside: a later reply
+// in a task's Slack thread (hub/slack-intake.mjs followSlackAsks, its slack {by?, link, thread}), or a comment on a
+// task's Linear or GitHub issue the hub woke the orchestrator with (tickets/linear-comments.mjs,
+// tickets/github-comments.mjs, its linear or github {by?, link, issue}). by is the sender's name, none for the owner's
+// own; a Slack message's reply posts into its thread {channel, thread_ts}, another's on its issue.
+export function outsideOf(event) {
+  const data = event.data || {};
+  if (event.kind === 'ask') {
+    const { via, by, link, slack } = data.routed || {};
+    return via === 'slack' && slack ? { source: 'slack', link, ...(by ? { by } : {}), thread: { channel: slack.channel, thread_ts: slack.thread_ts } } : null;
+  }
+  const source = event.kind === 'item-message' ? Object.keys(OUTSIDE).find((s) => data[s]) : null;
+  if (!source) return null;
+  const { by, link, thread, issue } = data[source];
+  return { source, link, ...(by ? { by } : {}), ...(source === 'slack' ? { thread } : { issue }) };
+}
+// Where intake event e came from, as its wait's from (wait-order.mjs): 'outside', 'board' or 'agent'.
+export const intakeFrom = (e) => (outsideOf(e) ? 'outside' : e.kind === 'ask' && fromPerson(e) ? 'board' : 'agent');
 
 // The event ids of thread message m when the owner wrote it, each answer's of a submit; a message under another's name
 // (by) and a line with no event give none.

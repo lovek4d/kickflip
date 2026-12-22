@@ -36,12 +36,13 @@ export const BUILDER_ANSWERS = 'The builder answers after its push';
 // Each queued PR comment's wait, from when it was written, until it is answered or skipped. One queued before the
 // orchestrator passed the card's running builder words (builder resume: a builder-told line, facts.told) is that
 // builder's to answer: in its hands (owed null) until a build on the card is done after those words (facts.dones),
-// then owed from that done.
+// then owed from that done. A person's comment the orchestrator owes is from outside the board (wait-order.mjs); a bot's
+// (hub/github.mjs queued), or one in its builder's hands, keeps its lane's place.
 export function prCommentWaits(it, facts) {
   return facts.prComments.map((c) => {
     const told = facts.told.find((t) => t > String(c.at));
     const done = told && facts.dones.find((t) => t > told);
     const held = told && !done;
-    return { kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: held ? BUILDER_ANSWERS : PR_COMMENT_NEXT(c, it), ...(told ? { owed: held ? null : done } : {}) };
+    return { kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: held ? BUILDER_ANSWERS : PR_COMMENT_NEXT(c, it), ...(told ? { owed: held ? null : done } : {}), ...(c.bot || held ? {} : { from: 'outside' }) };
   });
 }

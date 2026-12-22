@@ -523,6 +523,9 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   assert.equal(fs.existsSync(worktree()), false);
 });
 
+// Whether a fake claude has written its whole line to file: the file exists, empty, a moment before.
+const wroteRun = (file) => fs.existsSync(file) && fs.readFileSync(file, 'utf8').endsWith('\n');
+
 test('a tapped Merge whose rebase conflicts launches a headless lander, and the lander finishes it onto main with no second tap', async () => {
   const repo = scratchRepo();
   heldBoard();
@@ -551,7 +554,7 @@ test('a tapped Merge whose rebase conflicts launches a headless lander, and the 
   assert.deepEqual(threadOf().slice(-1).map((m) => m.text), [
     'Not merged yet: rebase conflicts',
   ]);
-  await until(() => fs.existsSync(seen), 'the lander runs');
+  await until(() => wroteRun(seen), 'the lander runs');
   assert.match(fs.readFileSync(seen, 'utf8'), /You are the headless lander for task A1/);
 
   // The lander resolves the conflict and finishes; the tap was the go.
@@ -588,7 +591,7 @@ test("a tapped Merge whose rebase conflicts resumes the card's builder session, 
   commit(repo, 'shared/notes.md', 'main\n');
   tapMerge();
   assert.equal((await b('merge', 'w/A1')).code, 1);
-  await until(() => fs.existsSync(seen), 'the builder resumes');
+  await until(() => wroteRun(seen), 'the builder resumes');
   const [args] = fs.readFileSync(seen, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(args.slice(0, 2), ['--resume', 'sess-1']);
   assert.match(args[3], /^The board resumes you, the builder of task A1/);

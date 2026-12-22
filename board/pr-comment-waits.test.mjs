@@ -56,8 +56,8 @@ test("builder resume to a running builder hands it the PR comments waiting then,
     files: [{ slug: 'w', agents: { A1: { main: record } }, itemFile: { internal: true, repo: 'o/r', items: [progress] } }] })).filter((w) => w.kind === 'pr-comment');
   const running = waitsWith({ started: t(1), kind: 'claude' });
   assert.deepEqual(running.map((w) => [w.id, w.owed, w.next === 'The builder answers after its push']),
-    [[5, null, true], [23, null, true], [31, null, true], [2, null, true], [7, t(25), false]], 'one after the words stays the orchestrator\'s');
-  assert.equal(waitTone(running[0], Date.parse(t(59))), 'grey');
+    [[7, t(25), false], [5, null, true], [23, null, true], [31, null, true], [2, null, true]], 'one after the words stays the orchestrator\'s, ahead of the builder\'s');
+  assert.equal(waitTone(running[1],Date.parse(t(59))), 'grey');
   const done = waitsWith({ started: t(1), kind: 'claude', done: t(40) });
   assert.deepEqual(done.map((w) => [w.id, w.owed]), [[5, t(40)], [23, t(40)], [31, t(40)], [2, t(40)], [7, t(25)]], "owed from the build's done");
   assert.match(done[0].next, /^Handle Ann's comment/);

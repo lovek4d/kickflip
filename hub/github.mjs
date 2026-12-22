@@ -317,6 +317,7 @@ function lineText(event) {
 // waits sheet, and kickflip when its whole text names the codeword, the only comment words may go back to
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // A review's inline comments (findings) wait in its one wait, which reads its body, else its first finding's title.
+// bot marks Codex's, the only bot whose comments reach a card.
 const waitsOnUs = (e, findings) => findings.length > 0 || (Boolean(saidIn(e)) && !(e.kind === 'review' && e.state === 'APPROVED'));
 const WORDS = 120;
 function queued(e, findings, { who, link, p }) {
@@ -326,7 +327,7 @@ function queued(e, findings, { who, link, p }) {
   const words = said.length > WORDS ? `${said.slice(0, WORDS - 1).trimEnd()}…` : said;
   return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who: who === 'love' ? 'You' : who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}),
     ...(findings.length ? { findings: findings.map((f) => ({ id: f.id, url: f.url, ...(f.in_reply_to ? { in_reply_to: f.in_reply_to } : {}) })) } : {}),
-    ...([e, ...findings].some((x) => namesKickflip(x.body)) ? { kickflip: true } : {}) };
+    ...([e, ...findings].some((x) => namesKickflip(x.body)) ? { kickflip: true } : {}), ...(e.who === 'codex' ? { bot: true } : {}) };
 }
 
 // docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md. siblings is every PR on the card, this one

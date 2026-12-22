@@ -179,7 +179,7 @@ function nextOf(run) {
     + (run.ended ? 'or leave to keep the limit as it is' : 'leave to let this run go on and keep the limit, or stop to end it. With no answer it is stopped once you have been idle 15 minutes');
 }
 // The board's runs past their limit that nobody answered, as waits on the orchestrator, ahead of every other but the
-// owner's words (wait-order.mjs): such a run holds the host's test turn. items are the built board's.
+// owner's words and the messages from outside the board (wait-order.mjs): such a run holds the host's test turn. items are the built board's.
 /** @param {string} site @param {any[]} items */
 export const pastLimitWaits = (site, items) => pastRunsOf(site).filter((run) => !run.answer).map((run) => {
   const card = items.find((i) => i.key === run.key);

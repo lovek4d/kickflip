@@ -31,7 +31,7 @@ export const ghOf = (p, gh) => (p.merged_at && gh && gh.state !== 'MERGED' ? { .
 
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR comments waiting on a card for
 // a reply, oldest first, as the hub's poll queued them: [{id, kind: issue_comment | review | review_comment, repo, pr, at,
-// who, words, url, in_reply_to?}].
+// who, words, url, in_reply_to?, bot?}].
 export const prComments = (item) => (Array.isArray(item?.pr_comments) ? item.pr_comments : []);
 
 // Whether the wave entry has a PR at all, whatever its repo.

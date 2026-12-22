@@ -26,7 +26,7 @@ import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { actorWord } from './actor.mjs';
-import { NOT_THE_OWNER, OUTSIDE, TRIAGING,askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
+import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, intakeFrom, outsideOf, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
 import { newestMessage } from './bell-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
@@ -454,7 +454,7 @@ const SLACK_NEXT = (s, it) => (s.kickflip
   : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply${RECOMMEND(it.key, s.id)}; ${UNNAMED}`);
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
-// own event (which answers only that message), as {at, picked}: picked is the latest working mark once every such
+// own event (which answers only that message), as {at, from, picked}: picked is the latest working mark once every such
 // message has one; null when the orchestrator spoke last
 // (docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md).
 function ownerWordOf(said, thread, closed) {
@@ -463,7 +463,8 @@ function ownerWordOf(said, thread, closed) {
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
   // docs/adr/2026-11-30-1200-a-cards-waiting-messages-make-one-wait-read-whole.md: one wait for every waiting message,
   // picked up only once the last of them is read, when it was.
-  return words.length ? { at: String(words[0].ts), picked: words.every((m) => m.since) ? words.map((m) => m.since).sort().pop() : null } : null;
+  // It is the board's while any of them was written there, else from outside it (wait-order.mjs).
+  return words.length ? { at: String(words[0].ts), from: words.some((m) => !OUTSIDE[m.via]) ? 'board' : 'outside', picked: words.every((m) => m.since) ? words.map((m) => m.since).sort().pop() : null } : null;
 }
 
 // Whether any of a card's records holds a judgment call made since its verification, or with none.
@@ -2028,8 +2029,7 @@ function intakeWaits(items, events, working, moved, archivedTags) {
     if (!key || waited.has(key) || !unsorted(byKey, e, key)) continue;
     waited.add(key);
     const it = byKey.get(key);
-    const owners = e.kind === 'ask' && fromPerson(e) && !outsideOf(e)?.by;
-    waitFirst(it, { kind: 'intake', since: String(e.ts), ...(owners ? {} : { notOwner: true }), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: routeRecord(working, e.id) || null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
+    waitFirst(it, { kind: 'intake', since: String(e.ts), from: intakeFrom(e), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: routeRecord(working, e.id) || null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
@@ -2383,16 +2383,16 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
     // Open until the board server takes the mark (build-resume.mjs takeRerun); a busy host holding the launch has it in hand.
     resumeAt && !it.blocked && { kind: 'resuming', since: resumeAt, ...(it.busyHold ? { owed: null } : {}), next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },
-    answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', since: answeredAt, next: "Act on the owner's answer" },
-    ...facts.answers.map((s) => ({ kind: 'answer', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
+    answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
+    ...facts.answers.map((s) => ({ kind: 'answer', from: 'board', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
     facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: `Investigate ${it.key}: write its notes (item notes), then reply` },
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: the
     // owner's word last on the card is owed, whatever else the card waits on, until the orchestrator's next line.
     // It is picked up when the message was handed over, not at a line written before that.
-    facts.ownerWord && { kind: 'reply', since: facts.ownerWord.at, picked: facts.ownerWord.picked, next: replyNext(it) },
+    facts.ownerWord && { kind: 'reply', from: facts.ownerWord.from, since: facts.ownerWord.at, picked: facts.ownerWord.picked, next: replyNext(it) },
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message on the card, until
     // its reply or its no-reply mark, whatever else the card waits on.
-    ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s, it), ...(s.by ? { notOwner: true } : {}) })),
+    ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s, it), from: 'outside' })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment that needs a reply,
     // from when it was written, until it is answered or skipped.
     ...prCommentWaits(it, facts),
@@ -2442,7 +2442,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     // A pickup from before the wait's since is another wait's.
     const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && String(t) >= since);
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
-    return { kind: wait.kind, since, owed: 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.notOwner ? { notOwner: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
+    return { kind: wait.kind, since, owed: 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.from ? { from: wait.from } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
 }
 
@@ -2470,7 +2470,7 @@ export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: eve
 //   arch-review, until its audit task in items (the built board's) asks a question or closes;
 //   slack-question, until slack thread (a message that expects no reply), slack answer, slack task or slack skip
 //   appends slack-handled {id, by} for it (slack-store.mjs).
-// → [{key, ref, title, kind, since, picked, next, link}]
+// → [{key, ref, title, kind, since, picked, next, link, from?}]
 export function eventWaits(events, { items = [], incoming = null, reviews = {} } = {}) {
   const reviewing = new Set([...pendingReviewAsks({ incoming, records: reviews, events }), ...failedReviewAnswers({ incoming, records: reviews, events })].map((e) => e.id));
   const handled = new Set(events.filter((e) => e.kind === 'slack-handled').map((e) => e.data?.id));
@@ -2485,13 +2485,14 @@ export function eventWaits(events, { items = [], incoming = null, reviews = {} }
       return audit && audit.lane !== 'done' && !audit.questions && { ref: audit.ref, title: `Architecture review of ${e.data.repo}`, link: `#selectedCard=${encodeURIComponent(audit.key)}`,
         next: `Review ${e.data.repo} on ${e.data.branch} by improve-codebase-architecture's SKILL.md (read it under ~/.claude/skills/)${e.data.scope ? `, staying inside ${e.data.scope.paths.join(', ')} and reading ${e.data.scope.data.join(', ')} for its shapes only` : ''}: the report as ${audit.ref}'s notes, each finding a question on topic item:${audit.key} in one question add, its Skip option's id skip, then builder done ${audit.key}; with no findings, close it; as the owner answers, arch file ${audit.key} files each pick` };
     },
-    'slack-question': (e) => !handled.has(e.id) && { ref: `Slack · ${e.data?.reviewer}`, title: `${e.data?.from === 'owner' ? 'You' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread`, link: '',
+    // One that expects an answer is from outside (wait-order.mjs); any other keeps its place at the end.
+    'slack-question': (e) => !handled.has(e.id) && { ...(e.data?.answer ? { from: 'outside' } : {}), ref: `Slack · ${e.data?.reviewer}`, title: `${e.data?.from === 'owner' ? 'You' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread`, link: '',
       next: e.data?.answer ? `Read slack thread ${e.id}, then slack answer ${e.id} --text <answer>, slack task ${e.id} <file>, or slack skip ${e.id} for a thanks`
         : `Read slack thread ${e.id}, then act on it (slack task ${e.id} <file> for a request for work); ${UNNAMED}` },
   };
   return events.flatMap((e) => {
     const wait = routeRecord(waitOf, e.kind)?.(e);
-    return wait ? [{ key: e.id, ref: wait.ref, title: wait.title, kind: e.kind, since: String(e.ts), picked: null, next: wait.next, link: wait.link }] : [];
+    return wait ? [{ key: e.id, ref: wait.ref, title: wait.title, kind: e.kind, since: String(e.ts), picked: null, next: wait.next, link: wait.link, ...(wait.from ? { from: wait.from } : {}) }] : [];
   });
 }
 
@@ -2618,21 +2619,4 @@ export const spanWords = (ms) => {
 };
 
 // The audit of the waits the event log records is waits-audit.mjs's.
-export { OUTSIDE };
-// The message event as one from outside the board, {source, link, by?, thread? | issue?}, else null: an ask a Slack
-// @kickflip filed (its routed {by, link, slack}), or a message the hub copied onto a task from outside: a later reply
-// in a task's Slack thread (hub/slack-intake.mjs followSlackAsks, its slack {by?, link, thread}), or a comment on a
-// task's Linear or GitHub issue the hub woke the orchestrator with (tickets/linear-comments.mjs,
-// tickets/github-comments.mjs, its linear or github {by?, link, issue}). by is the sender's name, none for the owner's
-// own; a Slack message's reply posts into its thread {channel, thread_ts}, another's on its issue.
-export function outsideOf(event) {
-  const data = event.data || {};
-  if (event.kind === 'ask') {
-    const { via, by, link, slack } = data.routed || {};
-    return via === 'slack' && slack ? { source: 'slack', link, ...(by ? { by } : {}), thread: { channel: slack.channel, thread_ts: slack.thread_ts } } : null;
-  }
-  const source = event.kind === 'item-message' ? Object.keys(OUTSIDE).find((s) => data[s]) : null;
-  if (!source) return null;
-  const { by, link, thread, issue } = data[source];
-  return { source, link, ...(by ? { by } : {}), ...(source === 'slack' ? { thread } : { issue }) };
-}
+export { OUTSIDE, outsideOf };

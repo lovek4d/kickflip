@@ -40,11 +40,11 @@ test("a Slack message opens no owner's reply wait, and the owner's own board mes
 
 test("the owner's own Slack message is the owner's word as well: it opens their reply wait beside its slack wait, which a line ends alone", () => {
   const own = copied(5, { data: { ...copied(5).data, slack: { link: 'https://acme.slack.com/b' } } });
-  assert.deepEqual(kinds({ items: [card()], events: [ask, own] }), [['reply', at(5)], ['slack', at(5)], ['slack', at(1)]]);
-  assert.deepEqual(kinds({ items: [card()], events: [ask, own], threads: { 'w/A1': [line(8)] } }), [['slack', at(5)], ['slack', at(1)]]);
+  assert.deepEqual(kinds({ items: [card()], events: [ask, own] }), [['slack', at(1)], ['reply', at(5)], ['slack', at(5)]]);
+  assert.deepEqual(kinds({ items: [card()], events: [ask, own], threads: { 'w/A1': [line(8)] } }), [['slack', at(1)], ['slack', at(5)]]);
 });
 
-test('a slack wait is picked up from its working mark, and lists with the owner\'s words, ahead of the lanes\' waits', () => {
+test('a slack wait is picked up from its working mark, and lists ahead of the lanes\' waits', () => {
   const picked = orchestratorWaits(built({ items: [card()], events: [ask], working: { ea: at(4) } })).find((w) => w.kind === 'slack');
   assert.equal(picked.picked, at(4));
   const staged = { id: 'A2', title: 'Two', lane: 'todo', phase: 'staging', staged_at: at(0) };

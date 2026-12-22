@@ -257,7 +257,7 @@ test("the poll queues on its card each new PR comment with words, once, anyone's
   const first = [
     { id: 2, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:00:00Z', who: 'You', words: 'Note to self, no reply.', url: url('issuecomment-2') },
     { id: 3, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:01:00Z', who: 'You', words: 'kickflip, please rename it.', url: url('issuecomment-3'), kickflip: true },
-    { id: 4, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:02:00Z', who: 'chatgpt-codex-connector[bot]', words: `P1: ${'a finding '.repeat(20)}`.slice(0, 119).trimEnd() + '…', url: url('issuecomment-4'), kickflip: true },
+    { id: 4, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:02:00Z', who: 'chatgpt-codex-connector[bot]', words: `P1: ${'a finding '.repeat(20)}`.slice(0, 119).trimEnd() + '…', url: url('issuecomment-4'), kickflip: true, bot: true },
     { id: 5, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:03:00Z', who: 'Ann', words: 'Why this name? Claude?', url: url('issuecomment-5') },
     { id: 23, kind: 'review', repo: 'o/r', pr: 53, at: '2026-10-23T11:07:00Z', who: 'bea', words: 'Split the file.', url: url('pullrequestreview-23') },
     { id: 30, kind: 'review_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:08:00Z', who: 'bea', words: 'Typo here.', url: url('discussion_r30') },
@@ -305,10 +305,10 @@ test('a review and its inline comments queue as one wait, a boilerplate body rea
   const queued = () => board.wave().items[0].pr_comments;
   const findings = (...ids) => ids.map((id) => ({ id, url: url(`discussion_r${id}`) }));
   const once = [
-    { id: 60, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:00:00Z', who: codex, words: 'Keep the cursor before the queue', url: url('pullrequestreview-60'), findings: findings(61, 62) },
+    { id: 60, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:00:00Z', who: codex, words: 'Keep the cursor before the queue', url: url('pullrequestreview-60'), findings: findings(61, 62), bot: true },
     { id: 70, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:10:00Z', who: 'bea', words: 'Two nits, kickflip.', url: url('pullrequestreview-70'), findings: findings(71), kickflip: true },
     // No finding with words to title it.
-    { id: 80, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:20:00Z', who: codex, words: 'Codex review: 2 findings', url: url('pullrequestreview-80'), findings: findings(81, 82) },
+    { id: 80, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:20:00Z', who: codex, words: 'Codex review: 2 findings', url: url('pullrequestreview-80'), findings: findings(81, 82), bot: true },
   ];
   assert.deepEqual(queued(), once, 'a boilerplate review with no finding asks nothing');
   assert.deepEqual(board.thread('q/A1').map((l) => l.text), [finding('Keep the cursor before the queue'), finding('Clear the wait on merge'), 'Rename it.', 'Two nits, kickflip.', '![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)'],
