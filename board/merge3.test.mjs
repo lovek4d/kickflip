@@ -34,6 +34,44 @@ test('merge3 keeps last writer for a list whose keys repeat, as try groups of on
   assert.deepEqual(merge3({ groups: [g(1)] }, { groups: [g(1), g(2)] }, { groups: [g(3)] }), { groups: [g(1), g(2)] });
 });
 
+// docs/adr/2026-12-22-1102-lists-of-words-merge-by-their-entries.md
+const merged = (base, mine, theirs) => merge3({ deps: base }, { deps: mine }, { deps: theirs }).deps;
+test('merge3 merges a list of words by its entries', () => {
+  assert.deepEqual(merged(['a'], ['a', 'b'], ['a', 'c']), ['a', 'c', 'b'], 'both add');
+  assert.deepEqual(merged(['a'], ['b'], ['a', 'c']), ['c', 'b'], 'mine swaps one, theirs adds');
+  assert.deepEqual(merged(['a', 'b'], ['b'], ['a', 'b', 'c']), ['b', 'c'], 'mine removes, theirs adds');
+  assert.deepEqual(merged(['a', 'b'], ['a', 'b', 'c'], ['b']), ['b', 'c'], 'mine adds, theirs removes');
+  assert.deepEqual(merged(['a', 'b', 'c'], ['b', 'c'], ['a', 'c']), ['c'], 'both remove');
+  assert.deepEqual(merged(['a'], ['a', 'b'], ['a', 'b', 'c']), ['a', 'b', 'c'], 'both add the same word');
+});
+
+test('merge3 keeps the order mine gave a list of words, with what theirs added last', () => {
+  assert.deepEqual(merged(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'b', 'c', 'd']), ['c', 'a', 'b', 'd']);
+  assert.deepEqual(merged(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'c', 'd']), ['c', 'a', 'd'], 'less what theirs removed');
+  assert.deepEqual(merged(['a', 'b', 'c'], ['a', 'b', 'c', 'd'], ['c', 'a', 'b']), ['c', 'a', 'b', 'd'], 'theirs reorders, mine adds');
+  assert.deepEqual(merged(['a', 'b'], ['b', 'a'], ['a', 'b']), ['b', 'a'], 'only mine changed it');
+});
+
+test('merge3 reads a list one side lacks as empty', () => {
+  assert.deepEqual(merge3({}, { deps: ['b'] }, { deps: ['c'] }), { deps: ['c', 'b'] }, 'both add the first entry');
+  assert.deepEqual(merge3({ deps: ['a'] }, {}, { deps: ['a', 'b'] }), { deps: ['b'] }, 'mine removes the last entry, theirs adds');
+  assert.deepEqual(merge3({ deps: ['a'] }, { deps: ['a', 'b'] }, {}), { deps: ['b'] }, 'theirs removes the last entry, mine adds');
+  assert.deepEqual(merge3({ deps: ['a', 'b'] }, {}, { deps: ['a'] }), {}, 'nothing left, so no list');
+  assert.deepEqual(merge3({}, { items: [{ id: 'M' }] }, { items: [{ id: 'T' }] }), { items: [{ id: 'T' }, { id: 'M' }] }, 'a list of records too');
+  assert.deepEqual(merge3({ waits: [] }, { waits: [{ key: 'm' }] }, { waits: [{ key: 't' }] }), { waits: [{ key: 't' }, { key: 'm' }] }, 'and an empty one');
+});
+
+test('merge3 keeps last writer for a list of words that repeat', () => {
+  assert.deepEqual(merged(['a', 'a'], ['a', 'a', 'b'], ['a', 'a', 'c']), ['a', 'a', 'b']);
+});
+
+test("merge3 matches a card's PRs by number, and PR comments by an id that is a number", () => {
+  const prs = merge3({ prs: [{ number: 7 }] }, { prs: [{ number: 7 }, { number: 8 }] }, { prs: [{ number: 7, merged_at: 't' }, { number: 9 }] });
+  assert.deepEqual(prs, { prs: [{ number: 7, merged_at: 't' }, { number: 9 }, { number: 8 }] });
+  assert.deepEqual(merge3({}, { prs: [{ number: 7 }] }, { prs: [{ number: 7, repo: 'o/r' }] }), { prs: [{ number: 7 }] }, 'one PR both add is one PR');
+  assert.deepEqual(merge3({ pr_comments: [{ id: 1 }] }, {}, { pr_comments: [{ id: 1 }, { id: 2 }] }), { pr_comments: [{ id: 2 }] });
+});
+
 // The processes contend for the item file's lock with no deadline: load decides how long each waits, not whether it
 // fails. A waiter tries again at once rather than every 100 ms.
 test('many processes running item set on different cards lose none', async () => {

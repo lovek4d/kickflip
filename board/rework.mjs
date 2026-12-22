@@ -1,7 +1,7 @@
 // builder resume on a Done task, or a reopened one nothing has built since: the rework gets a new build, straight In
 // Progress ([A reopened task whose work restarts goes straight to In Progress](../docs/adr/2026-12-20-2030-a-reopened-task-whose-work-restarts-goes-straight-to-in-progress.md)).
 import { existsSync } from 'node:fs';
-import { editJSON } from './files.mjs';
+import { editItem } from './edit-item.mjs';
 import { blockWordsOf, LANES, MOVE } from './domain.mjs';
 import { fail } from './checks.mjs';
 import { appendStatus, appendThreadLine, loadItem, parseKey, placeIn, shownCard, threadFile } from './cards.mjs';
@@ -9,12 +9,6 @@ import { countRework, hasLanded } from './lane-of.mjs';
 import { recordedWorktree, startBuilder, trackLaunch } from './runs.mjs';
 import { reopenCardTicket } from './task-ticket.mjs';
 import { boardWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs';
-
-const editItem = async (site, key, edit) => {
-  const { source } = await loadItem(site, key);
-  const { id } = parseKey(key);
-  await editJSON(source.file, (itemFile) => edit(itemFile.items.find((it) => it.id === id)));
-};
 
 // The task's build starts over in this process, for the board server to launch (its headless-builders.json entry with no
 // pid), with words in its brief (rework_run). A landed build's worktree goes first, and the new one is on a new branch

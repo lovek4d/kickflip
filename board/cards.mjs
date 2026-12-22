@@ -29,7 +29,8 @@ import { backInTodo, CONVERSATION, conversation, markRework } from './lane-of.mj
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
 export { retryTicketMove } from './task-ticket.mjs';
-import { dropPR } from './card-pr.mjs';
+import { addPRs, dropPR } from './card-pr.mjs';
+import { editItem } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
 import { landAsWritten } from './land-state.mjs';
@@ -696,15 +697,6 @@ const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a 
 const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start or Reply";
 // A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
 const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
-// docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md: each --pr adds a PR, owner/repo#n or a bare number in the
-// board's repo (repo), to the card's list; one it already holds stays as it is.
-function addPRs(item, refs, repo) {
-  const added = [].concat(refs).map((ref) => parsePRRef(ref) || fail(`--pr takes a PR number or owner/repo#<n>, not "${ref}"`));
-  const same = (a, b) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
-  const list = storedPRs(item);
-  for (const p of added) if (!list.some((q) => same(q, p))) list.push(p);
-  item.prs = list;
-}
 export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `${slug}/${dep}`);
 // A dep is a card, by key or by bare id in item file slug, or one outside the board (deps.mjs). → the keys of the cards
 // on this board deps waits on
@@ -1019,15 +1011,17 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // The orchestrator's check is the readied line's words; --from-ask's --text is its own message.
   const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
   let left = false;
+  // The phase's change to the card's briefs, made in the file ahead of this call's own write, which leaves them.
+  let editBriefs = null;
   if (phase !== undefined) {
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
     // planner's phase (grilling, prototyping, researching), or sorted into one from New, the card owes the orchestrator's
     // brief for its round, which the planner launches from.
-    if (PLANNED.includes(phase) && item.phase !== phase) owe(item, plannerOfPhase(phase));
+    if (PLANNED.includes(phase) && item.phase !== phase) editBriefs = (it) => owe(it, plannerOfPhase(phase));
     left = leaveNew(item);
     if (phase === 'discussing') phase = conversation(item);
     item.phase = phase;
-    if (CONVERSATION.includes(phase)) dropOwed(item, { keepAsked: triaged });
+    if (CONVERSATION.includes(phase)) editBriefs = (it) => dropOwed(it, { keepAsked: triaged });
     delete item.staged_at;
     delete item.unfiled;
     delete item.filed_held;
@@ -1092,6 +1086,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     const at = now.items.find((it) => it.id === item.id)?.phase;
     if (!['staging', 'ready'].includes(at)) fail(`${key} reads ${at || 'new'} now, not staging: the owner's Cancel or another change came in while it was being marked ready, so it stays as it is`);
   };
+  if (editBriefs) await editItem(site, key, editBriefs);
   await writeJSON(source.file, itemFile, { check: phase === 'ready' ? stillStaged : undefined });
   // The card as drawn after this write, for what a block or its end does.
   const after = touchesBlock ? await shownCard(site, key) : null;
@@ -1222,10 +1217,10 @@ export async function pickUp(site, key, until, { announce = true } = {}) {
     const card = await shownCard(site, key);
     if (!(timed ? card.ownerBlock : card.blockedUntil) && !card.blockedBy.length) await blockEnded(site, key, line.ts, { until });
   }
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (timed) delete item.blocked_until; else setHold(item, null);
-  if (!item.deps?.length && !item.blocked_until) delete item.block_reason;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => {
+    if (timed) delete item.blocked_until; else setHold(item, null);
+    if (!item.deps?.length && !item.blocked_until) delete item.block_reason;
+  });
 }
 
 // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
@@ -1262,10 +1257,11 @@ export async function bellItem(site, key, on, { sendId } = {}) {
 // in its thread for how: sent as its push goes out, a reminder dropped on a task that closed without needing the owner,
 // or a bell ended by the owner's own Done. Cleared before the push, so a restart can't push it twice.
 export async function endReminder(site, key, field, how) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  const when = field === 'bell' ? 'bell' : item.remind_when;
-  delete item[field];
-  await writeJSON(source.file, itemFile);
+  const when = await editItem(site, key, (item) => {
+    const was = field === 'bell' ? 'bell' : item.remind_when;
+    delete item[field];
+    return was;
+  });
   await appendStatus(site, key, `reminder-${how}`, how === 'sent' ? { when } : {});
 }
 

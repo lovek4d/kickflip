@@ -21,6 +21,7 @@ import { settingsOf } from './settings.mjs';
 import { leaveNew } from './asks.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
+import { editItem } from './edit-item.mjs';
 import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
 // docs/adr/2026-10-29-1639-a-questions-takes-show-inline.md: rows of at most 4 boxes {text, tone?, to?}, `to` naming boxes of the
@@ -460,10 +461,10 @@ export async function moveOnAnswered(site, key, take) {
   if (asked.some((q) => q.state === 'open' || q.state === 'requested')) return null;
   if (item.phase === 'grilling' && item.gates?.prototype === 'yes') {
     await setItem(site, key, { phase: 'prototyping' });
-    const { source, itemFile, item: moved } = await loadItem(site, key);
-    moved.gates = { ...moved.gates, prototype: 'ran' };
-    owe(moved, 'prototype');
-    await writeJSON(source.file, itemFile);
+    await editItem(site, key, (moved) => {
+      moved.gates = { ...moved.gates, prototype: 'ran' };
+      owe(moved, 'prototype');
+    });
     return 'prototyping';
   }
   if (!(await stageable(site, key))) return null;
@@ -724,11 +725,7 @@ async function endPlanners(site, key) {
     for (const q of owner.items) if (q.topic === `item:${key}`) q.moot_at = now;
     await writeJSON(ownerFile(site), owner);
   }
-  const { source: file, itemFile, item: card } = await loadItem(site, key);
-  if (card.briefs) {
-    card.briefs = card.briefs.filter((b) => b.kind === SKILL);
-    await writeJSON(file.file, itemFile);
-  }
+  await editItem(site, key, (card) => { if (card.briefs) card.briefs = card.briefs.filter((b) => b.kind === SKILL); });
   return stopped;
 }
 
@@ -794,6 +791,7 @@ export async function stageReply(site, key) {
 // entry keeps each in asks, every one its own round; any other entry keeps the newest as ask. A kind owed again
 // keeps its first time.
 // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md)
+// Each change to a stored card's briefs is an editItem, so two at once both stay.
 export function owe(item, kind, ask = {}, at = new Date().toISOString(), tap = false) {
   const briefs = item.briefs || [];
   const owed = briefs.find((b) => b.kind === kind && !b.brief);
@@ -814,21 +812,20 @@ export function dropOwed(item, { keepAsked = false } = {}) {
 // (docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md). One that runs beside the card's
 // work (agent-kinds.mjs runsBeside) moves no phase.
 export async function planAgain(site, key, kind, ask = {}) {
-  const { source, itemFile, item } = await loadItem(site, key);
   const { lane } = await shownCard(site, key);
-  if (lane === 'done' || item.phase === 'staging') return;
-  if (!runsBeside(kind, lane) && [...CONVERSATION, 'ready'].includes(item.phase)) {
-    item.phase = PLANNER_PHASE[kind];
-    delete item.staged_at;
-  }
-  owe(item, kind, ask, undefined, true);
-  await writeJSON(source.file, itemFile);
+  if (lane === 'done') return;
+  await editItem(site, key, (item) => {
+    if (item.phase === 'staging') return;
+    if (!runsBeside(kind, lane) && [...CONVERSATION, 'ready'].includes(item.phase)) {
+      item.phase = PLANNER_PHASE[kind];
+      delete item.staged_at;
+    }
+    owe(item, kind, ask, undefined, true);
+  });
 }
 // The board's own call for a planner, a card arriving in Todo with no planner yet: it owes the brief, its phase as it is.
 export async function oweBrief(site, key, kind) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  owe(item, kind);
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => owe(item, kind));
 }
 // `item brief <key> --kind grill|prototype|research|visual|reviewer --file <draft.md>`: the orchestrator's brief for the card's
 // next agent of that kind, appended to its notes as "Brief for <kind> round N" and set on the kind's owed entry, or on a
@@ -854,17 +851,19 @@ export async function placeBrief(site, key, kind, body) {
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
   const heading = `Brief for ${kind} round ${(notes.match(new RegExp(`^#{2,3} Brief for ${kind} round \\d+`, 'gm')) || []).length + 1}`;
   await appendNotes(site, key, heading, body);
-  const { source, itemFile, item: briefed } = await loadItem(site, key);
+  const { lane } = await shownCard(site, key);
   const at = new Date().toISOString();
-  const tapped = (briefed.briefs || []).some((b) => b.kind === kind && !b.brief && b.tap);
-  if (!(briefed.briefs || []).some((b) => b.kind === kind && !b.brief)) owe(briefed, kind, {}, at);
-  briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, brief: { heading, text: body, at } } : b));
-  if (!runsBeside(kind, (await shownCard(site, key)).lane) && briefed.phase !== PLANNER_PHASE[kind]) {
-    leaveNew(briefed);
-    briefed.phase = PLANNER_PHASE[kind];
-    delete briefed.staged_at;
-  }
-  await writeJSON(source.file, itemFile);
+  const tapped = await editItem(site, key, (briefed) => {
+    const owed = briefed.briefs?.find((b) => b.kind === kind && !b.brief);
+    if (!owed) owe(briefed, kind, {}, at);
+    briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, brief: { heading, text: body, at } } : b));
+    if (!runsBeside(kind, lane) && briefed.phase !== PLANNER_PHASE[kind]) {
+      leaveNew(briefed);
+      briefed.phase = PLANNER_PHASE[kind];
+      delete briefed.staged_at;
+    }
+    return owed?.tap;
+  });
   // The owner's tap wrote its own "<Kind> requested" line; an untapped brief, the orchestrator's own start, reads
   // "<Kind> started". The event wakes the board's auto pass, which launches the agent.
   if (!tapped) await appendCommand(site, key, { command: `${kind}-started` });
@@ -873,18 +872,16 @@ export async function placeBrief(site, key, kind, body) {
 }
 // The card's oldest written brief of kind taken off the card, once the agent's record holds it (startPlanner, startVisual).
 export async function dropBrief(site, key, kind) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  const entry = (item.briefs || []).find((b) => b.kind === kind && b.brief);
-  if (!entry) return;
-  item.briefs = item.briefs.filter((b) => b !== entry);
-  if (!item.briefs.length) delete item.briefs;
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => {
+    const entry = item.briefs?.find((b) => b.kind === kind && b.brief);
+    if (!entry) return;
+    item.briefs = item.briefs.filter((b) => b !== entry);
+    if (!item.briefs.length) delete item.briefs;
+  });
 }
 // Puts a written brief on the card for its agent to launch from.
 export async function restoreBrief(site, key, entry) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  item.briefs = [...(item.briefs || []), entry];
-  await writeJSON(source.file, itemFile);
+  await editItem(site, key, (item) => { item.briefs = [...(item.briefs || []), entry]; });
 }
 // The oldest written brief of kind on the card, left on it, or null.
 export const briefOn = async (site, key, kind) => ((await loadItem(site, key)).item.briefs || []).find((b) => b.kind === kind && b.brief) ?? null;

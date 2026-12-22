@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { before, after } from 'node:test';
@@ -300,6 +301,29 @@ export const lockWaited = (file) => new Promise((resolve) => {
   const heard = (waited) => { if (waited === file) { lockWaits.off('wait', heard); resolve(); } };
   lockWaits.on('wait', heard);
 });
+// Runs writers while file's lock is held, releasing it once each waits at it, so each has made any read it makes
+// outside the lock. held runs just before the release. → their answers
+export async function atOnce(file, writers, held = () => {}) {
+  const writer = new AsyncLocalStorage();
+  const waiting = new Set();
+  let all;
+  const allWait = new Promise((resolve) => { all = resolve; });
+  const seen = (waited) => {
+    if (waited !== file || writer.getStore() === undefined) return;
+    waiting.add(writer.getStore());
+    if (waiting.size === writers.length) all();
+  };
+  lockWaits.on('wait', seen);
+  let done;
+  try {
+    await withFileLock(file, async () => {
+      done = Promise.all(writers.map((run, i) => writer.run(i, run)));
+      await Promise.race([allWait, done]);
+      held();
+    });
+    return await done;
+  } finally { lockWaits.off('wait', seen); }
+}
 
 // A ps for the ps option of hub/live.mjs and board/headless.mjs stopRuns, answering from rows, each {pid, ppid, pgid,
 // args, start (ms)}, as /bin/ps answers with TZ=UTC: the rows -p names (every row for -A), one line each holding the

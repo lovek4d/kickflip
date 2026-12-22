@@ -24,6 +24,7 @@ import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, 
 import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
+import { editItem } from './edit-item.mjs';
 import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
 import { skillEntry } from './skills.mjs';
@@ -279,7 +280,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
   return filed;
 });
 
-// Retitles the New card ask eventId became from the ask's latest text, as an edit changes it. → its key, or null.
+// Retitles the New card ask eventId became from the ask's latest text. → its key, or null.
 export const retitleAskCard = (site, eventId) => ticketWrite(site, async () => {
   const card = await askCardOf(needSite(site), eventId);
   if (!card || !stillNew(card.item)) return null;
@@ -318,18 +319,18 @@ export const dropAskCard = (site, eventId) => ticketWrite(site, async () => {
 // card is in conversation in Todo (lane-of.mjs), where it answers again.
 const answerable = (item) => [undefined, TRIAGING, ...CONVERSATION].includes(item.phase) && !leftTodo(item) && !hasPR(item);
 // waitsOn (implement | close) marks it waiting on the owner.
-async function markAnswered(site, card, title, waitsOn) {
-  const { item, key } = card;
+async function markAnswered(site, { item, key }, title, waitsOn) {
   if (!item.from_ask) fail(`${key} is not a task an ask became; write in its thread with thread ${key} --text`);
   if (!answerable(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so it is work: write in its thread with thread ${key} --text`);
-  if (title !== undefined) Object.assign(item, cardTitle(title));
-  leaveNew(item);
-  item.phase = conversation(item);
-  dropOwed(item, { keepAsked: true });
-  delete item.unfiled;
-  delete item.filed_held;
-  if (waitsOn) item.waits_on_owner = ownerMark(item, waitsOn);
-  await writeJSON(card.source.file, card.itemFile);
+  await editItem(site, key, (it) => {
+    if (title !== undefined) Object.assign(it, cardTitle(title));
+    leaveNew(it);
+    it.phase = conversation(it);
+    dropOwed(it, { keepAsked: true });
+    delete it.unfiled;
+    delete it.filed_held;
+    if (waitsOn) it.waits_on_owner = ownerMark(it, waitsOn);
+  });
 }
 // Refuses filing ask eventId onto a card other than key when the board already filed it as its own.
 export async function refuseFiled(site, eventId, key) {

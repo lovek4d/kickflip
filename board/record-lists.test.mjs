@@ -3,10 +3,9 @@
 // Each test holds the record's lock until every writer is waiting at it, so each has made any read it makes outside it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
-import { lockWaits, withFileLock } from '../hub/locks.mjs';
+import { atOnce as writeAtOnce } from '../shared/test-helpers.mjs';
 import { at, home, write, read, onHome, site } from './board-fixture.mjs';
 import { takeRerun, markRerun } from './build-resume.mjs';
 import { answerBuilder } from './runs.mjs';
@@ -31,28 +30,7 @@ function building(t, more = {}) {
   write(recordFile(), { label: 'Builder', started: STARTED, kind: 'claude', model: 'opus', session: { id: 's1', pid: process.pid, log: 's1.log', at: STARTED }, ...more });
 }
 
-// Runs the writers while the record's lock is held, releasing it once each waits at it. held runs just before.
-async function atOnce(writers, held = () => {}) {
-  const writer = new AsyncLocalStorage();
-  const waiting = new Set();
-  let all;
-  const allWait = new Promise((resolve) => { all = resolve; });
-  const seen = (file) => {
-    if (file !== recordFile() || writer.getStore() === undefined) return;
-    waiting.add(writer.getStore());
-    if (waiting.size === writers.length) all();
-  };
-  lockWaits.on('wait', seen);
-  let done;
-  try {
-    await withFileLock(recordFile(), async () => {
-      done = Promise.all(writers.map((run, i) => writer.run(i, run)));
-      await Promise.race([allWait, done]);
-      held();
-    });
-    return await done;
-  } finally { lockWaits.off('wait', seen); }
-}
+const atOnce = (writers, held) => writeAtOnce(recordFile(), writers, held);
 
 const pass = (words) => () => store.passNews(site('orch'), 'w/A1', { from: 'orchestrator', text: words });
 

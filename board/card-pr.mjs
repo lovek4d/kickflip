@@ -1,8 +1,18 @@
-// A card's PR in its board's repo, read from its item file.
+// A card's PRs: put on and taken off its item, and the one in its board's repo, read from its item file.
 import { loadItem } from './cards.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { cardPRs, parsePRRef, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { fail } from './checks.mjs';
+
+// docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md: each --pr adds a PR, owner/repo#n or a bare number in the
+// board's repo (repo), to the card's list; one it already holds stays as it is.
+export function addPRs(item, refs, repo) {
+  const added = [].concat(refs).map((ref) => parsePRRef(ref) || fail(`--pr takes a PR number or owner/repo#<n>, not "${ref}"`));
+  const same = (a, b) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
+  const list = storedPRs(item);
+  for (const p of added) if (!list.some((q) => same(q, p))) list.push(p);
+  item.prs = list;
+}
 
 // item set --unpr: takes the PR ref names (n or #n in the board's repo, or owner/repo#n) off card key's item, a PR the
 // hub found on its branch for the wrong task; one the card doesn't hold is refused. → the PR as stored.
