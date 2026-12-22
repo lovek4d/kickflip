@@ -188,6 +188,16 @@ test("a repo with node test files and no test script keeps the node run of the t
   assert.equal(full.pass, 2, 'no base: every test file');
 });
 
+test('the node run skips tests inside .repos and node_modules at every depth', async (t) => {
+  const foreign = "import test from 'node:test';\ntest('foreign', () => { throw new Error('foreign suite ran'); });\n";
+  const repo = repoWith(home(t), 'kf', {
+    'a.test.mjs': "import test from 'node:test';\ntest('a', () => {});\n",
+    ...Object.fromEntries(['.repos/owner/repo', 'node_modules/dependency', 'nested/.repos/owner/repo', 'nested/node_modules/dependency'].map((dir) => [`${dir}/foreign.test.mjs`, foreign])),
+  });
+  const r = await repoRun({})(repo);
+  assert.deepEqual([r.ok, r.pass], [true, 1]);
+});
+
 test("a long last line is clipped to fit the card's line", async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\necho "${'x'.repeat(200)}"\n` });

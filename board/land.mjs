@@ -166,9 +166,10 @@ function prepareLand(tree, { say = console.log } = {}) {
 // The repo's tests (repoRun: its test script, else the node tests the change affects) on prepared, prepareLand's
 // answer, unless that commit passed them already; a pass marks it tested, so a head testedAsIs is not tested again.
 // tries, the card's land-moves.mjs landTries, is told each test run's start, with base's name when base moved past the
-// commit tested last and the commits base gained since, and its result.
-/** @param {any} tree @param {{head: string, testedOn: string, tested: boolean}} prepared @param {{say?: any, runTests?: any, report?: any, found?: any, tries?: any}} [opts] */
-async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, tries = NO_TRIES } = {}) {
+// commit tested last and the commits base gained since, and its result. runOnBase(repo, commit, files) reruns a failed
+// run's files on the commit base names (test-runs.mjs failingOnBase).
+/** @param {any} tree @param {{head: string, testedOn: string, tested: boolean}} prepared @param {{say?: any, runTests?: any, runOnBase?: any, report?: any, found?: any, tries?: any}} [opts] */
+async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), runOnBase = failingOnBase, report, found = () => {}, tries = NO_TRIES } = {}) {
   if (tested) return;
   const { path: dir, branch, base } = tree;
   const { repo } = landsIn(tree);
@@ -177,7 +178,7 @@ async function testPrepared(tree, { head, testedOn, tested }, { say = console.lo
   await tries.start(moved, gained);
   let passed;
   try {
-    passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, onBaseRun: (files) => failingOnBase(repo, testedOn, files) });
+    passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, onBaseRun: (files) => runOnBase(repo, testedOn, files) });
   } catch (e) {
     await tries.end('failed');
     throw e;
@@ -234,7 +235,7 @@ function onBase(repo, base) {
 // turn ends, when it had one, whether it got its turn or its land stopped. tries is told when the land starts to wait to
 // test (waits) and when nothing is left to wait for (ready): the turn and the host before its first run, the host alone
 // before a retest.
-/** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, found?: any, tries?: any, push?: any}} [opts] */
+/** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, runOnBase?: any, found?: any, tries?: any, push?: any}} [opts] */
 export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, wait, sync = () => {}, queue = {}, ...opts } = {}) {
   const { say = console.log, report, tries = NO_TRIES } = opts;
   const asked = Date.now();

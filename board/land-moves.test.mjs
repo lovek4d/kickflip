@@ -9,7 +9,7 @@ import { closeStoppedLands } from './stopped-lands.mjs';
 import { landTo, landTries, settleLand } from './land-moves.mjs';
 import { LAND_STATES } from './land-state.mjs';
 import { landable, takeRerun } from './store.mjs';
-import { at, boardWorktree as worktree, commit, git, heldBoard, home, itemOf, launched, lines, onHome, onOrch, read, record, scratchRepo, site, tapMerge, threadOf, write } from './board-fixture.mjs';
+import { at, boardWorktree as worktree, commit, failing, finishWith, git, heldBoard, home, itemOf, launched, lines, onHome, onOrch, passing, read, record, scratchRepo, site, stubTests, tapMerge, threadOf, write } from './board-fixture.mjs';
 
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
 // The card's land less its time, its own times and its test tries, which tries() reads, each less its start and end.
@@ -37,6 +37,15 @@ const setCard = (fields) => {
   write(at('waves', 'w', 'wave.json'), wave);
 };
 const toLand = async () => (await landable(site('orch'))).map((c) => c.key);
+// A1's build started on repo with one commit on its branch, and its finish with tests, which it passes.
+async function started(repo) {
+  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+}
+async function finished(tests) {
+  const r = await finishWith(tests);
+  assert.equal(r.code, 0, r.err);
+}
 
 // A build handed back with a judgment call, one commit on its branch changing file, its session one the board launched.
 async function handedBack(repo, file = 'shared/notes.md') {
@@ -65,27 +74,22 @@ test("a hand-back writes no land, and builder verified's own land ends landed wi
 
 test('a land names its process while it runs', async (t) => {
   onHome(t);
-  const repo = scratchRepo();
-  const wave = JSON.stringify(at('waves', 'w', 'wave.json'));
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  write(path.join(worktree(), 'seen.test.mjs'), `import test from 'node:test';\nimport fs from 'node:fs';\ntest('seen', () => { fs.writeFileSync(${JSON.stringify(path.join(home, 'seen.json'))}, fs.readFileSync(${wave})); });\n`);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
-  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  const during = read(path.join(home, 'seen.json')).items.find((i) => i.id === 'A1').land;
+  await started(scratchRepo());
+  let during;
+  await finished(passing(() => { during = itemOf().land; }));
   assert.deepEqual([during.state, during.run], ['landing', { pid: process.pid }]);
   assert.equal(land().state, 'landed');
 });
 
 test("a hand-back's own test run writes no land, and is kept as a step of its own", async (t) => {
   onHome(t);
-  const repo = scratchRepo();
-  const wave = JSON.stringify(at('waves', 'w', 'wave.json'));
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  write(path.join(worktree(), 'seen.test.mjs'), `import test from 'node:test';\nimport fs from 'node:fs';\ntest('seen', () => { fs.writeFileSync(${JSON.stringify(path.join(home, 'seen.json'))}, fs.readFileSync(${wave})); });\n`);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  const seen = path.join(home, 'seen.json');
+  await started(scratchRepo());
+  stubTests(worktree(), `cp '${at('waves', 'w', 'wave.json')}' '${seen}'`);
+  commit(worktree(), 'more.txt', 'more\n', 'test: keep the card as the run sees it');
   await ok('builder', 'call', 'w/A1', 'Kept the old name');
   await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  const during = read(path.join(home, 'seen.json')).items.find((i) => i.id === 'A1');
+  const during = read(seen).items.find((i) => i.id === 'A1');
   assert.equal(during.land, undefined);
   assert.equal(land(), null);
   const [run, ...others] = itemOf().hand_back_tests;
@@ -107,18 +111,12 @@ test("builder verified while a question holds the card leaves its land verified,
   assert.equal(land(), null);
 });
 
-test('a refused land is being fixed by the builder the board resumes, with what the land hit', async (t) => {
-  onHome(t);
-  await fixing(scratchRepo());
-  assert.deepEqual(land(), { state: 'fixing', from: 'land', reason: `rebasing me/orch/a1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again` });
-  assert.deepEqual(ends(), [['conflicts', 1]]);
-});
-
 // docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
 test('A resumed builder that stops with a Next, then a block that ends, still lands', async (t) => {
   onHome(t);
   const repo = scratchRepo();
   await fixing(repo);
+  assert.deepEqual(ends(), [['conflicts', 1]]);
   assert.ok(await takeRerun(site('orch'), 'w/A1'));
   assert.equal(land().state, 'fixing');
   await ok('builder', 'progress', 'w/A1', '--phase', 'building', 'resolving the conflict');
@@ -201,24 +199,16 @@ test('a landing whose process is gone settles on the next pass, with no line of 
 test('a land whose main moves while it tests keeps both tries on the landed card, and says the second while it runs', async (t) => {
   onHome(t);
   const repo = scratchRepo();
-  const wave = JSON.stringify(at('waves', 'w', 'wave.json'));
-  const seen = (n) => path.join(home, `seen-${n}.json`);
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  // Each run of this test keeps the card as it reads then; the first also moves main.
-  write(path.join(worktree(), 'seen.test.mjs'), `import test from 'node:test';
-import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
-test('seen', () => {
-  const first = !fs.existsSync(${JSON.stringify(seen(1))});
-  fs.copyFileSync(${wave}, first ? ${JSON.stringify(seen(1))} : ${JSON.stringify(seen(2))});
-  if (first) execFileSync('git', ['-C', ${JSON.stringify(repo)}, 'commit', '--quiet', '--allow-empty', '-m', 'moved']);
-});
-`);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
-  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  const during = (n) => read(seen(n)).items.find((i) => i.id === 'A1').land;
-  assert.deepEqual(during(1).tries.map((r) => [r.why, r.result]), [['first', undefined]]);
-  assert.equal(LAND_STATES.landing.card(during(2)), 'Landing: testing (try 2), main moved');
+  await started(repo);
+  // Each run keeps the card's land as it reads then; the first also moves main.
+  const seen = [];
+  await finished(passing(() => {
+    seen.push(itemOf().land);
+    if (seen.length === 1) git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'moved');
+  }));
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[0].tries.map((r) => [r.why, r.result]), [['first', undefined]]);
+  assert.equal(LAND_STATES.landing.card(seen[1]), 'Landing: testing (try 2), main moved');
   assert.equal(land().state, 'landed');
   assert.deepEqual(tries(), [{ why: 'first', result: 'passed' }, { why: 'base-moved', base: 'main', result: 'passed' }]);
   assert.deepEqual(ends(), [['landed', 2]], 'one land, which waited before each of its runs');
@@ -230,42 +220,18 @@ const points = () => threadOf().filter((m) => m.resume).map(({ run, phase, resum
 test("a land's start, and its retest once main moved, are stored as resume points of the build's run, the retest naming the task that landed", async (t) => {
   onHome(t);
   const repo = scratchRepo();
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  // The first run of this test moves main by a commit another card, still landing, has put there.
-  const ran = path.join(home, 'ran');
-  write(path.join(worktree(), 'moves.test.mjs'), `import test from 'node:test';
-import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
-test('moves', () => {
-  if (fs.existsSync(${JSON.stringify(ran)})) return;
-  fs.writeFileSync(${JSON.stringify(ran)}, '');
-  const git = (...args) => execFileSync('git', ['-C', ${JSON.stringify(repo)}, ...args], { encoding: 'utf8' }).trim();
-  git('commit', '--quiet', '--allow-empty', '-m', 'moved');
-  const file = ${JSON.stringify(at('waves', 'w', 'wave.json'))};
-  const wave = JSON.parse(fs.readFileSync(file, 'utf8'));
-  wave.items.push({ id: 'Z9', title: 'feat: other', lane: 'progress', land: { state: 'landing', since: '2026-12-20T00:00:00.000Z', sha: git('rev-parse', 'HEAD') } });
-  fs.writeFileSync(file, JSON.stringify(wave));
-});
-`);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
-  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  await started(repo);
+  // The first run moves main by a commit another card, still landing, has put there.
+  let runs = 0;
+  await finished(passing(() => {
+    if (++runs > 1) return;
+    git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'moved');
+    const wave = read(at('waves', 'w', 'wave.json'));
+    wave.items.push({ id: 'Z9', title: 'feat: other', lane: 'progress', land: { state: 'landing', since: '2026-12-20T00:00:00.000Z', sha: git(repo, 'rev-parse', 'HEAD') } });
+    write(at('waves', 'w', 'wave.json'), wave);
+  }));
   assert.deepEqual(points(), [{ from: 'landing', notes_from: null }, { from: 'retest', notes_from: null, why: 'base-moved', base: 'main', landed: ['w/Z9'] }]);
   assert.equal(threadOf().filter((m) => m.resume).at(-1).text, 'Landing: testing again, main moved (w/Z9 landed)');
-});
-
-test('each land of a card writes its own start, the land after a failed one included', async (t) => {
-  onHome(t);
-  const repo = scratchRepo();
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  const testing = (body) => commit(worktree(), 'work.test.mjs', `import test from 'node:test';\ntest('work', () => {${body}});\n`, 'feat: work\n\nRefs: A1');
-  testing(" throw new Error('boom'); ");
-  write(recordFile(), { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
-  setCard({ lane: 'progress' });
-  assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.')).code, 1);
-  assert.ok(await takeRerun(site('orch'), 'w/A1'));
-  testing('');
-  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  assert.deepEqual(points().map((r) => r.from), ['landing', 'landing']);
 });
 
 test("a land's commit is on its card once it is on main, before the card closes", async (t) => {
@@ -276,22 +242,20 @@ test("a land's commit is on its card once it is on main, before the card closes"
   assert.deepEqual(land(), { state: 'landing', run: { pid: process.pid }, sha: 'f00' });
 });
 
-test('a land refused by its tests keeps the failed try, and the land after the fix says why it tests again', async (t) => {
+test('a land refused by its tests is being fixed by the builder the board resumes, with what it hit and its failed try kept, and the land after the fix writes its own start and says why it tests again', async (t) => {
   onHome(t);
-  const repo = scratchRepo();
-  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
-  const testing = (body) => commit(worktree(), 'work.test.mjs', `import test from 'node:test';\ntest('work', () => {${body}});\n`, 'feat: work\n\nRefs: A1');
-  testing(" throw new Error('boom'); ");
+  await started(scratchRepo());
   write(recordFile(), { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
   setCard({ lane: 'progress' });
-  assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.')).code, 1);
-  assert.equal(land().state, 'fixing');
+  assert.equal((await finishWith(failing())).code, 1);
+  assert.deepEqual(land(), { state: 'fixing', from: 'land', reason: `tests failed in ${worktree()} (1 failing); nothing landed` });
   assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }]);
   assert.ok(await takeRerun(site('orch'), 'w/A1'));
-  testing('');
-  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  commit(worktree(), 'fix.txt', 'fixed\n', 'fix: work\n\nRefs: A1');
+  await finished(passing());
   assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }, { why: 'tests-failed', result: 'passed' }]);
   assert.deepEqual(ends(), [['tests-failed', 1], ['landed', 1]]);
+  assert.deepEqual(points().map((r) => r.from), ['landing', 'landing']);
 });
 
 test('a card in Done takes no new land', async (t) => {

@@ -55,7 +55,6 @@ const CEILINGS = {
   'board/board-edge-gaps.test.mjs': 1,
   'board/board-fixture.mjs': 7,
   'board/board-items.test.mjs': 21,
-  'board/board-land.test.mjs': 1,
   'board/board-peer-asks.test.mjs': 2,
   'board/board-questions.test.mjs': 3,
   'board/board-settings.test.mjs': 17,

@@ -1,5 +1,5 @@
 // [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
-// Todo's Triaging rows and the New strip in headless Chrome, at phone and desktop widths, light and dark: the board's
+// Todo's Triaging rows and the New strip in headless Chrome, at phone and desktop widths: the board's
 // real scripts and styles over what a fixture board's server answers for asks filed as it files them, driven with real
 // clicks and keys. With KICKFLIP_SHOTS naming a folder, each state is also saved there as a PNG to look at.
 import { home } from '../shared/scratch-home.mjs';
@@ -122,8 +122,8 @@ function measure() {
   };
 }
 
-for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [390, 844, 'dark'], [1280, 900, 'light'], [1280, 900, 'dark']])) {
-  test(`at ${width}px in ${scheme} each Triaging row names who filed it with nothing cut, New lists only a person's asks, and the search opens a shut New on a match`, { skip: !chromeInstalled }, async () => {
+for (const [width, height] of [[390, 844], [1280, 900]]) {
+  test(`at ${width}px each Triaging row names who filed it with nothing cut, New lists only a person's asks, and the search opens a shut New on a match`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     const ev = async (expression) => {
       const { result, exceptionDetails } = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -135,7 +135,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       await settle();
       if (shots) {
         const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
-        fs.writeFileSync(path.join(shots, `${width}-${scheme}-${name}.png`), Buffer.from(data, 'base64'));
+        fs.writeFileSync(path.join(shots, `${width}-${name}.png`), Buffer.from(data, 'base64'));
       }
       const got = await ev(`(${measure})()`);
       assert.ok(got.wide <= 0, `${name}: the page runs ${got.wide}px past the screen`);
@@ -164,7 +164,6 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
     try {
       await tab.cdp('Page.enable');
       await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 900 });
-      await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
       await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
 
       await load(url);

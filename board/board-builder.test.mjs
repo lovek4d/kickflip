@@ -928,13 +928,12 @@ test("a bumped card's builder start passes a busy host, and an unbump puts the h
 test("a bumped task's builder test run doesn't wait for a busy host", async () => {
   const repo = scratchRepo();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(boardWorktree(), 'one.test.mjs', "import test from 'node:test';\ntest('one', () => {});\n", 'test: one\n\nRefs: A1');
   assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
   const r = await onOrch('test', '--dir', boardWorktree(), '--base', 'main');
   assert.equal(r.code, 0, r.err);
   assert.doesNotMatch(r.out, /host is busy/);
-  assert.match(r.out, /^tests passed: 1$/m);
+  assert.match(r.out, /^\.kickflip\/test passed/m);
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md

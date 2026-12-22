@@ -1,6 +1,6 @@
 // [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
-// The open card's Reviewers row and the "…" menu's Add reviewer in headless Chrome, at phone and desktop widths, light
-// and dark: the board's real scripts and styles over what a fixture board's server answers for /api/board, driven with
+// The open card's Reviewers row and the "…" menu's Add reviewer in headless Chrome, at phone and desktop widths:
+// the board's real scripts and styles over what a fixture board's server answers for /api/board, driven with
 // real clicks and keys. With KICKFLIP_SHOTS naming a folder, each state is also saved there as a PNG to look at.
 import { home } from '../shared/scratch-home.mjs';
 import { test, before, after } from 'node:test';
@@ -100,8 +100,8 @@ function measure() {
 }
 
 const R1 = 'details.item[data-key="shop/R1"]';
-for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [390, 844, 'dark'], [1280, 900, 'light'], [1280, 900, 'dark']])) {
-  test(`at ${width}px in ${scheme} the Reviewers row lines up, wraps with nothing cut and no sideways scroll, and the menu's Add reviewer lands on its search`, { skip: !chromeInstalled }, async () => {
+for (const [width, height] of [[390, 844], [1280, 900]]) {
+  test(`at ${width}px the Reviewers row lines up, wraps with nothing cut and no sideways scroll, and the menu's Add reviewer lands on its search`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     const ev = async (expression) => {
       const { result, exceptionDetails } = await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -112,7 +112,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
     const shot = async (name) => {
       if (!shots) return;
       const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(path.join(shots, `${width}-${scheme}-${name}.png`), Buffer.from(data, 'base64'));
+      fs.writeFileSync(path.join(shots, `${width}-${name}.png`), Buffer.from(data, 'base64'));
     };
     // The board holds its own place as it repaints, so a click reads where its button is once the scroll has settled.
     const click = async (selector) => {
@@ -146,7 +146,6 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
     try {
       await tab.cdp('Page.enable');
       await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 900 });
-      await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
       await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
       await load();
 

@@ -16,6 +16,8 @@ import { tempDir } from '../shared/temp-dir.mjs';
 import * as store from './store.mjs';
 import { shownCard } from './cards.mjs';
 import { landSkipOf } from './domain.mjs';
+import { finishCard } from './finish.mjs';
+import { readyLand } from './ready-land.mjs';
 
 // A board command acts as the agent its process is stamped as (actor.mjs actorFromEnv): a test run by a launched
 // builder drops the builder's own stamp, so its commands act as the orchestrator unless a test stamps them.
@@ -92,24 +94,59 @@ async function landPass(args) {
   }
   return 0;
 }
-async function boardAs(args, env) {
+// fn run in this process with the test's HOME and env (cliEnv). → fn's answer
+async function inCliEnv(env, fn) {
   const set = cliEnv(env);
   const saved = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
   Object.assign(process.env, set);
+  try { return await fn(); } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+}
+// command, which answers its exit code, run there with what it prints kept. → {code, out, err}
+const printed = (env, command) => inCliEnv(env, async () => {
   const out = [], err = [];
   const { log, error } = console;
   console.log = (...a) => out.push(util.format(...a) + '\n');
   console.error = (...a) => err.push(util.format(...a) + '\n');
   try {
     let code;
-    try { code = await main(args) || await landPass(args); } catch (e) { err.push(util.inspect(e) + '\n'); code = 1; }
+    try { code = await command(); } catch (e) { err.push(util.inspect(e) + '\n'); code = 1; }
     return { code, out: out.join(''), err: err.join('') };
-  } finally {
-    Object.assign(console, { log, error });
-    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
-  }
-}
+  } finally { Object.assign(console, { log, error }); }
+});
+const boardAs = (args, env) => printed(env, async () => await main(args) || landPass(args));
 export const board = (...args) => boardWith(args);
+
+// Card id's build on the orch board made ready, as its builder's done makes it (ready-land.mjs readyLand), then finished
+// as the land pass finishes it (landReady) but with tests, a scripted test run, in place of the repo's own: what each
+// outcome does to the task needs no runner. → {code, out, err}, as the command prints them
+/** @param {{runTests: any, runOnBase?: any}} tests @param {{id?: string, env?: Record<string, string>}} [opts] */
+export const finishWith = (tests, { id = 'A1', env } = {}) => printed(env, async () => {
+  const text = 'Checked it.';
+  try {
+    await readyLand(site('orch'), `w/${id}`, { text });
+    const { said, lines: after } = await finishCard(site('orch'), `w/${id}`, { text, resume: true, tests });
+    for (const line of [`${id}: ${said}`, ...after]) console.log(line);
+    return 0;
+  } catch (e) {
+    if (!(e instanceof store.BoardError)) throw e;
+    console.error(e.message);
+    return 1;
+  }
+});
+// The scripted test runs a finish or a land takes, each running during first, as what happens while the tests run: one
+// that passes, one that fails on the change's own account, and one whose failing files fail on main too, the same way
+// or, with same false, differently.
+export const passing = (during = () => {}) => ({ runTests: async () => { await during(); return { ok: true, pass: 1 }; } });
+export const failing = () => ({ runTests: async () => ({ ok: false, fail: 1, failures: ['work breaks'] }) });
+export const failingOnMain = (files, { same = true, during = () => {} } = {}) => {
+  const signed = (failure) => Object.fromEntries(files.map((f) => [f, [failure]]));
+  return {
+    runTests: async () => { await during(); return { ok: false, fail: files.length, failures: files, failedFiles: files, touched: files, signatures: signed(same ? 'old' : 'new') }; },
+    runOnBase: async () => ({ failedFiles: files, signatures: signed('old'), setupFiles: [] }),
+  };
+};
 export function runAsync(script, args, env = {}) {
   answered();
   return new Promise((resolve) => {
@@ -200,15 +237,16 @@ export const git = (cwd, ...args) => {
   return r.stdout.trim();
 };
 export const commit = (dir, file, text, subject = `change ${file}`) => { write(path.join(dir, file), text); git(dir, 'add', '-A'); git(dir, 'commit', '--quiet', '-m', subject); };
-// A test-less repo's stub .kickflip/test, which opts its lands out of tests
+// dir's stub .kickflip/test, running body: by default it passes, opting the repo's lands out of tests
 // (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md); the next commit takes it.
-export const stubTests = (dir) => {
-  write(path.join(dir, '.kickflip', 'test'), '#!/bin/sh\necho "no tests here"\n');
+export const stubTests = (dir, body = 'echo "no tests here"') => {
+  write(path.join(dir, '.kickflip', 'test'), `#!/bin/sh\n${body}\n`);
   fs.chmodSync(path.join(dir, '.kickflip', 'test'), 0o755);
 };
-// The scratch repo's one base commit, made once per test file and copied into each test that asks for it.
-let baseRepo;
-function makeBaseRepo() {
+// The scratch repo's one base commit, with the stub test script and with none (nodeTests), each made once per test file
+// and copied into each test that asks for it.
+const baseRepos = {};
+function makeBaseRepo(nodeTests) {
   const repo = path.join(tempDir('board-repo-'), 'repo');
   fs.mkdirSync(repo);
   git(repo, 'init', '--quiet', '-b', 'main');
@@ -222,14 +260,17 @@ function makeBaseRepo() {
   write(path.join(repo, 'shared', 'notes.md'), 'a\n');
   write(path.join(repo, 'board', 'server.mjs'), '1\n');
   write(path.join(repo, 'ok.test.mjs'), "import test from 'node:test';\ntest('ok', () => {});\n");
+  if (!nodeTests) stubTests(repo);
   git(repo, 'add', '-A');
   git(repo, 'commit', '--quiet', '-m', 'base');
   return repo;
 }
-export function scratchRepo() {
+// [Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)
+// The orch board's repo. Its lands run the stub test script, which passes at once; a test about the node test runner
+// itself passes nodeTests, for a repo with no script.
+export function scratchRepo({ nodeTests = false } = {}) {
   const repo = path.join(home, 'repo');
-  baseRepo ??= makeBaseRepo();
-  fs.cpSync(baseRepo, repo, { recursive: true });
+  fs.cpSync(baseRepos[String(nodeTests)] ??= makeBaseRepo(nodeTests), repo, { recursive: true });
   write(at('kickflip', 'manifest.json'), { sites: {
     orch: { dir: site('orch'), port: 1, cmd: ['node', '/x/board/server.mjs'] },
     audit: { dir: site('audit'), port: 2, cmd: ['node', '/x/board/server.mjs'] },
@@ -278,8 +319,9 @@ export function pollClock(t) {
 }
 
 // A shared clone of origin (the scratch repo), on a board whose repo is origin's GitHub project, or a plain git remote.
-export function remoteBoard(fields) {
-  const origin = scratchRepo();
+/** @param {(origin: string) => object} fields @param {{nodeTests?: boolean}} [opts] scratchRepo's */
+export function remoteBoard(fields, opts) {
+  const origin = scratchRepo(opts);
   const clone = path.join(home, 'clone');
   git(home, 'clone', '--quiet', origin, clone);
   // HOME is the test's own, so no global identity: without these git guesses one from the hostname, which fails on Linux.
@@ -361,17 +403,12 @@ export function slackOwed(read, now) {
 // A close the board makes itself (a land, a merge, the owner's Done, item split): no CLI flag asks for it, so the tests
 // that need a closed card call the store as those do, and get what the CLI would have printed: { code, out, err }.
 // text is the closing line, force closes over an open question, splitInto closes as a split.
-export async function closeCard(route, key, { text, force, splitInto, options, env } = {}) {
-  const set = cliEnv(env);
-  const saved = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
-  Object.assign(process.env, set);
+export const closeCard = (route, key, { text, force, splitInto, options, env } = {}) => inCliEnv(env, async () => {
   try {
     const { lines } = await store.setItem(site(route), key, { done: true, finishAsk: true, force, splitInto, text }, options);
     return { code: 0, out: lines.map((l) => `${l}\n`).join(''), err: '' };
   } catch (e) {
     if (!(e instanceof store.BoardError)) throw e;
     return { code: e.exitCode ?? 1, out: '', err: `${e.message}\n` };
-  } finally {
-    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
-}
+});

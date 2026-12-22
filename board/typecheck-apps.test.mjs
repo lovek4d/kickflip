@@ -29,7 +29,7 @@ const MAINS_ERROR = { 'apps/web/src/broken.mjs': "import './nothing.mjs';\n" };
 /** @param {{gained?: Record<string, string>, app?: Record<string, string>}} [opts] */
 async function rebased({ gained = NEW_CALLER, app = APP } = {}) {
   const ghDir = path.join(home, 'gh');
-  const origin = remoteBoard(() => ({ github: 'owner/project' }));
+  const origin = remoteBoard(() => ({ github: 'owner/project' }), { nodeTests: true });
   addFiles(origin, app, 'the web app');
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
   const b = (...args) => boardWith(['--site', 'orch', ...args], env);

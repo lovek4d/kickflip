@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { at, git, commit, scratchRepo, stubTests, boardWorktree, onHome, onOrch, record, itemOf, read, write } from './board-fixture.mjs';
+import { at, git, commit, scratchRepo, boardWorktree, onHome, onOrch, record, itemOf, read, write } from './board-fixture.mjs';
 import { testTurn } from './test-runs.mjs';
 
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
@@ -25,17 +25,10 @@ test('no test file waits on a timer', () => {
 `;
 // A repo with the guard among its checks, and a test of shared/lib.mjs that only a change to the module reaches.
 const guarded = () => {
-  const repo = scratchRepo();
+  const repo = scratchRepo({ nodeTests: true });
   commit(repo, 'board/timer-free.test.mjs', GUARD);
   commit(repo, 'board/test-map.json', JSON.stringify({ checks: ['board/timer-free.test.mjs'] }));
   commit(repo, 'shared/lib.test.mjs', "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { a } from './lib.mjs';\ntest('a is one', () => assert.equal(a, 1));\n");
-  return repo;
-};
-// A repo with a test script of its own, which runs whole.
-const scripted = () => {
-  const repo = scratchRepo();
-  stubTests(repo);
-  commit(repo, 'later.txt', 'base\n');
   return repo;
 };
 const QUICK = "import test from 'node:test';\ntest('quick', () => {});\n";
@@ -124,10 +117,11 @@ test("a land that fails a test the hand-back didn't run resumes the builder with
   assert.deepEqual([record().rerun.text, itemOf().land.reason], [`Its land failed: ${first}`, first]);
 });
 
-// A repo's own test script runs whole, so its hand-back is a land's run: in a turn, rebased, and marked tested.
+// A repo's own test script, as the scratch repo's stub is, runs whole, so its hand-back is a land's run: in a turn,
+// rebased, and marked tested.
 test("a hand-back in a repo with its own test script waits in the lands' line, as a check, rebases once its turn starts, and its land runs no tests", async (t) => {
   onHome(t);
-  const repo = scripted();
+  const repo = scratchRepo();
   await started(repo);
   let release;
   const ahead = testTurn('#9', () => new Promise((resolve) => { release = resolve; }), {});
@@ -155,7 +149,7 @@ test("a hand-back in a repo with its own test script waits in the lands' line, a
 });
 
 test('in a repo with its own test script, a branch that conflicts with main is refused before the script runs, naming the files, and nothing is handed back', async () => {
-  const repo = scripted();
+  const repo = scratchRepo();
   await started(repo, { 'shared.txt': 'branch\n' });
   commit(repo, 'shared.txt', 'main\n');
   const refused = await done();
@@ -168,7 +162,7 @@ test('in a repo with its own test script, a branch that conflicts with main is r
 });
 
 test('in a repo with its own test script, a branch already on main is not rewritten by its hand-back, and a main that moves after it is tested again', async () => {
-  const repo = scripted();
+  const repo = scratchRepo();
   await started(repo);
   const before = git(boardWorktree(), 'rev-parse', 'HEAD');
   const handed = await done();

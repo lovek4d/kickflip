@@ -52,11 +52,10 @@ const fail = (msg) => { throw new BoardError(msg); };
 const wordsOf = (line) => fillRefs(line.text, line.refs);
 const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : fail('--text must be non-empty text'));
 
-// The tests of the build in dir's branch before it is handed back or pushed, on the base on (repoRun). A rebase run's
+// The tests of the build in dir's branch before it is handed back or pushed, on the base on (repoRun, or tests). A rebase run's
 // (the card's rebase_run) typechecks the apps it touched first (typecheck-apps.mjs): those of every file that differs
 // from where the PR's branch, as origin has it, left the base, so what the base brought in counts as well as the PR's own.
-async function buildTests(site, key, { dir, branch, on }) {
-  const tests = repoRun({ site, base: on });
+async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, base: on }) }) {
   if (!(await loadItem(site, key)).item.rebase_run) return tests;
   const since = git(dir, 'merge-base', `refs/remotes/origin/${branch}`, on);
   if (!since.ok) fail(`can't tell what the rebase of ${branch} touched: ${since.err}`);
@@ -171,9 +170,12 @@ export async function checkReady(site, key, { title, text }) {
 // ([A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)).
 // A land stores its process on the card as it starts and what became of it as it ends (land-moves.mjs): a refusal leaves
 // the land unpushed, being fixed, or verified again.
+// tests is the test run the finish goes by, as landInTurn takes it: runTests, the run, by default the repo's own
+// (test-runs.mjs repoRun), and runOnBase, the rerun of its failing files on the base, by default a real one
+// ([Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)).
 // → {said: what became of the card, lines}
-/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, dir?: string, onWait?: any, onTurn?: any, merge?: boolean, title?: string, resume?: boolean, news?: boolean}} opts */
-export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onWait, onTurn, merge = false, title, resume = false, news = false }) {
+/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, dir?: string, onWait?: any, onTurn?: any, merge?: boolean, title?: string, resume?: boolean, news?: boolean, tests?: {runTests?: any, runOnBase?: any}}} opts */
+export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onWait, onTurn, merge = false, title, resume = false, news = false, tests = {} }) {
   const callsVerified = () => checkCallsVerified(site, key, { dir });
   // [A land checks for judgment calls again before main moves](../docs/adr/2026-12-20-1750-a-land-checks-for-judgment-calls-again-before-main-moves.md)
   // The finish's last check before main moves, the branch is pushed or the build waits for the owner's Merge: unread
@@ -199,7 +201,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   messageText(text);
   const { tree, base, remote, reviewed } = await finishTree(site, key, { repo: given, dir });
   const ref = await cardName(site, key);
-  if (reviewed) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text), callsVerified, lastCheck }));
+  if (reviewed) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text), callsVerified, lastCheck, tests }));
   // [A second land of a task refuses while its first runs](../docs/adr/2026-12-10-1300-a-second-land-of-a-task-refuses-while-its-first-runs.md):
   // a finish asked for a card already landing refuses, naming that land, unless it is a Merge tap's
   // (docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md), which joins that land, then finishes what it
@@ -208,12 +210,12 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, lastCheck })
+  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, lastCheck, tests })
     .catch(async (e) => { await landTries(site, key).over(landEndOf(e)); throw e; });
   const ran = await landingAlone(ref, () => refusable(landing), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
-  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onWait, onTurn, merge, title, resume, news });
+  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onWait, onTurn, merge, title, resume, news, tests });
 }
 
 // How a land that threw e ended (land-state.mjs LAND_ENDS), by the marks its refusal carries.
@@ -335,7 +337,7 @@ function syncBase({ dir: repo, branch }, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-async function landCard(site, key, { tree, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, lastCheck }) {
+async function landCard(site, key, { tree, ref, base, remote, text, closing, ownerStep, check, onWait, onTurn, callsVerified, lastCheck, tests }) {
   const go = await allowed(site, 'merge') || Boolean((await heldMerge(site, key))?.tapped);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
   const blocked = go && blockWordsOf(await shownCard(site, key));
@@ -361,7 +363,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const push = (commit) => { if (permissions.pushMain) pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
+    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
   } catch (e) {
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
@@ -493,7 +495,7 @@ async function prWords(site, key, { given, text, opens }) {
   return { title, body };
 }
 
-async function sendForReview(site, key, { path: dir, branch, base, title: given, text, callsVerified, lastCheck }) {
+async function sendForReview(site, key, { path: dir, branch, base, title: given, text, callsVerified, lastCheck, tests }) {
   await callsVerified();
   checkSendable({ path: dir, branch, base });
   const { github } = boardRepo(boardAt(site).route);
@@ -512,7 +514,7 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   const on = `refs/remotes/origin/${base}`;
   if (testedAsIs(dir, branch, 'HEAD', on)) console.log(`${branch} was tested on ${base} as it is now; not testing it again`);
   else {
-    const runTests = await buildTests(site, key, { dir, branch, on });
+    const runTests = await buildTests(site, key, { dir, branch, on, tests: tests.runTests });
     const ask = await askOf(site, key);
     await testTurn(await cardName(site, key), async () => {
       await untilHostEases({ report, bumped: Boolean(ask.first) });

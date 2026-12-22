@@ -2,95 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { land as landWorktree } from './land.mjs';
-import { calls } from '../shared/fake-gh.mjs';
-import { boardWith, home, at, site, write, read, lines, run, board, wave, question, git, commit, scratchRepo, stubTests, worktree, boardWorktree, land, branches, onOrch, record, itemOf, addEvents } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, board, wave, question, git, commit, scratchRepo, stubTests, worktree, boardWorktree, land, branches, onOrch, addEvents } from './board-fixture.mjs';
 
-test('land refuses a new ADR named with a number instead of a timestamp, naming it and the name to use, and changes nothing; numbered ADRs already on main pass', async () => {
-  const repo = scratchRepo();
-  commit(repo, 'docs/adr/0007-old.md', '# Old\n');
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(worktree(), 'docs/adr/2026-11-03-1111-fine.md', '# Fine\n');
-  commit(worktree(), 'docs/adr/0008-numbered-again.md', '# Numbered again\n');
-  const main = git(repo, 'rev-parse', 'main');
-  const r = await land();
-  assert.deepEqual([r.code, r.out, r.err], [1, '', 'land: docs/adr/0008-numbered-again.md is named with a number; name it docs/adr/YYYY-MM-DD-HHMM-numbered-again.md, the time you wrote it, and land again\n']);
-  assert.equal(git(repo, 'rev-parse', 'main'), main);
-  assert.equal(git(worktree(), 'status', '--porcelain'), '');
-  assert.ok(fs.existsSync(worktree()));
-  assert.ok(branches(repo).includes('A1'));
-
-  git(worktree(), 'mv', 'docs/adr/0008-numbered-again.md', 'docs/adr/2026-11-03-1112-numbered-again.md');
-  git(worktree(), 'commit', '--quiet', '-m', 'name it by time');
-  const landed = await land();
-  assert.equal(landed.code, 0, landed.err);
-  assert.deepEqual(fs.readdirSync(path.join(repo, 'docs', 'adr')).sort(), ['0007-old.md', '2026-11-03-1111-fine.md', '2026-11-03-1112-numbered-again.md']);
-});
-
-// docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md
-// docs/adr/2026-11-11-2318-every-land-squashes-the-branch-into-one-commit.md
-test("land --site refuses a squash message whose subject isn't Conventional or runs past 100 characters, or that still holds a \"# Conflicts:\" note, naming the commit it comes from, and changes nothing; one with no Refs trailer gets the card's", async () => {
-  const repo = scratchRepo();
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  const landOn = () => boardWith(['land', 'w/A1', '--site', 'orch', '--text', 'Checked.']);
-  const say = (message) => { write(path.join(worktree(), 'card.txt'), message); git(worktree(), 'add', '-A'); git(worktree(), '-c', 'core.commentChar=;', 'commit', '--quiet', '-m', message); return git(worktree(), 'rev-parse', '--short', 'HEAD'); };
-  const refused = async (message) => {
-    const c = say(message);
-    const r = await landOn();
-    git(worktree(), 'reset', '--quiet', '--hard', 'main');
-    return [r.code, r.err.replace(c, '<c>')];
-  };
-  const main = git(repo, 'rev-parse', 'main');
-
-  const shape = (subject) => [1, `land: commit <c> "${subject}" isn't "<type>(<scope>): <summary>" with the type one of feat, fix, refactor, docs, test, chore, perf, build, ci, style, revert and a lowercase scope or a comma list of them; reword it to the commit standard and land again\n`];
-  assert.deepEqual(await refused('A1: the old form\n\nRefs: A1'), shape('A1: the old form'));
-  assert.deepEqual(await refused('feature(board): x\n\nRefs: A1'), shape('feature(board): x'));
-  const long = `feat(board): ${'x'.repeat(88)}`;
-  assert.deepEqual(await refused(`${long}\n\nRefs: A1`), [1, `land: commit <c> "${long}" is 101 characters, over 100; reword it to the commit standard and land again\n`]);
-
-  const noted = say('fix: fine\n\nRefs: A1\nCo-Authored-By: X\n\n# Conflicts:\n#\tshared/notes.md');
-  const r = await landOn();
-  assert.deepEqual([r.code, r.err], [1, `land: commit ${noted} "fix: fine" still holds a "# Conflicts:" note in its message; amend it out and land again\n`]);
-  assert.equal(git(repo, 'rev-parse', 'main'), main);
-  assert.ok(fs.existsSync(worktree()));
-
-  assert.equal(git(worktree(), 'rev-parse', '--short', 'HEAD'), noted);
-
-  // Land writes the trailer block: the card's Refs, none for a card with no ticket, then each Co-Authored-By, with no
-  // blank line between.
-  git(worktree(), '-c', 'core.commentChar=;', 'commit', '--quiet', '--amend', '-m', 'fix(board)!: fine\n\nThe detail.\n\nRefs: A2\n\nCo-Authored-By: X');
-  const landed = await landOn();
-  assert.equal(landed.code, 0, landed.err);
-  assert.equal(git(repo, 'log', '-1', '--format=%B', 'main').trim(), 'fix(board)!: fine\n\nThe detail.\n\nCo-Authored-By: X');
-});
-
-// docs/adr/2026-11-11-2318-every-land-squashes-the-branch-into-one-commit.md
-test("every land squashes the card's branch into one commit on main: --title else the first commit's subject, the first commit's detail, the card's Refs over each Co-Authored-By once; a fix-up's and a helper merge's messages are dropped", async () => {
-  const repo = scratchRepo();
-  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  const main = git(repo, 'rev-parse', 'main');
-  commit(boardWorktree(), 'work.txt', 'built\n', 'feat(board): work\n\nThe detail.\n\nRefs: A1\n\nCo-Authored-By: Claude <c@x>');
-  git(boardWorktree(), 'switch', '--quiet', '-c', 'helper');
-  commit(boardWorktree(), 'helper.txt', 'helped\n', 'test: helper tests\n\nCo-Authored-By: Ann <ann@x>');
-  git(boardWorktree(), 'switch', '--quiet', 'me/orch/a1');
-  commit(boardWorktree(), 'fix.txt', 'fixed\n', 'review fixes\n\nCo-Authored-By: Claude <c@x>');
-  git(boardWorktree(), 'merge', '--quiet', '--no-ff', '-m', 'chore: merge the tests helper branch', 'helper');
-  git(boardWorktree(), 'branch', '--quiet', '-D', 'helper');
-  const head = git(boardWorktree(), 'rev-parse', 'HEAD');
-  const tree = git(boardWorktree(), 'rev-parse', 'HEAD^{tree}');
-
-  const badTitle = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--title', 'Work');
-  assert.equal(badTitle.code, 1);
-  assert.match(badTitle.err, /^--title "Work" isn't "<type>\(<scope>\): <summary>".*; pass --title "<type>\(<scope>\): <summary>", at most 100 characters\n$/);
-  assert.deepEqual([git(repo, 'rev-parse', 'main'), git(boardWorktree(), 'rev-parse', 'HEAD')], [main, head]);
-
-  const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--title', 'feat(board): the title');
-  assert.equal(r.code, 0, r.err);
-  assert.equal(git(repo, 'rev-parse', 'main~1'), main);
-  assert.equal(git(repo, 'rev-parse', 'main^{tree}'), tree);
-  assert.equal(git(repo, 'log', '-1', '--format=%B', 'main').trim(), 'feat(board): the title\n\nThe detail.\n\nCo-Authored-By: Claude <c@x>\nCo-Authored-By: Ann <ann@x>');
-  assert.equal(itemOf().lane, 'done');
-});
+// [Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)
+// The land command: its arguments, refusals and printed lines, the repo and branch a board's land goes to, and one real
+// land end to end with the node test runner. land.test.mjs holds what a land does to the branch and main.
 
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
 test("a ticketed card lands with its ticket ending the subject and Refs for it and its related cards' tickets; a message citing a task key is refused, naming what to cite", async () => {
@@ -117,42 +33,10 @@ test("a ticketed card lands with its ticket ending the subject and Refs for it a
   assert.equal(git(repo, 'log', '-1', '--format=%B', 'main').trim(), 'feat(board): work (#7)\n\nFollows #6.\n\nRefs: #7\nRefs: #9\nCo-Authored-By: X');
 });
 
-// docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: the card records the commit its
-// land fast-forwarded main to.
-test('a branch already one commit with the squash message lands as that commit, unrewritten, and the card records it as landed', async () => {
-  const repo = scratchRepo();
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nThe detail.\n\nCo-Authored-By: X');
-  const head = git(worktree(), 'rev-parse', 'HEAD');
-  const r = await boardWith(['land', 'w/A1', '--site', 'orch', '--text', 'Checked.']);
-  assert.equal(r.code, 0, r.err);
-  assert.equal(git(repo, 'rev-parse', 'main'), head);
-  assert.equal(itemOf('A1').landed_sha, head);
-});
-
-test('land refuses a worktree with uncommitted changes, with no commit beyond main, or whose suite fails, leaving main and the worktree as they were', async () => {
-  const repo = scratchRepo();
+test('a land whose suite fails prints each failure and the full output it saved, leaving main and the worktree as they were', async () => {
+  const repo = scratchRepo({ nodeTests: true });
   assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   const main = git(repo, 'rev-parse', 'main');
-  const lock = at('kickflip', 'land.lock');
-  // A refusal while preparing never reaches the land lock (docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md).
-  write(lock, { card: 'B2', pid: process.pid, at: '2026-11-02T10:00:00.000Z' });
-  const none = await land();
-  assert.deepEqual([none.code, none.err], [1, 'A1 has no commits beyond main; nothing to land\n']);
-  assert.equal(read(lock).card, 'B2');
-  fs.rmSync(lock);
-  commit(worktree(), 'gone.txt', 'gone\n');
-  git(worktree(), 'rm', '--quiet', 'gone.txt');
-  git(worktree(), 'commit', '--quiet', '-m', 'drop it');
-  const head = git(worktree(), 'rev-parse', 'HEAD');
-  const nothing = await land();
-  assert.deepEqual([nothing.code, nothing.err, git(worktree(), 'rev-parse', 'HEAD')], [1, "A1's commits change nothing beyond main; nothing to land\n", head]);
-  git(worktree(), 'reset', '--quiet', '--hard', 'main');
-  write(path.join(worktree(), 'board', 'server.mjs'), '2\n');
-  const dirty = await land();
-  assert.deepEqual([dirty.code, dirty.err], [1, `${worktree()} has uncommitted changes; commit them there first\n`]);
-  git(worktree(), 'add', '-A');
-  git(worktree(), 'commit', '--quiet', '-m', 'board');
   commit(worktree(), 'bad.test.mjs', "import test from 'node:test';\ntest('fixture suite', async (t) => {\n  await t.test('bad fixture', () => { throw new Error('fixture error\\nsecond error line\\nthird error line\\nfourth error line'); });\n});\n");
   commit(worktree(), 'other.test.mjs', "import test from 'node:test';\ntest('other failing fixture', () => { console.error('fixture stderr'); throw new Error('other fixture error'); });\n");
   commit(worktree(), 'crash.test.mjs', "throw new Error('fixture module crash');\n");
@@ -256,36 +140,10 @@ test('a local board whose recorded branch is trunk branches from trunk and lands
   assert.equal(git(project, 'rev-parse', 'trunk~1'), git(project, 'rev-parse', moved));
 });
 
-test('land keeps a message line starting with "#" through its rebase', async () => {
-  const repo = scratchRepo();
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  write(path.join(worktree(), 'board', 'server.mjs'), '2\n');
-  git(worktree(), 'add', '-A');
-  git(worktree(), '-c', 'core.commentChar=;', 'commit', '--quiet', '-m', 'feat: subject\n\n#7 starts this line.\n\nRefs: #7');
-  commit(repo, 'shared/notes.md', 'b\n');
-  const before = git(repo, 'rev-parse', 'main');
-  const r = await land();
-  assert.equal(r.code, 0, r.err);
-  assert.equal(git(repo, 'log', '-1', '--format=%B', 'main'), 'feat: subject\n\n#7 starts this line.\n\nRefs: #7');
-  assert.equal(git(repo, 'rev-parse', 'main~1'), before);
-});
-
-test('land refuses a commit with an empty subject, naming it, and leaves main as it was', async () => {
-  const repo = scratchRepo();
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  write(path.join(worktree(), 'board', 'server.mjs'), '2\n');
-  git(worktree(), 'add', '-A');
-  git(worktree(), 'commit', '--quiet', '--allow-empty-message', '--cleanup=verbatim', '-m', '');
-  const sha = git(worktree(), 'rev-parse', '--short', 'HEAD');
-  const main = git(repo, 'rev-parse', 'main');
-  const r = await land();
-  assert.equal(r.code, 1);
-  assert.match(r.err, new RegExp(`empty subject \\(${sha}\\)`));
-  assert.equal(git(repo, 'rev-parse', 'main'), main);
-});
-
+// docs/adr/2026-11-15-2221-new-server-code-waits-behind-a-restart-row-and-restarts-itself-once-idle.md: the lines are the
+// whole of what a land of server code does, no restart among them.
 test('land rebases onto a moved main, fast-forwards main, and removes the worktree and branch', async () => {
-  const repo = scratchRepo();
+  const repo = scratchRepo({ nodeTests: true });
   assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   commit(worktree(), 'board/server.mjs', '2\n');
   commit(worktree(), 'hub/hub.mjs', "import { a } from '../shared/lib.mjs';\n// 2\n");
@@ -304,30 +162,6 @@ test('land rebases onto a moved main, fast-forwards main, and removes the worktr
   assert.equal(fs.readFileSync(path.join(repo, 'board', 'server.mjs'), 'utf8'), '2\n');
   assert.equal(fs.existsSync(worktree()), false);
   assert.equal(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/kickflip'), 'refs/heads/main');
-});
-
-// docs/adr/2026-11-15-2221-new-server-code-waits-behind-a-restart-row-and-restarts-itself-once-idle.md
-test("land into the running kickflip clone restarts nothing, its hub or board code included: the hub restarts what runs new code once idle", async (t) => {
-  // In process, so HOME is pointed at the test's home: the land's lock is then not the host's.
-  const oldHome = process.env.HOME;
-  process.env.HOME = home;
-  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
-  const repo = scratchRepo();
-  const landHere = async () => {
-    const said = [];
-    await landWorktree({ path: worktree(), branch: 'A1', repo, base: 'main' }, {
-      clone: repo, say: (line) => said.push(line), runTests: () => ({ ok: true, pass: 1 }),
-    });
-    return said;
-  };
-  const card = async (...files) => {
-    assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-    for (const [file, text] of files) commit(worktree(), file, text);
-    return landHere();
-  };
-  for (const said of [await card(['board/server.mjs', '2\n']), await card(['shared/lib.mjs', 'export const a = 2;\n'], ['hub/hub.mjs', '3\n'])]) {
-    assert.equal(said.some((line) => /restart/.test(line)), false, said.join('\n'));
-  }
 });
 
 test('land on --site needs --text, refuses before landing what closing would refuse, and closes the card as done once it lands', async () => {
@@ -452,33 +286,6 @@ test("land refuses while a builder record on the card has unverified judgment ca
   const r = await land();
   assert.equal(r.code, 0, r.err);
   assert.notEqual(git(repo, 'rev-parse', 'main'), main);
-});
-
-test('land skips tests inside .repos and node_modules at every depth', async () => {
-  const repo = scratchRepo();
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  const ignored = "import test from 'node:test';\ntest('foreign test', () => { throw new Error('foreign suite ran'); });\n";
-  for (const directory of ['.repos/owner/repo', 'node_modules/dependency', 'nested/.repos/owner/repo', 'nested/node_modules/dependency']) {
-    write(path.join(worktree(), directory, 'foreign.test.mjs'), ignored);
-  }
-  git(worktree(), 'add', '-A');
-  git(worktree(), 'commit', '--quiet', '-m', 'foreign repos');
-  const result = await land();
-  assert.equal(result.code, 0, result.err);
-  assert.match(result.out, /tests passed: 1/);
-  assert.equal(fs.existsSync(worktree()), false);
-});
-
-test('land refuses a rebase that conflicts, naming the files, and leaves the branch, worktree and main as they were', async () => {
-  const repo = scratchRepo();
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(worktree(), 'shared/notes.md', 'branch\n');
-  commit(repo, 'shared/notes.md', 'main\n');
-  const [main, head] = [git(repo, 'rev-parse', 'main'), git(worktree(), 'rev-parse', 'HEAD')];
-  const r = await land();
-  assert.deepEqual([r.code, r.err], [1, `rebasing A1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again\n`]);
-  assert.deepEqual([git(repo, 'rev-parse', 'main'), git(worktree(), 'rev-parse', 'HEAD'), git(worktree(), 'status', '--porcelain')], [main, head, '']);
-  assert.equal(fs.readFileSync(path.join(worktree(), 'shared', 'notes.md'), 'utf8'), 'branch\n');
 });
 
 // docs/adr/2026-11-16-1930-test-repos-run-no-background-git-maintenance.md

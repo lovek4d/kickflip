@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { calls } from '../shared/fake-gh.mjs';
-import { boardWith, bin, home, at, site, write, read, run, board, wave, question, git, commit, scratchRepo, heldBoard, boardWorktree as worktree, land, onOrch, launched, record, itemOf, threadOf, tapMerge, onHome } from './board-fixture.mjs';
+import { boardWith, bin, home, at, site, write, read, run, board, wave, question, git, commit, failing, finishWith, scratchRepo, stubTests, heldBoard, boardWorktree as worktree, land, onOrch, launched, record, itemOf, threadOf, tapMerge, onHome } from './board-fixture.mjs';
 
 // A local board of three cards whose repo has an origin of its own. finish(id) builds the card in its worktree and
 // finishes it; again(id) lands it again.
@@ -42,7 +42,8 @@ function allowPush(repo) {
 test('builder done on a build that keeps a worktree finishes the card: it needs --text, closes the record, and the land that follows closes the card; a refused land leaves the build ready, saying why', async () => {
   const repo = scratchRepo();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(worktree(), 'broken.test.mjs', "import test from 'node:test';\ntest('broken', () => { throw new Error('nope'); });\n", 'feat: work\n\nRefs: A1');
+  stubTests(worktree(), 'exit 1');
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   const main = git(repo, 'rev-parse', 'main');
   const bare = await onOrch('builder', 'done', 'w/A1', '--text', 'Checked it.');
   assert.deepEqual([bare.code, bare.err], [1, `builder done ends w/A1's build: pass --summary "${SUMMARY_HINT}"\n`]);
@@ -50,19 +51,20 @@ test('builder done on a build that keeps a worktree finishes the card: it needs 
   assert.deepEqual([untexted.code, untexted.err], [1, 'builder done finishes w/A1: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing\n']);
   const failed = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(failed.code, 1);
-  assert.match(failed.err, /^tests failed in .* \(1 failing\); nothing landed/);
+  assert.match(failed.err, /^tests failed in .*; nothing landed\n\.kickflip\/test exited 1\n/);
   assert.deepEqual([git(repo, 'rev-parse', 'main'), typeof record().done, itemOf().lane, itemOf().land.state], [main, 'string', undefined, 'verified']);
   assert.match(itemOf().land.refused, /^tests failed in /, "a session's own build has no session the board can resume");
   assert.match(threadOf().findLast((m) => m.line === 'land-failed').detail, /^tests failed in /);
 
   assert.equal((await onOrch('builder', 'start', 'w/A1')).code, 0);
-  write(path.join(worktree(), 'broken.test.mjs'), "import test from 'node:test';\ntest('fixed', () => {});\n");
+  stubTests(worktree());
   git(worktree(), 'commit', '--quiet', '-am', 'fix: fixed\n\nRefs: A1');
   // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md: a grill open beside the build doesn't hold it.
   const grill = at('waves', 'w', 'agents', 'A1@grill-1.json');
   write(grill, { kind: 'grill', beside: true, started: new Date().toISOString() });
-  const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built the work; left the docs out.', '--text', 'Checked it.');
+  const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built the work; left the docs out.', '--text', 'Checked it.', '--title', 'feat(board): the title');
   assert.equal(r.code, 0, r.err);
+  assert.equal(git(repo, 'log', '-1', '--format=%s', 'main'), 'feat(board): the title');
   assert.equal(typeof read(grill).done, 'string', 'the finished task closes it');
   assert.ok(r.out.includes('\nA1: landed and done\n'), r.out);
   assert.equal(record().summary, 'Built the work; left the docs out.');
@@ -166,7 +168,7 @@ test('a push that fails refuses the finish with its reason and keeps the worktre
   const again = await landAgain('A1');
   assert.equal(again.code, 0, again.err);
   assert.ok(again.out.includes('is on main already, tested; finishing its land\n'), again.out);
-  assert.ok(!again.out.includes('tests passed'), again.out);
+  assert.doesNotMatch(again.out, /testing with/);
   assert.ok(again.out.includes('\npushed main to origin\n'), again.out);
   assert.deepEqual([git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main')], [landed, landed]);
   assert.deepEqual([fs.existsSync(treeOf('A1')), itemOf('A1').lane, itemOf('A1').landed_sha], [false, 'done', landed]);
@@ -206,7 +208,7 @@ test('a land killed after its fast-forward, before its push, is finished by the 
   tapMerge();
   const again = await onOrch('merge', 'w/A1');
   assert.equal(again.code, 0, again.err);
-  assert.ok(!again.out.includes('tests passed'), again.out);
+  assert.doesNotMatch(again.out, /testing with/);
   assert.deepEqual([git(origin, 'rev-parse', 'main'), fs.existsSync(treeOf('A1')), itemOf('A1').lane], [landed, false, 'done']);
 });
 
@@ -259,7 +261,7 @@ test('a land killed after its push, before its close, keeps its worktree and the
   tapMerge();
   const again = await onOrch('merge', 'w/A1');
   assert.equal(again.code, 0, again.err);
-  assert.ok(!again.out.includes('tests passed'), again.out);
+  assert.doesNotMatch(again.out, /testing with/);
   assert.deepEqual([itemOf('A1').lane, itemOf('A1').landed_sha, fs.existsSync(treeOf('A1'))], ['done', landed, false]);
 });
 
@@ -465,25 +467,19 @@ test("a failed land's resume mark is on disk before its landing marker goes, so 
   onHome(t);
   const repo = scratchRepo();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(worktree(), 'shared/notes.md', 'branch\n', 'feat: work\n\nRefs: A1');
-  assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the old name')).code, 0);
-  assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.')).code, 0);
-  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { id: 's9', pid: null, log: 's9.log' }, verified: { at: new Date().toISOString() } });
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
   const items = read(at('waves', 'w', 'wave.json'));
   write(at('waves', 'w', 'wave.json'), { ...items, items: items.items.map((i) => (i.id === 'A1' ? { ...i, lane: 'progress' } : i)) });
-  commit(repo, 'shared/notes.md', 'main\n');
   const seen = [];
   const rmSync = fs.rmSync;
   t.mock.method(fs, 'rmSync', (file, ...rest) => {
     if (String(file).includes(`${path.sep}landing${path.sep}`)) seen.push(record().rerun?.text ?? null);
     return rmSync(file, ...rest);
   });
-  const { finishCard } = await import('./finish.mjs');
-  const refused = await finishCard(site('orch'), 'w/A1', { text: 'Judgment calls verified.', resume: true }).catch((e) => e);
-  assert.match(refused.message, /^rebasing me\/orch\/a1 onto main conflicts in shared\/notes\.md/);
-  assert.equal(refused.resumes, true);
+  assert.match((await finishWith(failing())).err, /^tests failed in /);
   assert.equal(seen.length, 1, 'the landing marker went once');
-  assert.match(seen[0], /^Its land failed: rebasing me\/orch\/a1 onto main conflicts/);
+  assert.match(seen[0], /^Its land failed: tests failed in /);
 });
 
 test("with Auto-merge off, builder done on a local board verifies the build and holds it for the owner's Merge; merge after the tap rebases onto main as it is, lands it, closes the card and pushes main", async () => {
@@ -521,34 +517,6 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   assert.deepEqual([itemOf().lane, itemOf().merge_ready], ['done', undefined]);
   assert.deepEqual(threadOf().slice(-2).map((m) => m.text), ['Landed on main on your Merge', 'Fast-forwarded and pushed main to origin']);
   assert.equal(fs.existsSync(worktree()), false);
-});
-
-// docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md
-test('a Merge tap on a held build whose tested commit is still on top of main lands it without running the suite again; a main that moved is tested again', async () => {
-  const repo = scratchRepo();
-  heldBoard();
-  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
-  const held = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  assert.ok(held.out.includes('tests passed: 1'), held.out);
-  tapMerge();
-  const merged = await onOrch('merge', 'w/A1');
-  assert.equal(merged.code, 0, merged.err);
-  assert.ok(merged.out.includes('me/orch/a1 was tested on main as it is now; not testing it again'), merged.out);
-  assert.equal(merged.out.includes('tests passed'), false, merged.out);
-  assert.equal(git(repo, 'show', 'main:work.txt'), 'built');
-  assert.equal(git(repo, 'for-each-ref', 'refs/kickflip'), '');
-
-  assert.equal((await onOrch('builder', 'start', 'w/ENG-1', '--worktree', '--repo', repo)).code, 0);
-  const second = at('kickflip', 'worktrees', 'orch', 'ENG-1');
-  commit(second, 'more.txt', 'more\n', 'feat: work\n\nRefs: ENG-1');
-  assert.equal((await onOrch('builder', 'done', 'w/ENG-1', '--summary', 'Built it.', '--text', 'Checked it.')).code, 0);
-  commit(repo, 'later.txt', 'main moved\n');
-  tapMerge('ENG-1');
-  const retested = await onOrch('merge', 'w/ENG-1');
-  assert.equal(retested.code, 0, retested.err);
-  assert.ok(retested.out.includes('rebased me/orch/eng-1 onto main'), retested.out);
-  assert.ok(retested.out.includes('tests passed: 1'), retested.out);
 });
 
 test('a tapped Merge whose rebase conflicts launches a headless lander, and the lander finishes it onto main with no second tap', async () => {
