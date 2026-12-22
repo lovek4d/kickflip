@@ -26,6 +26,8 @@ export interface Land {
   reason?: string;
   /** verified: the tasks whose fix of the base branch it waits on, by key (finish.mjs waitOnMainFix) */
   fix?: string[];
+  /** verified: why its last land was refused, when the board can't resume its builder with that (landable.mjs) */
+  refused?: string;
   /** unpushed: the base branch that didn't reach origin, and git's reason */
   base?: string;
   error?: string;
@@ -360,7 +362,9 @@ export interface RunRecord {
   worktree?: { path: string; branch: string; repo: string };
   brief?: Record<string, unknown>;
   calls?: RunCall[];
-  verified?: { at: string; note?: string };
+  verified?: { at: string; note?: string; title?: string };
+  // The finish of a build with no calls to verify, made ready to land (ready-land.mjs readyLand), by whom (actor.mjs).
+  finished?: { at: string; text: string; title?: string; by?: Record<string, unknown> };
   summary?: string;
   notes?: string;
   note?: string;

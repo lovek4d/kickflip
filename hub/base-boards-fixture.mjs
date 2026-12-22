@@ -75,8 +75,8 @@ export async function baseBoardOn(route, origin, copy) {
 }
 export const siteOf = (route) => readManifest().sites[route];
 
-// Finishes the task as its builder does, with builder done in this process, which lands it.
-// → {code, out: what it printed}
+// Finishes the task as its builder does, with builder done in this process, then lands it as the board server's land
+// pass does (board/land-pass.mjs), with land run. → {code, out: what they printed}, code the first that failed
 export async function finishTask(route, worktree) {
   const { main } = await import('../board/bin/board.mjs');
   const { dir } = siteOf(route);
@@ -86,8 +86,11 @@ export async function finishTask(route, worktree) {
   const out = [];
   const { log, error } = console;
   console.log = console.error = (...parts) => out.push(parts.join(' '));
-  try { return { code: await main(['--site', route, 'builder', 'done', `${slug}/T1`, '--summary', 'Built it.', '--text', 'Checked it.']), get out() { return out.join('\n'); } }; }
-  finally { Object.assign(console, { log, error }); }
+  const key = `${slug}/T1`;
+  try {
+    const code = await main(['--site', route, 'builder', 'done', key, '--summary', 'Built it.', '--text', 'Checked it.']) || await main(['--site', route, 'land', 'run', key]);
+    return { code, out: out.join('\n') };
+  } finally { Object.assign(console, { log, error }); }
 }
 
 // The board's task T1 in its own worktree with one commit, its builder's record open, or done.

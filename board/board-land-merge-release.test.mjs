@@ -297,7 +297,7 @@ test("a board checks a release with the repo's .kickflip/release until its site 
 
   const calls = path.join(home, 'kickflip-release.log');
   writeScript(site('orch'), 'release', `#!/bin/sh\necho "$1 $2 $3 $(pwd)" >> ${calls}\necho "$1 ok"\n`);
-  const shipped = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  const shipped = await onOrch('land', 'w/A1', '--text', 'Checked it.');
   assert.equal(shipped.code, 0, shipped.err);
   const landed = git(repo, 'rev-parse', 'main');
   assert.ok(shipped.out.includes(`\npushed main to origin\nshipped release 0.7.0 with ${script}\nship ok\n`), shipped.out);

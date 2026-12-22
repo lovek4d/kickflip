@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { inLander } from './mcp.mjs';
 import { TOOLS, callOf } from './mcp-tools.mjs';
 
-// A land-starting tool call (builder done, builder verified, land, merge) runs its CLI as a detached lander: the call
-// answers as the CLI does when it ends inside the hand-off, and past it says the land runs on, which a slow land then
+// A tool call that finishes a build (builder done, land, merge) runs its CLI as a detached lander: the call
+// answers as the CLI does when it ends inside the hand-off, and past it says the run goes on, which a slow one then
 // finishes on its own. A lander killed after the hand-off leaves a fault line on the task's thread; a refusal is the
 // land's own to report.
 const route = 'mcpland';
@@ -61,7 +61,7 @@ test('a land past the hand-off returns saying it runs on, finishes on its own, a
   const slow = lander('slow', { held: true });
   const first = await inLander(board, done, { cmd: slow.cmd, handoff: now });
   assert.equal(first.ok, true);
-  assert.match(first.text, /s\/A1's land runs on as its own process/);
+  assert.match(first.text, /^builder done s\/A1 runs on as its own process/);
   assert.match(first.text, /its outcome arrives as its usual event and thread line/);
   assert.ok(!fs.existsSync(slow.landed), 'the call returned before the land ended');
   const again = inLander(board, done, { cmd: slow.cmd, handoff: never });

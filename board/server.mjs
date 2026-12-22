@@ -214,10 +214,8 @@
 //                                for the pull (runs.mjs bumpBlocked; docs/adr/2026-11-05-0802-todo-has-no-queue.md,
 //                                docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 //                                A
-//                                checking card whose calls are all verified and that has no open question gets one
-//                                headless lander per verification, tracked in data/landers.json (landable.mjs;
-//                                docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md,
-//                                docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md).
+//                                card whose build is ready to land and that has no open question gets one land,
+//                                tracked in data/landers.json (land-pass.mjs).
 //                                A card whose open PR conflicts gets one headless rebase run per head and base, tracked
 //                                in data/rebases.json (domain.mjs rebasesDue, runs.mjs startRebase;
 //                                docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
@@ -448,7 +446,7 @@ const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 // or '' for none), once its start passes have run. home is the HOME its own reads use; now its clock, read for each
 // time it stamps or compares; launch starts each agent the board launches, a builder, lander, planner, visual
 // agent or helper, taking agents.mjs launchAgent's arguments and answering as it does (launchAgent itself unless a test
-// passes its own); startScript starts an offered script's run, taking startScriptRunner's arguments (itself unless a
+// passes its own); startLand starts a land (land-pass.mjs startLand unless a test passes its own); startScript starts an offered script's run, taking startScriptRunner's arguments (itself unless a
 // test passes its own); changeQuiet the quiet window, in ms, before a burst of writes sends its one change signal (a
 // test passes 0). → {server, changed(file), minute(), settled(), close()}:
 // - changed(file) signals a write to file (a path, relative to site or absolute), or with no file a change it can't
@@ -461,7 +459,7 @@ const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 // node --test, a test opts in, so no test's board files a triage task when its clock is in the night
 // ([A test board runs no overnight triage unless it opts in](../docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md)).
 // signedIn(req) → whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn, on home).
-export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
+export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startLand = null, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
   const here = path.resolve(site);
   // The board's own files come first, so a file an agent wrote in the site's public/ never replaces one of them; the
   // site's files serve every path the board doesn't use.
@@ -1489,12 +1487,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
-  // The Auto jobs, run on every board change and once at start: the landers, rebase runs and resumes on cards already
+  // The Auto jobs, run on every board change and once at start: the lands, rebase runs and resumes on cards already
   // holding their slot, triage, then the pull, then a review. The pull fills every free task slot with Todo's
   // top ready cards, bumped first, whatever else runs (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md); triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the
-  // review to the next pass. None goes out while usage is paused; a busy Mac holds the pull, resumes and landers unless the card is bumped, and no
+  // review to the next pass. None but a land goes out while usage is paused; a busy Mac holds the pull, resumes and lander agents unless the card is bumped, and no
   // planner or reviewer (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
@@ -1581,7 +1579,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md: the server's context for runs.mjs, whose
   // launches go through launch, log to the board's audit log, and drop the cached board when they write a card's files.
-  const runIo = { launch, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping: () => stopping };
+  const runIo = { launch, startLand, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping: () => stopping };
   // A pass that found the board's launches held marks the board held, so the minute check brings in the next pass once
   // it lifts.
   const heldIf = (pass) => { if (pass.held) heldByPause = true; };

@@ -34,7 +34,7 @@ export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 const NO_STORE = new Set(['waits', ...Object.keys(REPORT_COMMANDS), 'settings', 'slack', 'slack signature', 'script show']);
 const slackStore = () => import('./slack-store.mjs');
 const schedules = () => import('./schedules.mjs');
-const finish = () => import('./finish.mjs');
+const readyLands = () => import('./ready-land.mjs');
 const done = () => import('./builder-done.mjs');
 const stop = () => import('./stop.mjs');
 const eventLines = () => import('../bin/event-lines.mjs');
@@ -364,26 +364,23 @@ export const COMMANDS = {
   'builder defer': [['file/id', 'ask'], ['text'], (site, [key, id], f) => store.answerBuilder(site, key, id, f.text, { deferred: true })],
   'builder asks': [['file/id'], ['wait', 'timeout'], (site, [key], f) => store.listAsks(site, key, f)],
   'builder verified': [['file/id'], ['dir', 'agent', 'note', 'title', 'body-file'], async (site, [key], f) => {
-    await store.verifyCalls(site, key, f);
+    // The land pass may start the land as soon as the verification is stored, so the body is stored first.
     if (f['body-file'] !== undefined) await (await done()).keepBody(site, key, f['body-file'], f);
+    await store.verifyCalls(site, key, f);
     const next = site && !f.dir ? await store.verifiedFinish(site, key) : null;
     if (!next) return {};
     if (next.held) return { said: `${await store.cardName(site, key)} didn't land: ${next.held}` };
     if (next.waits.length) return { lines: [`${await store.cardName(site, key)} finishes once the owner answers ${next.waits.join(', ')}`] };
-    // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md: a refusal resumes the build's own builder with it.
-    const { finishCard } = await finish();
-    try { return await finishCard(site, key, { text: f.note ?? 'Judgment calls verified.', title: f.title, resume: true }); } catch (e) {
-      if (!(e instanceof BoardError)) throw e;
-      throw Object.assign(new BoardError(`judgment calls verified, but ${await store.cardName(site, key)} didn't finish: ${e.message}${e.resumes ? '\nThe board resumes its builder with that; builder resume adds your words to it.' : ''}`), { exitCode: e.exitCode });
-    }
+    return { said: await (await readyLands()).queuedWords(site, key) };
   }],
+  'land run': [['file/id'], [], async (site, [key]) => (await readyLands()).landReady(needSite(site, 'land run'), key)],
   land: [['file/id'], ['repo', 'dir', 'text', 'owner-step', 'check'], async (site, [key], f) => {
     if (site && f.text === undefined) throw new UsageError(`land needs --text "<what was checked>", which closes ${key} as done once it lands`);
     if (!site && f.text !== undefined) throw new UsageError('--text closes the task, which needs --site');
     if (!site && f['owner-step'] !== undefined) throw new UsageError('--owner-step keeps a board task open, which needs --site');
     if (f.check !== undefined && f['owner-step'] === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
     // --dir naming the task's own worktree is the same as leaving it out.
-    if (site) return (await finish()).finishCard(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo, dir: f.dir && await runs.keepsTree(site, key, f.dir) ? undefined : f.dir });
+    if (site) return (await readyLands()).typedLand(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo, dir: f.dir && await runs.keepsTree(site, key, f.dir) ? undefined : f.dir });
     return (await import('./land-marker.mjs')).landingAlone(key, async () => {
       await store.checkCallsVerified(site, key, f);
       const recorded = await store.recordedWorktree(site, key, f);
@@ -411,7 +408,7 @@ export const COMMANDS = {
   lander: [['file/id'], [], async (site, [key]) => {
     if (!site) throw new UsageError('lander needs --site <route>');
     await runs.restartLander(site, key);
-    return { lines: [`${await store.cardName(site, key)} is handed back again; the server launches a lander for it within a minute, unless a hold stands`] };
+    return { lines: [`${await store.cardName(site, key)} is handed back again; the board lands it within a minute`] };
   }],
   merge: [['file/id'], ['after-approval', 'confirmed'], async (site, [key], f) => (await import('./hand-merge.mjs')).handMerge(site, key, { afterApproval: f['after-approval'], confirmed: f.confirmed })],
   'arch file': [['file/id'], [], async (site, [key]) => {
@@ -488,6 +485,7 @@ const SAID = {
   land: async (site, [key], f, result) => (!site ? null : result?.said ? `${await card(site, key)}: ${result.said}`
     : f['owner-step'] === undefined ? `${await card(site, key)}: landed and done`
     : `${await card(site, key)}: landed; waits on the owner step "${f['owner-step'].trim()}"`),
+  'land run': async (site, [key], f, result) => `${await card(site, key)}: ${result.said}`,
   merge: async (site, [key], f, result) => `${await card(site, key)}: ${result?.said ?? 'merged'}`,
   'arch file': async (site, [key]) => `findings of ${await card(site, key)} filed`,
 };
@@ -530,7 +528,7 @@ export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(
 // clock or runner. → the lines it prints: the one naming the card and what it did (SAID), then its own
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: the commands that build, land or call the
 // hub, which a board copied under another HOME refuses (settings.mjs copyLine).
-const COPY_REFUSES = new Set(['build', 'install', 'builder start', 'builder done', 'builder verified', 'land', 'lander', 'merge']);
+const COPY_REFUSES = new Set(['build', 'install', 'builder start', 'builder done', 'builder verified', 'land', 'land run', 'lander', 'merge']);
 export async function runCommand(name, args, flags, { route, site: dir, options = {} } = {}) {
   const command = routeRecord(COMMANDS, name);
   if (!command) throw new UsageError(`unknown command "${name}"`);

@@ -15,7 +15,7 @@ export const LAND_STATES = {
     card: () => 'Verified, waiting to land',
     next: () => 'The board lands the verified build once nothing holds it',
     commands: ['lander', 'land', 'builder resume'],
-    to: ['landing', 'fixing', 'failed', 'unpushed', 'landed'],
+    to: ['landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
   },
   landing: {
     mover: 'the land',

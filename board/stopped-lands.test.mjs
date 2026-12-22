@@ -70,7 +70,7 @@ test("a land killed with its caller's process tree gets a fault line and its sto
   assert.equal(await closeStoppedLands(w.site, w.built, io), 1);
   const fault = w.thread().filter((m) => m.line === 'land-failed');
   assert.equal(fault.length, 1);
-  assert.match(fault[0].detail, /^its land stopped with its caller/);
+  assert.match(fault[0].detail, /^its land stopped before it finished \(process \d+ is gone\)$/);
   assert.equal(runningLand(card), null);
   assert.ok(w.record().done && w.record().handed_back, 'the verified build waits to land again');
   assert.equal(await closeStoppedLands(w.site, w.built, io), 0, 'one line for one stop');

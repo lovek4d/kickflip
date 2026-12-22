@@ -36,7 +36,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Work pending an outcome or known time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed. With `auto-close` on, `item set --done` what owes the owner nothing.
 - Every lane move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume`.
 - When an ask belongs on another board, add a question "Move to <board>" first; on Move run `handoff`.
-- Hand long builds or investigations to a builder, and mark your own `item set --working`; run full suites, hubs, screenshots and `land` in the background.
+- Hand long builds or investigations to a builder, and mark your own `item set --working`; run full suites, hubs and screenshots in the background.
 - Append a dated section to the notes as things settle; later sections override.
 - Every write goes through its MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`, never by hand.
 - Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner would want: `thread <key> --script <file> --text "<what and why>"`, never a command in prose.

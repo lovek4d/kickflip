@@ -17,8 +17,10 @@ import { providerOf } from '../shared/run-log.mjs';
 // reads it as the card's step): {step: 'worktree-gone'}, else {step: 'asking'} while a question on it is open, else
 // {step: 'running'} while a land of it runs. What blocks the card, and whether it finished, are the built card's
 // (domain.mjs landSkipOf, finished): the snapshot reader calls this before any card is built (snapshot.mjs
-// readSnapshot), so its callers apply them.
-// → [{key, land, verified, kind, model, skip}], verified the land's round (landRound), and kind and model the newest
+// readSnapshot), so its callers apply them. session is why a land needs an agent's session rather than the plain
+// process (land-pass.mjs launchLanders), or null: it was refused and the board can't resume its builder with that, or the
+// owner answered an ask the builder deferred since the build was made ready, which may change it.
+// → [{key, land, verified, kind, model, skip, session}], verified the land's round (landRound), and kind and model the newest
 // record's, so the lander runs as the agent that built the card.
 export async function landable(site) {
   const out = [];
@@ -32,11 +34,15 @@ export async function landable(site) {
       const key = `${source.slug}/${item.id}`;
       const own = records.filter((r) => builds(r) && r.kind !== HELPER).sort(byLatestRun);
       const newest = own.findLast((r) => r.worktree?.path);
+      const { asked } = await cardQuestions(site, key);
       const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
-        : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' }
+        : asked.some((q) => q.state === 'open') ? { step: 'asking' }
         : runningLand(await cardName(site, key)) ? { step: 'running' } : null;
       const built = newest ?? own.at(-1);
-      out.push({ key, land, verified: landRound(records), kind: providerOf(built?.kind), model: built?.model, skip });
+      const verified = landRound(records);
+      const answered = asked.some((q) => q.ask && q.answers.some((a) => String(a.ts) > verified));
+      const session = land.refused ? `its land was refused: ${land.refused}` : answered ? "the owner answered the builder's deferred asks" : null;
+      out.push({ key, land, verified, kind: providerOf(built?.kind), model: built?.model, skip, session });
     }
   }
   return out;

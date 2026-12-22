@@ -50,7 +50,7 @@ test("land --site refuses a squash message whose subject isn't Conventional or r
 
   const noted = say('fix: fine\n\nRefs: A1\nCo-Authored-By: X\n\n# Conflicts:\n#\tshared/notes.md');
   const r = await landOn();
-  assert.deepEqual([r.code, r.out, r.err], [1, '', `land: commit ${noted} "fix: fine" still holds a "# Conflicts:" note in its message; amend it out and land again\n`]);
+  assert.deepEqual([r.code, r.err], [1, `land: commit ${noted} "fix: fine" still holds a "# Conflicts:" note in its message; amend it out and land again\n`]);
   assert.equal(git(repo, 'rev-parse', 'main'), main);
   assert.ok(fs.existsSync(worktree()));
 
@@ -251,7 +251,7 @@ test('a local board whose recorded branch is trunk branches from trunk and lands
   const landed = await landTrunk();
   assert.equal(landed.code, 0, landed.err);
   const tip = git(project, 'rev-parse', '--short', 'trunk');
-  assert.deepEqual(landed.out.trim().split('\n').slice(0, 4), [`rebased me/orch/a1 onto trunk (${moved})`, 'testing with .kickflip/test, handed trunk', '.kickflip/test passed: no tests here', `trunk fast-forwarded to ${tip} in ${project}`]);
+  assert.deepEqual(landed.out.trim().split('\n').slice(1, 5), [`rebased me/orch/a1 onto trunk (${moved})`, 'testing with .kickflip/test, handed trunk', '.kickflip/test passed: no tests here', `trunk fast-forwarded to ${tip} in ${project}`]);
   assert.equal(fs.readFileSync(path.join(project, 'card.txt'), 'utf8'), 'card');
   assert.equal(git(project, 'rev-parse', 'trunk~1'), git(project, 'rev-parse', moved));
 });

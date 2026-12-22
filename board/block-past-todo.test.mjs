@@ -42,17 +42,19 @@ test('a blocked card In Review stays there, and merge refuses it naming what blo
   assert.equal(itemOf().lane, 'review');
 });
 
-test('land refuses a blocked card with Auto-merge on, leaving main as it was', async () => {
+test('a blocked card with Auto-merge on is made ready but not landed: land says what blocks it, and a land run of it refuses, leaving main as it was', async () => {
   const repo = scratchRepo();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   commit(boardWorktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   setA1({ deps: ['ENG-1'] });
   const main = git(repo, 'rev-parse', 'main');
-  const landed = await onOrch('land', 'w/A1', '--text', 'Checked.');
+  const queued = await onOrch('land', 'w/A1', '--text', 'Checked.');
+  assert.deepEqual([queued.code, queued.out], [0, 'A1: ready to land; the board lands it once nothing blocks it (blocked by ENG-1), and its outcome comes as its thread line: item thread w/A1\n']);
+  const landed = await onOrch('land', 'run', 'w/A1');
   assert.equal(landed.code, 1);
   assert.match(landed.err, /A1 is blocked by ENG-1, so it can't land; it lands once nothing blocks it\n$/);
   assert.equal(git(repo, 'rev-parse', 'main'), main);
-
+  assert.equal(itemOf().land.state, 'verified', 'it lands once the block ends');
 });
 
 test("a blocked card's held Merge can't be tapped, and the lander skips its verified build", async (t) => {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import * as store from './store.mjs';
 import * as runs from './runs.mjs';
 import { BoardError, fail } from './checks.mjs';
-import { readJSON } from './files.mjs';
+import { readJSON, writeJSON } from './files.mjs';
 import { launchLives, pidAlive } from './headless.mjs';
 import { UsageError } from './command-flags.mjs';
 import { LANDER } from './domain.mjs';
@@ -49,13 +49,17 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
   if (handed) return handed;
   if (onBoard && f.next === undefined && await finishesCard(site, key, f)) {
     if (text === undefined) throw new BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
-    return await handBackPage(site, key, f.agent, tested) ??(await finish()).finishCard(site, key, { text, ownerStep, title, news: true });
+    const page = await handBackPage(site, key, f.agent, tested);
+    if (page) return page;
+    // A rebase or CI fix run pushes to the card's open PR itself: that is no land, and the land pass never sees it.
+    if (await pushesToPR(site, key, f.agent)) return (await finish()).finishCard(site, key, { text, ownerStep, title, news: true });
+    return (await import('./ready-land.mjs')).readyLand(site, key, { agent: f.agent ?? 'main', text, title });
   }
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
 }
 
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
-// Whether `builder done` from agent finishes the card (finish.mjs finishCard): the main build's or lander's open record
+// Whether `builder done` from agent finishes the card (ready-land.mjs readyLand): the main build's or lander's open record
 // that keeps a worktree. Refuses while another agent's record on the card is open, other than an install build or a
 // planner beside the build (agent-kinds.mjs beside), since
 // finishing closes every record: the other build's (main or lander) whose run still lives (its process, or its launch
@@ -90,19 +94,26 @@ export const testedThenNews = (site, key, agent, run = async () => (await finish
   await store.refuseNews(site, key);
 };
 
+const PUSHES = [runs.REBASE_LABEL, runs.FIX_LABEL];
+const pushesToPR = async (site, key, agent) => PUSHES.includes((await runs.readRecord(await runs.builderFile(site, key, undefined, agent))).label);
+
 // docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
 // `builder done`'s hand-back, with no calls, for a build that changes the page (affected.mjs pageFiles): once tested
 // passes, its records close as handed back with the Next the orchestrator's check asks for, and `builder verified`
 // lands it. A lander's, rebase run's or CI fix's done, and a build verified once already, land what the verification
 // let through. → {lines}, or null when the build touches no page file or is verified already.
 async function handBackPage(site, key, agent, tested) {
-  const record = await runs.readRecord(await runs.builderFile(site, key, undefined, agent));
-  if (record.verified || [LANDER, runs.REBASE_LABEL, runs.FIX_LABEL].includes(record.label)) return null;
+  const file = await runs.builderFile(site, key, undefined, agent);
+  const record = await runs.readRecord(file);
+  if (record.verified || [LANDER, ...PUSHES].includes(record.label)) return null;
   const tree = await runs.recordedWorktree(site, key);
   const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
   const files = pageFiles(tree.path, remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`);
   if (!files.length) return null;
   await tested();
+  // A finish from before the build changed the page no longer stands for it.
+  const { finished: _, ...unfinished } = await runs.readRecord(file);
+  await writeJSON(file, unfinished);
   const next = `Check the build, then run builder verified ${key}`;
   const set = await setItem(site, key, { handBack: true, next });
   await endLand(site, key);

@@ -1,10 +1,11 @@
 // [A land started from a tool call runs as a detached lander](../docs/adr/2026-12-10-1100-a-land-started-from-a-tool-call-runs-as-a-detached-lander.md)
 // [A land started from the CLI runs as a detached lander it follows](../docs/adr/2026-12-10-1530-a-land-started-from-the-cli-runs-as-a-detached-lander-it-follows.md)
-// The commands that can start a land, which takes minutes (a turn's wait, the rebase, the tests it affects), and the
-// lander each runs in: the CLI detached in a process group of its own, its output in a log, so the end of whoever
-// called it (an MCP tool call's timeout, a Bash tool's cap, a closed terminal) leaves the land running. A caller stopped
-// with every process under it (Claude Code's task stop walks them by parent pid) stops the land too: the board finds its
-// landing marker's process gone and says so ([A land stops with its caller, and the board says so](../docs/adr/2026-12-11-0930-a-land-stops-with-its-caller-and-the-board-says-so.md)).
+// The lander a land runs in: the CLI detached in a process group of its own, its output in a log, so the end of what
+// started it leaves the land running. The board server's land pass runs each verified build's in one (land-pass.mjs
+// startLand). The commands whose own work takes minutes (LANDS: a hand-back's tests, a push to an open PR, a land the
+// pass has no card for, a Merge) run in one too, which their caller follows: a caller stopped with every process under
+// it (Claude Code's task stop walks them by parent pid) stops that one, and the board finds a landing marker's process
+// gone and says so ([A land stops with its caller, and the board says so](../docs/adr/2026-12-11-0930-a-land-stops-with-its-caller-and-the-board-says-so.md)).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,14 +13,14 @@ import { fileURLToPath } from 'node:url';
 import { logsDir } from '../shared/run-log.mjs';
 import { hostTmpEnv } from '../shared/run-dir.mjs';
 
-export const LANDS = new Set(['builder done', 'builder verified', 'land', 'merge']);
+export const LANDS = new Set(['builder done', 'land', 'merge']);
 // The environment entry a lander runs with: the CLI in it runs its land inline (bin/board.mjs cli), and drops the entry
 // at once, so what the land starts (a builder it resumes) lands detached in turn.
 export const LANDER = 'KICKFLIP_LANDER';
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
 
 // Starts cmd with argv (the CLI's, past its script) as task key's lander, its output in log, and its stderr apart in
-// errors when apart (else errors is log). → {log, errors, ended, hold}, ended settling with the lander's {code, signal}
+// errors when apart (else errors is log). → {pid, log, errors, ended, hold}, pid undefined when it couldn't start, ended settling with the lander's {code, signal}
 // once it exits, or {error} when it couldn't start. The lander is unref'd, so it holds this process open only while a
 // caller holds it: hold() refs it until the release it returns is called (once each), for a caller waiting on ended
 // with nothing else keeping this process alive.
@@ -46,7 +47,7 @@ export function startLander(key, argv, { cmd = [process.execPath, CLI], env = pr
     child.once('error', (error) => resolve({ error }));
     child.once('exit', (code, signal) => resolve({ code, signal }));
   });
-  return { log, errors, ended, hold };
+  return { pid: child.pid, log, errors, ended, hold };
 }
 
 // A lander that ended on a signal has no outcome of its own, so this says so on the task's thread. A refusal is the
@@ -58,7 +59,7 @@ export async function landerStopped(site, key, signal) {
 }
 
 // The board CLI as a process (bin/board.mjs, and `kickflip board` in ../bin/kickflip.mjs) runs argv through this, with
-// bin/board.mjs's main and parse: a command that can start a land on a board runs in a lander, which this process follows
+// bin/board.mjs's main and parse: one of LANDS on a board runs in a lander, which this process follows
 // to its end, so a caller killed mid-land leaves the land running. In the lander itself, and for every other command,
 // it is main. cmd is for tests.
 /**
@@ -92,7 +93,7 @@ export async function cli(argv, { main, parse, cmd }) {
  */
 export async function followLander(site, key, argv, { cmd, out = process.stdout, err = process.stderr, every = 250 } = {}) {
   const { log, errors, ended } = startLander(key, argv, { cmd, apart: true });
-  out.write(`${key}'s land runs as its own process, its output in ${log} and ${errors}: if this call ends, the land runs on; follow it with tail -f ${log} ${errors}, and its outcome arrives as its usual event and thread line.\n`);
+  out.write(`${key} finishes in its own process, its output in ${log} and ${errors}: it outlives this call's timeout or terminal, but stopping the call with every process under it stops it too. Follow it with tail -f ${log} ${errors}.\n`);
   const at = new Map();
   const drain = (file, to) => {
     const text = fs.readFileSync(file);

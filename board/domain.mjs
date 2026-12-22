@@ -214,7 +214,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines while a land waits its turn or a lander takes it over, which leave the card merging.
 const STILL_MERGING = ['lander-handoff', 'land-waiting', 'test-waiting'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
@@ -348,13 +348,11 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const owed = BRIEF_KINDS.filter((k) => k !== REVIEWER).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
   const briefing = owed?.kind ?? null;
   const drawing = agents.find((a) => PLANNER_WORD[a.kind] && beside(a) && a.started && !a.done);
-  // What holds the card's land (land-step.mjs shownLand), read from the server's lander for it (landers {<key>:
-  // {...entry, alive, limited}}), what holds a launch of its kind (landHeld {<kind>: words}, a bumped card's from
-  // landHeld.bumped) and what landable.mjs skips it for (landSkips {<key>: skip}). buildBoard takes it once it knows what
-  // blocks the card.
+  // What holds the card's land (land-step.mjs shownLand), from the snapshot's landers, landHeld ({<kind>: words}, a
+  // bumped card's landHeld.bumped), landSkips and landSessions. buildBoard takes it once it knows what blocks the card.
   const lander = routeRecord(landers, key);
   const landFrom = {
-    verified: landRound(agents), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null,
+    verified: landRound(agents), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, session: landSession,
     held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null,
     heldAt: thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts)).sort().at(-1),
     rests: landRests(it, agents) && !unverifiedOf(agents),
@@ -792,7 +790,7 @@ function agentsOf(records = {}, withPast = false) {
   return Object.entries(records).filter(([name, r]) => r && typeof r === 'object' && (withPast || !name.startsWith('past-'))).map(([name, r]) => ({
     name, kind: providerOf(r.kind) || null, model: r.model || (providerOf(r.kind) !== r.kind ? r.kind : null), label: r.label || null, started: r.started || null, eta: r.done ? null : r.eta || null, done: r.done || null,
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
-    log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
+    log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, finished: r.finished || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
     ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.beside ? { beside: true } : {}),
   })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
@@ -1471,7 +1469,7 @@ export function buildBoard(snapshot) {
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
         prSlack: snapshot.prSlack || {}, ...reviewersOn(it, snapshot.reviewers, snapshot.hubReviewers), now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
-        mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
+        mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landSession: Boolean(snapshot.landSessions?.[key]), plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       }));
       const card = items[items.length - 1];
       // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it, not held

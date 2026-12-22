@@ -33,7 +33,7 @@ test('a PR a verified build opened, and the one a lander pushes to, keep the car
   assert.equal(handed.code, 0, handed.err);
   const verified = await b('builder', 'verified', 'w/A1', '--title', 'feat(board): the work');
   assert.equal(verified.code, 0, verified.err);
-  assert.match(verified.out, /A1: judgment calls verified; draft PR #100 opened/);
+  assert.match(verified.out, /^A1: draft PR #100 opened$/m);
   assert.deepEqual([itemOf().lane, itemOf().prs], ['review', [{ number: 100 }]]);
   // GitHub's state of the new PR isn't read yet: no github-state.json entry for it.
   assert.deepEqual(await shown(), { lane: 'review', landable: [] });

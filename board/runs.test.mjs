@@ -46,8 +46,10 @@ function launcher(t) {
     child.kill('SIGKILL');
     await exited;
   }
+  // A land's own process (land-pass.mjs startLand), as a launch of kind land on its card.
+  const startLand = (_site, key) => launch({ kind: 'land', model: undefined, cwd: undefined, prompt: key, resume: undefined, log: path.join(home, '.claude', 'kickflip', 'logs', `lander-${key.replace('/', '__')}.log`) });
   t.after(() => Promise.all([...children.keys()].map(gone)));
-  return { launched, launch, gone };
+  return { launched, launch, startLand, gone };
 }
 
 // A board "shop" (slug t) on a git repo, with items in its item file. → {site, data, repo}
@@ -137,26 +139,29 @@ test('stop with kill stops the board-launched builder and marks it, so revive ne
   assert.equal(typeof readJSON(file).done, 'string', 'the record is closed');
 });
 
-test("tick launches a verified card's lander, relaunches it fresh once when it exits, and hands it back the second time", async (t) => {
+test("tick starts a verified card's land as its own process, starts it again once when it exits, and faults it the second time", async (t) => {
   const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z' } }]);
   const worktree = path.join(home, 'wt');
   fs.mkdirSync(worktree);
   fs.writeFileSync(path.join(data, 'agents', 'H1.json'), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'H1', repo } }));
-  const { launched, launch, gone } = launcher(t);
-  const io = { launch };
-  const landers = () => readJSON(path.join(data, 'landers.json'))['t/H1'];
+  const { launched, startLand, gone } = launcher(t);
+  const io = { startLand, launch: () => assert.fail('no agent launches for a plain land') };
+  // A paused board and a busy host hold agents, never a land.
+  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
+  const landers =() => readJSON(path.join(data, 'landers.json'))['t/H1'];
   const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, io);
 
-  assert.deepEqual(await tick(), { held: false, refused: false });
-  assert.equal(launched.length, 1, 'the verified card gets its lander');
+  assert.equal((await tick()).refused, true, 'the minute check looks at the land again');
+  assert.deepEqual(launched.map((l) => [l.kind, l.prompt]), [['land', 't/H1']], 'the verified card gets its land');
+  await tick();
+  assert.equal(launched.length, 1, 'a pass while it runs starts no second');
   assert.deepEqual([landers().pid, landers().relaunched], [launched[0].pid, 0]);
   assert.equal((await runs.alive(site))['t/H1'], true);
 
   await gone(launched[0].pid);
   await tick();
   assert.equal(launched.length, 2, 'its first exit relaunches it');
-  assert.match(launched[1].prompt, /You are the headless lander/, 'as a fresh lander');
-  assert.equal(landers().relaunched, 1);
+  assert.deepEqual([launched[1].kind, landers().relaunched], ['land', 1]);
 
   await gone(launched[1].pid);
   await tick();
@@ -224,8 +229,8 @@ test("an unpushed land whose lander exits twice reads failed with what kept it f
 });
 
 // [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
-test("a verified card's lander runs on its own record, resuming the builder's session there, and the builder's record keeps its session, calls and hand-back", async (t) => {
-  const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z' } }]);
+test("a refused land's lander runs on its own record, resuming the builder's session there, and the builder's record keeps its session, calls and hand-back", async (t) => {
+  const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z', refused: 'tests failed in a.test.mjs' } }]);
   const worktree = path.join(home, 'wt');
   fs.mkdirSync(worktree);
   const build = { label: 'Builder', started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', session: { id: 'sess-b', pid: 1, log: 'builder-H1.log', at: '2026-11-13T20:00:01.000Z' }, calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], summary: 'Built it.', handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'H1', repo } };
@@ -248,7 +253,7 @@ test("a verified card's lander runs on its own record, resuming the builder's se
 
 // docs/adr/2026-12-01-2300-a-busy-host-refusal-is-not-an-unfinished-lander-exit.md
 test("a lander whose start a busy host refused spends no relaunch, whatever its log says, and one that ends later without a refusal does", async (t) => {
-  const { site, data, repo } = board([{ id: 'B1', title: 'fix(board): busy', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z' } }]);
+  const { site, data, repo } = board([{ id: 'B1', title: 'fix(board): busy', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z', refused: 'tests failed in a.test.mjs' } }]);
   const worktree = path.join(home, 'wt');
   fs.mkdirSync(worktree);
   fs.writeFileSync(path.join(data, 'agents', 'B1.json'), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'B1', repo } }));
@@ -660,8 +665,8 @@ test("a verified build whose record closed in Landing without a hand-back lands 
   // Each build was verified, and its resumed builder closed its record with no hand-back mark: L1's was fixing its land,
   // which waits again, and L2's was on new work, which leaves it no land.
   for (const id of ['L1', 'L2']) fs.writeFileSync(path.join(data, 'agents', `${id}.json`), JSON.stringify({ started: '2026-12-09T20:00:00.000Z', done: '2026-12-09T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-12-09T20:30:00.000Z', text: 'Kept it small' }], verified: { at: '2026-12-09T20:50:00.000Z' }, session: { id: `s-${id}`, pid: 2 ** 22 + 12345, log: 'x.log', at: '2026-12-09T20:55:00.000Z' }, worktree: { path: worktree, branch: id, repo } }));
-  const { launched, launch } = launcher(t);
-  const io = { launch };
+  const { launched, launch, startLand } = launcher(t);
+  const io = { launch, startLand };
   const card = async (key) => buildBoard(await readSnapshot(site, await outsideData(site))).items.find((i) => i.key === key);
   const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, io);
 
@@ -675,7 +680,7 @@ test("a verified build whose record closed in Landing without a hand-back lands 
   delete file.items[0].blocked_until;
   fs.writeFileSync(items, JSON.stringify(file));
   await tick();
-  assert.deepEqual(launched.map((l) => l.cwd), [worktree], 'its block ending launches its land, and only its');
+  assert.deepEqual(launched.map((l) => [l.kind, l.prompt]), [['land', 't/L1']], 'its block ending starts its land, and only its');
   assert.equal(readJSON(path.join(data, 'landers.json'))['t/L1'].pid, launched[0].pid);
   assert.equal((await card('t/L2')).land, null);
   await assert.rejects(runs.restartLander(site, 't/L2'), /has no open builder and no lander/);

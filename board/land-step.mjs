@@ -1,24 +1,26 @@
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
 // [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
-// The one next step of a card whose stored land waits (land-state.mjs WAITING): runs.mjs launchLanders acts on it, and
+// The one next step of a card whose stored land waits (land-state.mjs WAITING): land-pass.mjs launchLanders acts on it, and
 // the card and the orchestrator's waits line read what holds the land from it (shownLand), so no line promises a launch
 // the server won't make. land is the stored land, or none for a rebase run's step. verified is the
 // verification the card waits to land, entry its data/landers.json entry {verified, pid, log, relaunched}
 // (relaunched counts the launches after the first for that verification), alive whether the entry's process lives,
 // held the words for what holds the server's launches of its kind now (shared/usage-gate.mjs launchHeldWords) or null,
+// session whether the launch is an agent's session, the only launch a hold keeps: a land's own process uses no model,
+// and its tests wait their own turn ([Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)),
 // and limited whether the entry's run ended on the usage limit, which spends no relaunch. skip is what
 // landable.mjs skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
 // {step: 'blocked', blocked: blockWordsOf's words}, {step: 'asking'} (a question on it is open) or {step: 'running'} (a
 // land of it runs).
 // running: the lander launched for this verification lives. fault: the land failed, or a relaunched lander exited
 // without landing too, which launchLanders stores as failed. A skip: no lander launches while it stands. held: the
-// launch waits for the hold to clear. launch: the first launch for a verification resumes the card's builder, a
+// launch waits for the hold to clear. launch: a session's first launch for a verification resumes the card's builder, a
 // relaunch takes a fresh lander (fresh).
 // → {step, relaunched, fresh?, held?, blocked?}, relaunched the count the entry records with a launch now.
 import { LAND_STATES, WAITING } from './land-state.mjs';
 
-export function landStep({ land = null, verified, entry, alive = false, held = null, limited = false, skip = null }) {
+export function landStep({ land = null, verified, entry, alive = false, held = null, session = false, limited = false, skip = null }) {
   const again = Boolean(entry) && entry.verified === verified;
   const count = again ? entry.relaunched ?? 0 : 0;
   if (again && alive) return { step: 'running', relaunched: count };
@@ -26,7 +28,7 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
   if (skip?.step === 'blocked') return { ...skip, relaunched: count };
   if (land?.state === 'failed' || (again && count > 0 && !limited)) return { step: 'fault', relaunched: count };
   if (skip) return { ...skip, relaunched: count };
-  if (held) return { step: 'held', held, relaunched: count };
+  if (held && session) return { step: 'held', held, relaunched: count };
   return { step: 'launch', fresh: again, relaunched: again && !limited ? count + 1 : count };
 }
 
@@ -36,9 +38,9 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
 export const LAND_HOLDS = {
   running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
   held: { tone: 'quiet', card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
-  blocked: { tone: 'quiet', card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board launches a lander once nothing blocks it` },
-  asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board launches a lander once it is answered' },
-  'worktree-gone': { tone: 'danger', card: () => "Lander can't start: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${stall}` },
+  blocked: { tone: 'quiet', card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board lands it once nothing blocks it` },
+  asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
+  'worktree-gone': { tone: 'danger', card: () => "Can't land: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
 };
 
 // A built card's unfinished stored land as its surfaces read it: land with hold, the step that keeps the land pass from

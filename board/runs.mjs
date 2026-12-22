@@ -25,8 +25,8 @@
 // The run-state files, in data/:
 // - headless-builders.json {<key>: {kind, model, pid, log, relaunched, handedBack?}}: each headless builder launched, pid
 //   null while a hold or a refused claim keeps its launch (docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md).
-// - landers.json {<key>: {verified, at, pid, log, relaunched, limited?}}: the lander of each verification, at
-//   its launch (docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md).
+// - landers.json {<key>: {verified, at, pid, log, relaunched, session?, limited?}}: the lander of each verification, at
+//   its launch, with session when it is an agent's rather than the land's own process (land-pass.mjs).
 // - rebases.json {<key>: {conflict, at, pid, log?, relaunched?, handedBack?, limited?}}: the rebase run of each conflict
 //   (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
 // - queued-planners.json {<key>#<kind>: {kind, kept?, until?}}: the planners a hold, the usage limit or a refused claim
@@ -45,13 +45,13 @@ import path from 'node:path';
 import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
-import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
+import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
 import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { carriedNews, newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
-import { landable } from './landable.mjs';
+import { launchLanders } from './land-pass.mjs';
 import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves.mjs';
 import { CALL, handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { LAND_STATES } from './land-state.mjs';
@@ -509,69 +509,6 @@ async function launchBriefed(site, due, io, pass) {
   }
 }
 
-// docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
-// Each card whose stored land waits (landable) takes the one step land-step.mjs landStep gives it: running and a skip
-// (domain.mjs landSkipOf) leave it, held waits, launch lands it through its builder (headless.mjs landByBuilder: the first launch
-// resumes the builder, a relaunch is a fresh lander), and fault stores the land as failed, with the exited-twice line on
-// the card, unless it already is. A lander whose process has gone while its own record is still open stopped partway: its
-// card is handed back again (relaunchLander) and takes its step in this pass. A lander the orchestrator stopped
-// (stopped) is neither sent back nor relaunched. A dead lander whose card has no lander open and isn't handed back
-// (landed, archived, or built again) has its entry dropped. Bumped cards' landers go first; each runs on its card's own
-// slot (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
-// The land steps that write the card's held line: a hold or a skip.
-const LAND_WAITS = ['held', 'blocked', 'asking', 'worktree-gone'];
-async function launchLanders(site, items, stopped, io, pass) {
-  const status = Object.fromEntries(items.map((i) => [i.key, i.waitsOn === 'checking' ? 'checking'
-    : i.lane !== 'done' && i.agents?.some((a) => a.started && !a.done && a.label === LANDER) ? 'landing' : null]));
-  const file = fileOf(site, LANDERS);
-  const sent = await readLanders(site);
-  // A run seen ending on the usage limit keeps that mark, since the limit's reset clears what runLimit reads.
-  const kept = Object.fromEntries(Object.entries(sent).map(([key, { alive: _, limited, ...entry }]) => [key, { ...entry, ...(limited ? { limited } : {}) }]));
-  const stored = await readJSON(file, {});
-  const was = JSON.stringify(stored);
-  // The cards' land steps read it. Merged with what restartLander wrote meanwhile.
-  const save = async () => { if (JSON.stringify(kept) !== was) await writeJSON(file, kept, { from: stored }); };
-  for (const [key, entry] of Object.entries(sent)) {
-    if (!entry.pid || entry.alive || stopped.has(key) || status[key] === 'checking') continue;
-    if (status[key] !== 'landing') { delete kept[key]; continue; }
-    // The entry's pid is the launched process; a lander resumed beside it (its own session) may still be landing.
-    if ((await openRuns(site, key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid))) continue;
-    await relaunchLander(site, key);
-    io.log({ call: 'lander', key, result: 'handed back again', reason: 'Its lander exited with its record still open.', inputs: kept[key] });
-  }
-  const gate = readUsageGate({ dir: site });
-  const cards = new Map(items.map((i) => [i.key, i]));
-  const due = (await landable(site)).filter((c) => cards.has(c.key) && !cards.get(c.key).finished);
-  const bump = bumpIn(items);
-  for (const c of byBump(due, (d) => bump(d.key))) {
-    const step = landStep({ land: c.land, verified: c.verified, entry: sent[c.key], alive: sent[c.key]?.alive, limited: sent[c.key]?.limited, skip: landSkipOf(cards.get(c.key), c.skip), held: launchHeldWords(gate, c.kind ?? 'claude', Boolean(bump(c.key))) });
-    const inputs = { verified: c.verified, before: kept[c.key] ?? null };
-    const at = new Date().toISOString();
-    if (step.step === 'held') pass.held = true;
-    if (LAND_WAITS.includes(step.step)) await appendHold(site, c.key, 'held', { words: landWordsOf(step) });
-    if (step.step === 'fault' && c.land.state !== 'failed') {
-      io.log({ call: 'lander', key: c.key, result: 'handed back', reason: 'Its lander was relaunched and exited again without landing.', inputs });
-      const { base, error } = c.land;
-      await landTo(site, c.key, 'failed', { reason: `its lander exited twice${base ? `, and ${base} didn't reach origin: ${error}` : ' without landing'}` });
-      await appendStatus(site, c.key, 'exited-twice', { run: 'lander' });
-    }
-    if (step.step !== 'launch') continue;
-    const entry = { call: 'lander', key: c.key, reason: step.relaunched ? 'Its lander exited without landing, the first time.' : 'Its build was verified and waits to land.', inputs };
-    try {
-      const launched = await landByBuilder(site, c, { fresh: step.fresh, launch: io.launch });
-      if (!launched) { pass.refused = true; io.log({ ...entry, result: 'claimed elsewhere' }); continue; }
-      kept[c.key] = { verified: c.verified, at, pid: launched.pid, log: launched.log, relaunched: step.relaunched };
-      io.log({ ...entry, result: launched.resumed ? 'resumed its builder' : 'launched' });
-      await trackLaunch(site, c.key, null);
-    } catch (e) {
-      io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-      kept[c.key] = { verified: c.verified, at, pid: null, relaunched: step.relaunched };
-      await appendStatus(site, c.key, 'lander-failed', { error: e.message });
-    }
-  }
-  await save();
-}
-
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
 // Each conflict (the PR's head @ the base, rebases.json) gets one rebase run. Each card whose open PR conflicts (due,
 // launchesDue's rebase entries from domain.mjs rebasesDue) gets it headless in its worktree, or one made from the PR's
@@ -595,7 +532,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     if (!open) continue;
     const limited = stoppedByHold(held, key, run);
     // landStep reads a run's conflict where it reads a lander's verification.
-    const step = landStep({ verified: run.conflict, entry: { ...run, verified: run.conflict }, limited, held: launchHeldWords(gate, open.kind ?? 'claude', Boolean(bump(key))) });
+    const step = landStep({ verified: run.conflict, entry: { ...run, verified: run.conflict }, limited, session: true, held: launchHeldWords(gate, open.kind ?? 'claude', Boolean(bump(key))) });
     const inputs = { conflict: run.conflict, before: run };
     if (step.step === 'fault') {
       io.log({ call: 'rebase-run', key, result: 'handed back', reason: 'Its rebase run was relaunched and exited again with its record open.', inputs });
@@ -780,9 +717,9 @@ async function rerunBuild(site, key, io, pass) {
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launch passes on built, the built board's items, over due, its launches due (domain.mjs launchesDue on
-// launchState), as one call on each Auto check, while no hold stands: the planners a hold queued, the agents due from
-// briefs, the landers, the rebase runs, the fix runs, the paused builds due to resume, the reruns the orchestrator
-// asked for, and the requested helpers. Each pass takes its bumped cards' launches first and stops at the first launch
+// launchState), as one call on each Auto check: the lands (land-pass.mjs launchLanders), which no hold keeps but the ones
+// that need an agent, and, while no hold stands, the planners a hold queued, the agents due from briefs, the rebase runs,
+// the fix runs, the paused builds due to resume, the reruns the orchestrator asked for, and the requested helpers. Each pass takes its bumped cards' launches first and stops at the first launch
 // a hold keeps, marking the pass held so the minute check runs the passes again once it lifts; a hold that keeps
 // bumped cards' launches too (a pause, not a busy host) ends the tick. → {held, refused}
 export async function tick(site, built, io, due) {
@@ -791,13 +728,13 @@ export async function tick(site, built, io, due) {
   // The cards whose run the orchestrator stopped, which nothing relaunches.
   const { stopped } = reviveSets(built);
   await closeStoppedLands(site, built, io);
+  await launchLanders(site, built, stopped, io, pass);
   const of = (run) => due.filter((d) => d.run === run);
   // Each launch of run in turn, until one is held.
   const each = (run, launch) => async () => { for (const d of of(run)) { if (await heldNow(site, pass, d)) return; await launch(d); } };
   const passes = [
     () => launchQueuedPlanners(site, of('planner'), io, pass),
     () => launchBriefs(site, of('brief'), io, pass),
-    () => launchLanders(site, built, stopped, io, pass),
     () => launchRebases(site, built, of('rebase'), stopped, io, pass),
     () => launchFixes(site, of('fix'), io, pass),
     each('resume', (d) => resumeBuild(site, d.key, io, pass)),
@@ -1164,8 +1101,9 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     ...(eta === undefined ? {} : { eta: isoTime(eta, '--eta') }), ...(dispatch ? { dispatched: dispatch } : {}),
     ...(resumed ? { calls: resumed.calls, ...(resumed.verified ? { verified: resumed.verified } : {}) } : {}),
     // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a lander's record keeps the verification
-    // it lands, so a lander that stops partway hands the card back still verified (relaunchLander).
+    // or finish it lands, so a lander that stops partway hands the card back still ready (relaunchLander).
     ...(!resumed && label === LANDER && landed?.verified ? { verified: landed.verified } : {}),
+    ...(!resumed && label === LANDER && landed?.finished ? { finished: landed.finished } : {}),
     ...(launchedSession(before) ? { session: before.session } : {}),
     // A planner's or visual agent's record keeps the brief the board launched it from (startPlanner, startVisual).
     ...((brief ?? takeUp?.brief) && plans({ kind: k }) ? { brief: brief ?? takeUp.brief } : {}),
@@ -1802,7 +1740,9 @@ export async function checkAskQuestion(site, q, name) {
 // The session's review puts each deferred ask to the owner before it marks the calls verified. A build handed back with
 // no calls is marked too, as builder done with none finishes: that is the way back for one whose verification was lost.
 // On a fix run, the checks its calls find not caused by the change are excused on the PR's head (ci-fix.mjs excuseChecks).
-export async function verifyCalls(site, key, { dir, agent = 'main', note }) {
+// The land that follows closes the card with note and commits as title (ready-land.mjs landReady).
+/** @param {any} site @param {string} key @param {{dir?: string, agent?: string, note?: string, title?: string}} f */
+export async function verifyCalls(site, key, { dir, agent = 'main', note, title }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
   const noCallsBack = Boolean(record?.done && record.handed_back) && !record.calls?.length;
@@ -1814,7 +1754,7 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note }) {
     const { source, itemFile, item } = await loadItem(site, key);
     if (agent === 'main' && excuseChecks(item, unverifiedCalls(record))) await writeJSON(source.file, itemFile);
   }
-  await writeJSON(file, { ...record, verified: { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }) } });
+  await writeJSON(file, { ...record, verified: { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }), ...(title === undefined ? {} : { title }) } });
   if (site && !dir) await settleLand(site, key);
   return file;
 }

@@ -184,6 +184,25 @@ test("land stop on the Merge tap's land stops it and its suite, takes it out of 
   assert.match(again.err, /^A1 has no land running/);
 });
 
+// [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
+test("land stop and item stall on a land the pass started stop its process and its suite, and the land reads failed, so no pass starts it again", async (t) => {
+  const build = { started: '2026-11-05T08:00:00.000Z', done: '2026-11-05T09:00:00.000Z', handed_back: '2026-11-05T09:00:00.000Z', kind: 'claude', session: { id: 's1', at: '2026-11-05T08:00:01.000Z' }, finished: { at: '2026-11-05T09:00:00.000Z', text: 'Built it.' }, worktree: { path: home } };
+  for (const command of [['land', 'stop', 'w/A1'], ['item', 'stall', 'w/A1', '--reason', 'Its suite hangs']]) {
+    const run = await fakeRun(t);
+    setA1({ lane: 'progress', land: { state: 'landing', since: now(), run: { pid: run.land } } });
+    write(recordFile(), build);
+    write(kick('landing', 'A1'), { pid: run.land, at: now() });
+    const r = await cli(...command);
+    assert.equal(r.code, 0, r.err);
+    assert.ok(![run.land, run.suite].some(alive), 'the land and its suite are gone');
+    assert.equal(fs.existsSync(kick('landing', 'A1')), false);
+    const { land } = read(waveFile()).items.find((i) => i.id === 'A1');
+    assert.deepEqual([land.state, land.reason], ['failed', 'its land was stopped'], command.join(' '));
+    assert.equal(read(recordFile()).rerun, undefined, 'its builder is not resumed');
+  }
+  assert.deepEqual(thread().map((l) => l.text), ['land stopped by orchestrator', 'stalled by orchestrator: Its suite hangs']);
+});
+
 test("land stop on a headless builder's land stops that builder, and refuses a land that is fast-forwarding main or runs in a session the board did not launch", async (t) => {
   const run = await fakeRun(t, { nested: true });
   setA1({ lane: 'progress', land: { state: 'landing', since: now(), run: { pid: run.land } } });

@@ -22,7 +22,9 @@ async function withBoard(t, run) {
   fs.writeFileSync(path.join(site, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'discussing' }] }));
   fs.writeFileSync(path.join(site, 'data', 'owner.json'), '{"items":[]}');
   fs.writeFileSync(path.join(site, 'data', 'threads', 's__A1.jsonl'), JSON.stringify({ ts: '2026-12-05T10:00:00.000Z', who: 'love', text: 'Make it blue' }) + '\n');
-  const b = await startBoard(t, { site });
+  // The agents the board asked for. None starts: a real one would outlive the test and write in its scratch HOME.
+  const asked = [];
+  const b = await startBoard(t, { site, launch: async ({ kind, cwd }) => { asked.push({ kind, cwd }); throw new Error('this test launches no agent'); } });
   await b.settled();
   let n = 0;
   const rpc = async (role, method, params) => {
@@ -30,7 +32,7 @@ async function withBoard(t, run) {
     return { status: r.status, body: r.status === 200 ? await r.json() : await r.text() };
   };
   const call = async (role, name, args) => (await rpc(role, 'tools/call', { name, arguments: args })).body;
-  await run({ ...b, rpc, call });
+  await run({ ...b, rpc, call, asked });
 }
 
 test('initialize names the server, echoes a version it speaks, and offers tools and resources', (t) => withBoard(t, async ({ rpc }) => {
@@ -58,7 +60,7 @@ test("each role lists only its own tools, a builder's about 15, and the orchestr
   assert.ok(ROLES.builder.length <= 15, `the builder has ${ROLES.builder.length} tools`);
   const covered = new Set(ROLES.orchestrator.map((name) => COMMANDS[TOOLS[name].command]));
   const missing = Object.keys(COMMANDS).filter((name) => !covered.has(COMMANDS[name]));
-  assert.deepEqual(missing, [], 'every command is a tool of the orchestrator');
+  assert.deepEqual(missing, ['land run'], "every command is a tool of the orchestrator but the land pass's own");
 }));
 
 test('every tool runs a command, its positionals and flags are ones the command takes, and its schema is closed', () => {
@@ -141,13 +143,14 @@ test("each call's thread line names its actor: the URL's run, the orchestrator's
 }));
 
 // docs/adr/2026-12-17-2015-item-brief-is-an-mcp-tool-only.md
-test("the orchestrator's item_brief tool writes a brief into the task's notes, the one path to a brief", (t) => withBoard(t, async ({ call, settled }) => {
+test("the orchestrator's item_brief tool writes a brief into the task's notes, the one path to a brief", (t) => withBoard(t, async ({ call, settled, asked }) => {
   const draft = path.join(site, 'draft.md');
   fs.writeFileSync(draft, 'Ask what blue means.');
   const r = await call('orchestrator', 'item_brief', { key: 's/A1', kind: 'grill', file: draft });
   assert.equal(r.result.isError, false, r.result.content[0].text);
   await settled();
   assert.match(r.result.content[0].text, /"Brief for grill round 1" added to its notes/);
+  assert.deepEqual(asked.map((a) => a.kind), ['claude'], 'the brief asks for its planner');
 }));
 
 // docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md

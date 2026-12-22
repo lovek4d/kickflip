@@ -45,11 +45,13 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       builder's questions" when a call is of kind question, else "Verify the builder's judgment calls"; --next is
       refused there. A hand-back first runs the change's own tests and the repo's checks, refusing on a failure, and
       no more: the board runs the full suite when the task lands, and brings the builder back with the failing tests
-      if one fails there. A repo's own test script, and a rebase run's tests, run whole before the hand-back. Else, on a board, the main build's record that keeps a worktree finishes the task, as land does,
-      --text its closing line: lands it, closes the task and its ticket and, with the board's "Push main after a land"
-      on, pushes the branch to origin; on a GitHub board it pushes the task's branch, opens a draft PR and moves the
-      task to it, and on a plain git remote pushes the branch for the owner's merge (item set --pushed). A finish that
-      fails refuses with the reason and leaves the record open; one refused while another agent's record is open names
+      if one fails there. A repo's own test script, and a rebase run's tests, run whole before the hand-back. Else, on a
+      board, the main build's record that keeps a worktree is made ready to land, as land does, --text its closing
+      line, and this returns. The board then lands it, closes the task and its ticket and, with the board's "Push main
+      after a land" on, pushes the branch to origin; on a GitHub board it pushes the task's branch,
+      opens a draft PR and moves the task to it, and on a plain git remote pushes the branch for the owner's merge
+      (item set --pushed). A refused land resumes the builder. A done that can't be made ready refuses with the reason
+      and leaves the record open; one refused while another agent's record is open names
       it. Any done of a record that keeps a worktree refuses while a process it started since the build began runs
       detached there (parent pid 1), naming each to stop. A helper's done takes --text, its hand-back, which agent
       wait prints. A grill's or prototype's done takes no --text. No done posts a line to the thread. --next stops a
@@ -98,8 +100,12 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       ends that message's wait as reply --no-reply or pr skip would; a second one for the same message replaces the
       first. It clears when the hub reads the owner's own later message there (the Slack thread, the PR's inline thread
       or conversation, the Linear issue) or on their Dismiss, each with a grey line. A task key in it is refused
-  land stop <file>/<id>   the orchestrator's stop of the task's land and its suite: one a headless builder or lander
-      runs stops that agent as builder stop does; the land a held task's Merge tap started stops alone, leaving the
+  land run <file>/<id>   the board server's own: its land pass runs this for each build ready to land, one land a task
+      at a time, as land's steps say, closing the task with the words the build was made ready with. Refuses a task
+      with no build waiting to land. A refused land resumes the task's builder. Run land or builder verified instead
+  land stop <file>/<id>   the orchestrator's stop of the task's land and its suite: the board lands it no more until
+      lander restarts it, and the task reads its land failed; one a headless lander or fix run runs stops that agent
+      as builder stop does; the land a held task's Merge tap started stops alone, leaving the
       land queue, and the task's Merge shows again, reading "land stopped by orchestrator". Refuses while the land
       fast-forwards main, or a land in a session the board didn't launch
   land queue   the host's land queue in order: the land running, then each waiting, "(bumped)" on one a bump moved
@@ -115,7 +121,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       the earliest bump first, without stopping the one running; a bump of a queued land says so in its thread ("land
       moved first by orchestrator")
   lander <file>/<id>   restart a task's land, as after one that failed or didn't reach origin: an open record closes as
-      handed back, the server forgets its lander, and its next pass launches one with its relaunch to spend again. A
+      handed back, the server forgets its last land, and its next pass lands it with its relaunch to spend again. A
       land its builder was to fix lands as the build is, without that resume. Refused while the task is landing (land
       stop ends that), and with no open record, lander or land due
   builder pick <file>/<id>   who builds the task, from the hub's Codex share and the pause line, and for claude which
@@ -172,10 +178,10 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       builder as news by themselves
   builder verified <file>/<id> [--agent <name>] [--note <t>] [--title <t>] [--body-file <path>]
       the session's mark that it checked the record's calls; land refuses while any record on the task has a call
-      after it. On a handed-back build (not done, no builder open, every call verified) it finishes the task in the
-      same step, as builder done does, --note its closing line (else "Judgment calls verified."). While a question on
-      the task is open it says so and the task waits; a finish that fails keeps the mark, the task handed back, and
-      says why
+      after it. On a handed-back build (not done, no builder open, every call verified) the board lands it
+      next, --note its closing line (else "Judgment calls verified."), and this returns at once: the outcome comes as
+      the task's thread line and event, and a refused land resumes its builder. While a question on the task is open
+      it says so and the task waits
   land <file>/<id> --text <t> [--repo <dir>]   brings the worktree its builder record keeps (else
     [--dir <dir>]   ~/.claude/kickflip/worktrees/<id> of --repo) into the board's branch (the one its builders branch
       from, else main), one line per step: refuses unless the repo has that branch checked out, naming it, or while
@@ -188,7 +194,8 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       in the repo; removes the worktree and its branch. It restarts nothing: the hub restarts what runs new code once
       idle. Without --site it never pushes. One land runs at a time on the host: a second refuses, naming the task
       landing. With --site, --text <what was checked> is required, and once it lands the task closes Done with that
-      text; it refuses first what that close would. With --site it is builder done's finish: the push
+      text; it refuses first what that close would. With --site it makes the task's build ready and returns: the board
+      lands it next, its outcome the task's thread line and event. That land is builder done's finish: the push
       after a land, and on a GitHub or plain-remote board the branch push (and draft PR) instead of the fast-forward.
       --dir is the folder of an item file off the board, whose builder record names the worktree; naming the task's own
       worktree is the same as leaving it out. With --site it lands and closes the task the same way, so with Auto-merge

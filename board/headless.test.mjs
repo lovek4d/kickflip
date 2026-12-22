@@ -71,8 +71,10 @@ function launcher(t) {
     child.kill('SIGKILL');
     await exited;
   }
+  // A land's own process (land-pass.mjs startLand), as a run of kind land on its card.
+  const startLand = (_site, key) => launch({ kind: 'land', model: undefined, cwd: undefined, prompt: key, resume: undefined, log: path.join(home, '.claude', 'kickflip', 'logs', `lander-${key.replace('/', '__')}.log`) });
   t.after(() => Promise.all([...children.keys()].map(gone)));
-  return { runs, launch, gone, failWith: (error) => { failure = error; } };
+  return { runs, launch, startLand, gone, failWith: (error) => { failure = error; } };
 }
 
 // brief is the orchestrator's, which a grill, prototype or visual agent starts from; a builder's brief ignores it.
@@ -409,7 +411,7 @@ test("briefFacts gives a card's links: Related to set on either card, its Parent
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test("the server launches the builder for a tap and a pull instead of waking the session, and a lander once a handed-back card's calls are verified and no question is open", async (t) => {
+test("the server launches the builder for a tap and a pull instead of waking the session, and starts a land once a handed-back card's calls are verified and no question is open", async (t) => {
   const home = emptyHome();
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
@@ -444,17 +446,14 @@ test("the server launches the builder for a tap and a pull instead of waking the
     { id: 'H3', title: 'Verified', lane: 'progress', next: "Verify the builder's judgment calls" },
     { id: 'H4', title: 'Asked', lane: 'progress', next: "Answer the builder's questions" },
   ] }));
-  const { runs, launch } = launcher(t);
+  const { runs, launch, startLand } = launcher(t);
   const log = () => eventLog(site);
   const thread = (id) => fs.readFileSync(path.join(data, 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse);
-  const board = await startBoard(t, { site, launch });
+  const board = await startBoard(t, { site, launch, startLand });
   const { base } = board;
   await board.settled();
-  // The verified card with no open question gets one lander; the one whose deferred ask waits on the owner gets none yet.
-  assert.equal(runs.length, 1, 'the lander launches');
-  const [landing] = runs;
-  assert.equal(landing.cwd, lander);
-  assert.match(landing.prompt, /builder done t\/H3 --text/);
+  // The verified card with no open question gets one land; the one whose deferred ask waits on the owner gets none yet.
+  assert.deepEqual(runs.map((r) => [r.kind, r.prompt]), [['land', 't/H3']], 'the land starts');
 
   const tapped = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-build', key: 't/H1' }) }).then((r) => r.json());
   assert.equal(tapped.id, null);
@@ -501,14 +500,14 @@ test("the server launches the builder for a tap and a pull instead of waking the
   assert.ok(pullLines[0].ts >= pulledCard.lane_at, "the pull's line is not before the move");
   assert.deepEqual(log().filter((e) => e.kind === 'card-pull' || e.kind === 'card-build'), []);
 
-  // The owner's answer to H4's question lets its lander go, once.
+  // The owner's answer to H4's question lets its land go, once.
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [{ id: 'h4q', topic: 'item:t/H4', question: 'Which?', options: [{ id: 'A', label: 'This' }], resolved: true, resolved_at: '2026-11-04T04:00:00.000Z' }] }));
   await wrote(board, path.join(data, 'owner.json'));
   assert.equal(runs.length, 4);
-  assert.match(runs[3].prompt, /builder done t\/H4 --text/, "H4's lander launches");
+  assert.deepEqual([runs[3].kind, runs[3].prompt], ['land', 't/H4'], "H4's land starts");
   boardJSON({ title: 'Shop again' });
   await wrote(board, path.join(site, 'board.json'));
-  assert.equal(runs.length, 4, 'each verification gets one lander');
+  assert.equal(runs.length, 4, 'each verification gets one land');
 });
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
@@ -692,7 +691,8 @@ test('a lander whose process is gone while its builder record is open (the usage
   const handedBack = { started: '2026-11-04T01:00:00.000Z', done: '2026-11-04T02:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-11-04T01:30:00.000Z', text: 'Kept it small' }], handed_back: '2026-11-04T02:00:00.000Z', verified: { at: '2026-11-04T03:00:00.000Z' }, worktree: { path: worktree, branch: 'H3', repo: clone } };
   fs.writeFileSync(recordFile, JSON.stringify(handedBack));
   const waveFile = path.join(data, 'items.json');
-  fs.writeFileSync(waveFile, JSON.stringify({ items: [{ id: 'H3', title: 'Verified', lane: 'progress', next: "Verify the builder's judgment calls" }] }));
+  // A land the build's own builder could not be resumed for: an agent takes it.
+  fs.writeFileSync(waveFile, JSON.stringify({ items: [{ id: 'H3', title: 'Verified', lane: 'progress', next: "Verify the builder's judgment calls", land: { state: 'verified', since: '2026-11-04T03:00:00.000Z', refused: 'tests failed in a.test.mjs' } }] }));
   const { runs, launch, gone } = launcher(t);
   const record = () => JSON.parse(fs.readFileSync(recordFile, 'utf8'));
   // Handed back: the record closed marked handed_back, with no build open since.
@@ -729,8 +729,9 @@ test('a lander whose process is gone while its builder record is open (the usage
 });
 
 // docs/adr/2026-11-25-0030-a-live-lander-session-is-never-handed-back.md
-// A verified card on a site: one handed-back record, its worktree, and the server's launcher.
-function verifiedCard(t) {
+// A verified card on a site: one handed-back record, its worktree, and the server's launcher. refused is its last land's
+// refusal, which an agent takes up.
+function verifiedCard(t, { refused } = {}) {
   const home = emptyHome();
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
@@ -749,12 +750,12 @@ function verifiedCard(t) {
   const handedBack = { started: '2026-11-04T01:00:00.000Z', done: '2026-11-04T02:00:00.000Z', kind: 'claude', model: 'opus', handed_back: '2026-11-04T02:00:00.000Z', verified: { at: '2026-11-04T03:00:00.000Z' }, worktree: { path: worktree, branch: 'H3', repo: clone } };
   fs.writeFileSync(recordFile, JSON.stringify(handedBack));
   const waveFile = path.join(data, 'items.json');
-  fs.writeFileSync(waveFile, JSON.stringify({ items: [{ id: 'H3', title: 'Verified', lane: 'progress', next: "Verify the builder's judgment calls" }] }));
+  fs.writeFileSync(waveFile, JSON.stringify({ items: [{ id: 'H3', title: 'Verified', lane: 'progress', next: "Verify the builder's judgment calls", land: { state: 'verified', since: '2026-11-04T03:00:00.000Z', refused } }] }));
   return { home, site, data, recordFile, waveFile, handedBack, ...launcher(t) };
 }
 
 test("a lander whose launched process is gone while its record's session lives is not handed back", async (t) => {
-  const { site, data, recordFile, waveFile, handedBack, runs, launch, gone } = verifiedCard(t);
+  const { site, data, recordFile, waveFile, handedBack, runs, launch, gone } = verifiedCard(t, { refused: 'tests failed in a.test.mjs' });
   const board = await startBoard(t, { site, launch });
   await board.settled();
   assert.equal(runs.length, 1, 'the lander launches');
@@ -770,13 +771,13 @@ test("a lander whose launched process is gone while its record's session lives i
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'landers.json'), 'utf8'))['t/H3'].pid, runs[0].pid, 'its entry is kept');
 });
 
-test('a verified card whose land is running launches no second lander', async (t) => {
-  const { home, site, runs, launch } = verifiedCard(t);
+test('a verified card whose land is running starts no second land', async (t) => {
+  const { home, site, runs, launch, startLand } = verifiedCard(t);
   const { cardName } = await import('./cards.mjs');
   const landing = path.join(home, '.claude', 'kickflip', 'landing');
   fs.mkdirSync(landing, { recursive: true });
   fs.writeFileSync(path.join(landing, encodeURIComponent(await cardName(site, 't/H3'))), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
-  const board = await startBoard(t, { site, launch });
+  const board = await startBoard(t, { site, launch, startLand });
   await board.settled();
   assert.equal(runs.length, 0, 'the land of its verification runs once');
 });
@@ -799,9 +800,9 @@ test('a lander that exited without landing on a checked card is relaunched once 
   const verified = '2026-11-14T03:54:50.052Z';
   // Verified and handed back; its lander was launched and has gone (builder start refused it on a busy host).
   fs.writeFileSync(path.join(data, 'agents', 'H4.json'), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], handed_back: '2026-11-13T21:00:00.000Z', verified: { at: verified }, worktree: { path: worktree, branch: 'H4', repo: clone } }));
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'H4', title: 'fix: verified', lane: 'progress' }] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'H4', title: 'fix: verified', lane: 'progress', land: { state: 'verified', since: verified, refused: 'tests failed in a.test.mjs' } }] }));
   const landersFile = path.join(data, 'landers.json');
-  fs.writeFileSync(landersFile, JSON.stringify({ 't/H4': { verified, pid: 2 ** 22 + 12345 } }));
+  fs.writeFileSync(landersFile, JSON.stringify({ 't/H4': { verified, session: true, pid: 2 ** 22 + 12345 } }));
   const busy = path.join(kickflip, 'machine-state.json');
   fs.writeFileSync(busy, JSON.stringify({ state: 'busy', reason: 'load high' }));
   const landers = () => JSON.parse(fs.readFileSync(landersFile, 'utf8'));
@@ -810,7 +811,7 @@ test('a lander that exited without landing on a checked card is relaunched once 
   const board = await startBoard(t, { site, launch });
   await board.settled();
   assert.equal(runs.length, 0, 'none launches while the host is busy');
-  assert.deepEqual(landers()['t/H4'], { verified, pid: 2 ** 22 + 12345 }, 'and the card stays due');
+  assert.deepEqual(landers()['t/H4'], { verified, session: true, pid: 2 ** 22 + 12345 },'and the card stays due');
   assert.equal((await card()).landLine.words, 'Landing held: host busy');
   const holdLines = () => fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => ['held', 'held-ended'].includes(m.line)).map((m) => [m.line, m.text]);
   board.minute();
@@ -852,7 +853,7 @@ test("a bumped card's lander launches while the host is busy, and the unbumped o
     fs.mkdirSync(worktree);
     fs.writeFileSync(path.join(data, 'agents', `${id}.json`), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], handed_back: '2026-11-13T21:00:00.000Z', verified: { at: verified }, worktree: { path: worktree, branch: id, repo: clone } }));
   }
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'H5', title: 'fix: unbumped', lane: 'progress' }, { id: 'H6', title: 'fix: bumped', lane: 'progress' }] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: ['H5', 'H6'].map((id) => ({ id, title: 'fix: bumped or not', lane: 'progress', land: { state: 'verified', since: verified, refused: 'tests failed in a.test.mjs' } })) }));
   fs.writeFileSync(path.join(data, 'events.jsonl'), `${JSON.stringify({ id: 'cb1', ts: '2026-11-14T04:00:00.000Z', kind: 'card-bump', data: { key: 't/H6' } })}\n`);
   fs.writeFileSync(path.join(kickflip, 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
   const card = async (key) => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.find((c) => c.key === key);
@@ -866,8 +867,8 @@ test("a bumped card's lander launches while the host is busy, and the unbumped o
 });
 
 // A handed-back build with no calls has nothing to land until builder verified marks it; a gone worktree reads so on
-// the card and launches nothing, and once it is back the next pass launches the lander.
-test('builder verified on a no-call handed-back build lets the next pass launch its lander, which a gone worktree skips', async (t) => {
+// the card and starts nothing, and once it is back the next pass starts the land.
+test('builder verified on a no-call handed-back build lets the next pass start its land, which a gone worktree skips', async (t) => {
   const home = emptyHome();
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
@@ -885,18 +886,18 @@ test('builder verified on a no-call handed-back build lets the next pass launch 
   const waveFile = path.join(data, 'items.json');
   fs.writeFileSync(waveFile, JSON.stringify({ items: [{ id: 'H5', title: 'fix: verified', lane: 'progress' }] }));
   const card = async () => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.find((c) => c.key === 't/H5');
-  const { runs, launch } = launcher(t);
-  const board = await startBoard(t, { site, launch });
+  const { runs, launch, startLand } = launcher(t);
+  const board = await startBoard(t, { site, launch, startLand });
   await board.settled();
   assert.deepEqual([runs.length, (await card()).land], [0, null], 'unverified: nothing to land');
   await verifyCalls(site, 't/H5', {});
   await wrote(board, recordFile);
-  assert.equal(runs.length, 0, 'its worktree is gone: no lander');
+  assert.equal(runs.length, 0, 'its worktree is gone: no land');
   const gone = await card();
-  assert.deepEqual([gone.land.hold.step, gone.landLine.words, gone.waits[0].kind], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
+  assert.deepEqual([gone.land.hold.step, gone.landLine.words, gone.waits[0].kind], ['worktree-gone', "Can't land: its worktree is gone", 'stale']);
   fs.mkdirSync(worktree);
   await wrote(board, recordFile);
-  assert.equal(runs.length, 1, 'the next pass launches its lander');
+  assert.deepEqual(runs.map((r) => r.kind), ['land'], 'the next pass starts its land');
   assert.equal((await card()).land.hold.step, 'running');
 });
 

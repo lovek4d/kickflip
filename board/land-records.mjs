@@ -29,17 +29,17 @@ export function handedBackAt(agents) {
 }
 
 // docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
-// When the card's verified build closed though nothing marked it handed back: an In Progress card (item) whose
-// newest build closed without the mark, verified with no call since, and no record open but one beside the build, as a builder resumed to
-// fix its land and closed with builder done --next leaves it. A PR or pushed branch handed over since that
-// verification (handed_over_at) finished the land: it went to review
+// When the card's finished build closed though nothing marked it handed back: an In Progress card (item) whose
+// newest build closed without the mark, verified or finished with no call since, and no record open but one beside the build, as a builder resumed to
+// fix its land and closed with builder done --next leaves it. A PR or pushed branch handed over since it was
+// ready to land (handed_over_at) finished the land: it went to review
 // ([A land handed to review isn't left in Landing](../docs/adr/2026-12-16-0409-a-land-handed-to-review-isnt-left-in-landing.md)).
 // → the close's time, or null.
 function landLeftAt(item, agents) {
   if (item.lane !== 'progress') return null;
   const newest = newestBuild(agents);
-  if (!newest?.done || newest.handed_back || !newest.verified) return null;
-  if (String(item.handed_over_at || '') > String(newest.verified.at)) return null;
+  if (!newest?.done || newest.handed_back || !readyAt(newest)) return null;
+  if (String(item.handed_over_at || '') > readyAt(newest)) return null;
   const open = agents.some((a) => a?.started && !a.done && a.kind !== 'install' && !beside(a));
   return open || agents.some((a) => unverifiedCalls(a).length) ? null : newest.done;
 }
@@ -52,16 +52,31 @@ export const inProgress = (item, records, finished) => !hasPR(item) && !item.pus
 
 // [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
 // Whether the card's unfinished land (land-state.mjs) is in the board's hands: no build record of the card is open, and
-// it doesn't wait for the owner's Merge. records are the card's run records, or its built agents.
-export const landRests = (item, records) => Boolean(openLand(item)) && !item.merge_ready && !records.some((r) => r?.started && !r.done && isBuild(r));
+// it doesn't wait for the owner's Merge, or for the land their tap starts. A build made ready since, as the lander that
+// fixed a Merge's land leaves it, is the board's again. records are the card's run records, or its built agents.
+export const landRests = (item, records) => Boolean(openLand(item)) && !waitsOnMerge(item, records) && !records.some((r) => r?.started && !r.done && isBuild(r));
+const waitsOnMerge = ({ merge_ready: held }, records) => Boolean(held) && [held.at, held.tapped, held.stopped].some((at) => at && !(landRound(records) > String(at)));
 
-// What a lander's one relaunch counts for (land-step.mjs landStep): the newest verification on the card's records, or
-// the oldest build's start on a card whose build landed with no calls to verify.
-export const landRound = (records) => records.map((r) => r?.verified?.at).filter(Boolean).map(String).sort().at(-1)
-  ?? records.filter((r) => r?.started && isBuild(r)).map((r) => String(r.started)).sort()[0] ?? null;
+// [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
+// The two marks that make a record's build ready to land: the session's verification of its calls (verified), and the
+// finish of a build with none to verify (finished, ready-land.mjs readyLand).
+const READY = ['verified', 'finished'];
+/** @param {any} record → when record's build was last made ready to land, or '' */
+const readyAt = (record) => READY.map((mark) => String(record?.[mark]?.at ?? '')).sort().at(-1);
 
-// Whether a verified build of the card waits to land, as its records alone say, which settles what its land is stored
+// The newest mark on the card's records that made its build ready to land. → {record, mark}, or null for none
+export function newestReady(records) {
+  const marks = records.flatMap((record) => READY.filter((mark) => record?.[mark]).map((mark) => ({ record, mark })));
+  return marks.sort((a, b) => String(a.record[a.mark].at).localeCompare(String(b.record[b.mark].at))).at(-1) ?? null;
+}
+
+// What a land's one relaunch counts for (land-step.mjs landStep): the newest time the card's build was made ready to
+// land, or the oldest build's start on a card whose build landed before that was kept.
+export const landRound = (records) => (records.map(readyAt).sort().at(-1)
+  || records.filter((r) => r?.started && isBuild(r)).map((r) => String(r.started)).sort()[0]) ?? null;
+
+// Whether a finished build of the card waits to land, as its records alone say, which settles what its land is stored
 // as (land-moves.mjs settleLand): it is held for the owner's Merge, or it closed, handed back or not, with every call on
 // the card verified.
 export const waitsToLand = (item, records) => Boolean(item.merge_ready || landLeftAt(item, records)
-  || (handedBackAt(records) && records.some((r) => r?.verified) && !records.some((r) => unverifiedCalls(r).length)));
+  || (handedBackAt(records) && newestReady(records) && !records.some((r) => unverifiedCalls(r).length)));

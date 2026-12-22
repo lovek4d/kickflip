@@ -27,7 +27,7 @@ const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'boar
 // The commands that own the process they run in: a land and a test run record its pid as the run's, which the board
 // reads to tell a live run from a dead one and a stop kills, and the build turns hold a slot for it. In the server
 // that process would be the server, which never dies and must never be killed, so each runs as the CLI in a child.
-const OWN_PROCESS = new Set(['builder done', 'builder verified', 'land', 'merge', 'test', 'build', 'install']);
+const OWN_PROCESS = new Set(['builder done', 'land', 'merge', 'test', 'build', 'install']);
 
 export const roles = Object.keys(ROLES);
 
@@ -73,9 +73,9 @@ function inChild(route, actor, call) {
 }
 
 // [A land started from a tool call runs as a detached lander](../docs/adr/2026-12-10-1100-a-land-started-from-a-tool-call-runs-as-a-detached-lander.md)
-// The commands that can start a land (lander.mjs LANDS) each run as the CLI in a lander of its own (lander.mjs
-// startLander), which the call waits on for HANDOFF_MS at most: a refusal, a hand-back or a quick land answers as the
-// CLI does, and a land still running past it runs on, its outcome arriving as its usual event and thread line. The same command called again on the task while its lander runs waits on that lander instead.
+// The commands that finish a build, whose tests take minutes (lander.mjs LANDS), each run as the CLI in a lander of its
+// own (lander.mjs startLander), which the call waits on for HANDOFF_MS at most: one that ends by then answers as the
+// CLI does, and one still running runs on, its outcome arriving as its usual event and thread line. The same command called again on the task while its lander runs waits on that lander instead.
 export const HANDOFF_MS = 60_000;
 const landers = new Map();
 
@@ -99,7 +99,7 @@ export async function inLander({ site, route, actor }, call, { cmd, handoff = mi
   release();
   if (outcome) return outcome;
   run.handedOff = true;
-  return { ok: true, text: `${key}'s land runs on as its own process (log ${run.log}); its outcome arrives as its usual event and thread line. Call ${call.name.replace(' ', '_')} again to wait on it: it joins this land rather than starting another.` };
+  return { ok: true, text: `${call.name} ${key} runs on as its own process (log ${run.log}); its outcome arrives as its usual event and thread line. Call ${call.name.replace(' ', '_')} again to wait on it: it joins this run rather than starting another.` };
 }
 
 // A lander killed once its call handed it off, which leaves no outcome of its own, says so on the task's thread. A refusal

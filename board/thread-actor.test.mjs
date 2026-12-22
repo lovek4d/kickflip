@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { boardWith, board, lines, site } from './board-fixture.mjs';
+import { boardWith, board, boardWorktree, commit, lines, onOrch, scratchRepo, site } from './board-fixture.mjs';
 import { EXTERNAL, ORCHESTRATOR, actorFromEnv, actorWord, mcpActor, stampEnv } from './actor.mjs';
 import { askedBy, threadOf } from './domain.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
@@ -41,6 +41,17 @@ test("a thread line from the CLI names the orchestrator, or the stamped run, as 
   const forged = await boardWith(['thread', 'w/A1', '--site', 'orch', '--text', 'x'], { KICKFLIP_ACTOR: '{"role":"owner"}' });
   assert.equal(forged.code, 1);
   assert.match(forged.err, /names role "owner"/);
+});
+
+// [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
+test("the closing line of a land the board runs names the builder that finished the build, whose words it is", async () => {
+  const repo = scratchRepo();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  commit(boardWorktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  const run = { key: 'w/A1', agent: 'main', label: 'Builder' };
+  const done = await boardWith(['--site', 'orch', 'builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.'], stampEnv('builder', run));
+  assert.equal(done.code, 0, done.err);
+  assert.deepEqual(thread().filter((m) => m.text === 'Checked it.').map((m) => m.actor), [{ role: 'builder', run }]);
 });
 
 test('thread --who writes in another name only for a comment brought in with --via: the orchestrator never writes as the owner', async () => {

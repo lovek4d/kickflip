@@ -136,8 +136,8 @@ test('on a GitHub board, a block holds the PR: builder done opens none while the
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   assert.equal((await b('item', 'set', 'w/A1', '--blocked-until', 'the API ships')).code, 0);
   const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--title', 'feat(board): the work');
-  assert.equal(r.code, 1);
-  assert.match(r.err, /A1 is blocked until the API ships, so its PR waits; it opens once nothing blocks it/);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, 'A1: ready to land; the board lands it once nothing blocks it (blocked until the API ships), and its outcome comes as its thread line: item thread w/A1\n');
   assert.equal(calls(ghDir).some((a) => a[0] === 'pr' && a[1] === 'create'), false);
   assert.equal(git(origin, 'branch', '--list', 'me/orch/a1'), '');
   assert.equal(itemOf().prs, undefined);
@@ -287,10 +287,10 @@ test("while GitHub's limit holds, builder done pushes the branch but opens no PR
   assert.equal(r.code, 1);
   assert.ok(r.err.includes(`could not open a draft PR for me/orch/a1: ${words}`), r.err);
   assert.equal(itemOf().prs, undefined);
-  assert.deepEqual([threadOf().at(-1).line, threadOf().at(-1).text], ['gh-limited', `No PR opened: ${words}`]);
+  assert.deepEqual(threadOf().slice(-2).map((m) => [m.line, m.text]), [['gh-limited', `No PR opened: ${words}`], ['land-failed', `Not merged: could not open a draft PR for me/orch/a1: ${words}`]]);
   fs.rmSync(path.join(ghDir, 'limit.json'));
   fs.rmSync(path.join(home, '.claude', 'kickflip', 'gh-limit.json'));
-  const again = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  const again = await b('land', 'w/A1', '--text', 'Checked it.');
   assert.equal(again.code, 0, again.err);
   // The limited open-PR lookup put the limit on the gate, which refused the create before gh ran.
   assert.ok(again.out.includes('\nA1: draft PR #100 opened\n'), again.out);

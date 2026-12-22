@@ -13,7 +13,9 @@ import { fixesDue } from './ci-fix.mjs';
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 test("landStep gives a verified card's land one step for every way its lander can end", () => {
   const v = '2026-11-14T03:54:50.052Z';
-  const step = (entry, more = {}) => landStep({ verified: v, entry, ...more });
+  const step = (entry, more = {}) => landStep({ verified: v, entry, session: true, ...more });
+  // A land's own process, which uses no model, launches through a hold.
+  assert.deepEqual(step(undefined, { held: 'usage paused', session: false }), { step: 'launch', fresh: false, relaunched: 0 });
   // Never launched for this verification: the first launch resumes the builder.
   assert.deepEqual(step(undefined), { step: 'launch', fresh: false, relaunched: 0 });
   assert.deepEqual(step({ verified: 'an older one', pid: 7, relaunched: 1 }), { step: 'launch', fresh: false, relaunched: 0 }, 'a new verification starts afresh');
@@ -187,21 +189,23 @@ test("a verified card's status line and its wait on the orchestrator print what 
   assert.equal(since({ landSkips: { 'w/A1': { step: 'running' } } }), LAND_V);
   assert.deepEqual(read({}), { hold: null, words: 'Verified, waiting to land', waits: [['checking', 'The board lands the verified build once nothing holds it']] }, 'the old Next no longer speaks');
   const dead = { 'w/A1': { verified: LAND_V, pid: 7, alive: false, limited: false } };
-  assert.deepEqual(read({ landers: dead, landHeld: { claude: 'host busy' } }),
+  assert.equal(read({ landers: dead, landHeld: { claude: 'host busy' } }).hold, null, "a hold keeps no land's own process");
+  const landSessions = { 'w/A1': true };
+  assert.deepEqual(read({ landers: dead, landHeld: { claude: 'host busy' }, landSessions }),
     { hold: 'held', words: 'Landing held: host busy', waits: [['checking', 'Landing held: host busy; the board launches a lander once that clears']] });
   // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card reads the bumped holds, which a busy host is not.
   const busy = { claude: 'host busy', bumped: { claude: null } };
-  assert.equal(read({ landers: dead, landHeld: busy }).hold, 'held');
-  assert.equal(read({ landers: dead, landHeld: busy, events: [{ id: 'cb', ts: '2026-11-14T05:00:00Z', kind: 'card-bump', data: { key: 'w/A1' } }] }).hold, null, 'the bump passes the busy host');
+  assert.equal(read({ landers: dead, landHeld: busy, landSessions }).hold, 'held');
+  assert.equal(read({ landers: dead, landHeld: busy, landSessions, events: [{ id: 'cb', ts: '2026-11-14T05:00:00Z', kind: 'card-bump', data: { key: 'w/A1' } }] }).hold, null, 'the bump passes the busy host');
   assert.equal(read({ landers: { 'w/A1': { ...dead['w/A1'], alive: true } } }).hold, 'running');
   // What landable skips reads in both lines.
   assert.deepEqual(read({ landSkips: { 'w/A1': { step: 'blocked', blocked: 'by #12' } } }),
-    { hold: 'blocked', words: 'Landing blocked by #12', waits: [['checking', 'Landing blocked by #12; the board launches a lander once nothing blocks it']] });
+    { hold: 'blocked', words: 'Landing blocked by #12', waits: [['checking', 'Landing blocked by #12; the board lands it once nothing blocks it']] });
   assert.deepEqual(read({ landSkips: { 'w/A1': { step: 'asking' } } }),
-    { hold: 'asking', words: 'Landing waits on its open question', waits: [['checking', 'Landing waits on its open question; the board launches a lander once it is answered']] });
+    { hold: 'asking', words: 'Landing waits on its open question', waits: [['checking', 'Landing waits on its open question; the board lands it once it is answered']] });
   const gone = read({ landSkips: { 'w/A1': { step: 'worktree-gone' } } });
-  assert.deepEqual([gone.hold, gone.words, gone.waits[0][0]], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
-  assert.match(gone.waits[0][1], /^Its worktree is gone, so no lander can start: restore w\/A1's worktree from its branch/);
+  assert.deepEqual([gone.hold, gone.words, gone.waits[0][0]], ['worktree-gone', "Can't land: its worktree is gone", 'stale']);
+  assert.match(gone.waits[0][1], /^Its worktree is gone, so it can't land: restore w\/A1's worktree from its branch/);
 });
 
 test('a card reads its land in every other state, with the wait each leaves the orchestrator', () => {

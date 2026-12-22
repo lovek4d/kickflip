@@ -1,8 +1,7 @@
 // docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // The board server launches every agent a card gets, through the adapter (agents.mjs): each build, Claude or Codex, in
-// the card's worktree, a lander the same way for a handed-back build whose verified calls didn't finish it (a question
-// was open, or the finish refused), and each planner, a grill or a prototype, in the board's repo, each with the brief
+// the card's worktree, a lander the same way for a build whose land needs an agent (landable.mjs session), and each planner, a grill or a prototype, in the board's repo, each with the brief
 // agent-briefs.mjs builds from the card. A builder finishes its own work with builder done (finish.mjs), resolving any
 // rebase conflict itself; only judgment calls and deferred asks go to the session.
 import path from 'node:path';
@@ -262,6 +261,7 @@ const withResumed = (launched, resumed) => launched && { ...launched, resumed };
 // the land hit), or with the rebase run's when the card has one open. A session recorded in another worktree than the
 // one the run works in isn't resumed. A resume whose launch fails, like a card with nothing to resume, gets today's
 // fresh lander (or rebase run). claim and launch are resumeBuilder's. → resumeBuilder's.
+/** @param {string} site @param {any} card @param {{why?: string, fresh?: boolean, claim?: any, launch?: any}} [opts] */
 export async function landByBuilder(site, { key, kind = 'claude', model }, { why, fresh = false, claim, launch = launchAgent } = {}) {
   const found = await recordedSession(site, key);
   const facts = await briefFacts(site, key);

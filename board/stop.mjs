@@ -12,7 +12,7 @@ import { stopRuns } from './headless.mjs';
 import { bumpCard, isLanding, launchedBuilds, markStalled, markStopped, pidLines, startsBy, stopHeldMerge, stoppedLines, stopProcess } from './runs.mjs';
 import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
 import { clearStoppedLand, runningLand } from './land-marker.mjs';
-import { settleLand } from './land-moves.mjs';
+import { landTo, settledLand, settleLand } from './land-moves.mjs';
 import { orchestratorDid, stoppedWords } from './domain.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 
@@ -31,23 +31,34 @@ export async function stallCard(site, key, reason, runner = {}) {
   const words = await markStalled(site, key, reason);
   await markStopped(site, key, await isLanding(site, key) ? 'land' : 'build');
   const agent = (await launchedBuilds(site, key, runner))[0];
-  const processes = agent ? await stopRuns([agent.pid], runner) : [];
+  const land = runningLand(ref);
+  const processes = agent ? await stopRuns([agent.pid], runner)
+    : land && !land.merge && startedAs(land, runner) && pgidOf(land.pid, runner) === land.pid ? await stopLandProcess(site, key, land, runner) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  await settleLand(site, key);
+  // A failed land stays failed: settled as its verified build's, the next pass would land it again.
+  if ((await settledLand(site, key))?.state !== 'failed') await settleLand(site, key);
   await appendMessage(site, key, { text: `stalled by orchestrator: ${words}` });
   return { lines: [`${ref} stalled: ${words}`, ...pidLines(processes)] };
 }
 
 const pgidOf = (pid, { ps = livePs }) => Number(ps(['-o', 'pgid=', '-p', String(pid)])?.trim()) || null;
+// Whether the process of land, a landing marker, is still the one that wrote it: a pid since reused started after.
+const startedAs = (land, runner) => startsBy(runner)([land.pid])?.get(land.pid) <= Date.parse(land.at) + 2000;
 
-// A land run by the card's headless builder or lander stops that agent whole, since its done would otherwise be run
-// again; the land a held card's Merge tap started stops alone, and the card's Merge shows again.
+// Stops the land process the land pass started (land-pass.mjs startLand). The land is stored as failed first, so no pass
+// finds it stopped and lands it again. → the processes it stopped
+async function stopLandProcess(site, key, land, runner) {
+  await landTo(site, key, 'failed', { reason: 'its land was stopped' });
+  return stopRuns([land.pid], runner);
+}
+
+// The land pass's land process stops, its land failed until the orchestrator restarts it; a land run by the card's
+// headless builder or lander stops that agent whole, since its done would otherwise be run again; the land a held card's
+// Merge tap started stops alone, and the card's Merge shows again.
 export async function stopLand(site, key, runner = {}) {
   const ref = await cardName(site, key);
   const land = runningLand(ref);
-  // A pid since reused started after its marker was written.
-  const started = land && startsBy(runner)([land.pid])?.get(land.pid);
-  if (!land || !(started <= Date.parse(land.at) + 2000)) fail(`${ref} has no land running`);
+  if (!land || !startedAs(land, runner)) fail(`${ref} has no land running`);
   if (landLock()?.pid === land.pid) fail(`${ref} is fast-forwarding main now; it can't be stopped partway`);
   const group = pgidOf(land.pid, runner);
   const agent = (await launchedBuilds(site, key, runner)).find((a) => a.pid === group);
@@ -57,6 +68,9 @@ export async function stopLand(site, key, runner = {}) {
     await stopHeldMerge(site, key);
     processes = await stopRuns([land.pid], runner);
     await settleLand(site, key);
+    await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
+  } else if (group === land.pid) {
+    processes = await stopLandProcess(site, key, land, runner);
     await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
   } else fail(`${ref}'s land runs in a session the board didn't launch; stop it in that session`);
   clearStoppedLand(ref, processes.map((p) => p.pid));

@@ -46,12 +46,12 @@ const threadCommand = (b, key) => `\`${b} item thread ${key}\``;
 const glossaryName = (repo, base) => glossaryOf(repo, base) ?? 'CONTEXT.md';
 const threadLine = (b, key) => `The task's thread is the owner's record: ${threadCommand(b, key)} prints it in order, the owner's messages (who: love), their Start and Reply words, their answers, and the board's and agents' lines. Read it first, and live; the notes never quote it.`;
 
-// docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md: builder done finishes the card.
-const finishSteps = ({ route, key, worktree, base }) => [
-  `- With no unverified calls, done finishes the task itself: it rebases onto ${base} once, runs the tests the change affects once, fast-forwards ${base} and closes the task (on a board with pull requests it pushes the branch and opens a draft PR instead, titled by \`--title "<type>(<scope>): <what the PR does>"\`, a Conventional subject of at most 100 characters written from the whole diff, else the task's title; with Auto-merge off it stops before the fast-forward, and the task waits for the owner's Merge).`,
-  `- On a conflict it undoes its rebase and names the files: run \`${rebase(base)}\` in ${worktree}, resolve each conflict keeping both sides' intent, continue with \`git -c core.commentChar=';' rebase --continue\`, and run done again, which runs the tests.`,
+// [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md):
+// a fix run's done (fix) pushes to its open PR.
+const finishSteps = ({ route, key, worktree, base, fix = null }) => [
+  ...(fix ? [] : [`- With no unverified calls, done leaves the build ready to land and returns; stop there. The board lands it: it rebases onto ${base} once, runs the tests the change affects once, fast-forwards ${base} and closes the task (on a board with pull requests it pushes the branch and opens a draft PR instead, titled by \`--title "<type>(<scope>): <what the PR does>"\`, a Conventional subject of at most 100 characters written from the whole diff, else the task's title; with Auto-merge off the task waits for the owner's Merge).`]),
+  `- ${fix ? 'On a conflict' : 'A refused land resumes you with why. On a conflict'}, run \`${rebase(base)}\` in ${worktree}, resolve each conflict keeping both sides' intent, continue with \`git -c core.commentChar=';' rebase --continue\`, and run done again.`,
   '- On failing tests, fix them, commit, and run done again.',
-  '- While another task is landing, done waits its turn and then lands; leave it running.',
   `- Finishing never goes to the orchestrator. If done refuses for a reason you can't fix, record it with \`${cli(route)} builder call ${key} "<why>"\` and run done again: with the call it hands the task back.`,
 ];
 const finishCommand = ({ route, key }) => `\`${cli(route)} builder done ${key} --text "<what you checked>"\``;
@@ -118,7 +118,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     '- Pass no --owner-step for what you or the Orchestrator can check with a test, a command or a screenshot: it keeps the finished task waiting on the owner. What only they can check (a real phone, their own account, a step only they can take) you record as a judgment call and pass as --owner-step "<the step>".',
     "- If you recorded a judgment call, it hands the task back, once those tests pass, for the orchestrator to verify your calls; stop there: the orchestrator's verification finishes the task.",
     "- If your change touches the page (board/public, shared/colors.css), it hands the task back for the orchestrator's check, with calls or none; stop there: the orchestrator checks the build and its verification lands the task.",
-    ...finishSteps({ route, key, worktree, base }),
+    ...finishSteps({ route, key, worktree, base, fix }),
     '',
     'Never push.',
   ].join('\n');

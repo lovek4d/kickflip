@@ -66,7 +66,7 @@ test('a followed land prints where to follow it, then its output, and exits as t
   const { out, err, got } = collector();
   assert.equal(await followLander(site, 's/A1', argv, { cmd: quick.cmd, out, err, every: 10 }), 0);
   const [first, ...rest] = got.out.split('\n');
-  assert.match(first, /^s\/A1's land runs as its own process, its output in (\S+\/\.claude\/kickflip\/logs\/lander-s__A1-\S+)\.log and \1\.err\.log: if this call ends, the land runs on; follow it with tail -f \1\.log \1\.err\.log, and its outcome arrives as its usual event and thread line\.$/);
+  assert.match(first, /^s\/A1 finishes in its own process, its output in (\S+\/\.claude\/kickflip\/logs\/lander-s__A1-\S+)\.log and \1\.err\.log: it outlives this call's timeout or terminal, but stopping the call with every process under it stops it too\. Follow it with tail -f \1\.log \1\.err\.log\.$/);
   assert.equal(got.err, '');
   assert.deepEqual(rest, ['Landing: tests', '#A1: landed and done', '']);
   assert.deepEqual(JSON.parse(fs.readFileSync(quick.landed, 'utf8')), { argv, lander: '1' }, 'the lander runs the CLI with its argv, marked to land inline');
@@ -157,12 +157,12 @@ test('the CLI runs a land-starting command in a lander it follows, and every oth
   fresh();
   const done = spawnSync(process.execPath, [CLI, '--site', route, 'builder', 'done', 's/A1'], { env, encoding: 'utf8' });
   assert.equal(done.status, inline.status, 'the follower exits as the land does');
-  assert.match(done.stdout, /^s\/A1's land runs as its own process.+\nA1: builder done\n$/, "the CLI follows a lander and prints the land's own words");
+  assert.match(done.stdout, /^s\/A1 finishes in its own process.+\nA1: builder done\n$/, "the CLI follows a lander and prints the land's own words");
   const refused = spawnSync(process.execPath, [CLI, '--site', route, 'builder', 'done', 's/B9'], { env, encoding: 'utf8' });
   const refusedInline = spawnSync(process.execPath, [CLI, '--site', route, 'builder', 'done', 's/B9'], { env: { ...env, [LANDER]: '1' }, encoding: 'utf8' });
   assert.deepEqual([refused.status, refused.stderr], [1, refusedInline.stderr], "a refusal's exit code and stderr come through");
   assert.notEqual(refused.stderr, '');
   const other = spawnSync(process.execPath, [CLI, '--site', route, 'item', 'thread', 's/A1'], { env, encoding: 'utf8' });
   assert.equal(other.status, 0, other.stderr);
-  assert.doesNotMatch(other.stdout, /runs as its own process/);
+  assert.doesNotMatch(other.stdout, /in its own process/);
 });

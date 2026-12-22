@@ -46,9 +46,9 @@ export async function markRerun(site, key, { agent, file }, news, pr) {
 }
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
-// A land of a closed, verified build that refused (builder verified's finish: failing tests, a conflict, any other
-// refusal), why the whole refusal, its failing tests named: the build's own builder resumes with it (markRerun), joining
-// any words the orchestrator queued, and keeps its verification, so its builder done lands it; its land reads fixing meanwhile, so no lander takes
+// A land of a closed build that refused (ready-land.mjs landReady: failing tests, a conflict, any other refusal), why the
+// whole refusal, its failing tests named: the build's own builder resumes with it (markRerun), joining any words the
+// orchestrator queued, and keeps its verification, so its builder done makes it ready again; its land reads fixing meanwhile, so no lander takes
 // it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
 // (no Claude session it launched) is left to the land pass. → whether its builder resumes
 export async function landFailed(site, key, why) {

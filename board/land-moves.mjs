@@ -64,13 +64,16 @@ export const endLand = (site, key) => changeLand(site, key, dropLand);
 // runs or waits on the board to resume it is fixing what the land hit (reason), one that closed with its land's commit
 // on the base branch but not on origin is unpushed, a verified one that closed is verified, to land again, and any other
 // has no land. A build still at work with no land has none yet. A land another process runs, a landed one and a card in
-// Done stay as they are, and so does a land already in that state. marked {file, record} settles it as though the record
-// at file already read so, ahead of the write (build-resume.mjs markRerun).
-export async function settleLand(site, key, reason = 'its land stopped before it finished', marked) {
+// Done stay as they are, and so does a land already in that state. file and record settle it as though the record
+// at file already read so, ahead of the write (build-resume.mjs markRerun). refused is what a verified land was refused
+// for when the board can't resume its builder with it, kept on the land for the lander session the pass starts
+// (landable.mjs).
+/** @param {string} site @param {string} key @param {string} [reason] @param {{file?: string, record?: any, refused?: string}} [as] */
+export async function settleLand(site, key, reason = 'its land stopped before it finished', { file, record, refused } = {}) {
   const running = runningLand(await cardName(site, key));
   if (running && running.pid !== process.pid) return;
   const { source, item: stored } = await loadItem(site, key);
-  const records = (await Promise.all((await builderFiles(source.dir, stored.id)).map((f) => (f === marked?.file ? marked.record : readRecord(f))))).filter(Boolean);
+  const records = (await Promise.all((await builderFiles(source.dir, stored.id)).map((f) => (f === file ? record : readRecord(f))))).filter(Boolean);
   const build = records.find((r) => r.started && isBuild(r) && (!r.done || r.rerun));
   const tree = records.filter((r) => r.worktree?.path).sort(byLatestRun).at(-1)?.worktree;
   const unpushed = !build && tree && (stored.land || waitsToLand(stored, records)) ? await unpushedOf(site, key, tree) : null;
@@ -78,8 +81,9 @@ export async function settleLand(site, key, reason = 'its land stopped before it
     const land = readLand(item);
     if (item.lane === 'done' || land?.state === 'landed') return;
     const to = build ? land && (build.stopped ? 'failed' : 'fixing') : unpushed ? 'unpushed' : waitsToLand(item, records) ? 'verified' : null;
-    if (to === land?.state) return;
-    if (to === 'failed') moveLand(item, to, { reason: 'its run was stopped' });
+    if (to === land?.state && !refused) return;
+    if (to === 'verified' && refused) moveLand(item, to, { refused });
+    else if (to === 'failed') moveLand(item, to, { reason: 'its run was stopped' });
     else if (to === 'fixing') moveLand(item, to, { from: build.rerun?.from ?? 'land', reason });
     else if (to === 'unpushed') moveLand(item, to, { base: unpushed.base, error: unpushed.error ?? 'its land stopped before the push' });
     else if (to) moveLand(item, to);

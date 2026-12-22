@@ -286,8 +286,10 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const alive = await runAlive(here);
   const landers = await readLanders(here);
   // landSkips {<key>: skip}: what landable.mjs skips each card whose land waits for, so its land step reads what
-  // runs.mjs tick will do.
-  const landSkips = Object.fromEntries((await landable(here)).filter((c) => c.skip).map((c) => [c.key, c.skip]));
+  // runs.mjs tick will do. landSessions {<key>: true}: the lands an agent takes, which a hold keeps.
+  const lands = await landable(here);
+  const landSkips = Object.fromEntries(lands.filter((c) => c.skip).map((c) => [c.key, c.skip]));
+  const landSessions = Object.fromEntries(lands.filter((c) => c.session).map((c) => [c.key, true]));
 
   const owner = await readJSON(path.join(data, 'owner.json'), { items: [] });
   const tries = await readJSON(path.join(data, 'try.json'), null);
@@ -300,7 +302,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
     hostHold: outside.hostHold, launch: await launchState(here, { home }),
-    queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips,
+    queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landSessions,
     threadOf: threadCacheOf(here),
   };
 }

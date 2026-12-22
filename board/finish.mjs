@@ -1,6 +1,6 @@
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
-// Finishing a board card's build, the one step behind `builder done` with no unverified calls, `builder verified` on a
-// handed-back build, and `land`. On a board on GitHub whose PRs setting is on (settings.mjs opensPRs), the hub board on
+// Finishing a board card's build: the land of a build made ready (ready-land.mjs landReady), a rebase or CI fix run's
+// push to its open PR, a held card's Merge, and a typed `land` of a build the land pass has no card for. On a board on GitHub whose PRs setting is on (settings.mjs opensPRs), the hub board on
 // Draft PR or Ready PR included, it pushes the card's branch, opens a draft PR and moves the card to it, or on a card
 // whose PR is open force-pushes it there with a lease, leaving the PR as it is; on a plain git remote it pushes the
 // branch for the owner's merge.
@@ -9,7 +9,7 @@
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). With Auto-merge on, or once the owner tapped Merge, it
 // lands the worktree (land.mjs landInTurn), pushing the branch to origin when the board's "Push main after a land"
 // switch is on (permissions.mjs pushMain), then closes the card, removes its worktree and closes its ticket. Each refuses
-// with the reason before it changes the card, so the builder stays on, fixes it and finishes again. A verified build
+// with the reason before it changes the card, so the builder fixes it and finishes again. A verified build
 // with nothing to land is no refusal: its card waits In Review for the owner's Done
 // (docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md).
 import fs from 'node:fs';
@@ -34,7 +34,7 @@ import { git } from './git.mjs';
 import { checksRun, failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
 import { scriptFileOf } from './build-script.mjs';
 import { typecheckedRun } from './typecheck-apps.mjs';
-import { landInTurn, markTested, rebaseOnto, testedAsIs } from './land.mjs';
+import { checkLandable, landInTurn, markTested, rebaseOnto, testedAsIs } from './land.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
@@ -118,13 +118,42 @@ export async function testHandBack(site, key) {
   if (whole && !failing && !passed?.failingOnBase) markTested(tree.repo, tree.branch, git(tree.path, 'rev-parse', 'HEAD').out);
 }
 
+// Where the card's finish works and goes: tree, its recorded worktree and branch, their repo and what its land goes to;
+// base, that branch's name; remote (worktree.mjs builderRepo); and reviewed, whether it is sent for review rather than
+// landed. repo and dir are finishCard's.
+/** @param {any} site @param {string} key @param {{repo?: string, dir?: string}} [of] */
+async function finishTree(site, key, { repo: given, dir } = {}) {
+  const id = key.split('/')[1];
+  const recorded = await recordedWorktree(site, key, { dir });
+  const { repo, base, remote, lands } = builderRepo(site, { repo: given ?? recorded?.repo, id });
+  const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base, lands: { ...lands, dir: path.resolve(lands.dir) } };
+  const reviewed = Boolean(remote && (!boardRepo(boardAt(site).route).github || (await readBoardSettings(site)).prs));
+  return { tree, base, remote, reviewed };
+}
+
+// Refuses what the finish of the card's build would refuse before it tests anything (land.mjs checkLandable, sendForReview),
+// title its --title and text its closing line. A verified build with nothing to land passes: its finish waits for the owner's Done.
+/** @param {string} site @param {string} key @param {{title?: string, text: string}} of */
+export async function checkReady(site, key, { title, text }) {
+  const { tree, reviewed } = await finishTree(site, key);
+  try {
+    if (reviewed) {
+      checkSendable(tree);
+      if (boardRepo(boardAt(site).route).github) await prWords(site, key, { given: title, text: said(text), opens: !await cardPR(site, key) });
+    } else checkLandable({ ...tree, title });
+  } catch (e) {
+    if (!e.nothingToLand || !await isVerified(site, key)) throw e;
+  }
+}
+
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names
 // the board's status line instead; ownerStep land's and builder done's --owner-step, check its --check, repo --repo,
-// merge whether the land is the one a held card's Merge tap started. resume (builder verified's) makes a refusal
+// merge whether the land is the one a held card's Merge tap started. resume (the land pass's, ready-land.mjs landReady) makes a refusal
 // resume the build's own builder with it (build-resume.mjs landFailed), marking the refusal resumes: true; the mark is written
 // while the card's landing marker still stands, so no land pass sees the build neither landing nor marked
-// (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). A verified build with nothing to land waits for the
-// owner's Done instead (waitUnlanded). news (builder done's own finish) refuses, delivering it, the news that reached
+// (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). A refusal of a build the board can't resume is kept
+// on its land (refused), for the lander session the pass starts, and said on its thread. A verified build with nothing to land waits for the
+// owner's Done instead (waitUnlanded). news (a rebase or CI fix run's own finish) refuses, delivering it, the news that reached
 // the build while the finish's tests ran, before main moves or the branch is pushed, as builder done's start refuses
 // what came before (runs.mjs refuseNews), so the build's records never close with it unread. dir is land's --dir, the
 // folder off the board whose builder records name the worktree to land and hold its judgment calls
@@ -147,20 +176,19 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     if (e.lateCalls) return handBackLateCalls(site, key);
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
     const why = e.message.split('\n')[0];
-    if (resume && e instanceof BoardError && await landFailed(site, key, e.message)) e.resumes = true;
+    const refused = resume && e instanceof BoardError;
+    if (refused && await landFailed(site, key, e.message)) e.resumes = true;
     else if (e.pushFailed) await landTo(site, key, 'unpushed', { base, error: e.pushFailed });
-    else await settleLand(site, key, why);
+    else if (refused && !blockWordsOf(await shownCard(site, key))) {
+      await settleLand(site, key, why, { refused: why });
+      await appendStatus(site, key, 'land-failed', { why });
+    } else await settleLand(site, key, why);
     throw e;
   });
   messageText(text);
-  const id = key.split('/')[1];
-  const recorded = await recordedWorktree(site, key, { dir });
-  const { repo, base, remote, lands } = builderRepo(site, { repo: given ?? recorded?.repo, id });
-  const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base, lands: { ...lands, dir: path.resolve(lands.dir) } };
+  const { tree, base, remote, reviewed } = await finishTree(site, key, { repo: given, dir });
   const ref = await cardName(site, key);
-  const settings = await readBoardSettings(site);
-  const github = remote ? boardRepo(boardAt(site).route).github : null;
-  if (remote && (!github || settings.prs)) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text), callsVerified, lastCheck }));
+  if (reviewed) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text), callsVerified, lastCheck }));
   // [A second land of a task refuses while its first runs](../docs/adr/2026-12-10-1300-a-second-land-of-a-task-refuses-while-its-first-runs.md):
   // a finish asked for a card already landing refuses, naming that land, unless it is a Merge tap's
   // (docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md), which joins that land, then finishes what it
@@ -255,9 +283,9 @@ async function excusedLand(site, key, files, base) {
 
 // The land of card key failed on test files that fail on base too, but differently (test-runs.mjs passTests
 // failsOnBase), log its full output: the card waits on main's fix (mainFix), blocked by it, so it takes no slot
-// (domain.mjs pullOf). Its build is handed back and verified, restamped so the land after the block is a lander's first
-// (landStep), and its lander lands it once the fix is done. → {said, lines}
-async function waitOnMainFix(site, key, { files, log, base }) {
+// (domain.mjs pullOf). Its build is handed back and verified, restamped so the land after the block is a first launch
+// (landStep), and the land pass lands it once the fix is done. → {said, lines}
+async function waitOnMainFix(site, key, { files, log, base, text }) {
   const ref = await cardName(site, key);
   const { covering, filed } = await mainFix(site, key, files, base, (fails) => `${base} fails ${fails.join(', ')}, so ${ref}'s verified land waits on its fix. ${makePass(fails, base)}${log ? ` Full test output: ${log}` : ''}`, { block: true });
   const lines = [];
@@ -266,9 +294,7 @@ async function waitOnMainFix(site, key, { files, log, base }) {
   const deps = [...covering.keys()].filter((fix) => !depCards(slug, item.deps).includes(fix));
   if (deps.length) lines.push(...(await setItem(site, key, { deps: [...(item.deps || []), ...deps.map((fix) => (parseKey(fix).file === slug ? parseKey(fix).id : fix))].join(',') })).lines);
   await setItem(site, key, { handBack: true });
-  const file = await builderFile(site, key);
-  const record = await readJSON(file, null);
-  if (record) await writeJSON(file, { ...record, verified: { ...record.verified, at: new Date().toISOString() } });
+  await (await import('./ready-land.mjs')).restampReady(site, key, text);
   const fixes = [...covering.keys(), ...(filed ? [filed] : [])];
   await landTo(site, key, 'verified', { fix: fixes });
   const card = (await Promise.all(fixes.map((fix) => cardName(site, fix)))).join(', ');
@@ -320,7 +346,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
     if (!e.failsOnBase) throw e;
     // The wait stamps the build verified, which a call nobody checked must not pass under.
     await lastCheck();
-    return waitOnMainFix(site, key, { files: e.failsOnBase, log: e.log, base });
+    return waitOnMainFix(site, key, { files: e.failsOnBase, log: e.log, base, text });
   } finally {
     await testWaits.over();
   }
@@ -337,9 +363,10 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   await dropPRBody(site, key);
   const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: permissions.pushMain && !permissions.runRelease } : undefined;
   const closed = await setItem(site, key, { done: true, landed: landed.commit, landedTree: { path: tree.path, branch: tree.branch, repo: tree.repo }, release, ...(closing ? { closing } : { text }), ownerStep, check });
+  const { owner_step: step } = (await loadItem(site, key)).item;
   return {
     said: release ? `landed; waits until release ${release.version} is published`
-      : ownerStep === undefined ? 'landed and done' : `landed; waits on the owner step "${ownerStep.trim()}"`,
+      : step ? `landed; waits on the owner step "${step}"` : 'landed and done',
     lines: [...closed.lines, ...(permissions.pushMain ? await afterPush(site, key, tree.lands.dir, base, landed, permissions) : [])],
   };
 }
@@ -414,11 +441,32 @@ async function offerScript(site, key, { text, body }) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-async function sendForReview(site, key, { path: dir, branch, base, title: given, text, callsVerified, lastCheck }) {
-  await callsVerified();
+function checkSendable({ path: dir, branch, base }) {
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
   if (Number(git(dir, 'rev-list', '--count', `refs/remotes/origin/${base}..HEAD`).out) === 0) nothingToLand(`${branch} has no commits beyond ${base}; nothing to send for review`);
+}
+
+// docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md
+// The title and body a finish gives the card's PR, refused when off the standard. A PR it opens (opens) is titled by a
+// Conventional subject, the builder's --title (given), else the card's title
+// (docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md), ending " (<ticket>)" with the card's ticket, as its
+// squash commit's subject does; it and the PR's body cite no task key
+// (docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md).
+// → {title, body}, title undefined for an open PR that keeps its own, body the kept one or null
+async function prWords(site, key, { given, text, opens }) {
+  const named = given ?? (opens ? await cardTitleOf(site, key) : undefined);
+  const title = named === undefined ? undefined : withTicket(named, (await commitRefs(site, key)).ticket);
+  const fault = title !== undefined && subjectFault(title);
+  if (fault) fail(`${given === undefined ? "the task's title" : '--title'} "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
+  const body = await keptPRBody(site, key);
+  await refuseCites(site, [title, opens ? body ?? text : body]);
+  return { title, body };
+}
+
+async function sendForReview(site, key, { path: dir, branch, base, title: given, text, callsVerified, lastCheck }) {
+  await callsVerified();
+  checkSendable({ path: dir, branch, base });
   const { github } = boardRepo(boardAt(site).route);
   // docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md: with none recorded, the PR GitHub has open from the
   // branch, whatever its base, is the card's: one opened against the board's branch and retargeted with gh pr edit
@@ -430,18 +478,7 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   // the PR's opening, or a plain remote's push for its merge; a push to an open PR (a rebase or fix run's) goes on.
   const blocked = !open && blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${await cardName(site, key)} is blocked ${blocked}, so its PR waits; it opens once nothing blocks it`);
-  // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md: a new PR's title is a
-  // Conventional subject, the builder's --title, else the card's title
-  // (docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md), ending " (<ticket>)" with the card's ticket, as its
-  // squash commit's subject does; it and the PR's body cite no task key
-  // (docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md).
-  const opens = github && !open;
-  const named = given ?? (opens ? await cardTitleOf(site, key) : undefined);
-  const title = github && named !== undefined ? withTicket(named, (await commitRefs(site, key)).ticket) : named;
-  const fault = github && title !== undefined && subjectFault(title);
-  if (fault) fail(`${given === undefined ? "the task's title" : '--title'} "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
-  const body = github ? await keptPRBody(site, key) : null;
-  if (github) await refuseCites(site, [title, opens ? body ?? text : body]);
+  const { title, body } = github ? await prWords(site, key, { given, text, opens: !open }) : { title: given, body: null };
   const report = await testReport(site, key, { phase: 'landing' });
   const on = `refs/remotes/origin/${base}`;
   if (testedAsIs(dir, branch, 'HEAD', on)) console.log(`${branch} was tested on ${base} as it is now; not testing it again`);

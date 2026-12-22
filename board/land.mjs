@@ -107,8 +107,28 @@ export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, a
 // A land of no card, which keeps no tries.
 const NO_TRIES = { start: (_moved, _commits) => {}, end: (_result) => {}, landed: (_commit) => {} };
 
+// A land's checks that change nothing and run no test, which a build made ready to land passes first (finish.mjs
+// checkReady). → the branch's tip when an earlier land tested it and fast-forwarded base to it, else null
+export function checkLandable(tree) {
+  const { path: dir, branch, base, title } = tree;
+  const { repo, onto } = landsIn(tree);
+  if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
+  onBase(repo, onto);
+  if (!git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok) fail(`no branch ${branch} in ${repo} to land`);
+  if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
+  if (Number(git(repo, 'rev-list', '--count', `${onto}..${branch}`).out) === 0) {
+    const tip = git(repo, 'rev-parse', branch).out;
+    if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out !== tip) nothingToLand(`${branch} has no commits beyond ${base}; nothing to land`);
+    return tip;
+  }
+  const fault = title !== undefined && subjectFault(title);
+  if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
+  refuseNumberedAdr(git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=A', `${onto}...${branch}`, '--', 'docs/adr').out.split('\n'));
+  return null;
+}
+
 // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md
-// The part of a land that runs outside the land lock: the checks, the squash of the branch into one commit (squash),
+// The part of a land that runs outside the land lock: the checks (checkLandable), the squash of the branch into one commit (squash),
 // or a Merge upstream task's one merge commit on base (landUpstreamMerge, when commit.upstream names its tag), the rebase
 // of that commit onto base when base moved, and a release's check (release.mjs checkRelease); its tests come next
 // (testPrepared). title is the builder's --title, the squash commit's subject, and commit the card's store.commitRefs.
@@ -119,19 +139,11 @@ const NO_TRIES = { start: (_moved, _commits) => {}, end: (_result) => {}, landed
 function prepareLand(tree, { say = console.log } = {}) {
   const { path: dir, branch, base, commit, title, site } = tree;
   const { repo, onto } = landsIn(tree);
-  if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
-  onBase(repo, onto);
-  if (!git(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok) fail(`no branch ${branch} in ${repo} to land`);
-  if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
-  if (Number(git(repo, 'rev-list', '--count', `${onto}..${branch}`).out) === 0) {
-    const tip = git(repo, 'rev-parse', branch).out;
-    if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out !== tip) nothingToLand(`${branch} has no commits beyond ${base}; nothing to land`);
+  const landed = checkLandable(tree);
+  if (landed) {
     say(`${branch} is on ${base} already, tested; finishing its land`);
-    return { head: tip, testedOn: tip, tested: true };
+    return { head: landed, testedOn: landed, tested: true };
   }
-  const fault = title !== undefined && subjectFault(title);
-  if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
-  refuseNumberedAdr(git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=A', `${onto}...${branch}`, '--', 'docs/adr').out.split('\n'));
   if (commit?.upstream) landUpstreamMerge(dir, repo, onto, branch, { base, commit });
   else squash(dir, repo, onto, branch, { base, commit, title });
 

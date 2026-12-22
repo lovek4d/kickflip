@@ -243,7 +243,10 @@ test('each land of a card writes its own start, the land after a failed one incl
   await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
   const testing = (body) => commit(worktree(), 'work.test.mjs', `import test from 'node:test';\ntest('work', () => {${body}});\n`, 'feat: work\n\nRefs: A1');
   testing(" throw new Error('boom'); ");
+  write(recordFile(), { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
+  setCard({ lane: 'progress' });
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.')).code, 1);
+  assert.ok(await takeRerun(site('orch'), 'w/A1'));
   testing('');
   await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.deepEqual(points().map((r) => r.from), ['landing', 'landing']);
@@ -263,9 +266,12 @@ test('a land refused by its tests keeps the failed try, and the land after the f
   await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
   const testing = (body) => commit(worktree(), 'work.test.mjs', `import test from 'node:test';\ntest('work', () => {${body}});\n`, 'feat: work\n\nRefs: A1');
   testing(" throw new Error('boom'); ");
+  write(recordFile(), { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
+  setCard({ lane: 'progress' });
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.')).code, 1);
   assert.equal(land().state, 'fixing');
   assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }]);
+  assert.ok(await takeRerun(site('orch'), 'w/A1'));
   testing('');
   await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.deepEqual(tries(), [{ why: 'first', result: 'failed' }, { why: 'tests-failed', result: 'passed' }]);

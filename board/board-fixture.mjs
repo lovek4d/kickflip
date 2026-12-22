@@ -14,6 +14,8 @@ import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 import { issueEditRun } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import * as store from './store.mjs';
+import { shownCard } from './cards.mjs';
+import { landSkipOf } from './domain.mjs';
 
 // A board command acts as the agent its process is stamped as (actor.mjs actorFromEnv): a test run by a launched
 // builder drops the builder's own stamp, so its commands act as the orchestrator unless a test stamps them.
@@ -71,6 +73,25 @@ export const withNotes = (args) => {
   if (at('triage')) return args.some((a) => ['--summary', '--fold-into'].includes(a)) ? args : [...args, '--summary', 'Summary.'];
   return !at('add') || args.some((a) => ['--notes', '--notes-from', '--from-ask', '--ask'].includes(a)) ? args : [...args, '--notes', 'Notes.'];
 };
+// The board server's land pass (land-pass.mjs launchLanders) for these tests, which run no server: a command that made
+// its card's build ready to land has it landed here, by the pass's own command, unless something holds the land. What
+// the land prints and its exit code follow the command's own. A done with --next leaves the card to whoever is next.
+const READIES = ['builder done', 'builder verified', 'land'];
+async function landPass(args) {
+  if (args.includes('--next')) return 0;
+  const at = args.indexOf('--site');
+  const words = args.filter((a, n) => at < 0 || (n !== at && n !== at + 1));
+  if (at < 0 || !READIES.some((name) => words.slice(0, name.split(' ').length).join(' ') === name)) return 0;
+  const { landable } = await import('./landable.mjs');
+  const here = await store.siteDir(args[at + 1]);
+  for (const { key, skip } of await landable(here)) {
+    if (!words.includes(key) || landSkipOf(await shownCard(here, key), skip)) continue;
+    // The server's process carries no agent's stamp.
+    delete process.env.KICKFLIP_ACTOR;
+    return main(['--site', args[at + 1], 'land', 'run', key]);
+  }
+  return 0;
+}
 async function boardAs(args, env) {
   const set = cliEnv(env);
   const saved = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
@@ -81,7 +102,7 @@ async function boardAs(args, env) {
   console.error = (...a) => err.push(util.format(...a) + '\n');
   try {
     let code;
-    try { code = await main(args); } catch (e) { err.push(util.inspect(e) + '\n'); code = 1; }
+    try { code = await main(args) || await landPass(args); } catch (e) { err.push(util.inspect(e) + '\n'); code = 1; }
     return { code, out: out.join(''), err: err.join('') };
   } finally {
     Object.assign(console, { log, error });

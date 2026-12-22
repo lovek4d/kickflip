@@ -1,7 +1,7 @@
 // [A second land of a task refuses while its first runs](../docs/adr/2026-12-10-1300-a-second-land-of-a-task-refuses-while-its-first-runs.md)
 // One land per card: ~/.claude/kickflip/landing/<card> {pid, at, merge?} while it runs, merge marking the land a held
 // card's Merge tap started (finish.mjs landHeld). The marker is the host's, so it holds across every process that
-// lands: builder done and builder verified from the CLI or a tool call, land, a lander and the Merge tap.
+// lands: the land pass's land run, the Merge tap, and a typed land of a card the pass can't land.
 import fs from 'node:fs';
 import path from 'node:path';
 import { BoardError } from './checks.mjs';
@@ -25,12 +25,19 @@ export async function landingAlone(card, fn, { merge = false } = {}) {
       if (e.code !== 'EEXIST') throw e;
       const held = readMarker(file);
       if (!live(held)) { fs.rmSync(file, { force: true }); continue; }
-      if (!merge) throw new BoardError(`${card} is already landing (pid ${held.pid}, since ${held.at}); its outcome comes as its thread line, so don't land it again`);
+      if (!merge) throw alreadyLanding(card, held);
       joined = true;
       await untilGone([file]);
     }
   }
   try { return await fn(); } finally { fs.rmSync(file, { force: true }); }
+}
+
+const alreadyLanding = (card, held) => new BoardError(`${card} is already landing (pid ${held.pid}, since ${held.at}); its outcome comes as its thread line, so don't land it again`);
+// Refuses a finish of card while a land of it runs.
+export function refuseLanding(card) {
+  const held = runningLand(card);
+  if (held) throw alreadyLanding(card, held);
 }
 
 // The live land of card, its landing marker {pid, at, merge?}, or null.

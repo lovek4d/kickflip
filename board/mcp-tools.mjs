@@ -471,7 +471,7 @@ export const TOOLS = {
     args: ['key'],
     properties: { key: KEY, text: TEXT('the words'), quote: TEXT('an owner message\'s event id, put on the task word for word ahead of them'), ref: REF },
   }),
-  builder_verified: tool('builder verified', "Marks the record's calls checked; land refuses while a call is newer. On a handed-back build with every call verified it finishes the task as builder_done does; while a question on the task is open it waits.", {
+  builder_verified: tool('builder verified', "Marks the record's calls checked; land refuses while a call is newer. On a handed-back build with every call verified the board lands it next, on its own; this returns at once, and the land's outcome comes as the task's thread line and event. While a question on the task is open it waits.", {
     args: ['key'],
     properties: {
       key: KEY, agent: AGENT,
@@ -481,7 +481,7 @@ export const TOOLS = {
       dir: PATH('an item file\'s folder off the board'),
     },
   }),
-  land: tool('land', "Squashes the task's worktree into one commit, rebases it, runs the node tests the change affects and fast-forwards the board's branch (or pushes its branch and draft PR on a GitHub board), then closes the task. Refuses uncommitted changes, an off-standard subject, failing tests, or a second land on the host, saying why.", {
+  land: tool('land', "Makes the task's build ready to land and returns at once; the board lands it next: it squashes the worktree into one commit, rebases it, runs the node tests the change affects and fast-forwards the board's branch (or pushes its branch and draft PR on a GitHub board), then closes the task. The outcome comes as the task's thread line and event; a refused land resumes the task's builder. Refuses uncommitted changes, an off-standard subject, or a task already landing, saying why.", {
     args: ['key'],
     properties: {
       key: KEY,
@@ -511,7 +511,7 @@ export const TOOLS = {
     properties: { key: KEY, reason: TEXT('why it is stalled') },
     required: ['key', 'reason'],
   }),
-  land_stop: tool('land stop', "Stops the task's land and its suite; refuses while the land fast-forwards main.", {
+  land_stop: tool('land stop', "Stops the task's land and its suite, and the board lands it no more until lander restarts it; refuses while the land fast-forwards main.", {
     args: ['key'], properties: { key: KEY },
   }),
   land_queue: tool('land queue', "Prints the host's land queue in order: the land running, then each waiting, \"(bumped)\" on a bumped one.", { read: true }),
@@ -523,7 +523,7 @@ export const TOOLS = {
   item_bump: tool('item bump',"Bumps the task's land ahead of every land not bumped, as the owner's Bump does, without stopping the one running.", {
     args: ['key'], properties: { key: KEY },
   }),
-  lander: tool('lander', "Restarts a task's land, as after its lander faulted: the server launches a new lander within a minute. Refused with no open record and no lander.", {
+  lander: tool('lander', "Restarts a task's land, as after its lander faulted: the board lands it within a minute. Refused with no open record and no lander.", {
     args: ['key'], properties: { key: KEY },
   }),
   merge: tool('merge', "Merges the task's PRs once each is approved, green and CLEAN, and records it merged; refuses naming each reason. On a task with no PR, rebases, reruns the tests and fast-forwards.", {

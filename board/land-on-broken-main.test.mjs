@@ -36,7 +36,7 @@ test("a land whose test fails on main too, but differently, files main's fix and
   assert.deepEqual(read(site('orch', 'data', 'main-fixes.json')), { [fix.from_ask]: { base: 'main', files: ['scan.test.mjs'] } });
   assert.match(r.out, new RegExp(`blocked by .*${fix.id}|blocked by #`));
   assert.ok(threadOf().some((m) => m.line === 'land-held-on-base'), 'the thread says why it waits');
-  assert.ok(record().handed_back && record().verified?.at, 'handed back, still verified');
+  assert.ok(record().handed_back && record().finished?.at, 'handed back, still ready to land');
   assert.equal(record().calls?.length ?? 0, 0, 'no call to verify again');
   // What blocks it is the built card's, which its land's hold reads (domain.mjs landSkipOf).
   assert.deepEqual((await landable(site('orch'))).map((l) => [l.key, l.skip?.step]), [['w/A1', undefined]]);
