@@ -360,7 +360,7 @@ test('hub writes refuse cross-site requests before handling forms, JSON or delet
     assert.match(r.headers.get('content-type'), /^text\/plain/);
     assert.equal(fs.readFileSync(settings, 'utf8'), before);
   }
-  for (const p of ['/_hub/settings/rules', '/_hub/prompts', '/_hub/prompts/missing/answer', '/_hub/poll', '/_hub/push/subscribe', '/_hub/push/unsubscribe']) {
+  for (const p of ['/_hub/settings/rules', '/_hub/permission-denied', '/_hub/poll', '/_hub/push/subscribe', '/_hub/push/unsubscribe']) {
     const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{' });
     assert.equal(r.status, 403, p);
     assert.match(r.headers.get('content-type'), /^text\/plain/);
@@ -969,35 +969,9 @@ test("New board validates through HTTP, reports a failed clone with Retry and Di
   } finally { await writeManifestFile(original); fs.rmSync(path.join(reposDir(), 'int180-http-test'), { recursive: true, force: true }); }
 });
 
-test("a board session's permission prompt pushes, opening its board, counts in that board's needs and the badge, and Always allow reaches its hook as a rule for the session", async () => {
-  const input = { session_id: 's-orch', cwd: home, hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test', description: 'Run tests' } };
-  const hook = new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(HUB_DIR, 'permission-hook.mjs')], { env: { ...process.env, KICKFLIP_HUB_PORT: String(port) } });
-    let out = '';
-    child.stdout.on('data', (d) => { out += d; });
-    child.on('close', (status) => resolve({ status, out }));
-    child.stdin.end(JSON.stringify(input));
-  });
-  const needs = async (route) => (await fetch(`${base}/${route}/_claude/needs`)).json();
-  // The hub logs the prompt once it holds it, then pushes it; settled() waits out the push.
-  await hub.logged(/^prompt [\w-]+: \/orch Bash/);
-  await hub.settled();
-  assert.deepEqual((await needs('orch')).items.find((x) => x.kind === 'Prompt'), { kind: 'Prompt', text: 'Bash: npm test', url: '' });
-  assert.match((await needs('orch')).summary, /^1 prompt/);
-  assert.equal((await needs('shop')).items.some((x) => x.kind === 'Prompt'), false);
-  const { prompt } = (await api('orch')).needs[0];
-  assert.deepEqual([prompt.tool, prompt.detail, prompt.rule], ['Bash', 'npm test', 'Bash(npm test)']);
+test("the badge total is the sum of the boards' counts", async () => {
   const waiting = await (await fetch(`${base}/_hub/needs.json?fresh=1`)).json();
   assert.equal(waiting.total, waiting.sites.orch.count + waiting.sites.shop.count);
-  assert.ok(waiting.sites.orch.count >= 1);
-  assert.deepEqual(device.received.map(({ title, url, tag }) => ({ title, url, tag })), [{ title: 'Orch wants to run npm test', url: '/orch/', tag: `prompt-${prompt.id}` }]);
-
-  const r = await fetch(`${base}/_hub/prompts/${prompt.id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ choice: 'always' }) });
-  assert.equal(r.status, 200);
-  const { status, out } = await hook;
-  assert.equal(status, 0);
-  assert.deepEqual(JSON.parse(out).hookSpecificOutput.decision, { behavior: 'allow', updatedPermissions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test' }], behavior: 'allow', destination: 'session' }] });
-  assert.equal((await needs('orch')).items.some((x) => x.kind === 'Prompt'), false);
 });
 
 // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
@@ -1060,7 +1034,6 @@ test('object property names work as page routes and as new boards through HTTP a
     for (const route of pageRoutes) pages.sites[route] = { ...pages.sites.plain, title: route };
     await writeManifestFile(pages);
     assert.equal((await get('/_hub/sidebar.json')).sites.filter((s) => pageRoutes.includes(s.route)).length, 4);
-    assert.deepEqual((await get('/_hub/api/hub')).remembered, []);
     await writeManifestFile(original);
     for (const [i, route] of routes.entries()) {
       const response = await fetch(`${base}/_hub/new-board`, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -1094,7 +1067,6 @@ test('object property names work as page routes and as new boards through HTTP a
     assert.deepEqual(result.failed.filter((line) => routes.some((route) => line.startsWith(`${route}:`))),
       routes.map((route) => `${route}: could not start its orchestrator (no claude here)`));
     assert.deepEqual(downSince(), routes);
-    assert.deepEqual((await get('/_hub/api/hub')).remembered, []);
   } finally { await writeManifestFile(original); fs.rmSync(path.join(reposDir(), 'int180-http-test'), { recursive: true, force: true }); }
 });
 

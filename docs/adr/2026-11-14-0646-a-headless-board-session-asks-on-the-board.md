@@ -1,5 +1,7 @@
 # A headless board session asks on the board, not in a terminal prompt
 
+Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): permission prompts no longer come to the phone.
+
 A board's session running as a background job has nobody at its terminal. `AskUserQuestion`, `EnterPlanMode` and `ExitPlanMode` each exist to wait for that person, so a call to one leaves the board unlistened: on the Sync Improvements board an orchestrator stopped this way three times running, each on `AskUserQuestion` (#674).
 
 - **A PreToolUse hook refuses them at once** (owner, `t331-phone` on hub/T-331: refuse at once, ask on the board). `hooks-plugin/hooks/ask-gate.mjs`, registered in the plugin's `hooks.json` with matcher `AskUserQuestion|EnterPlanMode|ExitPlanMode`, denies with "This board session is headless, so nobody can answer a terminal prompt. Ask on the board: `question add --file`, or `reply <card> --questions`." The session reads the reason and carries on.

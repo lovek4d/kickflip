@@ -318,7 +318,7 @@ function prereqBin() {
   const script = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   script('git', 'echo "git version 2.50.0"');
   script('gh', 'echo owner/repo');
-  script('claude', 'echo 2.1.0');
+  script('claude', 'echo 2.1.319');
   fs.rmSync(path.join(bin, 'node'), { force: true });
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   return bin;
@@ -522,7 +522,7 @@ function healthyDoctor() {
     ['node --version', 'v24.0.0'],
     ['gh --version', 'gh version 2.80.0'],
     ['gh auth status', 'Logged in'],
-    ['claude --version', '2.1.0 (Claude Code)'],
+    ['claude --version', '2.1.319 (Claude Code)'],
     ['claude auth status', 'Logged in'],
     ['git config user.name', 'Ada\n'],
     ['git config user.email', 'ada@example.com\n'],
@@ -672,13 +672,14 @@ const MISSING_PREREQS = [
     ['gh signed out', 'gh auth status', 'gh signed in', 'gh auth login'],
     ['Claude Code missing', 'claude --version', 'Claude Code', 'npm i -g @anthropic-ai/claude-code'],
     ['Claude Code signed out', 'claude auth status', 'Claude Code signed in', 'claude auth login'],
-    ['node 20', 'node --version', 'Node 22+', 'install Node 22 or newer'],
+    ['Claude Code too old', 'claude --version', 'Claude Code', 'claude update', '2.1.318 (Claude Code)'],
+    ['node 20', 'node --version', 'Node 22+', 'install Node 22 or newer', 'v20.1.0'],
     ['no git name', 'git config user.name', 'git identity', 'git config --global user.name "<your name>"'],
 ];
-for (const [name, key, item, fix] of MISSING_PREREQS) {
+for (const [name, key, item, fix, oldVersion] of MISSING_PREREQS) {
   test(`init stops before installing anything and lists the fix: ${name}`, async () => {
     const { options, responses } = healthyDoctor();
-    responses.set(key, key === 'node --version' ? { status: 0, stdout: 'v20.1.0' } : { status: 1, stdout: '' });
+    responses.set(key, oldVersion ? { status: 0, stdout: oldVersion } : { status: 1, stdout: '' });
     for (const dryRun of [false, true]) {
       let installed = false;
       const errors = [];
@@ -835,7 +836,7 @@ test('doctor reports a board CLI call auto mode refused on a board, and whether 
   writeSettings({ ...readSettings(), permissions: { allow: [] } });
   const refusals =path.join(home, 'sites', 'app', 'data', 'permission-refusals.json');
   fs.mkdirSync(path.dirname(refusals), { recursive: true });
-  fs.writeFileSync(refusals, JSON.stringify({ boardCli: { command: 'kickflip board --site app item split app/T-1 --into "a|a.md"', how: 'denied', at: '2026-12-05T00:00:00.000Z' } }));
+  fs.writeFileSync(refusals, JSON.stringify({ boardCli: { command: 'kickflip board --site app item split app/T-1 --into "a|a.md"', at: '2026-12-05T00:00:00.000Z' } }));
   try {
     const item = pick(await doctorReport(options), '/app board CLI');
     assert.equal(item.group, 'hub');
@@ -1112,7 +1113,7 @@ test('doctor --fix --dry-run and install preview all steps without runners, netw
   fs.mkdirSync(skills, { recursive: true });
   const before = fs.readdirSync(skills).sort();
   const output = [];
-  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, write: (line) => output.push(line), run: (command, argv) => { assert.ok(['git', 'node', 'gh', 'claude'].includes(command), `ran ${command} ${argv.join(' ')}`); return { status: 0, stdout: 'v24.0.0' }; }, fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
+  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, write: (line) => output.push(line), run: (command, argv) => { assert.ok(['git', 'node', 'gh', 'claude'].includes(command), `ran ${command} ${argv.join(' ')}`); return { status: 0, stdout: command === 'claude' ? '2.1.319 (Claude Code)' : 'v24.0.0' }; }, fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
   assert.equal(result.exitCode, 0);
   assert.deepEqual(fs.readdirSync(skills).sort(), before);
   assert.equal(fs.existsSync(settingsFile()), false);

@@ -3,6 +3,7 @@
 // as it starts, and the hub the hub ones, over every board in the manifest, before it starts any. Their writes go
 // through files.mjs. requireMigrated refuses, before them, data older than the retired migrations.
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
 import { editJSON, itemSources, readEvents, replace } from './files.mjs';
@@ -51,7 +52,16 @@ export const MIGRATIONS = [
   { id: 'bell-field', scope: 'board', run: ({ site }) => bellField(site) },
   { id: 'drop-auto-serve-default', scope: 'hub', run: () => dropAutoServeDefault() },
   { id: 'drop-auto-serve', scope: 'board', run: ({ site }) => dropAutoServe(site) },
+  { id: 'drop-prompts', scope: 'hub', run: () => dropPrompts() },
 ];
+
+// [A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)
+// prompts.json, the pending prompts and remembered Always allow rules, goes. → one line when it was there
+async function dropPrompts() {
+  const file = path.join(os.homedir(), '.claude', 'kickflip', 'prompts.json');
+  try { await fs.unlink(file); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  return ['prompts.json: removed'];
+}
 
 // [A task serves only on its button](../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)
 // Auto serve's key, auto_build, goes from Hub settings' Board defaults. → one line when it was there

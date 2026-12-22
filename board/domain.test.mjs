@@ -836,17 +836,6 @@ test("questions on In Progress cards come first, in the lane's order, then the o
   assert.deepEqual(pills.map((t) => Boolean(t.progress)), [true, true, false, false]);
 });
 
-test("the board session's pending prompts lead Needs you, each a Prompt line carrying its details, and the summary and the hub's needs count them", () => {
-  const perm = { id: 'p1', tool: 'Bash', action: 'run npm test', detail: 'npm test', rule: 'Bash(npm test)', questions: null, cwd: '~/r', at: '2026-10-30T10:00:00Z' };
-  const ask = { id: 'p2', tool: 'AskUserQuestion', action: null, detail: '', rule: null, cwd: '~/r', at: '2026-10-30T10:01:00Z', questions: [{ question: 'Colour?', options: [{ label: 'Red' }] }, { question: 'Size?', options: [{ label: 'S' }] }] };
-  const b = buildBoard({ fromWaves: false, files: [], events: [], prompts: [perm, ask] });
-  assert.deepEqual(b.needs.map(({ kind, text, url, prompt }) => [kind, text, url, prompt.id]), [['Prompt', 'Bash: npm test', '', 'p1'], ['Prompt', 'Question: Colour? · Size?', '', 'p2']]);
-  assert.equal(b.needsSummary, '2 prompts');
-  assert.equal(b.actionNeeded, 2, 'a prompt is Action needed');
-  assert.deepEqual(needsAnswer(b).items, [{ kind: 'Prompt', text: 'Bash: npm test', url: '' }, { kind: 'Prompt', text: 'Question: Colour? · Size?', url: '' }]);
-  assert.deepEqual(board({ owner: {}, events: [] }).needs.map((l) => l.kind), ['Tap Ready']);
-});
-
 test('the needs answer counts open cards by lane and says when a builder works on one', () => {
   const quiet = needsAnswer(board());
   assert.deepEqual(quiet, {
@@ -2707,11 +2696,10 @@ test("a card's thread keeps the event log's order across its own key, its ask's 
 });
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md: the server shares one build of its data and adds
-// the hub's side, the session's pending prompts and whether it listens, to each board it serves.
+// the hub's side, whether the session listens, to each board it serves.
 test("the hub's side added to a shared build gives the board built with it", () => {
-  const perm = { id: 'p1', tool: 'Bash', action: 'run npm test', detail: 'npm test', rule: 'Bash(npm test)', questions: null, cwd: '~/r', at: '2026-10-30T10:00:00Z' };
   const snapshot = { now: Date.parse('2026-10-30T11:00:00Z'), fromWaves: false, files: [], events: [], checked: { at: '2026-10-30T10:59:00Z', every: 30 } };
-  assert.deepEqual(withHub(buildBoard(snapshot), { listen: 'asleep', prompts: [perm] }), buildBoard({ ...snapshot, listen: 'asleep', prompts: [perm] }));
+  assert.deepEqual(withHub(buildBoard(snapshot), { listen: 'asleep' }), buildBoard({ ...snapshot, listen: 'asleep' }));
   assert.deepEqual(withHub(buildBoard(snapshot), {}), buildBoard(snapshot));
 });
 

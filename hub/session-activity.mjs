@@ -5,11 +5,25 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { actionOf } from './prompts.mjs';
+import { routeRecord } from './routes.mjs';
 
 // The tail read for the last step: a step's line can be long, but the last one sits within it.
 const TAIL_BYTES = 256 * 1024;
 const ING = { run: 'running', read: 'reading', edit: 'editing', write: 'writing', fetch: 'fetching', search: 'searching', use: 'using' };
+const FILE_TOOLS = { Edit: 'edit', MultiEdit: 'edit', Write: 'write', Read: 'read', NotebookEdit: 'edit' };
+const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const hostOf = (url) => { try { return new URL(url).host; } catch { return String(url || ''); } };
+
+// "run npm test", "edit hub.mjs": what a tool call does.
+function actionOf(tool, input = {}) {
+  if (tool === 'Bash') return `run ${oneLine(input.command)}`;
+  if (routeRecord(FILE_TOOLS, tool)) return `${routeRecord(FILE_TOOLS, tool)} ${path.basename(input.file_path || input.notebook_path || '') || 'a file'}`;
+  if (tool === 'WebFetch') return `fetch ${hostOf(input.url)}`;
+  if (tool === 'WebSearch') return `search the web for "${oneLine(input.query)}"`;
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || '');
+  if (mcp) return `use ${mcp[1]} ${mcp[2]}`;
+  return `use ${tool}`;
+}
 
 // The session's transcript file: under its folder's name, else under any project folder, since Claude Code's naming of
 // a folder with other characters isn't pinned. → path | null
@@ -24,7 +38,7 @@ export function transcriptFile(folder, session, home) {
   return dirs.map((d) => path.join(projects, d, `${session}.jsonl`)).find((f) => fs.existsSync(f)) || null;
 }
 
-// One tool call as the row says it: loading a skill, joining the hub, else prompts.mjs actionOf in its -ing form.
+// One tool call as the row says it: loading a skill, joining the hub, else actionOf in its -ing form.
 function stepOf({ name, input }) {
   if (name === 'Skill') return `loading the ${input?.skill || input?.command || 'a'} skill`;
   if (name === 'Bash' && /\bkickflip(\.mjs)?\s+join\b/.test(input?.command || '')) return 'joining the hub';

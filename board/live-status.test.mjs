@@ -12,7 +12,7 @@ const publicFile = (file) => fs.readFileSync(new URL(`./public/${file}`, import.
 const NOW = new Date(2026, 11, 17, 12).getTime();
 const SINCE = new Date(NOW - 5 * 60_000).toISOString();
 const context = vm.createContext({ Date: fixedDate(() => NOW), location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', HELPER, 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-sidebar.js', 'ui-waits.js', 'ui-hub.js']) vm.runInContext(publicFile(file), context);
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', HELPER, 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-sidebar.js', 'ui-waits.js', 'ui-hub.js']) vm.runInContext(publicFile(file), context);
 const ui = context.BoardUI;
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 

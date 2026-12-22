@@ -1,5 +1,7 @@
 # A joined board's prompts show on the board
 
+Superseded by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md).
+
 #931 (T-573). The owner, on the prototype `board-prompt-joined`: "Strip across the top … align with the existing banner style for things like usage pause. this should go right under usage pause in terms of priority", and on whether the hub page keeps listing a joined board's prompts: "No, board prompts leave the hub page."
 
 A pending prompt of a board's owner session (a record with a route, `hub/prompts.mjs`) shows on that board, not on the hub page.

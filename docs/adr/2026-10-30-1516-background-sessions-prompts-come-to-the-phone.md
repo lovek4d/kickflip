@@ -1,5 +1,7 @@
 # A background session's prompts and questions come to the phone
 
+Superseded by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md).
+
 Superseded in part by [the Hub page lists no boards or pages](2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md): the Hub page lists only the remembered rules of sessions without a board.
 
 A board session the hub starts or resumes runs in the background with no terminal, so a permission prompt or an `AskUserQuestion` it raises would wait on a dialog nobody sees. Instead a `PermissionRequest` hook hands it to the hub, which pushes the owner and shows it in that board's Needs you, and the owner's tap answers the hook.

@@ -44,7 +44,7 @@ import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-wai
 import { checksOf, requestedAt } from './board-checks.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { resumeOf, sectionRuns } from './resumed-rows.mjs';
-import { actionNeeded, needsAnswer, needsSummary, promptLines } from './needs.mjs';
+import { actionNeeded, needsAnswer, needsSummary } from './needs.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
@@ -1394,7 +1394,7 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 //   no draft gets the owner's review),
 //   threads also holds each ask's lines under ask:<event id>; github: the board's owner/name, or remote: its git link
 //   on another host, and branch: the board's branch;
-//   prSlack: data/pr-slack.json, prompts: this board's pending prompts (../hub/prompts.mjs shown), now: ms,
+//   prSlack: data/pr-slack.json, now: ms,
 //   threadOf: a thread-cache.mjs cache}
 // moved maps ask:<event id> to the work item whose thread holds that ask.
 // An event marked working needs its reply loaded, or it counts as still working.
@@ -1740,10 +1740,8 @@ export function buildBoard(snapshot) {
 }
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
-// A built board with the hub's side added: prompts, this board's pending prompts (../hub/prompts.mjs shown), which the
-// page's prompt strip draws (docs/adr/2026-11-16-1930-a-joined-boards-prompts-show-on-the-board.md) and which lead Needs
-// you, and listen (hub/boards.mjs listenState) names the watcher's state. buildBoard adds its snapshot's; the server
-// adds them to the build it shares, so the hub's state, which changes outside the board's data, is read each time.
+// A built board with the hub's side added: listen (hub/boards.mjs listenState) names the watcher's state. buildBoard adds
+// its snapshot's; the server adds it to the build it shares, so the hub's state, which changes outside the board's data, is read each time.
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: a listen state that isn't listening, or
 // a session that is idle (busy false), thinks about nothing: each New ask and the topic's thread messages read waiting,
 // and the topic's card its wait or nothing
@@ -1757,15 +1755,14 @@ const NOT_WORKING = ({ workingWord, ...it }) => ({ ...it, working: false, workin
 // the header says nothing of listening, and each New ask waiting reads starting, which the New strip words "waiting
 // for the orchestrator".
 const ASK_STARTS = (ask) => (ask.state === 'waiting' ? { ...ask, state: 'starting' } : ask);
-export function withHub(built, { listen, busy, prompts = [], now = Date.now() } = {}) {
-  const needs = [...promptLines(prompts), ...built.needs];
+export function withHub(built, { listen, busy, now = Date.now() } = {}) {
   const quiet = notListening(listen, busy);
   const waited = quiet ? built.items.map((it) => (it.working || it.ask?.state === 'working' ? NOT_WORKING(it) : it)) : built.items;
   const items = listen === 'starting' ? waited.map((it) => (it.ask ? { ...it, ask: ASK_STARTS(it.ask) } : it)) : waited;
   const boardAsks = quiet ? built.boardAsks.map(ASK_WAITS) : built.boardAsks;
   const topic = quiet && built.items.find((it) => it.working)?.key;
   const threadViews = topic ? { ...built.threadViews, [topic]: built.threadViews[topic].map((m) => (m.state === 'working' ? ASK_WAITS(m) : m)) } : built.threadViews;
-  return { ...built, items, boardAsks, threadViews, prompts, needs, needsSummary: needsSummary(needs), actionNeeded: actionNeeded(items, built.reviews, prompts), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
+  return { ...built, items, boardAsks, threadViews, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
 }
 
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md

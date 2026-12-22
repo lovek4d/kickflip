@@ -86,12 +86,12 @@ test('wakesDue names the one daily wake at the nightly time', () => {
 test('notifications sends a board\'s one push as it is, keeping the newest of a tag', () => {
   const queue = [
     { id: '1', title: 'Answered: keep it?', body: 'First', url: '/x/#selectedCard=ask%3Ae1', tag: 'ask-e1', kind: 'action' },
-    { id: '2', title: 'Allow Bash?', url: '/y/', kind: 'prompt' },
+    { id: '2', title: 'Claude is logged out', url: '/y/', kind: 'login' },
     { id: '3', title: 'Answered: keep it?', body: 'Latest', url: '/x/#selectedCard=ask%3Ae1', tag: 'ask-e1', kind: 'action' },
     { id: '4', title: 'Hub is down', kind: 'fault' },
   ];
   assert.deepEqual(notifications(queue), [
-    { title: 'Allow Bash?', body: '', url: '/y/', tag: undefined, kind: 'prompt', members: ['2'] },
+    { title: 'Claude is logged out', body: '', url: '/y/', tag: undefined, kind: 'login', members: ['2'] },
     { title: 'Answered: keep it?', body: 'Latest', url: '/x/#selectedCard=ask%3Ae1', tag: 'ask-e1', kind: 'action', members: ['3'] },
     { title: 'Hub is down', body: '', url: '/', tag: undefined, kind: 'fault', members: ['4'] },
   ]);
@@ -104,13 +104,13 @@ test('notifications sends every queued push as itself, the newest of each tag, w
     { id: '1', title: '#624 stalled for 15 minutes', body: 'One', url: '/x/#selectedCard=w%2FA1', tag: 'stalled-w/A1', kind: 'reminder' },
     { id: '2', title: 'T-2 stalled for 15 minutes', body: 'Two', url: '/x/#selectedCard=w%2FT-2', tag: 'stalled-w/T-2', kind: 'reminder' },
     { id: '3', title: 'X idle for 15 minutes', body: 'Nothing closed', url: '/x/', tag: 'idle-x', kind: 'reminder' },
-    { id: '4', title: 'Allow Bash?', url: '/x/', kind: 'prompt' },
+    { id: '4', title: 'Claude is logged out', url: '/x/', kind: 'login' },
     { id: '5', title: 'X idle for 15 minutes', body: '1 task landed: A1', url: '/x/', tag: 'idle-x', kind: 'reminder' },
   ];
   assert.deepEqual(notifications(queue).map((n) => [n.title, n.tag, n.url, n.members]), [
     ['#624 stalled for 15 minutes', 'stalled-w/A1', '/x/#selectedCard=w%2FA1', ['1']],
     ['T-2 stalled for 15 minutes', 'stalled-w/T-2', '/x/#selectedCard=w%2FT-2', ['2']],
-    ['Allow Bash?', undefined, '/x/', ['4']],
+    ['Claude is logged out', undefined, '/x/', ['4']],
     ['X idle for 15 minutes', 'idle-x', '/x/', ['5']],
   ]);
 });

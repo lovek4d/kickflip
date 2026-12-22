@@ -2,10 +2,7 @@
 // board's clone or its session's start is on its way.
 import os from 'node:os';
 import { routeRecord } from './routes.mjs';
-import { readManifest } from './boards.mjs';
-import { actionOf, pending, readPrompts, shown } from './prompts.mjs';
 import { sessionActivity } from './session-activity.mjs';
-import { audit, hubAudit } from '../shared/audit.mjs';
 
 export const STARTING_WAIT = 15 * 60_000;
 // A course (new-course.mjs) runs /teach's research before lesson 1 and its join, so it waits longer.
@@ -26,27 +23,26 @@ function startStep(rec) {
 
 // A starting session's signals (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md),
 // read only while the record is starting orchestrator with its session known and not yet joined: running,
-// liveSessions' Map (null when ps gave no answer); activity, its transcript's last step (session-activity.mjs); prompt,
-// its oldest pending prompt (prompts.mjs). → {running, activity, prompt} | {}
-export function startSignals(rec, { running, store = readPrompts(), home = os.homedir() }) {
+// liveSessions' Map (null when ps gave no answer); activity, its transcript's last step (session-activity.mjs).
+// → {running, activity} | {}
+export function startSignals(rec, { running, home = os.homedir() }) {
   if (!rec.session || rec.joined_at || startStep(rec).step !== 'starting') return {};
-  return { running, activity: sessionActivity(rec.repo, rec.session, { home }), prompt: pending(store).find((p) => p.session === rec.session) || null };
+  return { running, activity: sessionActivity(rec.repo, rec.session, { home }) };
 }
 
-// How long a starting session's transcript may stay quiet, with no prompt waiting on the owner, before its row reads stalled.
+// How long a starting session's transcript may stay quiet before its row reads stalled.
 export const STALL_AFTER = 3 * 60_000;
 
 // A Starting record's state from its signals (startSignals): failed when startFailed says or its session has ended;
-// else, while starting orchestrator, its last activity, the prompt it waits on, or stalled once quiet for STALL_AFTER
-// since its last activity or its session's start, whichever is later.
-// → {failed, error?, ended?, activity?, prompt?, stalled?, quietSince?}
-/** @param {any} rec @param {{running?: Map<string, any> | null, activity?: {at: number, text: string} | null, prompt?: any}} [signals] */
-export function startHealth(rec, { running, activity, prompt } = {}, now = Date.now()) {
+// else, while starting orchestrator, its last activity, and stalled once quiet for STALL_AFTER since its last activity
+// or its session's start, whichever is later.
+// → {failed, error?, ended?, activity?, stalled?, quietSince?}
+/** @param {any} rec @param {{running?: Map<string, any> | null, activity?: {at: number, text: string} | null}} [signals] */
+export function startHealth(rec, { running, activity } = {}, now = Date.now()) {
   if (startFailed(rec, now)) return { failed: true, ...(rec.error ? { error: rec.error } : {}) };
   if (running && rec.session && !running.has(rec.session) && startStep(rec).step === 'starting') {
     return { failed: true, ended: true, error: `Its session ended before it joined the hub${activity ? `; its last step was ${activity.text}` : ''}.` };
   }
-  if (prompt) return { failed: false, ...(activity ? { activity: activity.text } : {}), prompt: shown(prompt) };
   if (!activity) return { failed: false };
   const quietSince = Math.max(activity.at, Date.parse(rec.since || rec.phase_at || rec.asked_at));
   return { failed: false, activity: activity.text, ...(now - quietSince >= STALL_AFTER ? { stalled: true, quietSince: new Date(quietSince).toISOString() } : {}) };
@@ -66,15 +62,4 @@ export function startingBoards(manifest, now = Date.now(), clonePercent = () => 
       askedAt: rec.asked_at || rec.since, failed, ...(error ? { error } : {}), ...health,
     };
   });
-}
-
-// Each prompt a starting session raises goes in the hub's audit log with its tool and input, so the start's
-// BG_SETTINGS can allow it up front next time. input: the PermissionRequest hook's. → the route logged, or null for a
-// session that isn't a start's.
-export function logStartPrompt(input, { manifest = readManifest(), now = new Date() } = {}) {
-  const [route] = Object.entries(manifest.starting || {}).find(([, rec]) => rec.session && rec.session === input.session_id && !rec.joined_at) || [];
-  if (!route) return null;
-  const asked = input.tool_name === 'AskUserQuestion' ? `asked: ${input.tool_input?.questions?.[0]?.question || 'a question'}` : `asked to ${actionOf(input.tool_name, input.tool_input)}`;
-  audit(hubAudit(), { call: 'start-prompt', result: 'asked', reason: `/${route}'s starting session ${asked}.`, inputs: { route, session: input.session_id, tool: input.tool_name, input: input.tool_input } }, { now });
-  return route;
 }

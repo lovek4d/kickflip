@@ -108,11 +108,7 @@
 .hub-view .links { display:block; margin-top:2px; }
 .hub-view .links > span { display:block; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .hub-view .links b { font-weight:600; }
-.hub-view .remembered { padding:0 12px 10px; color:var(--muted); font-size:12px; }
-.hub-view .remembered p { margin:0; }
-.hub-view .remembered ul { margin:4px 0 0; padding-left:18px; }
 .hub-view :is(.hub-modal, .sheet) code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.hub-view .remembered code { white-space:pre-wrap; overflow-wrap:anywhere; }
 
 @media (max-width: 899px) {
   .hub-view main.has-top { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: calc(40px + var(--app-bottom, 0px) + env(safe-area-inset-bottom)); }
@@ -208,18 +204,6 @@
 .hub-view .hold-banner.linked > svg { color: var(--accent); }
 .hub-view .hold-banner.linked b { font-weight: 600; }
 .hub-view .hold-banner.linked > .btn { flex: none; min-width: 32px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-
-/* ui-prompts.js promptStrip: a joined board's prompts, one red pause-banner row each, wrapping its buttons under the
-   words on a phone; an answered row fades and folds away. */
-.hub-view .prompt-strip { list-style: none; margin: 0; padding: 0; }
-.hub-view .prompt-strip .prompt-row { flex-wrap: wrap; overflow: hidden; }
-.hub-view .prompt-row > .prompt-what { flex: 1 1 200px; overflow-wrap: anywhere; }
-.hub-view .prompt-row > .prompt-what b { color: var(--color-danger); font-weight: 600; }
-.hub-view .prompt-row > .prompt-actions { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 6px; }
-.hub-view .prompt-row .btn.deny { color: var(--color-danger); }
-.hub-view .prompt-row code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.hub-view .prompt-row.prompt-answered { animation: prompt-fade .8s ease-in forwards; }
-@keyframes prompt-fade { 0% { opacity: 1; max-height: 400px; } 60% { opacity: 0; max-height: 400px; } 100% { opacity: 0; max-height: 0; min-height: 0; margin: 0; padding-top: 0; padding-bottom: 0; border-width: 0; } }
 
 .hub-view .ub-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .hub-view .ub-label { min-width: 0; }

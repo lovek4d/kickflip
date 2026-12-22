@@ -1,5 +1,7 @@
 # A bell pushes every change on its task, and little else pushes
 
+Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): there is no prompt push.
+
 The owner asked for the bell to be thought through again: "i want it for any thread messages, questions, lane changes,
 action needed, and done. all should use the same push id though so it updates in place instead of spamming with multiple
 updates. but only strictly when bell is on. no other notifications except logged out i think (or explicitly requested

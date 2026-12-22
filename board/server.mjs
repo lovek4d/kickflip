@@ -342,8 +342,7 @@
 // data/try.json is the hub's run state; data/main.json holds main's published install link.
 //   GET  /_claude/events         events not hidden, newest first, each with Claude's reply if written
 //   GET  /_claude/needs          {items: [{kind, text, url}], working, summary, lanes: {review, progress, todo}, building}:
-//                                one item per Needs you line, each pending prompt of this board's session among them
-//                                (../hub/prompts.mjs), the count of events Claude is working on, a one-line
+//                                one item per Needs you line, the count of events Claude is working on, a one-line
 //                                summary, the open cards in each lane, and whether a builder works on a card
 //                                (domain.mjs needsAnswer); the hub badges the site's row and writes its status line with them
 //   GET  /api/stream             server-sent events: `event: change` shortly after a write the server makes or is told of
@@ -416,7 +415,6 @@ import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
-import { pendingFor, shown } from '../hub/prompts.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { CHOICES, FOREVER, durationEnd } from '../hub/duration.mjs';
@@ -670,7 +668,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // change signal its write sends reloads pages from that build
   // (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md).
   // sharedBoard builds the board once per data version and outsideData, read on each call, and every reader of
-  // that pair shares the one build, which none of them changes. The hub's side, the session's prompts and whether it
+  // that pair shares the one build, which none of them changes. The hub's side, whether the session
   // listens, is board()'s to add (withHub).
   let dataVersion = 0;
   const rebuilds = createRebuildStats();
@@ -735,7 +733,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const picks = new Set(cfg.reviewer_picks || []);
     const self = boardAt(here);
     const listen = self ? listenState(self) : 'deaf';
-    const built = withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, prompts: self ? pendingFor(self.route).map(shown) : [], now: now().getTime() });
+    const built = withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, now: now().getTime() });
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
     const links = self ? linksOf(self, { listen }) : null;
     // The board menu's Join in terminal (hub/sessions.mjs joinOf), in the board so the saved copy holds it.

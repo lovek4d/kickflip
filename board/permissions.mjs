@@ -1,8 +1,8 @@
 // A board's session permissions (docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md): a fixed
 // list of switches, each one allow rule that the hub writes into the board folder's .claude/settings.local.json, which
 // Claude Code reads for sessions in that folder alone. The hub keeps every other key and rule there, and switching one
-// off removes only its own rule. The board's data/permission-refusals.json {boardCli: {command, how: 'denied' | 'asked',
-// at}} keeps the latest refused board CLI call (recordRefusal). A switch that needs a release script
+// off removes only its own rule. The board's data/permission-refusals.json {boardCli: {command, at}}
+// keeps the latest refused board CLI call (recordRefusal). A switch that needs a release script
 // (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md) can't be turned on while the board
 // has none: its site has no scripts/release and the repo's HEAD has no .kickflip/release; that switch's rule names the
 // release script the board runs (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
@@ -93,9 +93,8 @@ export function permissionFor(command, site) {
   }) || null;
 }
 
-// A hook's input from the board's session: a PermissionDenied (auto mode refused, how 'denied') or a PermissionRequest
-// (the session asked, how 'asked') for a Bash command. One a switch allows while it is on names that switch, which the
-// hub logs; no switch shows it. A refused call of the board CLI, in any of its forms and inside a compound command too,
+// A PermissionDenied hook's input from the board's session: auto mode refused a Bash command. One a switch allows while
+// it is on names that switch, which the hub logs; no switch shows it. A refused call of the board CLI, in any of its forms and inside a compound command too,
 // is recorded as boardCli, which kickflip doctor reports
 // (docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md). → the switch's id or boardCli, or null
 export async function recordRefusal(folder, site, input, now = new Date()) {
@@ -105,7 +104,7 @@ export async function recordRefusal(folder, site, input, now = new Date()) {
   if (permission && (await readPermissions(folder, site))[permission.id]) return permission.id;
   if (!boardCliCall(command)) return null;
   const refusals = await readRefusals(site);
-  refusals.boardCli = { command, how: input.hook_event_name === 'PermissionDenied' ? 'denied' : 'asked', at: now.toISOString() };
+  refusals.boardCli = { command, at: now.toISOString() };
   await writeJSON(refusalsFile(site), refusals);
   return 'boardCli';
 }

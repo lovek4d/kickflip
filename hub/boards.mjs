@@ -23,7 +23,6 @@ import { SLOWEST_CHECK_MINUTES } from './schedule.mjs';
 import { liveSessions, ps, sessionRecords } from './live.mjs';
 import { withFileLock } from './locks.mjs';
 import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
-import { dropSessionPrompts, readPrompts, savePrompts, withPromptsLock } from './prompts.mjs';
 import { storedPath, relinkCellarNode, nodeBin } from '../bin/install.mjs';
 import { folderOf } from './base-worktree.mjs';
 import { hubService } from '../shared/service.mjs';
@@ -54,7 +53,7 @@ const NO_SINCE = '1970-01-01T00:00:00Z';
 // bin/wait-events.mjs exits on each event and the session relaunches it, so a recent exit still counts as running.
 const RELAUNCH_GRACE = 2 * 60_000;
 // After an exit, a session that went busy since still counts as listening, since it is handling what woke the watcher,
-// for at most this long: a session stuck busy (a permission prompt, a rate limit) must not read listening forever.
+// for at most this long: a session stuck busy (a rate limit) must not read listening forever.
 const BUSY_GRACE = 20 * 60_000;
 // An event waiting this long while the board isn't listening is an outage (checkListening).
 const DEAF_AFTER = 15 * 60_000;
@@ -104,35 +103,18 @@ export async function migrateCellarNode({ link, file = hubService().file } = {})
   return { routes, loginItem };
 }
 
-// Call under the manifest lock. Clear both sessions before publishing an ownership change, even with the hub down.
-export function writeManifest(m) {
-  return withPromptsLock(() => {
-    const sites = [...Object.values(m.sites || {}), ...Object.values(m.closed || {}).map((entry) => entry.site)];
-    for (const site of sites.filter(Boolean)) {
-      if (site.dir) site.dir = storedPath(site.dir);
-      if (Array.isArray(site.cmd)) site.cmd = site.cmd.map((arg) => storedPath(arg));
-      if (site.owner?.repo) site.owner.repo = storedPath(site.owner.repo);
-    }
-    for (const owner of Object.values(m.starting || {})) {
-      if (owner.repo) owner.repo = storedPath(owner.repo);
-    }
-    const previous = readManifest();
-    const owner = (manifest, route) => routeRecord(manifest.sites, route)?.owner || routeRecord(manifest.starting, route);
-    const routes = new Set([...Object.keys(previous.sites || {}), ...Object.keys(m.sites || {}),
-      ...Object.keys(previous.starting || {}), ...Object.keys(m.starting || {})]);
-    const sessions = [];
-    for (const route of routes) {
-      const before = owner(previous, route);
-      const after = owner(m, route);
-      if (before?.session !== after?.session || before?.since !== after?.since) sessions.push(before?.session, after?.session);
-    }
-    if (sessions.some(Boolean)) {
-      const store = readPrompts();
-      dropSessionPrompts(store, sessions);
-      savePrompts(store);
-    }
-    saveJSON(manifestFile(), m);
-  });
+// Call under the manifest lock.
+export async function writeManifest(m) {
+  const sites = [...Object.values(m.sites || {}), ...Object.values(m.closed || {}).map((entry) => entry.site)];
+  for (const site of sites.filter(Boolean)) {
+    if (site.dir) site.dir = storedPath(site.dir);
+    if (Array.isArray(site.cmd)) site.cmd = site.cmd.map((arg) => storedPath(arg));
+    if (site.owner?.repo) site.owner.repo = storedPath(site.owner.repo);
+  }
+  for (const owner of Object.values(m.starting || {})) {
+    if (owner.repo) owner.repo = storedPath(owner.repo);
+  }
+  saveJSON(manifestFile(), m);
 }
 export const prKey = (p) => `${p.repo}#${p.pr}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

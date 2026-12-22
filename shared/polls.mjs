@@ -26,10 +26,9 @@ export const POLLS = Object.freeze([
   // Slack
   { id: 'slack-poll', ...on('quarter', 1), where: 'hub/hub.mjs' },
 
-  // Sessions and prompts
+  // Sessions
   { id: 'reconcile', ...on('quarter', 1), where: 'hub/hub.mjs' },
   { id: 'hung-check', ...on('quarter', 1), where: 'hub/hub.mjs' },
-  { id: 'session-prompts', where: 'hub/prompts.mjs' },
   { id: 'morning-wake', where: 'hub/schedule.mjs' },
   { id: 'watcher-pass', where: 'bin/wait-events.mjs' },
 
@@ -71,7 +70,6 @@ export const POLLS = Object.freeze([
   { id: 'restart-hub-wait', where: 'board/public/view-hub.js' },
   { id: 'stream-reopen', where: 'board/public/shell.js' },
   { id: 'test-run-watch', where: 'board/exit-with-run.mjs' },
-  { id: 'permission-hook-retry', where: 'hub/permission-hook.mjs' },
   { id: 'lock-heartbeat', where: 'hub/locks.mjs' },
   { id: 'down-retry', where: 'board/public/app.js' },
   { id: 'settings-retry', where: 'board/public/settings-answers.js' },

@@ -6,6 +6,7 @@ import { folderOf } from '../hub/base-worktree.mjs';
 import { githubGitArgv, gitReachFault } from '../hub/repos.mjs';
 import { buildsLocally, isBoardSite } from '../hub/boards.mjs';
 import { tokenFile } from '../hub/claude-login.mjs';
+import { newer } from '../hub/upgrade.mjs';
 import { cloneRoot as runningClone, reposDir } from '../shared/repos.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { REVIEW_SKILLS, SKILLS_SOURCE, addCommand, skillsState, updateCommand } from '../shared/skills.mjs';
@@ -26,6 +27,10 @@ const INSTALL = {
 const PUBLIC_REPO = 'cli/cli';
 const REPO_TIMEOUT = 15_000;
 const MIN_NODE = 22;
+// The first Claude Code with permissions.denyInsteadOfPrompting (board/agents.mjs BG_SETTINGS); an older one stops a
+// board session on a dialog nobody sees
+// ([A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)).
+const MIN_CLAUDE = '2.1.319';
 // The prereqs init needs before it installs anything; a yours line among them stops init.
 const REQUIRED = ['git', 'node on Claude’s PATH', 'Node 22+', 'gh', 'gh signed in', 'GitHub clone', 'Claude Code', 'Claude Code signed in', 'git identity'];
 
@@ -95,7 +100,12 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
       reach.status === 0 ? `git reaches ${repo} over https` : `git can’t reach ${repo} over https: ${reach.error}`,
       ghAuth ? 'gh auth refresh -h github.com, then kickflip doctor' : 'check this machine reaches https://github.com, then kickflip doctor');
   } else add('GitHub clone', 'yours', 'needs git', hints.git);
-  const claude = installed('Claude Code', 'claude', ['--version'], 'npm i -g @anthropic-ai/claude-code');
+  const claudeRun = execute('claude', ['--version']);
+  const claude = claudeRun.status === 0;
+  const claudeVersion = (claudeRun.stdout || '').trim().split('\n')[0];
+  if (!claude) add('Claude Code', 'yours', 'not on this session’s PATH', 'npm i -g @anthropic-ai/claude-code');
+  else if (newer(MIN_CLAUDE, claudeVersion.split(' ')[0])) add('Claude Code', 'yours', `${claudeVersion} is older than ${MIN_CLAUDE}, so a board session can stop on a permission prompt nobody sees`, 'claude update');
+  else add('Claude Code', 'ok', claudeVersion);
   const claudeAuth = claude && execute('claude', ['auth', 'status']).status === 0;
   add('Claude Code signed in', claudeAuth ? 'ok' : 'yours', claudeAuth ? 'signed in' : claude ? 'not signed in' : 'needs Claude Code', 'claude auth login');
   // [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
@@ -234,7 +244,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
     let refused;
     try { refused = JSON.parse(fs.readFileSync(path.join(site.dir, 'data', 'permission-refusals.json'), 'utf8')).boardCli; } catch {}
     if (!refused) continue;
-    add(`/${route} board CLI`, 'yours', `auto mode ${refused.how === 'asked' ? 'asked about' : 'refused'} ${refused.command} at ${refused.at}${cliAllowed ? `, with ${BOARD_CLI_RULE} allowed in settings.json` : `; settings.json doesn’t allow ${BOARD_CLI_RULE}`}`,
+    add(`/${route} board CLI`, 'yours', `auto mode refused ${refused.command} at ${refused.at}${cliAllowed ? `, with ${BOARD_CLI_RULE} allowed in settings.json` : `; settings.json doesn’t allow ${BOARD_CLI_RULE}`}`,
       `${cliAllowed ? 'call it as one kickflip board --site <route> command, with no script around it' : `allow ${BOARD_CLI_RULE} in ${quote(settingsFile)} if you choose to`}; docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md`);
   }
   // Each board repo the hub fetches (hub/try.mjs fetchTryBranches, which skips a local board), through git's own credential as the hub's fetch

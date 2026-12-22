@@ -526,7 +526,7 @@ test("a device that loses its push subscription tells the hub, which forgets it;
   assert.equal(store.has('kickflip.push.endpoint'), false);
 });
 
-test('the hub page shows Health, each integration, and the remembered rules of each session without a board, escaped and read-only', async () => {
+test('the hub page shows Health and each integration, escaped', async () => {
   const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
@@ -537,14 +537,12 @@ test('the hub page shows Health, each integration, and the remembered rules of e
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(), $: (s) => root.querySelector(s), atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: { openSettings: (...args) => opened.push(args) }, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, ago: (iso) => (Date.now() - Date.parse(iso) > 3600_000 ? '2h ago' : '5m ago') },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
     HubKit: kit((opts) => { live = opts; }, () => { loads += 1; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   root.innerHTML = '<main><div class="hub-status"></div><section class="hub-settings"></section><div class="hub-foot"></div></main>';
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
-  const sessions = [{ session: 's-alone', rules: ['Bash(echo "<img>")', 'Write(//r/a)', 'WebFetch(domain:docs.x.dev)'] }, { session: 's-other', rules: ['WebSearch'] }];
   const integrations = [
     { id: 'github', name: 'GitHub', ready: false, missing: "gh isn't logged in <img>", fix: { command: 'gh auth login <img>' }, waits: 'GitHub polling and PR reports wait on this.' },
     { id: 'codex', name: 'Codex', ready: true, detail: 'Installed and logged in <img>' },
@@ -560,7 +558,7 @@ test('the hub page shows Health, each integration, and the remembered rules of e
       usage: { claude: { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null }, codex: null } },
     rows: [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'beta', title: 'Beta', state: 'up' }], code: { running: 'abc', onDisk: 'abc' },
   });
-  live.paint({ ...data, version: '0.4.2', remembered: sessions });
+  live.paint({ ...data, version: '0.4.2' });
   assert.equal(root.querySelector('.hub-foot footer .version').textContent, '0.4.2');
   assert.equal(root.querySelector('.hub-foot footer a[href="https://kickflip.sh"]').textContent, 'kickflip.sh');
   // Keep awake is a toggle row in Health under the machine row, and the Hub row no longer says Keeping awake.
@@ -574,10 +572,10 @@ test('the hub page shows Health, each integration, and the remembered rules of e
   live.paint({ ...data, awake: { on: false, unsupported: 'macOS only · this host runs Linux' } });
   assert.equal(root.querySelector('input[name="keep_awake"]'), null);
   assert.match(root.querySelector('#keep-awake').textContent, /macOS only · this host runs Linux/);
-  live.paint({ ...data, version: '0.4.2', remembered: sessions });
+  live.paint({ ...data, version: '0.4.2' });
   const labels = root.querySelectorAll('.hub-status .label').map((el) => el.textContent);
   assert.equal(data.integrations, integrations);
-  assert.deepEqual(labels, ['Usage', 'Board defaults', 'Autonomous', 'Capacity', 'Priority', 'Health', 'Integrations', 'Sessions without a board']);
+  assert.deepEqual(labels, ['Usage', 'Board defaults', 'Autonomous', 'Capacity', 'Priority', 'Health', 'Integrations']);
   const label = root.querySelectorAll('.label').find((el) => el.textContent === 'Integrations');
   const group = label.nextSibling;
   assert.deepEqual(group.querySelectorAll('.title').map((el) => el.textContent), ['GitHub', 'Codex', 'Linear', 'Slack', 'Tailnet', 'Notifications']);
@@ -625,15 +623,6 @@ test('the hub page shows Health, each integration, and the remembered rules of e
   assert.match(root.querySelector('.usage').textContent, /Claude.*5-hour.*42%/);
   assert.equal(root.querySelector('.usage').querySelectorAll('details, dialog').length, 0);
   assert.ok(root.querySelector('.usage [aria-label="Codex share"]').querySelectorAll('button').every((el) => el.hasAttribute('disabled')));
-  const lists = root.querySelectorAll('.remembered');
-  assert.equal(lists.length, 2);
-  assert.match(lists[0].textContent, /Always allow · session s-alone/);
-  assert.deepEqual(lists[0].querySelectorAll('li code').map((el) => el.textContent), sessions[0].rules);
-  assert.equal(lists[0].querySelectorAll('a, button, input').length, 0);
-  assert.equal(lists[0].querySelector('img'), null);
-  assert.match(lists[1].textContent, /s-other.*WebSearch/);
-  live.paint({ ...data, remembered: [] });
-  assert.equal(root.querySelector('.remembered'), null);
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: while GitHub's limit holds, the row is red,
   // rate limited with its reset and the waits line, and no fix.
   live.paint({ ...data, version: '0.4.2', integrations: [{ ...integrations[0], fix: undefined, limited: true, missing: 'resets at 3:12pm' }, ...integrations.slice(1)] });
@@ -664,7 +653,6 @@ test("the hub's runs-older-code notice jumps to Restart hub, which confirms, wai
     fetch: (url, init = {}) => { requests.push([url, init.method || 'GET', init.body]); return new Promise((resolve) => answers.push(resolve)); },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
     HubKit: kit((opts) => { live = opts; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
@@ -746,7 +734,6 @@ test("the hub page's Usage card opens Codex's block with Codex share, bars under
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
     fetch: async (url, opts) => {
       posts.push({ url, opts });
       return { ok: !refused, json: async () => refused ? { error: 'codex-share takes auto, always, or off' } : hub(opts.body.get('value')) };
@@ -828,7 +815,6 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
     BoardDialogs: { choose: async (...args) => { chosen.push(args); return 'now'; } },
     fetch: async (url, opts) => {
       if (url.startsWith('/_hub/api/issue-backlog')) return { ok: true, json: async () => ({ backlog: { count: 3, more: false, boards: ['shop'] } }) };
@@ -971,7 +957,6 @@ test("the hub page leads with a banner while the hub is paused, and its Resume e
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: (el, site, ctx) => { settingsCtx = ctx; return { B: { takeSettings: () => settingsTaken++ }, mount() {}, unmount() {} }; } },
     BoardUI: { ...BOARD_UI },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
     fetch: async (url, opts) => { posts.push({ url, opts }); return { ok: true, json: async () => ({}) }; },
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'hub-kit.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
@@ -1015,7 +1000,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
     URLSearchParams, document, navigator: {}, FormData: class { *[Symbol.iterator]() {} },
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), toast: (text) => toasts.push(text), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
-    BoardUI: { ...BOARD_UI }, PromptAnswers: { wire: () => ({ shows: () => true }) },
+    BoardUI: { ...BOARD_UI },
     fetch: async (url, opts) => {
       posts.push([url, opts.method, opts.body.toString()]);
       if (url.endsWith('/pause-at')) choice.pauseAt = Number(opts.body.get('value'));
@@ -1062,7 +1047,6 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
     fetch: (url, init = {}) => { requests.push([url, init.method || 'GET', init.body]); return new Promise((resolve) => answers.push(resolve)); },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
     HubKit: kit((opts) => { live = opts; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
@@ -1151,7 +1135,6 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
       },
       HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
       BoardUI: { ...BOARD_UI },
-      PromptAnswers: { wire: () => ({ shows: () => true }) },
       HubKit: kit((opts) => { page.live = opts; }),
     });
     for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
@@ -1222,7 +1205,7 @@ test("the pull's state is the hub's: a page opened mid-pull, or after a failed o
 
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
 // docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md
-test("the hub page's New strip sits at the top under the prompts waiting on the owner, drawn by the board's own New strip under a New head, absent while empty, and no site is listed", () => {
+test("the hub page's New strip sits at the top, drawn by the board's own New strip under a New head, absent while empty, and no site is listed", () => {
   const document = { documentElement: { dataset: {} } };
   const { Element } = miniDom(class {}, document);
   const root = new Element('div');
@@ -1232,8 +1215,7 @@ test("the hub page's New strip sits at the top under the prompts waiting on the 
     navigator: {}, localStorage: { getItem: () => null },
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (r, site, run) => run({ ...HUB_PAGE(), $: (s) => r.querySelector(s), alive: () => true, atUnmount() {}, on() {} }) },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
-    BoardUI: { ...BOARD_UI, promptItem: (p) => `<li>${p.id}</li>`, newStrip: (entries, opts) => { strips.push({ entries, opts }); return `<i class="strip">${entries.length}</i>`; } },
-    PromptAnswers: { wire: () => ({ shows: () => true, state: () => ({}) }) },
+    BoardUI: { ...BOARD_UI, newStrip: (entries, opts) => { strips.push({ entries, opts }); return `<i class="strip">${entries.length}</i>`; } },
     HubKit: kit((opts) => { live = opts; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
@@ -1251,8 +1233,7 @@ test("the hub page's New strip sits at the top under the prompts waiting on the 
   // The page's top-level parts that the order cares about, in drawn order.
   const order = () => {
     const parent = root.querySelector('.hub-status');
-    const needs = root.querySelector('section.waiting');
-    return parent.children.filter((el) => el === section() || el === needs || el.tagName === 'H2').map((el) => (el === section() ? 'New' : el === needs ? 'Action needed' : el.textContent));
+    return parent.children.filter((el) => el === section() || el.tagName === 'H2').map((el) => (el === section() ? 'New' : el.textContent));
   };
   const page = () => root.querySelector('.hub-status');
   live.paint({ ...view([row]), version: '1' });
@@ -1262,9 +1243,6 @@ test("the hub page's New strip sits at the top under the prompts waiting on the 
   assert.equal(page().querySelector('a[href="/alpha/"]'), null);
   assert.deepEqual(plain(strips.at(-1).entries), [{ id: 'r1', routed: row }]);
   assert.equal(strips.at(-1).opts.label, 'New');
-  const waiting = { ...view([row]), prompts: [{ id: 'p1', session: 's', tool: 'Bash', at: now.toISOString() }], version: '1' };
-  live.paint(waiting);
-  assert.deepEqual(order().slice(0, 3), ['Action needed', 'New', 'Health'], 'the prompts waiting on the owner sit above New');
   live.paint({ ...view([], []), version: '1' });
   assert.equal(section(), null, 'no New box while nothing is in it');
   assert.deepEqual(order().filter((h) => h === 'New' || h === 'Health'), ['Health']);
@@ -1297,7 +1275,6 @@ test("the hub page's New task box sends through the page's outbox: its row leads
     },
     HubSettings: { create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, sendWithin: (send) => send(new AbortController().signal), newStrip: (entries) => { strips.push(entries); return ''; } },
-    PromptAnswers: { wire: () => ({ shows: () => true }) },
     HubKit: kit((opts) => { live = opts; }, () => { loads += 1; }),
   });
   for (const file of ['ui-sidebar.js', 'ui-hub.js', 'view-hub.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);

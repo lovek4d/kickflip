@@ -1,5 +1,7 @@
 # One Action needed count, and a lane's mark is its lane's colour
 
+Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): the count holds no pending prompts, since there are none.
+
 The sidebar said "N need you", "doing" and "review" where the lanes say Action needed, In Progress and In Review, and
 its "need you" counted open questions while the pane's Action needed left them out, so the two read different numbers
 for one board. The pane headed the In Progress lane "Building", and coloured each lane's mark by the highest colour among

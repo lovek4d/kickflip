@@ -26,7 +26,7 @@ const releaseScriptIn = (folder) => {
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'release script');
 };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const bash = (command, event = 'PermissionDenied') => ({ hook_event_name: event, tool_name: 'Bash', tool_input: { command } });
+const bash = (command) => ({ hook_event_name: 'PermissionDenied', tool_name: 'Bash', tool_input: { command } });
 
 test('the switches are the fixed list, each naming the rule it writes', () => {
   assert.deepEqual(PERMISSIONS.map((p) => [p.name, p.rule]), [
@@ -101,7 +101,6 @@ test('a refusal of a command its switch allows names that switch only while it i
     assert.equal(await recordRefusal(folder, site, bash('npm publish')), null);
     assert.equal(await recordRefusal(folder, site, { tool_name: 'Edit', tool_input: { file_path: '/x' } }), null);
     assert.equal(await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.0 abc')), 'runRelease');
-    assert.equal(await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.1 abc', 'PermissionRequest')), 'runRelease');
     assert.equal(fs.existsSync(path.join(site, 'data', 'permission-refusals.json')), false);
     const view = await permissionsView(folder, site);
     assert.equal(view.file, settingsFile(folder));
@@ -121,7 +120,7 @@ test('a refused board CLI call is recorded as boardCli, a compound command holdi
   try {
     const at = new Date('2026-12-05T00:00:00Z');
     assert.equal(await recordRefusal(folder, site, bash('kickflip board --site shop item split shop/T-1 --into "a|a.md"'), at), 'boardCli');
-    assert.deepEqual(read(path.join(site, 'data', 'permission-refusals.json')).boardCli, { command: 'kickflip board --site shop item split shop/T-1 --into "a|a.md"', how: 'denied', at: at.toISOString() });
+    assert.deepEqual(read(path.join(site, 'data', 'permission-refusals.json')).boardCli, { command: 'kickflip board --site shop item split shop/T-1 --into "a|a.md"', at: at.toISOString() });
     assert.equal(await recordRefusal(folder, site, bash('d=$(mktemp -d); kickflip board --site shop item add shop --ask x'), at), 'boardCli');
     assert.equal(await recordRefusal(folder, site, bash('node board/bin/board.mjs --site shop item add shop --ask x'), at), 'boardCli', 'the old forms are board CLI calls too');
     assert.equal(await recordRefusal(folder, site, bash('echo kickflip board'), at), null);

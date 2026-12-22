@@ -1,5 +1,7 @@
 # A starting board shows its session's liveness, activity and prompt
 
+Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): a starting session raises no prompt, so its row shows none and none is logged.
+
 This extends [a new board shows its start steps and live clone progress](2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md), whose starting orchestrator step only pulsed with its seconds from the clone's end until the join. Only `claude --bg` failing, or the 15-minute limit, turned the row failed. A session that died at second 20 still pulsed for 15 minutes, and one waiting on a permission prompt said nothing on its row. Before it joins, a session owns no board, so its prompt sat only on the hub page, labelled by folder. The owner found one stalled start that way: the new session's `tailscale serve` had failed, and it was waiting for permission to run `kickflip doctor`.
 
 ## What the row reads

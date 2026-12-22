@@ -228,7 +228,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 /* A script offer (ui-threads.js scriptCard; docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md):
    Run fills while held (app-threads.js), and only a full hold sends it. */
 .script-offer { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.script-offer.waiting { border-color: color-mix(in srgb, var(--color-notice) 60%, var(--line)); }
+.script-offer.waiting { margin-bottom: 12px; border-color: color-mix(in srgb, var(--color-notice) 60%, var(--line)); }
 .script-offer.failed { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--line)); }
 .script-warn { font-weight: 600; font-size: 13px; color: var(--color-notice); }
 .script-pre { margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }

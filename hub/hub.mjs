@@ -18,7 +18,7 @@
 //                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the owner session's {window, percent, at, tone} or null, pause the usage gate with machine {busy} (home.mjs sidebarPause) and a held board's sub already reading paused (heldSite); each site's row from its GET /_claude/needs
 //                     (home.mjs; docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md)
 //                     starting lists New boards still cloning, with a running clone's percent, and courses, each with
-//                     its start step and, while starting, its session's last activity, its pending prompt and whether it stalled (starting-boards.mjs startHealth)
+//                     its start step and, while starting, its session's last activity and whether it stalled (starting-boards.mjs startHealth)
 //                     usage: {claude, codex}, each null when hidden, else {at, five_hour, seven_day}; windows are
 //                     null without a reading, else {used_percentage, resets_at, state: live|reset|stale} (usage.mjs).
 //                     Reset windows read 0%; stale means older than that window. Codex scans cache for 60 seconds.
@@ -162,19 +162,10 @@
 //                     409 when none runs (try.mjs kill)
 //   /_hub/pull        POST {route}, loopback only: Main's refresh icon on a local board. Fast-forwards the board's
 //                     branch from origin now and rebuilds Main when that brought commits → {commits, error?} (try.mjs)
-//   /_hub/prompts     POST a PermissionRequest hook's input (permission-hook.mjs) → {id, deadline}: a pending prompt in
-//                     prompts.json, answered on its board's strip or the hub page, with a push
-//                     (docs/adr/2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md), or {state: 'answered', answer}
-//                     with allow when the session has a remembered exact match, with no pending prompt or push
-//   /_hub/prompts/<id>/wait?ms=N  GET, the hook's poll, held up to N ms (at most prompts.mjs POLL_MS) →
-//                     {state: 'pending'} or {state: 'answered', answer}, which removes the prompt; 404 once it's gone
-//   /_hub/prompts/<id>/answer  POST the owner's {choice: allow | always | deny, answers?} from a page → {ok};
-//                     404 when gone, 409 when already answered, 400 {error} for a choice that doesn't fit
-//   /_hub/prompts/<id> DELETE, the hook giving up at its deadline
 //   /_hub/permission-denied  POST a PermissionDenied hook's input (permission-denied-hook.mjs) → {noted, card}: noted
 //                     the board permission switch whose rule allows the refused command while on (logged), boardCli for a
 //                     board CLI call, or null; card the card whose thread took the denial's red line, or null
-//                     (board/denials.mjs noteDenial). A PermissionRequest for a switch's command is logged the same way
+//                     (board/denials.mjs noteDenial)
 // Every request and upgrade first passes the owner gate (board/on-host.mjs ownerGate): anyone but the host, a direct
 // loopback caller or a device signed in to Tailscale as the host's user gets front-door.mjs's refusal, the same on
 // every path (docs/adr/2026-11-04-2156-the-whole-hub-answers-only-the-owner.md). Nothing is shared with anyone else
@@ -216,7 +207,7 @@
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md): a board none listens on gets an
 // orchestrator once a wait needs one, a deaf session is stopped first, an orchestrator idle past its prompt cache is
 // stopped, and one that doesn't come back is recorded lost; restarts of a deaf session and of a board server up but not
-// answering are logged to auto-restarts.jsonl. It also drops pending prompts whose hook has gone (prompts.mjs expired).
+// answering are logged to auto-restarts.jsonl.
 // It runs caffeinate -s while Keep awake is on; one a stopped hub left, the next takes over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
 // It keeps machine-state.json, a load and memory sample a minute over 24 hours, and holds new builds and landers while the Mac is busy
@@ -228,7 +219,7 @@
 // card's board first and refreshes its Main at once (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // Try worktrees live in ~/.claude/kickflip/try/<route>-main; board data/try.json and data/try/*.log record runs.
 // State lives in ~/.claude/kickflip: manifest.json, logs/<route>.log, run/<route>.pid, github-state.json, wake-state.json,
-// deaf-state.json, link-faults.json, main-ci.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts-<day>.jsonl, prompts.json, secrets.json,
+// deaf-state.json, link-faults.json, main-ci.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts-<day>.jsonl, secrets.json,
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
 // (router.mjs drainRoutes; docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md) and Haiku
 // answers each ask every board passed (router.mjs answerUnplaced), and
@@ -245,11 +236,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
-import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications, deliver } from './push.mjs';
+import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
 import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
-import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedWithoutBoard } from './prompts.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
 import { hubView, nextStamp, settingsView } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
@@ -269,7 +259,7 @@ import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './r
 import { siteIcon } from './icons.mjs';
 import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, heldSite, listenSince, sidebarPause } from './home.mjs';
 import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mjs';
-import { logStartPrompt, startSignals, startingBoards } from './starting-boards.mjs';
+import { startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
 import { mainRedRoutes } from './main-ci.mjs';
@@ -360,12 +350,10 @@ function browserOf(ua = '') {
 // The hub's paths a browser reads with no cookie (startHub needOf 'open'), beside /_hub/icon-*.png and /_hub/app/.
 const OPEN_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/favicon.ico', '/_hub/kickflip.png', '/_hub/hub.css', '/_hub/colors.css']);
 // The hub's paths a process on this host calls with no cookie (needOf 'agent'), [method, path]: builds, serves and pulls
-// (board.mjs build, a board server's Serve and Main refresh), the permission hooks' prompts, the CLI's poll, status and
-// board rename and restart, and push.mjs's needs. A prompt's answer is the owner's.
+// (board.mjs build, a board server's Serve and Main refresh), the PermissionDenied hook's denials, the CLI's poll, status
+// and board rename and restart, and push.mjs's needs.
 const AGENT_PATHS = [
-  ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|prompts|permission-denied|mcp)$/],
-  ['GET', /^\/_hub\/prompts\/[\w-]+\/wait$/],
-  ['DELETE', /^\/_hub\/prompts\/[\w-]+$/],
+  ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|permission-denied|mcp)$/],
   ['GET', /^\/_hub\/(status|needs)\.json$/],
 ];
 
@@ -894,39 +882,17 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   await initializeTries(loadManifest());
 
-  // ---------- pending prompts ----------
-  const STARTED_AT = clock();
-  // id → the resolvers of the hook's poll held open on it.
-  const promptWaiters = new Map();
-  function promptChanged(route) {
-    if (route) { needsCache.delete(route); stream.changed(route); }
-    stream.refresh();
-  }
-  async function prunePrompts() {
-    const { gone, rulesChanged } = await updatePrompts((store) => {
-      const gone = expired(store, { now: clock(), aliveSince: STARTED_AT });
-      const rulesChanged = pruneRemembered(store, promptContext());
-      for (const r of gone) delete store.prompts[r.id];
-      return { gone, rulesChanged };
-    });
-    for (const r of gone) promptChanged(r.route);
-    if (rulesChanged) stream.refresh();
-    if (gone.length) log(`prompts: dropped ${gone.map((r) => r.id).join(', ')}, whose hook went away`);
-  }
-
-  const promptContext = () => ({ running: liveSessions(), boards: listBoards(loadManifest()) });
-
+  // ---------- denied calls ----------
   const sessionBoard = (input) => listBoards(loadManifest()).find((b) => b.owner?.session && b.owner.session === input.session_id);
-  // A session's PermissionDenied or PermissionRequest hook input for a command that one of its board's permission
-  // switches allows while on is logged here, and one for a board CLI call becomes a boardCli note that kickflip doctor
-  // reports (board/permissions.mjs recordRefusal). A failure to write the note is logged; the prompt goes on.
-  // → the switch noted, or null
+  // A session's PermissionDenied hook input for a command that one of its board's permission switches allows while on is
+  // logged here, and one for a board CLI call becomes a boardCli note that kickflip doctor reports
+  // (board/permissions.mjs recordRefusal). A failure to write the note is logged. → the switch noted, or null
   async function noteRefusal(input) {
     const board = sessionBoard(input);
     if (!board) return null;
     try {
       const noted = await recordRefusal(boardRepo(board.route).repo, board.dir, input);
-      if (noted) log(`permissions: /${board.route} was still ${input.hook_event_name === 'PermissionDenied' ? 'refused' : 'asked about'} ${input.tool_input.command}`);
+      if (noted) log(`permissions: /${board.route} was still refused ${input.tool_input.command}`);
       return noted;
     } catch (e) { log(`permissions: could not note /${board.route}'s refusal: ${e.message}`); return null; }
   }
@@ -993,7 +959,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       runWakes(),
       awake.apply(),
       upgrade.tick(),
-      prunePrompts().catch((e) => log('prompt expiry failed:', e.message)).finally(runSessionCheck),
+      runSessionCheck(),
     ]));
   }
 
@@ -1119,9 +1085,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       return [r.route, held.needs];
     }));
   }
-  // A site whose answer is unknown adds nothing. A board's pending prompts are in its count already, so only the rest
-  // add here, the ones the hub page lists.
-  const badgeTotal = (waiting) => [...waiting.values()].reduce((n, w) => n + (w?.count || 0), 0) + pendingFor(null).length;
+  // A site whose answer is unknown adds nothing.
+  const badgeTotal = (waiting) => [...waiting.values()].reduce((n, w) => n + (w?.count || 0), 0);
 
   // ---------- sidebar ----------
   // When the owner asked to resume each course's session that isn't running yet, by route.
@@ -1163,8 +1128,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const { links, listens, heardSince, running } = boardLinks(boards);
     const code = hubCodeState();
     const contexts = new Map(boards.map((b) => [b.route, contextReading(b.owner?.session)]).filter(([, reading]) => reading));
-    const store = readPrompts();
-    const starting = startingBoards(manifest, now.getTime(), clonePercent, (rec) => startSignals(rec, { running, store }));
+    const starting = startingBoards(manifest, now.getTime(), clonePercent, (rec) => startSignals(rec, { running }));
     // A board under Pause board carries its own gate as pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
     const pausedBoards = new Map(boards.filter((b) => boardPausedUntil(b.dir)).map((b) => [b.route, readUsageGate({ dir: b.dir })]));
     const gate = readUsageGate();
@@ -1300,7 +1264,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   async function hubData(req) {
     const stamp = nextStamp();
-    await prunePrompts();
     const now = new Date();
     const { data, rows, code } = await sidebarState();
     return {
@@ -1310,9 +1273,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), landTests: readLandTests(), testMinutes: readTestMinutes(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
         routed: await routedRows({ manifest: loadManifest() }),
       }),
-      prompts: pendingFor(null).map(shown),
       login: loginView(),
-      remembered: rememberedWithoutBoard(),
       drafts: await readDrafts(HOME),
     };
   }
@@ -1768,97 +1729,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const body = await readJSONBody(req);
       return sendJSON(200, await runPoll({ flush: body.flush !== false }));
     }
-    if (p === '/_hub/prompts' && req.method === 'POST') {
-      let input;
-      try { input = await readJSONBody(req, 8 * 1024 * 1024); } catch (e) { if (e.status) throw e; return sendJSON(400, { error: 'Send the hook input as JSON.' }); }
-      if (!input?.tool_name || (input.hook_event_name && input.hook_event_name !== 'PermissionRequest')) return sendJSON(400, { error: 'Send a PermissionRequest hook input.' });
-      const { answer, rec } = await updatePrompts((store) => {
-        const context = promptContext();
-        const board = context.boards.find((b) => b.owner?.session && b.owner.session === input.session_id) || null;
-        if (pruneRemembered(store, context)) stream.refresh();
-        const answer = rememberedAnswer(store, input);
-        if (answer) return { answer };
-        const rec = promptRecord(input, { board, live: context.running?.get(input.session_id) });
-        store.prompts[rec.id] = rec;
-        return { rec };
-      });
-      if (answer) return sendJSON(200, { state: 'answered', answer });
-      promptChanged(rec.route);
-      if (!rec.route) logStartPrompt(input);
-      await noteRefusal(input);
-      log(`prompt ${rec.id}: ${rec.route ? `/${rec.route}` : rec.cwd} ${rec.tool}${rec.action ? ` (${rec.action})` : ''}`);
-      track(deliver(pushOf(rec), { kind: 'prompt' }).catch((e) => log(`prompt ${rec.id}: push failed: ${e.message}`)));
-      return sendJSON(200, { id: rec.id, deadline: rec.deadline });
-    }
     if (p === '/_hub/permission-denied' && req.method === 'POST') {
       let input;
       try { input = await readJSONBody(req, 8 * 1024 * 1024); } catch (e) { if (e.status) throw e; return sendJSON(400, { error: 'Send the hook input as JSON.' }); }
       if (input?.hook_event_name !== 'PermissionDenied') return sendJSON(400, { error: 'Send a PermissionDenied hook input.' });
       return sendJSON(200, { noted: await noteRefusal(input), card: await noteSessionDenial(input) });
-    }
-    const prompt = /^\/_hub\/prompts\/([\w-]+)(\/wait|\/answer)?$/.exec(p);
-    if (prompt) return promptRoute(req, res, { id: prompt[1], op: prompt[2]?.slice(1) || null, url, sendJSON });
-    return false;
-  }
-
-  async function promptRoute(req, res, { id, op, url, sendJSON }) {
-    if (op === 'wait' && req.method === 'GET') {
-      const seen = () => updatePrompts((store) => {
-        const rec = routeRecord(store.prompts, id);
-        if (rec?.answer) delete store.prompts[id];
-        else if (rec) rec.seen = new Date().toISOString();
-        return rec;
-      });
-      const take = (rec) => {
-        promptChanged(rec.route);
-        return sendJSON(200, { state: 'answered', answer: rec.answer });
-      };
-      const rec = await seen();
-      if (!rec) return sendJSON(404, { state: 'gone' });
-      if (rec.answer) return take(rec);
-      const ms = Math.max(0, Math.min(Number(url.searchParams.get('ms')) || POLL_MS, POLL_MS));
-      await new Promise((resolve) => {
-        const set = promptWaiters.get(id) || new Set();
-        promptWaiters.set(id, set);
-        const done = () => { clearTimeout(timer); set.delete(done); if (!set.size && promptWaiters.get(id) === set) promptWaiters.delete(id); resolve(); };
-        const timer = setTimeout(done, ms);
-        set.add(done);
-        res.on('close', done);
-      });
-      if (res.writableEnded || res.destroyed) return;
-      const now = await seen();
-      if (!now) return sendJSON(404, { state: 'gone' });
-      return now.answer ? take(now) : sendJSON(200, { state: 'pending' });
-    }
-    if (op === 'answer' && req.method === 'POST') {
-      const body = await readJSONBody(req);
-      const result = await updatePrompts((store) => {
-        const rec = routeRecord(store.prompts, id);
-        if (!rec) return { status: 404, error: 'That prompt has expired.' };
-        if (rec.answer) return { status: 409, error: 'That prompt was already answered.' };
-        const { answer, error } = answerOf(rec, body);
-        if (error) return { status: 400, error };
-        rec.answer = answer;
-        const context = promptContext();
-        pruneRemembered(store, context);
-        rememberRules(store, rec, context);
-        return { rec, answer };
-      });
-      if (result.error) return sendJSON(result.status, { error: result.error });
-      const { rec, answer } = result;
-      log(`prompt ${id}: ${answer.choice}`);
-      for (const done of [...(promptWaiters.get(id) || [])]) done();
-      promptChanged(rec.route);
-      return sendJSON(200, { ok: true });
-    }
-    if (op === null && req.method === 'DELETE') {
-      const rec = await updatePrompts((store) => {
-        const rec = routeRecord(store.prompts, id);
-        delete store.prompts[id];
-        return rec;
-      });
-      if (rec) { promptChanged(rec.route); log(`prompt ${id}: its hook gave up`); }
-      return sendJSON(200, { ok: true });
     }
     return false;
   }

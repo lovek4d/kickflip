@@ -46,7 +46,6 @@ test('Show PIN opens Sign in a device on the PIN and the address, drains to oran
     BoardDrafts: { create: () => ({ take() {} }) }, BoardView: { page: (el, site, run) => run(B(el)) },
     HubSettings: { markup: () => '<button type="button" class="btn" data-pin-open>Show PIN</button>', create: () => ({ B: {}, mount() {}, unmount() {} }) },
     BoardUI: { ...BOARD_UI, header: ({ navAfter }) => `<header class="top"><nav class="nav">${navAfter}</nav></header>` },
-    PromptAnswers: { wire: () => ({}) },
     HubKit: { holdUntilLive() {}, forms() {}, answers: () => ({}), live: () => () => {} },
     fetch: async (url, opts = {}) => {
       calls.push([opts.method || 'GET', url, Boolean(opts.keepalive)]);

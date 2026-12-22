@@ -678,7 +678,6 @@ window.BoardView = (function () {
   ${searchBar}
   <section id="setup" class="setup" aria-live="polite" hidden></section>
   <section id="pauseBanner" class="hub-view" hidden></section>
-  <section id="promptStrip" class="hub-view" aria-label="Prompts waiting on you" hidden></section>
   <section id="linkedBanner" class="hub-view" hidden></section>
   <section id="tagBanner" class="hub-view" hidden></section>
   <section id="filterBanner" class="hub-view" hidden></section>

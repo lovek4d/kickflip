@@ -12,7 +12,7 @@ import { ORCHESTRATOR, asActor } from './actor.mjs';
 import { topicAfter, unansweredTopic } from './topic.mjs';
 import { buildBoard, withHub as hubOf, footerOf } from './domain.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
-// withHub's JSDoc names only now and prompts of its options.
+// withHub's JSDoc names only now of its options.
 const withHub = (built, /** @type {any} */ hub) => hubOf(built, hub);
 
 const topicFile = () => site('orch', 'data', 'topic.json');

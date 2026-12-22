@@ -56,7 +56,7 @@ test('showing only some boxes unchecks every other; only cards matching a shown 
   assert.equal(shown(filterOnly(['ready'])), 'RS', 'In Progress, In Review and Done cards hide');
 });
 
-test("the counts are each box's matches across the cards, but Action needed is the board's own, which adds prompts and held reviews", () => {
+test("the counts are each box's matches across the cards, but Action needed is the board's own, which adds held reviews", () => {
   assert.deepEqual({ ...filterCounts({ actionNeeded: 5 }, CARDS) }, { ready: 2, action: 5, questions: 3, blocked: 1 });
   const tapped = card('T', { lane: 'review', action: null, resolved: { kind: 'merge' } });
   assert.equal(filterCounts({ actionNeeded: 5 }, [...CARDS, tapped]).action, 4, "a tap still sending counts out before the board's next count");

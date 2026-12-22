@@ -26,7 +26,6 @@ const { BG_SETTINGS } = await import('../board/agents.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 // A board's orchestrator gets its board's MCP tools, through the hub on the port the CLI runs with (cli's env).
 const tools = (route) => mcpArgs(route, 'orchestrator', 1);
-const { WAIT_MS } = await import('./prompts.mjs');
 
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const write = (file, v) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v)); };
@@ -149,7 +148,7 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
       fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([command, ...argv]) + '\\n');
       if (!['git', 'node', 'gh', 'claude', 'tailscale', ...(process.platform === 'darwin' ? ['launchctl'] : ['systemctl', 'loginctl'])].includes(command)) throw new Error('unexpected command: ' + command);
       if (!${healthy}) return { status: 1, stdout: '', stderr: 'unavailable' };
-      let stdout = command === 'node' ? 'v24.0.0' : command + ' version';
+      let stdout = { node: 'v24.0.0', claude: '2.1.319 (Claude Code)' }[command] ?? command + ' version';
       if (command === 'launchctl') stdout = 'state = running';
       // A booted-out login item is gone from launchd until bootstrap loads it again (install polls for that).
       if (command === 'launchctl' && argv[0] === 'bootout') bootedOut = true;
@@ -260,14 +259,10 @@ test('start runs claude --bg in the folder, in auto mode with isolation off, and
   assert.deepEqual(call.argv, ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus', `/kickflip board 'Shop' Pick up INT-9\n${STARTED_LINE}`]);
   const settings = JSON.parse(BG_SETTINGS);
   assert.deepEqual(Object.keys(settings), ['worktree', 'permissions', 'hooks']);
-  assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PermissionRequest', 'PermissionDenied', 'Stop']]);
+  assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PermissionDenied', 'Stop']]);
   const [{ matcher: deniedMatcher, hooks: [denied, ...moreDenied] }] = settings.hooks.PermissionDenied;
   assert.deepEqual([deniedMatcher, denied.type, moreDenied], ['*', 'command', []]);
   assert.equal(denied.command, `"${nodeBin()}" "${path.join(SKILL, 'hub', 'permission-denied-hook.mjs')}"`);
-  const [{ matcher, hooks: [hook, ...more] }] = settings.hooks.PermissionRequest;
-  assert.deepEqual([matcher, hook.type, more], ['*', 'command', []]);
-  assert.equal(hook.command, `"${nodeBin()}" "${path.join(SKILL, 'hub', 'permission-hook.mjs')}"`);
-  assert.ok(hook.timeout * 1000 > WAIT_MS, `the hook's timeout ${hook.timeout}s must outlast its wait`);
   assert.deepEqual([call.cwd, call.isolation, call.claudecode], [repo, 'none', null]);
   assert.deepEqual([r.session, r.confirmed, r.repo, r.argv], [id, true, repo, [fakeClaude, ...call.argv]]);
   assert.deepEqual(manifest().sites.shop.owner, { session: id, label: 'Shop', since: manifest().sites.shop.owner.since, repo });
@@ -678,8 +673,8 @@ test('join, start and resume keep clone paths under the installed link across a 
   const started = json(await cli(['start', 'linked', '--repo', clone], { entry: link }));
   assert.equal(started.repo, link);
   assert.equal(manifest().sites.linked.owner.repo, link);
-  const hook = JSON.parse(calls().at(-1).argv[calls().at(-1).argv.indexOf('--settings') + 1]).hooks.PermissionRequest[0].hooks[0];
-  assert.equal(hook.command, `"${nodeBin()}" "${path.join(link, 'hub', 'permission-hook.mjs')}"`);
+  const hook = JSON.parse(calls().at(-1).argv[calls().at(-1).argv.indexOf('--settings') + 1]).hooks.PermissionDenied[0].hooks[0];
+  assert.equal(hook.command, `"${nodeBin()}" "${path.join(link, 'hub', 'permission-denied-hook.mjs')}"`);
   const resumed = json(await cli(['resume', 'linked'], { entry: link }));
   assert.equal(resumed.repo, link);
   assert.ok(calls().at(-1).argv.at(-1).startsWith("/kickflip board 'linked'\n"));

@@ -202,11 +202,11 @@
 //               "<old> > <new>" and restarts the hub; otherwise it prints "no new version available" and leaves the hub running.
 //               --no-restart leaves the hub running on its old code (the hub pulls this way, then restarts itself).
 //               A clone refuses (exit 2); update it with git pull
-//   kickflip push --kind bell|login|reminder|prompt --title <t> [--body <b>] [--url </route/path>] [--tag <tag>] [--unseen]
+//   kickflip push --kind bell|login|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>] [--unseen]
 //               notify every device that turned on notifications on the Hub page; a tap opens --url.
 //               --kind says what the push is (../hub/push.mjs PUSH_KINDS): bell, a change on a task whose bell is on;
-//               login, a login that is out or runs out tomorrow; reminder, a push the owner asked for in words; prompt,
-//               a session's pending prompt. A push without one is refused (exit 2): news stays on the board.
+//               login, a login that is out or runs out tomorrow; reminder, a push the owner asked for in words.
+//               A push without one is refused (exit 2): news stays on the board.
 //               The push goes out at once, replacing on the device one with the same --tag; one no device took
 //               queues and goes out again after the hub's next check. --unseen drops it while the owner sees the
 //               board --url opens. Off drops every push. Prints "sent", "queued" with the next try's time, "seen"

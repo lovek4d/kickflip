@@ -14,7 +14,7 @@ import { boardCss, boardSheets } from './board-css.mjs';
 const NOW = new Date(2026, 10, 13, 12).getTime();
 const PageDate = fixedDate(() => NOW);
 const context = vm.createContext({ Date: PageDate, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-review-lane.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-review-lane.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -3353,44 +3353,6 @@ test("a card's phase bars enter as it lands in In Progress, empty or not, fill a
   assert.equal(ui.phaseMotion(null, null), null);
 });
 
-// docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md
-test("a prompt line's tapped answer waits, disabled with its label kept behind the spinner, while the line's other buttons are disabled, with no Sending… line", () => {
-  const at = new Date(NOW).toISOString();
-  const perm = { id: 'p1', cwd: '~/repo', tool: 'Bash', action: 'run npm test', detail: 'npm test', rule: 'Bash(npm test)', questions: null, at };
-  const ask = { id: 'p2', cwd: '~/repo', tool: 'AskUserQuestion', at, questions: [{ question: 'Colour?', header: '', multiSelect: false, options: [{ label: 'Red' }, { label: 'Blue' }] }] };
-  const looks = (html) => [...html.matchAll(/<button[^>]*?(data-prompt-(?:choice|opt|send)(?:="[^"]*")?)[^>]*>/g)].map(([tag, name]) => [name, / disabled aria-busy="true"/.test(tag) ? 'waits' : / disabled/.test(tag) ? 'disabled' : 'on']);
-  assert.deepEqual(looks(ui.promptItem(perm, { sending: 'always' })), [['data-prompt-choice="allow"', 'disabled'], ['data-prompt-choice="always"', 'waits'], ['data-prompt-choice="deny"', 'disabled']]);
-  assert.deepEqual(looks(ui.promptItem(perm)), [['data-prompt-choice="allow"', 'on'], ['data-prompt-choice="always"', 'on'], ['data-prompt-choice="deny"', 'on']]);
-  assert.deepEqual(looks(ui.promptItem(ask, { sending: '0:Blue' })), [['data-prompt-opt="Red"', 'disabled'], ['data-prompt-opt="Blue"', 'waits'], ['data-prompt-choice="deny"', 'disabled']]);
-  assert.doesNotMatch(text(ui.promptItem(perm, { sending: 'allow' })), /Sending/);
-  assert.equal(text(ui.promptItem(perm, { sending: 'allow' })).includes('Allow once'), true);
-  // The hub page lists only prompts of sessions that own no board, so a line names when and where it was asked.
-  assert.match(ui.promptItem(perm), /<span class="muted small">just now · ~\/repo<\/span>/);
-});
-
-// docs/adr/2026-11-16-1930-a-joined-boards-prompts-show-on-the-board.md
-test("a joined board's prompt strip draws one red pause-banner row per prompt, with Allow once, Always and Deny, and an answered row fading", () => {
-  const at = new Date(NOW).toISOString();
-  const perm = { id: 'p1', cwd: '~/repo', tool: 'Bash', action: 'run npm test', detail: 'npm test <x>', rule: 'Bash(npm test)', questions: null, at };
-  const write = { id: 'p2', cwd: '~/repo', tool: 'Write', action: 'write app.html', detail: '', rule: 'Write(//r/app.html)', questions: null, at };
-  assert.equal(ui.promptStrip([]), '');
-  const strip = ui.promptStrip([perm, write]);
-  assert.match(strip, /^<ul class="prompt-strip">/);
-  const rows = strip.split('<li ').slice(1).map((row) => `<li ${row}`);
-  assert.equal(rows.length, 2, 'one row a prompt');
-  assert.match(rows[0], /^<li class="hold-banner ub-banner ub-going prompt-row" data-prompt="p1" role="alert"><svg/);
-  assert.equal(text(rows[0]), 'Orchestrator waits on you · Bash: npm test <x> Allow once Always Deny');
-  assert.match(rows[0], /<button type="button" class="btn primary" data-prompt-choice="allow">Allow once<\/button><button type="button" class="btn quiet" data-prompt-choice="always">Always<\/button><button type="button" class="btn quiet deny" data-prompt-choice="deny">Deny<\/button>/);
-  assert.equal(text(rows[1]), 'Orchestrator waits on you · Write: write app.html Allow once Always Deny', 'no detail reads its action');
-
-  const looks = (html) => [...html.matchAll(/<button[^>]*?data-prompt-choice="(\w+)"[^>]*>/g)].map(([tag, name]) => [name, / disabled aria-busy="true"/.test(tag) ? 'waits' : / disabled/.test(tag) ? 'disabled' : 'on']);
-  assert.deepEqual(looks(ui.promptStrip([perm], { state: () => ({ sending: 'allow' }) })), [['allow', 'waits'], ['always', 'disabled'], ['deny', 'disabled']]);
-  const answered = ui.promptStrip([perm, write], { answered: (p) => p.id === 'p1' });
-  assert.match(answered, /class="hold-banner ub-banner ub-going prompt-row prompt-answered" data-prompt="p1"/, 'an answered row fades out');
-  assert.deepEqual(looks(answered.split('<li ')[1]), [['allow', 'disabled'], ['always', 'disabled'], ['deny', 'disabled']]);
-  assert.doesNotMatch(answered.split('<li ')[2], /prompt-answered|disabled/);
-});
-
 test("This device's Turn on and Test wait in place of their label while they run", () => {
   const row = (action) => context.HubUI.deviceRow({ title: 'This device', sub: 'Off', action });
   assert.match(row({ label: 'Turn on', act: 'on', busy: true }), /data-device="on" disabled aria-busy="true">Turn on</);
@@ -4301,7 +4263,7 @@ test("a New ask on a board whose orchestrator is starting reads waiting for the 
 });
 
 // docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md
-test("a starting course's row shows its session's last activity, a grey stalled with no Retry, a red prompt block with Allow once, Always and Deny, and a failed one reads /teach failed where a failed board reads failed to start", () => {
+test("a starting course's row shows its session's last activity, a grey stalled with no Retry, and a failed one reads /teach failed where a failed board reads failed to start", () => {
   const now = Date.parse('2026-11-16T22:00:00.000Z');
   const at = (seconds) => new Date(now - seconds * 1000).toISOString();
   const base = { route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt: at(42), failed: false };
@@ -4314,14 +4276,6 @@ test("a starting course's row shows its session's last activity, a grey stalled 
   const stalled = row({ activity: 'Searching the web', stalled: true, quietSince: at(180) });
   assert.ok(stalled.endsWith(`${caption('grey', 'stalled', at(180), '(3m)')}</span></div>`));
   assert.doesNotMatch(stalled, /Retry|data-start-retry/, 'a course has no branch, so nothing runs it again');
-
-  const asking = row({ activity: 'running kickflip doctor', prompt: { id: 'p1', tool: 'Bash', action: 'run kickflip doctor --fix', detail: 'kickflip doctor --fix <x>', questions: null } });
-  assert.match(asking, /<div class="sb-prompt" role="alert" data-start-prompt="p1"><b>waiting on you · Bash: kickflip doctor --fix &lt;x&gt;<\/b><div class="sb-prompt-btns"><button type="button" class="primary" data-start-answer="allow">Allow once<\/button><button type="button" data-start-answer="always" data-start-rule="[^"]*">Always<\/button><button type="button" class="deny" data-start-answer="deny">Deny<\/button><\/div><\/div>/);
-  assert.match(row({ prompt: { id: 'p2', tool: 'mcp__x__y', action: 'use x y', detail: '', questions: null } }), /<b>waiting on you · mcp__x__y: use x y<\/b>/);
-  const question = { question: 'Which <repo>?', header: '', multiSelect: false, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] };
-  assert.match(row({ prompt: { id: 'p3', tool: 'AskUserQuestion', questions: [question] } }),
-    /<b>waiting on you · asks: Which &lt;repo&gt;\?<\/b><div class="sb-prompt-btns"><button type="button" data-start-question="Which &lt;repo&gt;\?" data-start-option="A">A<\/button><button type="button" data-start-question="Which &lt;repo&gt;\?" data-start-option="B">B<\/button><button type="button" class="deny" data-start-answer="deny">Skip<\/button><\/div>/);
-  assert.match(row({ prompt: { id: 'p4', tool: 'AskUserQuestion', questions: [question, question] } }), /<b>waiting on you · asks: Which &lt;repo&gt;\?<\/b><div class="sb-prompt-btns"><a href="\/_hub\/">Answer on the hub page<\/a><\/div>/);
 
   const course = ui.sidebar({ sites: [], starting: [{ ...base, failed: true, ended: true, error: 'Its session ended before it joined the hub.' }] }, { now });
   assert.match(course, /data-failed-start="shop" aria-haspopup="dialog">.*?<span class="sb-title">Shop<\/span><span class="sb-sub">\/teach failed<\/span><\/span><\/button>/);

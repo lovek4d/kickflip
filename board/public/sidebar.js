@@ -231,35 +231,9 @@
       if (e.target.closest?.('[data-new-board]')) { newBoard(); return; }
       // The status word's button sits inside the Hub row's link, so its tap opens the sheet and not the hub page.
       if (e.target.closest?.('[data-load-sheet]')) { e.preventDefault(); openLoad(); return; }
-      const answer = e.target.closest?.('[data-start-answer], [data-start-option]');
-      if (answer) {
-        const id = answer.closest('[data-start-prompt]').dataset.startPrompt;
-        const body = answer.dataset.startOption !== undefined ? { choice: 'allow', answers: { [answer.dataset.startQuestion]: answer.dataset.startOption } } : { choice: answer.dataset.startAnswer };
-        if (body.choice === 'always' && !(await BoardDialogs.confirm(`Always allow ${answer.dataset.startRule} for the rest of this session?`))) return;
-        startTap(answer, `/_hub/prompts/${encodeURIComponent(id)}/answer`, body);
-        return;
-      }
       const failed = e.target.closest?.('[data-failed-start]');
       if (failed) openFailed(failed.dataset.failedStart);
     });
-    // A starting course's own taps (ui-sidebar.js startExtra): an answer to the prompt its session waits on. The tapped button waits (ui.js waitOn), the row's others disabled, until the hub answers; a prompt
-    // already answered or gone is done, and any other refusal shows in the row.
-    async function startTap(button, url, body) {
-      const row = button.closest('[data-starting]');
-      row.querySelector('.sb-start-refused')?.remove();
-      let refused = null;
-      try {
-        const response = await BoardUI.waitOn(button, fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), { group: row.querySelectorAll('button') });
-        if (!response.ok && response.status !== 404 && response.status !== 409) {
-          const text = await response.text();
-          try { refused = JSON.parse(text).error || text; } catch { refused = text || 'Could not send.'; }
-        }
-      } catch { refused = 'Could not send. Is the host awake?'; }
-      // A repaint while the tap waited drew the row afresh.
-      const drawn = aside.querySelector(`[data-starting="${row.dataset.starting}"] .sb-text`);
-      if (refused) drawn?.insertAdjacentHTML('beforeend', `<span class="sb-start-refused" role="alert">${esc(refused)}</span>`);
-      else refresh().catch(() => {});
-    }
     // Host load (ui-sidebar.js loadSheet; docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
     // docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it reads /_hub/machine.json as it opens, every group shut,
     // and again after a Stop, keeping the groups open that were. Every TOP_MS, the page timer's beat, it reads again,

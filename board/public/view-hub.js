@@ -1,6 +1,5 @@
-// The hub page, /_hub/, a view of the app shell (shell.js): the Usage card with Claude model and Codex share, Action needed for the pending
-// prompts of sessions that own no board, Health, Integrations (readiness.mjs words), the New strip, the remembered rules of
-// sessions that own no board, then hub settings summary rows ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)). Health carries the Keep awake toggle, and Linear's and Slack's Integrations rows
+// The hub page, /_hub/, a view of the app shell (shell.js): the New strip, the Usage card with Claude model and Codex share, Health,
+// Integrations (readiness.mjs words), then hub settings summary rows ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)). Health carries the Keep awake toggle, and Linear's and Slack's Integrations rows
 // a button that opens their key modal ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)). The Hub row carries Restart hub while the hub runs older code than its files. Health comes from GET /_hub/api/hub.
 // The sidebar alone lists the sites ([the Hub page lists no boards or pages](docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md)).
 // Its data refreshes on the hub's signal while it shows (hub-kit.js live). Hub settings › Devices' Show PIN opens Sign in a
@@ -11,10 +10,6 @@
   // The last data, which a return to the view paints at once.
   let last = null;
   const { esc, loginRow } = HubUI;
-
-  function rememberedHtml(sessions) {
-    return sessions.map((s) => `<div class="remembered"><p>Always allow · session <code>${esc(s.session)}</code></p><ul>${s.rules.map((rule) => `<li><code>${esc(rule)}</code></li>`).join('')}</ul></div>`).join('');
-  }
 
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: the requests the hub's router
   // filed on a board and the asks other boards put to one (hub/router.mjs routedRows), newest first, on the board's own New strip.
@@ -57,32 +52,25 @@
     ? HubUI.row({ icon: HubUI.tile('coffee', 'var(--color-quiet)'), title: 'Keep awake', sub: esc(a.unsupported), attrs: ' id="keep-awake"' })
     : `<form class="row field" id="keep-awake" method="post" action="/_hub/settings/keep-awake">${HubUI.tile('coffee', a.on ? 'var(--color-notice)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Keep awake</span><span class="sub">${AWAKE_NOTE}</span></span><input type="checkbox" id="awake" name="keep_awake" value="on" class="toggle" data-submit${a.on ? ' checked' : ''}></label></form>`;
 
-  // The pending prompts of sessions that own no board wait here (prompts.js); a board session's show on its board
-  // (ui-prompts.js promptStrip).
-  function promptsHtml(list, prompts) {
-    const shown = list.filter(prompts.shows);
-    return shown.length ? `<section class="waiting"><h2>Action needed ·${shown.length}</h2><ul>${shown.map((p) => BoardUI.promptItem(p, prompts.state(p))).join('')}</ul></section>` : '';
-  }
-
   // Restart hub, while the hub runs older code than its files (hub/views.mjs hubView's hub.restart). It waits (ui.js BUSY)
   // from the tap until the hub answers with its new code and the page reloads.
   const restartHubButton = (busy) => `<button type="button" class="btn quiet restart-btn" id="restart-hub" data-restart-hub${busy ? BoardUI.BUSY : ''}>Restart hub</button>`;
 
-  function html(d, { flash, prompts, restartingHub, unsent, open }) {
+  function html(d, { flash, restartingHub, unsent, open }) {
     const { row, tile } = HubUI;
     const usage = HubUI.usageCard(d.usage, d.codex, d.pause, d.claude) + HubUI.boardDefaultsCard(d.boardDefaults) + HubUI.capacityCard(d.capacity) + HubUI.priorityCard(d.priority);
     // The status word is plain text, except while the hub runs older code: then it opens the Restart hub confirm and waits like that button.
     const word = d.hub.restart
       ? `<button type="button" class="st ${esc(d.hub.tone)}" data-restart-hub${restartingHub ? BoardUI.BUSY : ''}>${esc(d.hub.word)}</button>`
       : `<span class="st ${esc(d.hub.tone)}">${esc(d.hub.word)}</span>`;
-    const top = `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${promptsHtml(d.prompts || [], prompts)}${routedHtml(d.routed || [], unsent, open)}`;
+    const top = `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${routedHtml(d.routed || [], unsent, open)}`;
     return `${top}${usage}<h2 class="label"${top || usage ? '' : ' style="margin-top:4px"'}>Health</h2>
 <div class="group">${row({ icon: tile('power', { ok: '#22c55e', wait: '#f59e0b' }[d.hub.tone] || '#ef4444'), title: 'Hub', sub: `${word} ·${esc(d.hub.detail)}`,
     trail:d.hub.restart ? restartHubButton(restartingHub) : '' })}
 ${HubUI.machineRow(d.pause.machine)}
 ${awakeRow(d.awake)}
 ${d.empty ? row({ title: 'No sites yet', sub: 'In a Claude session, run <code>/kickflip &lt;route&gt;</code>.' }) : ''}</div>
-${integrationsHtml(d.integrations)}${d.remembered?.length ? `<h2 class="label">Sessions without a board</h2><div class="group">${rememberedHtml(d.remembered)}</div>` : ''}<p class="note">The hub runs every site and restarts one that stops. A board's links are what the hub owes it: GitHub polling, the fetch of its repo, events (its session and a watcher run, or the hub can start it), daily wakes and reviewer links.</p>`;
+${integrationsHtml(d.integrations)}<p class="note">The hub runs every site and restarts one that stops. A board's links are what the hub owes it: GitHub polling, the fetch of its repo, events (its session and a watcher run, or the hub can start it), daily wakes and reviewer links.</p>`;
   }
 
   // The version line is a link to the website, then / and a button (not the link): a tap on the version checks npm now and pulls what it finds (POST /_hub/check-update), answering in
@@ -498,7 +486,7 @@ ${BoardNewTask.markup()}`,
       const paint = () => {
         if (!last || answers.saving()) return;
         if (!login.step || !loginBox.innerHTML) paintLogin();
-        main.innerHTML = html(last, { flash, prompts, restartingHub, unsent: unsentRows(), open: B.store.get('lanes', {}) });
+        main.innerHTML = html(last, { flash, restartingHub, unsent: unsentRows(), open: B.store.get('lanes', {}) });
         foot.innerHTML = footer(last, shownUpdate());
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }
       };
@@ -518,12 +506,6 @@ ${BoardNewTask.markup()}`,
           if (d.update?.pull?.state === 'pulling') followPull();
           badge(Number(d.total) || 0);
         },
-      });
-      const prompts = PromptAnswers.wire(B, {
-        list: () => last?.prompts || [],
-        paint,
-        notify(text) { flash = { text, error: true }; paint(); },
-        after: () => load(),
       });
       // The settings whose answer is /_hub/api/hub's JSON, which repaints the page in place.
       const REPAINTS = ['/_hub/settings/keep-awake', '/_hub/settings/codex', '/_hub/settings/claude-model', '/_hub/settings/orchestrator-model', '/_hub/settings/auto-review', '/_hub/settings/auto-merge', '/_hub/settings/stage-splits', '/_hub/settings/auto-close', '/_hub/settings/auto-implement', '/_hub/settings/pull-issues', '/_hub/settings/linear-mirror',

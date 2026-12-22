@@ -234,7 +234,6 @@ const PLAIN = {
   'ui-cards.js': ['esc(answer.error)', 'esc(c.label)', 'esc(ask.from.words)', 'esc(q.from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
   'ui-header.js': ['esc(show.words)'],
   'ui-hub.js': null,
-  'ui-prompts.js': null,
   'ui-questions.js': ['esc(sending.request.said)'],
   'ui-sidebar.js': null,
   // A fault's output and the words a recommended reply would send, each as written.
@@ -243,7 +242,7 @@ const PLAIN = {
   'ui-try.js': ['esc(pull.error)'],
 };
 const PROSE = /\besc(?:Text)?\([^()]*\.(?:title|text|question|label|words|why|note|reason|context|resolution|resolved|said|description|next|source|condition|detail|error|refusal|planning|failure|step|target|summary)\b[^()]*\)/g;
-// The files whose words are a session's own permission prompts, the hub page's and the hub's list of sites.
+// The files whose words are the hub page's and the hub's list of sites.
 const OTHER = Object.keys(PLAIN).filter((f) => PLAIN[f] === null);
 test('a place that draws stored prose past the seam fails here: it takes linkText, refText or refWords', () => {
   const files = SCRIPTS.filter((f) => /^(ui|app)(-[\w-]+)?\.js$/.test(f) && !OTHER.includes(f));

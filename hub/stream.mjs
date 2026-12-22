@@ -165,11 +165,9 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
 
   const refresh = () => { if (clients.size) { write(event('hub', {})); refreshSidebar(); } };
 
-  // changed(route) passes on a change the board's own stream can't see, such as a pending prompt; refresh() sends the
-  // hub signal, and the sidebar when it differs; reconcile() reconnects a board stream that dropped and watches each board's watcher file.
+  // refresh() sends the hub signal, and the sidebar when it differs; reconcile() reconnects a board stream that dropped and watches each board's watcher file.
   return {
     handle, close,
-    changed: (route) => { if (clients.size) changed(route); },
     reconcile: () => { if (clients.size) { reconcile(); watchWatchers(); } },
     refresh,
     // Runs refresh() once res has answered a write to one of the hub's settings.

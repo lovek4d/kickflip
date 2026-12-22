@@ -269,19 +269,6 @@
     if (s.stalled) return caption('stalled', s.quietSince);
     return caption(s.step === 'cloning' ? `cloning (${s.percent || 0}%)` : s.activity || 'writing lesson 1', s.stepAt);
   }
-  // What follows a starting course's caption: the red block of the prompt its session waits on (hub/prompts.mjs shown),
-  // answered in place (sidebar.js): Allow once, Always and Deny, as a joined board's strip has (ui-prompts.js
-  // promptStrip), a single one-pick question's options and Skip, or a link to the hub page for a question that takes more.
-  function startExtra(s) {
-    const p = s.prompt;
-    if (!p) return '';
-    const q = p.questions?.[0];
-    const asks = q ? `asks: ${q.question}` : `${p.tool}: ${p.detail || p.action}`;
-    const buttons = !q ? `<button type="button" class="primary" data-start-answer="allow">Allow once</button><button type="button" data-start-answer="always" data-start-rule="${esc(p.rule)}">Always</button><button type="button" class="deny" data-start-answer="deny">Deny</button>`
-      : p.questions.length === 1 && !q.multiSelect ? `${q.options.map((o) => `<button type="button" data-start-question="${esc(q.question)}" data-start-option="${esc(o.label)}">${esc(o.label)}</button>`).join('')}<button type="button" class="deny" data-start-answer="deny">Skip</button>`
-        : '<a href="/_hub/">Answer on the hub page</a>';
-    return `<div class="sb-prompt" role="alert" data-start-prompt="${esc(p.id)}"><b>waiting on you · ${esc(asks)}</b><div class="sb-prompt-btns">${buttons}</div></div>`;
-  }
   // A cloning board's bar: one section, filled to its percent.
   function startSteps(s) {
     const percent = s.percent || 0;
@@ -341,7 +328,7 @@
       + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub">${s.course ? '/teach failed' : 'failed to start'}</span></span></button>`;
     const courses = (data?.starting || []).filter((s) => s.course).map((s) => (s.failed ? failedRow(s)
       : `<div class="sb-row sb-starting sb-course" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.book, 20)}</span>`
-        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${startCaption(s, now)}</span>${startExtra(s)}</span></div>`)).join('');
+        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${startCaption(s, now)}</span></span></div>`)).join('');
     const pending = (data?.starting || []).filter((s) => !s.course).map((s) => (s.failed
       ? failedRow(s)
       : `<div class="sb-row sb-starting" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.cloning, 20)}</span>`

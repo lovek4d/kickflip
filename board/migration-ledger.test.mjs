@@ -213,6 +213,17 @@ test('the Auto serve migrations remove auto_build from the hub’s Board default
   assert.deepEqual(await own.run({ site }), []);
 });
 
+// docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md
+test('the drop-prompts hub migration removes prompts.json', async () => {
+  const file = path.join(home, '.claude', 'kickflip', 'prompts.json');
+  const m = MIGRATIONS.find((x) => x.id === 'drop-prompts');
+  assert.equal(m.scope, 'hub');
+  write(file, { prompts: {}, remembered: {} });
+  assert.deepEqual(await m.run({}), ['prompts.json: removed']);
+  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(await m.run({}), []);
+});
+
 test('kickflip migrations prints each migration with the ledgers that lack it, and nothing while there are none', async () => {
   write(manifestFile, { sites: { a: board('a') }, migrated: HUB_RETIRED });
   write(ledger('a'), { migrated: BOARD_RETIRED });

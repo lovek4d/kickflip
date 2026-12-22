@@ -58,7 +58,7 @@ test('a device without the sign-in gets the sign-in page on every page and API p
     assert.match(text, /Run <code>kickflip link<\/code> on its host, or go to Hub &gt; Devices &gt; Show PIN on a signed in device\./);
     assert.equal(/name="next" value="([^"]*)"/.exec(text)[1], p, 'the sign-in lands back where it was asked');
   }
-  for (const [method, p] of [['GET', '/_hub/api/hub'], ['GET', '/_hub/sidebar.json'], ['GET', '/app/x'], ['POST', '/_hub/restart-hub'], ['POST', '/_hub/prompts/p1/answer'], ['POST', '/_hub/settings/notifications']]) {
+  for (const [method, p] of [['GET', '/_hub/api/hub'], ['GET', '/_hub/sidebar.json'], ['GET', '/app/x'], ['POST', '/_hub/restart-hub'], ['POST', '/_hub/settings/notifications']]) {
     const answer = await fetch(base + p, { method, headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
     assert.deepEqual([answer.status, answer.headers.get('x-kickflip-down'), await answer.json()], [401, 'signed-out', { error: 'Sign in first: run kickflip link on the hub’s Mac and type the PIN it prints.' }], `${method} ${p}`);
   }
@@ -85,8 +85,7 @@ test('a process on this host gets the agent paths with no cookie, and no owner p
   const base = await startHub(t);
   assert.equal((await fetch(`${base}/_hub/status.json`)).status, 200);
   assert.equal((await fetch(`${base}/_hub/needs.json`)).status, 200);
-  assert.equal((await fetch(`${base}/_hub/prompts/none/wait?ms=1`)).status, 404, 'past the sign-in, to a prompt that is gone');
-  assert.equal((await fetch(`${base}/_hub/prompts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 400, 'past the sign-in, to the hook input check');
+  assert.equal((await fetch(`${base}/_hub/permission-denied`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 400, 'past the sign-in, to the hook input check');
   // The same paths from a browser, or through tailscale serve, need the sign-in.
   assert.equal((await fetch(`${base}/_hub/status.json`, { headers: { 'sec-fetch-site': 'same-origin' } })).status, 401);
   assert.equal((await fetch(`${base}/_hub/status.json`, { headers: { 'x-forwarded-for': '100.70.1.2' } })).status, 401);
@@ -95,7 +94,7 @@ test('a process on this host gets the agent paths with no cookie, and no owner p
   const ping = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' };
   assert.equal((await fetch(`${base}/_hub/mcp`, ping)).status, 200);
   assert.equal((await fetch(`${base}/_hub/mcp`, { ...ping, headers: { ...ping.headers, 'x-forwarded-for': '100.70.1.2' } })).status, 401);
-  for (const [method, p] of [['POST', '/_hub/prompts/p1/answer'], ['GET', '/_hub/api/hub'], ['POST', '/_hub/restart-hub'], ['GET', '/app/x']]) {
+  for (const [method, p] of [['GET', '/_hub/api/hub'], ['POST', '/_hub/restart-hub'], ['GET', '/app/x']]) {
     assert.equal((await fetch(base + p, { method, headers: { 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined })).status, 401, `${method} ${p}`);
   }
   // A board's own paths reach its server, which checks them itself (board/sign-in.test.mjs).

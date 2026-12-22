@@ -27,7 +27,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [], ...board },
   new Map(board.items.map((i) => [i.key, threads[i.key] || []])), new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), cards);
 
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
+const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-markdown.js', 'ui-hub.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
@@ -8012,8 +8012,8 @@ test("a lane shut on one board stays shut after a visit to a board whose lane re
 
 test("a fold in one board's card is its own: the same task key and words open on another board leave it shut", async () => {
   const s = await twoBoards({ shop: boardOf([workCard('A1')]) });
-  const fold = () => s.$('#promptStrip details');
-  const draw = () => s.win.BoardUI.setHTML(s.$('#promptStrip'), '<div data-key="w/A1"><details><summary>Output</summary></details></div>');
+  const fold = () => s.$('#tryMain details');
+  const draw = () => s.win.BoardUI.setHTML(s.$('#tryMain'), '<div data-key="w/A1"><details><summary>Output</summary></details></div>');
   draw();
   await s.toggle(fold(), true);
   await s.to('other');
@@ -11006,82 +11006,13 @@ test('an open card whose lane changes in a repaint comes back closed and forgott
 });
 
 // docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md
-test("a starting course's row answers its session's prompt in place, each tap waiting on the hub, a refusal shown in the row", async () => {
-  const page = repoPage(true);
-  const { win, doc } = page;
+test("a starting course's stalled row says how long it has been quiet, with no Retry", () => {
+  const { win, doc } = repoPage(true);
   const stepAt = new Date(NOW).toISOString();
-  const prompt = { id: 'p1', tool: 'Bash', action: 'run kickflip doctor --fix', detail: 'kickflip doctor --fix', rule: 'Bash(kickflip doctor --fix)', questions: null };
-  const question = { id: 'p2', tool: 'AskUserQuestion', questions: [{ question: 'Which repo?', header: '', multiSelect: false, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] }] };
-  let data = { sites: [], starting: [{ route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt, failed: false, activity: 'running kickflip doctor', prompt }] };
-  const posted = [];
-  let answer = null;
-  win.fetch = async (url, options = {}) => {
-    if (url === '/_hub/sidebar.json') return repoResponse(data);
-    posted.push([url, JSON.parse(options.body)]);
-    return new Promise((resolve) => { answer = resolve; });
-  };
-  win.Sidebar.mount({ data });
+  win.Sidebar.mount({ data: { sites: [], starting: [{ route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt, failed: false, activity: 'running kickflip doctor', stalled: true, quietSince: new Date(NOW - 200_000).toISOString() }] } });
   const aside = doc.getElementById('sidebar');
-  const tap = (sel) => page.fire(aside, 'click', { target: aside.querySelector(sel) });
-  assert.match(aside.querySelector('.sb-prompt').textContent, /waiting on you · Bash: kickflip doctor --fix\s*Allow once\s*Always\s*Deny/);
-  // Always confirms first, as the board's strip and the hub page do, naming the rule it adds.
-  const confirms = [];
-  win.BoardDialogs.confirm = async (text) => { confirms.push(text); return false; };
-  tap('[data-start-answer="always"]');
-  await tick(); await tick();
-  assert.deepEqual([confirms, posted], [['Always allow Bash(kickflip doctor --fix) for the rest of this session?'], []], 'a cancelled Always sends nothing');
-  tap('[data-start-answer="allow"]');
-  assert.deepEqual([aside.querySelector('[data-start-answer="allow"]').getAttribute('aria-busy'), aside.querySelector('[data-start-answer="deny"]').disabled], ['true', true]);
-  assert.deepEqual(posted, [['/_hub/prompts/p1/answer', { choice: 'allow' }]]);
-  data = { ...data, starting: [{ ...data.starting[0], prompt: undefined }] };
-  answer(repoResponse({ ok: true }));
-  await tick(); await tick();
-  assert.equal(aside.querySelector('.sb-prompt'), null, 'the answered prompt goes with the next copy');
-
-  data = { ...data, starting: [{ ...data.starting[0], prompt: question }] };
-  win.Sidebar.mount({ data });
-  tap('[data-start-option="B"]');
-  assert.deepEqual(posted.at(-1), ['/_hub/prompts/p2/answer', { choice: 'allow', answers: { 'Which repo?': 'B' } }]);
-  answer({ ok: false, status: 400, text: async () => JSON.stringify({ error: 'Pick an answer to "Which repo?".' }) });
-  await tick(); await tick();
-  assert.equal(aside.querySelector('.sb-start-refused').textContent, 'Pick an answer to "Which repo?".');
-
-  data = { ...data, starting: [{ ...data.starting[0], prompt: undefined, stalled: true, quietSince: new Date(NOW - 200_000).toISOString() }] };
-  win.Sidebar.mount({ data });
   assert.match(aside.querySelector('[data-starting="shop"]').textContent, /stalled \(3m\)\s*$/);
   assert.equal(aside.querySelector('[data-start-retry]'), null, 'a stalled course has no Retry');
-});
-
-// docs/adr/2026-11-16-1930-a-joined-boards-prompts-show-on-the-board.md
-test("a joined board's pending prompts show as a strip right under the pause banner, answered in place, an answered row fading until the board's next copy drops it", async () => {
-  const at = '2026-10-30T10:00:00.000Z';
-  const perm = { id: 'p1', cwd: '~/repo', tool: 'Bash', action: 'run kickflip doctor', detail: 'kickflip doctor', rule: 'Bash(kickflip doctor)', questions: null, at };
-  const write = { id: 'p2', cwd: '~/repo', tool: 'Write', action: 'write app.html', detail: '/r/app.html', rule: 'Write(//r/app.html)', questions: null, at };
-  const b = boardOnDom({ board: { ...boardOf([]), version: 'v1', prompts: [perm, write] }, threads: {}, confirm: true });
-  await b.settle();
-  const markup = b.root.innerHTML;
-  assert.ok(markup.indexOf('id="pauseBanner"') < markup.indexOf('id="promptStrip"') && markup.indexOf('id="promptStrip"') < markup.indexOf('id="linkedBanner"'), 'the strip sits right under the pause banner');
-  const strip = b.root.querySelector('#promptStrip');
-  const row = (id) => strip.querySelector(`li[data-prompt="${id}"]`);
-  assert.equal(strip.hidden, false);
-  assert.match(row('p1').textContent, /Orchestrator waits on you · Bash: kickflip doctor\s*Allow once\s*Always\s*Deny/);
-  assert.match(row('p2').textContent, /Write: \/r\/app\.html/);
-
-  b.page.fire(b.root, 'click', { target: row('p1').querySelector('[data-prompt-choice="allow"]') });
-  await b.settle();
-  assert.deepEqual(b.posts, [['/_hub/prompts/p1/answer', { choice: 'allow' }]]);
-  assert.match(row('p1').getAttribute('class'), /prompt-answered/, 'the answered row fades');
-  assert.doesNotMatch(row('p2').getAttribute('class'), /prompt-answered/);
-
-  b.page.fire(b.root, 'click', { target: row('p2').querySelector('[data-prompt-choice="always"]') });
-  await b.settle();
-  assert.deepEqual(b.confirms, ['Always allow Write(//r/app.html) for the rest of this session?']);
-  assert.deepEqual(b.posts.at(-1), ['/_hub/prompts/p2/answer', { choice: 'always' }]);
-
-  await b.change({ board: { ...boardOf([]), version: 'v2', prompts: [] } });
-  assert.equal(strip.hidden, true, "the board's next copy drops the answered prompts");
-  assert.equal(strip.innerHTML, '');
-  b.view.unmount();
 });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md

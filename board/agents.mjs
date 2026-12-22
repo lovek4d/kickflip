@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { claudeBin } from '../hub/sessions.mjs';
 import { claudeEnv, inherited } from '../hub/claude-login.mjs';
-import { WAIT_MS } from '../hub/prompts.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
@@ -60,27 +59,23 @@ export const guardedHookSettings = (site, key, agent, worktree) => ({
 });
 
 // The settings every orchestrator session the hub starts or resumes runs with (hub/sessions.mjs).
-// "none" is the value that turns isolation off; Claude Code drops any other value and isolates. The PermissionRequest
-// hook sends the session's prompts to the phone, and its timeout stays a minute past the hook's own wait
-// (docs/adr/2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md). Every session the hub starts or resumes gets them,
-// the hub board's included. The PermissionDenied hook tells the hub when auto mode refused a
-// call of any tool, which puts it on the card it was about as a red line (board/denials.mjs
-// noteDenial, docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md). The deny rule refuses the
-// Workflow tool at once, since its opt-in prompt waits at a terminal nobody watches
+// "none" is the value that turns isolation off; Claude Code drops any other value and isolates.
+// denyInsteadOfPrompting refuses a call that would wait on a permission prompt, telling the session why, and leaves out
+// AskUserQuestion, since nobody watches the terminal; Claude Code has it from bin/doctor.mjs's
+// MIN_CLAUDE ([A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)).
+// Every session the hub starts or resumes gets these, the hub board's included. The PermissionDenied hook tells the hub
+// when auto mode refused a call of any tool, which puts it on the card it was about as a red line (board/denials.mjs
+// noteDenial, docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md). The deny rule refuses the Workflow tool
 // (docs/adr/2026-11-04-0036-a-board-session-never-stalls-on-a-workflow-prompt.md). The allow rule lets a session run
-// `kickflip doctor`, which only reads, without a prompt, since a starting session that checks a failed step with it
-// would otherwise stall on one (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md);
-// `--fix` still asks.
+// `kickflip doctor`, which only reads, since a starting session checks a failed step with it.
 // The Stop hook keeps a board's session from ending a turn while its board has no watcher
 // (hooks-plugin/hooks/watcher-stop.mjs); it comes with every session the hub launches, so the guard holds whatever the
 // host's settings.json carries (docs/adr/2026-11-19-1310-the-hub-gives-every-board-session-the-watcher-stop-hook.md).
 // The hub service's PATH may have no node, hence a full path.
-const PROMPT_HOOK_TIMEOUT_S = WAIT_MS / 1000 + 60;
 export const BG_SETTINGS = JSON.stringify({
   worktree: { bgIsolation: 'none' },
-  permissions: { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] },
+  permissions: { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] },
   hooks: {
-    PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-hook.mjs')}"`, timeout: PROMPT_HOOK_TIMEOUT_S }] }],
     PermissionDenied: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-denied-hook.mjs')}"`, timeout: 15 }] }],
     Stop: [{ hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hooks-plugin', 'hooks', 'watcher-stop.mjs')}"` }] }],
   },

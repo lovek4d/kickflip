@@ -55,7 +55,6 @@
       "docs/hub-session.md"
     ],
     "board/agents.mjs": [
-      "hub/permission-hook.mjs",
       "hub/permission-denied-hook.mjs",
       "hooks-plugin/hooks/watcher-stop.mjs",
       "board/permission-denied-hook.mjs",

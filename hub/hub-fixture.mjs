@@ -1,4 +1,4 @@
-// An in-process hub for tests (hub.mjs startHub). Several hub modules (push, prompts, boards, live, router, sessions)
+// An in-process hub for tests (hub.mjs startHub). Several hub modules (push, boards, live, router, sessions)
 // read os.homedir() as they load, so this module sets HOME as it loads: a test file imports it before anything else,
 // and its tests share that one scratch home. The home's bin holds stand-ins that fail for every tool the hub would
 // otherwise run on the host (gh, launchctl, claude, …), and the tailnet is the fake adapter.

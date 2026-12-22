@@ -7,7 +7,7 @@
 // its orchestrator for the onboarding tasks that wait on it. A New
 // course (new-course.mjs) records its session there until its page joins. Board sessions start in the background (`claude --bg`) in auto mode, with
 // worktree.bgIsolation "none" so it stays in the repo folder, since its builders make their own worktrees, and with
-// the hook that brings its prompts to the owner's phone, the hub board (`hub: true`) included: `kickflip hub` attaches a
+// a call that would prompt refused instead (board/agents.mjs BG_SETTINGS), the hub board (`hub: true`) included: `kickflip hub` attaches a
 // terminal to its session
 // ([Every board runs in the background, the hub board too](../docs/adr/2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md)).
 // checkSessions is the hub's one start flow
