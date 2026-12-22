@@ -21,8 +21,9 @@ meet it, the run was killed: work lost, with no one asked whether it was stuck o
   rerun of its failing files on the base, whatever runs the tests. Both start at 5 minutes and may go below. They are
   kept in `~/.claude/kickflip/test-limits.json` by the repo's GitHub name, else its remote, else its folder, so two
   boards on one repo share them.
-- **Past the limit the run goes on and its orchestrator is asked.** The wait is ahead of every other, since the run holds
-  the host's test turn. It names the files still running, the end of the output, the last ten runs' lengths and the
+- **Past the limit the run goes on and its orchestrator is asked.** The wait is ahead of every other but
+  [the owner's words](2026-11-18-0200-the-orchestrators-waits-run-the-owners-words-then-new-todo-in-progress-in-review.md),
+  since the run holds the host's test turn. It names the files still running, the end of the output, the last ten runs' lengths and the
   files whose times grew the most. The task's thread says so, with a Stop for the owner.
 - **One command answers: `test answer <task> normal|leave|stop --text "<why>"`.** Normal: the tests are only slow, and
   once the run ends the limit is its length plus 25%. Leave: this run goes on and the limit stays. Stop: the run ends,

@@ -17,9 +17,9 @@ const TOKEN = 'sk-ant-oat01-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AA';
 const NOW = new Date('2026-12-16T22:00:00Z');
 const clear = () => { for (const f of [tokenFile(), tokenRecordFile(), loginRecordFile(), loggedOutFile()]) fs.rmSync(f, { force: true }); };
 
-test('the env of a Claude the hub starts carries the saved setup-token, read at each start, and none of the launching session\'s CLAUDE_CODE_*', () => {
+test('the env of a Claude the hub starts carries the saved setup-token, read at each start, and none of the launching session\'s CLAUDE_CODE_* or command limits', () => {
   clear();
-  const parent = { PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's-parent', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-the-hubs-own', KICKFLIP_ACTOR: 'x', HOME: home };
+  const parent = { PATH: '/bin', BASH_DEFAULT_TIMEOUT_MS: '15000', BASH_MAX_TIMEOUT_MS: '15000',CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's-parent', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-the-hubs-own', KICKFLIP_ACTOR: 'x', HOME: home };
   assert.deepEqual(claudeEnv(parent), { PATH: '/bin', HOME: home }, 'no file: no token, and the hub\'s own CLAUDE_CODE_* stay stripped');
   saveToken(TOKEN, { now: NOW });
   assert.deepEqual(claudeEnv(parent), { PATH: '/bin', HOME: home, CLAUDE_CODE_OAUTH_TOKEN: TOKEN });

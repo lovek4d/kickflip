@@ -2239,7 +2239,7 @@ test("the orchestrator's waits list bumped cards first across lanes, the earlies
 });
 
 // docs/adr/2026-11-18-0200-the-orchestrators-waits-run-the-owners-words-then-new-todo-in-progress-in-review.md
-test("the orchestrator's waits run the owner's words, New, Todo, In Progress, In Review, oldest first, limbo last", () => {
+test("the orchestrator's waits run the owner's words and new asks, Todo, In Progress, In Review, oldest first, limbo last", () => {
   const wait = (key, lane, kind, since) => ({ key, ref: key, title: key, lane, bumpedAt: null, waits: [{ kind, since, picked: null, next: 'Do' }] });
   const items = [
     wait('w/R1', 'review', 'stale', '2026-11-06T08:00:00Z'),
@@ -2251,7 +2251,7 @@ test("the orchestrator's waits run the owner's words, New, Todo, In Progress, In
     wait('w/T2', 'todo', 'reply', '2026-11-06T12:00:00Z'),
     wait('w/P2', 'progress', 'answer', '2026-11-06T13:00:00Z'),
   ];
-  assert.deepEqual(orchestratorWaits({ items }).map((w) => w.key), ['w/T2', 'w/P2', 'w/N1', 'w/T1', 'w/P0', 'w/P1', 'w/R1', 'w/L1']);
+  assert.deepEqual(orchestratorWaits({ items }).map((w) => w.key), ['w/N1', 'w/T2', 'w/P2', 'w/T1', 'w/P0', 'w/P1', 'w/R1', 'w/L1']);
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md

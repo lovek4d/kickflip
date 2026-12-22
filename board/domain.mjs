@@ -49,6 +49,7 @@ import { agentOfLine, markRunning, resumeOf, reviewerRun, sectionOf, sectionRuns
 import { needsAnswer } from './needs.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
+import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -2027,7 +2028,8 @@ function intakeWaits(items, events, working, moved, archivedTags) {
     if (!key || waited.has(key) || !unsorted(byKey, e, key)) continue;
     waited.add(key);
     const it = byKey.get(key);
-    waitFirst(it, { kind: 'intake', since: String(e.ts), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: routeRecord(working, e.id) || null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
+    const owners = e.kind === 'ask' && fromPerson(e) && !outsideOf(e)?.by;
+    waitFirst(it, { kind: 'intake', since: String(e.ts), ...(owners ? {} : { notOwner: true }), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: routeRecord(working, e.id) || null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
@@ -2337,7 +2339,7 @@ const HELD_BY_BLOCK = new Set(['limbo', 'unblocked', 'calls', 'checking', 'land-
 // blocks), its block's end (blockEndedAt).
 const BLOCK_HOLDS = new Set([...HELD_BY_BLOCK, 'stale']);
 function owedFrom(it, facts, kind, since) {
-  if (OWNER_WORDS.has(kind) || kind === PR_COMMENT) return since;
+  if (WRITTEN.has(kind) || kind === PR_COMMENT) return since;
   if (it.builder?.held || it.builder?.pause?.paused) return null;
   return [since, facts.resumedAt, BLOCK_HOLDS.has(kind) && facts.blockEndedAt].filter(Boolean).map(String).sort().pop();
 }
@@ -2390,7 +2392,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     facts.ownerWord && { kind: 'reply', since: facts.ownerWord.at, picked: facts.ownerWord.picked, next: replyNext(it) },
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message on the card, until
     // its reply or its no-reply mark, whatever else the card waits on.
-    ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s, it) })),
+    ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s, it), ...(s.by ? { notOwner: true } : {}) })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment that needs a reply,
     // from when it was written, until it is answered or skipped.
     ...prCommentWaits(it, facts),
@@ -2440,7 +2442,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     // A pickup from before the wait's since is another wait's.
     const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && String(t) >= since);
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
-    return { kind: wait.kind, since, owed: 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
+    return { kind: wait.kind, since, owed: 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.notOwner ? { notOwner: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
 }
 
@@ -2520,25 +2522,7 @@ function newBoardAsks(events, working, turn = '') {
   });
 }
 
-// The cards idle on the orchestrator in a built board, one entry per wait, in the order to work them: the bumped ones
-// first, the earliest bump first (docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md), then the
-// rest by waitGroup, oldest first within each group, and last the limbo waits, oldest first, so the cards owing nobody
-// anything surface as one batch behind the rest. bumpedAt is the card's bump, null on an unbumped one.
-// → [{key, ref, title, kind, since, picked, next, bumpedAt}]
-// docs/adr/2026-11-18-0200-the-orchestrators-waits-run-the-owners-words-then-new-todo-in-progress-in-review.md
-// The groups, in the order the orchestrator works them: the owner's words waiting on a reply or an answer, a New
-// task's intake, then each lane's waits down Todo, In Progress and In Review.
-const OWNER_WORDS = new Set(['reply', 'slack', 'answer']);
-const waitGroup = (w) => OWNER_WORDS.has(w.kind) ? 0 : w.kind === 'intake' ? 1 : { todo: 2, progress: 3, review: 4 }[w.lane] ?? 2;
-const bySince = (a, b) => a.since.localeCompare(b.since);
-export function orchestratorWaits(built) {
-  const all = built.items.flatMap((i) => (i.waits || [])
-    .map((w) => ({ key: i.key, ref: i.ref, title: i.title, ...w, lane: i.lane, bumpedAt: i.bumpedAt || null })));
-  const waits = all.filter((w) => w.kind !== 'limbo');
-  return [...waits.filter((w) => w.bumpedAt).sort((a, b) => a.bumpedAt.localeCompare(b.bumpedAt)),
-    ...waits.filter((w) => !w.bumpedAt).sort((a, b) => waitGroup(a) - waitGroup(b) || bySince(a, b)),
-    ...all.filter((w) => w.kind === 'limbo').sort(bySince)].map(({ lane, ...w }) => w);
-}
+export { orchestratorWaits };
 // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md
 // Each owner's-last-word wait (kind reply) in previous, the stored list, that current, this check's waits, no longer
 // holds, for data/limbo-waits.jsonl: its card, the owner's message time, the orchestrator line in the card's thread

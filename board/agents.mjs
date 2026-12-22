@@ -72,8 +72,14 @@ export const guardedHookSettings = (site, key, agent, worktree) => ({
 // (hooks-plugin/hooks/watcher-stop.mjs); it comes with every session the hub launches, so the guard holds whatever the
 // host's settings.json carries (docs/adr/2026-11-19-1310-the-hub-gives-every-board-session-the-watcher-stop-hook.md).
 // The hub service's PATH may have no node, hence a full path.
+// env's limits are a foreground Bash command's: at 15 seconds Claude Code moves it to the background, where it runs on
+// and the session hears when it ends, so the session is free for the owner's next words. The maximum caps a call that
+// asks for longer, and leaves a background command's own limit as it is
+// ([An orchestrator's command goes to the background at 15 seconds](../docs/adr/2026-12-22-1055-an-orchestrators-command-goes-to-the-background-at-15-seconds.md)).
+const FOREGROUND_MS = '15000';
 export const BG_SETTINGS = JSON.stringify({
   worktree: { bgIsolation: 'none' },
+  env: { BASH_DEFAULT_TIMEOUT_MS: FOREGROUND_MS, BASH_MAX_TIMEOUT_MS: FOREGROUND_MS },
   permissions: { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] },
   hooks: {
     PermissionDenied: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-denied-hook.mjs')}"`, timeout: 15 }] }],

@@ -258,7 +258,9 @@ test('start runs claude --bg in the folder, in auto mode with isolation off, and
   const { id } = call;
   assert.deepEqual(call.argv, ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus', `/kickflip board 'Shop' Pick up INT-9\n${STARTED_LINE}`]);
   const settings = JSON.parse(BG_SETTINGS);
-  assert.deepEqual(Object.keys(settings), ['worktree', 'permissions', 'hooks']);
+  assert.deepEqual(Object.keys(settings), ['worktree', 'env', 'permissions', 'hooks']);
+  // docs/adr/2026-12-22-1055-an-orchestrators-command-goes-to-the-background-at-15-seconds.md
+  assert.deepEqual(settings.env, { BASH_DEFAULT_TIMEOUT_MS: '15000', BASH_MAX_TIMEOUT_MS: '15000' });
   assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { denyInsteadOfPrompting: true, allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PermissionDenied', 'Stop']]);
   const [{ matcher: deniedMatcher, hooks: [denied, ...moreDenied] }] = settings.hooks.PermissionDenied;
   assert.deepEqual([deniedMatcher, denied.type, moreDenied], ['*', 'command', []]);

@@ -46,7 +46,10 @@ export function saveToken(token, { home = os.homedir(), now = new Date() } = {})
 
 // A session's environment names its own session and parent; a claude started under it would take them as its own.
 // KICKFLIP_ACTOR is a launched agent's own stamp (board/actor.mjs), which no process it starts may pass on as its own.
-export const inherited = (k) => k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k.startsWith('CLAUDE_CODE_') || k === 'KICKFLIP_ACTOR';
+// The BASH_ limits are an orchestrator session's own (board/agents.mjs BG_SETTINGS), which a builder its shell launches
+// must not run under.
+const OWN = ['CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'KICKFLIP_ACTOR', 'BASH_DEFAULT_TIMEOUT_MS', 'BASH_MAX_TIMEOUT_MS'];
+export const inherited = (k) => OWN.includes(k) || k.startsWith('CLAUDE_CODE_');
 // The environment of a claude the hub or a board starts: env without what inherited names, and CLAUDE_CODE_OAUTH_TOKEN
 // from tokenFile while there is one, read at each start, since a Reauth replaces it.
 export function claudeEnv(env = process.env, { home = os.homedir() } = {}) {

@@ -1722,7 +1722,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
   // data/orchestrator-waits.json {waits: [{key, ref, title, kind, since, tone, picked, next, bumped, link?}], againAt, day}: the cards idle on
-  // the orchestrator (domain.mjs orchestratorWaits), in the order to work them, then an unanswered triage, the events no task
+  // the orchestrator (wait-order.mjs), in the order to work them, then an unanswered triage, the events no task
   // holds (domain.mjs eventWaits) and other boards' questions, which bin/wait-events.mjs prints on every wake. Each
   // check appends at most one orchestrator-waits {opened: [{key, ref, title, kind, since, picked}], again: [{key, ref,
   // kind, since, next}]} event once the file is written: opened holds each wait that joins it not picked up, or waits
@@ -1757,10 +1757,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage.
     const unhandled = eventWaits(log, { items: built.items, incoming: await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
-    const cardWaits = orchestratorWaits(built);
+    const cardWaits = orchestratorWaits(built, pastLimitWaits(here, built.items));
     const gate = readUsageGate({ dir: here });
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
-    const current = [...pastLimitWaits(here, built.items), ...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
+    const current = [...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null);
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.

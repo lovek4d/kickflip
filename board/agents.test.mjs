@@ -185,6 +185,7 @@ test("launchAgent with a run gives claude one --settings: the PermissionDenied h
     const real = fs.realpathSync(worktree);
     const builder = await settingsOf('builder', 'main');
     assert.deepEqual(builder.hooks, guardedHookSettings(site, 'w/A1', 'main', real).hooks);
+    assert.equal(builder.env, undefined, "none of an orchestrator session's command limits");
     assert.deepEqual(builder.permissions, { allow: [`Edit(/${real}/**)`, `Read(/${real}/**)`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] });
     for (const [role, agent] of [['builder', 'fix'], ['planner', 'main'], ['reviewer', 'main'], ['visual', 'main']]) {
       const settings = await settingsOf(role, agent);

@@ -34,14 +34,14 @@ test('each Slack message on a task opens its own slack wait, which no thread lin
 
 test("a Slack message opens no owner's reply wait, and the owner's own board message still does beside it", () => {
   const board = { id: 'm7', ts: at(7), kind: 'item-message', data: { key: 'w/A1', text: 'Hold off' }, reply: null };
-  assert.deepEqual(kinds({ items: [card()], events: [ask, copied(5), board] }), [['slack', at(1)], ['slack', at(5)], ['reply', at(7)]]);
+  assert.deepEqual(kinds({ items: [card()], events: [ask, copied(5), board] }), [['reply', at(7)], ['slack', at(1)], ['slack', at(5)]], "the owner's first");
   assert.deepEqual(kinds({ items: [card()], events: [ask, copied(5), board], threads: { 'w/A1': [line(8)] } }), [['slack', at(1)], ['slack', at(5)]], "a line answers the owner's alone");
 });
 
 test("the owner's own Slack message is the owner's word as well: it opens their reply wait beside its slack wait, which a line ends alone", () => {
   const own = copied(5, { data: { ...copied(5).data, slack: { link: 'https://acme.slack.com/b' } } });
-  assert.deepEqual(kinds({ items: [card()], events: [ask, own] }), [['slack', at(1)], ['reply', at(5)], ['slack', at(5)]]);
-  assert.deepEqual(kinds({ items: [card()], events: [ask, own], threads: { 'w/A1': [line(8)] } }), [['slack', at(1)], ['slack', at(5)]]);
+  assert.deepEqual(kinds({ items: [card()], events: [ask, own] }), [['reply', at(5)], ['slack', at(5)], ['slack', at(1)]]);
+  assert.deepEqual(kinds({ items: [card()], events: [ask, own], threads: { 'w/A1': [line(8)] } }), [['slack', at(5)], ['slack', at(1)]]);
 });
 
 test('a slack wait is picked up from its working mark, and lists with the owner\'s words, ahead of the lanes\' waits', () => {
