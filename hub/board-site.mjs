@@ -7,6 +7,7 @@ import path from 'node:path';
 import { kickflipHas, onboardingCards, onboardingItems, onboardingTarget, repoHas } from '../board/onboarding.mjs';
 import { storedPath, nodeBin } from '../bin/install.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
+import { editJSON } from '../board/files.mjs';
 import { homeStamp } from '../board/settings.mjs';
 
 const FIRST_SITE_PORT = 4600;
@@ -51,23 +52,25 @@ export async function freePort(m) {
 /** @param {string} dir @param {{title: string, items?: string, tickets?: object, repo: string, ref: string}} board */
 export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
-  const cfgFile = path.join(dir, 'board.json');
-  const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8')) : {};
-  cfg.title = title;
-  cfg.items = storedPath(items || cfg.items || 'waves');
-  if (tickets) cfg.tickets = tickets;
-  cfg.home ??= homeStamp();
-  const itemsFile = cfg.items === 'waves' ? null : path.resolve(dir, cfg.items);
-  const onboarding = itemsFile && !fs.existsSync(itemsFile);
-  const has = onboarding ? { ...repoHas(repo, ref), kickflip: kickflipHas(dir) } : null;
-  // A new board's one build target is its Build target from the start (board/onboarding.mjs onboardingTarget).
-  const target = has && onboardingTarget(has);
-  if (target) cfg.build_target = target;
-  fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2) + '\n');
-  if (onboarding) {
+  // A board that exists runs meanwhile, so its board.json is edited; one that doesn't parse stops the join.
+  const editBoard = (edit) => editJSON(path.join(dir, 'board.json'), edit, { told: false, strict: true });
+  const stored = await editBoard((cfg) => {
+    cfg.title = title;
+    cfg.items = storedPath(items || cfg.items || 'waves');
+    if (tickets) cfg.tickets = tickets;
+    cfg.home ??= homeStamp();
+    return cfg.items;
+  });
+  const itemsFile = stored === 'waves' ? null : path.resolve(dir, stored);
+  if (itemsFile && !fs.existsSync(itemsFile)) {
+    const has = { ...repoHas(repo, ref), kickflip: kickflipHas(dir) };
+    // A new board's one build target is its Build target from the start (board/onboarding.mjs onboardingTarget).
+    const target = onboardingTarget(has);
+    if (target) await editBoard((cfg) => { cfg.build_target = target; });
     fs.mkdirSync(path.dirname(itemsFile), { recursive: true });
-    const items = await onboardingItems(onboardingCards(has, cfg.title), path.dirname(itemsFile));
-    fs.writeFileSync(itemsFile, JSON.stringify({ title: cfg.title, items }, null, 2) + '\n');
+    const cards = await onboardingItems(onboardingCards(has, title), path.dirname(itemsFile));
+    // A task filed since the look above made the file, and keeps it.
+    await editJSON(itemsFile, (itemFile) => { if (!itemFile.items) Object.assign(itemFile, { title, items: cards }); }, { told: false });
   }
   return [nodeBin(), storedPath(path.join(cloneRoot(), 'board', 'server.mjs')), dir];
 }

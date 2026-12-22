@@ -1,5 +1,7 @@
 # Arch-review records and permissions write through files.mjs; the watcher and hub files stay
 
+`writeJSON` is gone: both save with `editJSON` and `replaceJSON` ([every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md)). `shared/board-saves.test.mjs` lists the writers left out here.
+
 board/arch-review.mjs writes its review record with `editJSON` (locked from read to rename, so two reviews started at
 once both survive, where the old fixed `.tmp` name let them share a file) and its review's item file with `writeJSON`.
 board/permissions.mjs drops its own tmp-and-rename writer for files.mjs's `writeJSON`, so the refusals file in a

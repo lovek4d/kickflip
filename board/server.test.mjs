@@ -113,7 +113,7 @@ const hide = async (ids, hidden = true) => {
 // Replaces the item file once every pass so far has finished, the launches of builders and planners (KICKFLIP_CLAUDE=true,
 // so each exits at once) and their exit paths' writes of the item file included, in one rename, which no reader sees
 // half-written, and has the server hear it. The rename is made under the item file's lock, which the server's writes of
-// it (store.mjs writeJSON, moveCard) hold from their read of the file to their own rename, so none writes back a file it
+// it (files.mjs editJSON) hold from their read of the file to their own rename, so none writes back a file it
 // read before this one.
 // docs/adr/2026-11-09-2100-a-settle-move-never-undoes-a-tap-made-after-its-snapshot.md,
 // docs/adr/2026-11-09-2230-a-settle-move-checks-its-snapshot-under-the-item-files-lock.md

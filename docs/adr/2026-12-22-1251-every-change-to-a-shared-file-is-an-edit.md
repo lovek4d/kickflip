@@ -1,6 +1,6 @@
 # Every change to a shared file is an edit
 
-Status: accepted (#1875). Amended by [a failed read never counts as an empty file](2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md), [an edit that changes nothing saves nothing](2026-12-22-1416-an-edit-that-changes-nothing-saves-nothing.md), [a launch pass saves each launch as it makes it](2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md) and [adding and updating a task saves once](2026-12-22-1440-adding-and-updating-a-task-saves-once.md). Amends [every process writes a board's data through one files module](2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md) and corrects [working and delivered marks write under the store lock](2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md).
+Status: accepted (#1875). Completed by [the old way of saving is gone](2026-12-22-1502-the-old-way-of-saving-is-gone.md). Amended by [a failed read never counts as an empty file](2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md), [an edit that changes nothing saves nothing](2026-12-22-1416-an-edit-that-changes-nothing-saves-nothing.md), [a launch pass saves each launch as it makes it](2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md) and [adding and updating a task saves once](2026-12-22-1440-adding-and-updating-a-task-saves-once.md). Amends [every process writes a board's data through one files module](2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md) and corrects [working and delivered marks write under the store lock](2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md).
 
 ## Context
 
@@ -25,11 +25,9 @@ A caller holds no lock, read mark or merge rule. The rules it keeps:
 - An edit is short. A wait on git, GitHub, a test or a launch comes before it, and the edit then checks the facts that work relied on. A throw saves nothing.
 - An edit changes the object it is given. What it returns is its answer to the caller, not the new value, so an edit that returns a changed copy saves nothing new.
 - An edit may edit another file, never its own. Saving a file inside its own edit throws at once, where it used to wait on itself until the lock timed out. What a board server starts on hearing of a save is not inside that edit.
-- A file that doesn't parse has its bytes kept beside it, as `readJSON` does, and the change starts from an empty object. Claude's own `settings.local.json` is the owner's file, so `board/permissions.mjs` refuses a broken one instead.
+- A file that doesn't parse has its bytes kept beside it, as `readJSON` does, and the change starts from an empty object. Claude's own `settings.local.json` is the owner's file, so `board/permissions.mjs` refuses a broken one instead, and an edit with `strict` refuses any.
 
-**`writeJSON` is going.** It stays for the callers not moved yet, with three of the four losses closed: it throws on a value with no mark, `readJSON` marks an object fallback, and a write moves the value's mark on to what it saved. The fourth, a decision made on an old read, ends only as each caller becomes an edit. `shared/write-ceilings.json` holds each file's count of `writeJSON` calls to a ceiling that only drops. With the last call go `writeJSON`, its `check`, the mark and merge3.
-
-On edits now: data/ask-links.json, data/acted-on.json, data/handshake.json (the hub's ping included), the board's questions and the runs' records ([a question closes only on the answers it has as it is saved](2026-12-22-1416-a-question-closes-only-on-the-answers-it-has-as-it-is-saved.md)), the prototype records, and the session permissions.
+**`writeJSON` is gone,** with its `check`, the mark and the merge of two versions of a file. The callers moved in batches, held to a falling count until the last one moved. `shared/board-saves.test.mjs` refuses a board's file saved any other way ([the old way of saving is gone](2026-12-22-1502-the-old-way-of-saving-is-gone.md)).
 
 ## Corrected
 

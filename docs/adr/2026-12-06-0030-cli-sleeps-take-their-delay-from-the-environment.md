@@ -17,7 +17,7 @@ in process works too.
 |---|---|---|---|
 | the settle after claude exits, 300 ms, for output a process it left behind still holds the pipes of | hub/sessions.mjs `runClaude` (also its `settle` option) | `KICKFLIP_CLAUDE_SETTLE_MS` | hub/sessions.test.mjs and bin/join.test.mjs set it for every CLI run; "runClaude settles KICKFLIP_CLAUDE_SETTLE_MS after…" |
 | install's polls: the old hub's exit and the bootstrap retry, 500 ms each (shared/service.mjs), and the wait before each read of the new hub, 300 ms | bin/install.mjs `runInstall`'s default `wait` | `KICKFLIP_INSTALL_POLL_MS`, which sets every pause | bin/install.test.mjs's init CLI run and hub/sessions.test.mjs's doctor runs; "KICKFLIP_INSTALL_POLL_MS sets each pause…" |
-| the lock retry, 100 ms | hub/locks.mjs `withFileLock` and `withFileLockSync` | `KICKFLIP_LOCK_RETRY_MS` | board/merge3.test.mjs and shared/hub-settings.test.mjs's contending processes; hub/locks.test.mjs |
+| the lock retry, 100 ms | hub/locks.mjs `withFileLock` and `withFileLockSync` | `KICKFLIP_LOCK_RETRY_MS` | board/saves-at-once.test.mjs and shared/hub-settings.test.mjs's contending processes; hub/locks.test.mjs |
 | `kickflip link`'s PIN check, once a second | bin/kickflip.mjs `link` | `KICKFLIP_LINK_TICK_MS` | bin/sign-in.test.mjs |
 | a launch's scan of the agent's log for its session, every 100 ms | board/agents.mjs `sessionOf` | `KICKFLIP_AGENT_SCAN_MS` | board/agents.test.mjs, board/one-builder.test.mjs |
 

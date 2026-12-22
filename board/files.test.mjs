@@ -7,7 +7,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { appendEvent as hubAppendEvent } from '../hub/boards.mjs';
 import { lockWaits } from '../hub/locks.mjs';
-import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, readWaitsRecords, remove, replaceJSON, tellOnWrite, writeJSON } from './files.mjs';
+import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, readWaitsRecords, remove, replaceJSON, tellOnWrite } from './files.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { atOnce, lockWaited } from '../shared/test-helpers.mjs';
 import { restartLander } from './runs.mjs';
@@ -79,12 +79,11 @@ test('a file saved inside its own edit fails at once, whichever way it is saved'
   const file = stateFile('nested');
   const other = path.join(path.dirname(file), 'other.json');
   await replaceJSON(file, { n: 1 });
-  const read = await readJSON(file, {});
   const waits = [];
   const waited = (at) => waits.push(at);
   lockWaits.on('wait', waited);
   try {
-    for (const save of [() => editJSON(file, () => {}), () => replaceJSON(file, {}), () => writeJSON(file, read), () => editJSON(other, () => editJSON(file, () => {}))]) {
+    for (const save of [() => editJSON(file, () => {}), () => replaceJSON(file, {}), () => editJSON(other, () => editJSON(file, () => {}))]) {
       await assert.rejects(editJSON(file, save), /state\.json is saved inside its own edit/);
     }
     assert.deepEqual(held(file), { n: 1 });
@@ -107,13 +106,9 @@ test("what a board starts on hearing of a save is not inside the edit that saved
   assert.deepEqual(held(file), { edit: true, pass: true });
 });
 
-test('writeJSON refuses a value that was not read from a file, which replaceJSON saves whole', async () => {
-  const file = stateFile('unmarked');
-  await replaceJSON(file, { links: { a: 1 } });
-  const { links } = await readJSON(file, {});
-  await assert.rejects(writeJSON(file, { links }), /state\.json.*editJSON.*replaceJSON/);
-  await assert.rejects(writeJSON(file, null), /editJSON/);
-  assert.deepEqual(held(file), { links: { a: 1 } });
+test('replaceJSON saves its value whole, whatever the file held', async () => {
+  const file = stateFile('whole');
+  await replaceJSON(file, { links: { a: 1 }, more: true });
   await replaceJSON(file, { links: { b: 1 } });
   assert.deepEqual(held(file), { links: { b: 1 } });
 });
@@ -154,7 +149,6 @@ test('a file that is there but cannot be read is left as it was by every save', 
   const saves = {
     edit: () => editJSON(file, (value) => { value.c = 3; }),
     replace: async () => replaceJSON(file, { ...await readJSON(file, {}), c: 3 }),
-    write: async () => writeJSON(file, { ...await readJSON(file, {}), c: 3 }),
   };
   for (const [how, save] of Object.entries(saves)) {
     fs.chmodSync(file, 0o000);
@@ -218,44 +212,39 @@ test("a save keeps the file's permissions, and a linked file stays a link", asyn
 
 test('two first writes of a file at once both stay', async () => {
   const file = stateFile('first');
-  await atOnce(file, ['a', 'b'].map((key) => async () => {
-    const value = await readJSON(file, {});
-    value[key] = 1;
-    await writeJSON(file, value);
-  }));
+  await atOnce(file, ['a', 'b'].map((key) => () => editJSON(file, (value) => { value[key] = 1; })));
   assert.deepEqual(held(file), { a: 1, b: 1 });
 });
 
-test('a second write of a value saves only what changed since the first', async () => {
-  const file = stateFile('second');
-  await replaceJSON(file, { phase: 'staging', next: 'Old', by: 'a' });
-  const value = await readJSON(file, {});
-  value.phase = 'grilling';
-  await writeJSON(file, value);
-  await editJSON(file, (now) => { now.phase = 'ready'; now.added = true; });
-  value.next = 'New';
-  await writeJSON(file, value);
-  assert.deepEqual(held(file), { phase: 'ready', next: 'New', by: 'a', added: true });
+// [The old way of saving is gone](../docs/adr/2026-12-22-1502-the-old-way-of-saving-is-gone.md): what a merge of lists
+// kept, an edit keeps by reading the list under the lock.
+test('two edits at once of one list both stay, the first entry and a removal included', async () => {
+  const file = stateFile('lists');
+  const add = (dep) => () => editJSON(file, (value) => { value.deps = [...value.deps ?? [], dep]; });
+  await atOnce(file, [add('a'), add('b')]);
+  assert.deepEqual(held(file).deps.toSorted(), ['a', 'b']);
+  await atOnce(file, [add('c'), () => editJSON(file, (value) => { value.deps = value.deps.filter((d) => d !== 'a'); })]);
+  assert.deepEqual(held(file).deps.toSorted(), ['b', 'c']);
 });
 
 test('a file that does not parse is kept aside, and the next change starts from an empty one', async () => {
   const file = stateFile('broken');
-  for (const save of [() => editJSON(file, (value) => { value.n = 1; }), async () => writeJSON(file, { ...await readJSON(file, {}), n: 1 })]) {
-    fs.writeFileSync(file, '{ broken');
-    await save();
-    assert.deepEqual(held(file), { n: 1 });
-  }
+  fs.writeFileSync(file, '{ broken');
+  await editJSON(file, (value) => { value.n = 1; });
+  assert.deepEqual(held(file), { n: 1 });
   const aside = fs.readdirSync(path.dirname(file)).filter((n) => n.startsWith('state.json.bad-'));
   assert.deepEqual(aside.map((n) => fs.readFileSync(path.join(path.dirname(file), n), 'utf8')), ['{ broken']);
 });
 
-test('a write from a value read earlier merges, under the lock, with what was written since', async () => {
-  const file = path.join(siteOf('merge'), 'data', 'headless-builders.json');
-  fs.writeFileSync(file, JSON.stringify({ 't/a': { pid: 1 } }));
-  const tracked = await readJSON(file, {});
-  await editJSON(file, (current) => { current['t/b'] = { pid: 2 }; });
-  await writeJSON(file, { 't/a': { pid: 3 } }, { from: tracked });
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { 't/a': { pid: 3 }, 't/b': { pid: 2 } });
+test('a strict edit refuses a file that does not parse and leaves it as it was, and starts a missing one', async () => {
+  const file = stateFile('strict');
+  const edit = () => editJSON(file, (value) => { value.n = 1; }, { strict: true });
+  fs.writeFileSync(file, '{ broken');
+  await assert.rejects(edit(), /state\.json doesn't parse, so it is left as it is/);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
+  fs.rmSync(file);
+  await edit();
+  assert.deepEqual(held(file), { n: 1 });
 });
 
 test('every event append has one id scheme and tells the board it was written, before it returns', async () => {

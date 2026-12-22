@@ -10,6 +10,7 @@ import { builderFile, recordedWorktree } from './runs.mjs';
 import { parseKey } from './cards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
+import { replaceJSON } from './files.mjs';
 
 const fileOf = async (site, key, ext) => path.join(path.dirname(await builderFile(site, key)), `${parseKey(key).id}.${ext}`);
 
@@ -28,7 +29,7 @@ export async function keepPRBody(site, key, body) {
   const file = await fileOf(site, key, 'pr-body.md');
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, body);
-  await fs.writeFile(await fileOf(site, key, 'pr-body.commits.json'), JSON.stringify(await branchMessages(site, key)));
+  await replaceJSON(await fileOf(site, key, 'pr-body.commits.json'), await branchMessages(site, key), { told: false });
 }
 
 // → the kept body while each commit it was kept with is still on the branch, by its message (commits added since keep

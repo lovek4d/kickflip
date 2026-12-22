@@ -1,6 +1,6 @@
 # Migrations run once per ledger, from one list
 
-Status: accepted
+Status: accepted. Amended by [the old way of saving is gone](2026-12-22-1502-the-old-way-of-saving-is-gone.md): a board's migration runs inside an edit of its ledger, and a ledger that doesn't parse runs none.
 
 The hub ran its migrations once, each copying the same ledger code: take the manifest lock, read `migrated`, skip a
 listed id, run, append the id and write. The board server ran every one of its migrations at every start, each in its

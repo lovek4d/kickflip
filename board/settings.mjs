@@ -9,7 +9,7 @@ import { pauseEnd } from '../shared/usage-gate.mjs';
 import { settingsFile as hubSettingsFile, AUTONOMOUS_KEYS, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault } from '../shared/hub-settings.mjs';
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
-import { editJSON, readEvents, readJSON, writeJSON } from './files.mjs';
+import { editJSON, readEvents, readJSON } from './files.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
@@ -96,20 +96,22 @@ export async function listReviewers(site) {
 
 // Rules: the hub's in settings.json and this board's in board.json `rules` (../hub/rules.mjs;
 // docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md). The settings page and the CLI both write board.json,
-// so board rule, setting, reviewer and schedule writes (schedules.mjs) run one at a time.
+// so board rule, setting, reviewer and schedule writes (schedules.mjs) are edits of it. A process makes its own in the
+// order they were asked for, which the file's lock alone doesn't keep.
 const ruleCall = (fn) => { try { return fn(); } catch (e) { if (e instanceof RuleError) fail(e.message); throw e; } };
 export const readBoardRules = async (site) => rulesOf(await readJSON(path.join(site, 'board.json'), {}));
 
 let boardWrites = Promise.resolve();
 export const readBoardJSON = (site) => readJSON(path.join(needSite(site), 'board.json'), {});
-// change(cfg) → {keys to set in board.json, ...anything else to return}
+// change(cfg), on board.json as it is under its lock → {set: the keys to set in it, ...anything else to return}
 export function writeBoardJSON(site, change) {
-  const write = boardWrites.then(async () => {
+  const write = boardWrites.then(() => {
     const file = path.join(needSite(site), 'board.json');
-    const cfg = await readJSON(file, {});
-    const { set, ...result } = change(cfg);
-    await writeJSON(file, { ...cfg, ...set });
-    return { file, ...result };
+    return editJSON(file, (cfg) => {
+      const { set, ...result } = change(cfg);
+      Object.assign(cfg, set);
+      return { file, ...result };
+    });
   });
   boardWrites = write.catch(() => {});
   return write;

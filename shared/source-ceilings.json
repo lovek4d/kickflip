@@ -4,7 +4,7 @@
   "board/cards.mjs": 141468,
   "board/domain.mjs": 231288,
   "board/public/view-settings.js": 53585,
-  "board/questions.mjs": 70413,
+  "board/questions.mjs": 70402,
   "board/runs.mjs": 130161,
   "board/server.mjs": 148083,
   "hub/hub.mjs": 135281,

@@ -9,7 +9,7 @@ load; the minute pass (2026-11-15-0010-the-minute-pass-signals-a-write-the-file-
 write within 60 s. Owner (T-374): notify from store.mjs's writes, whoever calls them, by a POST to the board's port read
 from the manifest; keep the minute recovery; drop the watch in a separate task.
 
-Each store.mjs write (`replace`, so every `writeJSON`; `appendLine`; the notes file's write; the removes) calls
+Each store.mjs write (`replace`, so every `editJSON` and `replaceJSON`; `appendLine`; the notes file's write; the removes) calls
 `wrote(file)`. It tells every board whose `data/` or item file's folder holds the file, the folders the watch covers:
 
 - A board served in the same process (the board server's own writes, the in-process tests) through its `changed(file)`,

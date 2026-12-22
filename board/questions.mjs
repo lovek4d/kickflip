@@ -10,7 +10,7 @@ import { STAGED_PHASES } from './briefs-due.mjs';
 import { plans, SKILL, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside, runsBeside } from './agent-kinds.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { boardConfig, editJSON, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
+import { boardConfig, editJSON, itemSources, readEvents, readJSON, replace } from './files.mjs';
 import { CONVERSATION, talk } from './lane-of.mjs';
 import { builtCards } from './snapshot.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';

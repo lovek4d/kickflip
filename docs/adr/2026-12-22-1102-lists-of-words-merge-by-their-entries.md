@@ -1,6 +1,6 @@
 # Lists of words merge by their entries
 
-Status: accepted, 2026-12-22 (lovek4d/kickflip#1856)
+Status: superseded by [every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md), accepted 2026-12-22 (lovek4d/kickflip#1856). No two versions of a file are merged any more ([the old way of saving is gone](2026-12-22-1502-the-old-way-of-saving-is-gone.md) says what keeps each case safe). A task's `briefs` still change only under the item file's lock.
 
 Extends [Store merges match records by key when they have no id](2026-11-15-1500-store-merges-match-records-by-key-when-they-have-no-id.md).
 

@@ -28,6 +28,15 @@ test('a board with no recorded prototypes gets no prototypes.json from the migra
   assert.equal(fs.existsSync(file()), false);
 });
 
+test('a prototypes.json that does not parse stops the migration, which runs again at the next start', async (t) => {
+  onHome(t);
+  write(file(), '{ broken');
+  const errors = [];
+  assert.deepEqual(await runMigrations('board', { site: site('orch'), list: only('drop-served-prototypes'), error: (...e) => errors.push(e.join(' ')) }), []);
+  assert.match(errors[0], /prototypes\.json doesn't parse/);
+  assert.equal(fs.readFileSync(file(), 'utf8'), '{ broken');
+});
+
 test('the drop-prototype-worktrees migration removes each clean one, a closed board’s too, and keeps one holding pages or commits', async (t) => {
   onHome(t);
   const repo = path.join(home, 'repo');

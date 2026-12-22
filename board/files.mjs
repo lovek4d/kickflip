@@ -10,7 +10,6 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { isBoardSite, readManifest } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { merge3 } from './merge3.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { dayFile, dayFiles } from '../shared/retention.mjs';
 import { currentRoute } from '../hub/routes.mjs';
@@ -27,14 +26,11 @@ export async function siteDir(route) {
   return dir;
 }
 
-// An object read from a file, or the fallback read in its place, carries the text it was read as, so writeJSON can merge
-// in what others wrote meanwhile.
-const READ_AS = Symbol('read as');
-const marked = (value, text) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? { ...value, [READ_AS]: text ?? JSON.stringify(value) } : value);
+// f's value, for reading: a change to it is saved only by an edit (Saving a shared file, below).
 export const readJSON = async (f, fallback) => {
   let text;
-  try { text = await fs.readFile(f, 'utf8'); } catch { return marked(fallback); }
-  try { return marked(JSON.parse(text), text); } catch { keepBadBytes(f, text); return marked(fallback); }
+  try { text = await fs.readFile(f, 'utf8'); } catch { return fallback; }
+  try { return JSON.parse(text); } catch { keepBadBytes(f, text); return fallback; }
 };
 
 export const boardConfig = async (site) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}) : {}) });
@@ -188,19 +184,25 @@ async function locked(file, fn) {
 // [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
 // file's text, or null when there is no such file. Any other failed read throws, so the save it is for changes nothing.
 const textOf = (file) => fs.readFile(file, 'utf8').catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
-// file's value as it stands, or missing's when there is no such file or it doesn't parse, its bytes kept (keep-bad.mjs).
-async function standing(file, missing) {
+// file's value as it stands, or {} when there is no such file or it doesn't parse, its bytes kept (keep-bad.mjs). strict: one
+// that doesn't parse throws instead.
+async function standing(file, strict) {
   const text = await textOf(file);
-  if (text === null) return JSON.parse(missing);
-  try { return JSON.parse(text); } catch { keepBadBytes(file, text); return JSON.parse(missing); }
+  if (text === null) return {};
+  try { return JSON.parse(text); } catch (e) {
+    if (strict) throw new Error(`${path.basename(file)} doesn't parse, so it is left as it is: ${e.message}`);
+    keepBadBytes(file, text);
+    return {};
+  }
 }
 
 // One locked read, edit and write of a JSON object file ({} when there is none): edit changes the object it is given, the
 // lock held from the read to the rename, so no other save of the file comes between. An edit that changes nothing saves
-// nothing and tells no board. → edit's answer
-export function editJSON(file, edit, { told = true } = {}) {
+// nothing and tells no board. strict: a file that doesn't parse is refused, not started over, for a change that makes no
+// sense without what the file held, such as a migration's. → edit's answer
+export function editJSON(file, edit, { told = true, strict = false } = {}) {
   return locked(file, async (ready) => {
-    const value = await standing(file, '{}');
+    const value = await standing(file, strict);
     const was = JSON.stringify(value);
     const own = { file: path.resolve(file), open: true, outer: editing.getStore() };
     let out;
@@ -217,26 +219,6 @@ export const replaceJSON = (file, value, { told = true } = {}) => locked(file, a
   await replace(file, jsonText(value), { told, ready });
 });
 
-// Going: only for callers not yet moved to an edit, held to a falling count (write-ceilings.test.mjs). Saves value, read
-// through readJSON or made from such a read (passed as from when value doesn't carry its mark), merged under the file's
-// lock with whatever was written since that read (merge3). A value with no mark would replace the file whole, so it
-// throws. A later write of value merges only what changed in it since this one.
-/**
- * @param {string} file
- * @param {any} value
- * @param {{from?: any, told?: boolean}} [options]
- */
-export async function writeJSON(file, value, { from = value, told = true } = {}) {
-  const readAs = from?.[READ_AS];
-  if (readAs === undefined) throw new Error(`${path.basename(file)}: this value carries no read of the file, so writeJSON would drop what others wrote to it; change the file with editJSON, or replace it whole with replaceJSON`);
-  await locked(file, async (ready) => {
-    const current = await standing(file, readAs);
-    const { [READ_AS]: _, ...mine } = value;
-    const saved = JSON.stringify(mine);
-    await replace(file, jsonText(merge3(JSON.parse(readAs), mine, current)), { told, ready });
-    value[READ_AS] = saved;
-  });
-}
 export async function appendLine(file, value, { told = true } = {}) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.appendFile(file, JSON.stringify(value) + '\n');

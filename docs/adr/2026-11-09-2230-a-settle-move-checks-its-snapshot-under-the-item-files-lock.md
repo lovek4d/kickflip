@@ -1,5 +1,7 @@
 # A settle move checks its snapshot under the item file's lock
 
+The merge described here is gone, and `moveCard` holds the lock through `editItem` ([every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md)).
+
 #452 made `moveCard` skip a settle move whose card no longer reads the lane and phase the move was made from. The check ran on a read taken before `writeJSON` waited for the item file's lock. Under load that wait is long enough for a tap to land: the settle pass read IMP1 as new, the Implement staged it while the move waited, and the move's merge kept its own `phase: new` over the tap's `staging` (mine wins where both changed a field). The Implement test then saw a second `staged_at`. Traced with every item-file write logged under six copies of `board/server.test.mjs` at once.
 
 - `moveCard` reads the card's file, checks the snapshot and writes it all under the file's lock (`withFileLock`), and writes what it read there with no three-way merge. `writeJSON` and `editJSON` hold that lock from their read of the current file to their rename, so the check sees the file the move writes.

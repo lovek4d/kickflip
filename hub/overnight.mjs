@@ -5,7 +5,6 @@
 // together at the nightly time (schedule.mjs nightAt, wakesDue). A job's code reads overnightOn before it runs; a board
 // server's overnight triage reads the `triage` job.
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
-import fs from 'node:fs';
 import path from 'node:path';
 import { listBoards, readJSON, suiteStateFile, wakeStateFile } from './boards.mjs';
 import { logParts } from '../shared/retention.mjs';
@@ -71,15 +70,14 @@ export function overnightJobs(boards = listBoards()) {
 // docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md
 // Moves the boards' old `auto_triage` to the hub's Triage overnight switch, once: on if any board had it on, else off
 // (a job is otherwise on by default), and the key leaves every board.json. → {on}, or null when no board has the key.
+/** @param {{ dir: string }[]} [boards] */
 export async function migrateTriage(boards = listBoards()) {
   const files = boards.map((b) => path.join(b.dir, 'board.json')).filter((f) => 'auto_triage' in readJSON(f, {}));
   if (!files.length) return null;
   const on = files.some((f) => readJSON(f, {}).auto_triage === true);
   await setOvernight('triage', on);
-  for (const f of files) {
-    const { auto_triage: _, ...rest } = readJSON(f, {});
-    fs.writeFileSync(f + '.tmp', JSON.stringify(rest, null, 2) + '\n');
-    fs.renameSync(f + '.tmp', f);
-  }
+  // boards.mjs loads this file, and files.mjs loads boards.mjs.
+  const { editJSON } = await import('../board/files.mjs');
+  for (const f of files) await editJSON(f, (cfg) => { delete cfg.auto_triage; }, { told: false, strict: true });
   return { on };
 }

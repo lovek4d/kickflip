@@ -2,11 +2,12 @@
 // as it is. MIGRATIONS lists them all and runMigrations runs each once per ledger: the board server runs the board ones
 // as it starts, and the hub the hub ones, over every board in the manifest, before it starts any. Their writes go
 // through files.mjs. requireMigrated refuses, before them, data older than the retired migrations.
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
-import { editJSON, itemSources, readEvents, replace } from './files.mjs';
+import { editJSON, itemSources, readEvents } from './files.mjs';
 import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
@@ -25,11 +26,9 @@ import { storeRereviews, storeState } from './stored-state-migration.mjs';
 import { repoOf, startLimit } from './test-limits.mjs';
 import { builderRepo, worktreesDir } from './worktree.mjs';
 import { gitAsync } from './git.mjs';
-import { withFileLock } from '../hub/locks.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 
 const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
-const writePlain = (file, value, options) => replace(file, JSON.stringify(value, null, 2) + '\n', options);
 
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
@@ -69,14 +68,14 @@ export const MIGRATIONS = [
 // The records of served rounds, whose pages nothing serves, go from data/prototypes.json. → one line when there were any
 async function dropServedPrototypes(site) {
   const file = path.join(site, 'data', 'prototypes.json');
-  return withFileLock(file, async () => {
-    const { prototypes = [] } = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+  return editJSON(file, (stored) => {
+    const { prototypes = [] } = stored;
     const kept = prototypes.filter((p) => !p.served);
     const dropped = prototypes.length - kept.length;
     if (!dropped) return [];
-    await writePlain(file, { prototypes: kept }, { told: false });
+    stored.prototypes = kept;
     return [`prototypes.json: dropped ${dropped} served prototype${dropped === 1 ? '' : 's'}`];
-  });
+  }, { told: false, strict: true });
 }
 
 // The worktree each board, open or closed, served its rounds from, worktrees/<route>-prototypes, goes when git removes
@@ -354,9 +353,8 @@ export async function requireMigrated(scope, { site } = {}) {
     manifest.migrated = [...ranOf(manifest), ...missing];
     return writeManifest(manifest);
   });
-  return withFileLock(boardLedger(site), async () => {
-    const ledger = await readPlain(boardLedger(site)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
-    if (!ledger) return writePlain(boardLedger(site), { migrated: [...ids] }, { told: false });
+  return editLedger(site, (ledger) => {
+    if (!existsSync(boardLedger(site))) { ledger.migrated = [...ids]; return; }
     const missing = ids.filter((id) => !ranOf(ledger).includes(id));
     if (missing.length) throw new BoardError(`${site}: ${refusal('board', 'ledger, data/migrated.json,', missing)}`);
   });
@@ -365,6 +363,8 @@ export async function requireMigrated(scope, { site } = {}) {
 const ranOf = (ledger) => (Array.isArray(ledger?.migrated) ? ledger.migrated : []);
 const boardLedger = (site) => path.join(site, 'data', 'migrated.json');
 const readLedger = (file) => readPlain(file).catch(() => ({}));
+// A ledger that doesn't parse can't say what ran, so it is refused.
+const editLedger = (site, edit) => editJSON(boardLedger(site), edit, { told: false, strict: true });
 
 // Runs each migration of scope its ledger doesn't list, in list order, each under its ledger's lock (the manifest's, or
 // the board's data/migrated.json's), and adds its id to the ledger once it returns. A hub with no boards in its
@@ -391,13 +391,14 @@ const runHubOnce = (m, ctx, log) => withManifestLock(async () => {
   return true;
 });
 
-const runBoardOnce = (m, ctx, log) => withFileLock(boardLedger(ctx.site), async () => {
-  const ledger = await readLedger(boardLedger(ctx.site));
+// The migration runs inside its ledger's edit, however long it takes: a second server of the board has to wait for it, and
+// nothing else edits the ledger.
+const runBoardOnce = (m, ctx, log) => editLedger(ctx.site, async (ledger) => {
   if (ranOf(ledger).includes(m.id)) return false;
   for (const line of await m.run(ctx)) log(line);
-  await writePlain(boardLedger(ctx.site), { ...ledger, migrated: [...ranOf(ledger), m.id] }, { told: false });
+  ledger.migrated = [...ranOf(ledger), m.id];
   return true;
-}, { heartbeat: true });
+});
 
 // The evidence a migration can go: for each of list, the ledgers that don't list it yet, a board's by its route and
 // the manifest's as 'hub'. A closed board counts, as '<route> (closed)': reopened, its server runs what its ledger

@@ -32,7 +32,7 @@ export function draftOf(site, body) {
 }
 
 // Saves {id, text, files} at the server's time, a millisecond past the draft it replaces when the clock hasn't moved.
-// told as files.mjs writeJSON's. → {at}
+// told as files.mjs editJSON's. → {at}
 export function saveDraft(site, { id, text, files, choice }, { told = true } = {}) {
   return editJSON(draftsFile(site), (value) => {
     value.drafts ||= {};

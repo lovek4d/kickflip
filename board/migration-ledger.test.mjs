@@ -62,6 +62,27 @@ test("a board migration that throws is reported and left off the ledger, the nex
   assert.deepEqual(read(ledger('broken')).migrated, ['after', 'bad']);
 });
 
+test('a board whose ledger does not parse is refused, runs no migration and keeps its ledger as it was', async () => {
+  const site = path.join(sites, 'garbled');
+  write(ledger('garbled'), {});
+  fs.writeFileSync(ledger('garbled'), '{ "migrated": [');
+  const m = counted('one', 'board');
+  const out = quiet();
+  await assert.rejects(requireMigrated('board', { site }), /migrated\.json doesn't parse/);
+  assert.deepEqual(await runMigrations('board', { site, list: [m], ...out }), []);
+  assert.equal(m.runs, 0);
+  assert.match(out.errors[0], /^one migration failed: migrated\.json doesn't parse/);
+  assert.equal(fs.readFileSync(ledger('garbled'), 'utf8'), '{ "migrated": [');
+});
+
+test('two servers of one board starting at once run a migration once', async () => {
+  const site = path.join(sites, 'twice');
+  const m = counted('one', 'board');
+  const ran = await Promise.all([1, 2].map(() => runMigrations('board', { site, list: [m], ...quiet() })));
+  assert.deepEqual([ran.flat(), m.runs], [['one'], 1]);
+  assert.deepEqual(read(ledger('twice')), { migrated: ['one'] });
+});
+
 test("the hub runs each hub migration once on the manifest it holds locked, recording its id in the manifest's migrated list", async () => {
   write(manifestFile, { sites: { a: board('a') }, migrated: ['older'] });
   const mark = { id: 'mark', scope: 'hub', run: async ({ manifest }) => { manifest.sites.a.marked = true; return ['manifest: /a marked']; } };

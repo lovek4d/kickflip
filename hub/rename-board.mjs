@@ -38,13 +38,21 @@ function renamed(value, moves, routes = null, key = null) {
 }
 const rekeyed = (record, from, to) => Object.fromEntries(Object.entries(record).map(([k, v]) => [k === from ? to : k, v]));
 
-async function rewrite(file, change) {
+// Saves change(value) over a hub state file, when it has one.
+async function rewriteHub(file, change) {
   if (!fs.existsSync(file)) return;
   await withFileLock(file, () => {
     const value = JSON.parse(fs.readFileSync(file, 'utf8'));
     const next = change(value);
     if (JSON.stringify(next) !== JSON.stringify(value)) saveJSON(file, next);
   });
+}
+// Runs edit on a board's file. One that doesn't parse throws and stays as it is.
+const editBoardFile = (file, edit) => editJSON(file, edit, { told: false, strict: true });
+// Makes value, an object or a list, hold what next does, in next's order.
+function become(value, next) {
+  for (const key of Object.keys(value)) delete value[key];
+  Object.assign(value, next);
 }
 
 // The folders a rename moves, [[from, to]]: the site's, its builders' worktrees, and the worktrees of Main's tries.
@@ -61,7 +69,7 @@ function openBoard(route, manifest) {
   return board;
 }
 
-const setTitle = (dir, title) => editJSON(path.join(dir, 'board.json'), (cfg) => { cfg.title = title; }, { told: false });
+const setTitle = (dir, title) => editBoardFile(path.join(dir, 'board.json'), (cfg) => { cfg.title = title; });
 
 async function retitle(route, title) {
   if (!title) refuse('Give the board a new route or a title.');
@@ -176,23 +184,25 @@ async function follow(route, to, title, moves) {
   }
   const jsonIn = (folder) => names(folder).filter((n) => n.endsWith('.json')).map((n) => path.join(folder, n));
   const own = [path.join(dir, 'board.json'), ...jsonIn(path.join(dir, 'data')), ...(await itemSources(dir)).flatMap((s) => [s.file, ...jsonIn(path.join(s.dir, 'agents'))])];
-  for (const file of new Set(own)) await attempt(file, () => rewrite(file, (value) => renamed(value, moves)));
+  for (const file of new Set(own)) await attempt(file, () => editBoardFile(file, (value) => become(value, renamed(value, moves))));
 
   const manifest = readManifest();
   const boards = [...Object.values(manifest.sites), ...Object.values(manifest.closed || {}).map((c) => c.site)].filter(isBoardSite);
   const dep = (d) => (String(d).startsWith(`${route}:`) ? to + String(d).slice(route.length) : d);
   const itemFiles = new Set((await Promise.all(boards.map((board) => itemSources(board.dir)))).flat().map((s) => s.file));
   for (const file of itemFiles) {
-    await attempt(file, () => rewrite(file, (value) => ({ ...value, items: value.items.map((item) => ({
-      ...item,
-      ...(item.deps ? { deps: item.deps.map(dep) } : {}),
-      ...(item.deps_ended ? { deps_ended: Object.fromEntries(Object.entries(item.deps_ended).map(([d, end]) => [dep(d), end])) } : {}),
-    })) })));
+    if (!fs.existsSync(file)) continue;
+    await attempt(file, () => editBoardFile(file, ({ items }) => {
+      for (const item of items) {
+        if (item.deps) item.deps = item.deps.map(dep);
+        if (item.deps_ended) item.deps_ended = Object.fromEntries(Object.entries(item.deps_ended).map(([d, end]) => [dep(d), end]));
+      }
+    }));
   }
 
   const web = webDir();
-  for (const name of KEYED) await attempt(name, () => rewrite(path.join(web, name), (value) => renamed(rekeyed(value, route, to), moves, [route, to])));
-  for (const name of NAMING) await attempt(name, () => rewrite(path.join(web, name), (value) => renamed(value, moves, [route, to])));
+  for (const name of KEYED) await attempt(name, () => rewriteHub(path.join(web, name), (value) => renamed(rekeyed(value, route, to), moves, [route, to])));
+  for (const name of NAMING) await attempt(name, () => rewriteHub(path.join(web, name), (value) => renamed(value, moves, [route, to])));
   const buildOf = (site) => path.join(web, 'builds', `${encodeURIComponent(site)}.json`);
   await attempt('its build turn', () => { if (fs.existsSync(buildOf(was))) fs.renameSync(buildOf(was), buildOf(dir)); });
   return left;

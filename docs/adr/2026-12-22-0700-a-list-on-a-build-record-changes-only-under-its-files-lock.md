@@ -1,6 +1,6 @@
 # A list on a build record changes only under its file's lock
 
-Status: accepted, 2026-12-22 (lovek4d/kickflip#1843)
+Status: accepted, 2026-12-22 (lovek4d/kickflip#1843). Widened by [every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md) to every write of a record: `writeJSON` and `merge3` are gone ([the old way of saving is gone](2026-12-22-1502-the-old-way-of-saving-is-gone.md)).
 
 ## Context
 

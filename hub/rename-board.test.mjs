@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { eventLogText, freePorts } from '../shared/test-helpers.mjs';
+import { atOnce, eventLogText, freePorts } from '../shared/test-helpers.mjs';
 import { NAME_RULE, currentRoute, nameProblem, routeTaken } from './routes.mjs';
 import { deleteClosedBoard } from './close-board.mjs';
 import { renameBoard, renameCheck } from './rename-board.mjs';
@@ -191,12 +191,36 @@ test('a builder opened while the server stopped refuses the rename, with nothing
   assert.deepEqual([Object.keys(manifest().sites), fs.existsSync(site('store'))], [['shop'], false]);
 });
 
+// [The old way of saving is gone](../docs/adr/2026-12-22-1502-the-old-way-of-saving-is-gone.md)
+test('a rename edits each file as it is under its lock, and names and leaves one that does not parse', async () => {
+  reset();
+  save({ shop: board('shop'), other: board('other', { items: [{ id: 'T-9', title: 'B', deps: ['shop:cards/T-1'] }] }) });
+  const data = (route, name) => path.join(site(route), 'data', name);
+  write(data('shop', 'broken.json'), '{ broken');
+  write(data('shop', 'list.json'), [{ file: data('shop', 'x.md') }]);
+  write(data('shop', 'keyed.json'), { [data('shop', 'a.md')]: 1, last: data('shop', 'b.md') });
+  const cards = data('other', 'cards.json');
+  const [{ left }] = await atOnce(cards, [() => renameBoard('shop', 'store', hooks)], () => {
+    const now = read(cards);
+    write(cards, { ...now, items: [...now.items, { id: 'T-10', title: 'C' }] });
+  });
+  assert.equal(left.length, 1);
+  assert.match(left[0], /broken\.json doesn't parse, so it is left as it is/);
+  assert.equal(fs.readFileSync(data('store', 'broken.json'), 'utf8'), '{ broken');
+  assert.deepEqual(read(data('store', 'list.json')), [{ file: data('store', 'x.md') }]);
+  assert.deepEqual(Object.entries(read(data('store', 'keyed.json'))), [[data('store', 'a.md'), 1], ['last', data('store', 'b.md')]]);
+  assert.deepEqual(read(cards).items, [{ id: 'T-9', title: 'B', deps: ['store:cards/T-1'] }, { id: 'T-10', title: 'C' }]);
+});
+
 test('a rename to the route the board has changes its title alone', async () => {
   reset();
   save({ shop: board('shop', { title: 'Shop' }) });
   assert.deepEqual(await renameBoard('shop', 'shop', { title: ' The  Shop ', ...hooks }), { route: 'shop', title: 'The Shop' });
   assert.deepEqual([manifest().sites.shop.title, read(path.join(site('shop'), 'board.json')).title], ['The Shop', 'The Shop']);
   await assert.rejects(renameBoard('shop', 'shop', hooks), { status: 400 });
+  write(path.join(site('shop'), 'board.json'), '{ broken');
+  await assert.rejects(renameBoard('shop', 'shop', { title: 'New', ...hooks }), /board\.json doesn't parse/);
+  assert.equal(fs.readFileSync(path.join(site('shop'), 'board.json'), 'utf8'), '{ broken');
 });
 
 test('earlier names follow a second rename, a board takes back a name it had, and deleting it frees them', async () => {
