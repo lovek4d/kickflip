@@ -126,9 +126,10 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
       await settle();
     };
     const load = async () => {
-      // A fresh visit: no card is open from the one before.
-      await tab.cdp('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' });
+      // A fresh visit: no card is open from the one before, whose page is left before its storage goes, as it may still
+      // be saving there.
       for (const to of ['about:blank', url]) {
+        if (to === url) await tab.cdp('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' });
         const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
         await tab.cdp('Page.navigate', { url: to });
         await loaded;

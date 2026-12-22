@@ -418,20 +418,33 @@ window.BoardView = (function () {
       ta.focus({ preventScroll: true });
     }
 
-    // The saved copy paints live before the first load, which asks only for the changes since its number; the lines
-    // that catch-up changes flash (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md). A board that landed
-    // meanwhile stays.
-    // old: a copy of any shape, whose board the next load asks for whole. A copy the page can't draw is dropped, so the
-    // next load asks for the whole board.
-    function paintCopy(copy, { old = false } = {}) {
-      if (!copy || !B.alive() || state.view === 'fresh') return;
+    // The saved copy is read beside the first load, which asks only for the changes since its number, and paints live if
+    // the browser hands it over before a board lands: it may do so late, or never
+    // ([The board never waits for its saved copy](../../docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md)).
+    // The lines that catch-up changes flash (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md).
+    // A copy of another shape paints only once a load has failed (state.down), and the next load then asks for the whole
+    // board. A copy the page can't draw is dropped.
+    let saved = null;
+    // Resolves once the copy is on screen, and never without one.
+    let copyDrawn;
+    const copyShows = new Promise((resolve) => { copyDrawn = resolve; });
+    function paintCopy() {
+      if (!saved || !B.alive() || state.view === 'fresh') return;
+      const old = saved.shape !== document.documentElement.dataset.shape;
+      const { down } = state;
+      if (old && !down) return;
+      const copy = saved;
+      saved = null;
       try { drawCopy(copy, old); } catch (e) {
         console.error(e);
         state.board = null;
         state.threadCache.clear();
         state.notesCache.clear();
         B.setView(null);
+        return;
       }
+      copyDrawn();
+      if (down) { clearDown(); B.linkDown(); }
     }
     function drawCopy(copy, old) {
       state.oldCopy = old;
@@ -451,13 +464,15 @@ window.BoardView = (function () {
     }
 
     // The first load takes over app.html's BoardBoot fetches, so only the first view mounted takes them, and only for
-    // its own board. A load with no board on screen to patch gets a whole board, which carries no threads, so it fetches
+    // its own board; with none started, the first load asks since the same number, the saved copy's (B.copyNumber). A
+    // load with neither a board on screen nor a copy's number gets a whole board, which carries no threads, so it fetches
     // the open cards' threads beside it; a patch carries the threads that changed
     // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md). via is ui-header.js nextFresh's: a refresh or a change
     // signal fetches every open thread anew rather than share a load that started before the change.
     let boot = globalThis.BoardBoot || null;
     globalThis.BoardBoot = null;
     if (boot?.route && boot.route !== B.route) boot = null;
+    let copyNumber = B.copyNumber();
     // Whatever an earlier visit left unsent goes out once a load has reached the board, though the page opened from its saved
     // copy, which is fresh before that load, so land's first is false and a 304 never lands.
     let resent = false;
@@ -465,25 +480,41 @@ window.BoardView = (function () {
     const resendOnce = () => { if (!resent) resend(); };
     // A failed answer, carried to showDown for BoardUI.downOf.
     const unanswered = (r) => Object.assign(new Error(`board ${r.status}`), { answer: r });
+    // Asks for the board since a change number, whole with none. tag: since is the board on screen's, so an unchanged one
+    // answers 304 with no body (docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md).
+    // → {answer, drop}: the answer, null for a 304, and what aborts the request
+    function askBoard(since, { tag = false } = {}) {
+      const request = new AbortController();
+      const drop = () => request.abort();
+      const stopTimer = B.later(B.loadTimeout, drop);
+      const answer = fetch(B.site.url('api/board?' + (since === null ? 'first=1' : 'since=' + encodeURIComponent(since))), { cache: 'no-store', signal: request.signal, ...(tag ? { headers: { 'if-none-match': `"${since}"` } } : {}) })
+        .then((r) => (r.status === 304 ? null : r.ok ? r.json().catch(() => { throw unanswered(r); }) : Promise.reject(unanswered(r))))
+        .finally(stopTimer);
+      return { answer, drop };
+    }
+    // A patch that came before the saved copy it is for draws nothing alone, so the whole board is asked for while the
+    // copy may still come. → whichever comes first: the whole board, or patch once the copy shows
+    async function boardFor(patch) {
+      const whole = askBoard(null);
+      try { return await Promise.race([whole.answer, copyShows.then(() => patch)]); } finally { whole.drop(); }
+    }
     async function loadBoard({ via = 'poll' } = {}) {
       const load = B.boardLoad = (B.boardLoad || 0) + 1;
       const started = boot;
       boot = null;
-      // A reload names the change number of the board on screen: an unchanged board answers 304 with no body
-      // (docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md), and a changed one a patch of what
-      // changed after it (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md).
-      const tag = state.view === 'fresh' && !state.oldCopy ? state.board.version : null;
+      // A reload names the change number of the board on screen, and a changed board answers a patch of what changed
+      // after it (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md).
+      const shown = state.view === 'fresh' && !state.oldCopy ? state.board.version : null;
+      const since = started ? started.since : shown ?? copyNumber;
+      copyNumber = null;
       // The open threads draw once this load's board has landed or failed (app-threads.js loadThread's after).
       let boardIn;
       const after = new Promise((resolve) => { boardIn = resolve; });
-      const threads = tag ? [] : [...state.openItems].map((k) => B.loadThread(k, { from: started?.threads.get(k) || null, force: via !== 'poll', after }));
+      const threads = since !== null ? [] : [...state.openItems].map((k) => B.loadThread(k, { from: started?.threads.get(k) || null, force: via !== 'poll', after }));
       let landed = false;
       try {
-        const timeout = new AbortController();
-        const stopTimer = B.later(B.loadTimeout, () => timeout.abort());
-        const board = await (started?.board || fetch(B.site.url('api/board?' + (tag ? 'since=' + encodeURIComponent(tag) : 'first=1')), { cache: 'no-store', signal: timeout.signal, ...(tag ? { headers: { 'if-none-match': `"${tag}"` } } : {}) })
-          .then((r) => (r.status === 304 ? null : r.ok ? r.json().catch(() => { throw unanswered(r); }) : Promise.reject(unanswered(r))))
-          .finally(stopTimer));
+        let board = await (started?.board || askBoard(since, { tag: shown !== null }).answer);
+        if (board && board.since !== undefined && state.view !== 'fresh' && B.alive()) board = await boardFor(board);
         if (board) land(board, load);
         else { B.linkUp(); resendOnce(); }
         boardIn();
@@ -491,7 +522,7 @@ window.BoardView = (function () {
       } catch (e) {
         boardIn();
         B.linkDown();
-        if (state.view !== 'fresh' && B.alive()) await showDown(BoardUI.downOf(e.answer || null));
+        if (state.view !== 'fresh' && B.alive()) showDown(BoardUI.downOf(e.answer || null));
       }
       B.fillBoard().then(synced);
       await Promise.all(threads);
@@ -499,25 +530,25 @@ window.BoardView = (function () {
       if (state.view === 'fresh') B.endFlash();
     }
 
-    // A board out of reach with nothing on screen paints a saved copy of any shape, which the first paint skipped for
-    // another shape: a copy it can't draw leaves the landing, the kickflip mark and down's two lines in the board's place, and
+    // A board out of reach with nothing on screen paints a saved copy of any shape. Until one is read, or with none it can
+    // draw, the landing, the kickflip mark and down's two lines, takes the board's place, and
     // the landing retries every 5 s while the board can come back by itself
     // (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md). While the loading screen is
     // up, a load nothing answered leaves it there, retrying on the same 5 s, as only the hub can say the board is down.
-    let triedOldCopy = false;
-    async function showDown(down) {
-      if (!triedOldCopy) {
-        triedOldCopy = true;
-        paintCopy(await B.readCopy({ anyShape: true }), { old: true });
-        if (!B.alive()) return;
-        if (state.view === 'fresh') { B.linkDown(); return; }
-      }
+    function showDown(down) {
       state.down = down;
+      paintCopy();
+      if (state.view === 'fresh') return;
       if (down.state === 'unreachable' && loading()) return;
       lift();
       $('#downLanding').innerHTML = BoardUI.downLanding(down);
       $('#downLanding').hidden = false;
       B.root.classList.add('down');
+    }
+    function clearDown() {
+      state.down = null;
+      $('#downLanding').hidden = true;
+      B.root.classList.remove('down');
     }
     // A board that loaded but threw while drawing shows the landing in its place with the error; the link stays online, and
     // the next board that draws clean clears it (land).
@@ -558,11 +589,7 @@ window.BoardView = (function () {
         B.takeThreads(answer.threads || {});
         B.takeNotes(answer.notes || {});
       }
-      if (state.down) {
-        state.down = null;
-        $('#downLanding').hidden = true;
-        B.root.classList.remove('down');
-      }
+      if (state.down) clearDown();
       B.setView('fresh');
       B.linkUp();
       try { render(load); } catch (e) { drawFailed(e); return true; }
@@ -651,7 +678,8 @@ window.BoardView = (function () {
       if (signalMissed) { signalMissed = false; signalled(); } else loadBoard();
     });
     if (!B.returning) readFragment();
-    B.readCopy().then(paintCopy).catch((e) => console.error(e)).then(() => { if (B.alive()) loadBoard(); });
+    B.readCopy().then((copy) => { saved = copy; paintCopy(); });
+    loadBoard();
     B.signal?.(signalled);
     // The board's change signal reloads it; the page's down-check does too while the stream is down
     // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md).

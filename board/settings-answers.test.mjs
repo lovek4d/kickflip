@@ -291,6 +291,24 @@ test('with no copy a part loads as before, and a copy of another shape is ignore
   } finally { await p.close(); }
 });
 
+// docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md
+test('with copies that never answer, Settings still waits out a restart and draws the live answers', { skip }, async () => {
+  const p = await settings();
+  try {
+    // The board comes back once a part, refused, has asked again.
+    await p.run(`new Promise((ok) => {
+      indexedDB.open = () => ({});
+      down = true;
+      const ask = fetch;
+      const refused = new Set();
+      fetch = (url, opts) => { if (refused.has(url)) ok(true); refused.add(url); return ask(url, opts); };
+      openSettings();
+    }).then(() => { down = false; })`);
+    await p.drawn('the live answers draw once the board is back');
+    assert.equal(await p.run(`document.querySelectorAll('.copy-note').length`), 0);
+  } finally { await p.close(); }
+});
+
 // On a phone's width a sheet opened in a fresh stack closes the others, so the one under Settings shows it was left alone.
 for (const width of [1000, 390]) {
   test(`at ${width}px the shell reopens Settings live once the board answers, the URL, the board and the sheet under it as they were`, { skip }, async () => {

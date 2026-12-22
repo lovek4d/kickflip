@@ -143,8 +143,9 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
       return got;
     };
     const load = async (to) => {
-      await tab.cdp('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' });
+      // The page before is left before its storage goes, as it may still be saving there.
       for (const at of ['about:blank', to]) {
+        if (at === to) await tab.cdp('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' });
         const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
         await tab.cdp('Page.navigate', { url: at });
         await loaded;

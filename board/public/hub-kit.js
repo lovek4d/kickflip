@@ -69,12 +69,14 @@
     let loading = 0;
     let missed = false;
     const shape = document.documentElement.dataset.shape;
-    // A copy the page can't draw is left for the live answer.
-    const saved = BoardUI.pageCopy.read(url).then((c) => {
-      if (!shape || c?.body?.shape !== shape || !B.alive() || loaded) return;
+    // Read beside the first load, which never waits for it ([The board never waits for its saved copy](../../docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md)):
+    // one that comes after an answer paints only if the hub stamped it higher. A copy the page can't draw is left for the
+    // live answer.
+    BoardUI.pageCopy.read(url).then((c) => {
+      if (!shape || c?.body?.shape !== shape || !B.alive()) return;
       const { data } = c.body;
       if (!shown() || data.stamp > shown().stamp) paint(data);
-      if (status) status.textContent = age(Date.now() - Date.parse(c.savedAt));
+      if (status && !loaded) status.textContent = age(Date.now() - Date.parse(c.savedAt));
     }).catch((e) => console.error(e));
     async function load() {
       missed = false;
@@ -91,8 +93,6 @@
         if (!B.alive()) return;
         at = Date.now();
         globalThis.AppShell?.codeSeen?.(r.headers?.get('x-hub-code'));
-        await saved;
-        if (!B.alive()) return;
         answers.offer(data);
         linked(true);
         if (status) status.textContent = 'now';

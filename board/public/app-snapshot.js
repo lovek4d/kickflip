@@ -12,12 +12,17 @@ BoardView.part((B) => {
 
   const copies = (mode, fn) => copyStore('boards', mode, fn);
 
-  // → {savedAt, board, threads, notes} or null. anyShape reads a copy of another shape too, which only a board out of reach
-  // paints, guarded (app.js showDown).
-  const readCopy = ({ anyShape = false } = {}) => boardCopy(KEY, anyShape ? null : SHAPE);
+  // This board's copy of any shape (ui-snapshot.js boardCopy), of which app.js paintCopy paints another shape's only
+  // while the board is out of reach.
+  const readCopy = () => boardCopy(KEY);
+  // The number of the copy saved in this page's shape, or null: known without reading the copy, which may never answer.
+  function copyNumber() {
+    const saved = B.store.get('copyVersion', null);
+    return saved && saved.shape === SHAPE ? saved.version : null;
+  }
 
-  // Saves the board on screen. app.html's boot reads copyVersion before any script loads, so its first board request
-  // asks since the copy's number; it names no number when the save failed.
+  // Saves the board on screen. app.html's boot reads copyVersion before any script loads, as copyNumber does for a board
+  // opened later, so the first board request asks since the copy's number; it names no number when the save failed.
   let saveTimer = null;
   async function saveCopy() {
     saveTimer?.();
@@ -141,5 +146,5 @@ BoardView.part((B) => {
     }
   }
 
-  Object.assign(B, { readCopy, saveCopySoon, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
+  Object.assign(B, { readCopy, copyNumber, saveCopySoon, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
 });

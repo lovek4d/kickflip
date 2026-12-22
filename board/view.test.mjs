@@ -1922,8 +1922,7 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   const root = new page.El();
   const back = page.win.BoardView.create(root, site);
   back.mount();
-  await drain(() => asked.some((u) => u.includes('/api/board')), 'the catch-up asked');
-  assert.equal(root.dataset.board, 'fresh', 'the copy paints live, not dimmed');
+  await drain(() => root.dataset.board === 'fresh', 'the copy paints live, not dimmed');
   assert.equal(root.classList.contains('loading'), false, 'the copy lifts the loading screen before the catch-up answers');
   assert.equal(back.B.state.board.items[0].title, 'Kept');
   assert.deepEqual(asked.filter((u) => u.includes('/api/board')), [`${site}/api/board?since=${board.version}`]);
@@ -1936,7 +1935,7 @@ test("a board view keeps the board and its change number in IndexedDB, and the n
   const updated = /** @type {any} */ (new page.El());
   const after = win.BoardView.create(updated, site);
   after.mount();
-  await drain(() => asked.some((u) => u.includes('/api/board')), 'the catch-up asked');
+  await drain(() => updated.dataset.board === 'fresh', 'the copy paints');
   assert.deepEqual([updated.dataset.board, asked.filter((u) => u.includes('/api/board'))], ['fresh', [`${site}/api/board?since=${board.version}`]], 'an app update that keeps the shape keeps the copy');
   after.unmount();
 
@@ -2304,7 +2303,8 @@ test("a page closed before the Done cards' answer came saves what it still owes,
     if (!u.pathname.endsWith('/api/drafts')) asked.push(u.pathname.slice('/board-a/'.length) + u.search);
     if (u.search === '?cards=done' && !doneComes) return new Promise(() => {});
     if (opts?.headers?.['if-none-match']) return { ok: false, status: 304 };
-    const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), {}, { 'w/A1': '# Open', 'w/D1': '# Done' }) : board;
+    const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'), {}, { 'w/A1': '# Open', 'w/D1': '# Done' })
+      : u.searchParams.has('since') ? { since: 7, version: 7, generatedAt: board.generatedAt, set: {}, unset: [], lists: {} } : board;
     return { ok: true, status: 200, json: async () => structuredClone(body) };
   };
   const left = page.win.BoardView.create(new page.El(), site);
@@ -2362,12 +2362,12 @@ test("a question opened before its context and options came shows it is loading,
   const q = rowQuestion('q1', 'item:w/A1', { context: 'The page has room.', suggested: { option: 'A', reason: 'It fits' } });
   const whole = { ...boardOf([workCard('A1', { questions: { topic: 'item:w/A1', open: 1, answered: 0 } })]), owner: [q], ownerTopics: [{ id: 'item:w/A1', card: 'w/A1', questions: ['q1'], open: 1, resolved: 0 }] };
   /** @type {any} */
-  const b = boardOnDom({ board: whole, threads: { 'w/A1': [] } });
+  const b = boardOnDom({ board: firstBoard(whole), threads: { 'w/A1': [] } });
+  b.server.board = whole;
   const fetchAll = b.page.win.fetch;
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   b.page.win.fetch = async (url, opts) => {
-    if (String(url).includes('/api/board')) return { ok: true, status: 200, json: async () => structuredClone(firstBoard(whole)) };
     if (String(url).includes('/api/sync')) await held;
     return fetchAll(url, opts);
   };
@@ -2425,8 +2425,8 @@ test("an open card's thread that answers before its whole board waits for that b
     return answer(boardOf(2, '#631'));
   };
   const view = page.win.BoardView.create(new page.El(), site);
-  view.mount();
   view.B.state.openItems.add('hub/T-2');
+  view.mount();
   const loading = drain(() => view.B.state.board?.version === 2, 'the board lands');
   await drain(() => threadAnswered, 'the thread answered');
   await new Promise((resolve) => setImmediate(resolve));
@@ -7029,15 +7029,15 @@ test("Done tapped with the card's thread field focused moves the card to Done st
 // (app-pane.js focusQuestion). server.questions answer as board/server.mjs records them; gate, once its promise settles,
 // fails a send: gate.down with an error, gate.unreachable with no answer at all, gate.refuse with a 400 and its reason.
 // stored: a browser's localStorage carried over from an earlier page, as a reload keeps it.
-function questionsOnDom({ topics, questions, at = null, gate = null, items = [], stored = [] }) {
-  const server = { questions: structuredClone(questions) };
+function questionsOnDom({ topics, questions, at = null, gate = null, items = [], stored = [], drafts = {} }) {
+  const server = { questions: structuredClone(questions), drafts };
   const ownerTopics = () => topics.map((t) => {
     const qs = server.questions.filter((q) => q.topic === t.id);
     const count = (s) => qs.filter((q) => q.state === s).length;
     return { ...t, state: qs.every((q) => q.state === 'resolved') ? 'resolved' : 'open', questions: qs.map((q) => q.id), open: count('open'), answered: count('answered'), resolved: count('resolved') };
   }).filter((t) => t.questions.length);
   // As board/server.mjs answers: /api/board leaves resolved questions out.
-  const boardBody = () => ({ ...boardOf(items), owner: server.questions.filter((q) => q.state !== 'resolved'), ownerTopics: ownerTopics(), drafts: server.drafts ?? {} });
+  const boardBody = () => ({ ...boardOf(items), owner: server.questions.filter((q) => q.state !== 'resolved'), ownerTopics: ownerTopics(), drafts: server.drafts });
   const send = async (kind, data) => {
     const q = server.questions.find((x) => x.id === (data.id ?? data.question));
     await gate?.promise;
@@ -7142,8 +7142,7 @@ test("a browser's old qdraft keys move to the board once, each where the board h
   const topic = { id: 'item:w/T1', title: 'INT-1: Topic' };
   const mk = (id) => ({ id, topic: topic.id, source: '', question: 'Q?', context: '', options: [{ id: 'A', label: 'Yes' }, { id: 'B', label: 'No' }], answers: [], state: 'open' });
   const stored = [['qdraft:q1', JSON.stringify({ choice: 'B', note: 'Old' })], ['qdraft:q2', JSON.stringify({ choice: 'A' })], ['qdraft:q3', '{}']];
-  const v = questionsOnDom({ topics: [topic], questions: [mk('q1'), mk('q2'), mk('q3')], stored });
-  v.server.drafts = { 'q:q2': { text: '', files: [], choice: 'B', at: draftAt(1) } };
+  const v = questionsOnDom({ topics: [topic], questions: [mk('q1'), mk('q2'), mk('q3')], stored, drafts: { 'q:q2': { text: '', files: [], choice: 'B', at: draftAt(1) } } });
   await v.change({});
   await v.settle();
   v.page.runTimers(1000);

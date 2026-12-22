@@ -23,16 +23,18 @@
     return { shape, savedAt, board, threads: kept(threads), notes: kept(notes), owes };
   };
 
-  // → {savedAt, board, threads, notes, owes}, or null for anything copyOf didn't write in this shape: the page may read
+  // → {shape, savedAt, board, threads, notes, owes}, or null for anything copyOf didn't write in this shape: the page may read
   // another shape wrong. A copy from before owes reads as owing nothing.
   function readCopy(s, shape) {
     if (!s || s.shape !== shape || !Array.isArray(s.board?.items) || !Number.isInteger(s.board.version) || typeof s.savedAt !== 'string' || !Number.isFinite(Date.parse(s.savedAt))) return null;
     const entries = (v, ok) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, x]) => ok(x)));
-    return { savedAt: s.savedAt, board: s.board, threads: entries(s.threads, Array.isArray), notes: entries(s.notes, (x) => typeof x === 'string'), owes: s.owes || [] };
+    return { shape, savedAt: s.savedAt, board: s.board, threads: entries(s.threads, Array.isArray), notes: entries(s.notes, (x) => typeof x === 'string'), owes: s.owes || [] };
   }
 
   // One transaction on a store of the copies' database: 'boards', each board's copy, or 'pages', a side page's answers
   // (pageCopy). fn(store) → the request whose result it resolves with. Rejects where IndexedDB is missing or refuses.
+  // A browser may answer an open with no event at all, so this may never settle and nothing drawn from the network waits
+  // for it ([The board never waits for its saved copy](../../docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md)).
   function copyStore(name, mode, fn) {
     return new Promise((resolve, reject) => {
       const open = indexedDB.open('kickflip-boards', 2);
@@ -77,9 +79,8 @@
     },
   };
 
-  // The copy of the board at key, the board view's site URL: the copy saved in shape, or with shape null any shape's.
-  // → {savedAt, board, threads} or null.
-  const boardCopy = (key, shape) => copyStore('boards', 'readonly', (store) => store.get(key)).then((s) => readCopy(s, shape ?? s?.shape), () => null);
+  // The copy of the board at key, the board view's site URL, whatever its shape. → readCopy's answer
+  const boardCopy = (key) => copyStore('boards', 'readonly', (store) => store.get(key)).then((s) => readCopy(s, s?.shape), () => null);
 
   // Catches the saved copy of the board at key up to the hub's board with no page on it (shell.js keepFresh;
   // docs/adr/2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md): by the changes since the copy's

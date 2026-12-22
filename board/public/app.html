@@ -25,7 +25,7 @@ window.BoardBoot = (function () {
   const open = focus ? [decodeURIComponent(focus[1])] : [];
   let since = null;
   try { const c = JSON.parse(localStorage.getItem(`site:${route}:copyVersion`) || 'null'); if (c?.shape === document.documentElement.dataset.shape && Number.isInteger(c.version)) since = c.version; } catch {}
-  return { route, board: get('api/board?' + (since === null ? 'first=1' : 'since=' + since)), threads: new Map(since === null ? open.map((k) => [k, get('api/thread?key=' + encodeURIComponent(k))]) : []) };
+  return { route, since, board: get('api/board?' + (since === null ? 'first=1' : 'since=' + since)), threads: new Map(since === null ? open.map((k) => [k, get('api/thread?key=' + encodeURIComponent(k))]) : []) };
 })();
 </script>
 <script>try { if (localStorage.getItem('hub:sidebarCollapsed') === '1') document.documentElement.classList.add('sb-collapsed'); } catch {}</script>

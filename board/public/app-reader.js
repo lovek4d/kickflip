@@ -273,15 +273,22 @@ BoardView.part((B) => {
     // docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md: while the board can't be
     // reached, the notes' last answer on this device shows under its copy line, or with none the landing for why.
     const url = B.site.url(`api/notes?item=${encodeURIComponent(key)}`);
-    let copy = null;
+    // The copy is read at the first failure and may never answer: the landing shows until it does, but for that failure,
+    // which leaves the copy the time to the next try.
+    let copy;
+    let reading = null;
     let settled = false;
-    const waiting = async (down) => {
-      copy ||= pageCopy.read(url);
-      const c = await copy;
+    let why = null;
+    const draw = () => {
       // Notes the sync has brought meanwhile are newer than the copy, and already drawn (repaintNotes).
       if (n !== opened || settled || state.notesCache.has(key)) return;
-      if (c) paintNotes(key, c.body.markdown, c.body.ref, copyNote('the notes', c.savedAt));
-      else body.innerHTML = downLanding(down);
+      if (copy) paintNotes(key, copy.body.markdown, copy.body.ref, copyNote('the notes', copy.savedAt));
+      else body.innerHTML = downLanding(why);
+    };
+    const waiting = (down) => {
+      why = down;
+      if (reading) { draw(); return; }
+      reading = pageCopy.read(url).then((c) => { copy = c; draw(); });
     };
     try {
       const r = await fetchJSON(url, { sleep: B.sleep, onWait: (ms, down) => { waiting(down); } });

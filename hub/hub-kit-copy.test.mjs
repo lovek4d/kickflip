@@ -36,7 +36,7 @@ function setup({ shape = '1', pages = new Map(), answer }) {
     let last = null;
     return context.HubKit.live(B, { ...opts, answers: context.HubKit.answers(B, { url, shown: () => last, paint: (d) => { last = d; paint(d); }, toast() {} }) });
   };
-  return { B, status, pages, live, HubKit: context.HubKit };
+  return { B, status, pages, live, context, HubKit: context.HubKit };
 }
 const ok = (data) => ({ ok: true, json: async () => data, headers: { get: () => null } });
 
@@ -56,7 +56,23 @@ test('the hub page paints its saved answer at once, then the live one, and saves
   assert.equal(JSON.stringify(pages.get('/_hub/api/hub').body), JSON.stringify({ shape: '1', data: { n: 'live' } }));
 });
 
-test("a saved answer the page can't draw doesn't stop the live one", async () => {
+// docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md
+test('the live answer paints while its copy never answers, and a copy that comes after it paints only when the hub stamped it higher', async () => {
+  for (const [stamp, want] of /** @type {[number | null, number[]][]} */ ([[null, [5]], [4, [5]], [6, [5, 6]]])) {
+    let handOver = () => {};
+    const { status, live, context } = setup({ answer: async () => ok({ stamp: 5 }) });
+    context.BoardUI.pageCopy.read = () => new Promise((resolve) => { handOver = () => resolve({ savedAt: new Date(Date.now() - 5 * 60000).toISOString(), body: { shape: '1', data: { stamp } } }); });
+    const painted = [];
+    live({ url: '/u', paint: (d) => painted.push(d.stamp) });
+    await tick();
+    assert.deepEqual(painted, [5]);
+    if (stamp) handOver();
+    await tick();
+    assert.deepEqual([painted, status.textContent], [want, 'now']);
+  }
+});
+
+test("a saved answer the page can't draw doesn't stop the live one",async () => {
   const pages = new Map([['/u', { savedAt: new Date().toISOString(), body: { shape: '1', data: { n: 'saved' } } }]]);
   const { live } = setup({ pages, answer: async () => ok({ n: 'live' }) });
   const painted = [];

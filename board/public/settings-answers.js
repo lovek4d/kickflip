@@ -89,9 +89,14 @@
   async function ask(url, onWait) {
     const live = async (opts) => ({ ...await fetchJSON(url, { sleep: B.sleep, ...opts }), saved: false });
     try { return await live({ limit: 0 }); } catch {}
-    const copy = await pageCopy.read(url);
-    if (copy?.body.data) { fromCopy(copy.savedAt); return { ok: true, body: copy.body.data, saved: true }; }
-    try { return await live({ onWait }); } catch (e) { down(e); throw e; }
+    // Whichever comes first, as the copy may never answer: the copy, or the live answer once a restart is waited out.
+    return new Promise((resolve, reject) => {
+      let ended = false;
+      const first = (then) => (value) => { if (!ended) { ended = true; then(value); } };
+      const copied = first((copy) => { fromCopy(copy.savedAt); resolve({ ok: true, body: copy.body.data, saved: true }); });
+      pageCopy.read(url).then((copy) => { if (copy?.body.data && B.alive()) copied(copy); });
+      live({ onWait: (...waited) => { if (!ended) onWait?.(...waited); } }).then(first(resolve), first((e) => { down(e); reject(e); }));
+    });
   }
   // url's live answer, its copy saved, for a list read again after a change.
   async function get(url) {
