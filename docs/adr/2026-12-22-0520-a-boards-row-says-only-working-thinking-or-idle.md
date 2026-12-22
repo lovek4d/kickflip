@@ -1,5 +1,7 @@
 # A board's row says only working, thinking or idle
 
+Superseded in part by [waking up is the phase before thinking](2026-12-22-1130-waking-up-is-the-phase-before-thinking.md): the row reads waking up, above idle, while something waits on an orchestrator that thinks about nothing yet.
+
 lovek4d/kickflip#1790. The owner found "main failed test: …" in the sidebar obtrusive: "Sidebar board status should only be (in priority order) working, then thinking, then idle. No other text goes there, simplify it. Always have one of these states present."
 
 - **Working** (orange, pulsing) while any agent has an open record on the board: a builder, lander, reviewer, planner or visual.

@@ -44,13 +44,16 @@
   // recount keeps; words naming a task go through ui-links.js countedText.
   const counted = (cls, words, since, dot = globalThis.BoardUI.iconText('pulse', 'current', ''), now = undefined) => `<span${cls ? ` class="${cls}"` : ''}`
     + `${since ? ` data-since="${esc(since)}" data-word="${esc(words)}"` : ''}>${dot}${esc(withCount(words, since, now))}</span>`;
+  // docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
+  // The wait the orchestrator wakes for, on a message, a New entry, a board's question or a card: grey, its dot pulsing.
+  const wakingUp = (since, cls = '') => counted(`${cls} waking`.trim(), 'waking up', since);
   const recount = (root, now = Date.now()) => {
     for (const el of root.querySelectorAll('[data-since][data-word]')) {
       const nodes = [...el.childNodes];
       el.replaceChildren(...nodes.slice(0, nodes.findLastIndex((n) => n.nodeType === 1) + 1), withCount(el.dataset.word, el.dataset.since, now));
     }
   };
-  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, recount });
+  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, wakingUp, recount });
   // hub/hub.mjs runs this with no document, only to render the sidebar.
   globalThis.document?.addEventListener('animationstart', onePulse);
 })();

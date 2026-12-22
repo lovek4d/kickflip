@@ -26,8 +26,8 @@
   const DISMISS = icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
   // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md
   // An owner's message's footer: its time, then the tap it came from (m.status, such as "answers submitted"), then where
-  // it is: sending… until the board has it, waking up… while the orchestrator is being started (with-hub.mjs, state
-  // starting), waiting… until Claude picks it up, thinking… while Claude works on it
+  // it is: sending… until the board has it, waking up while the orchestrator wakes for it (with-hub.mjs, state
+  // starting), waiting… while Claude has something else first, thinking… while Claude works on it
   // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md). A send that failed reads not sent,
   // with Retry and X (app-threads.js [data-resend], [data-unsend]); one held while the board is out of reach reads
   // waiting for the host, and goes out on its own once it is back
@@ -36,7 +36,7 @@
   const PICK_UP = {
     sending: () => '<span>sending…</span>',
     held: () => '<span class="held">waiting for the host</span>',
-    starting: (m) => counted('', 'waking up…', m.ts, ''),
+    starting: (m) => globalThis.BoardUI.wakingUp(m.ts),
     waiting: (m) => counted('', 'waiting…', m.ts, ''),
     working: (m) => counted('thinking', 'thinking…', m.since),
     failed: (m) => `<span class="not-sent">not sent</span>${sendAgain(m.sendId, 'Dismiss, its text back in the box')}`,

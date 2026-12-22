@@ -7,11 +7,11 @@ import { contextFull } from './usage.mjs';
 const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
 // One site's GET /_claude/needs body as the hub keeps it, or null when it isn't the contract
-// (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes, working, building and thinking are
-// optional, and so is when each of the last three began. count is the site's Action needed: its own actionNeeded,
+// (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes, working, building, thinking and
+// waking are optional, and so is when each but lanes began. count is the site's Action needed: its own actionNeeded,
 // which a board makes without its open questions (board/needs.mjs), or every item of a site that makes no such count.
 export function readNeeds(body) {
-  const { items, actionNeeded, working, summary, lanes, building, thinking, workingSince, buildingSince, thinkingSince } = body || {};
+  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, workingSince, buildingSince, thinkingSince, wakingSince } = body || {};
   if (!Array.isArray(items)) return null;
   const kinds = [...new Set(items.map((i) => String(i?.kind || '').trim()).filter(Boolean))];
   const laneOk = lanes && typeof lanes === 'object' && ['review', 'progress', 'todo'].every((k) => lanes[k] === undefined || (Number.isInteger(lanes[k]) && lanes[k] >= 0));
@@ -20,8 +20,9 @@ export function readNeeds(body) {
     working: count(working),
     summary: typeof summary === 'string' && summary.trim() ? summary.trim() : items.length ? `${items.length} waiting${kinds.length ? `: ${kinds.join(', ')}` : ''}` : '',
     lanes: laneOk ? { review: count(lanes.review), progress: count(lanes.progress), todo: count(lanes.todo) } : null,
-    building: building === true, thinking: thinking === true,
+    building: building === true, thinking: thinking === true, waking: waking === true,
     ...(isTime(workingSince) ? { workingSince } : {}), ...(isTime(buildingSince) ? { buildingSince } : {}), ...(isTime(thinkingSince) ? { thinkingSince } : {}),
+    ...(isTime(wakingSince) ? { wakingSince } : {}),
   };
 }
 const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
@@ -30,12 +31,13 @@ const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 // draws them, and since the start its row counts from (docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md).
 const status = (colour, word, from, shape = 'dot') => ({ shape, colour, word, ...(from ? { since: from } : {}) });
 
-// [A board's row says only working, thinking or idle](../docs/adr/2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md)
-// from its readNeeds answer, or null for a board that has never answered: working while any agent runs on it, else
-// thinking while anything on it reads thinking…, else idle.
+// [Waking up is the phase before thinking](../docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md)
+// A board's status from its readNeeds answer, or null for a board that has never answered: working while any agent runs
+// on it, else thinking while anything on it reads thinking…, else waking up while anything on it does, else idle.
 export function boardStatus(needs) {
   if (needs?.building) return status('orange', 'working', needs.buildingSince, 'pulse');
   if (needs?.thinking) return status('blue', 'thinking', needs.thinkingSince, 'pulse');
+  if (needs?.waking) return status('grey', 'waking up', needs.wakingSince, 'pulse');
   return status('grey', 'idle');
 }
 

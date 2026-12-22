@@ -4261,18 +4261,20 @@ test('New is one list, counting every entry, which its remembered state shuts', 
   assert.match(strip({ new: false }), /<details class="lane new-lane" data-lane="new" >/);
 });
 
-test("a New ask on a board whose orchestrator is starting reads waking up… and deletes, with no Edit", () => {
+test("a New ask the orchestrator wakes for reads waking up and deletes, with no Edit", () => {
   const sent = ago(1);
   const strip = ui.newStrip(ui.newEntries({ items: [{ kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', isNew: true, created: sent, ask: { eventId: 'a1', askedAt: sent, canEdit: true, text: 'Fix it', files: [], state: 'starting' } }], merges: [] }, {}));
-  assert.match(strip, /<span class="pickup-wait" data-since="[^"]+" data-word="waking up…">waking up…(?: \([^)]+\))?<\/span>/);
+  assert.ok(strip.includes(ui.wakingUp(sent, 'pickup-wait')));
   assert.match(strip, /data-withdraw="a1"/, 'it deletes and has no Edit');
   assert.doesNotMatch(strip, /data-edit/);
 });
 
-// docs/adr/2026-12-21-2231-a-task-reads-waking-up-while-its-orchestrator-starts.md
-test("while the orchestrator starts, a message, a tap's line, a builder's calls, a board's question and a card read waking up… from when the wait began, and waiting otherwise", () => {
+// docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
+test("a message, a tap's line, a builder's calls, a board's question and a card the orchestrator wakes for read waking up, grey with a pulsing dot, from when the wait began, and waiting otherwise", () => {
   const sent = ago(3);
-  const waking = ui.counted('', 'waking up…', sent, '');
+  const waking = ui.wakingUp(sent);
+  assert.match(waking, /^<span class="waking" data-since="[^"]+" data-word="waking up"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>waking up \(3h\)<\/span>$/);
+  assert.match(fs.readFileSync(new URL('./public/threads.css', import.meta.url), 'utf8'), /^\.waking, \.waking \.it-pulse \{ color: var\(--muted\); \}$/m);
   const mine = (state) => ({ ts: sent, who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state });
   const tap = (state) => ({ ts: sent, who: 'love', via: 'site', kind: 'prototype-request', text: 'Prototype requested', request: true, command: 'prototype', eventId: 'e2', reply: null, state });
   const calls = (state) => ({ ts: sent, who: 'claude', kind: 'calls', calls: [{ text: 'a call' }], text: 'calls', verified: null, state });
@@ -4281,10 +4283,10 @@ test("while the orchestrator starts, a message, a tap's line, a builder's calls,
     assert.ok(ui.threadMessages([line('waiting')]).includes(waitingSince(sent)), line.name);
   }
   const question = (state) => ui.newStrip(ui.newEntries({ items: [], merges: [], boardAsks: [{ id: 'q1', sent, text: 'Why?', from: { words: '/other', link: '/other/' }, state }] }, {}));
-  assert.ok(question('starting').includes('data-word="waking up…"'));
+  assert.ok(question('starting').includes(ui.wakingUp(sent, 'pickup-wait')));
   assert.ok(question('waiting').includes('data-word="waiting…"'));
   const card = (waking_) => workLines({ ...workCard, lane: 'progress', laneSince: '2020-01-01T10:00:00.000Z', waits: [{ kind: 'calls', since: sent, picked: null, next: 'x' }], ...(waking_ ? { waking: true } : {}) });
-  assert.match(card(true), /<div class="line3 sub agent in-progress waiting-gray"><span data-since="[^"]+" data-word="waking up…">waking up… \(3h\)<\/span>/);
+  assert.ok(card(true).includes(`<div class="line3 sub agent in-progress waiting-gray">${waking}`));
   assert.match(card(false), /data-word="waiting for orchestrator"/);
 });
 

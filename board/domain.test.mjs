@@ -844,7 +844,7 @@ test('the needs answer counts open cards by lane and says when a builder works o
   const quiet = needsAnswer(board());
   assert.deepEqual(quiet, {
     items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], summary: '1 draft waiting on Ready',
-    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null, thinking: false, thinkingSince: null,
+    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null, thinking: false, thinkingSince: null, waking: false, wakingSince: null,
   });
   const started = { label: 'Opus builder', started: '2026-10-23T10:00:00Z' };
   const fixing = needsAnswer(board({ pr: { ...greenDraft, isDraft: false }, agents: { A1: { main: started } } }));
@@ -899,29 +899,29 @@ test('a message marked working reads waiting off the topic, and from when the to
   assert.equal(answered[0].state, 'answered');
 });
 
-test("withHub reads no thinking on the topic and its New ask waiting once the session stops listening, and leaves the shared build's pulls alone", () => {
+test("withHub reads no thinking on the topic once the session stops listening, its New ask waking up or waiting, and leaves the shared build's pulls alone", () => {
   const ask = { id: 'a1', ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Hi' }, reply: null };
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Hi', from_ask: 'a1' }] } }];
   const built = buildBoard({ fromWaves: false, files, events: [ask], working: { a1: '2026-10-23T08:01:00Z' }, topic: { key: 'w/T-1', since: '2026-10-23T08:02:00Z' } });
   const card = (b) => b.items.find((i) => i.key === 'w/T-1');
   assert.deepEqual([card(built).working, card(built).ask.state, card(built).ask.since], [true, 'working', '2026-10-23T08:01:00Z']);
   assert.deepEqual([card(withHub(built, { listen: 'listening' })).working, card(withHub(built, { listen: 'listening' })).ask.state], [true, 'working']);
-  for (const listen of ['asleep', 'deaf']) {
+  for (const [listen, state] of [['asleep', 'starting'], ['deaf', 'waiting']]) {
     const shown = card(withHub(built, { listen }));
-    assert.deepEqual([shown.working, shown.workingSince, shown.ask.state, shown.ask.since], [false, null, 'waiting', undefined], listen);
+    assert.deepEqual([shown.working, shown.workingSince, shown.ask.state, shown.ask.since], [false, null, state, undefined], listen);
   }
   assert.equal(card(built).ask.state, 'working', 'the shared build is not changed');
   assert.deepEqual(built.workingOn.map((w) => w.id), ['a1']);
 });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test("withHub reads an orchestrator that is booting as starting: its watcher reads starting and each New ask waits for it to wake", () => {
+test("withHub reads an orchestrator that is booting as starting: its watcher reads starting, and the first New ask wakes it while the next waits", () => {
   const ask = (id) => ({ id, ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Hi' }, reply: null });
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Hi', from_ask: 'a1' }, { id: 'T-2', title: 'Hi', from_ask: 'a2' }, { id: 'T-3', title: 'Plain' }] } }];
   const built = buildBoard({ fromWaves: false, files, events: [ask('a1'), ask('a2')], working: { a2: '2026-10-23T08:01:00Z' } });
   const shown = withHub(built, { listen: 'starting' });
   assert.equal(shown.checks.watcher, 'starting');
-  assert.deepEqual(shown.items.map((i) => [i.id, i.ask?.state ?? null, i.working ?? false]), [['T-1', 'starting', false], ['T-2', 'starting', false], ['T-3', null, false]]);
+  assert.deepEqual(shown.items.map((i) => [i.id, i.ask?.state ?? null, i.working ?? false]), [['T-1', 'starting', false], ['T-2', 'waiting', false], ['T-3', null, false]]);
   assert.equal(withHub(built, { listen: 'deaf' }).checks.watcher, 'stopped');
   assert.equal(withHub(built, { listen: 'deaf' }).items[0].ask.state, 'waiting');
 });

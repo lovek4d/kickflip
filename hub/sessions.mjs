@@ -524,13 +524,27 @@ async function moveHubBoard(manifest, running, move) {
   }
 }
 
+// Whether a pause (gate, usage-gate.mjs readUsageGate) holds board's start: it does unless a line its session hasn't
+// heard is one a pause doesn't hold (usage-gate.mjs heldUsageEvent), such as the owner's message.
+function pauseHoldsStart(board, gate) {
+  if (gate.state !== 'paused') return false;
+  const heard = watcherCursor(board);
+  return Object.entries(watchedParts(board)).flatMap(([file, parts]) => unseen(parts, routeRecord(heard, file))).every(heldUsageEvent);
+}
+const isLoggedOut = (board, loggedOut) => loggedOut.has(board.route) || loggedOut.has('login');
+
+// docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
+// Whether something keeps board's orchestrator from waking for a wait: its Claude is logged out, or it is asleep
+// (listen, boards.mjs listenState) and a pause holds its start. checkSessions starts by the same two rules.
+export const wakeHeld = (board, listen, { loggedOut = loggedOutRoutes(), gateOf = (b) => readUsageGate({ dir: b.dir }) } = {}) =>
+  isLoggedOut(board, loggedOut) || (listen === 'asleep' && pauseHoldsStart(board, gateOf(board)));
+
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
 // The hub's one start flow over every board, every 15 seconds, keeping ~/.claude/kickflip/resume-state.json
 // {<route>: entry}. A listening board whose session idled past CACHE_TTL with nothing holding it (idleStopDue) has its
 // session stopped (stop(board)). A board none listens on takes orchestratorStep: start(route, {mark, deaf}) is
 // startOrchestrator, and held(board, record) says what holds a deaf session's stop (auto-restarts.mjs restartHeld).
-// While its usage is paused, a board starts only for a line its session hasn't heard that its usage doesn't hold
-// (usage-gate.mjs heldUsageEvent).
+// While its usage is paused, a board starts only for a line the pause doesn't hold (pauseHoldsStart).
 // Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl. loggedOut:
 // the open logged-out episodes' keys (claude-login.mjs loggedOutRoutes); a board among them, or under 'login', starts nothing.
 // → {started: [route], restarted: [route], stopped: [route], lost: [route whose start didn't come back], failed: [message]}
@@ -586,14 +600,10 @@ export async function checkSessions({
         return Boolean(why);
       },
     });
-    if (action === 'start' && !deaf && gateOf(board).state === 'paused') {
-      const heard = watcherCursor(board);
-      const pending = Object.entries(watchedParts(board)).flatMap(([file, parts]) => unseen(parts, routeRecord(heard, file)));
-      if (!pending.some((line) => !heldUsageEvent(line))) { action = 'none'; delete entry.started_at; }
-    }
+    if (action === 'start' && !deaf && pauseHoldsStart(board, gateOf(board))) { action = 'none'; delete entry.started_at; }
     // A logged-out board starts nothing: each start's prompt would fail and queue up for the session to replay at once
     // after the login. The new login ends its outage (logged-out.mjs checkLoggedOut), so one start follows.
-    if (action === 'start' && (loggedOut.has(board.route) || loggedOut.has('login'))) {
+    if (action === 'start' && isLoggedOut(board, loggedOut)) {
       action = 'none';
       delete entry.started_at;
       delete entry.restarted;

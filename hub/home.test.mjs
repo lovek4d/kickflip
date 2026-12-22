@@ -27,19 +27,20 @@ test("a row's status line is data: its status, whether it is stale, and its chip
   assert.equal(statusLine(null, null), null, 'nothing to say');
 });
 
-// [A board's row says only working, thinking or idle](../docs/adr/2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md)
-test("a board's row says working while an agent runs, else thinking, else idle, each start with it", () => {
-  const [built, thought] = ['2026-12-17T10:03:00.000Z', '2026-12-17T10:04:00.000Z'];
-  const both = { building: true, buildingSince: built, thinking: true, thinkingSince: thought };
-  assert.deepEqual(boardStatus(both), { shape: 'pulse', colour: 'orange', word: 'working', since: built });
-  assert.deepEqual(boardStatus({ ...both, building: false }), { shape: 'pulse', colour: 'blue', word: 'thinking', since: thought });
-  assert.deepEqual(boardStatus({ ...both, building: false, thinking: false }), { shape: 'dot', colour: 'grey', word: 'idle' });
+// [Waking up is the phase before thinking](../docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md)
+test("a board's row says working while an agent runs, else thinking, else waking up, else idle, each start with it", () => {
+  const [built, thought, woke] = ['2026-12-17T10:03:00.000Z', '2026-12-17T10:04:00.000Z', '2026-12-17T10:05:00.000Z'];
+  const all = { building: true, buildingSince: built, thinking: true, thinkingSince: thought, waking: true, wakingSince: woke };
+  assert.deepEqual(boardStatus(all), { shape: 'pulse', colour: 'orange', word: 'working', since: built });
+  assert.deepEqual(boardStatus({ ...all, building: false }), { shape: 'pulse', colour: 'blue', word: 'thinking', since: thought });
+  assert.deepEqual(boardStatus({ ...all, building: false, thinking: false }), { shape: 'pulse', colour: 'grey', word: 'waking up', since: woke });
+  assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false }), { shape: 'dot', colour: 'grey', word: 'idle' });
   assert.deepEqual(boardStatus(null), { shape: 'dot', colour: 'grey', word: 'idle' }, 'a board that never answered');
 });
 
-test("a board's row says one of its three words whatever its server, its session or its context is doing", () => {
+test("a board's row says one of its own words whatever its server, its session or its context is doing", () => {
   const ctx = new Map([['a', { window: 90, percent: 99, at: 'x' }]]);
-  for (const [needs, word] of /** @type {[any, string][]} */ ([[{ building: true }, 'working'], [{ thinking: true }, 'thinking'], [null, 'idle']])) {
+  for (const [needs, word] of /** @type {[any, string][]} */ ([[{ building: true }, 'working'], [{ thinking: true }, 'thinking'], [{ waking: true }, 'waking up'], [null, 'idle']])) {
     for (const state of ['up', 'down', 'starting', 'stopped']) {
       for (const listen of ['listening', 'asleep', 'starting', 'deaf', 'logged-out']) {
         const [row] = sidebarSites([{ route: 'a', title: 'A', state }], new Map([['a', needs]]), new Set(['a']), new Map([['a', listen]]), ctx);
@@ -76,8 +77,8 @@ test("a board's fault dates from its logged-out episode or its outage record", (
 
 test("a needs answer passes on when its work began, and drops a start that isn't a time", () => {
   const at = '2026-12-17T10:00:00.000Z';
-  const read = readNeeds({ items: [], working: 1, building: true, thinking: true, workingSince: at, thinkingSince: at, buildingSince: 'soon' });
-  assert.deepEqual([read.workingSince, read.thinking, read.thinkingSince], [at, true, at]);
+  const read = readNeeds({ items: [], working: 1, building: true, thinking: true, waking: true, workingSince: at, thinkingSince: at, wakingSince: at, buildingSince: 'soon' });
+  assert.deepEqual([read.workingSince, read.thinking, read.thinkingSince, read.waking, read.wakingSince], [at, true, at, true, at]);
   assert.ok(!('buildingSince' in read));
 });
 
@@ -114,10 +115,10 @@ test('lane chips name each lane but Done as the board does, in lowercase, leavin
 
 test("a site's needs answer may leave out lanes and building", () => {
   assert.deepEqual(readNeeds({ items: [{ kind: 'Question' }, { kind: 'Question' }], working: 1 }), {
-    count: 2, working: 1, summary: '2 waiting: Question', lanes: null, building: false, thinking: false,
+    count: 2, working: 1, summary: '2 waiting: Question', lanes: null, building: false, thinking: false, waking: false,
   });
   assert.deepEqual(readNeeds({ items: [], working: 0, summary: '', lanes: { review: 1, progress: 2, todo: 0 }, building: true }), {
-    count: 0, working: 0, summary: '', lanes: { review: 1, progress: 2, todo: 0 }, building: true, thinking: false,
+    count: 0, working: 0, summary: '', lanes: { review: 1, progress: 2, todo: 0 }, building: true, thinking: false, waking: false,
   });
   assert.equal(readNeeds({ items: [], lanes: { review: 'many' } }).lanes, null);
   assert.equal(readNeeds({ working: 1 }), null);

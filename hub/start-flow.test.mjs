@@ -13,10 +13,11 @@ const home = fs.realpathSync(tempDir('start-flow-'));
 process.env.HOME = home;
 after(() => { process.env.HOME = originalHome; });
 const {
-  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor,
+  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor, wakeHeld,
   CACHE_TTL, COMEBACK_WAIT, RESTART_AFTER,
 } = await import('./sessions.mjs');
 const { readRestarts, autoRestartsFile } = await import('./auto-restarts.mjs');
+const { boardAt } = await import('./boards.mjs');
 const { tellOnWrite } = await import('../board/files.mjs');
 
 const NOW = new Date('2026-12-09T03:00:00.000Z');
@@ -259,6 +260,22 @@ test('while its usage is paused, a board starts only for a line its usage does n
   fs.rmSync(web('resume-state.json'), { force: true });
   await check();
   assert.deepEqual(started, ['paused']);
+});
+
+// docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
+test("a wake is held by a pause only while the board is asleep and no message of the owner's is unheard, and by a logged-out Claude always", () => {
+  const manifest = setup(['shop']);
+  const file = path.join(manifest.sites.shop.dir, 'data', 'events.jsonl');
+  write(path.join(manifest.sites.shop.dir, 'data', '.watch-cursor-s-shop.json'), { 'data/events.jsonl': 0 });
+  const shop = boardAt(manifest.sites.shop.dir, manifest);
+  const held = (listen, state, loggedOut = []) => wakeHeld(shop, listen, { gateOf: () => /** @type {any} */ ({ state }), loggedOut: new Set(loggedOut) });
+  fs.appendFileSync(file, JSON.stringify({ kind: 'github-change', ts: NOW.toISOString() }) + '\n');
+  assert.deepEqual([held('asleep', 'normal'), held('asleep', 'paused'), held('starting', 'paused'), held('listening', 'paused')], [false, true, false, false]);
+  fs.appendFileSync(file, JSON.stringify({ kind: 'item-message', ts: NOW.toISOString() }) + '\n');
+  assert.equal(held('asleep', 'paused'), false, "the owner's message lifts the pause");
+  for (const listen of ['asleep', 'starting', 'listening']) {
+    assert.deepEqual([held(listen, 'normal', ['shop']), held(listen, 'normal', ['login']), held(listen, 'normal', ['blog'])], [true, true, false], listen);
+  }
 });
 
 test('a start resumes a recorded session whose last turn is inside the prompt cache, in its folder, and stops a deaf one first', async () => {

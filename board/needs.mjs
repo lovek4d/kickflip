@@ -24,7 +24,8 @@ export function actionNeeded(items, reviews) {
 
 // The GET /_claude/needs body for a built board (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md).
 // lanes counts each lane as its header does, so a task still in the New strip is in none. building is
-// any agent's open record, whatever it runs; thinking is any task, New ask or other board's question that reads thinking….
+// any agent's open record, whatever it runs; thinking is any task, New ask or other board's question that reads thinking…;
+// waking is whether one reads waking up (with-hub.mjs wakingSince).
 export function needsAnswer(b) {
   const count = (lane) => b.items.filter((i) => !i.isNew && i.lane === lane).length;
   const first = (times) => times.filter(Boolean).map(String).sort()[0] ?? null;
@@ -35,5 +36,6 @@ export function needsAnswer(b) {
     lanes: { review: count('review'), progress: count('progress'), todo: count('todo') },
     building: open.length > 0, buildingSince: first(open.map((a) => a.started)),
     thinking: thinking.length > 0, thinkingSince: first(thinking),
+    waking: Boolean(b.wakingSince), wakingSince: b.wakingSince ?? null,
   };
 }

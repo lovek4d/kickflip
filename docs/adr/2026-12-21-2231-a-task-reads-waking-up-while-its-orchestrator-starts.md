@@ -1,5 +1,7 @@
 # A task reads waking up… while its orchestrator starts
 
+Superseded in part by [waking up is the phase before thinking](2026-12-22-1130-waking-up-is-the-phase-before-thinking.md): only the first wait reads it, an asleep board's too when nothing holds its start, until it is thought about; it has no ellipsis and a pulsing dot.
+
 The owner asked for a "waking up…" state before "waiting", to tell an orchestrator that isn't running apart from a place in its queue. The hub already knows the difference (`hub/boards.mjs listenState`), and only the sidebar and header said it: a task read "waiting…" either way.
 
 ## The words

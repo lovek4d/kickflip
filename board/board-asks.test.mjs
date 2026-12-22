@@ -122,13 +122,13 @@ test('the answering board draws each unanswered question as a New strip entry fr
   assert.deepEqual(boardAsksOf(all).map((a) => [a.id, a.answer?.text ?? null]), [['q1', null], ['q2', 'Yes']]);
   const built = buildBoard({ files: [], events: all, working: { q1: '2026-11-15T00:40:00.000Z' } });
   assert.deepEqual(built.boardAsks, [{ id: 'q1', sent: e.ts, text: QUESTION, from: { words: '/orch · A1', link: '/orch/#selectedCard=w%2FA1' }, state: 'working', since: '2026-11-15T00:40:00.000Z' }]);
-  // A session that isn't listening reads it waiting, as a New task's ask does.
-  assert.equal(withHub(built, { listen: 'asleep' }).boardAsks[0].state, 'waiting');
+  // A session that stopped listening reads it waiting, as a New task's ask does.
+  assert.equal(withHub(built, { listen: 'deaf' }).boardAsks[0].state, 'waiting');
 
   const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
   for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-markdown.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const ui = context.BoardUI;
-  const entries = ui.newEntries({ items: [], merges: [], boardAsks: withHub(built, { listen: 'asleep' }).boardAsks }, {});
+  const entries = ui.newEntries({ items: [], merges: [], boardAsks: withHub(built, { listen: 'deaf' }).boardAsks }, {});
   assert.deepEqual([...entries.map((x) => x.id)], ['q1']);
   const html = ui.newStrip(entries);
   assert.match(html, /<div class="new-msg md"><p>Why does land rebase first\?<\/p><\/div>/);
@@ -166,9 +166,9 @@ test("the asking card draws the answer as an ordinary message named for the answ
 });
 
 // docs/adr/2026-11-15-1500-a-new-tasks-thread-starts-with-the-owners-message-alone.md
-test('an owner\'s unanswered message reads thinking only while the session is busy, and waiting while it is idle', () => {
+test('an owner\'s unanswered message reads thinking only while the session is busy, and waking up while it is idle', () => {
   const built = buildBoard({ files: [], events: [{ id: 'q1', ts: '2026-11-15T00:30:00Z', kind: 'board-ask', data: { text: QUESTION, from: { route: 'orch', title: 'Orch', key: 'w/A1', ref: 'A1' } } }], working: { q1: '2026-11-15T00:40:00.000Z' } });
   assert.equal(withHub(built, { listen: 'listening', busy: true }).boardAsks[0].state, 'working');
-  assert.equal(withHub(built, { listen: 'listening', busy: false }).boardAsks[0].state, 'waiting');
+  assert.equal(withHub(built, { listen: 'listening', busy: false }).boardAsks[0].state, 'starting');
   assert.equal(withHub(built, { listen: 'listening' }).boardAsks[0].state, 'working', 'a build that names no busy is left as built');
 });

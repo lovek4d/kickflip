@@ -232,10 +232,10 @@
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
   // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working… <what> (workingWord), while it is the
-  // orchestrator's topic (working, workingSince), else waking up… (waking), else waiting for orchestrator.
+  // orchestrator's topic (working, workingSince), else waking up (waking), else waiting for orchestrator.
   function orchestratorStatus(it, links) {
     if (it.working) return `<div class="line3 sub agent">${countedText('thinking', it.workingWord || 'thinking…', it.workingSince, links)}</div>`;
-    return `<div class="line3 sub agent${tone(it)} waiting-gray">${counted('', it.waking ? 'waking up…' : 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
+    return `<div class="line3 sub agent${tone(it)} waiting-gray">${it.waking ? globalThis.BoardUI.wakingUp(shownWait(it).since) : counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
   }
   // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
   // An unfinished land's line (land-step.mjs shownLand) in its tone: danger red, quiet grey, live in its lane's colour
@@ -365,9 +365,9 @@
   // "thinking…", the owner's word, while the orchestrator triages it.
   const thinking = (since) => counted('new-thinking', 'thinking…', since);
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: what waits for pick-up, a
-  // New task, another board's question or a routed row, reads a grey "waiting…", or "waking up…" (state starting,
+  // New task, another board's question or a routed row, reads a grey "waiting…", or "waking up" (state starting,
   // with-hub.mjs), counting up from when it was asked.
-  const pickupWait = (askedAt, state) => counted('pickup-wait', state === 'starting' ? 'waking up…' : 'waiting…', askedAt, '');
+  const pickupWait = (askedAt, state) => (state === 'starting' ? globalThis.BoardUI.wakingUp(askedAt, 'pickup-wait') : counted('pickup-wait', 'waiting…', askedAt, ''));
   // A handed ask's source line links the card it came from
   // (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md).
   const askWait = (ask) => ['waiting', 'starting'].includes(ask.state) && pickupWait(ask.askedAt, ask.state);

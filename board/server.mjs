@@ -331,10 +331,9 @@
 
 // data/try.json is the hub's run state; data/main.json holds main's published install link.
 //   GET  /_claude/events         events not hidden, newest first, each with Claude's reply if written
-//   GET  /_claude/needs          {items: [{kind, text, url}], working, summary, lanes: {review, progress, todo}, building}:
-//                                one item per Needs you line, the count of events Claude is working on, a one-line
-//                                summary, the open cards in each lane, and whether a builder works on a card
-//                                (domain.mjs needsAnswer); the hub badges the site's row and writes its status line with them
+//   GET  /_claude/needs          {items: [{kind, text, url}], summary, lanes: {review, progress, todo}, building, thinking, waking}:
+//                                one item per Needs you line, a one-line summary, the open cards in each lane and what
+//                                runs (needs.mjs needsAnswer); the hub badges the site's row and writes its line from them
 //   GET  /api/stream             server-sent events: `event: change` shortly after a write the server makes or is told of
 //                                under the item files' folder or data/ (changed). Never gzipped
 //   POST /_claude/changed        {file}: a store write in another process wrote file, under data/ or the item files'
@@ -404,7 +403,7 @@ import { appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, re
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
-import { joinOf } from '../hub/sessions.mjs';
+import { joinOf, wakeHeld } from '../hub/sessions.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { CHOICES, FOREVER, durationEnd } from '../hub/duration.mjs';
@@ -710,7 +709,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   async function heardBoard() {
     const self = boardAt(here);
     const listen = self ? listenState(self) : 'deaf';
-    return { self, listen, built: withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, now: now().getTime() }) };
+    return { self, listen, built: withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, held: Boolean(self && wakeHeld(self, listen)), now: now().getTime() }) };
   }
 
   // generatedAt is when the board began reading, so of two boards the later one holds every change the earlier one does.
