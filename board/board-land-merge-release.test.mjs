@@ -205,7 +205,7 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
   write(at('kickflip', 'manifest.json'), manifest);
   const allow = (...rules) => write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: rules } });
   write(path.join(repo, '.git', 'info', 'exclude'), '.claude\n');
-  allow('Bash(git push origin main)', 'Bash(.kickflip/release *)');
+  allow('Bash(.kickflip/release *)');
   const release = async (id, version) => {
     launched('orch', `w/${id}`);
     assert.equal((await onOrch('builder', 'start', `w/${id}`, '--kind', 'build')).code, 0);
@@ -243,7 +243,7 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
   assert.match(threadOf('A3').at(-1).text, /^Landed, but release 0\.9\.0 didn't reach origin: \.kickflip\/release ship exited 1/);
   fs.rmSync(calls);
 
-  allow('Bash(git push origin main)');
+  allow();
   const waiting = await release('A4', '1.0.0');
   assert.equal(waiting.code, 0, waiting.err);
   assert.ok(waiting.out.includes(`\npushed main to origin\nrelease 1.0.0 waits while Run release script is off; turn it on in Board Settings, then run .kickflip/release ship 1.0.0 ${git(repo, 'rev-parse', 'main')} in ${repo}\n`), waiting.out);
@@ -282,7 +282,7 @@ test("a board checks a release with the repo's .kickflip/release until its site 
   manifest.sites.orch.owner = { repo };
   write(at('kickflip', 'manifest.json'), manifest);
   const script = site('orch', 'scripts', 'release');
-  write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(git push origin main)', `Bash(${script} *)`] } });
+  write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: [`Bash(${script} *)`] } });
   write(path.join(repo, '.git', 'info', 'exclude'), '.claude\n');
   const release = async (id, version) => {
     launched('orch', `w/${id}`);

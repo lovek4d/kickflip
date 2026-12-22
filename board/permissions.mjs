@@ -14,7 +14,6 @@ import { hasReleaseScript, releaseShownOf } from './release.mjs';
 import { scriptShownOf } from './build-script.mjs';
 
 export const PERMISSIONS = [
-  { id: 'pushMain', name: 'Push main after a land', allows: 'Pushes main to origin as each task lands, and lets the session push it.', rule: 'Bash(git push origin main)' },
   { id: 'runRelease', name: 'Run release script', allows: 'Runs the board’s release script ship after main as a release task lands, and lets the session run the script.', rule: 'Bash(.kickflip/release *)', needsReleaseScript: true },
   { id: 'draftPr', name: 'Open draft PRs', allows: 'Lets the session open a PR as a draft.', rule: 'Bash(gh pr create --draft *)' },
   { id: 'approvePr', name: 'Approve PRs', allows: 'Lets the session review a PR with gh: approve, request changes or comment. It reviews only PRs the owner names on the board.', rule: 'Bash(gh pr review *)' },

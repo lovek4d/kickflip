@@ -1077,7 +1077,7 @@ test('a Landing tap saves prs and skip_draft together with no confirmation, Merg
     if (url.endsWith('/api/settings')) {
       if (opts.method === 'POST') {
         posts.push(JSON.parse(opts.body));
-        if (refuse) { status = 400; body = { error: 'Merge lands each task on main and pushes it, so turn on Push main after a land first' }; }
+        if (refuse) { status = 400; body = { error: 'Cannot save' }; }
         else saved = { ...saved, ...JSON.parse(opts.body) };
       }
       if (status === 200) body = { settings: saved, overrides: {}, defaults: {} };
@@ -1100,12 +1100,12 @@ test('a Landing tap saves prs and skip_draft together with no confirmation, Merg
   assert.notEqual(subOf(), draftSub, 'the sub reads the new choice');
   refuse = true;
   await tap('merge');
-  assert.deepEqual([posts.at(-1), pressed(), said()], [{ prs: false }, ['ready'], 'Merge lands each task on main and pushes it, so turn on Push main after a land first']);
+  assert.deepEqual([posts.at(-1), pressed(), said()], [{ prs: false }, ['ready'], 'Cannot save']);
   assert.equal(root.querySelector('#reviewersSection').hidden, false);
   refuse = false;
   await tap('merge');
   assert.deepEqual([posts.at(-1), pressed()], [{ prs: false }, ['merge']]);
-  assert.ok(![readySaid, ''].includes(said()) && !said().startsWith('Merge lands'), said());
+  assert.ok(![readySaid, '', 'Cannot save'].includes(said()), said());
   assert.deepEqual([root.querySelector('#reviewersSection').hidden, root.querySelector('#landingSection').hidden], [true, false]);
   await tap('draft');
   assert.deepEqual([posts.at(-1), pressed(), subOf()], [{ prs: true, skip_draft: false }, ['draft'], draftSub]);
@@ -8635,9 +8635,9 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   assert.ok(html.indexOf('<h2>Auto</h2>') < html.indexOf('<h2>Permissions</h2>') && html.indexOf('<h2>Permissions</h2>') < html.indexOf('<h2>Reviewers</h2>'));
-  const rules = { pushMain: 'Bash(git push origin main)', runRelease: 'Bash(.kickflip/release *)', draftPr: 'Bash(gh pr create --draft *)' };
-  const names = { pushMain: 'Push main after a land', runRelease: 'Run release script', draftPr: 'Open draft PRs' };
-  const state = { pushMain: false, runRelease: true, draftPr: false };
+  const rules = { approvePr: 'Bash(gh pr review *)', runRelease: 'Bash(.kickflip/release *)', draftPr: 'Bash(gh pr create --draft *)' };
+  const names = { approvePr: 'Approve PRs', runRelease: 'Run release script', draftPr: 'Open draft PRs' };
+  const state = { approvePr: false, runRelease: true, draftPr: false };
   let unavailable = null;
   let answer = null;
   const posts = [];
@@ -8669,16 +8669,16 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
   assert.equal(root.querySelector('#permissionsNotOwner'), null);
 
   const change = (id) => page.fire(root.querySelector('#permissions'), 'change', { target: toggle(id) });
-  toggle('pushMain').checked = true;
-  change('pushMain');
+  toggle('approvePr').checked = true;
+  change('approvePr');
   await tick();
-  assert.deepEqual(posts, [{ id: 'pushMain', on: true }]);
-  assert.deepEqual([toggle('pushMain').checked, toggle('pushMain').disabled, toggle('pushMain').classList.contains('tap-waiting')], [false, true, true], 'nothing changes before the server answers');
-  assert.ok(toggle('pushMain').parentNode.querySelector('.toggle-spin'), 'the spinner sits beside the switch');
+  assert.deepEqual(posts, [{ id: 'approvePr', on: true }]);
+  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, toggle('approvePr').classList.contains('tap-waiting')], [false, true, true], 'nothing changes before the server answers');
+  assert.ok(toggle('approvePr').parentNode.querySelector('.toggle-spin'), 'the spinner sits beside the switch');
   answer();
   await tick(); await tick();
-  assert.deepEqual([toggle('pushMain').checked, toggle('pushMain').disabled, toggle('pushMain').classList.contains('tap-waiting')], [true, false, false]);
-  assert.match(root.querySelector('#perm-pushMainStatus').textContent, /^Saved\./);
+  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, toggle('approvePr').classList.contains('tap-waiting')], [true, false, false]);
+  assert.match(root.querySelector('#perm-approvePrStatus').textContent, /^Saved\./);
 
   toggle('runRelease').checked = false;
   change('runRelease');
@@ -9294,7 +9294,7 @@ test("a Permissions switch keeps its spinner past the server's answer until the 
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   let on = false;
   let holdBody = null;
-  const view = () => ({ permissions: [{ id: 'pushMain', name: 'Push main', allows: 'Allows it.', rule: 'Bash(git push origin main)', on }] });
+  const view = () => ({ permissions: [{ id: 'approvePr', name: 'Approve PRs', allows: 'Allows it.', rule: 'Bash(gh pr review *)', on }] });
   const reply = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => { await holdBody; return body; } });
   page.win.fetch = async (url, opts = {}) => {
     if (!url.endsWith('/api/permissions')) return reply({});
@@ -9307,7 +9307,7 @@ test("a Permissions switch keeps its spinner past the server's answer until the 
   const v = page.win.AppViews.settings.create(root, '/orch', {});
   v.mount();
   await tick(); await tick();
-  const toggle = () => root.querySelector('#perm-pushMain');
+  const toggle = () => root.querySelector('#perm-approvePr');
   let release;
   holdBody = new Promise((resolve) => { release = resolve; });
   toggle().checked = true;

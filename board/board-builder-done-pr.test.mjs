@@ -464,13 +464,13 @@ const hubBoard = () => {
 };
 
 // docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md
-test('on Merge, a hub card branches from its folder\'s main and lands there, opening no PR and pushing nothing without Push main', async () => {
+test("on Merge, a hub card branches from its folder's main and lands there, opening no PR and pushing main with the folder's own commit", async () => {
   const ghDir = path.join(home, 'gh');
   const { origin, folder } = hubBoard();
+  git(origin, 'config', 'receive.denyCurrentBranch', 'updateInstead');
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
   const b = (...args) => boardWith(['--site', 'orch', ...args], env);
   for (const id of ['A1', 'A2']) launched('orch', `w/${id}`);
-  const main = git(origin, 'rev-parse', 'main');
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal(fs.existsSync(path.join(worktree(), 'local.txt')), true);
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
@@ -478,7 +478,8 @@ test('on Merge, a hub card branches from its folder\'s main and lands there, ope
   assert.equal(r.code, 0, r.err);
   assert.ok(r.out.includes('\nA1: landed and done\n'), r.out);
   assert.equal(git(folder, 'show', 'main:work.txt'), 'built');
-  assert.equal(git(origin, 'rev-parse', 'main'), main);
+  assert.equal(git(origin, 'rev-parse', 'main'), git(folder, 'rev-parse', 'main'));
+  assert.ok(r.out.includes('\npushed main to origin with 1 unpushed commit\n'), r.out);
   assert.deepEqual([itemOf().lane, itemOf().prs, calls(ghDir).filter((a) => a[0] === 'pr')], ['done', undefined, []]);
 });
 
@@ -515,14 +516,10 @@ test("on Draft PR or Ready PR, a hub card branches from origin's main, and its f
   assert.deepEqual([git(folder, 'rev-parse', 'main'), git(origin, 'rev-parse', 'main')], [folderMain, originMain]);
 });
 
-test('PRs off on a GitHub board needs Push main granted; then a finish lands in the shared clone on main as origin has it, and pushes main', async () => {
+// docs/adr/2026-12-22-1056-a-land-always-pushes-its-base-branch.md
+test('with PRs off on a GitHub board, a finish lands in the shared clone on main as origin has it and pushes main, with no setting for the push', async () => {
   const origin = remoteBoard(() => ({ github: 'owner/project' }));
   git(origin, 'config', 'receive.denyCurrentBranch', 'updateInstead');
-  const clone = path.join(home, 'clone');
-  const refused = await onOrch('settings', 'set', 'prs', 'off');
-  assert.deepEqual([refused.code, refused.err], [1, 'Merge lands each task on main and pushes it, so turn on Push main after a land first\n']);
-  write(path.join(clone, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(git push origin main)'] } });
-  write(path.join(clone, '.git', 'info', 'exclude'), '.claude\n');
   assert.deepEqual(await onOrch('settings', 'set', 'prs', 'off'), { code: 0, out: 'prs off\n', err: '' });
   // docs/adr/2026-11-19-1600-a-tasks-pr-is-commented-on-its-ticket.md: the land that pushes main comments the landed commit on the card's ticket.
   const ghDir = path.join(home, 'gh');

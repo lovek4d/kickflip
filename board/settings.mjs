@@ -10,7 +10,6 @@ import { settingsFile as hubSettingsFile, AUTONOMOUS_KEYS, BOARD_DEFAULT_KEYS, B
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { readEvents, readJSON, writeJSON } from './files.mjs';
-import { readPermissions } from './permissions.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
@@ -248,8 +247,6 @@ export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.l
 // changes {auto_merge?: boolean | null, auto_review?: boolean | null, auto_close?: boolean | null, auto_start?: boolean | null,
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
 // linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, release_status?: boolean, build_target?: target | null} → {file, settings, changed}; changed lists the keys whose value moved.
-// PRs off on a board on GitHub that builds from its shared clone needs its Push main switch on, since each land there
-// then pushes main (permissions.mjs pushMain).
 export async function saveBoardSettings(site, changes) {
   onlyKeys(changes, ['auto_merge', 'auto_review', 'auto_close', 'auto_start', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'release_status', 'build_target'], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
@@ -275,10 +272,6 @@ export async function saveBoardSettings(site, changes) {
       if (v !== 'now' && v !== null) fail('pull_issues_since takes now or null');
       changes.pull_issues_since = v === 'now' ? new Date().toISOString() : undefined;
     } else bool(v, k);
-  }
-  if (changes.prs === false) {
-    const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;
-    if (board?.github && !board.local && !(await readPermissions(board.folder)).pushMain) fail('Merge lands each task on main and pushes it, so turn on Push main after a land first');
   }
   return writeBoardJSON(site, (cfg) => {
     const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;

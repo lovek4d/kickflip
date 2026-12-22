@@ -322,8 +322,8 @@ ${ITEM_USAGE}
   settings set skip-draft on|off   on: the hub's poll marks a task's draft PR ready for review once its CI passes. off
       (the default): the draft waits in In Review on the owner's review and Ready
   settings set prs on|off   on (the default): a board on GitHub opens a PR for each task. off: no PR; the task lands
-      on main and main is pushed, which needs Push main after a land granted. A local board never opens PRs. Without
-      Auto merge, a task with no PR waits in In Review for the owner's Merge
+      on main and main is pushed. A local board never opens PRs. Without Auto merge, a task with no PR
+      waits in In Review for the owner's Merge
   build <file>/<id> --site <route> --asked <event id>   asks the hub to run this task's build script; prints started
       and exits. install is an alias. Only the owner's Serve / Build starts a task run, so --asked names
       the owner's ask, task message or answer note on this board that asked for it, by the id item thread prints after

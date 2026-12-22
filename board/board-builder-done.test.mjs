@@ -33,11 +33,6 @@ function pushBoard() {
   return { repo, origin, finish, again };
 }
 const treeOf = (id) => at('kickflip', 'worktrees', 'orch', id);
-function allowPush(repo) {
-  write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(git push origin main)'] } });
-  write(path.join(repo, '.git', 'info', 'exclude'), '.claude\n');
-}
-
 
 test('builder done on a build that keeps a worktree finishes the card: it needs --text, closes the record, and the land that follows closes the card; a refused land leaves the build ready, saying why', async () => {
   const repo = scratchRepo();
@@ -135,24 +130,41 @@ test("builder done refuses while a process the build left detached in its worktr
 });
 
 // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
-test("a finish on a local board pushes its branch to origin before it cleans up when the board's push switch is on; off, nothing is pushed", async () => {
+// docs/adr/2026-12-22-1056-a-land-always-pushes-its-base-branch.md
+test('a finish on a local board pushes its branch to origin with no setting for it; with no origin it lands and closes, pushing nothing', async () => {
   const { repo, origin, finish } = pushBoard();
-  const before = git(origin, 'rev-parse', 'main');
-  assert.ok(!(await finish('A1')).out.includes('origin'));
-  assert.equal(git(origin, 'rev-parse', 'main'), before);
-  assert.equal(fs.existsSync(treeOf('A1')), false);
-
-  allowPush(repo);
-  const pushed = await finish('A2');
+  const pushed = await finish('A1');
   assert.equal(pushed.code, 0, pushed.err);
-  assert.ok(pushed.out.includes('\npushed main to origin\n'));
+  assert.ok(pushed.out.includes('\npushed main to origin\n'), pushed.out);
   assert.equal(git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main'));
-  assert.deepEqual([fs.existsSync(treeOf('A2')), itemOf('A2').lane], [false, 'done']);
+  assert.deepEqual([fs.existsSync(treeOf('A1')), itemOf('A1').lane], [false, 'done']);
+  assert.equal(threadOf('A1').at(-1).text, 'Fast-forwarded and pushed main to origin');
+
+  git(repo, 'remote', 'remove', 'origin');
+  const local = await finish('A2');
+  assert.equal(local.code, 0, local.err);
+  assert.ok(!local.out.includes('origin'), local.out);
+  assert.equal(git(repo, 'show', 'main:A2.txt'), 'built');
+  assert.deepEqual([fs.existsSync(treeOf('A2')), itemOf('A2').lane, itemOf('A2').landed_sha], [false, 'done', git(repo, 'rev-parse', 'main')]);
+  assert.deepEqual(threadOf('A2').filter((m) => ['pushed', 'push-failed'].includes(m.line)), []);
+});
+
+// docs/adr/2026-12-22-1056-a-land-always-pushes-its-base-branch.md
+test("a land over commits the owner made and hadn't pushed takes them to origin, and its push line says how many", async () => {
+  const { repo, origin, finish } = pushBoard();
+  commit(repo, 'mine.txt', 'by hand\n');
+  commit(repo, 'mine-too.txt', 'by hand\n');
+  const r = await finish('A1');
+  assert.equal(r.code, 0, r.err);
+  assert.ok(r.out.includes('\npushed main to origin with 2 unpushed commits\n'), r.out);
+  assert.equal(threadOf('A1').at(-1).text, 'Fast-forwarded and pushed main to origin with 2 unpushed commits');
+  assert.equal(git(origin, 'show', 'main:mine.txt'), 'by hand');
+  assert.equal((await finish('A2')).code, 0);
+  assert.equal(threadOf('A2').at(-1).text, 'Fast-forwarded and pushed main to origin', 'the next land has only its own');
 });
 
 test('a push that fails refuses the finish with its reason and keeps the worktree, and finishing again pushes and closes without testing again', async () => {
   const { repo, origin, finish, again: landAgain } = pushBoard();
-  allowPush(repo);
   git(repo, 'remote', 'set-url', 'origin', path.join(home, 'gone.git'));
   const failed = await finish('A1');
   assert.equal(failed.code, 1);
@@ -177,7 +189,6 @@ test('a push that fails refuses the finish with its reason and keeps the worktre
 // docs/adr/2026-12-22-0600-a-land-pushes-its-commit-not-its-branch.md
 test("a pull that resets the branch to origin's between a land's fast-forward and its push can't keep the commit from origin", async (t) => {
   const { repo, origin, finish } = pushBoard();
-  allowPush(repo);
   const before = git(repo, 'rev-parse', 'main');
   // A git that runs the pull's reset (hub/try.mjs resetBranch) ahead of the land's push.
   const shim = path.join(home, 'shim');
@@ -198,7 +209,6 @@ test("a pull that resets the branch to origin's between a land's fast-forward an
 
 test('a land killed after its fast-forward, before its push, is finished by the next finish', async () => {
   const { repo, origin, finish } = pushBoard();
-  allowPush(repo);
   heldBoard();
   assert.equal((await finish('A1')).code, 0);
   // What a land killed there leaves: main at the tested commit, the rest as it was.
@@ -214,7 +224,6 @@ test('a land killed after its fast-forward, before its push, is finished by the 
 
 test("a later land's push takes a kept land's commit to origin with its own, and that card's finish then closes it", async () => {
   const { repo, origin, finish, again: landAgain } = pushBoard();
-  allowPush(repo);
   git(repo, 'remote', 'set-url', 'origin', path.join(home, 'gone.git'));
   assert.equal((await finish('A1')).code, 1);
   git(repo, 'remote', 'set-url', 'origin', origin);
@@ -228,7 +237,6 @@ test("a later land's push takes a kept land's commit to origin with its own, and
 test("a verified card whose land stopped before origin had it reads the fault with its reason until its push", async (t) => {
   onHome(t);
   const { repo, origin, finish } = pushBoard();
-  allowPush(repo);
   git(repo, 'remote', 'set-url', 'origin', path.join(home, 'gone.git'));
   assert.equal((await finish('A1')).code, 1);
   const file = at('waves', 'w', 'agents', 'A1.json');
@@ -252,7 +260,6 @@ test("a verified card whose land stopped before origin had it reads the fault wi
 // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md
 test('a land killed after its push, before its close, keeps its worktree and the next finish closes it', async () => {
   const { repo, origin, finish } = pushBoard();
-  allowPush(repo);
   heldBoard();
   assert.equal((await finish('A1')).code, 0);
   git(repo, 'merge', '--quiet', '--ff-only', itemOf('A1').merge_ready.branch);
@@ -308,7 +315,6 @@ test("a land whose worktree can't be removed is Done all the same, with a worktr
 
 test("a tapped Merge whose push fails says so once and waits for its Merge again", async () => {
   const { repo, finish } = pushBoard();
-  allowPush(repo);
   heldBoard();
   assert.equal((await finish('A1')).code, 0);
   git(repo, 'remote', 'set-url', 'origin', path.join(home, 'gone.git'));
@@ -491,8 +497,6 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   git(origin, 'config', 'maintenance.auto', 'false');
   git(repo, 'remote', 'add', 'origin', origin);
   git(repo, 'push', '--quiet', 'origin', 'main');
-  write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(git push origin main)'] } });
-  write(path.join(repo, '.git', 'info', 'exclude'), '.claude\n');
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
   const main = git(repo, 'rev-parse', 'main');
@@ -510,12 +514,12 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   const merged = await onOrch('merge', 'w/A1');
   assert.equal(merged.code, 0, merged.err);
   assert.ok(merged.out.includes('\nA1: landed and done\n'), merged.out);
-  assert.ok(merged.out.includes('\npushed main to origin\n'), merged.out);
+  assert.ok(merged.out.includes('\npushed main to origin with 1 unpushed commit\n'), merged.out);
   assert.equal(git(repo, 'show', 'main:work.txt'), 'built');
   assert.equal(git(repo, 'show', 'main:later.txt'), 'main moved');
   assert.equal(git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main'));
   assert.deepEqual([itemOf().lane, itemOf().merge_ready], ['done', undefined]);
-  assert.deepEqual(threadOf().slice(-2).map((m) => m.text), ['Landed on main on your Merge', 'Fast-forwarded and pushed main to origin']);
+  assert.deepEqual(threadOf().slice(-2).map((m) => m.text), ['Landed on main on your Merge', 'Fast-forwarded and pushed main to origin with 1 unpushed commit']);
   assert.equal(fs.existsSync(worktree()), false);
 });
 

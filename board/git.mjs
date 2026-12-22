@@ -32,3 +32,6 @@ export async function gitAsync(cwd, ...args) {
   const r = await execFileAsync('git', ['-C', cwd, '-c', 'core.commentChar=;', ...args], { encoding: 'utf8', maxBuffer }).then((x) => ({ ...x, ok: true }), (e) => ({ ok: false, stdout: e.stdout, stderr: e.stderr || e.message }));
   return { ok: r.ok, out: (r.stdout || '').trim(), err: (r.stderr || '').trim().split('\n')[0] };
 }
+
+// Whether the repo at dir has an origin, which a land on its base branch then pushes to. → a promise of true or false
+export const hasOrigin = async (dir) => (await gitAsync(dir, 'remote', 'get-url', 'origin')).ok;

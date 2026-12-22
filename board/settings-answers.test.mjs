@@ -26,7 +26,7 @@ const HOST = () => {
     '/orch/api/board': { kind: 'web', title: 'Orch', version: 1, generatedAt: '2026-12-18T10:00:00.000Z', items: [], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, reviewers: [{ id: 'r1', name: 'Ann', picked: true }, { id: 'r2', name: 'Bo', picked: false }] },
     '/orch/api/rules': { board: [{ id: 'one', text: 'Saved rule', by: 'owner' }], hub: [] },
     '/orch/api/schedules': { schedules: [{ id: 's1', text: 'Sweep the board', cadence: 'every 4h', due_at: '2026-12-18T20:00:00Z' }] },
-    '/orch/api/permissions': { permissions: [{ id: 'push', name: 'Push main', allows: 'Pushes.', rule: 'Bash(git push)', on: false }] },
+    '/orch/api/permissions': { permissions: [{ id: 'draftPr', name: 'Open draft PRs', allows: 'Opens drafts.', rule: 'Bash(gh pr create --draft *)', on: false }] },
     '/orch/api/description': { description: 'Sells shoes', source: 'settings', at: '2026-12-01T12:00:00Z' },
     '/orch/api/build-targets': { targets: ['ios'] },
     '/orch/api/scripts': { repo: [], scripts: [{ name: 'build', text: 'make' }], off: [], back_on: [], to_repo: {} },
@@ -253,7 +253,7 @@ test('a live answer equal to the saved one draws nothing, and one that differs k
       openSettings()`);
     await p.drawn('drawn from the copy');
     const top = await p.run(`(() => {
-      const perm = document.querySelector('[data-perm="push"]');
+      const perm = document.querySelector('[data-perm="draftPr"]');
       perm.scrollIntoView({ block: 'center' });
       perm.focus({ preventScroll: true });
       window.row = document.querySelector('#schedules .rule');
@@ -264,7 +264,7 @@ test('a live answer equal to the saved one draws nothing, and one that differs k
     await p.run('release()');
     await p.when(`document.querySelector('[data-perm="two"]') && document.querySelector('[data-script="release"]').value === 'ship' && !document.querySelector('#scriptTarget').readOnly`, 'the live answers land');
     assert.deepEqual(await p.run('[row.isConnected, tk.isConnected, list.isConnected]'), [true, true, true], 'an equal answer leaves its part alone');
-    assert.equal(await p.run('document.activeElement.dataset.perm'), 'push');
+    assert.equal(await p.run('document.activeElement.dataset.perm'), 'draftPr');
     assert.ok(Math.abs(await p.run(`document.querySelector('#permissions').getBoundingClientRect().top`) - top) <= 1, 'the part in view stays put');
   } finally { await p.close(); }
 });
@@ -371,7 +371,7 @@ for (const width of [1000, 390]) {
       })()`), { sheets: 1, modal: true, inert: false, notes: 0, focused: true, path: '/orch/settings.html', entries: 0, board: true, under: true });
       await p.tap('[data-perm]');
       await p.when(`document.querySelector('[data-perm]').checked && posts.length === 1`, 'a change saves');
-      assert.deepEqual(await p.run('posts'), [['/orch/api/permissions', { id: 'push', on: true }]]);
+      assert.deepEqual(await p.run('posts'), [['/orch/api/permissions', { id: 'draftPr', on: true }]]);
       await p.tap('.settings-footer [data-settings-dismiss]');
       assert.deepEqual(await p.run(`[document.querySelectorAll('#boardSettingsModal').length, location.pathname, under.open]`), [0, '/orch/', true], 'Done closes it onto the board');
     } finally { await p.close(); }

@@ -47,12 +47,12 @@ export const runRepo = async (command, argv, options) => {
   return argv.includes('get-url') ? run('git', [...argv.slice(0, 2), 'config', 'remote.origin.url']) : run(command, argv, options);
 };
 
-// The hub's copy of origin at dir, its session allowed to push main.
+// The hub's copy of origin at dir, with session permissions of its own.
 export function copyOfOrigin(origin, dir = origin.at) {
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   git(home, 'clone', '--quiet', origin.remote, dir);
   fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.claude\n');
-  write(path.join(dir, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(git push origin main)'] } });
+  write(path.join(dir, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(npm test)'] } });
   return dir;
 }
 

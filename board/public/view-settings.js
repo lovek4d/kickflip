@@ -685,8 +685,8 @@
         status.textContent = e.message || 'Could not save. Is the host awake?';
       }
     });
-    // A Landing tap saves at once with no confirmation, its choice's settings in one POST. Merge needs Push main after a
-    // land, which the server checks; its refusal shows in the status line and the saved choice stays pressed.
+    // A Landing tap saves at once with no confirmation, its choice's settings in one POST. A
+    // refusal shows in the status line and the saved choice stays pressed.
     for (const want of Object.keys(LANDING)) B.on($(`[data-landing="${want}"]`), 'click', async () => {
       const button = $(`[data-landing="${want}"]`);
       if (want === landing) return;

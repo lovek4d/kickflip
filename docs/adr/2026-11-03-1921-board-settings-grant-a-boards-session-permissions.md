@@ -1,5 +1,7 @@
 # Board settings grant a board's session permissions
 
+Amended by [a land always pushes its base branch](2026-12-22-1056-a-land-always-pushes-its-base-branch.md): there is no Push main after a land switch.
+
 The owner, on #12's thread: "How can I have this permission added just for this board? Could the hub server offer a permission system in the board settings?" Claude Code reads permission rules per folder, and a board's session runs in its repo folder, so that folder's `.claude/settings.local.json` applies to that board alone. #130's grill settled every pick on its recommended option.
 
 - **A fixed list of switches.** Board settings has its own Permissions section below Auto (prototype `board-permissions` take A). Push main after a land writes `Bash(git push origin main)` (#129's pick), Run release script `Bash(.kickflip/release *)` (it replaced Push release tags, [a repo's .kickflip/release replaces land's tag release](2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md)), Open draft PRs `Bash(gh pr create --draft *)`, and Approve PRs `Bash(gh pr review *)` (#488: any `gh pr review`, approve, request changes or comment; merge and close stay refused). The board's brief tells the session to review only PRs the owner names on the board, and its reply names each PR it approved, linked. Each switch's helper names the rule it writes. `board/permissions.mjs` `PERMISSIONS` holds the list.

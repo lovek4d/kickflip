@@ -1,5 +1,7 @@
 # Finishing a build is one step
 
+Amended by [a land always pushes its base branch](2026-12-22-1056-a-land-always-pushes-its-base-branch.md): there is no Push main after a land switch.
+
 Card #195. Owner, 11/04: "I would like land to be the same thing as build or done, if it makes sense."
 
 Before this, a builder finished with two commands: `builder done` stopped its record, and `land` fast-forwarded the worktree onto the board's branch and closed the card. A build with judgment calls stopped between them: the session ran `builder verified`, then landed it.

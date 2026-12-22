@@ -76,6 +76,9 @@ const POST = { what: "the thread's new lines", pr: null, ticket: TICKET, source:
 // docs/adr/2026-11-15-0100-every-thread-status-line-takes-its-colour-from-one-tone-map.md
 export const TONES = ['red', 'orange', 'blue', 'green', 'purple', 'grey'];
 
+// What a push of the base branch says of the commits under the landed one that origin lacked; nothing with none.
+export const withUnpushed = (count) => (count ? ` with ${count} unpushed commit${count === 1 ? '' : 's'}` : '');
+
 // once: a kind its writer repeats only when what it says changes, so its line keeps its inputs (keptInputs, saysSame).
 export const HUB_LINES = {
   // Holds and waits.
@@ -250,8 +253,9 @@ export const HUB_LINES = {
   'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => fit('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done') },
   'branch-gone': { tone: 'green', mark: DONE, text: ({ branch, host }) => fit('', `${branch} is gone from ${host}`, ', so this task is Done') },
   'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged'), longest: { prs: [PR, PR] } },
-  // A land's push to origin: base fast-forwarded when this land moved it, and the release that shipped after it.
-  pushed: { tone: 'green', mark: DONE, text: ({ base, fastForwarded, release }) => fit(fastForwarded ? 'Fast-forwarded and pushed ' : 'Pushed ', base, ` to origin${release ? `, shipped release ${release}` : ''}`), longest: { fastForwarded: true, release: VERSION } },
+  // A land's push to origin: base fast-forwarded when this land moved it, how many commits under the landed one it took
+  // along (unpushed), and the release that shipped after it.
+  pushed: { tone: 'green', mark: DONE, text: ({ base, fastForwarded, unpushed, release }) => fit(fastForwarded ? 'Fast-forwarded and pushed ' : 'Pushed ', base, ` to origin${withUnpushed(unpushed)}${release ? `, shipped release ${release}` : ''}`), longest: { fastForwarded: true, unpushed: 999, release: VERSION } },
   // [A board on your own folder works in its own worktree of it](../docs/adr/2026-12-22-0630-a-board-on-your-own-folder-works-in-its-own-worktree-of-it.md):
   // a land that left the owner's folder as it was (hub/base-worktree.mjs moveFolder): files are the edited ones in the
   // way, split that its base has commits of its own, why git's reason. onto is the branch the work landed on, and hub

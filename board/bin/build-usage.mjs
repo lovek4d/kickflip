@@ -47,8 +47,8 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       no more: the board runs the full suite when the task lands, and brings the builder back with the failing tests
       if one fails there. A repo's own test script, and a rebase run's tests, run whole before the hand-back. Else, on a
       board, the main build's record that keeps a worktree is made ready to land, as land does, --text its closing
-      line, and this returns. The board then lands it, closes the task and its ticket and, with the board's "Push main
-      after a land" on, pushes the branch to origin; on a GitHub board it pushes the task's branch,
+      line, and this returns. The board then lands it, pushes the base branch when the repo has
+      an origin, and closes the task and its ticket; on a GitHub board it pushes the task's branch,
       opens a draft PR and moves the task to it, and on a plain git remote pushes the branch for the owner's merge
       (item set --pushed). A refused land resumes the builder. A done that can't be made ready refuses with the reason
       and leaves the record open; one refused while another agent's record is open names
@@ -216,8 +216,8 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       manual steps unless --confirmed names the owner's message saying they're done, by the id item thread prints
       after "love"; its words go in a thread line. A refusal also goes in the thread while the owner's Merge
       waits. On a task with no PR waiting for the owner's Merge, which the board server runs on the tap: rebases onto
-      the base as it is now, reruns the tests, fast-forwards, closes the task and pushes when Push main is on; a
-      conflict or failing tests launch a headless lander that lands it
+      the base as it is now, reruns the tests, fast-forwards, pushes and closes the task; a conflict or
+      failing tests launch a headless lander that lands it
   arch file <file>/<id>   turns the architecture review audit task's answered findings into tasks: titled with the
       picked option's label, its detail, practice and the owner's note as notes, each a Child of the audit task and
       after it, its question resolved "Filed as <ref>."; a Skip pick resolves its question alone. Prints "filed: <ref>
