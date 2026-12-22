@@ -113,9 +113,9 @@
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
   };
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted on a line (domain.mjs threadOf's actedBy),
-  // "by orchestrator", "by T-12 lander", in a status line's footer beside its own by, and in a message's only when it was
-  // relayed from where it was written (via). A line inside a run's row reads none: the row names its run. A line older
-  // than the actor field has none.
+  // "by orchestrator", "by T-12 lander", in a status line's footer beside its own by, and in a message's only when an
+  // agent's run wrote it (byRun) or it was relayed from where it was written (via). A line inside a run's row reads none:
+  // the row names its run. A line older than the actor field has none.
   const actedBy = (m) => (m.actedBy ? `by ${m.actedBy}` : '');
   const byOf = (m, links, folded) => linkText([m.by, !folded && actedBy(m)].filter(Boolean).join(' · '), links);
   // A fault line's detail as its fold's body, or none, and the line draws unfolded.
@@ -222,7 +222,7 @@
         <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'external' ? linkText(m.by, links) : m.who === 'love' ?(m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? linkText(m.by, links) : 'Orchestrator') : esc(m.who)}</div>
         ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
-        ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), m.via && linkText(actedBy(m), links), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
+        ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), (m.via || m.byRun) && linkText(actedBy(m), links), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
 
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md

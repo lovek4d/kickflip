@@ -92,6 +92,23 @@ test("the page shows by <actor> in a status line's footer and on a relayed messa
   assert.doesNotMatch(shown[5], /\bby\b/, 'a line older than the actor field reads no by');
 });
 
+test("a message an agent wrote names it, and the orchestrator's, the owner's and one with no stored actor name nobody", () => {
+  const planner = { key: 'w/A1', agent: 'main', label: 'Prototype planner' };
+  const view = threadOf('w/A1', { lines: [
+    { ts: at(1), who: 'claude', text: 'Two takes are up.', actor: { role: 'planner', run: planner } },
+    { ts: at(2), who: 'claude', text: 'Have a look.', actor: ORCHESTRATOR },
+    { ts: at(3), who: 'claude', text: 'Taken from the other card.', actor: { role: 'builder', run: { key: 'w/B2', agent: 'main', label: 'Builder' } } },
+    { ts: at(4), who: 'love', text: 'Thanks.', actor: { role: 'owner' } },
+    { ts: at(5), who: 'claude', text: 'An old line.' },
+  ] });
+  const shown = ui.threadMessages(view).split(/(?=<div class="msg)/).map(textOf).filter(Boolean);
+  assert.match(shown[0], /Two takes are up\. .* · by prototype planner$/);
+  assert.doesNotMatch(shown[1], /\bby\b/);
+  assert.match(shown[2], / · by B2 builder$/);
+  assert.doesNotMatch(shown[3], /\bby\b/);
+  assert.doesNotMatch(shown[4], /\bby\b/);
+});
+
 // docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md
 test('a session attached through the hub acts as an external session, which no run names', () => {
   assert.deepEqual(mcpActor('reader', null), EXTERNAL);
