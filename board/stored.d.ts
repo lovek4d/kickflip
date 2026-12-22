@@ -28,6 +28,8 @@ export interface Land {
   fix?: string[];
   /** verified: why its last land was refused, when the board can't resume its builder with that (landable.mjs) */
   refused?: string;
+  /** verified: when GitHub's hourly limit, which refused its last land, resets; the land waits until then */
+  limited?: string;
   /** unpushed: the base branch that didn't reach origin, and git's reason */
   base?: string;
   error?: string;

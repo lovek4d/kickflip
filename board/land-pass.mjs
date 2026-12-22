@@ -16,7 +16,7 @@ import { startLander } from './lander.mjs';
 import { openRuns, readLanders, relaunchLander, trackLaunch } from './runs.mjs';
 
 // The land steps that write the card's held line: a hold or a skip.
-const LAND_WAITS = ['held', 'blocked', 'asking', 'worktree-gone'];
+const LAND_WAITS = ['held', 'rate-limited', 'blocked', 'asking', 'worktree-gone'];
 
 // Starts key's land as the CLI's `land run`, detached, so the end of the server that started it leaves it running.
 // → startLander's
@@ -69,7 +69,8 @@ export async function launchLanders(site, items, stopped, io, pass) {
     const inputs = { verified: c.verified, before: kept[c.key] ?? null };
     const at = new Date().toISOString();
     if (step.step === 'held') pass.held = true;
-    if (step.step === 'running') pass.refused = true;
+    // No change of the board's data says the reset has passed, so the minute check's passes look.
+    if (step.step === 'running' || step.step === 'rate-limited') pass.refused = true;
     if (LAND_WAITS.includes(step.step)) await appendHold(site, c.key, 'held', { words: landWordsOf(step) });
     if (step.step === 'fault' && c.land.state !== 'failed') {
       io.log({ call: 'lander', key: c.key, result: 'handed back', reason: 'Its lander was relaunched and exited again without landing.', inputs });

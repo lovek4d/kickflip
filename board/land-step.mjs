@@ -14,13 +14,15 @@
 // {step: 'blocked', blocked: blockWordsOf's words}, {step: 'asking'} (a question on it is open) or {step: 'running'} (a
 // land of it runs).
 // running: the lander launched for this verification lives. fault: the land failed, or a relaunched lander exited
-// without landing too, which launchLanders stores as failed. A skip: no lander launches while it stands. held: the
+// without landing too, which launchLanders stores as failed. A skip: no lander launches while it stands. rate-limited:
+// GitHub's hourly limit refused the land and holds until the land's limited time (now is before it). held: the
 // launch waits for the hold to clear. launch: a session's first launch for a verification resumes the card's builder, a
 // relaunch takes a fresh lander (fresh).
-// → {step, relaunched, fresh?, held?, blocked?}, relaunched the count the entry records with a launch now.
+// → {step, relaunched, fresh?, held?, blocked?, until?}, relaunched the count the entry records with a launch now.
+import { limitWords } from '../shared/gh.mjs';
 import { LAND_STATES, WAITING } from './land-state.mjs';
 
-export function landStep({ land = null, verified, entry, alive = false, held = null, session = false, limited = false, skip = null }) {
+export function landStep({ land = null, verified, entry, alive = false, held = null, session = false, limited = false, skip = null, now = Date.now() }) {
   const again = Boolean(entry) && entry.verified === verified;
   const count = again ? entry.relaunched ?? 0 : 0;
   if (again && alive) return { step: 'running', relaunched: count };
@@ -28,6 +30,7 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
   if (skip?.step === 'blocked') return { ...skip, relaunched: count };
   if (land?.state === 'failed' || (again && count > 0 && !limited)) return { step: 'fault', relaunched: count };
   if (skip) return { ...skip, relaunched: count };
+  if (Date.parse(land?.limited) > now) return { step: 'rate-limited', until: land.limited, relaunched: count };
   if (held && session) return { step: 'held', held, relaunched: count };
   return { step: 'launch', fresh: again, relaunched: again && !limited ? count + 1 : count };
 }
@@ -39,6 +42,7 @@ export const LAND_HOLDS = {
   running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
   held: { tone: 'quiet', card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
   blocked: { tone: 'quiet', card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board lands it once nothing blocks it` },
+  'rate-limited': { tone: 'quiet', card: ({ until }) => `Landing held: ${limitWords(until)}`, next: ({ until }) => `Landing held: ${limitWords(until)}; the board lands it after that` },
   asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
   'worktree-gone': { tone: 'danger', card: () => "Can't land: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
 };

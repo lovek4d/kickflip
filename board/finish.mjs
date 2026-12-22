@@ -188,6 +188,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   const refusable = (finish) => finish().catch(async (e) => {
     if (e.lateCalls) return handBackLateCalls(site, key);
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
+    if (resume && e.limited) return waitOutLimit(site, key, e.limited, text);
     const why = e.message.split('\n')[0];
     const refused = resume && e instanceof BoardError;
     if (refused && await landFailed(site, key, e.message)) e.resumes = true;
@@ -225,6 +226,16 @@ function landEndOf(e) {
   if (e.pushFailed) return 'unpushed';
   if (e.refusal) return { tests: 'tests-failed', conflicts: 'conflicts' }[e.refusal];
   return e instanceof BoardError ? 'refused' : 'crashed';
+}
+
+// [A land GitHub's limit refuses waits for the reset](../docs/adr/2026-12-22-0720-a-land-githubs-limit-refuses-waits-for-the-reset.md)
+// GitHub's hourly limit refused the card's land, which resets at until: nothing is broken, so its builder isn't resumed
+// and nothing faults. The build stays verified with that time, which holds its land (land-step.mjs), restamped so the
+// land after it is a first launch. → {said, lines}
+async function waitOutLimit(site, key, until, text) {
+  await landTo(site, key, 'verified', { limited: until });
+  await (await import('./ready-land.mjs')).restampReady(site, key, text);
+  return { said: `not landed: ${limitWords(until)}; the board lands it after that`, lines: [] };
 }
 
 // A verified build whose branch has nothing to land: its builders close, its worktree stays, and the card waits In
@@ -556,9 +567,10 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   // gh prints the new PR's URL alone on stdout. One gh wouldn't open, since the branch has a PR opened after the read
   // above, moves the card to that PR.
   const number = created.status === 0 ? Number(path.posix.basename(created.stdout.trim())) : openPROf(github, branch, dir);
-  // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: GitHub's limit refusing it goes in the card's thread.
-  if (created.limited) await appendStatus(site, key, 'gh-limited', { what: 'No PR opened', words: limitWords(created.limited) });
-  if (!number) fail(`could not open a draft PR for ${branch}: ${(created.stderr || `gh exited ${created.status}`).trim().split('\n')[0]}`);
+  if (!number) {
+    const error = new BoardError(`could not open a draft PR for ${branch}: ${(created.stderr || `gh exited ${created.status}`).trim().split('\n')[0]}`);
+    throw Object.assign(error, { limited: created.limited });
+  }
   const set = await setItem(site, key, { pr: number });
   await appendMessage(site, key, { text });
   await dropPRBody(site, key);

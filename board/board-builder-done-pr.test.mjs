@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { once } from 'node:events';
 import { fakeLinear, linearWorld, until } from '../shared/test-helpers.mjs';
-import { opensPRs, settingsOf } from './store.mjs';
+import { opensPRs, settingsOf, shownCard } from './store.mjs';
+import { buildBoard } from './domain.mjs';
+import { launchLanders } from './land-pass.mjs';
+import { outsideData, readSnapshot } from './snapshot.mjs';
 import { fakeGh, writeLimit, writeOpen, writeOpenedMeanwhile, calls } from '../shared/fake-gh.mjs';
 import { clock } from '../hub/schedule.mjs';
 import { boardWith, home, at, site, write, read, run, board, wave, git, commit, scratchRepo, boardWorktree as worktree, land, branches, onOrch, launched, record, itemOf, threadOf, remoteBoard, onHome } from './board-fixture.mjs';
@@ -270,32 +273,88 @@ test("a create gh refuses moves the card to the PR GitHub lists open from the br
   assert.deepEqual(itemOf().prs.map((p) => p.number), [41]);
 });
 
-// docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md
-test("while GitHub's limit holds, builder done pushes the branch but opens no PR, and says so with the reset time in the card's thread", async () => {
+// [A land GitHub's limit refuses waits for the reset](../docs/adr/2026-12-22-0720-a-land-githubs-limit-refuses-waits-for-the-reset.md)
+test("a land GitHub's limit refuses waits for the reset with a grey held line, no fault and no relaunch spent, then opens its PR", async (t) => {
+  onHome(t);
   const ghDir = path.join(home, 'gh');
   remoteBoard(() => ({ github: 'owner/project' }));
   const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
   const b = (...args) => boardWith(['--site', 'orch', ...args], env);
-  for (const id of ['A1', 'A2']) launched('orch', `w/${id}`);
+  launched('orch', 'w/A1');
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   commit(worktree(), 'work.txt', 'built\n', 'fix: the first commit\n\nRefs: A1');
-  commit(worktree(), 'more.txt', 'more\n', 'test: the second\n\nRefs: A1');
-  const reset = new Date(Math.floor(Date.now() / 1000 + 3600) * 1000);
-  writeLimit(ghDir, { graphql: reset.toISOString() });
-  const words = `GitHub rate limited, resets at ${clock(reset)}`;
+
+  const limitFor = (seconds) => {
+    const reset = new Date(Math.floor(Date.now() / 1000 + seconds) * 1000);
+    writeLimit(ghDir, { graphql: reset.toISOString() });
+    return reset;
+  };
+  // The reset time passes: GitHub answers again, the gate and the stored time are behind.
+  const resetPasses = () => {
+    fs.rmSync(path.join(ghDir, 'limit.json'));
+    fs.rmSync(path.join(home, '.claude', 'kickflip', 'gh-limit.json'));
+    const stored = read(at('waves', 'w', 'wave.json'));
+    stored.items.find((i) => i.id === 'A1').land.limited = new Date(Date.now() - 1000).toISOString();
+    write(at('waves', 'w', 'wave.json'), stored);
+  };
+  // The server's land pass, its land process run here to its end.
+  const lands = [];
+  const pass = async () => {
+    const found = { held: false, refused: false };
+    const items = buildBoard(await readSnapshot(site('orch'), await outsideData(site('orch')), { items: true })).items;
+    await launchLanders(site('orch'), items, new Set(), {
+      log: () => {},
+      launch: () => assert.fail('no agent launches for a rate limit'),
+      startLand: async (_site, key) => {
+        lands.push(await b('land', 'run', key));
+        return { pid: 2 ** 22 + 1, log: 'lander.log' };
+      },
+    }, found);
+    return found;
+  };
+  const lineKinds = () => threadOf().map((m) => m.line).filter(Boolean);
+
+  const reset = limitFor(3600);
+  const done = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.equal(done.code, 0, done.err);
+  assert.ok(done.out.includes(`A1: not landed: GitHub rate limited, resets at ${clock(reset)}; the board lands it after that`), done.out);
+  assert.deepEqual([itemOf().prs, itemOf().land.state, itemOf().land.limited], [undefined, 'verified', reset.toISOString()]);
+  assert.equal(record().rerun, undefined, 'the builder is not resumed');
+
+  assert.equal((await pass()).refused, true, 'the minute check looks again');
+  assert.equal(lands.length, 0);
+  assert.equal(threadOf().at(-1).text, `Landing held: GitHub rate limited, resets at ${clock(reset)}`);
+  assert.equal((await shownCard(site('orch'), 'w/A1')).landLine.tone, 'quiet');
+
+  // The limit still holding when it lands again waits once more, the relaunch unspent.
+  resetPasses();
+  const later = limitFor(7200);
+  await pass();
+  assert.equal(itemOf().land.limited, later.toISOString());
+  await pass();
+  assert.equal(lands.length, 1, 'held until the new reset');
+
+  resetPasses();
+  await pass();
+  assert.ok(lands.at(-1).out.includes('A1: draft PR #100 opened\n'), lands.at(-1).out + lands.at(-1).err);
+  assert.deepEqual(itemOf().prs, [{ number: 100 }]);
+  assert.equal(read(site('orch', 'data', 'landers.json'))['w/A1'].relaunched, 0);
+  assert.deepEqual(lineKinds().filter((line) => ['gh-limited', 'land-failed', 'exited-twice', 'lander-failed'].includes(line)), []);
+});
+
+test("GitHub's secondary limit names no reset, so its refusal of the PR is an ordinary one", async () => {
+  const ghDir = path.join(home, 'gh');
+  remoteBoard(() => ({ github: 'owner/project' }));
+  const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
+  const b = (...args) => boardWith(['--site', 'orch', ...args], env);
+  launched('orch', 'w/A1');
+  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  commit(worktree(), 'work.txt', 'built\n', 'fix: the work\n\nRefs: A1');
+  writeLimit(ghDir, { secondary: true });
   const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(r.code, 1);
-  assert.ok(r.err.includes(`could not open a draft PR for me/orch/a1: ${words}`), r.err);
-  assert.equal(itemOf().prs, undefined);
-  assert.deepEqual(threadOf().slice(-2).map((m) => [m.line, m.text]), [['gh-limited', `No PR opened: ${words}`], ['land-failed', `Not merged: could not open a draft PR for me/orch/a1: ${words}`]]);
-  fs.rmSync(path.join(ghDir, 'limit.json'));
-  fs.rmSync(path.join(home, '.claude', 'kickflip', 'gh-limit.json'));
-  const again = await b('land', 'w/A1', '--text', 'Checked it.');
-  assert.equal(again.code, 0, again.err);
-  // The limited open-PR lookup put the limit on the gate, which refused the create before gh ran.
-  assert.ok(again.out.includes('\nA1: draft PR #100 opened\n'), again.out);
-  // With no --title, the PR takes the card's title, not a commit subject.
-  assert.deepEqual(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'create').at(-1).slice(9, 11), ['--title', 'feat: one']);
+  assert.match(r.err, /could not open a draft PR for me\/orch\/a1: .*secondary rate limit/);
+  assert.deepEqual([itemOf().land.limited, threadOf().at(-1).line], [undefined, 'land-failed']);
 });
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
