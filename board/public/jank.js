@@ -18,7 +18,7 @@
   const SPAN = {
     // Momentum and smooth scrolling go on while one scroll event follows another within this, a freeze's gap included.
     carry: 500,
-    // A flick's first scroll event comes within this of the finger lifting.
+    // A flick's first scroll event comes within this of the first frame after the finger lifts.
     flick: 100,
     // A key, the keyboard opening, a resize or going back scrolls the page within this.
     settle: 1000,
@@ -235,7 +235,9 @@
       const release = () => {
         off.abort();
         const at = now();
-        if (gesture) gesture.until = at + (gesture.scrolled ? SPAN.carry : SPAN.flick);
+        // A scroll event comes with a frame, which a busy page paints late, so the time left counts from the next one.
+        const lifted = gesture;
+        if (lifted) requestAnimationFrame(() => { lifted.until = now() + (lifted.scrolled ? SPAN.carry : SPAN.flick); });
         watchUntil = Math.max(at + SPAN.watch, sheetUntil);
       };
       for (const heard of [window, ev.target]) {

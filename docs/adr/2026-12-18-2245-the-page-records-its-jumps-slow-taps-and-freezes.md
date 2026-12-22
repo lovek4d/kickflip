@@ -15,7 +15,9 @@ page that its scroll stuttered, since scrolling often runs apart from the page's
 - **A jump is a scroll that nothing explains.** A finger's drag and momentum, a wheel, the scroll bar, a key, typing, a
   field taking focus, a resize, going back and a reload's old place explain one. So do the page getting shorter than its
   scroll, and Chrome holding the reader's place as something above grows. A tap that doesn't drag explains nothing, and
-  a drag that scrolled nothing stops explaining 100 ms after it ends, so a jump behind a tapped or swiped-away sheet counts.
+  a drag that scrolled nothing stops explaining 100 ms after the first frame that follows its end, so a jump behind a
+  tapped or swiped-away sheet counts. It counts from the frame because a flick's first scroll event comes with one, and a
+  busy page paints it late.
 - **The page's own scrolls are known by wrapping the browser's scroll calls** (`scrollTo`, `scrollBy`, `scrollIntoView`,
   `scrollTop`, `focus`). The place each one leaves the scroller at is the explained one. If the browser then moves it
   somewhere else, as iOS did when a closed board's page went (#1730), that counts. Marking each call site instead would

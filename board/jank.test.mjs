@@ -139,17 +139,41 @@ test('a scroll the page makes is no jump, and the browser undoing it is', { skip
 }));
 
 test('a finger, its momentum, a wheel and a key scroll without a jump', { skip }, () => recording(async ({ run, cdp, jumps }) => {
-  await cdp('Input.synthesizeScrollGesture', { x: 200, y: 600, yDistance: -500, speed: 4000, preventFling: false, gestureSourceType: 'touch' });
+  // Makes a scroll and resolves once it has ended: a gesture's call can return with its momentum still running.
+  const toItsEnd = async (scroll) => {
+    await run(`window.ended = new Promise((resolve) => document.addEventListener('scrollend', () => resolve(true), { once: true })); 0`);
+    await scroll();
+    await run('ended');
+  };
+  await toItsEnd(() => cdp('Input.synthesizeScrollGesture', { x: 200, y: 600, yDistance: -500, speed: 4000, preventFling: false, gestureSourceType: 'touch' }));
   assert.ok(await run('scrollY') > 300);
   assert.deepEqual(await jumps(), []);
   await run('skip(1100)');
-  await cdp('Input.synthesizeScrollGesture', { x: 200, y: 300, yDistance: -600, speed: 4000, gestureSourceType: 'mouse' });
+  await toItsEnd(() => cdp('Input.synthesizeScrollGesture', { x: 200, y: 300, yDistance: -600, speed: 4000, gestureSourceType: 'mouse' }));
   assert.deepEqual(await jumps(), []);
   await run('skip(1100)');
-  const scrolled = run(`new Promise((resolve) => document.addEventListener('scrollend', () => resolve(true), { once: true }))`);
-  for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 });
-  await scrolled;
+  await toItsEnd(async () => {
+    for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 });
+  });
   assert.deepEqual(await jumps(), []);
+}));
+
+test('a flick whose first scroll a busy page paints late is no jump, and a jump after it is', { skip }, () => recording(async ({ run, jumps }) => {
+  await run(`(() => {
+    const target = document.querySelector('#tall');
+    const finger = (type, y) => {
+      const touch = new Touch({ identifier: 1, target, clientX: 200, clientY: y });
+      target.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [touch], changedTouches: [touch] }));
+    };
+    finger('touchstart', 600);
+    finger('touchmove', 300);
+    finger('touchend', 300);
+    busy(150);
+    browserScroll(400);
+  })()`);
+  assert.deepEqual(await jumps(), []);
+  await run('skip(600); browserScroll(0)');
+  assert.deepEqual((await jumps()).map((e) => e.size), [400]);
 }));
 
 test('a shorter page, growth above the reader, and a field taking focus are no jumps', { skip }, () => recording(async ({ run, jumps }) => {
@@ -263,6 +287,8 @@ test('what is left is sent as the page hides, in batches, and kept when the brow
     const sent = [];
     let takes = false;
     navigator.sendBeacon = (url, body) => { if (takes) sent.push([url, body]); return takes; };
+    // A busy host's own freezes go first, so only these are left.
+    Jank.take();
     Jank.giveBack(Array.from({ length: 45 }, (_, n) => ({ n })));
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
