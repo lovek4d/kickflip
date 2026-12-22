@@ -1,6 +1,8 @@
 // [A red line per hub fault tops every board](../docs/adr/2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md)
+// [The hub writes each fault line's words](../docs/adr/2026-12-21-2340-the-hub-writes-each-fault-lines-words.md)
 // The faults that stand now and push nothing, read from what the hub stored of each. The sidebar's data carries them to
-// every page, and each board draws one red line per fault (board/public/ui-hub.js faultLines).
+// every page, each with its line's words and tap, and each board draws one red line per fault (board/public/ui-hub.js
+// faultLines).
 import { deafStateFile, readJSON, resumeStateFile } from './boards.mjs';
 import { mainCIFile } from './main-ci.mjs';
 import { routeRecord } from './routes.mjs';
@@ -10,9 +12,14 @@ import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 // The claude.ai Slack server answers not-found while it is still connecting, so only an outage this long is a fault.
 const SLACK_DOWN_MS = 10 * 60_000;
 
+// A board's line taps through to the board.
+const openBoard = (route, title) => ({ label: `Open ${title}`, href: `/${encodeURIComponent(route)}/` });
+
 // sites: home.mjs sidebarSites' rows. heardSince: when each board's listen state began (a Map by route; hub.mjs
 // boardLinks). servers: the routes whose server the hub restarted and that still doesn't answer (hub.mjs watchHung).
-// → the faults, a logged-out Claude first, which stands for its boards' own not listening, then the boards':
+// → the faults, a logged-out Claude first, which stands for its boards' own not listening, then the boards'. Each has
+// words: {head, says, tap: {label, href, out?: opens outside the hub}}, plain text the page draws whatever the kind; the
+// page counts how long from since, on a fault that has one.
 //   {kind: 'login', boards, since}   boards: the title of every board it stopped
 //   {kind: 'down', route, title, since}   its server isn't running
 //   {kind: 'server', route, title}
@@ -27,22 +34,37 @@ export function hubFaults({ sites, heardSince, servers, now }) {
   const wakes = readJSON(resumeStateFile(), {});
   const deaf = readJSON(deafStateFile(), {});
   const boards = sites.filter((s) => s.board);
-  /** @type {{kind: string, [field: string]: any}[]} */
+  /** @type {{kind: string, words: {head: string, says: string, tap: {label: string, href: string, out?: boolean}}, [field: string]: any}[]} */
   const faults = [];
   const loggedOut = boards.filter((s) => s.listen === 'logged-out');
-  if (loggedOut.length) faults.push({ kind: 'login', boards: loggedOut.map((s) => s.title), since: loggedOut.map((s) => heardSince.get(s.route)).filter(Boolean).sort()[0] ?? null });
+  if (loggedOut.length) {
+    const titles = loggedOut.map((s) => s.title);
+    faults.push({ kind: 'login', boards: titles, since: loggedOut.map((s) => heardSince.get(s.route)).filter(Boolean).sort()[0] ?? null,
+      words: { head: 'Claude is logged out', says: `it does nothing on ${titles.join(', ')}`, tap: { label: 'Reauth', href: '/_hub/' } } });
+  }
   for (const { route, title, state, since, listen } of boards) {
-    if (state === 'down') faults.push({ kind: 'down', route, title, since });
-    else if (servers.includes(route)) faults.push({ kind: 'server', route, title });
+    const tap = openBoard(route, title);
+    if (state === 'down') faults.push({ kind: 'down', route, title, since, words: { head: `${title} is down`, says: 'its server isn’t running', tap } });
+    else if (servers.includes(route)) faults.push({ kind: 'server', route, title, words: { head: `${title}’s server didn’t come back`, says: 'the hub restarted it and it still doesn’t answer', tap } });
     if (listen !== 'deaf' && listen !== 'full') continue;
     const wake = routeRecord(wakes, route);
     const waited = routeRecord(deaf, route);
-    if (wake?.lost_at) faults.push({ kind: 'orchestrator', route, title, restarted: Boolean(wake.restarted), error: wake.error ?? null });
-    else if (listen === 'full') faults.push({ kind: 'context', route, title, since: heardSince.get(route) ?? null });
-    else if (waited) faults.push({ kind: 'listening', route, title, since: waited.since });
+    if (wake?.lost_at) {
+      const restarted = Boolean(wake.restarted);
+      const error = wake.error ?? null;
+      const says = error ? `the hub couldn’t ${restarted ? 'restart' : 'start'} it: ${error}` : `the hub ${restarted ? 'restarted' : 'started'} it and it still isn’t listening`;
+      faults.push({ kind: 'orchestrator', route, title, restarted, error, words: { head: `${title}’s orchestrator didn’t come back`, says, tap } });
+    } else if (listen === 'full') faults.push({ kind: 'context', route, title, since: heardSince.get(route) ?? null, words: { head: `${title}’s context is full`, says: 'its orchestrator stopped listening', tap } });
+    else if (waited) faults.push({ kind: 'listening', route, title, since: waited.since, words: { head: `${title} isn’t listening`, says: 'an event has waited', tap } });
   }
-  for (const { repo, branch, workflow, failure, url } of Object.values(readJSON(mainCIFile(), {}))) faults.push({ kind: 'main', repo, branch, workflow, failure, url });
+  for (const { repo, branch, workflow, failure, url } of Object.values(readJSON(mainCIFile(), {}))) {
+    faults.push({ kind: 'main', repo, branch, workflow, failure, url, words: { head: `${repo.split('/').at(-1)}’s ${branch} failed its ${workflow} run`,
+      says: failure ? `first failing test: ${failure}` : 'its log names no failing test', tap: { label: 'Open run', href: url, out: true } } });
+  }
   const slack = slackStatus();
-  if (slack.down_since && now - Date.parse(slack.down_since) >= SLACK_DOWN_MS) faults.push({ kind: 'slack', why: SLACK_UNREACHABLE[slack.error] || slack.error });
+  if (slack.down_since && now - Date.parse(slack.down_since) >= SLACK_DOWN_MS) {
+    const why = SLACK_UNREACHABLE[slack.error] || slack.error;
+    faults.push({ kind: 'slack', why, words: { head: 'Claude’s Slack connector didn’t answer', says: `Slack sends and reads wait until it does: ${why}`, tap: { label: 'Open settings', href: '/_hub/#slack' } } });
+  }
   return faults;
 }

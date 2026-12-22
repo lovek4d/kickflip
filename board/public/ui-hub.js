@@ -47,34 +47,17 @@
 
   const ALERT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
   // [A red line per hub fault tops every board](../../docs/adr/2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md)
-  // faults: hub/faults.mjs hubFaults'. here: the route of the board they are drawn on, which has no Open button for
-  // itself and, with restart (its menu has Restart), names that row instead. Each line says what is wrong and holds the
-  // one tap for it; none has a dismiss, since a line goes when its fault clears.
+  // faults: hub/faults.mjs hubFaults', each drawn from the words it carries, whatever its kind. here: the route of the
+  // board they are drawn on, which has no Open button for itself and, with restart (its menu has Restart), names that row
+  // instead. Each line says what is wrong, for how long on a fault with a since, and holds the one tap for it; none has a
+  // dismiss, since a line goes when its fault clears. A hub, or a sidebar this device stored, older than this page sends
+  // faults with no words, which draw nothing.
   function faultLines(faults, { here = '', restart = false } = {}) {
-    return faults.map((fault) => {
-      const { title, says, tap } = faultWords(fault);
-      const own = fault.route === here;
+    return faults.filter((fault) => fault.words).map(({ route, since, words: { head, says, tap } }) => {
+      const own = route === here;
       const button = own ? '' : `<a class="btn quiet" href="${esc(tap.href)}"${tap.out ? ' target="_blank" rel="noopener"' : ''}>${esc(tap.label)}</a>`;
-      return `<div class="hold-banner fault" role="status">${ALERT}<span><b>${esc(title)}</b> · ${says}${own && restart ? '. Tap the board’s name, then Restart' : ''}</span>${button}</div>`;
+      return `<div class="hold-banner fault" role="status">${ALERT}<span><b>${esc(head)}</b> · ${globalThis.BoardUI.counted('', says, since, '')}${own && restart ? '. Tap the board’s name, then Restart' : ''}</span>${button}</div>`;
     }).join('');
-  }
-  // → {title, says (HTML), tap: {label, href, out?: opens outside the hub}}
-  function faultWords(fault) {
-    const board = { label: `Open ${fault.title}`, href: `/${encodeURIComponent(fault.route)}/` };
-    const lasting = (words) => globalThis.BoardUI.counted('', words, fault.since, '');
-    switch (fault.kind) {
-      case 'login': return { title: 'Claude is logged out', says: lasting(`it does nothing on ${fault.boards.join(', ')}`), tap: { label: 'Reauth', href: '/_hub/' } };
-      case 'down': return { title: `${fault.title} is down`, says: lasting('its server isn’t running'), tap: board };
-      case 'server': return { title: `${fault.title}’s server didn’t come back`, says: 'the hub restarted it and it still doesn’t answer', tap: board };
-      case 'orchestrator': return { title: `${fault.title}’s orchestrator didn’t come back`, tap: board,
-        says: fault.error ? `the hub couldn’t ${fault.restarted ? 'restart' : 'start'} it: ${esc(fault.error)}` : `the hub ${fault.restarted ? 'restarted' : 'started'} it and it still isn’t listening` };
-      case 'context': return { title: `${fault.title}’s context is full`, says: lasting('its orchestrator stopped listening'), tap: board };
-      case 'listening': return { title: `${fault.title} isn’t listening`, says: lasting('an event has waited'), tap: board };
-      case 'main': return { title: `${fault.repo.split('/').at(-1)}’s ${fault.branch} failed its ${fault.workflow} run`, tap: { label: 'Open run', href: fault.url, out: true },
-        says: fault.failure ? `first failing test: ${esc(fault.failure)}` : 'its log names no failing test' };
-      case 'slack': return { title: 'Claude’s Slack connector didn’t answer', says: `Slack sends and reads wait until it does: ${esc(fault.why)}`, tap: { label: 'Open settings', href: '/_hub/#slack' } };
-      default: throw new Error(`no words for the hub fault ${fault.kind}`);
-    }
   }
 
   // Health's Machine row: the gate's machine (shared/machine-gate.mjs), busy with its reason and for how long, or normal, in words only

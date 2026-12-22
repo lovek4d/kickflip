@@ -12,10 +12,12 @@ const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
 const store = (name, value) => write(path.join(web, name), value);
 // Boards /shop and /blog and the page /learn as the sidebar's rows: down, each down site's start by route; listens, each
 // board's listen state; heard, when it began.
-const faults = ({ listens = {}, servers = [], down = {}, heard = {} } = {}) => hubFaults({
+const drawn = ({ listens = {}, servers = [], down = {}, heard = {} } = {}) => hubFaults({
   sites: [['shop', 'Shop'], ['blog', 'Blog'], ['learn', 'Learn']].map(([route, title]) => ({ route, title, board: route !== 'learn', state: down[route] ? 'down' : 'up', since: down[route] ?? null, listen: listens[route] })),
   heardSince: new Map(Object.entries(heard)), servers, now: NOW,
 });
+// What is wrong, apart from the words and tap each line is drawn with.
+const faults = (state) => drawn(state).map(({ words, ...fault }) => fault);
 
 beforeEach(() => { fs.rmSync(web, { recursive: true, force: true }); });
 
@@ -84,6 +86,43 @@ test("Slack's connector is a fault once it has failed every call for 10 minutes,
   assert.deepEqual(faults(), []);
 });
 
+// [The hub writes each fault line's words](../docs/adr/2026-12-21-2340-the-hub-writes-each-fault-lines-words.md)
+test('each fault carries the words and tap its line is drawn with, so a page needs to know no kind', () => {
+  const wordsOf = (state) => drawn(state).map((f) => f.words);
+  const open = (title, href) => ({ label: `Open ${title}`, href });
+  assert.deepEqual(wordsOf({ listens: { shop: 'logged-out', blog: 'logged-out' } }), [{ head: 'Claude is logged out', says: 'it does nothing on Shop, Blog', tap: { label: 'Reauth', href: '/_hub/' } }]);
+  assert.deepEqual(wordsOf({ down: { shop: ago(3) }, servers: ['blog'] }), [
+    { head: 'Shop is down', says: 'its server isn’t running', tap: open('Shop', '/shop/') },
+    { head: 'Blog’s server didn’t come back', says: 'the hub restarted it and it still doesn’t answer', tap: open('Blog', '/blog/') },
+  ]);
+  store('deaf-state.json', { blog: { at: ago(2), since: ago(12) } });
+  assert.deepEqual(wordsOf({ listens: { shop: 'full', blog: 'deaf' } }), [
+    { head: 'Shop’s context is full', says: 'its orchestrator stopped listening', tap: open('Shop', '/shop/') },
+    { head: 'Blog isn’t listening', says: 'an event has waited', tap: open('Blog', '/blog/') },
+  ]);
+  const lost = (fields) => {
+    store('resume-state.json', { shop: { down_since: ago(30), started_at: ago(10), lost_at: ago(5), ...fields } });
+    const [{ head, says }] = wordsOf({ listens: { shop: 'deaf' } });
+    return `${head} · ${says}`;
+  };
+  assert.deepEqual([{}, { restarted: true }, { error: 'claude exited 1' }, { restarted: true, error: 'claude exited 1' }].map(lost), [
+    'Shop’s orchestrator didn’t come back · the hub started it and it still isn’t listening',
+    'Shop’s orchestrator didn’t come back · the hub restarted it and it still isn’t listening',
+    'Shop’s orchestrator didn’t come back · the hub couldn’t start it: claude exited 1',
+    'Shop’s orchestrator didn’t come back · the hub couldn’t restart it: claude exited 1',
+  ]);
+  const url = 'https://github.com/o/shop/actions/runs/1';
+  const run = { repo: 'o/shop', branch: 'main', workflow: 'test', url, since: ago(40) };
+  store('main-ci.json', { 'o/shop@main': { ...run, failure: 'a <cart> keeps its lines' }, 'o/blog@main': { ...run, repo: 'o/blog', failure: null } });
+  store('slack-call.json', { failed_at: ago(0), error: 'refused', down_since: ago(10) });
+  const tap = { label: 'Open run', href: url, out: true };
+  assert.deepEqual(wordsOf({}), [
+    { head: 'shop’s main failed its test run', says: 'first failing test: a <cart> keeps its lines', tap },
+    { head: 'blog’s main failed its test run', says: 'its log names no failing test', tap },
+    { head: 'Claude’s Slack connector didn’t answer', says: 'Slack sends and reads wait until it does: Slack connector refused', tap: { label: 'Open settings', href: '/_hub/#slack' } },
+  ]);
+});
+
 test("the sidebar's data, which every board's page holds, carries the faults", async (t) => {
   store('main-ci.json', { 'o/shop@main': { repo: 'o/shop', branch: 'main', workflow: 'test', url: 'https://github.com/o/shop/actions/runs/1', failure: null, since: ago(40) } });
   const dir = path.join(home, 'shop');
@@ -92,5 +131,6 @@ test("the sidebar's data, which every board's page holds, carries the faults", a
   store('manifest.json', { version: 1, sites: {} });
   const hub = await inProcessHub(t);
   const { faults: served } = await (await fetch(`${hub.base}/_hub/sidebar.json`)).json();
-  assert.deepEqual(served, [{ kind: 'main', repo: 'o/shop', branch: 'main', workflow: 'test', failure: null, url: 'https://github.com/o/shop/actions/runs/1' }]);
+  const url = 'https://github.com/o/shop/actions/runs/1';
+  assert.deepEqual(served, [{ kind: 'main', repo: 'o/shop', branch: 'main', workflow: 'test', failure: null, url, words: { head: 'shop’s main failed its test run', says: 'its log names no failing test', tap: { label: 'Open run', href: url, out: true } } }]);
 });

@@ -35,7 +35,7 @@ http.createServer((req, res) => res.end(JSON.stringify({ items: [], building: tr
   const wentDown = new Date(clock.ms).toISOString();
   process.kill(pid, 'SIGKILL');
   await hub.logged(/^shop exited/);
-  const line = [{ kind: 'down', route: 'shop', title: 'Shop', since: wentDown }];
+  const line = [{ kind: 'down', route: 'shop', title: 'Shop', since: wentDown, words: { head: 'Shop is down', says: 'its server isn’t running', tap: { label: 'Open Shop', href: '/shop/' } } }];
   assert.deepEqual(await read(), ['down', { status: working, stale: false, chips: null }, line]);
   clock.ms += 15_000;
   assert.deepEqual(await read(), ['down', { status: working, stale: true, chips: null }, line]);

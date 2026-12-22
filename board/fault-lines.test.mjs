@@ -1,5 +1,5 @@
 // [A red line per hub fault tops every board](../docs/adr/2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md)
-// The lines' words and taps (board/public/ui-hub.js faultLines) in node:vm, and how they lie on the board in headless
+// The lines' drawing (board/public/ui-hub.js faultLines) in node:vm, and how they lie on the board in headless
 // Chrome, at phone and desktop widths, light and dark, with the board's real scripts and styles. With KICKFLIP_SHOTS
 // naming a folder, each state is also saved there as a PNG to look at.
 import { test, before, after } from 'node:test';
@@ -19,15 +19,18 @@ const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const shared = fileURLToPath(new URL('../shared/', import.meta.url));
 
 const since = new Date(Date.now() - 12 * 60_000).toISOString();
+// A fault as hub/faults.mjs sends it (hub/faults.test.mjs holds each kind's words).
+const fault = (kind, head, says, label, href, fields = {}) => ({ kind, ...fields, words: { head, says, tap: { label, href } } });
+const RUN = 'https://github.com/o/kickflip/actions/runs/1';
 const FAULTS = {
-  login: { kind: 'login', boards: ['Shop', 'Blog'], since },
-  down: { kind: 'down', route: 'shop', title: 'Shop', since },
-  server: { kind: 'server', route: 'blog', title: 'Blog' },
-  orchestrator: { kind: 'orchestrator', route: 'blog', title: 'Blog', restarted: true, error: null },
-  context: { kind: 'context', route: 'shop', title: 'Shop', since },
-  listening: { kind: 'listening', route: 'shop', title: 'Shop', since },
-  main: { kind: 'main', repo: 'o/kickflip', branch: 'main', workflow: 'test', failure: 'a <down> board pushes once', url: 'https://github.com/o/kickflip/actions/runs/1' },
-  slack: { kind: 'slack', why: 'Slack connector refused' },
+  login: fault('login', 'Claude is logged out', 'it does nothing on Shop, Blog', 'Reauth', '/_hub/', { since }),
+  down: fault('down', 'Shop is down', 'its server isn’t running', 'Open Shop', '/shop/', { route: 'shop', since }),
+  server: fault('server', 'Blog’s server didn’t come back', 'the hub restarted it and it still doesn’t answer', 'Open Blog', '/blog/', { route: 'blog' }),
+  orchestrator: fault('orchestrator', 'Blog’s orchestrator didn’t come back', 'the hub restarted it and it still isn’t listening', 'Open Blog', '/blog/', { route: 'blog' }),
+  context: fault('context', 'Shop’s context is full', 'its orchestrator stopped listening', 'Open Shop', '/shop/', { route: 'shop', since }),
+  listening: fault('listening', 'Shop isn’t listening', 'an event has waited', 'Open Shop', '/shop/', { route: 'shop', since }),
+  main: { kind: 'main', words: { head: 'kickflip’s main failed its test run', says: 'first failing test: a <down> board pushes once', tap: { label: 'Open run', href: RUN, out: true } } },
+  slack: fault('slack', 'Claude’s Slack connector didn’t answer', 'Slack sends and reads wait until it does: Slack connector refused', 'Open settings', '/_hub/#slack'),
 };
 
 const context = vm.createContext({});
@@ -57,17 +60,17 @@ test('each fault says what is wrong and holds its one tap', () => {
   assert.equal(context.HubUI.faultLines([]), '');
 });
 
-test("a start that failed says why, and a run whose log names no test says so", () => {
-  assert.deepEqual(lines([{ ...FAULTS.orchestrator, restarted: false, error: 'claude exited 1' }, { ...FAULTS.orchestrator, restarted: false }, { ...FAULTS.main, failure: null }]).map(([words]) => words), [
-    'Blog’s orchestrator didn’t come back · the hub couldn’t start it: claude exited 1',
-    'Blog’s orchestrator didn’t come back · the hub started it and it still isn’t listening',
-    'kickflip’s main failed its test run · its log names no failing test',
-  ]);
+test('a fault of a kind the page has never heard of still draws its line, its words written as text', () => {
+  const unknown = fault('disk', 'The disk is <full>', 'A <b> & C', 'Open <it>', '/_hub/#"disk"', { since });
+  assert.deepEqual(lines([unknown]), [['The disk is <full> · A <b> & C (12m)', 'Open &lt;it&gt;', '/_hub/#&quot;disk&quot;']]);
 });
 
-test("a logged-out Claude's line offers Reauth on every board, those it stopped too, whose titles it writes as text", () => {
+test('a fault an older hub sent with no words draws no line, and leaves the others theirs', () => {
+  assert.deepEqual(lines([{ kind: 'down', route: 'shop', title: 'Shop', since }, FAULTS.slack]).map(([, label]) => label), ['Open settings']);
+});
+
+test("a logged-out Claude's line offers Reauth on every board, those it stopped too", () => {
   assert.deepEqual(lines([FAULTS.login], { here: 'shop', restart: true }), [['Claude is logged out · it does nothing on Shop, Blog (12m)', 'Reauth', '/_hub/']]);
-  assert.deepEqual(lines([{ ...FAULTS.login, boards: ['A <b> & C'] }])[0][0], 'Claude is logged out · it does nothing on A <b> & C (12m)');
 });
 
 test("a board's own fault names its menu's Restart in place of a button to itself", () => {
@@ -177,7 +180,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       for (const [i, line] of all.lines.entries()) if (i) assert.ok(line.top > all.lines[i - 1].bottom, 'the lines stand apart');
       assert.ok(all.pause.top > all.lines.at(-1).bottom && all.lanes.top > all.pause.bottom, 'red first, then the pause banner, then the lanes');
 
-      const long = await draw('long-names', [{ ...FAULTS.orchestrator, title: 'Maximiliana Featherstonehaugh storefront', error: `claude exited 1: ${'x'.repeat(90)}` }]);
+      const long = await draw('long-names', [fault('orchestrator', 'Maximiliana Featherstonehaugh storefront’s orchestrator didn’t come back', `the hub couldn’t restart it: claude exited 1: ${'x'.repeat(90)}`, 'Open Maximiliana Featherstonehaugh storefront', '/blog/', { route: 'blog' })]);
       assert.deepEqual([long.wide <= 0, long.lines[0].cut], [true, false]);
 
       const one = await draw('one-fault', [FAULTS.listening]);
