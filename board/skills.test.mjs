@@ -50,7 +50,7 @@ test('a skill is read only from the start of a message; a path, a later word and
 });
 
 test('a name that is no skill is refused, a removed word such as /grill like any other', async () => {
-  for (const name of ['grill', 'visual', 'nope']) await assert.rejects(ui.skillIn(`/${name} the flow`, async () => ['grill-me']), (/** @type {any} */ e) => e.reason.startsWith(`/${name} isn’t a skill`));
+  for (const name of ['grill', 'visual', 'nope']) await assert.rejects(ui.skillIn(`/${name} the flow`, async () => ['grill-me']), (/** @type {any} */ e) => e.reason === `/${name} not found, message not sent`);
 });
 
 test('a skill run is a planner beside the work: it writes no code, starts no card and waits for no slot', () => {
@@ -88,7 +88,7 @@ test('a board server takes a skill from the signed-in owner alone, and only one 
   const post = async (url, body) => { const r = await fetch(`${url}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
   assert.deepEqual((await (await fetch(`${base}/api/skills`)).json()).skills, ['grill-me', 'research'], "kickflip's own are left out");
   const refused = await post(base, { kind: 'skill-run', key: 'audit/A1', skill: 'grill', text: 'x' });
-  assert.deepEqual([refused.status, /\/grill isn’t a skill/.test(refused.error)], [400, true]);
+  assert.deepEqual([refused.status, refused.error], [400, '/grill not found, message not sent']);
   assert.equal((await post(base, { kind: 'ask', skill: 'nope', text: 'x' })).status, 400);
   assert.equal(a1().briefs, undefined);
 
@@ -123,7 +123,7 @@ test('the list is kept from each run, changed only when it changes, and comes fr
   assert.deepEqual(await listSkills(dir, { probe }), ['wait']);
   await noteSkills(dir, ['wait', 'tdd']);
   assert.deepEqual(await readSkills(dir), ['wait', 'tdd']);
-  await assert.rejects(refuseSkill(dir, 'nope'), /\/nope isn’t a skill/);
+  await assert.rejects(refuseSkill(dir, 'nope'), { message: '/nope not found, message not sent' });
   await refuseSkill(dir, 'tdd');
 });
 

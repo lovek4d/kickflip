@@ -4426,7 +4426,7 @@ test("/name at the start of a thread's message sends the skill and the words aft
   assert.deepEqual(sentNoIds(b), ran);
   for (const name of ['grill', 'nope']) {
     await send(`/${name} the flow`);
-    assert.deepEqual([box().value, toast()], [`/${name} the flow`, `/${name} isn’t a skill on this board. Your words are still here.`]);
+    assert.deepEqual([box().value, toast()], [`/${name} the flow`, `/${name} not found, message not sent`]);
   }
   b.server.skills = { error: 'Claude couldn’t list its skills' };
   await send('/tdd the flow');
@@ -4451,7 +4451,7 @@ test('/name at the start of a New task files it with that skill; an unknown name
   };
   await send('/grill the flow');
   assert.deepEqual([sheet.open, b.root.querySelector('#askText').value, sheet.querySelector('.toast').textContent, b.sent.length],
-    [true, '/grill the flow', '/grill isn’t a skill on this board. Your words are still here.', 0]);
+    [true, '/grill the flow', '/grill not found, message not sent', 0]);
   await send('/tdd the parser', 'quick');
   assert.equal(sheet.open, false);
   await send('/tdd');

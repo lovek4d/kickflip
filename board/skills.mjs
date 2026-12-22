@@ -58,7 +58,7 @@ export async function listSkills(site, { probe }) {
 }
 
 export async function refuseSkill(site, name) {
-  if (!(await readSkills(site))?.includes(name)) fail(`/${name} isn’t a skill on this board, so nothing ran.`);
+  if (!(await readSkills(site))?.includes(name)) fail(`/${name} not found, message not sent`);
 }
 
 // The briefs entry of a skill's run, due at once: the owner's own words are its brief.

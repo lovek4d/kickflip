@@ -27,7 +27,7 @@
     if (!name) return null;
     let names;
     try { names = await list(); } catch (e) { throw refused(`Couldn’t run /${name}: ${e.reason ?? e.message}`); }
-    if (!names.includes(name)) throw refused(`/${name} isn’t a skill on this board. Your words are still here.`);
+    if (!names.includes(name)) throw refused(`/${name} not found, message not sent`);
     return { skill: name, text: typed.slice(name.length + 1).trim() };
   };
   // What the owner typed for a send carrying {skill?, text?}, as the page and the thread show it.
