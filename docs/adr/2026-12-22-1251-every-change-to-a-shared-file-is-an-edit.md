@@ -1,6 +1,6 @@
 # Every change to a shared file is an edit
 
-Status: accepted (#1875). Amended by [a failed read never counts as an empty file](2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md) and [an edit that changes nothing saves nothing](2026-12-22-1416-an-edit-that-changes-nothing-saves-nothing.md). Amends [every process writes a board's data through one files module](2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md) and corrects [working and delivered marks write under the store lock](2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md).
+Status: accepted (#1875). Amended by [a failed read never counts as an empty file](2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md), [an edit that changes nothing saves nothing](2026-12-22-1416-an-edit-that-changes-nothing-saves-nothing.md) and [adding and updating a task saves once](2026-12-22-1440-adding-and-updating-a-task-saves-once.md). Amends [every process writes a board's data through one files module](2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md) and corrects [working and delivered marks write under the store lock](2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md).
 
 ## Context
 

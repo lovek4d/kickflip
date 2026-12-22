@@ -8,49 +8,47 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
 import { gh } from '../shared/gh.mjs';
-import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, owesNext, refOf, keyRef, threadNames, implementAsk, liveTags, nextLeft } from './domain.mjs';
-import { entriesOf, filedFromOf, sortedPhase } from './ask-from.mjs';
-import { PLANNER_PHASE, plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
+import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, refOf, keyRef, threadNames, implementAsk, liveTags, nextLeft } from './domain.mjs';
+import { entriesOf, filedFromOf } from './ask-from.mjs';
+import { plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs } from '../tickets/tickets.mjs';
+import { ticketIn, ticketNamed, moveTicket, ticketInputs } from '../tickets/tickets.mjs';
 import { citeFault, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
-import { backInTodo, CONVERSATION, conversation, markRework } from './lane-of.mjs';
+import { backInTodo, conversation, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
-import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
+import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
 export { retryTicketMove } from './task-ticket.mjs';
-import { addPRs, dropPR } from './card-pr.mjs';
+import { applyChange, copyGates, PLANNED, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
-import { landAsWritten } from './land-state.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptInputs, saysSame, detailOf, timeWords } from './hub-lines.mjs';
 import { marked } from '../hub/pr-report.mjs';
-import { cardPRs, hasPR, markedMerged, parsePRRef, prComments, prRefOf, storedPRs } from '../shared/card-prs.mjs';
+import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
-import { checkSpec, checkStepLine } from './owner-step.mjs';
+import { checkSpec } from './owner-step.mjs';
 export { checkSpec, passOwnerCheck, breakOwnerCheck } from './owner-step.mjs';
 import { actorNow } from './actor.mjs';
 import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
-import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
-import { setDeps, announceBlockers, moveWaiters, nearby, clearReady } from './blockers.mjs';
-import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip } from './questions.mjs';
+import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
+import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady } from './blockers.mjs';
+import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, resolveAnswered } from './questions.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
@@ -628,7 +626,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   markRework(item, from, to);
   return from;
 }
-function movedPhase(item, to, landed = false) {
+export function movedPhase(item, to, landed = false) {
   if (to === 'todo') return leftTodo(item) ? backInTodo(item) : item.phase ?? null;
   if (to === 'progress') return 'reading';
   if (to === 'done') return landed || storedPRs(item).some((p) => p.merged_at) ? 'merged' : 'closed';
@@ -678,17 +676,13 @@ export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
 // card's phase. Staging is the board's alone, set on an owner action; --phase takes the rest.
 const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping', 'researching'];
 const AGENT_PHASE_LIST = 'ready, discussing, grilling, prototyping or researching';
-// The phases a planner works the card in.
-const PLANNED = Object.values(PLANNER_PHASE);
 function checkPhase(phase, state) {
   if (state !== undefined) fail(`--state is now --phase: pass --phase ${AGENT_PHASES.includes(state) ? state : AGENT_PHASE_LIST}`);
   if (phase === 'staging') fail(`--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split of a staged task; pass ${AGENT_PHASE_LIST}`);
   if (phase !== undefined && !AGENT_PHASES.includes(phase)) fail(`--phase takes ${AGENT_PHASE_LIST}`);
 }
-const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later';
-const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start or Reply";
-// A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
-const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
+export const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later';
+export const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start or Reply";
 export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `${slug}/${dep}`);
 // A dep is a card, by key or by bare id in item file slug, or one outside the board (deps.mjs). → the keys of the cards
 // on this board deps waits on
@@ -757,17 +751,6 @@ export async function checkNextDeps(site, key, item, next) {
   }
 }
 
-// docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
-// docs/adr/2026-11-19-1500-readying-no-longer-needs-answers-copied-into-the-notes.md
-// Ready means a builder can start from the card alone: it has a size and a notes file. The owner's answers stay in the
-// card's thread, which the builder reads, so the notes need not name them.
-const NOTES_COMMAND = (key) => `item notes ${key} --heading "<heading>" --file <draft.md>`;
-function checkSizeAndNotes(key, item) {
-  const starts = 'a builder starts from it, so pass';
-  if (!item.size) fail(`${key} has no size; ${starts} --size small or large with --phase ready`);
-  if (!item.plan) fail(`${key} has no notes file; a builder starts from it, so add its notes with ${NOTES_COMMAND(key)} before --phase ready`);
-}
-
 // A status line's inputs naming prs, a card's stored PRs: each its ref (prRefOf), and many when there are several.
 export const prsInputs = (prs, repo) => ({ prs: prs.map((p) => prRefOf(p, repo)), many: prs.length > 1 });
 
@@ -798,7 +781,12 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, sendId, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine, by }, options) {
+// gainDeps and loseDeps are the blockers a caller adds (as deps stores them) or takes off (by name, blockers.mjs nameOf),
+// the rest staying as they are.
+// [Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md): the slow
+// work and the reads of other tasks come first, then one edit checks and makes the change (apply-change.mjs), then the
+// lines and moves it leaves.
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, sendId, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine, by }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -818,274 +806,87 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = holdOf({ block, unblock });
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
+  if (pushed !== undefined) {
+    if (!listBoards().find((b) => samePath(b.dir, needSite(site)))?.remote) fail('--pushed is for a board whose repo is a plain git remote; on GitHub, open a PR and pass --pr');
+    try { validateBranch(pushed); } catch { fail('--pushed takes the name of the branch you pushed'); }
+  }
+  if (base) try { validateBranch(base); } catch { fail('--base takes the name of the branch its PR targets'); }
+  if (base !== undefined && !builderRepo(needSite(site)).remote) fail(`--base is for a board whose finish pushes its task's branch (a PR or a remote); this board lands in its own folder`);
+  if (ghSince !== undefined && (typeof ghSince !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(ghSince) || Number.isNaN(Date.parse(ghSince)))) fail('--gh-since takes an ISO-8601 UTC time such as 2026-10-23T11:00:00Z');
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
   if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
-  const { source, itemFile, item } = await loadItem(site, key);
+  const tickets = await boardSource(site);
+  const { source, itemFile, item: read } = await loadItem(site, key);
   // The card as drawn before this write, for the guards.
   const shown = await shownCard(site, key);
   const file = parseKey(key).file;
-  const before = { parent: item.parent, deps: depCards(file, item.deps), wasNew: inIntake(item) };
-  if (phase !== undefined && shown.lane !== 'todo') fail(`--phase sets a Todo task's phase; ${key} is ${LANES[shown.lane]}, where the board sets it`);
-  // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: every task goes ready from staging, a Quick build
-  // ask's too, which item triage stages.
-  if (phase === 'ready' && !['staging', 'ready'].includes(item.phase)) fail(`${key} reads ${item.phase || 'new'}, not staging; ${NOT_STAGED}`);
-  if (ask && item.from_ask && item.from_ask !== ask) fail(`${key} came from ask "${item.from_ask}", so ask "${ask}" can't be its from-ask; to fold it in: item relate-ask ${ask} ${key} --summary "<line>"`);
-  // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md
-  if (ask && hold && phase !== undefined && !sortedPhase(item.phase)) fail('a task filed blocked is filed New and takes no --phase; drop --phase, or drop --blocked to file it in a phase');
-  if (ask && phase === undefined && !sortedPhase(item.phase) && !hold) fail(FROM_ASK_PHASE);
-  const wasFinished = shown.finished;
-  if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't hold it again; only a reopen takes it back, and a Next set after that keeps it open`);
-  if (split && wasFinished) fail(`${key} is already Done, so the tasks waiting on it were unblocked then; move them with item set <key> --blocked-by`);
-  if (ownerStep && wasFinished) fail(`${key} is already Done, so its ticket closed; an owner step goes on the command that finishes the task: land --owner-step, or item set --owner-step or builder done before the merge`);
+  const repo = boardRepoOf(site, itemFile);
   const stepOff = ownerStep === '';
-  if (stepOff && !item.owner_step) fail(`${key} has no owner step to take off`);
-  if (ownerStep) item.owner_step = text(ownerStep, '--owner-step');
-  if (ownerDone || stepOff) delete item.owner_step;
   // A landed task that waited on its step closes, its line saying the step came off.
-  if (stepOff && item.lane === 'done' && !item.release) [done, closing] = [true, ['owner-step-dropped']];
-  if (spec !== undefined && !item.owner_step) fail(`--check goes with an owner step, which ${key} doesn't have: pass --owner-step "<the step>" with it on builder done or land`);
-  // Setting the same check again clears its broken mark and keeps when it was attached.
-  if (spec) item.owner_check = { check: spec, since: item.owner_check?.check === spec ? item.owner_check.since : new Date().toISOString() };
-  if (spec === '' || !item.owner_step) delete item.owner_check;
-  const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
-  // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: nothing landed for an ask no build
-  // ran on, so the board's close of it (item split's) is refused; it waits in Todo for the owner's Done (reply --close).
-  if (finishAsk && done && item.from_ask && !merged && !landed && !ownerDone && !closing && !split && !wasFinished
-    && !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready) {
-    fail(`${key} is an ask no build ran on, so nothing landed to mark Done; post the answer with reply ${key} --text "<answer>" --close (or thread ${key} --close) and it waits in Todo for the owner's Done`);
-  }
-  const owedBefore = owesNext(item, records);
-  if (title !== undefined) Object.assign(item, cardTitle(title));
-  setBuildChoice(item, { size, model });
-  if (risk !== undefined) item.risk = risk;
-  let changed = { added: [], removed: [] };
-  if (deps !== undefined) {
-    const blockers = await blockerList(site, file, deps, item);
-    await refuseCircles(site, key, depCards(file, blockers.list).filter((k) => !before.deps.includes(k)));
-    changed = setDeps(item, file, blockers);
-  }
-  // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a block waits on cards (deps) or a condition,
-  // with one reason for either, which goes when the block does. lifted: the condition this call cleared, if any.
-  const lifted = blockedUntil === '' ? item.blocked_until : undefined;
-  if (blockedUntil !== undefined) {
-    if (blockedUntil === '') delete item.blocked_until; else item.blocked_until = untilOf(blockedUntil);
-  }
-  if (blockReason) {
-    if (!item.deps?.length && !item.blocked_until) fail('--block-reason goes with a block: --blocked-by or --blocked-until');
-    item.block_reason = text(blockReason, '--block-reason');
-  }
-  if (blockReason === '' || (!item.deps?.length && !item.blocked_until)) delete item.block_reason;
-  if (parent !== undefined) {
-    const to = await parentKey(site, parseKey(key).file, key, parent);
-    if (to) item.parent = to; else delete item.parent;
-  }
-  // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
-  if (splitOfParent && !item.parent) fail(SPLIT_NEEDS_PARENT);
-  if (splitOfParent) await copyGates(site, item);
+  if (stepOff && read.owner_step && read.lane === 'done' && !read.release) [done, closing] = [true, ['owner-step-dropped']];
+
+  // What takes a wait, or reads other tasks, comes before the save, which takes only what it found.
+  if (gainDeps || loseDeps) deps = [...(read.deps || []).filter((d) => !loseDeps?.includes(nameOf(file, d))), ...gainDeps || []].join(',');
+  const blockers = deps === undefined ? null : await blockerList(site, file, deps, read);
+  if (blockers) await refuseCircles(site, key, depCards(file, blockers.list).filter((k) => !depCards(file, read.deps).includes(k)));
+  const toParent = parent === undefined ? undefined : await parentKey(site, file, key, parent);
+  const splitFrom = toParent === undefined ? read.parent : toParent;
+  if (splitOfParent && !splitFrom) fail(SPLIT_NEEDS_PARENT);
+  const gates = splitOfParent ? await gatesOf(site, splitFrom) : undefined;
   const linked = parent !== undefined || related !== undefined || relate !== undefined || unrelate !== undefined ? await linksOf(site, key) : null;
-  let unlink = related === undefined ? null : await setRelated(site, key, item, related);
-  const relating = relate === undefined ? [] : await relatedKeys(site, key, relate, '--relate');
-  if (relate !== undefined) item.related = [...new Set([...(item.related || []).map((r) => depKey(file, r)), ...relating])];
-  const unrelating = unrelate === undefined ? [] : await relatedKeys(site, key, unrelate, '--unrelate');
-  if (unrelate !== undefined) unlink = await unrelateCards(site, key, item, unrelating);
+  const replacing = related === undefined ? null : await relatedKeys(site, key, related, '--related');
+  const relating = relate === undefined ? null : await relatedKeys(site, key, relate, '--relate');
+  const unrelating = unrelate === undefined ? null : await relatedKeys(site, key, unrelate, '--unrelate');
+
+  const changes = { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold };
+  const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, gates, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
+  // On a copy first, so what is refused is refused before a ticket is made, and the checks below read the task as it will be.
+  const draft = structuredClone(read);
+  const { judged } = await applyChange(site, key, draft, changes, facts);
+  if (next !== undefined) await checkNextDeps(site, key, draft, draft.next);
   // The cards this call writes a line on: each it links or unlinks, and those postHeldLinks writes to.
   const relatedBefore = [...linked?.related || []];
-  const relatedAfter = related !== undefined ? (item.related || []).map((r) => depKey(file, r)) : [...relatedBefore.filter((k) => !unrelating.includes(k)), ...relating];
+  const relatedAfter = replacing ?? [...relatedBefore.filter((k) => !unrelating?.includes(k)), ...relating || []];
   // The owner's tap (blockItem) writes its own line (tapLine, or by's lines for a blocker) where the orchestrator's reply
   // would go: the owner's edit waits on no reply of the orchestrator's.
   const writeReply = tapLine ? () => appendCommand(site, key, tapLine) : by ? async () => {} : await replyFirst(site, [
     ...relatedAfter.filter((k) => !relatedBefore.includes(k)), ...relatedBefore.filter((k) => !relatedAfter.includes(k)),
-    ...(item.parent && item.parent !== before.parent ? [item.parent] : []),
-    ...depCards(file, item.deps).filter((k) => !before.deps.includes(k)),
-    ...(before.wasNew && phase !== undefined ? (await linksOf(site, key)).related : []),
+    ...(draft.parent && draft.parent !== read.parent ? [draft.parent] : []),
+    ...depCards(file, draft.deps).filter((k) => !depCards(file, read.deps).includes(k)),
+    ...(inIntake(read) && phase !== undefined ? (await linksOf(site, key)).related : []),
   ], replyOn);
-  if (hold !== undefined) setHold(item, hold);
-  if (start && item.held) {
-    fail(item.pick_up_at ? `${key} is blocked until ${item.pick_up_at}, when the board unblocks it; start it early only with item set ${key} --unblocked`
-      : `${key} is blocked by the owner; start it only once they unblock it, with item set ${key} --unblocked`);
+  const lastLine = done ? closingLine(site, key, merged, said, repo, closing) : null;
+  // The orchestrator's check is the readied line's words; --from-ask's --text is its own message.
+  const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
+  // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card going ready with no ticket gets one, on a board with a source.
+  const madeAtReady = phase === 'ready' && !read.ticket && ticket === undefined && !newTicket && Boolean(site && tickets);
+  if (madeAtReady) changes.newTicket = true;
+  if (changes.newTicket && read.ticket && !await ticketShared(site, source.file, read)) fail(`${key} already has ticket ${read.ticket}`);
+  if (ticket !== undefined || changes.newTicket) {
+    await assignTicket(site, itemFile, draft, ticket, options, source);
+    facts.made = { ticket: draft.ticket, created: Boolean(draft.ticket_created) };
   }
-  const handover = pr !== undefined || pushed !== undefined || mergeReady !== undefined;
-  // A closed card is never still blocked by the owner. Past Todo the owner's block holds what any block holds.
-  if (done) clearHold(item);
+  facts.shared = done && await sharedOpen(site, { file: source.file, id: read.id }, draft.ticket, repo);
+
+  const { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, readied, left, moveLine, moveRefs, pulledMoved, target } = await editItem(site, key, (now) => applyChange(site, key, now, changes, facts))
+    .catch((e) => { throw facts.made?.created ? stranded(e, facts.made.ticket, `item set ${key} --ticket ${facts.made.ticket}`) : e; });
+  const unlink = replacing ? dropLinksTo(site, key, (own) => !replacing.includes(own)) : unrelating ? dropLinksTo(site, key, (own) => unrelating.includes(own)) : null;
   // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block leaves the card's phase as it is, ready included;
   // a call that touches a block reads the card after its write, for the pause a block starts and the step its end runs.
   const touchesBlock = (deps !== undefined || blockedUntil !== undefined || hold !== undefined) && !done;
-  if (start) {
-    const blockers = shown.blockedBy.map((d) => d.key);
-    if (blockers.length) fail(`${key} is blocked by ${blockers.join(', ')}; start it once ${blockers.length === 1 ? 'that is' : 'those are'} done`);
-    if (item.blocked_until) fail(`${key} is blocked until ${item.blocked_until}; start it once that holds and the block is cleared with --blocked-until ""`);
-  }
-  const unpicked = (start || phase === 'ready') && site ? await unpickedPrototype(site, key) : null;
-  if (unpicked) fail(`${key} has no take picked: the owner's answer to ${unpicked.id} picks none${unpicked.note ? ` ("${clip(unpicked.note)}")` : ''}, so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked`);
-  const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
-  const lastLine = done ? closingLine(site, key, merged, said, boardRepoOf(site, itemFile), closing) : null;
-  if (merged) item.prs = markedMerged(item, merged, boardRepoOf(site, itemFile));
-  // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had
-  // while it was open, as the owner's own Done does one left on it since.
-  if (clearNext || (done && (item.lane !== 'done' || ownerClosed))) { delete item.next; delete item.next_at; delete item.next_on_questions; }
-  if (ownerClosed) item.owner_closed = true;
-  if (next !== undefined) {
-    setNext(item, next, await hasOpenQuestion(site, key));
-    await checkNextDeps(site, key, item, item.next);
-  }
-  // A build starting acts on whatever a Next set during the card's questions waited on.
-  if (start && next === undefined && item.next_on_questions) { delete item.next; delete item.next_at; delete item.next_on_questions; }
-  // The In Review lane sorts by this first arrival, which no later PR, push, merge-ready, tap or land rewrites.
-  if ((handover || nothingLanded) && !item.review_since) item.review_since = new Date().toISOString();
-  // A PR or pushed branch handed over ends the land of whatever was verified before it (land-records.mjs).
-  if (pr !== undefined || pushed !== undefined) item.handed_over_at = new Date().toISOString();
-  landAsWritten(item, { done, landed, nothingLanded, mergeReady, pr, pushed });
-  // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: since when the card has waited
-  // for the owner's Done on a build that landed nothing; a close (placeIn) or the next build's start ends it.
-  if (nothingLanded) { item.nothing_landed_at = new Date().toISOString(); delete item.merge_ready; }
-  if (start) delete item.nothing_landed_at;
-  if (pr !== undefined) addPRs(item, pr, boardRepoOf(site, itemFile));
-  const dropped = unpr === undefined ? null : dropPR(key, item, unpr, boardRepoOf(site, itemFile));
-  // A card In Review on nothing now goes back to Todo.
-  const unreviewed = dropped && item.lane === 'review' && !hasPR(item) && !item.pushed && !item.merge_ready;
-  // docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md
-  if (pushed !== undefined) {
-    if (!listBoards().find((b) => samePath(b.dir, needSite(site)))?.remote) fail('--pushed is for a board whose repo is a plain git remote; on GitHub, open a PR and pass --pr');
-    if (hasPR(item)) fail(`${key} has a PR; its PR says when it merges`);
-    try { validateBranch(pushed); } catch { fail('--pushed takes the name of the branch you pushed'); }
-    item.pushed = { branch: pushed, at: new Date().toISOString() };
-    item.branch = pushed;
-  }
-  // docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md: the branch the card's PR targets, which builderRepo
-  // reads for its worktree, its brief, its finish and its rebase runs.
-  if (base !== undefined) {
-    if (base !== '') {
-      try { validateBranch(base); } catch { fail('--base takes the name of the branch its PR targets'); }
-    }
-    if (!builderRepo(needSite(site)).remote) fail(`--base is for a board whose finish pushes its task's branch (a PR or a remote); this board lands in its own folder`);
-    if (base === '') delete item.base; else item.base = base;
-  }
-  // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a verified branch that waits for the owner's Merge.
-  if (mergeReady !== undefined) {
-    item.merge_ready = { branch: mergeReady, at: new Date().toISOString() };
-    item.branch = mergeReady;
-  }
-  if (done) { delete item.merge_ready; delete item.waits_on_owner; }
-  // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a land that is a
-  // release ({version, pkg}, finish.mjs) keeps it for the hub's watch (hub/release-watch.mjs); any other close, the
-  // owner's Done or the orchestrator's, ends it.
-  if (done && release) item.release = { version: release.version, tag: `v${release.version}`, ...(release.pkg ? { pkg: release.pkg } : {}), since: new Date().toISOString(), state: release.untagged ? 'untagged' : 'publishing' };
-  else if (done) delete item.release;
-  // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: the commit a land fast-forwarded the base to.
-  if (typeof landed === 'string') item.landed_sha = landed;
-  if (ghSince !== undefined) {
-    if (typeof ghSince !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(ghSince) || Number.isNaN(Date.parse(ghSince))) fail('--gh-since takes an ISO-8601 UTC time such as 2026-10-23T11:00:00Z');
-    // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the cursor never passes a waiting comment.
-    const passed = prComments(item).find((c) => Date.parse(c.at) <= Date.parse(ghSince));
-    if (passed) fail(`--gh-since ${ghSince} passes ${passed.who}'s PR comment ${passed.id}, still waiting: answer it (pr reply or pr comment --answers) or pr skip ${key} ${passed.id} --why "<reason>" first`);
-    item.gh_since = ghSince;
-  }
-  if (ask) item.from_ask = ask;
-  // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md: ready leaves the owner nothing to decide.
-  if (phase === 'ready' && site) {
-    const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
-    if (open.length) fail(`${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')}; it is ready once the owner has answered ${open.length === 1 ? 'it' : 'them'}`);
-    checkSizeAndNotes(key, item);
-    if (item.owner_step && item.phase !== 'ready') checkStepLine(item.owner_step);
-    // A title builder start would refuse is caught here, not at the pull.
-    const untitled = startTitleFault(key, item);
-    if (untitled) fail(untitled);
-  }
-  // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md: a staging card goes ready on
-  // the orchestrator's judgment against the whole board, which --text records in its notes.
-  const judged = phase === 'ready' && item.phase === 'staging' && fromAsk === undefined;
-  if (judged && said === undefined) fail(`${key} goes ready from staging on your judgment: pass --text "<what you checked it against on the board>", which goes into its notes`);
-  if (phase === 'ready' && !judged && said !== undefined && fromAsk === undefined && !done) fail(`${key} reads ${item.phase || 'no phase'}, not staging, so there is no judgment for --text to record`);
-  const readied = phase === 'ready' && item.phase !== 'ready';
-  // The orchestrator's check is the readied line's words; --from-ask's --text is its own message.
-  const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
-  let left = false;
-  // The phase's change to the card's briefs, made in the file ahead of this call's own write, which leaves them.
-  let editBriefs = null;
-  if (phase !== undefined) {
-    // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
-    // planner's phase (grilling, prototyping, researching), or sorted into one from New, the card owes the orchestrator's
-    // brief for its round, which the planner launches from.
-    if (PLANNED.includes(phase) && item.phase !== phase) editBriefs = (it) => owe(it, plannerOfPhase(phase));
-    left = leaveNew(item);
-    if (phase === 'discussing') phase = conversation(item);
-    item.phase = phase;
-    if (CONVERSATION.includes(phase)) editBriefs = (it) => dropOwed(it, { keepAsked: triaged });
-    delete item.staged_at;
-    delete item.unfiled;
-    delete item.filed_held;
-    if (readied) item.ready_at = new Date().toISOString(); else if (phase !== 'ready') delete item.ready_at;
-    if (phase === 'staging') item.staged_at = new Date().toISOString();
-    if (triaged) item.triaged = { at: new Date().toISOString(), phase };
-  }
-  // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a Next never asks for the phase the card is in.
-  if (item.phase === 'ready' && ASKS_READY.test(item.next ?? '')) fail(`${key} would read ready with Next "${item.next}", which asks for the phase it is already in; pass --next with what happens next, or --clear-next`);
-  if (built) item.install = built;
-  if (built === null) delete item.install;
-  // docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md: a build's start goes with its record.
-  // docs/adr/2026-11-19-1200-clearing-a-next-hands-the-card-to-the-restart.md: clearing a Next is the way to the restart.
-  // A close, which moves the card to Done below, clears its Next and owes none.
-  if (!owedBefore && !start && !done && !clearNext && !unreviewed && owesNext(item, records)) fail(`that leaves ${key} In Progress with nothing building and no Next; pass --next "<what happens next>"`);
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md: a block on a card In
   // Progress keeps it there, and asks its running build, the board's or a session's, to pause at its next stopping
   // point (requestPause); one already landing lands, since land refuses a blocked card.
   const blocking = (deps !== undefined || blockedUntil) && !done;
-  // The moves this write makes (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md): a close
-  // and a block write their own lines, the rest a move line.
-  const repo = boardRepoOf(site, itemFile);
-  let moveLine = null;
-  // The PRs the move line names, which its words hold as {refN}.
-  const moveRefs = [];
-  let pulledMoved = false;
-  const laneAtBefore = item.lane_at;
-  const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed)) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
-  const placed = (ref) => (isRef(ref) ? `{ref${moveRefs.push(ref)}}` : ref);
-  if (done) moveTo('done', null);
-  // item review's why (lane-moves.mjs), or true: finish.mjs waitUnlanded's own status line says it.
-  else if (nothingLanded) moveTo('review', nothingLanded === true ? null : nothingLanded);
-  else if (handover && item.lane !== 'done') {
-    moveTo('review', pr !== undefined ? `PR ${[].concat(pr).map((v) => placed(prRefOf(parsePRRef(v), repo))).join(', ')} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
-  } else if (start && !wasFinished) {
-    // docs/adr/2026-11-15-1500-a-pull-and-its-build-start-are-one-status-line.md: the pull's start writes the pull's line
-    // after this move, in place of a move line.
-    moveTo('progress', pulled ? null : 'a build started');
-    pulledMoved = Boolean(pulled) && item.lane_at !== laneAtBefore;
-  } else if (unreviewed) moveTo('todo', `PR ${placed(prRefOf(dropped, repo))} taken off`);
-  // A Next the closing call passes is set at the close, so it is left on the card.
-  if (done && next !== undefined) item.next_at = item.closed_at;
-  // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card going ready with no ticket gets one, on a board with a source.
-  const madeAtReady = phase === 'ready' && !item.ticket && ticket === undefined && !newTicket && Boolean(site && await boardSource(site));
-  if (madeAtReady) newTicket = true;
-  if (newTicket && item.ticket && !await ticketShared(site, source.file, item)) fail(`${key} already has ticket ${item.ticket}`);
-  const linking = ticket !== undefined || newTicket;
-  if (linking) await assignTicket(site, itemFile, item, ticket, options, source);
-  // The ticket stays open while the card waits on its owner step or its release, while another open card on any board
-  // shares it, and when the card closed on a PR closed unmerged.
-  // The ticket is already closed when the card closed on its issue closing upstream.
-  const keepsTicket = done && (split || item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || await sharedOpen(site, { file: source.file, id: item.id }, item.ticket, repo));
-  // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
-  // pulled task closed with no build behind it closes its issue as not planned.
-  const wontdo = Boolean(item.ticket_pulled) && !merged && !landed && !item.landed_sha && !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready;
-  const target = keepsTicket ? null : ticketTarget({ start, done, handover, wontdo });
-  // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
-  // still owes, so a process that dies before that move returns leaves it to the hub's poll.
-  if (done && target && ticketIn(await boardSource(site), item.ticket)) item.ticket_retry = target;
-  // docs/adr/2026-12-10-1310-a-ready-mark-checks-the-card-is-still-staged-under-the-item-files-lock.md
-  const stillStaged = (now) => {
-    const at = now.items.find((it) => it.id === item.id)?.phase;
-    if (!['staging', 'ready'].includes(at)) fail(`${key} reads ${at || 'new'} now, not staging: the owner's Cancel or another change came in while it was being marked ready, so it stays as it is`);
-  };
-  if (editBriefs) await editItem(site, key, editBriefs);
-  await writeJSON(source.file, itemFile, { check: phase === 'ready' ? stillStaged : undefined });
   // The card as drawn after this write, for what a block or its end does.
   const after = touchesBlock ? await shownCard(site, key) : null;
   const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';
   await writeReply();
   await announceBlockers(site, key, changed, { by });
-  if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(await boardSource(site), item.ticket, repo));
+  if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(tickets, item.ticket, repo));
   if (moveLine) await appendThreadLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine, ...(moveRefs.length ? { refs: moveRefs } : {}) });
   if (pulledMoved) await appendStatus(site, key, 'pulled');
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
@@ -1148,20 +949,20 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     if (site) await endOnOtherBoards(site, key, !closedBy);
   }
   // The ticket's move goes last: its source can take minutes to answer, and every local step is written by then.
-  const moved = target && await moveTicket(await boardSource(site), item, target, { ...options, repo });
+  const moved = target && await moveTicket(tickets, item, target, { ...options, repo });
   if (moved) {
     const { line } = await appendStatus(site, key, moved.kind, moved.inputs);
     resolved.push(fillRefs(line.text, line.refs));
   }
   if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
   if (done && !split) await closeSplitTicket(site, item, { ...options, repo });
-  return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...(closes ? await nearby(site, key, before.deps) : []), ...resolved] };
+  return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...(closes ? await nearby(site, key, depsBefore) : []), ...resolved] };
 }
 
 // --size and --model, which builder pick reads while the hub's Claude model is Auto: a small card gets Sonnet, and a
 // card's own model wins over its size; "" clears either
 // (docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md).
-function setBuildChoice(item, { size, model }) {
+export function setBuildChoice(item, { size, model }) {
   for (const [field, value, choices] of [['size', size, ['small', 'large']], ['model', model, ['opus', 'sonnet']]]) {
     if (value === undefined) continue;
     if (value === '') delete item[field];
@@ -1179,20 +980,14 @@ function holdOf({ block, unblock }) {
 }
 // docs/adr/2026-12-10-0303-blocked-until-takes-a-time-and-ends-by-itself.md: --blocked-until's condition, or an ISO
 // time (local unless it names an offset) as UTC; a past one is refused, so a typo can't start a card at once.
-function untilOf(value) {
+export function untilOf(value) {
   if (!AT_RE.test(value)) return text(value, '--blocked-until');
   const ms = Date.parse(value);
   if (Number.isNaN(ms)) fail(`--blocked-until ${value} is no time: pass an ISO time such as 2026-11-04T09:00, or a condition in words`);
   if (ms <= Date.now()) fail(`--blocked-until ${value} has passed; pass a later time, or "" to unblock the task now`);
   return new Date(ms).toISOString();
 }
-// A card that has left Todo is never still blocked by the owner, so a build's start, a hand-back, a close, --pr,
-// --pushed and --merge-ready drop their block and its pick-up time.
-function clearHold(item) {
-  delete item.held;
-  delete item.pick_up_at;
-}
-function setHold(item, hold) {
+export function setHold(item, hold) {
   if (hold) item.held = true; else delete item.held;
   if (hold?.until) item.pick_up_at = hold.until; else delete item.pick_up_at;
   item.held_at = new Date().toISOString();
@@ -1327,12 +1122,11 @@ async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
   const before = await linksOf(site, key);
   if (before.related.has(target) === on) return null;
   const file = parseKey(key).file;
-  const unlink = await editItem(site, key, (item) => {
-    if (!on) return unrelateCards(site, key, item, [target]);
-    item.related = [...new Set([...(item.related || []).map((r) => depKey(file, r)), target])];
-    return null;
+  await editItem(site, key, (item) => {
+    const others = (item.related || []).filter((r) => depKey(file, r) !== target);
+    setRelated(item, on ? [...others, target] : others);
   });
-  if (unlink) await unlink();
+  if (!on) await dropLinksTo(site, key, (own) => own === target)();
   await postLinkLines(site, key, before, await linksOf(site, key), { who, sendId });
   return on ? { related: [target], unrelated: [] } : { related: [], unrelated: [target] };
 }
@@ -1362,7 +1156,7 @@ async function blockItem(site, key, { dep, until, on, sendId }) {
   const deps = item.deps || [];
   if (deps.some(holds) === on) return null;
   const stored = !card ? named.name : parseKey(card).file === file ? parseKey(card).id : card;
-  return changeItem(site, key, { deps: (on ? [...deps, stored] : deps.filter((d) => !holds(d))).join(','), by: { who: 'love', ...(sendId ? { sendId } : {}) } });
+  return changeItem(site, key, { ...(on ? { gainDeps: [stored] } : { loseDeps: [card ?? named.name] }), by: { who: 'love', ...(sendId ? { sendId } : {}) } });
 }
 
 // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
@@ -1672,12 +1466,7 @@ async function refuseSplitForm(site, slug, parent, staged) {
   else if (staged) fail(`${phase === 'staging' ? 'Auto start is off on this board' : `${parent} reads ${phase || 'new'}, not staging`}: file its split discussing, ${form('discussing --text "<first message>"')}`);
 }
 const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
-// docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
-async function copyGates(site, item) {
-  const { gates } = (await loadItem(site, item.parent)).item;
-  item.split = true;
-  if (gates) item.gates = { ...gates };
-}
+const gatesOf = async (site, key) => (await loadItem(site, key)).item.gates;
 // The cards words name, [{key, name}] in board order: by T-<n>, GH-<n> or another id of that shape, #<ticket>, or
 // <file>/<id>, matching a card's id, ref, ticket or key, or a ref's long form, <owner>/<repo>#<n>, matching the ticket
 // #<n> of a card on that repo: the board writes a --ref's words out in long form, bare or as a link's text
@@ -1845,32 +1634,22 @@ export async function linksOf(site, key) {
 // (linksOf): Related to or Unrelated from, and Follow-up in the Parent's thread with Follow-up of in the child's. A card
 // filed with its Parent (item add --parent) reads Created ticket in its Parent's thread and Created from in its own.
 // held: key is a New card, whose Related to line in the other card's thread waits until it leaves New (postHeldLinks).
-// who and sendId: the owner's link or unlink (relateItem), whose lines are theirs, key's with the tap's sendId.
-export async function postLinkLines(site, key, before, after, { spunOut = false, held = false, filed, who, sendId } = {}) {
+// who and sendId: the owner's link or unlink (relateItem), whose lines are theirs, key's with the tap's sendId. ts: the
+// lines' moment, else now.
+/**
+ * @param {string} site @param {string} key @param {any} before @param {any} after
+ * @param {{spunOut?: boolean, held?: boolean, filed?: string, who?: string, sendId?: string, ts?: string}} [options]
+ */
+export async function postLinkLines(site, key, before, after, { spunOut = false, held = false, filed, who, sendId, ts } = {}) {
   const both = async (command, other, mine = command, theirs = command) => {
-    await appendCommand(site, key, { command: mine, card: other, who, sendId });
-    await appendCommand(site, other, { command: theirs, card: key, who });
+    await appendCommand(site, key, { command: mine, card: other, who, sendId, ts });
+    await appendCommand(site, other, { command: theirs, card: key, who, ts });
   };
   // filed: the card key was filed from, whose line reads Filed key and key's own is drawn from its ask (domain.mjs askedLine).
   for (const other of after.related) if (!before.related.has(other) && other === filed) { if (!held) await appendCommand(site, other, { command: 'filed', card: key }); }
   else if (!before.related.has(other)) await (held ? appendCommand(site, key, { command: 'related', card: other }) : both('related', other));
   for (const other of before.related) if (!after.related.has(other)) await both('unrelated', other);
   if (after.parent && after.parent !== before.parent) await (spunOut ? both('created-from', after.parent, 'created-from', 'created') : both('followup-of', after.parent, 'followup-of', 'followup'));
-}
-
-// --related for card key: the list replaces the cards it is related to; "" is none. Each card the list leaves out
-// loses its own link to key too.
-async function setRelated(site, key, item, related) {
-  const list = await relatedKeys(site, key, related, '--related');
-  if (list.length) item.related = list; else delete item.related;
-  return dropLinksTo(site, key, (own) => !list.includes(own));
-}
-
-// --unrelate for card key: the listed cards come off its Related to, and key off theirs; the rest stay.
-function unrelateCards(site, key, item, list) {
-  const kept = (item.related || []).filter((r) => !list.includes(depKey(parseKey(key).file, r)));
-  if (kept.length) item.related = kept; else delete item.related;
-  return dropLinksTo(site, key, (own) => list.includes(own));
 }
 
 export const boardSource = async (site) => storedTickets((await boardConfig(site)).tickets);
@@ -1988,17 +1767,16 @@ export async function issueClosedUpstream(site, key, ticket) {
 }
 
 // Card added, just written, blocks each of blocked (ids in its item file, or keys), which gains it as a dep, and waits
-// on each of deps: on a site, an Unblocks and a Blocked by line, one in each thread, for each.
-export async function blockLines(site, added, blocked, deps, options) {
+// on each of deps: on a site, an Unblocks and a Blocked by line, one in each thread, for each, at ts when given.
+export async function blockLines(site, added, blocked, deps, options, ts) {
   const { file: slug, id } = parseKey(added);
   for (const other of blocked) {
     const target = depKey(slug, other);
-    const { item: waiting } = await loadItem(site, target);
-    await changeItem(site, target, { deps: [...(waiting.deps || []), parseKey(target).file === slug ? id : added].join(',') }, options);
+    await changeItem(site, target, { gainDeps: [parseKey(target).file === slug ? id : added] }, options);
   }
   for (const other of site ? depCards(slug, deps) : []) {
-    await appendCommand(site, added, { command: 'blocked-by', card: other });
-    await appendCommand(site, other, { command: 'unblocks', card: added });
+    await appendCommand(site, added, { command: 'blocked-by', card: other, ts });
+    await appendCommand(site, other, { command: 'unblocks', card: added, ts });
   }
 }
 
@@ -2056,7 +1834,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');
   if (split && intake && site) await refuseSplitForm(site, slug, item.parent, stagedSplit);
   // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
-  if (split) await copyGates(site, item);
+  if (split) copyGates(item, await gatesOf(site, item.parent));
   if (notes !== undefined && notesFrom !== undefined) fail('pass --notes or --notes-from, not both');
   // The ticket's body is the draft or the --notes text; the notes file heads the text with the card's title.
   const drafted = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)
@@ -2097,21 +1875,18 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   const from = given || !site ? given : ask ? await askSourceOf(site, ask) : imported ? { kind: 'ticket' } : sourced ? { kind: 'task', key: item.parent || item.related[0], split } : undefined;
   const added = await createItem(site, { source, itemFile }, item, { from, body, whole: notesFrom !== undefined, ticket: ticket ?? named ?? undefined, newTicket }, options);
   await writeReply();
-  await blockLines(site, added, blocked, intake ? item.deps || [] : [], options);
+  // A staged task's lines carry the moment it was staged, so Marked as staged, written last, is its newest, and shares
+  // that moment with its wait, as stage writes them (domain.mjs markWaitStarts).
+  const ts = item.staged_at;
+  await blockLines(site, added, blocked, intake ? item.deps || [] : [], options, ts);
   if (ask) {
     await appendMessage(site, added, { text: said, refs });
     // An ask is in one card's thread: becoming this item moves it out of a card it was folded into.
     await unlinkAsk(site, ask);
   }
-  if (site) await postLinkLines(site, added, { related: new Set(), parent: null }, await linksOf(site, added), { spunOut: true });
-  await postTagLines(site, added, 'tagged', tags);
-  // Restaged after its link lines, so Marked as staged is its newest; the line and the wait share one moment, as stage
-  // writes them (domain.mjs markWaitStarts).
-  if (phase === 'staging') {
-    item.staged_at = new Date().toISOString();
-    await writeJSON(source.file, itemFile);
-    await appendCommand(site, added, { command: 'staged', ts: item.staged_at });
-  }
+  if (site) await postLinkLines(site, added, { related: new Set(), parent: null }, await linksOf(site, added), { spunOut: true, ts });
+  await postTagLines(site, added, 'tagged', tags, { ts });
+  if (phase === 'staging') await appendCommand(site, added, { command: 'staged', ts });
   if (said !== undefined && !ask) await appendMessage(site, added, { text: said, refs });
   if (implement) await markWaiting(site, added, 'implement');
   if (proposes) await markDescription(site, { description_proposal: added, description_checked_at: created });

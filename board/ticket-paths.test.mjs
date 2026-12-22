@@ -345,8 +345,8 @@ test('every write that adds to an items list is a known one, and a ticket comes 
   assert.deepEqual([...callers.resolveTicket].sort(), ['board/task-ticket.mjs assignTicket', 'tickets/tickets.mjs fileTicket']);
   assert.deepEqual([...callers.assignTicket].sort(), ['board/cards.mjs changeItem', 'board/create-item.mjs createItem']);
   const create = bodyOf(fs.readFileSync(path.join(root, 'board/create-item.mjs'), 'utf8'), 'createItem');
-  assert.ok(create.indexOf('assignTicket(') >= 0 && create.indexOf('assignTicket(') < create.indexOf('itemFile.items.push('), 'createItem links or makes the ticket before it adds the task');
-  assert.ok(create.indexOf('nextTaskId(') >= 0 && create.indexOf('nextTaskId(') < create.indexOf('itemFile.items.push('), 'createItem keys a task before it adds the task');
+  assert.ok(create.indexOf('assignTicket(') >= 0 && create.indexOf('assignTicket(') < create.indexOf('now.items.push('), 'createItem links or makes the ticket before it adds the task');
+  assert.ok(create.indexOf('nextTaskId(') >= 0 && create.indexOf('nextTaskId(') < create.indexOf('now.items.push('), 'createItem keys a task before it adds the task');
 });
 
 // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md

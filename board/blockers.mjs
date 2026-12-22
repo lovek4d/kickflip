@@ -22,7 +22,7 @@ export async function nearby(site, key, waitedOn) {
 }
 
 // A dep as the board names it: a card by its full key, an outside blocker as typed.
-const nameOf = (slug, dep) => (outside(dep) ? dep : depKey(slug, dep));
+export const nameOf = (slug, dep) => (outside(dep) ? dep : depKey(slug, dep));
 
 // Sets item's deps (and the ended ones) to {list, ended}, item of file slug, which the caller writes. → what the change
 // is: {added, removed}, each blocker by name.
@@ -32,6 +32,16 @@ export function setDeps(item, slug, { list, ended }) {
   if (Object.keys(ended).length) item.deps_ended = ended; else delete item.deps_ended;
   const now = list.map((d) => nameOf(slug, d));
   return { added: now.filter((d) => !was.includes(d)), removed: was.filter((d) => !now.includes(d)) };
+}
+
+// Sets item's deps to {list, ended}, what a command asked for on reading them as was: a blocker the item gained or lost
+// since that read stays so, as does an end recorded since. → setDeps's change
+export function changeDeps(item, slug, was = [], { list, ended }) {
+  const has = (deps, dep) => deps.some((d) => nameOf(slug, d) === nameOf(slug, dep));
+  const now = item.deps || [];
+  const deps = [...list.filter((d) => has(now, d) || !has(was, d)), ...now.filter((d) => !has(was, d) && !has(list, d))];
+  const ends = Object.entries({ ...ended, ...item.deps_ended }).filter(([d]) => deps.includes(d));
+  return setDeps(item, slug, { list: deps, ended: Object.fromEntries(ends) });
 }
 
 // [Done clears a task's ready state](../docs/adr/2026-12-21-1900-done-clears-a-tasks-ready-state.md)

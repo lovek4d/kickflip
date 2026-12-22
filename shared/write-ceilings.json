@@ -1,7 +1,5 @@
 {
   "board/asks.mjs": 1,
-  "board/cards.mjs": 2,
-  "board/create-item.mjs": 1,
   "board/finish.mjs": 2,
   "board/land-pass.mjs": 1,
   "board/runs.mjs": 4,

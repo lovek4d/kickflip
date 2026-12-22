@@ -220,19 +220,17 @@ export const replaceJSON = (file, value, { told = true } = {}) => locked(file, a
 // Going: only for callers not yet moved to an edit, held to a falling count (write-ceilings.test.mjs). Saves value, read
 // through readJSON or made from such a read (passed as from when value doesn't carry its mark), merged under the file's
 // lock with whatever was written since that read (merge3). A value with no mark would replace the file whole, so it
-// throws. check is given the file as it reads under the lock, and throws to save nothing. A later write of value merges
-// only what changed in it since this one.
+// throws. A later write of value merges only what changed in it since this one.
 /**
  * @param {string} file
  * @param {any} value
- * @param {{from?: any, told?: boolean, check?: (current: any) => void}} [options]
+ * @param {{from?: any, told?: boolean}} [options]
  */
-export async function writeJSON(file, value, { from = value, told = true, check } = {}) {
+export async function writeJSON(file, value, { from = value, told = true } = {}) {
   const readAs = from?.[READ_AS];
   if (readAs === undefined) throw new Error(`${path.basename(file)}: this value carries no read of the file, so writeJSON would drop what others wrote to it; change the file with editJSON, or replace it whole with replaceJSON`);
   await locked(file, async (ready) => {
     const current = await standing(file, readAs);
-    check?.(current);
     const { [READ_AS]: _, ...mine } = value;
     const saved = JSON.stringify(mine);
     await replace(file, jsonText(merge3(JSON.parse(readAs), mine, current)), { told, ready });

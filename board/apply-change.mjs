@@ -1,0 +1,291 @@
+// What an update of a task (cards.mjs changeItem) does to its item file entry, as one step: every check that rests on the
+// task as it is, then every field it sets
+// ([Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md)).
+import { LANES, owesNext } from './domain.mjs';
+import { sortedPhase } from './ask-from.mjs';
+import { PLANNER_PHASE, plannerOfPhase, builds } from './agent-kinds.mjs';
+import { ticketTarget, ticketIn } from '../tickets/tickets.mjs';
+import { isRef } from '../shared/refs.mjs';
+import { hasPR, markedMerged, parsePRRef, prComments, prRefOf } from '../shared/card-prs.mjs';
+import { readJSON } from './files.mjs';
+import { CONVERSATION, conversation } from './lane-of.mjs';
+import { addPRs, dropPR } from './card-pr.mjs';
+import { landAsWritten } from './land-state.mjs';
+import { checkStepLine } from './owner-step.mjs';
+import { startTitleFault } from './commit-message.mjs';
+import { fail, cardTitle, text } from './checks.mjs';
+import { leaveNew } from './asks.mjs';
+import { changeDeps } from './blockers.mjs';
+import { owe, dropOwed, cardQuestions, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip } from './questions.mjs';
+import { builderFiles } from './runs.mjs';
+import { FROM_ASK_PHASE, NOT_STAGED, depCards, depKey, movedPhase, parseKey, placeIn, setBuildChoice, setHold, untilOf } from './cards.mjs';
+
+// The phases a planner works the card in.
+export const PLANNED = Object.values(PLANNER_PHASE);
+const STAGED = ['staging', 'ready'];
+// A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
+const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
+
+// docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
+// docs/adr/2026-11-19-1500-readying-no-longer-needs-answers-copied-into-the-notes.md
+// Ready means a builder can start from the card alone: it has a size and a notes file. The owner's answers stay in the
+// card's thread, which the builder reads, so the notes need not name them.
+const NOTES_COMMAND = (key) => `item notes ${key} --heading "<heading>" --file <draft.md>`;
+function checkSizeAndNotes(key, item) {
+  const starts = 'a builder starts from it, so pass';
+  if (!item.size) fail(`${key} has no size; ${starts} --size small or large with --phase ready`);
+  if (!item.plan) fail(`${key} has no notes file; a builder starts from it, so add its notes with ${NOTES_COMMAND(key)} before --phase ready`);
+}
+
+// A card that has left Todo is never still blocked by the owner, so a build's start, a hand-back, a close, --pr,
+// --pushed and --merge-ready drop their block and its pick-up time.
+function clearHold(item) {
+  delete item.held;
+  delete item.pick_up_at;
+}
+
+// Refuses a change whose task moved on since the command read it as read: a phase set, or a build's start, on a card
+// the owner's tap or another command put in another phase, and what would take one closed meanwhile out of Done.
+// docs/adr/2026-12-10-1310-a-ready-mark-checks-the-card-is-still-staged-under-the-item-files-lock.md
+function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeReady, next, done, stepOff }) {
+  const reopens = start || nothingLanded || mergeReady !== undefined || (next !== undefined && !done);
+  if (item.lane === 'done' && read.lane !== 'done' && reopens) fail(`${key} was closed while this ran, so it stays Done`);
+  // Whether taking the step off closes the card was decided on its lane.
+  if (stepOff && (item.lane === 'done') !== (read.lane === 'done')) fail(`${key} was ${item.lane === 'done' ? 'closed' : 'reopened'} while this ran, so its owner step stays; run it again`);
+  const [was, now] = [read.phase, item.phase];
+  if (now === was) return;
+  if (phase === 'ready' && !STAGED.includes(now)) fail(`${key} reads ${now || 'new'} now, not staging: the owner's Cancel or another change came in while it was being marked ready, so it stays as it is`);
+  const talking = [was, now].every((p) => CONVERSATION.includes(p));
+  if ((phase !== undefined && phase !== 'ready' && !talking) || (start && STAGED.includes(was) && !STAGED.includes(now))) {
+    fail(`${key} reads ${now || 'new'} now, not ${was || 'new'}: the owner's tap or another change came in while this ran, so it stays as it is`);
+  }
+}
+
+/**
+ * Checks changes, changeItem's own, against item, card key's entry, and makes them on it; a refusal throws. It takes no
+ * lock and waits on nothing but the board's own files, so it can run inside the edit of the item file. changeItem runs
+ * it on a copy first, so what it refuses is refused before a ticket is made, and then on the entry as the file holds it.
+ * facts are what changeItem read before: read, the entry then, and shown, the card as drawn from it; dir, its item
+ * file's folder; repo; parent, blockers ({list, ended}), gates (its Parent's, for a split) and the keys of related,
+ * relating and unrelating, each checked; tickets, the board's source; and, for the edit, made, the ticket linked or made
+ * ({ticket, created}), and shared, whether another open task carries its ticket.
+ * @param {string} site
+ * @param {string} key
+ * @param {any} item
+ * @param {any} changes
+ * @param {any} facts
+ * @returns {Promise<any>} what the lines and moves after the save need
+ */
+export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, gates, related, relating, unrelating, tickets, made, shared }) {
+  const { risk, newTicket, done, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, force, said, fromAsk, closing, ownerStep, ownerDone, ownerClosed, spec, finishAsk, triaged, release, hold } = changes;
+  const { file } = parseKey(key);
+  // The lane and whether it finished, as drawn, or as stored once that changed.
+  const lane = item.lane === read.lane ? shown.lane : item.lane;
+  const wasFinished = item.lane === read.lane ? shown.finished : lane === 'done';
+  const stepOff = ownerStep === '';
+  let { phase } = changes;
+  refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeReady, next, done, stepOff });
+  if (phase !== undefined && lane !== 'todo') fail(`--phase sets a Todo task's phase; ${key} is ${LANES[lane]}, where the board sets it`);
+  // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: every task goes ready from staging, a Quick build
+  // ask's too, which item triage stages.
+  if (phase === 'ready' && !STAGED.includes(item.phase)) fail(`${key} reads ${item.phase || 'new'}, not staging; ${NOT_STAGED}`);
+  if (ask && item.from_ask && item.from_ask !== ask) fail(`${key} came from ask "${item.from_ask}", so ask "${ask}" can't be its from-ask; to fold it in: item relate-ask ${ask} ${key} --summary "<line>"`);
+  // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md
+  if (ask && hold && phase !== undefined && !sortedPhase(item.phase)) fail('a task filed blocked is filed New and takes no --phase; drop --phase, or drop --blocked to file it in a phase');
+  if (ask && phase === undefined && !sortedPhase(item.phase) && !hold) fail(FROM_ASK_PHASE);
+  if (next !== undefined && !done && item.lane === 'done' && item.owner_closed) fail(`${key} was closed by the owner's Done, so a Next can't hold it again; only a reopen takes it back, and a Next set after that keeps it open`);
+  if (split && wasFinished) fail(`${key} is already Done, so the tasks waiting on it were unblocked then; move them with item set <key> --blocked-by`);
+  if (ownerStep && wasFinished) fail(`${key} is already Done, so its ticket closed; an owner step goes on the command that finishes the task: land --owner-step, or item set --owner-step or builder done before the merge`);
+  if (stepOff && !item.owner_step) fail(`${key} has no owner step to take off`);
+  if (ownerStep) item.owner_step = text(ownerStep, '--owner-step');
+  if (ownerDone || stepOff) delete item.owner_step;
+  if (spec !== undefined && !item.owner_step) fail(`--check goes with an owner step, which ${key} doesn't have: pass --owner-step "<the step>" with it on builder done or land`);
+  // Setting the same check again clears its broken mark and keeps when it was attached.
+  if (spec) item.owner_check = { check: spec, since: item.owner_check?.check === spec ? item.owner_check.since : new Date().toISOString() };
+  if (spec === '' || !item.owner_step) delete item.owner_check;
+  const records = await Promise.all((await builderFiles(dir, item.id)).map((f) => readJSON(f, null)));
+  const unbuilt = () => !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready;
+  // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: nothing landed for an ask no build
+  // ran on, so the board's close of it (item split's) is refused; it waits in Todo for the owner's Done (reply --close).
+  if (finishAsk && done && item.from_ask && !merged && !landed && !ownerDone && !closing && !split && !wasFinished && unbuilt()) {
+    fail(`${key} is an ask no build ran on, so nothing landed to mark Done; post the answer with reply ${key} --text "<answer>" --close (or thread ${key} --close) and it waits in Todo for the owner's Done`);
+  }
+  const owedBefore = owesNext(item, records);
+  if (title !== undefined) Object.assign(item, cardTitle(title));
+  setBuildChoice(item, { size, model });
+  if (risk !== undefined) item.risk = risk;
+  const depsBefore = depCards(file, item.deps);
+  const changed = blockers ? changeDeps(item, file, read.deps, blockers) : { added: [], removed: [] };
+  // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a block waits on cards (deps) or a condition,
+  // with one reason for either, which goes when the block does. lifted: the condition this call cleared, if any.
+  const lifted = blockedUntil === '' ? item.blocked_until : undefined;
+  if (blockedUntil !== undefined) {
+    if (blockedUntil === '') delete item.blocked_until; else item.blocked_until = untilOf(blockedUntil);
+  }
+  if (blockReason) {
+    if (!item.deps?.length && !item.blocked_until) fail('--block-reason goes with a block: --blocked-by or --blocked-until');
+    item.block_reason = text(blockReason, '--block-reason');
+  }
+  if (blockReason === '' || (!item.deps?.length && !item.blocked_until)) delete item.block_reason;
+  if (parent) item.parent = parent; else if (parent === null) delete item.parent;
+  if (splitOfParent) copyGates(item, gates);
+  if (related) setRelated(item, related);
+  if (relating) setRelated(item, [...new Set([...(item.related || []).map((r) => depKey(file, r)), ...relating])]);
+  if (unrelating) setRelated(item, (item.related || []).filter((r) => !unrelating.includes(depKey(file, r))));
+  if (hold !== undefined) setHold(item, hold);
+  if (start && item.held) {
+    fail(item.pick_up_at ? `${key} is blocked until ${item.pick_up_at}, when the board unblocks it; start it early only with item set ${key} --unblocked`
+      : `${key} is blocked by the owner; start it only once they unblock it, with item set ${key} --unblocked`);
+  }
+  const handover = pr !== undefined || pushed !== undefined || mergeReady !== undefined;
+  // A closed card is never still blocked by the owner. Past Todo the owner's block holds what any block holds.
+  if (done) clearHold(item);
+  if (start) {
+    const drawn = depCards(file, read.deps);
+    const waitsOn = [...shown.blockedBy.map((d) => d.key), ...depCards(file, item.deps).filter((k) => !drawn.includes(k))];
+    if (waitsOn.length) fail(`${key} is blocked by ${waitsOn.join(', ')}; start it once ${waitsOn.length === 1 ? 'that is' : 'those are'} done`);
+    if (item.blocked_until) fail(`${key} is blocked until ${item.blocked_until}; start it once that holds and the block is cleared with --blocked-until ""`);
+  }
+  const unpicked = (start || phase === 'ready') && site ? await unpickedPrototype(site, key) : null;
+  if (unpicked) fail(`${key} has no take picked: the owner's answer to ${unpicked.id} picks none${unpicked.note ? ` ("${clip(unpicked.note)}")` : ''}, so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked`);
+  const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
+  if (merged) item.prs = markedMerged(item, merged, repo);
+  // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had
+  // while it was open, as the owner's own Done does one left on it since.
+  if (clearNext || (done && (item.lane !== 'done' || ownerClosed))) { delete item.next; delete item.next_at; delete item.next_on_questions; }
+  if (ownerClosed) item.owner_closed = true;
+  if (next !== undefined) setNext(item, next, await hasOpenQuestion(site, key));
+  // A build starting acts on whatever a Next set during the card's questions waited on.
+  if (start && next === undefined && item.next_on_questions) { delete item.next; delete item.next_at; delete item.next_on_questions; }
+  // The In Review lane sorts by this first arrival, which no later PR, push, merge-ready, tap or land rewrites.
+  if ((handover || nothingLanded) && !item.review_since) item.review_since = new Date().toISOString();
+  // A PR or pushed branch handed over ends the land of whatever was verified before it (land-records.mjs).
+  if (pr !== undefined || pushed !== undefined) item.handed_over_at = new Date().toISOString();
+  landAsWritten(item, { done, landed, nothingLanded, mergeReady, pr, pushed });
+  // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: since when the card has waited
+  // for the owner's Done on a build that landed nothing; a close (placeIn) or the next build's start ends it.
+  if (nothingLanded) { item.nothing_landed_at = new Date().toISOString(); delete item.merge_ready; }
+  if (start) delete item.nothing_landed_at;
+  if (pr !== undefined) addPRs(item, pr, repo);
+  const dropped = unpr === undefined ? null : dropPR(key, item, unpr, repo);
+  // A card In Review on nothing now goes back to Todo.
+  const unreviewed = dropped && item.lane === 'review' && !hasPR(item) && !item.pushed && !item.merge_ready;
+  // docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md
+  if (pushed !== undefined) {
+    if (hasPR(item)) fail(`${key} has a PR; its PR says when it merges`);
+    item.pushed = { branch: pushed, at: new Date().toISOString() };
+    item.branch = pushed;
+  }
+  // docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md: the branch the card's PR targets, which builderRepo
+  // reads for its worktree, its brief, its finish and its rebase runs.
+  if (base === '') delete item.base; else if (base !== undefined) item.base = base;
+  // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a verified branch that waits for the owner's Merge.
+  if (mergeReady !== undefined) {
+    item.merge_ready = { branch: mergeReady, at: new Date().toISOString() };
+    item.branch = mergeReady;
+  }
+  if (done) { delete item.merge_ready; delete item.waits_on_owner; }
+  // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a land that is a
+  // release ({version, pkg}, finish.mjs) keeps it for the hub's watch (hub/release-watch.mjs); any other close, the
+  // owner's Done or the orchestrator's, ends it.
+  if (done && release) item.release = { version: release.version, tag: `v${release.version}`, ...(release.pkg ? { pkg: release.pkg } : {}), since: new Date().toISOString(), state: release.untagged ? 'untagged' : 'publishing' };
+  else if (done) delete item.release;
+  // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: the commit a land fast-forwarded the base to.
+  if (typeof landed === 'string') item.landed_sha = landed;
+  if (ghSince !== undefined) {
+    // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the cursor never passes a waiting comment.
+    const passed = prComments(item).find((c) => Date.parse(c.at) <= Date.parse(ghSince));
+    if (passed) fail(`--gh-since ${ghSince} passes ${passed.who}'s PR comment ${passed.id}, still waiting: answer it (pr reply or pr comment --answers) or pr skip ${key} ${passed.id} --why "<reason>" first`);
+    item.gh_since = ghSince;
+  }
+  if (ask) item.from_ask = ask;
+  // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md: ready leaves the owner nothing to decide.
+  if (phase === 'ready' && site) {
+    const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
+    if (open.length) fail(`${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')}; it is ready once the owner has answered ${open.length === 1 ? 'it' : 'them'}`);
+    checkSizeAndNotes(key, item);
+    if (item.owner_step && item.phase !== 'ready') checkStepLine(item.owner_step);
+    // A title builder start would refuse is caught here, not at the pull.
+    const untitled = startTitleFault(key, item);
+    if (untitled) fail(untitled);
+  }
+  // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md: a staging card goes ready on
+  // the orchestrator's judgment against the whole board, which --text records in its notes.
+  const judged = phase === 'ready' && item.phase === 'staging' && fromAsk === undefined;
+  if (judged && said === undefined) fail(`${key} goes ready from staging on your judgment: pass --text "<what you checked it against on the board>", which goes into its notes`);
+  if (phase === 'ready' && !judged && said !== undefined && fromAsk === undefined && !done) fail(`${key} reads ${item.phase || 'no phase'}, not staging, so there is no judgment for --text to record`);
+  const readied = phase === 'ready' && item.phase !== 'ready';
+  let left = false;
+  if (phase !== undefined) {
+    // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
+    // planner's phase (grilling, prototyping, researching), or sorted into one from New, the card owes the orchestrator's
+    // brief for its round, which the planner launches from.
+    if (PLANNED.includes(phase) && item.phase !== phase) owe(item, plannerOfPhase(phase));
+    left = leaveNew(item);
+    if (phase === 'discussing') phase = conversation(item);
+    item.phase = phase;
+    if (CONVERSATION.includes(phase)) dropOwed(item, { keepAsked: triaged });
+    delete item.staged_at;
+    delete item.unfiled;
+    delete item.filed_held;
+    if (readied) item.ready_at = new Date().toISOString(); else if (phase !== 'ready') delete item.ready_at;
+    if (phase === 'staging') item.staged_at = new Date().toISOString();
+    if (triaged) item.triaged = { at: new Date().toISOString(), phase };
+  }
+  // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a Next never asks for the phase the card is in.
+  if (item.phase === 'ready' && ASKS_READY.test(item.next ?? '')) fail(`${key} would read ready with Next "${item.next}", which asks for the phase it is already in; pass --next with what happens next, or --clear-next`);
+  if (built) item.install = built;
+  if (built === null) delete item.install;
+  // docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md: a build's start goes with its record.
+  // docs/adr/2026-11-19-1200-clearing-a-next-hands-the-card-to-the-restart.md: clearing a Next is the way to the restart.
+  // A close, which moves the card to Done below, clears its Next and owes none.
+  if (!owedBefore && !start && !done && !clearNext && !unreviewed && owesNext(item, records)) fail(`that leaves ${key} In Progress with nothing building and no Next; pass --next "<what happens next>"`);
+  // The moves this change makes (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md): a close
+  // and a block write their own lines, the rest a move line, whose PRs its words hold as {refN}.
+  let moveLine = null;
+  const moveRefs = [];
+  let pulledMoved = false;
+  const laneAtBefore = item.lane_at;
+  const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed)) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
+  const placed = (ref) => (isRef(ref) ? `{ref${moveRefs.push(ref)}}` : ref);
+  if (done) moveTo('done', null);
+  // item review's why (lane-moves.mjs), or true: finish.mjs waitUnlanded's own status line says it.
+  else if (nothingLanded) moveTo('review', nothingLanded === true ? null : nothingLanded);
+  else if (handover && item.lane !== 'done') {
+    moveTo('review', pr !== undefined ? `PR ${[].concat(pr).map((v) => placed(prRefOf(parsePRRef(v), repo))).join(', ')} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
+  } else if (start && !wasFinished) {
+    // docs/adr/2026-11-15-1500-a-pull-and-its-build-start-are-one-status-line.md: the pull's start writes the pull's line
+    // after this move, in place of a move line.
+    moveTo('progress', pulled ? null : 'a build started');
+    pulledMoved = Boolean(pulled) && item.lane_at !== laneAtBefore;
+  } else if (unreviewed) moveTo('todo', `PR ${placed(prRefOf(dropped, repo))} taken off`);
+  // A Next the closing call passes is set at the close, so it is left on the card.
+  if (done && next !== undefined) item.next_at = item.closed_at;
+  if (made) {
+    if (newTicket && item.ticket !== read.ticket) fail(`${key} already has ticket ${item.ticket}`);
+    item.ticket = made.ticket;
+    if (made.created) item.ticket_created = true; else delete item.ticket_created;
+  }
+  // The ticket stays open while the card waits on its owner step or its release, while another open card on any board
+  // shares it, and when the card closed on a PR closed unmerged.
+  // The ticket is already closed when the card closed on its issue closing upstream.
+  const keepsTicket = done && (split || item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || shared);
+  // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
+  // pulled task closed with no build behind it closes its issue as not planned.
+  const wontdo = Boolean(item.ticket_pulled) && !merged && !landed && !item.landed_sha && unbuilt();
+  const target = keepsTicket ? null : ticketTarget({ start, done, handover, wontdo });
+  // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
+  // still owes, so a process that dies before that move returns leaves it to the hub's poll.
+  if (done && target && ticketIn(tickets, item.ticket)) item.ticket_retry = target;
+  return { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, judged, readied, left, moveLine, moveRefs, pulledMoved, target };
+}
+
+// The card's Related to: list, or none.
+export function setRelated(item, list) {
+  if (list.length) item.related = list; else delete item.related;
+}
+// docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its Parent's grill got.
+export function copyGates(item, gates) {
+  item.split = true;
+  if (gates) item.gates = { ...gates };
+}

@@ -333,7 +333,7 @@ async function waitOnMainFix(site, key, { files, log, base, text }) {
   const { file: slug } = parseKey(key);
   const { item } = await loadItem(site, key);
   const deps = [...covering.keys()].filter((fix) => !depCards(slug, item.deps).includes(fix));
-  if (deps.length) lines.push(...(await setItem(site, key, { deps: [...(item.deps || []), ...deps.map((fix) => (parseKey(fix).file === slug ? parseKey(fix).id : fix))].join(',') })).lines);
+  if (deps.length) lines.push(...(await setItem(site, key, { gainDeps: deps.map((fix) => (parseKey(fix).file === slug ? parseKey(fix).id : fix)) })).lines);
   await setItem(site, key, { handBack: true });
   await (await import('./ready-land.mjs')).restampReady(site, key, text);
   const fixes = [...covering.keys(), ...(filed ? [filed] : [])];

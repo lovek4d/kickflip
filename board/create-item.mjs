@@ -8,11 +8,11 @@ import { askedBy, authorOf } from './ask-from.mjs';
 import { askWordsOf, boardSource, loadItem, nextTaskId } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { outsideOf } from './domain.mjs';
-import { readEvents, writeJSON } from './files.mjs';
+import { editJSON, readEvents } from './files.mjs';
 import { askedOriginal, ledNotes, quoted } from './lead-notes.mjs';
 import { freeNotesName, noteStamp, planPath, writeNotesFile } from './questions.mjs';
 import { boardRepoOf } from './settings.mjs';
-import { assignTicket } from './task-ticket.mjs';
+import { assignTicket, stranded } from './task-ticket.mjs';
 
 /**
  * Where a task came from, which its Original task says: an ask's words; an imported ticket's, read from the ticket when
@@ -74,8 +74,11 @@ async function originalOf(site, itemFile, item, from, options) {
 }
 
 /**
- * Adds item, a new task's fields, to its item file ({source, itemFile}) with its ticket, its key and its notes, and
- * writes the file; its caller has checked it, and posts its lines. Run under the tickets lock (cards.mjs ticketWrite).
+ * Adds item, a new task's fields, to its item file with its ticket, its key and its notes; its caller has checked it,
+ * and posts its lines. The ticket and the notes come first, then one edit adds the task to the file as it is
+ * ([Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md)); one
+ * that fails takes the notes away again. itemFile is the file as the caller read it, for its repo. Run under the
+ * tickets lock (cards.mjs ticketWrite).
  * ticket links that ticket and newTicket makes one, which names an item with no id; else it takes the board's next T-<n>.
  * from is where it came from; body, the text it was filed with, goes under Orchestrator triage, and working, the notes an
  * ask came with, under Working notes. With no from, as on a board over ~/.claude/waves alone, its notes are body under
@@ -89,14 +92,26 @@ async function originalOf(site, itemFile, item, from, options) {
  */
 export async function createItem(site, { source, itemFile }, item, { from, body = '', working = '', whole = false, ticket, newTicket = false }, options) {
   if (ticket !== undefined || newTicket) await assignTicket(site, itemFile, item, ticket, options, source, body);
-  if (item.id === undefined && item.ticket) {
-    item.id = cardIdOf(item.ticket);
-    if (itemFile.items.some((it) => it.id === item.id)) fail(`item file "${source.slug}" already has an item "${item.id}"; link ${item.ticket} with item add ${source.slug}/<id> --ticket ${item.ticket}`);
-  } else if (item.id === undefined) item.id = await nextTaskId(site);
+  const named = item.id === undefined && item.ticket;
+  item.id ??= item.ticket ? cardIdOf(item.ticket) : await nextTaskId(site);
   item.plan = freeNotesName(source.dir, item.id);
-  await writeNotesFile(path.join(source.dir, item.plan), from ? ledNotes(item.title, await originalOf(site, itemFile, item, from, options), { body, working })
-    : whole ? body : `# ${item.title}\n${body && `\n${body}\n`}`);
-  itemFile.items.push(item);
-  await writeJSON(source.file, itemFile);
+  const notes = path.join(source.dir, item.plan);
+  // Whether the refusal already names the ticket and how to link it.
+  let saysLink = false;
+  try {
+    await writeNotesFile(notes, from ? ledNotes(item.title, await originalOf(site, itemFile, item, from, options), { body, working })
+      : whole ? body : `# ${item.title}\n${body && `\n${body}\n`}`);
+    await editJSON(source.file, (now) => {
+      now.items ??= [];
+      if (now.items.some((it) => it.id === item.id)) {
+        saysLink = Boolean(named);
+        fail(`item file "${source.slug}" already has an item "${item.id}"${named ? `; link ${item.ticket} with item add ${source.slug}/<id> --ticket ${item.ticket}` : ''}`);
+      }
+      now.items.push(item);
+    });
+  } catch (e) {
+    await fs.rm(notes, { force: true });
+    throw item.ticket_created && !saysLink ? stranded(e, item.ticket, `item add ${source.slug}/<id> --ticket ${item.ticket}`) : e;
+  }
   return `${source.slug}/${item.id}`;
 }

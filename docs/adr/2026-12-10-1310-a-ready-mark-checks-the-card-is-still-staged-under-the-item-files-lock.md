@@ -1,5 +1,7 @@
 # A ready mark checks the card is still staged under the item file's lock
 
+Amended by [adding and updating a task saves once](2026-12-22-1440-adding-and-updating-a-task-saves-once.md): every update makes its checks inside its save, `writeJSON`'s `check` is gone, and the refusal names a ticket it had already made.
+
 `item set --phase ready` checked that the card was staged when it first read the item file, then wrote the file later. Its write merges with what others wrote meanwhile, and on a field both changed its own value wins. So when the owner tapped Cancel Implement between the read and the write, the ready mark overwrote the cancel, and the hub pulled the task and built it (issue lovek4d/kickflip#1446).
 
 ## Decision

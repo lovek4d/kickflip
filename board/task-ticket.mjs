@@ -37,6 +37,13 @@ export async function assignTicket(site, itemFile, item, ticket, options, source
   } catch (e) { if (e instanceof BoardError) throw e; fail(e.message); }
 }
 
+// Error e of a save that failed once ticket was made for it, its message also naming the ticket, which stays, and link,
+// the command that links it.
+export function stranded(e, ticket, link) {
+  e.message = `${e.message}. Its ticket ${ticket} was already made and stays: link it with ${link}`;
+  return e;
+}
+
 // Whether card item {file, id}'s ticket is another open task's too, so --new-ticket may give it one of its own.
 export const ticketShared = async (site, file, item) => Boolean(item.ticket && await holderOf(site, { file, id: item.id }, item.ticket));
 

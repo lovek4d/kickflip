@@ -902,9 +902,7 @@ export async function moveQuestions(site, ids, to, block = []) {
   };
   refuseUnopen((await topicQuestionsAll(site)).asked);
   for (const [i, key] of block.entries()) {
-    const { item } = await loadItem(site, key);
-    const deps = [...(item.deps || []), chain[i]].join(',');
-    await setItem(site, key, { deps, relate: to });
+    await setItem(site, key, { gainDeps: [chain[i]], relate: to });
   }
   const ref = await cardName(site, to);
   await editOwner(site, async (owner) => {
