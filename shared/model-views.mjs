@@ -29,25 +29,26 @@ export const buildersView = (value) => view('builders', 'Builders', BUILDERS, va
 // value: hub/push.mjs readOrchestratorModel.
 export const orchestratorsView = (value) => view('orchestrators', 'Orchestrators', ORCHESTRATORS, value);
 
-// The Auto settings by board.json key, in the section's order: each one's label and words for on and off.
+// The Auto settings by board.json key, in the section's order: each one's label and words for its choices, in the
+// order the control draws them, Off left of On.
 const AUTO = {
   auto_review: ['Auto review', {
-    on: 'When idle, Claude reviews teammates’ PRs that touch a board’s work. May use a lot of usage.',
     off: 'Claude leaves teammates’ PRs alone.',
+    on: 'When idle, Claude reviews teammates’ PRs that touch a board’s work. May use a lot of usage.',
   }],
   auto_merge: ['Auto merge', {
-    on: 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
     off: 'Approved, green PRs and verified builds wait for your Merge.',
+    on: 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
   }],
   // [The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   auto_close: ['Close', {
-    on: 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
     off: 'Only your Done closes a task.',
+    on: 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
   }],
   // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md
   auto_start: ['Auto start', {
-    on: 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.',
     off: 'A task is staged only on your Start or your build words.',
+    on: 'The orchestrator stages any task it judges ready, and each split of a task you started, without your Start.',
   }],
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   pull_issues: ['Pull in issues', {
@@ -57,8 +58,8 @@ const AUTO = {
   }],
   // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md
   linear_mirror: ['Mirror Linear issues', {
-    on: 'On a board whose tickets are in Linear, each task’s thread posts to its issue, and every comment there reaches the task as your message does.',
     off: 'Only Linear comments naming kickflip wake the orchestrator, and only its replies to them post back.',
+    on: 'On a board whose tickets are in Linear, each task’s thread posts to its issue, and every comment there reaches the task as your message does.',
   }],
 };
 // defaults: shared/hub-settings.mjs readBoardDefaults. → one view per Auto setting, named by its board.json key, its

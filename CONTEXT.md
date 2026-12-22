@@ -226,7 +226,7 @@ The summary rows below the **hub page**’s health and status: **Pause hub** fir
 _Avoid_: Hub Settings page, preferences, hub config
 
 **Board defaults**:
-Hub settings' section right under Usage: Builders and Orchestrators, which every board takes, then Pull in issues and Mirror Linear issues, with the **Autonomous switches** in their own section right under it. Each Board default the hub sets is in settings.json's `boardDefaults`. A board takes each unless its `board.json` stores its own value, an override, which Board settings' collapsed Overrides group draws Hub default (its value), On, Off, its head counting them; Hub default drops the override ([the Auto settings are hub defaults a board can override](docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md)).
+Hub settings' section right under Usage: Builders and Orchestrators, which every board takes, then Pull in issues and Mirror Linear issues, with the **Autonomous switches** in their own section right under it. Each Board default the hub sets is in settings.json's `boardDefaults`. A board takes each unless its `board.json` stores its own value, an override, which Board settings' collapsed Overrides group draws Hub default (its value), Off, On, its head counting them; Hub default drops the override ([the Auto settings are hub defaults a board can override](docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md)).
 _Avoid_: global settings, hub-level toggles
 
 **Autonomous switch**:

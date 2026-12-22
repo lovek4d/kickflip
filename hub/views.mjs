@@ -26,9 +26,9 @@ const CHECK_HINT = "checks every minute while you're here, every 5 when away";
 
 // builder: the Claude model's word for who builds when Codex doesn't (BUILDER_WORDS).
 const CODEX_CHOICES = [
-  { value: 'always', label: 'Always on', description: () => 'Codex works on tasks and reviews them. Work pauses when it runs out.' },
-  { value: 'auto', label: 'Auto', description: (builder) => `Codex works on tasks and reviews them, and ${builder} takes over while it's out.` },
   { value: 'off', label: 'Off', description: (builder) => `${builder} works on tasks and reviews them.` },
+  { value: 'auto', label: 'Auto', description: (builder) => `Codex works on tasks and reviews them, and ${builder} takes over while it's out.` },
+  { value: 'always', label: 'Always on', description: () => 'Codex works on tasks and reviews them. Work pauses when it runs out.' },
 ];
 
 // The Usage card's Codex block (docs/adr/2026-11-01-1521-codex-share-follows-whether-codex-is-usable.md). share is the setting in

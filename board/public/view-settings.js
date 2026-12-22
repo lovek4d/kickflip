@@ -460,14 +460,14 @@
 
     // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
     // Overrides: each Auto setting drawn as Hub settings' Board defaults draws it, with Hub default (its value) first,
-    // then On and Off, or a setting's own choices, which override it for this board. A tap saves at once through POST
+    // then Off and On, or a setting's own choices, which override it for this board. A tap saves at once through POST
     // api/settings, which writes board.json itself, so it takes effect with no session awake
     // (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md); Hub default posts null. Only a tap
     // that turns Auto merge on, or turns Pull in issues on from Off, asks first. The head counts the overrides. The rows
     // are overrides.js's, the Autonomous switches last under their own head.
     const OVERRIDES = BoardOverrides.rows({ opensPRs, linear: () => auto.settings.tickets?.source === 'linear' });
     const CHOICE_WORDS = { on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All' };
-    const choicesOf = (row) => row.choices || ['on', 'off'];
+    const choicesOf = (row) => row.choices || ['off', 'on'];
     // A stored value as its choice: on or off for a switch, the word itself for a setting with choices.
     const wordOf = (value) => (typeof value === 'boolean' ? (value ? 'on' : 'off') : value);
     const valueOf = (row, word) => (row.choices ? word : word === 'on');

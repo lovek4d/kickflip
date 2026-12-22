@@ -615,13 +615,13 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.equal(head.textContent, 'Autonomous');
   assert.equal(head.nextSibling.textContent, 'What this board does without your tap. Only you change these.');
   assert.equal(head.nextSibling.nextSibling, $('[data-override-row="auto_review"]'));
-  assert.deepEqual(row('auto_review'), [['Hub default (On)', 'true'], ['On', 'false'], ['Off', 'false']]);
-  assert.deepEqual(row('auto_merge'), [['Hub default (Off)', 'false'], ['On', 'true'], ['Off', 'false']]);
+  assert.deepEqual(row('auto_review'), [['Hub default (On)', 'true'], ['Off', 'false'], ['On', 'false']]);
+  assert.deepEqual(row('auto_merge'), [['Hub default (Off)', 'false'], ['Off', 'false'], ['On', 'true']]);
   assert.match(s.root.querySelector('[data-override-row="auto_review"]').textContent, /May use a lot of usage\./);
 
   await tap('auto_review', 'off');
   assert.deepEqual(s.posts.at(-1), { auto_review: false });
-  assert.deepEqual(row('auto_review'), [['Hub default (On)', 'false'], ['On', 'false'], ['Off', 'true']]);
+  assert.deepEqual(row('auto_review'), [['Hub default (On)', 'false'], ['Off', 'true'], ['On', 'false']]);
   assert.deepEqual([$('#overrides summary').textContent, $('#auto_reviewStatus').textContent], ['Overrides · 2', 'Saved. Claude leaves incoming PRs alone.']);
   await tap('auto_merge', 'default');
   await tap('auto_review', 'default');
@@ -680,7 +680,7 @@ test("Board Settings' Mirror Linear issues shows only while the board's tickets 
   const s = await settingsPage({ settings: { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'P' } }, dom: true }).mount();
   const $ = (sel) => s.root.querySelector(sel);
   assert.equal($('[data-override-row="linear_mirror"]').hidden, false);
-  assert.deepEqual(s.root.querySelectorAll('[data-override="linear_mirror"]').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Hub default (Off)', 'true'], ['On', 'false'], ['Off', 'false']]);
+  assert.deepEqual(s.root.querySelectorAll('[data-override="linear_mirror"]').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Hub default (Off)', 'true'], ['Off', 'false'], ['On', 'false']]);
   s.page.fire($('#overrideRows'), 'click', { target: $('[data-override="linear_mirror"][value="on"]') });
   for (let i = 0; i < 4; i++) await tick();
   assert.deepEqual([s.posts.at(-1), s.confirms, $('#linear_mirrorStatus').textContent], [{ linear_mirror: true }, [], 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.']);
