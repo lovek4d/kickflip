@@ -144,7 +144,8 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
   const other = path.join(root, 'new-mac');
   const mine = kf(other, 'sites', 'mine');
   write(kf(other, 'manifest.json'), { sites: { mine: { dir: mine, port: 4600, cmd: boardCmd(mine), hub: true } } });
-  write(kf(other, 'settings.json'), { tailnet: false, tailscale: { node: 'n2' }, pauseAt: 70 });
+  // What a new host's init wrote, which the hub moving in holds none of: it takes this host's place.
+  write(kf(other, 'settings.json'), { tailnet: false, tailscale: { node: 'n2' }, pauseAt: 70, buildersNormalPriority: true, testsNormalPriority: true, boardDefaults: { pull_issues: 'assigned' } });
   const imported = json(await cli(other, ['import', file]));
   const m = read(kf(other, 'manifest.json'));
   assert.deepEqual(imported, {

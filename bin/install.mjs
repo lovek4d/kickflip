@@ -4,6 +4,7 @@ import path from 'node:path';
 import { SKILLS_SOURCE, addArgv, addCommand, missingSkills } from '../shared/skills.mjs';
 import { cloneRoot as runningClone } from '../shared/repos.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
+import { writeStartingSettings } from '../shared/hub-settings.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
 import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
 
@@ -154,6 +155,9 @@ export async function runInstall({ home = os.homedir(), cloneRoot = runningClone
   const entry = storedPath(path.join(cloneRoot, 'hub', 'hub.mjs'), { home, cloneRoot });
   fs.mkdirSync(state, { recursive: true });
   const hubLog = path.join(state, 'hub.log');
+  // The service writes hub.log and uninstall keeps it, so with none no hub has been set up here. Before the service
+  // starts, so the hub's first read has them.
+  if (!fs.existsSync(hubLog)) await writeStartingSettings(home);
   const definition = service.definition({ node, entry, state, port, log: hubLog });
   for (const note of await service.install(definition, { wait })) log(note);
   let up = false;

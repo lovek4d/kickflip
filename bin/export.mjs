@@ -10,7 +10,7 @@ import { isBoardSite, writeManifest } from '../hub/boards.mjs';
 import { routeRecord, validRoute } from '../hub/routes.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { runDir } from '../shared/run-dir.mjs';
-import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
+import { STARTING_SETTINGS, read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 import { nodeBin } from './install.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
 
@@ -262,8 +262,11 @@ async function importHub(file, io) {
       await writeManifest(m);
       return done;
     });
-    const settings = Object.fromEntries(Object.entries(json('settings.json') || {}).filter(([k]) => !HOST_SETTINGS.includes(k)));
-    if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
+    const carriedSettings = json('settings.json');
+    const settings = Object.fromEntries(Object.entries(carriedSettings || {}).filter(([k]) => !HOST_SETTINGS.includes(k)));
+    // The hub moving in keeps what it has: a starting setting this host's init wrote goes where that hub holds none, as
+    // Keep awake off is stored.
+    if (carriedSettings) await updateSettings((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([k]) => !Object.hasOwn(STARTING_SETTINGS, k))), ...settings }));
     const integrations = path.join(HOME, 'integrations.json');
     const carried = named.has(`${HUB_BUNDLE}/integrations.json`) && !fs.existsSync(integrations);
     if (carried) fs.writeFileSync(integrations, named.get(`${HUB_BUNDLE}/integrations.json`));

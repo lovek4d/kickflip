@@ -132,8 +132,8 @@
 //               flag is kept only when no other site has it. Refuses a route this host has open, closed or starting,
 //               or whose folder exists. Prints {route, dir, port, settings, hub, join}: `join` is the line a fresh
 //               session runs to take the board over. A hub's .zip: every board the same way, or none when any is
-//               taken; its settings over this host's but the tailnet's; its integrations.json where this host has
-//               none. Prints {boards: [{route, dir, port, hub, join}], settings, integrations}
+//               taken; its settings over this host's but the tailnet's, a starting setting it holds none of dropped from
+//               this host's; its integrations.json where this host has none. Prints {boards: [{route, dir, port, hub, join}], settings, integrations}
 //   kickflip hub [--repo <dir>]
 //               attaches this terminal to the hub board's background session (claude attach). With none running, it
 //               starts first, as the hub starts any board's: its recorded session resumed while its last turn is
@@ -181,6 +181,7 @@
 //               a launchd login item on macOS; a systemd user unit on Linux),
 //               and, while the tailnet is on (`tailnet`), maps Tailscale / to the hub. Off, it leaves Tailscale alone.
 //               Conflicting skill links and real paths are refused. A dangling status-line link can be replaced.
+//               On a host whose hub has never run it first writes the starting settings (../shared/hub-settings.mjs).
 //               --dry-run prints what init would move, link and start, and changes nothing.
 //               --fork (./fork.mjs) forks lovek4d/kickflip under gh's login, or keeps that login's fork (upstream's
 //               owner forks nothing), clones it to ~/.claude/kickflip/repos/<login>/kickflip with an upstream remote,

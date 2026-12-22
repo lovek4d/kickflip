@@ -34,6 +34,21 @@ export const update = (change, home = os.homedir()) => withFileLock(settingsFile
 // update for the one caller that can't await (tailscale.mjs repickDaemon): the same lock, held by blocking the thread.
 export const updateSync = (change, home = os.homedir()) => withFileLockSync(settingsFile(home), () => write(change, home));
 
+// What a new install's settings.json starts with, where that differs from the built-ins below
+// ([A new install's settings are written once](../docs/adr/2026-12-22-0712-a-new-installs-settings-are-written-once.md)).
+export const STARTING_SETTINGS = Object.freeze({
+  buildersNormalPriority: true,
+  testsNormalPriority: true,
+  keep_awake: true,
+  boardDefaults: Object.freeze({ pull_issues: 'assigned' }),
+  codexShare: 'off',
+});
+
+// For a host's first init. A value settings.json already holds stays.
+export const writeStartingSettings = (home = os.homedir()) => update((file) => ({
+  ...STARTING_SETTINGS, ...file, boardDefaults: { ...STARTING_SETTINGS.boardDefaults, ...file.boardDefaults },
+}), home);
+
 // status: a codex.mjs codexStatus. → the Codex setting in effect, codex.mjs effectiveCodexShare.
 export const readCodexShare = (status = codexStatus(), home = os.homedir()) => effectiveCodexShare(read(home).codexShare, status);
 

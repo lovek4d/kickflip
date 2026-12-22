@@ -1278,6 +1278,8 @@ test('install picks the daemon again and records it in the hub’s settings, and
   const settingsFile = path.join(home, '.claude', 'kickflip', 'settings.json');
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
   fs.writeFileSync(settingsFile, JSON.stringify({ claudeModel: 'auto', tailscale: { kind: 'cli', cli: '/gone/tailscale', node: 'nOld' } }));
+  // A host whose hub has run, so init writes no starting settings.
+  fs.writeFileSync(path.join(path.dirname(settingsFile), 'hub.log'), '');
   const calls = [];
   await runInstall({ home, cloneRoot: root, port: 19460, uid: 1000, platform: 'linux', tailnet: true, env: { PATH: bin }, wait: async () => {}, log: () => {},
     fetch: async () => ({ ok: true, json: async () => ({ sites: [] }) }),
