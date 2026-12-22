@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
+import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 import { lockWaits } from '../hub/locks.mjs';
@@ -36,12 +36,9 @@ test('an update that throws writes nothing and leaves no lock behind', async () 
 
 test('the setters refuse a bad value with a status and write nothing', async () => {
   const h = home();
-  await assert.rejects(setLandTests('0', h), { status: 400 });
   await assert.rejects(setCodexShare('maybe', { usable: true }, h), { status: 400 });
   await assert.rejects(setCodexShare('always', { usable: false, words: 'No Codex.', fix: 'codex login' }, h), { status: 409 });
   assert.equal(fs.existsSync(settingsFile(h)), false);
-  assert.equal(readLandTests(h), MAX_LAND_TESTS);
-  assert.equal(await setLandTests('3', h), 3);
   assert.equal(readCodexShare({ usable: true }, h), 'auto');
 });
 

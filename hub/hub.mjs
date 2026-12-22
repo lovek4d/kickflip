@@ -108,8 +108,6 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/serves POST value=1..99, Maximum parallel serves (hub-settings.mjs setServes) → /_hub/api/hub's
 //                     JSON, or 400 {error}
-//   /_hub/settings/land-tests POST value=1..99, Maximum parallel test suites (push.mjs setLandTests) → /_hub/api/hub's
-//                     JSON, or 400 {error}
 //   /_hub/settings/test-minutes POST value=5..240 in steps of 5, Test time limit (hub-settings.mjs setTestMinutes)
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's Builders and
@@ -236,7 +234,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications } from './push.mjs';
-import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
+import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
@@ -330,7 +328,6 @@ const VALUE_SETTINGS = {
   }])),
   '/_hub/settings/tasks-in-progress': (form) => setTasksInProgress(form.get('value')),
   '/_hub/settings/serves': (form) => setServes(form.get('value')),
-  '/_hub/settings/land-tests': (form) => setLandTests(form.get('value')),
   '/_hub/settings/test-minutes': (form) => setTestMinutes(form.get('value')),
   '/_hub/settings/builders-normal-priority': (form) => setBuildersNormalPriority(form.get('value')),
   '/_hub/settings/tests-normal-priority': (form) => setTestsNormalPriority(form.get('value')),
@@ -1272,7 +1269,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       stamp,
       ...hubView({
         st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
-        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), landTests: readLandTests(), testMinutes: readTestMinutes(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
+        code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone, merge: upgrade.merging() }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), claudeModel: readClaudeModel(), orchestratorModel: readOrchestratorModel(), boardDefaults: readBoardDefaults(), testMinutes: readTestMinutes(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), tasksInProgress: readTasksInProgress(), serves: readServes(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
         routed: await routedRows({ manifest: loadManifest() }),
       }),
       login: loginView(),

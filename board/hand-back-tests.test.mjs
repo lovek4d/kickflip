@@ -94,7 +94,7 @@ test('a hand-back takes no test turn and leaves its branch where it is, behind a
   // Another run holds the host's one turn throughout.
   const held = Promise.withResolvers();
   const turn = Promise.withResolvers();
-  const ahead = testTurn('#9', () => { turn.resolve(null); return held.promise; }, { slots: 1 });
+  const ahead = testTurn('#9', () => { turn.resolve(null); return held.promise; });
   await turn.promise;
   const handed = await done();
   held.resolve(null);

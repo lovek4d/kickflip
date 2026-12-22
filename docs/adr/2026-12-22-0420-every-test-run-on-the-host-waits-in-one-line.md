@@ -1,5 +1,7 @@
 # Every test run on the host waits in one line
 
+Amended by [one test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the line leads to one turn, with no setting.
+
 Status: accepted (lovek4d/kickflip#1826)
 
 Amends:

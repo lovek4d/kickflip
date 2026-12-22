@@ -734,14 +734,14 @@ test("Board Settings' Description textarea shows the saved text and how it was s
 });
 
 // docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md
-test("Board Settings has no Builders, Orchestrators or Maximum parallel test suites: those are Hub settings' alone, and the page asks the hub for no board model", async () => {
+test("Board Settings has no Builders or Orchestrators: those are Hub settings' alone, and the page asks the hub for no board model", async () => {
   const s = settingsPage({ dom: true });
   const asked = [];
   const base = s.page.win.fetch;
   s.page.win.fetch = async (url, opts = {}) => { asked.push(url); return base(url, opts); };
   await s.mount();
-  for (const id of ['boardModels', 'buildersModel', 'orchestratorsModel', 'orchestratorRestart', 'maxLandTests']) assert.equal(s.root.querySelector(`#${id}`), null, id);
-  assert.doesNotMatch(s.root.innerHTML, /Builders|Orchestrators|test suites|Restart the session now/);
+  for (const id of ['boardModels', 'buildersModel', 'orchestratorsModel', 'orchestratorRestart']) assert.equal(s.root.querySelector(`#${id}`), null, id);
+  assert.doesNotMatch(s.root.innerHTML, /Builders|Orchestrators|Restart the session now/);
   assert.deepEqual(asked.filter((url) => url.includes('board-model')), []);
   s.view.unmount();
 });
@@ -1480,7 +1480,7 @@ test("a copy of the Hub page's data saved while the page listed its sites paints
   const page = fakePage(memoryStorage().localStorage);
   const { Element } = miniDom(page.Target, page.win.document);
   const site = (route, title) => ({ route, title, icon: '', href: `/${route}/`, tone: 'ok', word: 'up · listening · every link passes', lines: [], remembered: [{ session: 's1', rules: ['WebSearch'] }] });
-  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
+  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
     groups: [{ label: 'Boards', sites: [site('shop', 'The <Shop>')] }, { label: 'Pages', sites: [site('learn', 'Learn')] }], pause: { state: 'normal', machine: { state: 'normal', reason: null } } };
   const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
   page.win.fetch = async (url) => ({ ok: true, headers: { get: () => null }, json: async () => structuredClone(url === '/_hub/api/hub' ? hub : settings) });
@@ -1509,7 +1509,7 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   page.win.document.getElementById = () => true;
   page.win.FormData = class { constructor(form) { return form.querySelectorAll('input[name]').filter((i) => !i.disabled && (i.getAttribute('type') !== 'checkbox' || i.checked)).map((i) => [i.getAttribute('name'), i.value]); } };
   const choices = (on) => ['half', 'auto', 'off'].map((value) => ({ value, label: value, on: value === on }));
-  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '0 sites', host: 'mac', groups: [],
+  const hub = { hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '0 sites', host: 'mac', groups: [],
     usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
     pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } };
   const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(false)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
@@ -1568,7 +1568,7 @@ function stampedHub() {
   /** @type {any} */
   const hub = { state, stamp: 1000, held: false, streaming: true, loads: [], saves: [], asked: [], signals: new Set() };
   const answers = {
-    '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
+    '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
       usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
       pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } }),
     '/_hub/api/settings': () => ({ devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(state.overnight)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] }),

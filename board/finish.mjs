@@ -92,7 +92,7 @@ export async function testHandBack(site, key) {
   const whole = rebasing || fs.existsSync(scriptFileOf(site, 'test', tree.path));
   const runTests = whole ? await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }) : repoRun({ site, base: on, nodeRun: checksRun(on) });
   const ask = await askOf(site, key);
-  const run = async (/** @type {{concurrency?: number}} */ { concurrency } = {}) => {
+  const run = async () => {
     await untilHostEases({ report, bumped: Boolean(ask.first) });
     if (whole && !remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
     // The base's commit under the branch, where main's failures are rerun however the base moves meanwhile
@@ -100,7 +100,7 @@ export async function testHandBack(site, key) {
     const testedOn = git(tree.path, 'merge-base', 'HEAD', on).out;
     return passTests(tree.path, {
       runTests, outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
-      report, concurrency, onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts),
+      report, onBaseRun: (files) => failingOnBase(tree.repo, testedOn, files),
     });
   };
   let failing;
@@ -448,9 +448,9 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   else {
     const runTests = await buildTests(site, key, { dir, branch, on });
     const ask = await askOf(site, key);
-    await testTurn(await cardName(site, key), async ({ concurrency }) => {
+    await testTurn(await cardName(site, key), async () => {
       await untilHostEases({ report, bumped: Boolean(ask.first) });
-      await passTests(dir, { runTests, outcome: 'nothing was pushed', report, concurrency });
+      await passTests(dir, { runTests, outcome: 'nothing was pushed', report });
     }, { report, ...ask });
     markTested(dir, branch, git(dir, 'rev-parse', 'HEAD').out);
   }

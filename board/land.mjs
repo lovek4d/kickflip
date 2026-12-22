@@ -150,11 +150,10 @@ function prepareLand(tree, { say = console.log } = {}) {
 
 // The repo's tests (repoRun: its test script, else the node tests the change affects) on prepared, prepareLand's
 // answer, unless that commit passed them already; a pass marks it tested, so a head testedAsIs is not tested again.
-// concurrency is its test turn's (test-runs.mjs testTurn). tries, the card's land-moves.mjs landTries, is told each test
-// run's start, with base's name when base moved past the commit tested last and the commits base gained since, and its
-// result.
-/** @param {any} tree @param {{head: string, testedOn: string, tested: boolean}} prepared @param {{say?: any, runTests?: any, report?: any, found?: any, concurrency?: number, tries?: any}} [opts] */
-async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, concurrency, tries = NO_TRIES } = {}) {
+// tries, the card's land-moves.mjs landTries, is told each test run's start, with base's name when base moved past the
+// commit tested last and the commits base gained since, and its result.
+/** @param {any} tree @param {{head: string, testedOn: string, tested: boolean}} prepared @param {{say?: any, runTests?: any, report?: any, found?: any, tries?: any}} [opts] */
+async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, tries = NO_TRIES } = {}) {
   if (tested) return;
   const { path: dir, branch, base } = tree;
   const { repo } = landsIn(tree);
@@ -163,7 +162,7 @@ async function testPrepared(tree, { head, testedOn, tested }, { say = console.lo
   await tries.start(moved, gained);
   let passed;
   try {
-    passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, concurrency, onBaseRun: (files, opts) => failingOnBase(repo, testedOn, files, opts) });
+    passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, onBaseRun: (files) => failingOnBase(repo, testedOn, files) });
   } catch (e) {
     await tries.end('failed');
     throw e;
@@ -209,16 +208,17 @@ function onBase(repo, base) {
 // place in the land queue and the test line, and a bumped land's tests don't wait for a busy host (wait: test-runs.mjs
 // untilHostEases).
 // → landPrepared's {release, commit} once it landed.
-// The land runs in one test turn (test-runs.mjs testTurn), slots of them on the host: once it has the turn and the host
-// eases, with nothing left to wait for, it rebases onto base as it is then, tests, and keeps the turn through the
-// fast-forward, so with one slot no other test run starts in between
+// The land runs in the host's one test turn (test-runs.mjs testTurn): once it has the turn and the host eases, with
+// nothing left to wait for, it rebases onto base as it is then, tests, and keeps the turn through the fast-forward, so no
+// other test run starts in between
 // ([Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)).
-// A land with no tests to run (needsNoTests) takes no turn, unless base moves before its fast-forward. A land that finds
-// base moved anyway tests again at once, in its own turn. A hold gives the turn up once the tests pass.
+// A land with no tests to run (needsNoTests) takes no turn, unless base moves before its fast-forward: the land lock is
+// what keeps its fast-forward and another land's apart. Such a land, or a commit made by hand, can still move base under
+// a land that is testing, which then tests again at once, in its own turn. A hold gives the turn up once the tests pass.
 // onTestWait(card) names the run a land waits for; onTurn and onTestTurn run once its wait for the land lock or a test
 // turn ends, when it had one, whether it got its turn or its land stopped.
-/** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, slots?: number, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, found?: any, tries?: any, push?: any}} [opts] */
-export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, slots, wait, sync = () => {}, queue = {}, ...opts } = {}) {
+/** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, found?: any, tries?: any, push?: any}} [opts] */
+export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, wait, sync = () => {}, queue = {}, ...opts } = {}) {
   const { say = console.log, report, tries = NO_TRIES } = opts;
   const asked = Date.now();
   const card = tree.ref ?? tree.branch;
@@ -242,16 +242,16 @@ export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWai
       if (landed) return landed;
     }
   }
-  return testTurn(card, async ({ concurrency }) => {
+  return testTurn(card, async () => {
     for (;;) {
       await untilHostEases({ say, report, wait, bumped: Boolean(queue.first) });
       const prepared = prepareLand(tree, opts);
-      await testPrepared(tree, prepared, { ...opts, concurrency });
+      await testPrepared(tree, prepared, opts);
       if (hold) return;
       const landed = await moveBase(prepared.head);
       if (landed) return landed;
     }
-  }, { say, report, slots, onWait: onTestWait, onTurn: onTestTurn, asked, ...queue });
+  }, { say, report, onWait: onTestWait, onTurn: onTestTurn, asked, ...queue });
 }
 
 // The land as one step with its cleanup, for a caller that holds the land lock already.

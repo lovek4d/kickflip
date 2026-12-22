@@ -55,7 +55,7 @@ test('a call recorded while a land waits for its turn to test holds the land, an
   const main = git(repo, 'rev-parse', 'main');
   const { b, done } = await built();
   let release;
-  const ahead = holdingTestSlot('#9', () => new Promise((resolve) => { release = resolve; }), /** @type {any} */ ({ slots: 1 }));
+  const ahead = holdingTestSlot('#9', () => new Promise((resolve) => { release = resolve; }));
   // The land's ask joins the queue behind #9's run: the call is recorded there, and #9's run ends.
   const { renameSync } = fs;
   const mocked = t.mock.method(fs, 'renameSync', (from, to) => {

@@ -106,7 +106,8 @@ async function holdingQueuedLock(name, card, fn, { onWait, onTurn, asked = Date.
         }
       }
       const who = held?.card ?? (ahead.length ? `the ${name} ahead` : null);
-      if (who && who !== waitingFor) { waitingFor = who; await onWait?.(who); }
+      // The queue may have moved while onWait ran, before any file of it was watched, so it is read again.
+      if (who && who !== waitingFor) { waitingFor = who; await onWait?.(who); continue; }
       await untilGone([ahead.length ? path.join(queue, ahead.at(-1).ticket) : file, path.join(queue, ticket), turnOf(name)]);
     }
   } finally {
@@ -121,13 +122,14 @@ export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', car
 
 // docs/adr/2026-11-16-0700-land-test-runs-take-turns-on-the-host.md
 // [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
-// fn run in one of slots test slots on the host, a file per run in ~/.claude/kickflip/landtest.running named like its
-// ask in landtest.queue, which queuedAsks orders: check marks a run that isn't a land's (a hand-back's, the nightly
-// suite's), blocked one whose task is blocked. The ask at the head of the queue starts once fewer than slots runs are
-// live; onWait(card) names the run it waits for. A run whose process is gone is not counted. An ask reads the queue and
-// takes its slot under one lock (landtest.lock), so two that each find themselves at the head can't both take the last.
-/** @param {string} card @param {() => any} fn @param {{slots: number, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean}} ask */
-export async function holdingTestSlot(card, fn, { slots, onWait, onTurn, asked = Date.now(), site = null, key = null, first = null, check = false, blocked = false }) {
+// [One test suite runs at a time on the host](../docs/adr/2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md)
+// fn run in the host's one test slot, its run a file in ~/.claude/kickflip/landtest.running named like its ask in
+// landtest.queue, which queuedAsks orders: check marks a run that isn't a land's (a hand-back's, the nightly suite's),
+// blocked one whose task is blocked. The ask at the head of the queue starts once no run is live; onWait(card) names
+// the run it waits for. A run whose process is gone is not counted. An ask reads the queue and takes the slot under one
+// lock (landtest.lock), so two that each find themselves at the head can't both take it.
+/** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean}} [ask] */
+export async function holdingTestSlot(card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = null, check = false, blocked = false } = {}) {
   const queue = queueDir('landtest');
   const running = path.join(kickflipDir(), 'landtest.running');
   fs.mkdirSync(queue, { recursive: true });
@@ -135,18 +137,17 @@ export async function holdingTestSlot(card, fn, { slots, onWait, onTurn, asked =
   const ticket = `${String(asked).padStart(15, '0')}-${String(asks++).padStart(6, '0')}-${process.pid}`;
   writeTicket(queue, ticket, { card, site, key, first, check, blocked });
   turnKept('landtest');
-  // Takes a slot, → null, or {who, files}: the card this ask waits for and the files whose end may give it its turn.
+  // Takes the slot, → null, or {who, file}: the card this ask waits for and the file whose end may give it its turn.
   const claim = async () => {
     const all = queuedAsks('landtest');
     const mine = all.findIndex((a) => a.ticket === ticket);
     const ahead = all.slice(0, mine);
-    if (ahead.length) return { who: ahead.at(-1).card, files: [path.join(queue, ahead.at(-1).ticket)] };
-    const live = [];
+    if (ahead.length) return { who: ahead.at(-1).card, file: path.join(queue, ahead.at(-1).ticket) };
     for (const name of fs.readdirSync(running).filter((t) => !t.endsWith('.tmp'))) {
-      if (alive(ticketPid(name))) live.push(name);
-      else fs.rmSync(path.join(running, name), { force: true });
+      const file = path.join(running, name);
+      if (alive(ticketPid(name))) return { who: readTicket(running, name).card, file };
+      fs.rmSync(file, { force: true });
     }
-    if (live.length >= slots) return { who: readTicket(running, live[0]).card, files: live.map((t) => path.join(running, t)) };
     writeTicket(running, ticket, { card });
     takeTurn('landtest', all[mine]);
     return null;
@@ -158,7 +159,7 @@ export async function holdingTestSlot(card, fn, { slots, onWait, onTurn, asked =
       if (!behind) break;
       // The line may have moved while onWait ran, before any file of it was watched, so it is read again.
       if (behind.who && behind.who !== waitingFor) { waitingFor = behind.who; await onWait?.(waitingFor); continue; }
-      await untilGone([...behind.files, path.join(queue, ticket), turnOf('landtest')]);
+      await untilGone([behind.file, path.join(queue, ticket), turnOf('landtest')]);
     }
   } finally {
     fs.rmSync(path.join(queue, ticket), { force: true });

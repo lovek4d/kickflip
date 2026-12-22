@@ -190,6 +190,17 @@ test("the drop-push-minutes hub migration removes the stored pushMinutes and lea
   assert.deepEqual(read(settings), { testMinutes: 20 });
 });
 
+// [One test suite runs at a time on the host](../docs/adr/2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md)
+test('the drop-land-tests hub migration removes the stored landTests and leaves the other settings', async () => {
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  const m = MIGRATIONS.find((x) => x.id === 'drop-land-tests');
+  assert.equal(m.scope, 'hub');
+  write(settings, { landTests: 2, testMinutes: 20 });
+  assert.deepEqual(await m.run({ site: null }), ['settings.json: dropped landTests']);
+  assert.deepEqual(read(settings), { testMinutes: 20 });
+  assert.deepEqual(await m.run({ site: null }), []);
+});
+
 // docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md
 test('the Auto serve migrations remove auto_build from the hub’s Board defaults and from a board.json, and leave the rest', async () => {
   const settings = path.join(home, '.claude', 'kickflip', 'settings.json');

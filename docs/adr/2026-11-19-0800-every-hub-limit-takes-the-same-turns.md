@@ -1,5 +1,7 @@
 # Every hub limit takes the same turns
 
+Amended by [one test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the test line has one turn and no setting.
+
 Amended by [every test run on the host waits in one line](2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md): the test line puts lands ahead of hand-backs and blocked tasks last, and the boards take turns inside each group.
 
 Superseded in part by [a task serves only on its button](2026-12-21-1655-a-task-serves-only-on-its-button.md): no serve waits for a slot, so Maximum parallel serves takes no turns.

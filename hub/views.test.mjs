@@ -804,7 +804,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   let refused = false;
   const now = t(19);
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
-  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: {auto_review: false, auto_merge: false, stage_splits: true, auto_close: false, auto_implement: false, pull_issues: 'off', linear_mirror: false } };
+  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', tasksInProgress: 5, serves: 10, boardDefaults: {auto_review: false, auto_merge: false, stage_splits: true, auto_close: false, auto_implement: false, pull_issues: 'off', linear_mirror: false } };
   const AUTO = {'/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/auto-close': 'auto_close', '/auto-implement': 'auto_implement', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
   const chosen = [];
   const hub = (claude = reading) => plain(hubView({ st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
@@ -822,7 +822,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
       const auto = Object.keys(AUTO).find((tail) => url.endsWith(tail));
       if (!refused && auto) saved.boardDefaults = { ...saved.boardDefaults, [AUTO[auto]]: auto === '/pull-issues' ? opts.body.get('value') : opts.body.get('value') === 'on' };
       else if (!refused && url.endsWith('-normal-priority')) saved[url.endsWith('/builders-normal-priority') ? 'buildersNormalPriority' : 'testsNormalPriority'] = opts.body.get('value') === 'normal';
-      else if (!refused) Object.assign(saved, url.endsWith('/land-tests') ?{ landTests: Number(opts.body.get('value')) } : url.endsWith('/test-minutes') ? { testMinutes: Number(opts.body.get('value')) } : url.endsWith('/tasks-in-progress') ? { tasksInProgress: Number(opts.body.get('value')) } : url.endsWith('/serves') ? { serves: Number(opts.body.get('value')) } : { [url.endsWith('/claude-model') ? 'claudeModel' : 'orchestratorModel']: opts.body.get('value') });
+      else if (!refused) Object.assign(saved, url.endsWith('/test-minutes') ? { testMinutes: Number(opts.body.get('value')) } : url.endsWith('/tasks-in-progress') ? { tasksInProgress: Number(opts.body.get('value')) } : url.endsWith('/serves') ? { serves: Number(opts.body.get('value')) } : { [url.endsWith('/claude-model') ? 'claudeModel' : 'orchestratorModel']: opts.body.get('value') });
       return { ok: !refused, json: async () => refused ? { error: 'claude-model takes opus, auto or sonnet' } : hub() };
     },
   });
@@ -912,10 +912,9 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
     await listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form, submitter: { name: 'value', value }, preventDefault() {} });
     return [posts.at(-1).url, posts.at(-1).opts.body.toString(), root.querySelector(`.capacity form[action="${action}"] output`).textContent];
   };
-  assert.deepEqual(root.querySelectorAll('.capacity output').map((o) => o.textContent), ['5', '10', '1', '15 min']);
+  assert.deepEqual(root.querySelectorAll('.capacity output').map((o) => o.textContent), ['5', '10', '15 min']);
   assert.deepEqual(await step('/_hub/settings/tasks-in-progress', '4'), ['/_hub/settings/tasks-in-progress', 'value=4', '4']);
   assert.deepEqual(await step('/_hub/settings/serves', '9'), ['/_hub/settings/serves', 'value=9', '9']);
-  assert.deepEqual(await step('/_hub/settings/land-tests', '2'), ['/_hub/settings/land-tests', 'value=2', '2']);
   assert.deepEqual(await step('/_hub/settings/test-minutes', '20'), ['/_hub/settings/test-minutes', 'value=20', '20 min']);
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
   assert.equal(root.querySelector('section.capacity').nextSibling, root.querySelector('section.priority'), 'Priority sits right below Capacity');
@@ -995,7 +994,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
   const five_hour = { used_percentage: 91, resets_at, state: 'live' };
   const choice = { pauseAt: 90, going: false };
   const gateNow = () => usageGate({ claude: { five_hour }, pauseAt: choice.pauseAt, keepGoing: choice.going ? { window: 'five_hour', until: resets_at } : undefined, machine: CALM_GATE.machine });
-  const data = () => ({ integrations: [], capacity: { tasksInProgress: 5, serves: 10, landTests: 1, testMinutes: 15 }, priority: { builders: { name: 'builders_priority', label: 'Builders', value: 'background', choices: [], description: '' }, testSuites: { name: 'tests_normal_priority', label: 'Test Suites', value: 'background', choices: [], description: '' } },boardDefaults: plain(hubView({ now: new Date(), st: status(new Date(), DEFAULTS), rows: [], sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0 } })).boardDefaults, pause: gateNow(), usage: { claude: { at: new Date().toISOString(), five_hour } }, hub: {}, groups: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false } });
+  const data = () => ({ integrations: [], capacity: { tasksInProgress: 5, serves: 10, testMinutes: 15 }, priority: { builders: { name: 'builders_priority', label: 'Builders', value: 'background', choices: [], description: '' }, testSuites: { name: 'tests_normal_priority', label: 'Test Suites', value: 'background', choices: [], description: '' } },boardDefaults: plain(hubView({ now: new Date(), st: status(new Date(), DEFAULTS), rows: [], sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0 } })).boardDefaults, pause: gateNow(), usage: { claude: { at: new Date().toISOString(), five_hour } }, hub: {}, groups: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false } });
   const context = vm.createContext({
     URLSearchParams, document, navigator: {}, FormData: class { *[Symbol.iterator]() {} },
     BoardNewTask: { markup: () => '', wire() {} }, BoardAttach: ATTACH, BoardDrafts: DRAFTS, BoardView: { page: (root, site, run) => run({ ...HUB_PAGE(),root, $: (s) => root.querySelector(s), toast: (text) => toasts.push(text), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }) },

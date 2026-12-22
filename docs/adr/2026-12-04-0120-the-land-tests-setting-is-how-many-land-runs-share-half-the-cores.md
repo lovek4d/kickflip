@@ -1,5 +1,7 @@
 # The land tests setting is how many land runs share half the cores
 
+Superseded by [one test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the setting, its turns above one and the split of the cores are gone.
+
 Amended by [every test run on the host waits in one line](2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md): a turn is a slot in the land queue's ordered test line, and `landTurn`'s lock is gone.
 
 Status: accepted (#1372, owner 12/04: "Split half the cores between them"). Amends [a land runs its tests one at a time and reaches fewer tests](2026-12-01-2334-a-land-runs-its-tests-one-at-a-time-and-reaches-fewer-tests.md) in its one-run-at-a-time point, and [the test runner caps concurrency to half the cores](2026-11-12-1600-the-test-runner-caps-concurrency-to-half-the-cores.md) in what a land's run takes.

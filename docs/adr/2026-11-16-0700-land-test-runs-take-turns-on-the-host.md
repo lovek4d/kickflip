@@ -1,5 +1,7 @@
 # Land test runs take turns on the host
 
+Amended by [one test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the `landTests` setting is gone, and one run is live at a time.
+
 Status: accepted (owner's answer t502-cap, "One at a time", 11/15)
 
 Amends [a merge tap waits its turn to land](2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md): only the

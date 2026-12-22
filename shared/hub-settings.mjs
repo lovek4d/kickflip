@@ -68,23 +68,6 @@ export function setInstall(value, home = os.homedir()) {
   updateSync((file) => ({ ...file, install: value }), home);
 }
 
-// docs/adr/2026-11-16-0700-land-test-runs-take-turns-on-the-host.md,
-// docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
-// Land test runs at once on the host: the hub's one number, 1 to 99, MAX_LAND_TESTS unless settings.json says otherwise.
-export const MAX_LAND_TESTS = 1;
-const validCount = (value) => Number.isInteger(value) && value >= 1 && value <= 99;
-export const readLandTests = (home = os.homedir()) => {
-  const stored = read(home).landTests;
-  return validCount(stored) ? stored : MAX_LAND_TESTS;
-};
-// Throws {status: 400} for a value that isn't a whole number from 1 to 99.
-export async function setLandTests(value, home = os.homedir()) {
-  const n = /^\d+$/.test(String(value)) ? Number(value) : value;
-  if (!validCount(n)) throw Object.assign(new Error('land-tests takes a whole number from 1 to 99'), { status: 400 });
-  await update((file) => ({ ...file, landTests: n }), home);
-  return n;
-}
-
 // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
 // Test time limit: the minutes a land's test run goes with no test finishing, or a board's test script runs at all,
 // before it is cut off (board/test-runs.mjs nodeTests, scriptTests), 5 to 240 in steps of 5, TEST_MINUTES unless
@@ -119,6 +102,8 @@ const normalPriority = (key, route) => ({
 });
 export const { read: readBuildersNormalPriority, set: setBuildersNormalPriority } = normalPriority('buildersNormalPriority', 'builders-normal-priority');
 export const { read: readTestsNormalPriority, set: setTestsNormalPriority } = normalPriority('testsNormalPriority', 'tests-normal-priority');
+
+const validCount = (value) => Number.isInteger(value) && value >= 1 && value <= 99;
 
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // Maximum tasks in progress: the cards In Progress at once across every board on the host, 1 to 99,

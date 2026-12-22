@@ -5,8 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, TEST_TURN, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
-import { setLandTests } from '../shared/hub-settings.mjs';
+import { HOST_BUSY, TEST_TURN, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { manualClock } from './manual-clock.mjs';
 import { until } from '../shared/test-helpers.mjs';
@@ -214,40 +213,6 @@ test('a suite run starts at most half the cores of test files at once, and at le
   assert.ok(testArgs(1000, ['a.test.mjs']).includes(`--test-concurrency=${testConcurrency()}`));
 });
 
-// docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
-test('land test runs sharing the host split the half of the cores one run takes, each at least one file at a time', () => {
-  const half = Math.max(2, Math.floor(os.availableParallelism() / 2));
-  assert.equal(testConcurrency(1), half);
-  assert.equal(testConcurrency(2), Math.max(1, Math.floor(half / 2)));
-  assert.equal(testConcurrency(99), Math.max(1, Math.floor(half / 99)));
-  assert.ok(testArgs(1000, ['a.test.mjs'], 1).includes('--test-concurrency=1'));
-});
-
-// A test that passes only when the runner that started it runs one file at a time.
-const ONE_AT_A_TIME = `import test from 'node:test';
-import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-test('one at a time', () => assert.match(execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(process.ppid)], { encoding: 'utf8' }), /--test-concurrency=1 /));
-`;
-
-test("a run's concurrency reaches the node runner, in a land's affected run and its rerun on the base", async (t) => {
-  const dir = home(t);
-  const repo = path.join(dir, 'repo');
-  fs.mkdirSync(repo);
-  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
-  git('init', '--quiet', '-b', 'main');
-  git('config', 'user.name', 'T');
-  git('config', 'user.email', 't@t');
-  git('commit', '--quiet', '--allow-empty', '-m', 'base');
-  git('switch', '--quiet', '-c', 'change');
-  fs.writeFileSync(path.join(repo, 'one.test.mjs'), ONE_AT_A_TIME);
-  git('add', '-A');
-  git('commit', '--quiet', '-m', 'change');
-  const run = await repoRun({ base: 'main', nodeRun: affectedRun('main', () => {}) })(repo, { concurrency: 1 });
-  assert.equal(run.ok, true, run.failures?.join('\n'));
-  assert.deepEqual((await failingOnBase(repo, 'change', ['one.test.mjs'], { concurrency: 1 })).failedFiles, []);
-});
-
 // docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md
 // A repo on main with a shared module and a test of it that leaves a mark once it runs, and a branch that edits the
 // module and adds its own test, failing or passing.
@@ -281,7 +246,7 @@ test("a land runs the test files its change adds or edits first, and stops there
   const { repo, mark } = ownFirstRepo(t, false);
   const said = [];
   const { lines, report } = recorder();
-  const run = await affectedRun('main', (l) => said.push(l))(repo, { report, concurrency: 1 });
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { report });
   assert.equal(run.ok, false);
   assert.deepEqual(run.failedFiles, ['own.test.mjs']);
   assert.deepEqual(run.touched, ['other.test.mjs', 'own.test.mjs']);
@@ -294,7 +259,7 @@ test('a passing own stage goes on to the other test files the change affects, an
   const { repo, mark } = ownFirstRepo(t, true);
   const said = [];
   const { lines, report } = recorder();
-  const run = await affectedRun('main', (l) => said.push(l))(repo, { report, concurrency: 1 });
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { report });
   assert.equal(run.ok, true, run.failures?.join('\n'));
   assert.deepEqual([run.pass, run.fail], [3, 0]);
   assert.deepEqual(run.touched, ['other.test.mjs', 'own.test.mjs']);
@@ -323,7 +288,7 @@ test("a land runs the repo's checks with the change's own tests first, and a fai
   const { repo, mark } = checksRepo(t, { checkPasses: false });
   const said = [];
   const { lines, report } = recorder();
-  const run = await affectedRun('main', (l) => said.push(l))(repo, { report, concurrency: 1 });
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { report });
   assert.equal(run.ok, false);
   assert.deepEqual(run.failedFiles, ['check.test.mjs']);
   assert.equal(fs.existsSync(mark), false);
@@ -336,7 +301,7 @@ test('a change with no tests of its own still runs the checks first', async (t) 
   execFileSync('git', ['-C', repo, 'rm', '--quiet', '--cached', 'own.test.mjs']);
   fs.rmSync(path.join(repo, 'own.test.mjs'));
   const said = [];
-  const run = await affectedRun('main', (l) => said.push(l))(repo, { concurrency: 1 });
+  const run = await affectedRun('main', (l) => said.push(l))(repo);
   assert.equal(run.ok, false);
   assert.equal(fs.existsSync(mark), false);
   assert.deepEqual(said, ["testing the repo's checks first, 1 test files"]);
@@ -344,7 +309,7 @@ test('a change with no tests of its own still runs the checks first', async (t) 
 
 test('passing checks and own tests go on to the other files', async (t) => {
   const { repo, mark } = checksRepo(t, { checkPasses: true });
-  const run = await affectedRun('main', () => {})(repo, { concurrency: 1 });
+  const run = await affectedRun('main', () => {})(repo);
   assert.equal(run.ok, true, run.failures?.join('\n'));
   assert.deepEqual([run.pass, run.fail], [4, 0]);
   assert.equal(fs.existsSync(mark), true);
@@ -352,7 +317,7 @@ test('passing checks and own tests go on to the other files', async (t) => {
 
 test("a check that fails on the base too is excused only after the other files have run", async (t) => {
   const { repo, mark } = checksRepo(t, { checkPasses: false });
-  const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
+  const onBaseRun = (files) => failingOnBase(repo, 'main', files);
   const passed = await passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun });
   assert.deepEqual(passed, { failingOnBase: ['check.test.mjs'] });
   assert.equal(fs.existsSync(mark), true);
@@ -362,7 +327,7 @@ test('after a check is excused, a failure among the other files still refuses', 
   const { repo } = checksRepo(t, { checkPasses: false });
   fs.writeFileSync(path.join(repo, 'shared.mjs'), 'export const n = 2;\nexport const broken = true;\n');
   fs.appendFileSync(path.join(repo, 'other.test.mjs'), "import * as all from './shared.mjs';\ntest('other three', () => { if (all.broken) throw new Error('broken'); });\n");
-  const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
+  const onBaseRun = (files) => failingOnBase(repo, 'main', files);
   await assert.rejects(passTests(repo, { say: () => {}, runTests: affectedRun('main', () => {}), outcome: 'nothing landed', onBaseRun }), /other three/);
 });
 
@@ -372,8 +337,8 @@ test("the first stage alone runs the checks and the change's own tests, and neve
     const { repo, mark } = checksRepo(t, { checkPasses });
     const said = [];
     const { lines, report } = recorder();
-    const onBaseRun = (files) => failingOnBase(repo, 'main', files, { concurrency: 1 });
-    const passed = await passTests(repo, { say: () => {}, runTests: checksRun('main', (l) => said.push(l)), outcome: 'nothing was handed back', report, onBaseRun, concurrency: 1 });
+    const onBaseRun = (files) => failingOnBase(repo, 'main', files);
+    const passed = await passTests(repo, { say: () => {}, runTests: checksRun('main', (l) => said.push(l)), outcome: 'nothing was handed back', report, onBaseRun });
     assert.deepEqual(passed, checkPasses ? undefined : { failingOnBase: ['check.test.mjs'] });
     assert.equal(fs.existsSync(mark), false);
     assert.deepEqual(said, ["testing the repo's checks and the change's own tests, 2 test files; the land runs the rest"]);
@@ -383,7 +348,7 @@ test("the first stage alone runs the checks and the change's own tests, and neve
 
 test('the first stage alone refuses on a failing test of the change', async (t) => {
   const { repo, mark } = ownFirstRepo(t, false);
-  const run = await checksRun('main', () => {})(repo, { concurrency: 1 });
+  const run = await checksRun('main', () => {})(repo);
   assert.deepEqual([run.ok, run.failedFiles, fs.existsSync(mark)], [false, ['own.test.mjs'], false]);
 });
 
@@ -414,7 +379,7 @@ test("a land running every test file passes over a nested package with no instal
   git('add', '-A');
   git('commit', '--quiet', '-m', 'change');
   const said = [];
-  const run = await affectedRun('main', (l) => said.push(l))(repo, { concurrency: 1 });
+  const run = await affectedRun('main', (l) => said.push(l))(repo);
   assert.equal(run.ok, true, run.failures?.join('\n'));
   assert.deepEqual(said, ["not testing app: its dependencies aren't installed in the worktree", 'testing every test file, as loose.mjs reaches no test']);
 });
@@ -558,7 +523,7 @@ test('a test run waits while the host reads busy, saying so on its line, and sta
 });
 
 // docs/adr/2026-12-01-2334-a-land-runs-its-tests-one-at-a-time-and-reaches-fewer-tests.md
-test("at the default setting one land runs its tests at a time: a second waits for the first's run to end, saying so once on its line", async (t) => {
+test("one land runs its tests at a time: a second waits for the first's run to end, saying so once on its line", async (t) => {
   home(t);
   const first = turnHeld('#1');
   await first.started;
@@ -571,40 +536,13 @@ test("at the default setting one land runs its tests at a time: a second waits f
   assert.equal(TEST_TURN, 'waiting: another land is running its tests');
 });
 
-// docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
-// A land's run that holds its turn until released; started resolves with what the turn handed it.
+// A land's run that holds its turn until released; started resolves once it holds the turn.
 function turnHeld(card) {
   let release, begin;
   const started = new Promise((r) => { begin = r; });
-  const done = testTurn(card, (turn) => new Promise((resolve) => { release = resolve; begin(turn); }), { onWait: () => assert.fail('a free turn is taken at once') });
+  const done = testTurn(card, () => new Promise((resolve) => { release = resolve; begin(); }), { onWait: () => assert.fail('a free turn is taken at once') });
   return { started, release: () => release(), done };
 }
-
-test('with the setting at two, two lands run their tests at once on split cores and a third waits for either to end', async (t) => {
-  const dir = home(t);
-  await setLandTests(2, dir);
-  const one = turnHeld('#1');
-  const two = turnHeld('#2');
-  for (const turn of [await one.started, await two.started]) assert.deepEqual(turn, { concurrency: testConcurrency(2) });
-  const steps = [];
-  // The second run, not the first, ends once the third waits.
-  await testTurn('#3', async () => { steps.push('ran'); }, { say: (l) => { steps.push(`said: ${l}`); two.release(); } });
-  assert.deepEqual(steps, [`said: ${TEST_TURN}`, 'ran']);
-  one.release();
-  await Promise.all([one.done, two.done]);
-});
-
-test("a land's run and its rerun on the base take its turn's concurrency; a run with no turn takes the runner's own", async (t) => {
-  const dir = home(t);
-  await setLandTests(2, dir);
-  const seen = [];
-  const failing = { ok: false, fail: 1, failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, touched: [], failures: ['x'] };
-  const runTests = async (_, { concurrency }) => { seen.push(concurrency); return failing; };
-  const onBaseRun = async (_, { concurrency }) => { seen.push(concurrency); return failing; };
-  await testTurn('#1', ({ concurrency }) => passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun, concurrency }));
-  await passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun });
-  assert.deepEqual(seen, [testConcurrency(2), testConcurrency(2), undefined, undefined]);
-});
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
 // Every process the run's test starts holds the write end of a FIFO open and writes its pid on it; the read end sees

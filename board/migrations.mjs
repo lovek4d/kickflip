@@ -53,6 +53,7 @@ export const MIGRATIONS = [
   { id: 'drop-auto-serve-default', scope: 'hub', run: () => dropAutoServeDefault() },
   { id: 'drop-auto-serve', scope: 'board', run: ({ site }) => dropAutoServe(site) },
   { id: 'drop-prompts', scope: 'hub', run: () => dropPrompts() },
+  { id: 'drop-land-tests', scope: 'hub', run: () => dropHubSetting('landTests') },
 ];
 
 // [A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)

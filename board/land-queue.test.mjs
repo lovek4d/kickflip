@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { queuedAsks, holdingLandLock } from './land-queue.mjs';
+import { queuedAsks, holdingLandLock, moveQueuedLand } from './land-queue.mjs';
 import { land, landInTurn } from './land.mjs';
 import { nodeTests, testTurn } from './test-runs.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
@@ -52,6 +52,36 @@ test('lands waiting on one another go in the order they asked', async (t) => {
   release();
   await Promise.all([hold, ...later]);
   assert.deepEqual(order, ['#2', '#3', '#4']);
+});
+
+test('a bump that arrives while a land says whom it waits for counts at once: the land reads the queue again before it watches a file', async (t) => {
+  home(t);
+  const order = [];
+  let release, holding;
+  const held = new Promise((r) => { holding = r; });
+  const hold = holdingLandLock('#1', () => new Promise((r) => { release = r; holding(); }));
+  await held;
+  let queued;
+  const waiting = new Promise((r) => { queued = r; });
+  const second = holdingLandLock('#2', async () => { order.push('#2'); }, { site: '/s', key: 'w/2', onWait: queued });
+  await waiting;
+  const steps = [];
+  const { watch } = fs;
+  t.mock.method(fs, 'watch', (file, ...rest) => {
+    if (path.basename(path.dirname(file)) === 'land.queue' && JSON.parse(fs.readFileSync(file, 'utf8')).card === '#3') steps.push('watches');
+    return watch(file, ...rest);
+  });
+  const third = holdingLandLock('#3', async () => { order.push('#3'); }, {
+    site: '/s', key: 'w/3',
+    onWait: (card) => {
+      steps.push(`waits for ${card}`);
+      if (card === '#1') release();
+      else moveQueuedLand('/s', 'w/3', '2026-11-16T10:00:00.000Z');
+    },
+  });
+  await Promise.all([hold, second, third]);
+  assert.deepEqual(steps.slice(0, 2), ['waits for the land ahead', 'waits for #1']);
+  assert.deepEqual(order, ['#3', '#2']);
 });
 
 test('a lock or queued ask left by a process that is gone is taken over', async (t) => {
@@ -143,13 +173,13 @@ test('a queued land rebases when its test turn starts and tests once, after the 
   const firstTesting = new Promise((resolve) => { release = resolve; });
   let firstStarted;
   const started = new Promise((resolve) => { firstStarted = resolve; });
-  const first = landInTurn(tree, { ...quiet, slots: 1, runTests: async () => { firstStarted(); await firstTesting; return { ok: true, pass: 1 }; } });
+  const first = landInTurn(tree, { ...quiet, runTests: async () => { firstStarted(); await firstTesting; return { ok: true, pass: 1 }; } });
   await started;
   const seenOnSecond = [];
   const secondRuns = [];
   let waiting;
   const waited = new Promise((resolve) => { waiting = resolve; });
-  const secondLand = landInTurn(second, { ...quiet, slots: 1, onTestWait: waiting, runTests: (cwd) => { secondRuns.push(cwd); seenOnSecond.push(fs.existsSync(path.join(cwd, 'b.txt'))); return { ok: true, pass: 1 }; } });
+  const secondLand = landInTurn(second, { ...quiet, onTestWait: waiting, runTests: (cwd) => { secondRuns.push(cwd); seenOnSecond.push(fs.existsSync(path.join(cwd, 'b.txt'))); return { ok: true, pass: 1 }; } });
   assert.equal(await waited, 'A1');
   assert.deepEqual(secondRuns, []);
   release();
@@ -211,7 +241,7 @@ test('a land that conflicts once its turn starts refuses, naming the files, and 
   await testTurn('#2', () => {}, { onWait: () => assert.fail('the turn is free') });
 });
 
-test('at one suite at a time a hand-back that asks during a land starts only once main has moved, and the land never waits on itself', async (t) => {
+test('a hand-back that asks during a land starts only once main has moved, and the land never waits on itself', async (t) => {
   const tree = scratch(home(t));
   let check;
   await landInTurn(tree, {

@@ -1,5 +1,7 @@
 # Models and land tests are hub settings only
 
+Superseded in part by [one test suite runs at a time on the host](2026-12-22-0555-one-test-suite-runs-at-a-time-on-the-host.md): the hub has no land tests setting either.
+
 Status: accepted (owner, T-688, 11/17: "Drop both model rows; move land tests to the hub")
 
 Supersedes [a board setting picks Opus or Sonnet for its orchestrator](2026-11-16-0945-a-board-setting-picks-opus-or-sonnet-for-its-orchestrator.md)

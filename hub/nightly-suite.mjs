@@ -41,7 +41,7 @@ const cardHref = (route, eventId) => `/${route}/#selectedCard=${encodeURICompone
 // run (board/test-runs.mjs repoRun with no base: its test script handed nothing, under the board's nightly minutes, else every
 // node test file), in its turn in the host's one test line, behind the lands (board/test-runs.mjs testTurn), with
 // KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases() waits out a busy host. → {night, runs}, or null when nothing was due
-export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = (dir, board) => testTurn('the nightly suite', (turn) => repoRun({ site: board.dir, suite: 'nightly', say: () => {} })(dir, { ...turn, env: { KICKFLIP_UPGRADE_TEST: '1' } }), { say: () => {}, site: board.dir, check: true }), eases = () => untilHostEases({ say: () => {} }) }) {
+export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = (dir, board) => testTurn('the nightly suite', () => repoRun({ site: board.dir, suite: 'nightly', say: () => {} })(dir, { env: { KICKFLIP_UPGRADE_TEST: '1' } }), { say: () => {}, site: board.dir, check: true }), eases = () => untilHostEases({ say: () => {} }) }) {
   if (!overnightOn('suite')) return null;
   const state = readJSON(suiteStateFile(), {});
   const night = suiteDue(now, settings, state);
