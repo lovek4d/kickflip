@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { queuedAsks, holdingLandLock, moveQueuedLand } from './land-queue.mjs';
-import { land, landInTurn } from './land.mjs';
+import { landInTurn } from './land.mjs';
 import { nodeTests, testTurn } from './test-runs.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { landingAlone } from './land-marker.mjs';
@@ -158,8 +158,7 @@ test("a land whose main gains a failing test's fix while its tests run still fin
     return tests;
   };
   const found = [];
-  const opts = { ...quiet, hold: true, bumped: true, runTests, found: (files) => { found.push(files); } };
-  await land(tree, opts);
+  await landInTurn(tree, { ...quiet, hold: true, runTests, found: (files) => { found.push(files); } });
   assert.deepEqual(found, [['bad.test.mjs']]);
 });
 

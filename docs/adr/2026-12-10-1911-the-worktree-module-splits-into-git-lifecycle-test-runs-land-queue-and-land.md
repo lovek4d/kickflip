@@ -18,15 +18,14 @@ It splits by concept instead, each module with its own callers:
 - `board/land-queue.mjs`: the host's land lock, land queue and test slots: `holdingLandLock`, `holdingTestSlot`,
   `queuedAsks`, `moveQueuedLand`, `landQueue`, `landLock`, `clearStoppedAsks`, `untilGone`, `alive`, `kickflipDir`. It
   needs only the file system and the hub's turns.
-- `board/land.mjs`: a land itself: `landInTurn`, `land`, `markTested`, `testedAsIs`, and the squash, upstream merge,
+- `board/land.mjs`: a land itself: `landInTurn`, `markTested`, `testedAsIs`, and the squash, upstream merge,
   prepare and fast-forward steps.
 
 Only `land.mjs` imports the other three; none of them imports it, and none imports another but `git.mjs`. Callers
 import from the module that holds what they use, with no re-export from `worktree.mjs`.
 
 `testedRef` stays with the lifecycle, though only lands mark and read the tested ref: `removeClosedWorktree` deletes
-it with the branch, and `land()` calls `removeClosedWorktree`, so putting `testedRef` in `land.mjs` would make
-`worktree.mjs` and `land.mjs` import each other.
+it with the branch, so putting `testedRef` in `land.mjs` would make `worktree.mjs` import it.
 
 `worktree.mjs` and `test-runs.mjs` each keep a local `lives` pid check, as `land-queue.mjs` exports `alive`; neither
 imports the queue for one line.

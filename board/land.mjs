@@ -9,7 +9,7 @@ import { moveFolder, withFolder } from '../hub/base-worktree.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { git } from './git.mjs';
 import { resetCeilings } from './ceilings.mjs';
-import { removeClosedWorktree, testedRef } from './worktree.mjs';
+import { testedRef } from './worktree.mjs';
 import { failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
 import { holdingLandLock } from './land-queue.mjs';
 
@@ -274,15 +274,6 @@ export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWai
       await tries.waits();
     }
   }, { say, report, onWait: onTestWait, onTurn: onTestTurn, asked, ...queue });
-}
-
-// The land as one step with its cleanup, for a caller that holds the land lock already.
-export async function land(tree, { hold = false, ...opts } = {}) {
-  const prepared = prepareLand(tree, opts);
-  await testPrepared(tree, prepared, opts);
-  if (hold) return;
-  if (!await landPrepared(tree, prepared.head, opts)) fail(`${tree.base} moved while ${tree.branch} was tested; land again`);
-  await removeClosedWorktree(tree, tree);
 }
 
 // Under the land lock: fast-forwards base to tested, the commit testPrepared tested, unless an earlier land did, and the
