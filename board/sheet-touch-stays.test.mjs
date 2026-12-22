@@ -64,12 +64,14 @@ async function onPhone(text, fn) {
 }
 // The middle of an element, near its top for a tall one.
 const centreOf = async (ev, selector) => JSON.parse(await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 20) }); })()`));
-// One finger down at (x, y), moving by dy in steps, and up.
+// One finger down at (x, y), moving by dy in steps, held still, and up. The events carry their own times, so a busy host
+// cannot space them unevenly, and the hold leaves Chrome no speed to coast on: coasting can run a scroll backwards.
 async function drag(tab, { x, y }, dy) {
-  const touch = (at) => [{ x, y: at, id: 1 }];
-  await tab.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(y) });
-  for (let i = 1; i <= 8; i++) await tab.cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(y + (dy * i) / 8) });
-  await tab.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const start = Date.now() / 1000;
+  const send = (type, ms, ...at) => tab.cdp('Input.dispatchTouchEvent', { type, timestamp: start + ms / 1000, touchPoints: at.map((point) => ({ x, y: point, id: 1 })) });
+  await send('touchStart', 0, y);
+  for (let i = 1; i <= 8; i++) await send('touchMove', i * 16, y + (dy * i) / 8);
+  await send('touchEnd', 8 * 16 + 100);
 }
 const BOARD_TOP = 'document.documentElement.scrollTop';
 
