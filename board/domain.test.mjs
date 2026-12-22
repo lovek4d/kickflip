@@ -3716,8 +3716,8 @@ test('tapPlan writes a Block, Unblock, Done, Reopen or Cancel before its event, 
 
 test("tapPlan lands a held card's Merge with the owner's line, merges any other card's PR, and starts a Build, each with no event", () => {
   assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: { branch: 'T-1', at: 'x', base: 'main' } }), 'card-merge', { key: 'w/A1' }), [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }]);
-  assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: null }), 'card-merge', { key: 'w/A1' }), [{ do: 'merge', held: false }]);
-  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A9' }), [{ do: 'merge', held: false }]);
+  assert.deepEqual(tapPlan(tapCard({ lane: 'review', mergeReady: null }), 'card-merge', { key: 'w/A1' }), [{ do: 'line', command: 'merge' }, { do: 'merge', held: false }]);
+  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A9' }), [{ do: 'line', command: 'merge' }, { do: 'merge', held: false }]);
   assert.deepEqual(tapPlan(tapCard({ phase: 'ready' }), 'card-build', { key: 'w/A1' }), [{ do: 'build' }]);
 });
 

@@ -37,8 +37,9 @@ test("a card with manual steps shows Merge beside its steps once its PR could me
 });
 
 test('a Merge anyway tap is a merge effect that carries anyway; a plain Merge carries none', () => {
-  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A1', anyway: true }), [{ do: 'merge', held: false, anyway: true }]);
-  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A1' }), [{ do: 'merge', held: false }]);
+  const line = { do: 'line', command: 'merge' };
+  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A1', anyway: true }), [line, { do: 'merge', held: false, anyway: true }]);
+  assert.deepEqual(tapPlan(undefined, 'card-merge', { key: 'w/A1' }), [line, { do: 'merge', held: false }]);
 });
 
 test("a Merge tap refused only for commits after the approval or manual steps marks its refusal for Merge anyway, whose tap merges and says so in the thread; a failing check refuses both", async (t) => {

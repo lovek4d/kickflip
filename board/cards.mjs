@@ -807,7 +807,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine, by }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, sendId, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine, by }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -1118,7 +1118,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // A message line keeps the words' placeholders with their refs; a command line and the notes get them written out.
   if (ask) await appendMessage(site, key, { text: said, refs });
   if (lastLine && site) {
-    if (command) await appendCommand(site, key, { command, text: lastLine.text && fillRefs(lastLine.text, refs), who });
+    if (command) await appendCommand(site, key, { command, text: lastLine.text && fillRefs(lastLine.text, refs), who, sendId });
     else if (lastLine.status) await appendStatus(site, key, ...lastLine.status);
     else await appendMessage(site, key, { text: lastLine.text, refs });
   }
@@ -1392,11 +1392,10 @@ export function archiveTag(site, name, archived) {
 
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),
 // or a row's pick or × (row-taps.mjs, and card-block {key, dep or until, on}), recorded in the item file with a thread
-// line; a Done closes the card as any close does
+// line; a Done closes as any close does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
-// blocking the card ends its block (blockEnded), unless blockEnds is false: the owner's Start, whose build is what the
-// block held. A Reopen reopens the card's ticket too, ctx its calls. → the item set result, or null when there is nothing
-// to write.
+// blocking it ends its block (blockEnded), unless blockEnds is false: the owner's Start, whose build the
+// block held. A Reopen reopens its ticket, ctx its calls. → the item set result, or null with nothing to write.
 export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: boolean, run?: Function, linearFetch?: Function}} */ { blockEnds = true, ...ctx } = {}) {
   const key = String(data?.key || '');
   if (kind === 'tag-archive') {
@@ -1412,24 +1411,25 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   if (kind === 'card-block') return blockItem(site, key, { dep: data.dep, until: data.until, on: Boolean(data.on), sendId: data.sendId });
   const { file: slug, id } = parseKey(key);
   const { source, itemFile } = await loadItemFile(site, slug);
-  // The owner's line, so it answers none of their messages that wait on Claude.
+  // The owner's line, so it answers none of their messages waiting on Claude.
   // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: each tap's line is its status line.
-  const said = { text: COMMANDS.done, who: 'love', command: 'done' };
+  const { sendId } = data;
+  const said = { text: COMMANDS.done, who: 'love', command: 'done', sendId };
   const item = itemFile.items.find((it) => it.id === id) || fail(`item file "${slug}" has no item "${id}"`);
   // docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md: a Done card's
-  // Reopen moves it back to In Review, for more discussion on that work; a card not in Done has nothing to reopen.
+  // Reopen moves it back to In Review, for more discussion; one not in Done has nothing to reopen.
   if (kind === 'card-reopen') {
     if (item.lane !== 'done') return null;
-    await appendCommand(site, key, { who: 'love', command: 'reopened' });
+    await appendCommand(site, key, { who: 'love', command: 'reopened', sendId });
     const moved = await moveCard(site, key, 'review', 'you reopened it');
     await reopenCardTicket(site, key, ctx);
     return moved;
   }
-  // A staged or ready Todo card's Cancel takes it back to its conversation, its Start owed again, its ticket kept;
-  // any other card has nothing to cancel.
+  // A staged or ready card's Cancel takes it back to its conversation, its Start owed again, its ticket kept;
+  // any other has nothing to cancel.
   if (kind === 'card-cancel') {
     if (item.lane !== 'todo' || !['staging', 'ready'].includes(item.phase)) return null;
-    await appendCommand(site, key, { who: 'love', command: 'cancelled' });
+    await appendCommand(site, key, { who: 'love', command: 'cancelled', sendId });
     delete item.staged_at;
     delete item.ready_at;
     item.phase = conversation(item);
@@ -1437,7 +1437,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     await writeJSON(source.file, itemFile);
     return item.phase;
   }
-  // A Done card waiting on its owner step, its release or its Next closes on the owner's Done; any other has nothing
+  // A Done card waiting on its owner step, its release or its Next closes on the owner's Done; others have nothing
   // to write.
   const stillOpen = kind === 'card-done' && Boolean(item.owner_step || item.release || nextLeft(item));
   if (!stillOpen && item.lane === 'done') return null;
@@ -1449,17 +1449,17 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   // A block pauses the card's running build at its next stopping point, and stops its other agents, a landing build's
   // included, so their records close: an open record with an exited process is relaunched
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its pause keeps the cause
-  // held, the key builder records already carry (domain.mjs PAUSE_CLEARS).
+  // held, the key builder records carry (domain.mjs PAUSE_CLEARS).
   if (data.hold) {
     if (!(await isLanding(site, key))) await requestPause(site, key, { cause: 'held', words: 'blocked' });
     await closeBuilders(source.dir, id, false, { held: true });
   }
   if (data.hold) {
-    await appendCommand(site, key, { text: COMMANDS.hold + (until ? ` until ${timeWords(until)}` : ''), who: 'love', command: 'hold' });
+    await appendCommand(site, key, { text: COMMANDS.hold + (until ? ` until ${timeWords(until)}` : ''), who: 'love', command: 'hold', sendId });
     return 'held';
   }
   const ts = new Date().toISOString();
-  await appendCommand(site, key, { who: 'love', command: 'resume', ts });
+  await appendCommand(site, key, { who: 'love', command: 'resume', ts, sendId });
   if (blockEnds && wasHeld && !(await shownCard(site, key)).blocked) await blockEnded(site, key, ts);
   return 'resumed';
 }

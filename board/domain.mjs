@@ -2139,24 +2139,23 @@ function moveWhy(i, to) {
 export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in progress', review: 'in review', done: 'done' };
 // The taps that move a card, each carrying the version of the card the page drew it from.
 const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
-// The event kinds tapPlan decides.
 export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
 
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
 // What the owner's tap of kind, with its event's data body, does to card (the built card its key names, or undefined
 // for none): {refuse: {status, words}}, which changes nothing, or the effects to run in order (server.mjs applyTap):
-//   {do: 'event'}                    the tap's event is recorded here; a plan without one records none
+//   {do: 'event'}                    the tap's event is recorded here; without one, none is
 //   {do: 'clearStall'}, {do: 'clearOwnerWait'}
 //   {do: 'stage', as}                staged as is (a bare Start), as a Start, or again after a Reply (reply);
 //                                    a Start stops the planners it ends
 //   {do: 'record', nothing, stops}   the tap written to the item file (cards.mjs recordOwnerTap); one with nothing to
 //                                    write refuses with nothing; stops: the agents the write closed are stopped
 //   {do: 'resume'}                   the run a Block stopped starts again
-//   {do: 'merge', held}              a held card's Merge starts its land; any other merges the PR
-//   {do: 'build'}                    a Build starts the card's build, whose launch is the tap's answer
+//   {do: 'merge', held}              a held Merge starts its land; any other merges the PR
+//   {do: 'build'}                    the card's build starts; its launch is the tap's answer
 //   {do: 'plan', kind, ask}          the card owes kind's brief, answering ask
 //   {do: 'skill', ask}               the card owes the run of ask's skill (skills.mjs oweSkill)
-//   {do: 'settle'}                   the question the request came from resolves, noted with it (questions.mjs settleRequested)
+//   {do: 'settle'}                   the request's question resolves, noted with it (questions.mjs settleRequested)
 //   {do: 'moveLand', first}          the card's queued lands move to the front, or back
 //   {do: 'line', command}            the owner's line for a tap that writes none of its own (COMMANDS[command]), with its sendId
 // cards: a Map of each card's key to {ref}, for the other task a tap names (keyRef).
@@ -2178,6 +2177,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     }
   }
   const event = { do: 'event' };
+  const line = (command) => ({ do: 'line', command });
   if (kind === 'item-message') {
     if (card?.kind !== 'work') return [event];
     // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md: a message on a card the
@@ -2209,12 +2209,12 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   if (kind === 'card-reopen') return [{ do: 'record', nothing: `${ref} isn’t in Done, so there is nothing to reopen.`, stops: false }, event];
   if (kind === 'card-cancel') return [{ do: 'record', nothing: `${ref} isn’t staged or ready, so there is no Start to cancel.`, stops: false }, event];
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
-  // a Merge records no event, so no session wakes.
-  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
+  // a Merge records no event, so no session wakes. Its line precedes a PR's slow merge.
+  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line('merge')] : [line('merge'), { do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
   // docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md
   if (kind === 'card-build') return [{ do: 'build' }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
-  if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand', first: kind === 'card-bump' }, { do: 'line', command: kind === 'card-bump' ? 'bumped' : 'unbumped' }];
+  if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand', first: kind === 'card-bump' }, line(kind === 'card-bump' ? 'bumped' : 'unbumped')];
   if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](ref, body, (other) => keyRef(other, cards)), stops: false }];
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
   // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the

@@ -51,10 +51,16 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: GitHub's limit refusing a read or the merge
   // goes in the card's thread with its reset.
   const limited = (until) => appendStatus(site, key, 'gh-limited', { what: 'Not merged', words: limitWords(until) });
+  // A failure after the tap's "Merge requested" line says why in the thread, as the page may have stopped waiting for
+  // the answer; one GitHub's limit refused has its line already.
+  const failed = async (why, until) => {
+    if (until) await limited(until);
+    else if (tapped) await appendStatus(site, key, 'merge-refused', { why });
+    fail(why);
+  };
   let fetched;
   try { fetched = await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, since: undefined, comments: false }))); } catch (e) {
-    if (e.limited) await limited(e.limited);
-    fail(e.message);
+    await failed(e.message, e.limited);
   }
   const states = fetched.map(({ view }) => view);
   if (allLanded(states)) {
@@ -104,11 +110,10 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
   const sources = [];
   for (const p of open) {
     const viewed = await gh(['pr', 'view', String(p.number), '--repo', p.repo, '--json', 'title,body,commits']);
-    if (viewed.limited) await limited(viewed.limited);
-    if (viewed.status !== 0) fail(`gh pr view ${prNames([p], repo)} failed: ${viewed.stderr.trim().split('\n')[0] || `gh exited ${viewed.status}`}`);
+    if (viewed.status !== 0) await failed(`gh pr view ${prNames([p], repo)} failed: ${viewed.stderr.trim().split('\n')[0] || `gh exited ${viewed.status}`}`, viewed.limited);
     const source = JSON.parse(viewed.stdout);
     const fault = subjectFault(source.title);
-    if (fault) fail(`PR ${prNames([p], repo)}'s title "${source.title}" ${fault}; retitle it with gh pr edit ${p.number} --repo ${p.repo} --title "<type>(<scope>): <summary>" and merge again`);
+    if (fault) await failed(`PR ${prNames([p], repo)}'s title "${source.title}" ${fault}; retitle it with gh pr edit ${p.number} --repo ${p.repo} --title "<type>(<scope>): <summary>" and merge again`);
     sources.push(source);
   }
   const done = [];
@@ -117,8 +122,7 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped, a
     const { title, body, commits } = sources[n];
     const message = ['--subject', withTicket(title, ticket), '--body', squashBody(refs, body, commits)];
     const merged = await gh(['pr', 'merge', String(p.number), '--repo', p.repo, '--squash', ...message], { timeout: 120_000 });
-    if (merged.limited) await limited(merged.limited);
-    if (merged.status !== 0) fail(`gh pr merge ${prNames([p], repo)} failed: ${merged.stderr.trim().split('\n')[0] || `gh exited ${merged.status}`}${done.length ? ` (merged ${prNames(done, repo)} before it)` : ''}`);
+    if (merged.status !== 0) await failed(`gh pr merge ${prNames([p], repo)} failed: ${merged.stderr.trim().split('\n')[0] || `gh exited ${merged.status}`}${done.length ? ` (merged ${prNames(done, repo)} before it)` : ''}`, merged.limited);
     done.push(p);
   }
   // The merge is the board's status line, then the owner's words on the manual steps and what a Merge anyway tap merged

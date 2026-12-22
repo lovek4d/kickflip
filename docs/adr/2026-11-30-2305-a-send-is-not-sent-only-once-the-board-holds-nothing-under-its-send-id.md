@@ -11,6 +11,8 @@ Under host load the board's answer came after the page's 15 s limit, so the page
 - **A send verifies before it reads not sent.** `ui.js` `sendWithin(send, held)` takes a check (`heldAt(url)`). When the send times out or its connection drops, it asks the check, within 15 s too, before it rejects: a send the board holds resolves as sent; one it doesn't, or a check that fails, rejects as before. The reply box's outbox (`app-threads.js`), the questions sheet (`app-questions-sheet.js`) and the hub's New task box (`view-hub.js`) pass it. A refusal the board answered is its word, and asks nothing.
 - **A failed entry clears once the board shows it.** The check can run before a loaded board writes the send, and a page may be closed when it would have run. So a failed outbox entry whose send id a loaded or patched thread holds leaves the outbox (`app-threads.js` `heldSends`), its card's not sent with it, and the card's later sends go. A failed answer set clears the same way (`app-questions-sheet.js` `held`), a failed New task once the board lists its ask under the send id (`heldAsks`), and a hub New task once the hub lists it as routed.
 
+What a slow tap records, and when: [A slow tap is recorded under its sendId before its work starts](2026-12-22-1232-a-slow-tap-is-recorded-before-its-work-starts.md).
+
 Considered:
 - a longer send limit: a slow board still loses the race at any limit, and a phone that slept mid-request would read sending… longer;
 - the check alone, with no reconcile: the board can write the send after the check answered, which is when the owner saw it stuck;
