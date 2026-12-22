@@ -10,6 +10,7 @@ import { planPath } from './questions.mjs';
 import { itemSources, readJSON, writeJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
 import { holderOf } from './shared-ticket.mjs';
+import { ticketPlace } from './lane-of.mjs';
 import { appendStatus, boardSource, boardTasks, loadItem } from './cards.mjs';
 
 const NO_SOURCE = 'this board has no ticket source, so its tasks get no tickets; pick GitHub issues or Linear in Board settings first';
@@ -27,7 +28,7 @@ export async function assignTicket(site, itemFile, item, ticket, options, source
     // A made ticket's body leaves the board, so the notes' task keys go as their external forms (cites.mjs renderCites).
     if (ticket === undefined && site) body = renderCites((await boardTasks(site)).tasks, body);
     const part = ticket === undefined ? item.ticket ?? (item.split && item.parent ? (await loadItem(site, item.parent)).item.ticket : undefined) : undefined;
-    const r = await resolveTicket(tickets, { ticket, title: item.title, body, repo: boardRepoOf(site, itemFile), parent: ticketIn(tickets, part) ? part : undefined }, options);
+    const r = await resolveTicket(tickets, { ticket, title: item.title, body, repo: boardRepoOf(site, itemFile), parent: ticketIn(tickets, part) ? part : undefined, place: ticketPlace(item) ?? undefined }, options);
     const holder = site && await holderOf(site, { file: source.file, id: item.id }, r.ticket);
     if (holder) fail(`${r.ticket} is ${holder}'s ticket, and a ticket is one task's: a split's slice gets its own when it goes ready, or pass --new-ticket`);
     item.ticket = r.ticket;
@@ -71,14 +72,14 @@ export async function reopenCardTicket(site, key, ctx, target = 'reopen') {
 }
 
 // One retry of the card's failed ticket move, with no new line while it fails again: a card no longer where the move
-// wanted it (a Done ticket's card reopened, a reopened ticket's card Done) has it dropped. → true when the move went
-// through.
+// wanted it (a Done ticket's card reopened, a reopened ticket's card Done, a Todo ticket's card back in Backlog) has it
+// dropped. → true when the move went through.
 export async function retryTicketMove(site, key, ctx = {}) {
   const { item } = await loadItem(site, key);
   const target = /** @type {string | undefined} */ (item.ticket_retry);
   if (!target) return false;
   const done = item.lane === 'done';
-  if ((['done', 'wontdo'].includes(target) && !done) || (REOPENS.includes(target) && done)) { await keepTicketRetry(site, key, null); return false; }
+  if ((['done', 'wontdo'].includes(target) && !done) || (REOPENS.includes(target) && done) || (target === 'todo' && ticketPlace(item) !== 'todo')) { await keepTicketRetry(site, key, null); return false; }
   const moved = await tryTicketMove(site, key, target, ctx);
   if (moved?.kind === 'ticket-failed') return false;
   await keepTicketRetry(site, key, null);

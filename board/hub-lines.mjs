@@ -151,6 +151,9 @@ export const HUB_LINES = {
   'ticket-assigned': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Assigned ${ticket} to you on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   'ticket-moved': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state, assigned }) => fit(assigned ? `Assigned ${ticket} to you and moved it to ` : `Moved ${ticket} to `, state, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', assigned: true } },
   'ticket-left': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Left ${ticket} as it is on ${SOURCES[source]}: assigned to someone else`, longest: { ticket: TICKET, source: 'linear' } },
+  // [A Linear ticket and its task follow each other between Backlog and Todo](../docs/adr/2026-12-22-0510-a-linear-ticket-and-its-task-follow-each-other-between-backlog-and-todo.md):
+  // the task's move to where its ticket was put in Linear (tickets/ticket-phase.mjs), state being the Linear state's name.
+  'ticket-placed': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state, backlog }) => fit(`Moved to ${backlog ? 'Backlog' : 'Discussing'}: ${ticket} is in `, state, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-12-08-0500-a-board-files-a-ticket-in-another-boards-project-or-repo.md: on the filing task's thread,
   // the ticket it filed in another board's project or repo (asks.mjs fileTicketFor), as its ref.
   'ticket-filed': { tone: 'blue', mark: MOVE, text: ({ ticket, source, route }) => fit('Filed ', ticket, ` on ${SOURCES[source]} for /${route}`), longest: { ticket: TICKET, source: 'linear', route: 'a-long-board-route-name' } },

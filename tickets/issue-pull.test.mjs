@@ -184,9 +184,21 @@ async function linearPull(t) {
   return { world, linear, open, board };
 }
 
+test('a pulled Linear issue in Todo lands in Discussing, and one in any other state in Backlog', async (t) => {
+  const { world, open, board: make } = await linearPull(t);
+  world.teams[0].states.push({ id: 's-back', name: 'Icebox', type: 'backlog', position: 0 });
+  open('ENG-5', { state: 's-back' });
+  open('ENG-6', { state: 's-todo' });
+  open('ENG-7', { state: 's-prog' });
+  const board = make('lin-land', { pull_issues: 'all' });
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual(board.items().map((i) => [i.id, i.phase]).sort(), [['ENG-5', 'backlog'], ['ENG-6', 'discussing'], ['ENG-7', 'backlog']]);
+});
+
 test('a Linear board files an unnamed open issue of its project once, in Backlog, and wakes the orchestrator', async (t) => {
   const { world, open, board: make } = await linearPull(t);
-  open('ENG-5', { title: 'Crash on start', createdAt: '2026-11-21T10:00:00Z', creator: 'Ann' });
+  world.teams[0].states.push({ id: 's-back', name: 'Backlog', type: 'backlog', position: 0 });
+  open('ENG-5', { title: 'Crash on start', createdAt: '2026-11-21T10:00:00Z', creator: 'Ann', state: 's-back' });
   open('ENG-4', { title: 'Already a task' });
   open('ENG-3', { state: 's-done' });
   open('ENG-2', { project: 'proj-other' });

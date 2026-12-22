@@ -109,9 +109,10 @@ export function fakeLinear(world) {
       return ok({ projectCreate: { success: true, project } });
     }
     if (query.includes('issueCreate')) {
-      const team = teamOf((t) => t.id === variables.input.teamId);
+      const { input } = /** @type {any} */ (variables);
+      const team = teamOf((t) => t.id === input.teamId);
       const identifier = `${team.key}-${++next}`;
-      world.issues[identifier] = { team: team.key, assignee: variables.input.assigneeId ?? null, state: team.states[0].id, input: variables.input };
+      world.issues[identifier] = { team: team.key, assignee: input.assigneeId ?? null, state: input.stateId ?? team.states[0].id, input };
       return ok({ issueCreate: { success: true, issue: { identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}` } } });
     }
     if (query.includes('commentCreate') && variables.input.projectId) {
@@ -196,12 +197,17 @@ export function fakeLinear(world) {
       const from = variables.after ? Number(variables.after) : 0;
       return ok({ issues: { nodes: nodes.slice(from, from + first), pageInfo: { hasNextPage: from + first < nodes.length, endCursor: String(from + first) } } });
     }
+    if (query.includes('issues(first: $count')) {
+      const { filter, count } = /** @type {any} */ (variables);
+      const asked = filter.or.map((m) => `${m.team.key.eq}-${m.number.eq}`).filter((id) => world.issues[id]);
+      return ok({ issues: { nodes: asked.slice(0, count).map((identifier) => ({ identifier, state: stateOf(teamOf((t) => t.key === world.issues[identifier].team), world.issues[identifier].state) })) } });
+    }
     if (query.includes('issues(first')) {
       const open = (i) => !['completed', 'canceled'].includes(stateOf(teamOf((t) => t.key === i.team), i.state).type);
       const nodes = Object.entries(world.issues)
         .filter(([, i]) => i.team === variables.team && i.project === variables.project && open(i))
         .sort(([, a], [, b]) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt || '2026-11-20T10:00:00Z', state: { name: stateOf(teamOf((t) => t.key === i.team), i.state).name }, assignee: i.assignee ? { id: i.assignee } : null, creator: { name: i.creator || 'Reporter' } }));
+        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt || '2026-11-20T10:00:00Z', state: stateOf(teamOf((t) => t.key === i.team), i.state), assignee: i.assignee ? { id: i.assignee } : null, creator: { name: i.creator || 'Reporter' } }));
       return ok({ issues: { nodes: nodes.slice(0, 100), pageInfo: { hasNextPage: nodes.length > 100 } } });
     }
     const shape = (t) => ({ id: t.id, key: t.key, name: t.name, states: { nodes: t.states }, projects: { nodes: t.projects } });

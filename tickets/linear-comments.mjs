@@ -28,20 +28,22 @@ import { appendMessage, threadEntries } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, markLinearHeard, markLinearPosted, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
 import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
+import { followTickets } from './ticket-phase.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
 import { ticketRef } from '../shared/refs.mjs';
 
 const signed = (text) => withSignature(text, githubSignOffLine());
 
-// board's open tasks on its Linear project's issues: [{key, ticket}], none for a board not on Linear.
+// board's open tasks on its Linear project's issues: [{key, ticket, item}], none for a board not on Linear.
 function linearTasks(board) {
   const project = linearProject(board);
   return project ? openIssueTasks(board, { source: 'linear', team: project.team }) : [];
 }
 
 // One beat of the hub's Linear comment poll over boards and subscribed sessions, while Hub's key works: hears the
-// comments, then the subscribed projects' new tickets and the subscribed tickets' and projects' changes, then posts each board's queued replies and, with Mirror Linear
-// issues on, its tasks' new thread lines. failed takes what couldn't be read or written.
+// comments, then the subscribed projects' new tickets and the subscribed tickets' and projects' changes, brings each
+// board's tasks and their tickets together between Backlog and Todo (ticket-phase.mjs), then posts each board's queued
+// replies and, with Mirror Linear issues on, its tasks' new thread lines. failed takes what couldn't be read or written.
 export async function pollLinearComments(boards, failed, now = new Date().toISOString()) {
   if (!linearWorks()) {
     for (const board of boards) await sendLinearReplies(board, failed, now);
@@ -55,6 +57,7 @@ export async function pollLinearComments(boards, failed, now = new Date().toISOS
   }
   await hearComments(linear, [...boardHearings, ...subscriberHearings()], failed);
   await hearTicketNews(linear, failed);
+  await followTickets(linear, boards.map((board) => ({ board, tasks: linearTasks(board) })), failed);
   for (const board of boards) {
     await sendLinearReplies(board, failed, now);
     await mirrorThreads(board, failed, now);

@@ -59,6 +59,8 @@ test('each ticket line names the source its ticket is in, GitHub or Linear, and 
   assert.equal(hubText('ticket-moved', { ...linear, state: 'In Progress' }), 'Moved ENG-12 to In Progress on Linear');
   assert.equal(hubText('ticket-moved', { ...linear, state: 'In Progress', assigned: true }), 'Assigned ENG-12 to you and moved it to In Progress on Linear');
   assert.equal(hubText('ticket-left', github), 'Left o/r#1243 as it is on GitHub: assigned to someone else');
+  assert.equal(hubText('ticket-placed', { ...linear, state: 'Icebox', backlog: true }), 'Moved to Backlog: ENG-12 is in Icebox on Linear');
+  assert.equal(hubText('ticket-placed', { ...linear, state: 'Todo', backlog: false }), 'Moved to Discussing: ENG-12 is in Todo on Linear');
   assert.equal(hubText('ticket-commented', github), 'Commented on o/r#1243 on GitHub');
   assert.equal(hubText('ticket-closed', github), 'Closed o/r#1243 on GitHub');
   assert.equal(hubText('ticket-closed', { ...linear, state: 'Done' }), 'Closed ENG-12: moved to Done on Linear');

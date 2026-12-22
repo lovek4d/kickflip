@@ -22,6 +22,8 @@ const endpoint = () => process.env.KICKFLIP_LINEAR_URL || 'https://api.linear.ap
 export const NEWS_ISSUES = 50;
 export const NEWS_HISTORY = 10;
 export const NEWS_HISTORY_READS = 20;
+// issuePlaces's issues a query.
+const ISSUES_READ = 100;
 const HISTORY_FIELDS = 'nodes { id createdAt actor { name } fromState { name } toState { id name } fromAssignee { name } toAssignee { id name } fromTitle toTitle } pageInfo { hasNextPage endCursor }';
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md): an edit of
 // ours is noted as the history entry it made, the field it set and the id of the value it set. Linear groups nearby edits
@@ -106,24 +108,37 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       return { ...d.projectCreate.project, team: t.key };
     },
     // project is the source's project, by id or name; assignee a user id the issue is assigned to; parent the TEAM-n it
-    // is a sub-issue of. The issue goes under an id made here and noted as ours first, as a comment does (postComment).
+    // is a sub-issue of; place where it starts, backlog or todo, else in the team's default state. The issue goes under
+    // an id made here and noted as ours first, as a comment does (postComment).
     // → {identifier, url}
-    async createIssue({ team: teamKey, project, title, description, assignee, parent }) {
+    async createIssue({ team: teamKey, project, title, description, assignee, parent, place = undefined }) {
       const t = await team(teamKey);
+      const state = place && stateFor(t.states.nodes, place);
       const parentId = parent && (await call('query($id: String!) { issue(id: $id) { id } }', { id: parent })).issue.id;
       const id = crypto.randomUUID();
-      const input = { id, teamId: t.id, projectId: projectOf(t, project).id, title, ...(description ? { description } : {}), ...(assignee ? { assigneeId: assignee } : {}), ...(parentId ? { parentId } : {}) };
+      const input = { id, teamId: t.id, projectId: projectOf(t, project).id, title, ...(description ? { description } : {}), ...(assignee ? { assigneeId: assignee } : {}), ...(parentId ? { parentId } : {}), ...(state ? { stateId: state.id } : {}) };
       await noteOurs('linear', id);
       const d = await call('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { identifier url } } }', { input });
       if (!d.issueCreate.success) throw new LinearError('Linear did not create the issue.');
       return d.issueCreate.issue;
     },
     // The open issues (not completed or canceled) of the source's project, newest first, up to 100. project is by id or name.
-    // → {issues: [{identifier, title, url, createdAt, state: its state's name, assignee: id or null, creator: name or null}], more: whether the project holds more}
+    // → {issues: [{identifier, title, url, createdAt, state: its state's name, place: placeOf its state, assignee: id or null, creator: name or null}], more: whether the project holds more}
     async openIssues({ team: teamKey, project }) {
       const p = projectOf(await team(teamKey), project);
-      const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt state { name } assignee { id } creator { name } } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
-      return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, state: i.state?.name ?? null, assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null })), more: d.issues.pageInfo.hasNextPage };
+      const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt state { name type } assignee { id } creator { name } } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
+      return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, state: i.state?.name ?? null, place: placeOf(i.state), assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null })), more: d.issues.pageInfo.hasNextPage };
+    },
+    // The state each of tickets (TEAM-n) is in, ISSUES_READ a query, each query's page as long as its tickets.
+    // → a Map of identifier → {name, place: placeOf it}, without one Linear no longer has
+    async issuePlaces(tickets) {
+      const places = new Map();
+      for (let k = 0; k < tickets.length; k += ISSUES_READ) {
+        const asked = tickets.slice(k, k + ISSUES_READ);
+        const { issues } = await call('query($filter: IssueFilter!, $count: Int!) { issues(first: $count, filter: $filter) { nodes { identifier state { name type } } } }', { filter: { or: asked.map(ticketFilter) }, count: asked.length });
+        for (const i of issues.nodes) places.set(i.identifier, { name: i.state.name, place: placeOf(i.state) });
+      }
+      return places;
     },
     // → {identifier, team, assignee, state: {id, name, type}, project: {id, name} or null} or null when Linear has no
     // such issue.
@@ -234,9 +249,10 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       await noteEdit(identifier, d.issueUpdate.issue, 'assignee', assignee);
     },
     // Moves issue, as issue() read it, toward target, one way: its team's states are looked up only for a move forward.
+    // todo takes an issue only from Backlog.
     // → the state's name when the issue moved, else null (there or past it, or no state fits the target).
     async moveIssue(issue, target) {
-      if (stageOf(issue.state) >= STAGES[target]) return null;
+      if (target === 'todo' ? placeOf(issue.state) !== 'backlog' : stageOf(issue.state) >= STAGES[target]) return null;
       const state = stateFor((await team(issue.team)).states.nodes, target);
       return state ? setState(issue, state) : null;
     },
@@ -281,8 +297,13 @@ export function stageOf(state) {
   if (state.type === 'started') return /review/i.test(state.name) ? 2 : 1;
   return 0;
 }
+// [A Linear ticket and its task follow each other between Backlog and Todo](../docs/adr/2026-12-22-0510-a-linear-ticket-and-its-task-follow-each-other-between-backlog-and-todo.md)
+// The place a ticket's state is, as board/lane-of.mjs ticketPlace names a task's: backlog, todo, or null for any other.
+const PLACES = { backlog: 'backlog', unstarted: 'todo' };
+const placeOf = (state) => PLACES[state?.type] ?? null;
 
-// A team's workflow state for a card's target, by Linear's state type and then by name: started is the started-type
+// A team's workflow state for a card's target, by Linear's state type and then by name: backlog and todo are the first
+// backlog-type and unstarted-type state, whatever its name; started is the started-type
 // state named In Progress, else the first started one not about review; review is a started-type state whose name
 // says review, else none; done is the completed-type state named Done, else the first completed one. A reopen takes the
 // review state, else the started one, else the first unstarted one; a restart, a reopen whose work starts, the started
@@ -291,6 +312,8 @@ export function stateFor(states, target) {
   const sorted = [...states].sort((a, b) => a.position - b.position);
   const of = (type) => sorted.filter((s) => s.type === type);
   const review = (s) => /review/i.test(s.name);
+  if (target === 'backlog') return of('backlog')[0] || null;
+  if (target === 'todo') return of('unstarted')[0] || null;
   if (target === 'started') return of('started').find((s) => /^in progress$/i.test(s.name)) || of('started').find((s) => !review(s)) || null;
   if (target === 'review') return of('started').find(review) || null;
   if (target === 'reopen') return stateFor(states, 'review') || stateFor(states, 'started') || of('unstarted')[0] || null;

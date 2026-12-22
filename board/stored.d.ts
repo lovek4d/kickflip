@@ -69,7 +69,7 @@ export interface Item {
   phase?: string;
   /** the Todo phase a card past Todo left, which it takes back when it returns (lane-of.mjs backInTodo) */
   todo_phase?: string;
-  /** since when the task reads discussing in place of backlog: the owner's first message or answer after it was filed, or a planner's finished round (lane-of.mjs talk) */
+  /** since when the task reads discussing in place of backlog: the owner's first message or answer after it was filed, a planner's finished round, or its ticket's move to Todo in Linear (lane-of.mjs talk); its ticket's move back to Backlog clears it (untalk) */
   talked_at?: string;
   ready_at?: string;
   plan?: string;
@@ -91,6 +91,8 @@ export interface Item {
   ticket_created?: boolean;
   ticket_retry?: unknown;
   ticket_pulled?: unknown;
+  /** the task's place and its Linear ticket's, backlog or todo, as the hub's Linear poll last left them (tickets/ticket-phase.mjs) */
+  ticket_placed?: { ticket: string; here: string; there: string };
   from_ask?: string;
   /** the overnight triage's own task: its notes name tasks without linking them (addNotes) */
   triage?: boolean;

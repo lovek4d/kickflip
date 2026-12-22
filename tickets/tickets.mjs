@@ -87,9 +87,9 @@ async function issueRunner(source, run) {
 
 // The ticket providers, one per source. open(source, ctx) → the source's calls, or null when it can't be reached
 // (unreached says why, to a link and to a move):
-// - link(id) → the stored id of an existing ticket; create({title, body, parent}) → the stored id of a new one,
+// - link(id) → the stored id of an existing ticket; create({title, body, parent, place}) → the stored id of a new one,
 //   assigned to the owner, part of the ticket parent when one is given: a GitHub issue whose body opens "Part of #n.",
-//   a Linear sub-issue;
+//   a Linear sub-issue; on Linear it starts in place, backlog or todo, when one is given;
 // - words(id) → {title, body, url} of the ticket;
 // - read(id) → {open, assignee: 'mine', 'none' or 'other'}, plus what move needs;
 // - assign(id) to the owner;
@@ -175,7 +175,7 @@ const PROVIDERS = {
     },
   },
   linear: {
-    targets: ['started', 'review', 'done', 'wontdo'],
+    targets: ['todo', 'started', 'review', 'done', 'wontdo'],
     followsPRs: true,
     unreached: { link: 'Hub has no Linear key, so this board can’t create Linear tickets; add it in Hub › Integrations › Linear, or pick another ticket source.', move: 'Hub has no Linear key' },
     open(source, { linearFetch }) {
@@ -190,7 +190,7 @@ const PROVIDERS = {
           if (issue.team !== source.team) refuse(`${id} is in Linear's ${issue.team} team, not ${source.team}.`);
           return issue.identifier;
         },
-        create: async ({ title, body, parent }) => (await refused(() => linear.createIssue({ team: source.team, project: source.project, title, description: body, assignee: me, parent }))).identifier,
+        create: async ({ title, body, parent, place }) => (await refused(() => linear.createIssue({ team: source.team, project: source.project, title, description: body, assignee: me, parent, place }))).identifier,
         words: (id) => linear.issueWords(id),
         async read(id) {
           const issue = await linear.issue(id);
@@ -214,13 +214,14 @@ const PROVIDERS = {
 };
 
 // → {ticket, created}: links ticket, or makes one when it is undefined, assigned to the owner (board/cards.mjs keeps created
-// as ticket_created, which moveTicket counts as the owner's), part of the ticket parent when one is given. A source
+// as ticket_created, which moveTicket counts as the owner's), part of the ticket parent when one is given, and starting in
+// place, the task's own (board/lane-of.mjs ticketPlace), where the source has such states. A source
 // that can't be reached is refused, so a card never goes with a ticket it couldn't make
 // (docs/adr/2026-11-04-0227-every-new-card-gets-a-ticket-in-the-boards-current-source.md).
-export async function resolveTicket(source, { ticket, title, body = '', repo, parent }, { run, linearFetch } = {}) {
+export async function resolveTicket(source, { ticket, title, body = '', repo, parent = undefined, place = undefined }, { run, linearFetch } = {}) {
   const provider = PROVIDERS[source.source];
   const calls = (await provider.open(source, { repo, run, linearFetch })) || refuse(provider.unreached.link);
-  if (ticket === undefined) return { ticket: await calls.create({ title, body, parent }), created: true };
+  if (ticket === undefined) return { ticket: await calls.create({ title, body, parent, place }), created: true };
   return { ticket: await calls.link(ticket), created: false };
 }
 
@@ -251,7 +252,7 @@ export function ticketTarget({ start, done, handover, wontdo }) {
   return null;
 }
 
-const TARGET_WORDS = { started: 'In Progress', review: 'In Review', done: 'Done' };
+const TARGET_WORDS = { todo: 'Todo', started: 'In Progress', review: 'In Review', done: 'Done' };
 
 // docs/adr/2026-11-19-1430-a-ticket-moves-when-it-is-yours-and-says-so-in-its-thread.md
 // Moves a card's ticket toward target, one way. → {kind, inputs} of the status line (board/hub-lines.mjs ticket-*) the move
@@ -312,8 +313,9 @@ export async function commentTicket(source, item, { lead, title, url }, { repo =
 
 // The one assignee policy, for a card's move and the hub's PR poll alike: a ticket moves only when it is the owner's,
 // one kickflip created (assigned to the owner at creation) or one assigned to the owner (the Linear key's viewer, or
-// gh's user). A build's start makes an unassigned ticket the owner's first; at review or done an unassigned one stays as
-// it is, with no line. A move never reopens a closed ticket; only reopenTicket does. A source with no state for the target
+// gh's user). A build's start makes an unassigned ticket the owner's first, and a move to todo, which claims no work,
+// takes one as it is; at review or done an unassigned one stays as it is, with no line. A move
+// never reopens a closed ticket; only reopenTicket does. A source with no state for the target
 // (a GitHub issue has no In Progress or In Review) only assigns, on start, so acts says whether it needs reading at all.
 // ticket is the stored id, line the inputs its line is written from (ticketInputs). → moveTicket's status line, or null
 const acts = (provider, created, target) => provider.targets.includes(target) || (target === 'started' && !created);
@@ -322,8 +324,9 @@ async function arbitrate(provider, calls, ticket, line, created, target) {
   const issue = await calls.read(ticket);
   if (!issue.open) return null;
   if (!created && issue.assignee === 'other') return { kind: 'ticket-left', inputs: line };
-  const assign = !created && issue.assignee === 'none';
-  if (assign && target !== 'started') return null;
+  const unassigned = !created && issue.assignee === 'none';
+  if (unassigned && !['todo', 'started'].includes(target)) return null;
+  const assign = unassigned && target === 'started';
   if (assign) await calls.assign(ticket);
   const moved = moves ? await calls.move(ticket, issue, target) : null;
   if (!moved) return assign ? { kind: 'ticket-assigned', inputs: line } : null;

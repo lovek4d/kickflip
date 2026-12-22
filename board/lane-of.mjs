@@ -34,7 +34,8 @@ export function laneOf(item, pr, running, checking, pushed, reopened, skipDraft,
 
 // [A filed task waits in Backlog until the owner writes on it](../docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md)
 // The two Todo phases of a card with no planner that is not yet staged, and the one it reads: discussing once the owner
-// wrote on it or a planner's round on it finished (talked_at), which nothing undoes, else backlog.
+// wrote on it, a planner's round on it finished or its Linear ticket was put in Todo (talked_at), which only that
+// ticket's move back to Backlog undoes (untalk), else backlog.
 export const CONVERSATION = ['backlog', 'discussing'];
 /** @param {{talked_at?: string}} item */
 export const conversation = (item) => (item.talked_at ? 'discussing' : 'backlog');
@@ -53,6 +54,21 @@ export function settleConversation(item) {
 export function talk(item, at = new Date().toISOString()) {
   item.talked_at ??= at;
   settleConversation(item);
+}
+
+// [A Linear ticket and its task follow each other between Backlog and Todo](../docs/adr/2026-12-22-0510-a-linear-ticket-and-its-task-follow-each-other-between-backlog-and-todo.md)
+// Puts the card back in Backlog, as if never talked about, until the owner writes on it again.
+/** @param {any} item */
+export function untalk(item) {
+  delete item.talked_at;
+  settleConversation(item);
+}
+// Which of a ticket's two places before work starts the card stands for: backlog in Backlog, todo in every Todo phase
+// after it, else null, for a card not sorted yet or past Todo.
+/** @param {{lane?: string, phase?: string}} item @returns {'backlog' | 'todo' | null} */
+export function ticketPlace(item) {
+  if (item.lane !== 'todo' || !item.phase || item.phase === 'triaging') return null;
+  return item.phase === 'backlog' ? 'backlog' : 'todo';
 }
 
 // The phase a card stored past Todo takes when it comes back: the one it left Todo in (todo_phase, cards.mjs placeIn).

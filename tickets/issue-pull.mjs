@@ -10,6 +10,7 @@ import { appendEvent, listBoards } from '../hub/boards.mjs';
 import { appendStatus, fileIssues, issueClosedUpstream, namedTickets } from '../board/cards.mjs';
 import { cardIdOf, ticketIn } from './tickets.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
+import { placeTask } from './ticket-phase.mjs';
 import { ticketRef } from '../shared/refs.mjs';
 import { overridesOf, readBoardJSON, storedTickets } from '../board/settings.mjs';
 
@@ -22,10 +23,10 @@ export function issueRepo(board) {
 // The repo the poll lists issues of for board: issueRepo while its Pull in issues is on. → owner/name, or null
 const pullRepo = (board) => (board.pullIssues === 'off' ? null : issueRepo(board));
 
-// The tasks of board still open whose ticket is an issue of source (github, or a linear {source, team}): [{key, ticket}].
+// The tasks of board still open whose ticket is an issue of source (github, or a linear {source, team}): [{key, ticket, item}].
 export const openIssueTasks = (board, source = { source: 'github' }) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
   .filter((item) => item.lane !== 'done' && ticketIn(source, item.ticket))
-  .map((item) => ({ key: `${slug}/${item.id}`, ticket: item.ticket })));
+  .map((item) => ({ key: `${slug}/${item.id}`, ticket: item.ticket, item })));
 // The repo the poll lists open issues of for board: pullRepo, else issueRepo while a task of the board is open on one of
 // its issues, to see it closed. → owner/name, or null
 export const listedRepo = (board) => pullRepo(board) || (issueRepo(board) && openIssueTasks(board).length ? issueRepo(board) : null);
@@ -84,7 +85,8 @@ const ownerOf = (board, login) => storedTickets(board.tickets)?.account || board
 // The one ticket shape, whichever source a ticket is in: {id: TEAM-n, or owner/repo#n for a GitHub issue, title, state:
 // its Linear state's name, or open on GitHub, assignee: mine, other or none, by whether the owner is among its assignees
 // (the ticket layer's assignee policy reads the same three, tickets.mjs arbitrate), url}. An open issue as the pull reads
-// it adds ticket, the id as a task stores it (TEAM-n, or #n), createdAt and author.
+// it adds ticket, the id as a task stores it (TEAM-n, or #n), createdAt and author, and on Linear place, backlog, todo or
+// null for any other state (linear.mjs placeOf).
 const assigneeOf = (assignees, isOwner) => (!assignees.length ? 'none' : assignees.some(isOwner) ? 'mine' : 'other');
 // issue: a node of fetchPRs's issues; me: the owner's GitHub login, or null
 export const githubIssue = (issue, me) => ({
@@ -95,7 +97,7 @@ export const githubIssue = (issue, me) => ({
 // issue: one of linear.mjs openIssues'; me: the id of Linear's viewer, the owner of the Linear key
 export const linearIssue = (issue, me) => ({
   id: issue.identifier, title: issue.title, state: issue.state, assignee: assigneeOf(issue.assignee ? [issue.assignee] : [], (a) => Boolean(me) && a === me), url: issue.url,
-  ticket: issue.identifier, createdAt: issue.createdAt, author: issue.creator,
+  ticket: issue.identifier, createdAt: issue.createdAt, author: issue.creator, place: issue.place,
 });
 
 // The open issues of board's source, newest first, as githubIssue and linearIssue make them, for a board that can pull
@@ -126,7 +128,9 @@ export function issuesToPull(issues, { mode, since, named }) {
 
 const SOURCE_WORDS = { github: 'GitHub', linear: 'Linear' };
 // One poll's pull onto board. listed: fetchPRs's issues; login: the query's viewer. Each task it files gets a
-// first line and an issue-pulled event. → the keys filed
+// first line and an issue-pulled event; one whose Linear issue is in Todo goes on to Discussing
+// ([A Linear ticket and its task follow each other between Backlog and Todo](../docs/adr/2026-12-22-0510-a-linear-ticket-and-its-task-follow-each-other-between-backlog-and-todo.md)).
+// → the keys filed
 export async function pullIssues(board, listed, login, failed) {
   if (board.pullIssues === 'off') return [];
   const source = issueRepo(board) ? 'github' : 'linear';
@@ -135,11 +139,12 @@ export async function pullIssues(board, listed, login, failed) {
   if (!open) return [];
   const { filed, failed: refused } = await fileIssues(board.dir, board.files[0].slug, (named) => issuesToPull(open.issues, { mode: board.pullIssues, since: board.pullSince, named }).map((issue) => {
     const opened = [issue.author && `by ${issue.author}`, issue.createdAt && `on ${issue.createdAt.slice(0, 10)}`].filter(Boolean).join(' ');
-    return { id: cardIdOf(issue.ticket), ticket: issue.ticket, title: issue.title, url: issue.url, notes: `Pulled in from ${SOURCE_WORDS[source]} issue ${issue.ticket}${opened ? `, opened ${opened}` : ''}: ${issue.url}` };
+    return { id: cardIdOf(issue.ticket), ticket: issue.ticket, title: issue.title, url: issue.url, place: issue.place, notes: `Pulled in from ${SOURCE_WORDS[source]} issue ${issue.ticket}${opened ? `, opened ${opened}` : ''}: ${issue.url}` };
   }));
   for (const why of refused) failed.push(`${board.route}: ${why}`);
   for (const { key, entry } of filed) {
     try {
+      if (entry.place) await placeTask(board.dir, key, entry.ticket, entry.place);
       await appendStatus(board.dir, key, 'issue-pulled', { ticket: ticketRef(entry.ticket, issueRepo(board)) ?? entry.ticket, ...(source === 'linear' ? { from: 'Linear' } : {}) });
       await appendEvent(board, 'issue-pulled', { key, ticket: entry.ticket, title: entry.title, url: entry.url, ...(source === 'linear' ? { source } : {}) });
     } catch (e) { failed.push(`${board.route}: could not tell the orchestrator of ${key} (${e.message})`); }
