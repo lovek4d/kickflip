@@ -89,7 +89,7 @@ export const HUB_LINES = {
   'held-ended': { tone: 'orange', mark: RESUMED, text: () => 'Hold ended' },
   'planner-held': { once: true, tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts`, longest: { kind: KIND } },
   paused: { tone: 'grey', mark: HELD, text: ({ words }) => (words === 'usage limit' ? 'Paused at usage limit' : fit('Paused: ', words)) },
-  'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator' } },
+  'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator, with its tests and push; a push already sent stays sent' } },
   'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'land moved first by orchestrator' } },
   'builder-stopped': { tone: 'grey', mark: HELD, text: () => 'Stopped its builder' },
   'land-waiting': { tone: 'orange', mark: HELD, text: ({ card }) => fit('Waiting for ', card, ' to land') },

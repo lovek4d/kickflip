@@ -59,12 +59,19 @@ export async function handingBack(card, fn) {
   try { return await fn(); } finally { fs.rmSync(file, { force: true }); }
 }
 
-// Whether a hand-back of card runs. The mark of one whose process is gone is taken off.
-export function runningHandBack(card) {
+// Card's running hand-backs, each {pid, at: when it was marked}. The mark of one whose process is gone is taken off.
+export function handBacks(card) {
   let pids;
-  try { pids = fs.readdirSync(handingOf(card)); } catch { return false; }
-  return pids.filter((pid) => alive(Number(pid)) || fs.rmSync(path.join(handingOf(card), pid), { force: true })).length > 0;
+  try { pids = fs.readdirSync(handingOf(card)); } catch { return []; }
+  return pids.flatMap((name) => {
+    const file = path.join(handingOf(card), name);
+    const at = alive(Number(name)) && fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (at) return [{ pid: Number(name), at }];
+    fs.rmSync(file, { force: true });
+    return [];
+  });
 }
+export const runningHandBack = (card) => handBacks(card).length > 0;
 
 // Whether card's finish, a land or such a hand-back, runs in a process of its own: its run counts as working however
 // its session's process stands (runs.mjs).

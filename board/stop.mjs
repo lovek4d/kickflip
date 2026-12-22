@@ -1,7 +1,9 @@
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// The orchestrator's stops of a card beyond `builder stop` (runs.mjs stop with kill), so its session never needs a raw
-// kill: `item stall` stops the card's board-launched run and flags the card stalled, and `land stop` stops the card's
-// land, with every process under each, a land's detached suite too (headless.mjs stopRuns). Each marks the card so
+// The orchestrator's stops of a card, so its session never needs a raw kill: `builder stop` stops the card's
+// board-launched run, `item stall` stops it and flags the card stalled, and `land stop` stops the card's land, each with
+// every process under it, a detached suite too (headless.mjs stopRuns). The first two end a rebase or CI fix run's
+// hand-back with it, which tests and pushes in a process of its own
+// ([A stop ends the card's hand-back too](../docs/adr/2026-12-22-1330-a-stop-ends-the-cards-hand-back-too.md)). Each marks the card so
 // nothing relaunches the run, writes the stop's words (domain.mjs stoppedWords) as a thread line, and says what it
 // stopped. A bump moves the card's queued lands first (land-queue.mjs moveQueuedLand). Each stop takes runner {ps, grace}:
 // the ps that reads the process table (live.mjs ps by default) and the grace headless.mjs stopRuns gives a stopped
@@ -9,9 +11,10 @@
 import { BoardError } from './checks.mjs';
 import { cardName, appendMessage, appendStatus } from './cards.mjs';
 import { stopRuns } from './headless.mjs';
-import { bumpCard, isLanding, launchedBuilds, markStalled, markStopped, pidLines, startsBy, stopHeldMerge, stoppedLines, stopProcess } from './runs.mjs';
+import { bumpCard, isLanding, launchedBuilds, markStalled, markStopped, openRuns, pidLines, startsBy, stopHeldMerge } from './runs.mjs';
+import { plans } from './agent-kinds.mjs';
 import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
-import { clearStoppedLand, runningLand } from './land-marker.mjs';
+import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
 import { landTo, settledLand, settleLand } from './land-moves.mjs';
 import { orchestratorDid, stoppedWords } from './domain.mjs';
 import { ps as livePs } from '../hub/live.mjs';
@@ -21,6 +24,56 @@ const fail = (msg) => { throw new BoardError(msg); };
 // A stall reason that names something to wait for (a quiet host, a landing task) is a block until a condition.
 const WAIT_CONDITION = /\bwaiting\b|\bwait(s)? (for|until|on)\b|\buntil\b|\bonce (the|it|a|all|they|its)\b/i;
 
+const stoppedLines = (ref, words, stopped) => [`${ref}: ${words}`, ...pidLines(stopped)];
+// What a stop's words add when it ended a hand-back: a push it had sent by then stays on the pull request.
+const HAND_BACK_WORDS = ', with its tests and push; a push already sent stays sent';
+
+// The processes of card's hand-backs, each leading its lander's group (lander.mjs), so stopRuns takes them as it takes an
+// agent. A pid since reused started after its mark.
+function handBackPids(ref, runner) {
+  const marks = handBacks(ref);
+  const started = startsBy(runner)(marks.map((m) => m.pid));
+  if (!started) fail('ps gave no answer, so nothing was stopped; run it again');
+  return marks.filter((m) => started.get(m.pid) <= m.at + 2000).map((m) => m.pid);
+}
+
+// docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
+// Marks the card's run (build or land) stopped, so nothing relaunches it, stops the processes leading leaders with every
+// process under them (headless.mjs stopRuns), and writes words as a thread line. → the processes it stopped
+async function stopProcess(site, key, run, leaders, runner, words = stoppedWords(run)) {
+  await markStopped(site, key, run);
+  const processes = await stopRuns(leaders, runner);
+  await settleLand(site, key);
+  await appendStatus(site, key, 'run-stopped', { words });
+  return processes;
+}
+
+// The card's running build the board launched: {pid, at} of its agent, refusing a planner, a session's own builder or
+// none. With a hand-back running there is something to stop without one, so it is then null.
+async function launchedBuild(site, key, ref, runner, handing) {
+  const agent = (await launchedBuilds(site, key, runner))[0] ?? null;
+  if (agent || handing) return agent;
+  const runs = await openRuns(site, key);
+  const builds = runs.filter((r) => !plans(r));
+  if (!builds.length && runs.length) fail(`${ref} has a ${runs[0].kind} planner running, not a build; builder stop stops builds, landers and rebase runs`);
+  if (builds.length && builds.every((r) => !r.pid)) fail(`${ref}'s builder wasn't launched by the board, so it isn't the board's to stop; stop it in its own session`);
+  return fail(`${ref}'s builder isn't running`);
+}
+
+// The orchestrator's `builder stop`: the card's board-launched builder, lander or rebase run stops with every process
+// under it, and its hand-back, marked so nothing relaunches it, with the stop's words as a thread line. runner {ps,
+// grace} is headless.mjs stopRuns'. → {lines}
+export async function stopBuild(site, key, runner = {}) {
+  const ref = await cardName(site, key);
+  const handing = handBackPids(ref, runner);
+  const agent = await launchedBuild(site, key, ref, runner, handing.length > 0);
+  const run = await isLanding(site, key) ? 'land' : 'build';
+  const words = `${stoppedWords(run)}${handing.length ? HAND_BACK_WORDS : ''}`;
+  const processes = await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], runner, words);
+  clearStoppedLand(ref, processes.map((p) => p.pid));
+  return { lines: stoppedLines(ref, words, processes) };
+}
+
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 // The orchestrator's stall of a card it can't restart (item stall): the card is flagged with the reason, each open build
 // record is marked stopped so nothing relaunches it (the card keeps its slot), and its board-launched run stops as builder stop
@@ -28,11 +81,13 @@ const WAIT_CONDITION = /\bwaiting\b|\bwait(s)? (for|until|on)\b|\buntil\b|\bonce
 export async function stallCard(site, key, reason, runner = {}) {
   const ref = await cardName(site, key);
   if (WAIT_CONDITION.test(reason ?? '')) fail(`${ref}: "${reason}" is a wait for a condition, which waits on nobody: use item set ${ref} --blocked-until "<condition>". stall is for a stuck task you can't restart`);
+  const handing = handBackPids(ref, runner);
   const words = await markStalled(site, key, reason);
   await markStopped(site, key, await isLanding(site, key) ? 'land' : 'build');
   const agent = (await launchedBuilds(site, key, runner))[0];
+  const leaders = [...(agent ? [agent.pid] : []), ...handing];
   const land = runningLand(ref);
-  const processes = agent ? await stopRuns([agent.pid], runner)
+  const processes = leaders.length ? await stopRuns(leaders, runner)
     : land && !land.merge && startedAs(land, runner) && pgidOf(land.pid, runner) === land.pid ? await stopLandProcess(site, key, land, runner) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
   // A failed land stays failed: settled as its verified build's, the next pass would land it again.
@@ -63,7 +118,7 @@ export async function stopLand(site, key, runner = {}) {
   const group = pgidOf(land.pid, runner);
   const agent = (await launchedBuilds(site, key, runner)).find((a) => a.pid === group);
   let processes;
-  if (agent) processes = await stopProcess(site, key, 'land', agent.pid, runner);
+  if (agent) processes = await stopProcess(site, key, 'land', [agent.pid], runner);
   else if (land.merge && group === land.pid) {
     await stopHeldMerge(site, key);
     processes = await stopRuns([land.pid], runner);
@@ -74,7 +129,7 @@ export async function stopLand(site, key, runner = {}) {
     await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land') });
   } else fail(`${ref}'s land runs in a session the board didn't launch; stop it in that session`);
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  return { lines: stoppedLines(ref, 'land', processes) };
+  return { lines: stoppedLines(ref, stoppedWords('land'), processes) };
 }
 
 // The orchestrator's bump: the board's bump of the card, and its place in the land queue.

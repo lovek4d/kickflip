@@ -43,10 +43,10 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
-import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
+import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
-import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
+import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
 import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
@@ -59,7 +59,7 @@ import { CALL, handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
-import { clearStoppedLand, runningFinish } from './land-marker.mjs';
+import { runningFinish } from './land-marker.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
@@ -360,46 +360,18 @@ async function resumeHeld(site, key, io) {
 
 const ARGS_CAP = 120;
 export const pidLines = (stopped) => stopped.map((p) => `stopped ${p.pid} ${p.args.length > ARGS_CAP ? `${p.args.slice(0, ARGS_CAP - 1)}…` : p.args}`);
-export const stoppedLines = (ref, run, stopped) => [`${ref}: ${stoppedWords(run)}`, ...pidLines(stopped)];
 export const startsBy = ({ ps }) => (pids) => processStarts(pids, { ps });
-
-// docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// Marks the card's run (build or land) stopped, so nothing relaunches it, stops the process leading leader with every
-// process under it (headless.mjs stopRuns), and writes the stop's words as a thread line. → the processes it stopped
-export async function stopProcess(site, key, run, leader, runner) {
-  await markStopped(site, key, run);
-  const processes = await stopRuns([leader], runner);
-  await settleLand(site, key);
-  await appendStatus(site, key, 'run-stopped', { words: stoppedWords(run) });
-  return processes;
-}
 
 // The card's board-launched runs that aren't planners, whose processes launchBuilder started.
 export const launchedBuilds = async (site, key, runner = {}) => launchedAgents((await openRuns(site, key)).filter((r) => !plans(r)), { starts: startsBy(runner) });
 
-// The card's running build the board launched: {pid, at} of its agent, refusing a planner, a session's own builder or none.
-async function launchedBuild(site, key, ref, runner) {
-  const runs = await openRuns(site, key);
-  const builds = runs.filter((r) => !plans(r));
-  if (!builds.length && runs.length) fail(`${ref} has a ${runs[0].kind} planner running, not a build; builder stop stops builds, landers and rebase runs`);
-  if (builds.length && builds.every((r) => !r.pid)) fail(`${ref}'s builder wasn't launched by the board, so it isn't the board's to stop; stop it in its own session`);
-  return launchedAgents(builds, { starts: startsBy(runner) })[0] ?? fail(`${ref}'s builder isn't running`);
-}
-
 // Stops a run on the card.
-// - kill: the orchestrator's `builder stop`: the card's board-launched builder, lander or rebase run stops with every
-//   process under it, marked so nothing relaunches it, with the stop's words as a thread line. flags {ps, grace} are
-//   headless.mjs stopRuns' runner. → {lines}
+// - kill: the orchestrator's `builder stop` (stop.mjs stopBuild; flags {ps, grace}). → {lines}
 // - otherwise: closes the agent's record (closeRecord: flags {dir, agent, startId, note, next,
 //   requireNext}), for the SubagentStop hook and a closed board. → the record's file
 export async function stop(site, key, { kill = false, ...flags } = {}) {
   if (!kill) return closeRecord(site, key, flags);
-  const ref = await cardName(site, key);
-  const agent = await launchedBuild(site, key, ref, flags);
-  const run = await isLanding(site, key) ? 'land' : 'build';
-  const processes = await stopProcess(site, key, run, agent.pid, flags);
-  clearStoppedLand(ref, processes.map((p) => p.pid));
-  return { lines: stoppedLines(ref, run, processes) };
+  return (await import('./stop.mjs')).stopBuild(site, key, flags);
 }
 
 // A closed board's open records each stop, with a note that its work is kept. → the records it stopped

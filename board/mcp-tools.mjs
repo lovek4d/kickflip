@@ -498,7 +498,7 @@ export const TOOLS = {
     },
     required: ['key', 'text'],
   }),
-  builder_stop: tool('builder stop', "Stops the task's headless builder, lander or rebase run the board launched, with every process under it; the record stays open, marked stopped, and the task waits on the orchestrator. Refuses a planner or a session's own builder. With skill it stops the owner's skill running there instead, and its record closes.", {
+  builder_stop: tool('builder stop', "Stops the task's headless builder, lander or rebase run the board launched, with every process under it and a builder done still testing or pushing; the record stays open, marked stopped, and the task waits on the orchestrator. Refuses a planner or a session's own builder. With skill it stops the owner's skill running there instead, and its record closes.", {
     args: ['key'], properties: { key: KEY, skill: FLAG('stop the /name the owner ran on the task, leaving a build beside it') },
   }),
   item_reopen: tool('item reopen', "Takes a Done task back to In Review, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. To restart its work, use builder_resume instead. Refuses a task not in Done, or whose every PR closed unmerged.", {

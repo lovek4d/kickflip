@@ -87,7 +87,9 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       relaunches nothing and the task stays In Progress reading "build stopped by orchestrator" ("land …" while it
       lands), waiting on the orchestrator; the same words go in its thread. Prints what it stopped, one process a
       line. Refuses a planner, a builder a session started itself, or none running. With --skill it stops the /name the
-      owner ran on the task instead and closes its record, leaving a build beside it
+      owner ran on the task instead and closes its record, leaving a build beside it. A rebase or CI fix run's
+      builder done still testing or pushing stops too, its session gone or not, and the words add that a push already
+      sent stays sent
   item stall <file>/<id> --reason "<why>"   the orchestrator's flag on a stale task it can't restart: the task stays
       in its lane reading red "stalled", an Action needed "stalled: <why>" with one push, waiting on nobody else; its
       run stops as builder stop stops it (nothing to stop when it is gone), its record stays open and stopped and its
