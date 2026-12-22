@@ -18,10 +18,14 @@ const shots = process.env.KICKFLIP_SHOTS;
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const shared = fileURLToPath(new URL('../shared/', import.meta.url));
 
+const since = new Date(Date.now() - 12 * 60_000).toISOString();
 const FAULTS = {
+  login: { kind: 'login', boards: ['Shop', 'Blog'], since },
+  down: { kind: 'down', route: 'shop', title: 'Shop', since },
   server: { kind: 'server', route: 'blog', title: 'Blog' },
-  orchestrator: { kind: 'orchestrator', route: 'blog', title: 'Blog', loggedOut: false, restarted: true, error: null },
-  listening: { kind: 'listening', route: 'shop', title: 'Shop', since: new Date(Date.now() - 12 * 60_000).toISOString(), loggedOut: false },
+  orchestrator: { kind: 'orchestrator', route: 'blog', title: 'Blog', restarted: true, error: null },
+  context: { kind: 'context', route: 'shop', title: 'Shop', since },
+  listening: { kind: 'listening', route: 'shop', title: 'Shop', since },
   main: { kind: 'main', repo: 'o/kickflip', branch: 'main', workflow: 'test', failure: 'a <down> board pushes once', url: 'https://github.com/o/kickflip/actions/runs/1' },
   slack: { kind: 'slack', why: 'Slack connector refused' },
 };
@@ -40,8 +44,11 @@ function lines(faults, options) {
 
 test('each fault says what is wrong and holds its one tap', () => {
   assert.deepEqual(lines(Object.values(FAULTS)), [
+    ['Claude is logged out · it does nothing on Shop, Blog (12m)', 'Reauth', '/_hub/'],
+    ['Shop is down · its server isn’t running (12m)', 'Open Shop', '/shop/'],
     ['Blog’s server didn’t come back · the hub restarted it and it still doesn’t answer', 'Open Blog', '/blog/'],
     ['Blog’s orchestrator didn’t come back · the hub restarted it and it still isn’t listening', 'Open Blog', '/blog/'],
+    ['Shop’s context is full · its orchestrator stopped listening (12m)', 'Open Shop', '/shop/'],
     ['Shop isn’t listening · an event has waited (12m)', 'Open Shop', '/shop/'],
     ['kickflip’s main failed its test run · first failing test: a <down> board pushes once', 'Open run', 'https://github.com/o/kickflip/actions/runs/1'],
     ['Claude’s Slack connector didn’t answer · Slack sends and reads wait until it does: Slack connector refused', 'Open settings', '/_hub/#slack'],
@@ -58,16 +65,16 @@ test("a start that failed says why, and a run whose log names no test says so", 
   ]);
 });
 
-test("a logged-out board's line offers Reauth, on that board too", () => {
-  for (const here of ['shop', 'blog']) {
-    assert.deepEqual(lines([{ ...FAULTS.listening, loggedOut: true }, { ...FAULTS.orchestrator, loggedOut: true }], { here, restart: true }), [
-      ['Shop isn’t listening · Claude is logged out, and an event has waited (12m)', 'Reauth', '/_hub/'],
-      ['Blog’s orchestrator didn’t come back · Claude is logged out', 'Reauth', '/_hub/'],
-    ]);
-  }
+test("a logged-out Claude's line offers Reauth on every board, those it stopped too, whose titles it writes as text", () => {
+  assert.deepEqual(lines([FAULTS.login], { here: 'shop', restart: true }), [['Claude is logged out · it does nothing on Shop, Blog (12m)', 'Reauth', '/_hub/']]);
+  assert.deepEqual(lines([{ ...FAULTS.login, boards: ['A <b> & C'] }])[0][0], 'Claude is logged out · it does nothing on A <b> & C (12m)');
 });
 
 test("a board's own fault names its menu's Restart in place of a button to itself", () => {
+  assert.deepEqual(lines([FAULTS.down, FAULTS.context], { here: 'shop', restart: true }), [
+    ['Shop is down · its server isn’t running (12m). Tap the board’s name, then Restart', null, null],
+    ['Shop’s context is full · its orchestrator stopped listening (12m). Tap the board’s name, then Restart', null, null],
+  ]);
   assert.deepEqual(lines([FAULTS.server, FAULTS.listening], { here: 'blog', restart: true }), [
     ['Blog’s server didn’t come back · the hub restarted it and it still doesn’t answer. Tap the board’s name, then Restart', null, null],
     ['Shop isn’t listening · an event has waited (12m)', 'Open Shop', '/shop/'],
@@ -164,7 +171,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
 
       const paused = { paused: true, banner: { kind: 'paused', text: 'Work paused: Claude’s 5-hour usage is at 91%. Resumes {until}', until: new Date(Date.now() + 3600_000).toISOString() } };
       const all = await draw('every-fault', Object.values(FAULTS), paused);
-      assert.equal(all.lines.length, 5, 'one line per fault');
+      assert.equal(all.lines.length, Object.keys(FAULTS).length, 'one line per fault');
       assert.ok(all.wide <= 0, `no sideways scroll (${all.wide}px)`);
       assert.deepEqual(all.lines.filter((l) => l.cut).map((l) => l.words), [], 'nothing is cut');
       for (const [i, line] of all.lines.entries()) if (i) assert.ok(line.top > all.lines[i - 1].bottom, 'the lines stand apart');

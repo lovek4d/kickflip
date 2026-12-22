@@ -9,7 +9,6 @@ const home = fs.realpathSync(tempDir('logged-out-'));
 process.env.HOME = home;
 const { runLoggedOut } = await import('./login-error.mjs');
 const { checkLoggedOut, loggedOutRoutes, loggedOutEpisodes } = await import('./logged-out.mjs');
-const { siteStatus } = await import('./home.mjs');
 
 const NOW = new Date('2026-11-14T12:00:00Z');
 const logs = path.join(home, 'logs');
@@ -66,10 +65,6 @@ test('a headless run that ended on an auth error pushes once; an old one does no
   const old = new Date(NOW.getTime() - 3_600_000);
   fs.utimesSync(log, old, old);
   assert.deepEqual((await run()).loggedOut, []);
-});
-
-test('a logged-out board row is red and says so', () => {
-  assert.deepEqual(siteStatus({ state: 'up', working: true, listen: 'logged-out' }), { shape: 'dot', colour: 'red', word: 'logged out: tap Reauth on the hub page' });
 });
 
 test("a board whose open run's log ends on the login error holds the episode under its route, and a log its open run names is not headless", async () => {

@@ -1,5 +1,7 @@
 # The sidebar draws ctx full, host busy and paused rows as the hub sends them
 
+Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a board's row says neither a full context nor a pause.
+
 From the owner's rule "There should be no guessing in general" (the T-322 audit, findings 2, 3 and 4): the sidebar worked out three marks from raw data and the colour order. The hub now sends each, and the browser draws it.
 
 - **Context full.** Each site's `ctx` carries `full` (percent at or over 90, hub/home.mjs `CTX_FULL_PERCENT`). The dimmed "stale" mark stays in the browser: it is an age, which the owner exempts ("ages reflect stale information from the server").

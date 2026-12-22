@@ -9,9 +9,13 @@ const { hubFaults } = await import('./faults.mjs');
 
 const NOW = Date.parse('2026-12-21T12:00:00Z');
 const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
-const boards = [{ route: 'shop', title: 'Shop' }, { route: 'blog', title: 'Blog' }];
 const store = (name, value) => write(path.join(web, name), value);
-const faults = ({ listens = {}, servers = [] } = {}) => hubFaults({ boards, listens: new Map(Object.entries(listens)), servers, now: NOW });
+// Boards /shop and /blog and the page /learn as the sidebar's rows: down, each down site's start by route; listens, each
+// board's listen state; heard, when it began.
+const faults = ({ listens = {}, servers = [], down = {}, heard = {} } = {}) => hubFaults({
+  sites: [['shop', 'Shop'], ['blog', 'Blog'], ['learn', 'Learn']].map(([route, title]) => ({ route, title, board: route !== 'learn', state: down[route] ? 'down' : 'up', since: down[route] ?? null, listen: listens[route] })),
+  heardSince: new Map(Object.entries(heard)), servers, now: NOW,
+});
 
 beforeEach(() => { fs.rmSync(web, { recursive: true, force: true }); });
 
@@ -21,7 +25,7 @@ test('a hub with nothing stored has no faults', () => {
 
 test("a board whose event has waited is a fault while it isn't listening, and no longer once it listens or the hub starts its session", () => {
   store('deaf-state.json', { shop: { at: ago(2), since: ago(12) } });
-  assert.deepEqual(faults({ listens: { shop: 'deaf', blog: 'deaf' } }), [{ kind: 'listening', route: 'shop', title: 'Shop', since: ago(12), loggedOut: false }], 'a board with no waiting event recorded is no fault');
+  assert.deepEqual(faults({ listens: { shop: 'deaf', blog: 'deaf' } }), [{ kind: 'listening', route: 'shop', title: 'Shop', since: ago(12) }], 'a board with no waiting event recorded is no fault');
   for (const listen of ['listening', 'starting', 'asleep']) assert.deepEqual(faults({ listens: { shop: listen } }), [], listen);
 });
 
@@ -29,8 +33,8 @@ test("an orchestrator that didn't come back is a fault with how its start went, 
   store('deaf-state.json', { shop: { at: ago(20), since: ago(30) } });
   store('resume-state.json', { shop: { down_since: ago(30), started_at: ago(10), restarted: true, lost_at: ago(5) }, blog: { down_since: ago(9), started_at: ago(8), error: 'claude exited 1', lost_at: ago(8) } });
   assert.deepEqual(faults({ listens: { shop: 'deaf', blog: 'deaf' } }), [
-    { kind: 'orchestrator', route: 'shop', title: 'Shop', loggedOut: false, restarted: true, error: null },
-    { kind: 'orchestrator', route: 'blog', title: 'Blog', loggedOut: false, restarted: false, error: 'claude exited 1' },
+    { kind: 'orchestrator', route: 'shop', title: 'Shop', restarted: true, error: null },
+    { kind: 'orchestrator', route: 'blog', title: 'Blog', restarted: false, error: 'claude exited 1' },
   ]);
   assert.deepEqual(faults({ listens: { shop: 'listening', blog: 'listening' } }), []);
   store('resume-state.json', { shop: { down_since: ago(3), started_at: ago(1) } });
@@ -38,13 +42,31 @@ test("an orchestrator that didn't come back is a fault with how its start went, 
   assert.deepEqual(faults({ listens: { shop: 'starting' } }), [], 'a start still waited on is no fault');
 });
 
-test("a logged-out board's fault says so", () => {
+// [A board's row says only working, thinking or idle](../docs/adr/2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md)
+test('a logged-out Claude is one fault naming every board it stopped, from the first, in place of their own', () => {
   store('deaf-state.json', { shop: { at: ago(2), since: ago(12) } });
-  assert.deepEqual(faults({ listens: { shop: 'logged-out', blog: 'logged-out' } }), [{ kind: 'listening', route: 'shop', title: 'Shop', since: ago(12), loggedOut: true }]);
+  store('resume-state.json', { blog: { down_since: ago(9), started_at: ago(8), lost_at: ago(3) } });
+  assert.deepEqual(faults({ listens: { shop: 'logged-out', blog: 'logged-out' }, heard: { shop: ago(4), blog: ago(6) } }), [{ kind: 'login', boards: ['Shop', 'Blog'], since: ago(6) }]);
+  assert.deepEqual(faults({ listens: { shop: 'logged-out', blog: 'listening' }, heard: { shop: ago(4) } }), [{ kind: 'login', boards: ['Shop'], since: ago(4) }]);
+});
+
+test('a board whose server is down is a fault from when it went down, and a page is none', () => {
+  assert.deepEqual(faults({ down: { shop: ago(3), learn: ago(5) } }), [{ kind: 'down', route: 'shop', title: 'Shop', since: ago(3) }]);
+  assert.deepEqual(faults({ down: { shop: ago(3) }, servers: ['shop'] }), [{ kind: 'down', route: 'shop', title: 'Shop', since: ago(3) }], 'one line for one server');
+});
+
+test("a board that stopped listening with its context full is a fault with no event waiting, and one whose start failed says that instead", () => {
+  store('deaf-state.json', { shop: { at: ago(2), since: ago(12) } });
+  const full = { listens: { shop: 'full' }, heard: { shop: ago(20) } };
+  assert.deepEqual(faults(full), [{ kind: 'context', route: 'shop', title: 'Shop', since: ago(20) }]);
+  store('deaf-state.json', {});
+  assert.deepEqual(faults(full), [{ kind: 'context', route: 'shop', title: 'Shop', since: ago(20) }]);
+  store('resume-state.json', { shop: { down_since: ago(30), started_at: ago(10), error: 'claude exited 1', lost_at: ago(10) } });
+  assert.deepEqual(faults(full), [{ kind: 'orchestrator', route: 'shop', title: 'Shop', restarted: false, error: 'claude exited 1' }]);
 });
 
 test("a red main is one fault however many boards share its repo, and a server that didn't come back is its board's", () => {
-  store('main-ci.json', { 'o/shop@main': { repo: 'o/shop', branch: 'main', routes: ['shop', 'blog'], workflow: 'test', url: 'https://github.com/o/shop/actions/runs/1', failure: 'a cart keeps its lines', since: ago(40) } });
+  store('main-ci.json', { 'o/shop@main': { repo: 'o/shop', branch: 'main', workflow: 'test', url: 'https://github.com/o/shop/actions/runs/1', failure: 'a cart keeps its lines', since: ago(40) } });
   assert.deepEqual(faults({ servers: ['blog', 'closed'] }), [
     { kind: 'server', route: 'blog', title: 'Blog' },
     { kind: 'main', repo: 'o/shop', branch: 'main', workflow: 'test', failure: 'a cart keeps its lines', url: 'https://github.com/o/shop/actions/runs/1' },
@@ -63,7 +85,7 @@ test("Slack's connector is a fault once it has failed every call for 10 minutes,
 });
 
 test("the sidebar's data, which every board's page holds, carries the faults", async (t) => {
-  store('main-ci.json', { 'o/shop@main': { repo: 'o/shop', branch: 'main', routes: ['shop'], workflow: 'test', url: 'https://github.com/o/shop/actions/runs/1', failure: null, since: ago(40) } });
+  store('main-ci.json', { 'o/shop@main': { repo: 'o/shop', branch: 'main', workflow: 'test', url: 'https://github.com/o/shop/actions/runs/1', failure: null, since: ago(40) } });
   const dir = path.join(home, 'shop');
   write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/cards.json' });
   write(path.join(dir, 'data', 'cards.json'), { items: [] });

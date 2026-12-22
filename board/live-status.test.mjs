@@ -57,7 +57,8 @@ const LINES = {
   'a script running': [() => threadLine({ who: 'claude', script: { id: 's1', body: 'ls', sha: 'a', host: 'mac', user: 'love', state: 'running', since: SINCE, log: 's1.log' } }), 'Running on mac…'],
   'a wait in the waits sheet': [() => ui.waitsList([{ ...wait, key: 'w/A1', ref: 'A1', title: 'One', tone: 'orange' }], [card], { now: NOW }), "act on the owner's reply"],
   "a board's row working": [() => siteRow({ shape: 'pulse', colour: 'orange', word: 'working', since: SINCE }), 'working'],
-  "a board's row down": [() => siteRow({ shape: 'dot', colour: 'red', word: 'down', since: SINCE }), 'down'],
+  "a board's row thinking": [() => siteRow({ shape: 'pulse', colour: 'blue', word: 'thinking', since: SINCE }), 'thinking'],
+  "a page's row down": [() => siteRow({ shape: 'dot', colour: 'red', word: 'down', since: SINCE }), 'down'],
   'a busy host': [() => context.HubUI.machineRow({ state: 'busy', reason: 'load 40', since: SINCE }), 'load 40'],
 };
 for (const [name, [draw, words]] of Object.entries(LINES)) {

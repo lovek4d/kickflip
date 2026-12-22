@@ -7,11 +7,11 @@ import { contextFull } from './usage.mjs';
 const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
 // One site's GET /_claude/needs body as the hub keeps it, or null when it isn't the contract
-// (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes and building are optional,
-// and so are workingSince and buildingSince, when each began. count is the site's Action needed: its own actionNeeded,
+// (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes, working, building and thinking are
+// optional, and so is when each of the last three began. count is the site's Action needed: its own actionNeeded,
 // which a board makes without its open questions (board/needs.mjs), or every item of a site that makes no such count.
 export function readNeeds(body) {
-  const { items, actionNeeded, working, summary, lanes, building, workingSince, buildingSince } = body || {};
+  const { items, actionNeeded, working, summary, lanes, building, thinking, workingSince, buildingSince, thinkingSince } = body || {};
   if (!Array.isArray(items)) return null;
   const kinds = [...new Set(items.map((i) => String(i?.kind || '').trim()).filter(Boolean))];
   const laneOk = lanes && typeof lanes === 'object' && ['review', 'progress', 'todo'].every((k) => lanes[k] === undefined || (Number.isInteger(lanes[k]) && lanes[k] >= 0));
@@ -20,27 +20,32 @@ export function readNeeds(body) {
     working: count(working),
     summary: typeof summary === 'string' && summary.trim() ? summary.trim() : items.length ? `${items.length} waiting${kinds.length ? `: ${kinds.join(', ')}` : ''}` : '',
     lanes: laneOk ? { review: count(lanes.review), progress: count(lanes.progress), todo: count(lanes.todo) } : null,
-    building: building === true,
-    ...(isTime(workingSince) ? { workingSince } : {}), ...(isTime(buildingSince) ? { buildingSince } : {}),
+    building: building === true, thinking: thinking === true,
+    ...(isTime(workingSince) ? { workingSince } : {}), ...(isTime(buildingSince) ? { buildingSince } : {}), ...(isTime(thinkingSince) ? { thinkingSince } : {}),
   };
 }
 const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 
-// The most urgent thing a site is doing (Action needed is a red chip first in the lane chips, see statusLine), or null when it is calm. state is the hub's process state; listen is a board's
-// boards.mjs listenState, or 'full' for a deaf board whose context is full (usage.mjs contextFull), and undefined for a
-// site that isn't a board. lessons is a course page's lesson count (new-course.mjs courseLessons), which reads green
-// once there is one. mainRed is the open fault of a failed run on the board's main (main-ci.mjs mainRedRoutes), else undefined.
-// since is when state began and heardSince when listen did (listenSince), each null when nothing stored says.
-// → {shape, colour, word, since?}, the shape and colour from board/public/ui-icon-text.js's enums, which draws them, and
-// since the start its row counts from (docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md).
-/** @param {{ state?: string, since?: string | null, working?: number | boolean, workingSince?: string, building?: boolean, buildingSince?: string, listen?: string, heardSince?: string | null, lessons?: number, mainRed?: { branch: string, workflow: string, failure: string | null, since?: string }, [more: string]: any }} [site] */
-export function siteStatus({ state, since, working, workingSince, building, buildingSince, listen, heardSince, lessons, mainRed } = {}) {
-  const status = (colour, word, from, shape = 'dot') => ({ shape, colour, word, ...(from ? { since: from } : {}) });
+// A row's status as {shape, colour, word, since?}, the shape and colour from board/public/ui-icon-text.js's enums, which
+// draws them, and since the start its row counts from (docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md).
+const status = (colour, word, from, shape = 'dot') => ({ shape, colour, word, ...(from ? { since: from } : {}) });
+
+// [A board's row says only working, thinking or idle](../docs/adr/2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md)
+// from its readNeeds answer, or null for a board that has never answered: working while any agent runs on it, else
+// thinking while anything on it reads thinking…, else idle.
+export function boardStatus(needs) {
+  if (needs?.building) return status('orange', 'working', needs.buildingSince, 'pulse');
+  if (needs?.thinking) return status('blue', 'thinking', needs.thinkingSince, 'pulse');
+  return status('grey', 'idle');
+}
+
+// The most urgent thing a site that isn't a board is doing, or null when it is calm. state is the hub's process state;
+// listen is a course page's 'asleep' or 'starting' while its session is down or coming back; lessons is its lesson count
+// (new-course.mjs courseLessons), which reads green once there is one. since is when state began and heardSince when
+// listen did, each null when nothing stored says.
+/** @param {{ state?: string, since?: string | null, working?: number | boolean, workingSince?: string, building?: boolean, buildingSince?: string, listen?: string, heardSince?: string | null, lessons?: number, [more: string]: any }} [site] */
+export function pageStatus({ state, since, working, workingSince, building, buildingSince, listen, heardSince, lessons } = {}) {
   if (state === 'down') return status('red', 'down', since);
-  if (listen === 'logged-out') return status('red', 'logged out: tap Reauth on the hub page', heardSince);
-  if (listen === 'full') return status('red', 'context full', heardSince);
-  if (listen === 'deaf') return status('red', 'not listening', heardSince);
-  if (mainRed) return status('red', `${mainRed.branch} failed ${mainRed.workflow}${mainRed.failure ? `: ${mainRed.failure}` : ''}`, mainRed.since);
   if (state === 'starting') return status('orange', 'starting', since);
   if (state === 'stopped') return status('grey', 'stopped', since);
   if (working) return status('orange', 'working', workingSince, 'pulse');
@@ -51,14 +56,12 @@ export function siteStatus({ state, since, working, workingSince, building, buil
   return null;
 }
 
-// When a board's listenState began, from what the hub stored: its logged-out episode (logged-out.mjs), or its outage
-// record in resume-state.json (sessions.mjs), a board no outage started being new, from when its session joined. null
-// when neither has it.
-/** @param {string} listen @param {{owner?: {since?: string}}} board @param {{wake?: any, loggedOut?: {since?: string}}} stored */
-export function listenSince(listen, board, { wake, loggedOut }) {
+// When a board's listening fault began (faults.mjs), from what the hub stored: its logged-out episode (logged-out.mjs) or
+// its outage record in resume-state.json (sessions.mjs). null when neither has it, or when its listen state is no fault.
+/** @param {string} listen @param {{wake?: any, loggedOut?: {since?: string}}} stored */
+export function listenSince(listen, { wake, loggedOut }) {
   if (listen === 'logged-out') return loggedOut?.since ?? null;
-  if (listen === 'deaf') return wake?.deaf_since ?? wake?.down_since ?? null;
-  return listen === 'starting' ? wake?.started_at ?? board.owner?.since ?? null : null;
+  return listen === 'deaf' ? wake?.deaf_since ?? wake?.down_since ?? null : null;
 }
 
 // A chip per lane but Done, in the board's order, each its count and the lane's own name in lowercase, which
@@ -69,13 +72,11 @@ export function laneChips(lanes) {
     .filter(([k]) => lanes[k] > 0).map(([lane, word]) => ({ lane, text: `${lanes[lane]} ${word}` }));
 }
 
-// The row's sub line as data, which board/public/ui-sidebar.js draws: {status: siteStatus' answer or null, stale, chips},
-// chips null when the site reports no lanes and [] when it has nothing open; null when there is nothing to say. needs is
-// readNeeds' result or null; listen, lessons, mainRed, since and heardSince as siteStatus takes them.
-/** @param {string} state @param {any} needs @param {string} [listen] @param {number} [lessons] @param {any} [mainRed] @param {{since?: string | null, heardSince?: string | null}} [began] */
-export function statusLine(state, needs, listen, lessons, mainRed, { since, heardSince } = {}) {
-  const status = siteStatus({ state, since, ...needs, listen, heardSince, lessons, mainRed });
-  const lane = state === 'up' ? laneChips(needs?.lanes) : null;
+// The row's sub line as data, which board/public/ui-sidebar.js draws: {status, stale, chips}, status boardStatus' or
+// pageStatus' answer, chips null when the site reports no lanes and [] when it has nothing open, a red Action needed
+// chip first; null when there is nothing to say. needs is readNeeds' result or null.
+export function statusLine(status, needs) {
+  const lane = laneChips(needs?.lanes);
   const chips = needs?.count ? [{ lane: 'action', text: `${needs.count} action needed` }, ...(lane || [])] : lane;
   if (!status && chips === null) return null;
   return { status, stale: needs?.stale === true, chips };
@@ -95,18 +96,20 @@ export function holdNeeds(good, read, readAt, now) {
 // 'starting' by route, while its session is down or coming back (hub.mjs). icon is HTML that board/public/ui-sidebar.js
 // places as given, and sub is statusLine's data, which it draws. created is when the site joined the hub, null when the manifest has no time, which ui-sidebar.js
 // switchKeys orders by. ctx is the board's owner session's context reading {window, percent, at} (usage.mjs) with its
-// tone (ctxTone), else null. mainRed: main-ci.mjs mainRedRoutes, each board's fault of a failed run on its main.
-// heardSince: when each board's listen state, or each course's, began (a Map by route).
-export function sidebarSites(rows, waiting, boards, listens = new Map(), contexts = new Map(), courses = new Map(), mainRed = new Map(), heardSince = new Map()) {
+// tone (ctxTone), else null. heardSince: when each course's listen state began (a Map by route). listen is the logo dot's
+// and the faults' (faults.mjs): 'full' for a board that stopped listening with its context full (usage.mjs contextFull).
+// since is when state began, null while the site is up. A board whose server is down keeps its last answer; a page's is dropped.
+export function sidebarSites(rows, waiting, boards, listens = new Map(), contexts = new Map(), courses = new Map(), heardSince = new Map()) {
   return rows.map((r) => {
-    const needs = waiting.get(r.route) ?? null;
-    const listen = boards.has(r.route) ? listens.get(r.route) ?? 'listening' : courses.get(r.route);
+    const board = boards.has(r.route);
+    const needs = board || r.state === 'up' ? waiting.get(r.route) ?? null : null;
+    const listen = board ? listens.get(r.route) ?? 'listening' : courses.get(r.route);
     const reading = contexts.get(r.route) ?? null;
     const ctx = reading && { ...reading, tone: ctxTone(reading.window) };
-    const heard = contextFull(listen, ctx) ? 'full' : listen;
+    const status = board ? boardStatus(needs) : pageStatus({ ...needs, state: r.state, since: r.since, listen, heardSince: heardSince.get(r.route), lessons: r.lessons });
     return {
-      route: r.route, title: r.title, board: boards.has(r.route), restart: boards.has(r.route) && r.restart === true, state: r.state, count: needs?.count || 0,
-      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(r.state, needs, heard, r.lessons, mainRed.get(r.route), { since: r.since, heardSince: heardSince.get(r.route) }), listen: heard, ctx,
+      route: r.route, title: r.title, board, restart: board && r.restart === true, state: r.state, since: r.since ?? null, count: needs?.count || 0,
+      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(status, needs), listen: contextFull(listen, ctx) ? 'full' : listen, ctx,
     };
   });
 }
@@ -121,14 +124,6 @@ export function sidebarPause(gate, now) {
   const age = gate.machine.state === 'busy' ? now - Date.parse(gate.machine.since) : 0;
   const busy = age >= BUSY_MS && gate.state !== 'paused';
   return { ...gate, machine: { ...gate.machine, busy } };
-}
-
-// A board row under the hub's pause or its own (boardGate, the board's usage gate, else null) reads grey paused,
-// unless its status is red: a fault keeps its word (AGENTS.md colour order). The row carries that gate as pause.
-export function heldSite(site, hubPaused, boardGate) {
-  const held = site.board && (hubPaused || boardGate?.state === 'paused') && site.sub?.status?.colour !== 'red';
-  const out = boardGate ? { ...site, pause: boardGate } : site;
-  return held ? { ...out, sub: { stale: false, chips: null, ...site.sub, status: { shape: 'dot', colour: 'grey', word: 'paused' } } } : out;
 }
 
 // The board a device opens at `/` when it has no last board: the one with the most Action needed, the most

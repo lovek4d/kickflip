@@ -22,13 +22,12 @@
   };
   const tile = (key, color) => `<span class="icon sm solid" style="--c:${color}" aria-hidden="true">${svg(ICONS[key])}</span>`;
   // A site row's status line from hub/home.mjs statusLine's data: the lane chips first, on their own line (sidebar.css .lcs),
-  // then its icon and word with how long it has run, and (stale) beside the word (a row with neither word nor chips has
-  // no line); a stale line is the last answer kept, not a live one: flat grey with its pulse stilled and no duration.
+  // then its icon and word with how long it has run (a calm page with chips has no word); a stale line is the last answer
+  // kept, not a live one: flat grey with its pulse stilled and no duration.
   const siteLine = ({ status, stale, chips }, now) => {
     const lanes = chips === null ? '' : `<span class="lcs">${chips.length ? chips.map((c) => `<span class="lc lc-${esc(c.lane)}">${esc(c.text)}</span>`).join('') : '<span>nothing open</span>'}</span>`;
     const word = !status ? '' : stale ? iconText('dot', 'grey', status.word) : counted(`it it-${status.colour}`, status.word, status.since, iconText(status.shape, 'current', ''), now);
-    if (!word && !lanes) return '';
-    return `<span class="sb-status${stale ? ' stale' : ''}">${word}${word && stale ? '<span class="stale-word">(stale)</span>' : ''}${lanes}</span>`;
+    return `<span class="sb-status${stale ? ' stale' : ''}">${word}${lanes}</span>`;
   };
   // hub/home.mjs hubHealth's tones, and the paused and busy ones the Hub row reads here, in the colour priority (AGENTS.md).
   const HUB_COLOURS = { down: 'red', wait: 'orange', ok: 'green', paused: 'grey' };
@@ -313,8 +312,6 @@
     // A busy host holds every board's new builds and landers but shows only on the Hub row and the logo's dot, never on a board, and a pause reads before it
     // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md).
     const busy = hubBusy(data);
-    // A board under Pause board carries its own pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
-    // The hub sends a held board's row already grey paused, a red fault keeping its word (hub/home.mjs heldSite).
     const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.sub ? siteLine(s.sub, now) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
       // A course whose session is down asks before it opens (sidebar.js resumeCourse).
       attrs: !s.board && s.listen === 'asleep' ? ` data-resume-course="${esc(s.route)}" data-title="${esc(s.title)}"` : '' });

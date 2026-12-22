@@ -144,7 +144,6 @@ test('a board-ask marked working stops reading working once its answer is writte
   const answer = { id: 'x', ts: '2026-11-15T00:33:00.000Z', kind: 'board-ask-answered', data: { id: 'q2', text: 'Yes' } };
   const built = buildBoard({ files: [], events: [q('q1'), q('q2'), answer], working: marks });
   assert.deepEqual(built.workingOn.map((w) => w.id), ['q1']);
-  assert.equal(built.working, 1);
 });
 
 test("a builder's and a planner's brief say to ask another board when the repo doesn't explain why", () => {

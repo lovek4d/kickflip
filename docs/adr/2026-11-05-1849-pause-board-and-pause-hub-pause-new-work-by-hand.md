@@ -1,5 +1,7 @@
 # Pause board and Pause hub pause new work by hand
 
+Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a paused board's row says only its status; its menu, its header and the Hub row say paused.
+
 The owner asked (hub #355) for a switch at the top of the settings that pauses new work "in the same way that a usage buffer pauses work, exactly the same", per board as well as hub-wide, manual, with the snooze time box for its end.
 
 - **Pause hub** is the first row of Hub settings; **Pause board** heads Board settings. Both use the snooze picker (hub-kit.js `durationPicker`, shared now with Board settings): 1h, 3h, 6h, 1d, Forever and Custom, the same set as Snooze, Keep awake and a card's Hold. A Forever pause, stored as `paused_until: "forever"`, lasts until Resume. While on, the row reads "Paused until <time>" (or "Paused until you resume") with Resume.

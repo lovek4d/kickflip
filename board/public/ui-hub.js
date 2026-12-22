@@ -53,20 +53,23 @@
   function faultLines(faults, { here = '', restart = false } = {}) {
     return faults.map((fault) => {
       const { title, says, tap } = faultWords(fault);
-      const own = fault.route === here && !fault.loggedOut;
+      const own = fault.route === here;
       const button = own ? '' : `<a class="btn quiet" href="${esc(tap.href)}"${tap.out ? ' target="_blank" rel="noopener"' : ''}>${esc(tap.label)}</a>`;
       return `<div class="hold-banner fault" role="status">${ALERT}<span><b>${esc(title)}</b> · ${says}${own && restart ? '. Tap the board’s name, then Restart' : ''}</span>${button}</div>`;
     }).join('');
   }
   // → {title, says (HTML), tap: {label, href, out?: opens outside the hub}}
   function faultWords(fault) {
-    const board = fault.loggedOut ? { label: 'Reauth', href: '/_hub/' } : { label: `Open ${fault.title}`, href: `/${encodeURIComponent(fault.route)}/` };
+    const board = { label: `Open ${fault.title}`, href: `/${encodeURIComponent(fault.route)}/` };
+    const lasting = (words) => globalThis.BoardUI.counted('', words, fault.since, '');
     switch (fault.kind) {
+      case 'login': return { title: 'Claude is logged out', says: lasting(`it does nothing on ${fault.boards.join(', ')}`), tap: { label: 'Reauth', href: '/_hub/' } };
+      case 'down': return { title: `${fault.title} is down`, says: lasting('its server isn’t running'), tap: board };
       case 'server': return { title: `${fault.title}’s server didn’t come back`, says: 'the hub restarted it and it still doesn’t answer', tap: board };
       case 'orchestrator': return { title: `${fault.title}’s orchestrator didn’t come back`, tap: board,
-        says: fault.loggedOut ? 'Claude is logged out' : fault.error ? `the hub couldn’t ${fault.restarted ? 'restart' : 'start'} it: ${esc(fault.error)}` : `the hub ${fault.restarted ? 'restarted' : 'started'} it and it still isn’t listening` };
-      case 'listening': return { title: `${fault.title} isn’t listening`, tap: board,
-        says: `${fault.loggedOut ? 'Claude is logged out, and ' : ''}${globalThis.BoardUI.counted('', 'an event has waited', fault.since, '')}` };
+        says: fault.error ? `the hub couldn’t ${fault.restarted ? 'restart' : 'start'} it: ${esc(fault.error)}` : `the hub ${fault.restarted ? 'restarted' : 'started'} it and it still isn’t listening` };
+      case 'context': return { title: `${fault.title}’s context is full`, says: lasting('its orchestrator stopped listening'), tap: board };
+      case 'listening': return { title: `${fault.title} isn’t listening`, says: lasting('an event has waited'), tap: board };
       case 'main': return { title: `${fault.repo.split('/').at(-1)}’s ${fault.branch} failed its ${fault.workflow} run`, tap: { label: 'Open run', href: fault.url, out: true },
         says: fault.failure ? `first failing test: ${esc(fault.failure)}` : 'its log names no failing test' };
       case 'slack': return { title: 'Claude’s Slack connector didn’t answer', says: `Slack sends and reads wait until it does: ${esc(fault.why)}`, tap: { label: 'Open settings', href: '/_hub/#slack' } };

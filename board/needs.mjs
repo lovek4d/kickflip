@@ -23,14 +23,17 @@ export function actionNeeded(items, reviews) {
 }
 
 // The GET /_claude/needs body for a built board (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md).
-// lanes counts each lane as its header does, so a task still in the New strip is in none.
+// lanes counts each lane as its header does, so a task still in the New strip is in none. building is
+// any agent's open record, whatever it runs; thinking is any task, New ask or other board's question that reads thinking….
 export function needsAnswer(b) {
   const count = (lane) => b.items.filter((i) => !i.isNew && i.lane === lane).length;
   const first = (times) => times.filter(Boolean).map(String).sort()[0] ?? null;
   const open = b.items.flatMap((i) => i.agents || []).filter((a) => !a.done);
+  const thinking = [...b.items.filter((i) => i.working).map((i) => i.workingSince), ...b.boardAsks.filter((a) => a.state === 'working').map((a) => a.since)];
   return {
-    items: b.needs.map(({ kind, text, url }) => ({ kind, text, url })), actionNeeded: b.actionNeeded, working: b.working, workingSince: first((b.workingOn || []).map((w) => w.since)), summary: b.needsSummary,
+    items: b.needs.map(({ kind, text, url }) => ({ kind, text, url })), actionNeeded: b.actionNeeded, summary: b.needsSummary,
     lanes: { review: count('review'), progress: count('progress'), todo: count('todo') },
     building: open.length > 0, buildingSince: first(open.map((a) => a.started)),
+    thinking: thinking.length > 0, thinkingSince: first(thinking),
   };
 }

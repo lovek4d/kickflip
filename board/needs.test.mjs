@@ -25,5 +25,21 @@ test('Action needed leaves out a Done task and one still in the New strip, and a
 
 test("the needs answer's lanes leave out a task still in the New strip, as the lanes' headers do", () => {
   const items = [task('todo', null, { isNew: true }), task('todo', null), task('review', null), task('done', null)];
-  assert.deepEqual(needsAnswer({ items, needs: [], actionNeeded: 0, working: 0, needsSummary: '' }).lanes, { review: 1, progress: 0, todo: 1 });
+  assert.deepEqual(needsAnswer({ items, boardAsks: [], needs: [], actionNeeded: 0, needsSummary: '' }).lanes, { review: 1, progress: 0, todo: 1 });
+});
+
+// [A board's row says only working, thinking or idle](../docs/adr/2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md)
+test("the needs answer says any agent's open record is building, and a task or another board's question reading thinking… is thinking, each from the first", () => {
+  const [early, late] = ['2026-12-21T10:00:00Z', '2026-12-21T10:05:00Z'];
+  const answer = (items, boardAsks = []) => {
+    const { building, buildingSince, thinking, thinkingSince } = needsAnswer({ items, boardAsks, needs: [], actionNeeded: 0, needsSummary: '' });
+    return { building, buildingSince, thinking, thinkingSince };
+  };
+  const none = { building: false, buildingSince: null, thinking: false, thinkingSince: null };
+  assert.deepEqual(answer([task('progress', null, { agents: [{ started: early, done: late }] })], [{ state: 'waiting' }]), none);
+  for (const kind of ['claude', 'grill', 'reviewer', 'lander', 'visual']) {
+    assert.deepEqual(answer([task('todo', null, { agents: [{ kind, started: late }, { kind, started: early }] })]), { ...none, building: true, buildingSince: early }, kind);
+  }
+  assert.deepEqual(answer([task('todo', null, { working: true, workingSince: late })], [{ state: 'working', since: early }]), { ...none, thinking: true, thinkingSince: early });
+  assert.deepEqual(answer([task('todo', null, { working: true, workingSince: late })]), { ...none, thinking: true, thinkingSince: late });
 });

@@ -6,9 +6,10 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = tempDir('main-ci-');
 process.env.HOME = home;
-const { runMainCI, mainRedRoutes } = await import('./main-ci.mjs');
+const { runMainCI, mainCIFile } = await import('./main-ci.mjs');
 const { runsVerdict } = await import('../shared/ci-runs.mjs');
-const { sidebarSites, heldSite } = await import('./home.mjs');
+// The stored faults, {} before the first.
+const faults = () => (fs.existsSync(mainCIFile()) ? JSON.parse(fs.readFileSync(mainCIFile(), 'utf8')) : {});
 
 const run = (id, workflowName, conclusion, createdAt, status = 'completed') => ({ databaseId: id, workflowName, status, conclusion, url: `https://github.com/o/r/actions/runs/${id}`, createdAt, headSha: `sha${id}` });
 const LOG = [
@@ -53,7 +54,7 @@ test("the newest run of each workflow decides: none, running while one is going,
   assert.deepEqual(runsVerdict([other, failed]), { state: 'failed', run: failed }, 'a passing workflow never hides a failed one');
 });
 
-test("a failed run on a board repo's main reddens each of its boards' rows naming the run and its first failing test, and a green run clears it", async () => {
+test("a failed run on a board repo's main opens one fault naming the run and its first failing test, however many boards share it, and a green run clears it", async () => {
   const w = world();
   w.runs['o/r'] = [run(10, 'test', 'success', '2026-12-17T01:00:00Z')];
   assert.deepEqual(await w.check(), []);
@@ -61,44 +62,39 @@ test("a failed run on a board repo's main reddens each of its boards' rows namin
     'gh run list --repo o/r --branch main --event push --limit 20 --json databaseId,workflowName,headSha,status,conclusion,url,createdAt',
     'gh run list --repo o/other --branch main --event push --limit 20 --json databaseId,workflowName,headSha,status,conclusion,url,createdAt',
   ], 'once per repo and branch, however many boards share it; none for a board with no GitHub repo');
-  assert.deepEqual(mainRedRoutes(), new Map());
+  assert.deepEqual(faults(), {});
 
   w.runs['o/r'].push(run(11, 'test', 'failure', '2026-12-17T03:10:00Z'));
   w.logs['11'] = LOG;
   assert.deepEqual(await w.check(), []);
-  const red = { repo: 'o/r', branch: 'main', routes: ['app', 'app-two'], workflow: 'test', url: 'https://github.com/o/r/actions/runs/11', failure: "the owner's last answer leaves it discussing (board/server.test.mjs:148)", since: '2026-12-17T03:20:00.000Z' };
-  assert.deepEqual(mainRedRoutes(), new Map([['app', red], ['app-two', red]]));
-
-  const sites = sidebarSites([{ route: 'app', title: 'App', state: 'up' }, { route: 'other', title: 'Other', state: 'up' }], new Map(), new Set(['app', 'other']), new Map(), new Map(), new Map(), mainRedRoutes());
-  assert.deepEqual(sites[0].sub.status, { shape: 'dot', colour: 'red', word: `main failed test: ${red.failure}`, since: red.since });
-  assert.equal(sites[1].sub, null, 'a board on another repo stays calm');
-  assert.equal(heldSite(sites[0], true, null).sub.status.colour, 'red', "a pause never hides it (AGENTS.md's colour order)");
+  const red = { repo: 'o/r', branch: 'main', workflow: 'test', url: 'https://github.com/o/r/actions/runs/11', failure: "the owner's last answer leaves it discussing (board/server.test.mjs:148)", since: '2026-12-17T03:20:00.000Z' };
+  assert.deepEqual(faults(), { 'o/r@main': red });
 
   w.runs['o/r'].push(run(12, 'test', '', '2026-12-17T03:30:00Z', 'in_progress'));
   await w.check();
-  assert.equal(mainRedRoutes().get('app')?.url, red.url, 'a run still going leaves the last result standing');
+  assert.equal(faults()['o/r@main'].url, red.url, 'a run still going leaves the last result standing');
   w.runs['o/r'].push(run(13, 'test', 'failure', '2026-12-17T03:40:00Z'));
   await w.check();
-  assert.equal(mainRedRoutes().get('app')?.url, 'https://github.com/o/r/actions/runs/13', 'a newer failed run takes its place');
-  assert.equal(mainRedRoutes().get('app')?.failure, null, 'its log names no test');
+  assert.equal(faults()['o/r@main'].url, 'https://github.com/o/r/actions/runs/13', 'a newer failed run takes its place');
+  assert.equal(faults()['o/r@main'].failure, null, 'its log names no test');
   const logReads = w.calls.filter((c) => c.includes('run view')).length;
   await w.check();
   assert.equal(w.calls.filter((c) => c.includes('run view')).length, logReads, "a run's log is read once");
 
   w.runs['o/r'].push(run(14, 'test', 'success', '2026-12-17T04:00:00Z'));
   await w.check();
-  assert.deepEqual(mainRedRoutes(), new Map(), 'a green run clears it');
+  assert.deepEqual(faults(), {}, 'a green run clears it');
 });
 
 test("a gh that can't read the runs says so and leaves the fault as it stood", async () => {
   const w = world();
   w.runs['o/r'] = [run(20, 'test', 'failure', '2026-12-17T03:10:00Z')];
   await w.check();
-  const before = mainRedRoutes();
-  assert.equal(before.size, 2);
+  const before = faults();
+  assert.deepEqual(Object.keys(before), ['o/r@main']);
   const exec = async () => { throw new Error('gh run failed: HTTP 502'); };
   const failed = [];
   await runMainCI([{ route: 'app', github: 'o/r', branch: 'main' }, { route: 'app-two', github: 'o/r', branch: 'main' }], failed, { exec, now: new Date('2026-12-17T03:30:00Z') });
   assert.deepEqual(failed, ["o/r: could not read main's runs: gh run failed: HTTP 502"]);
-  assert.deepEqual(mainRedRoutes(), before);
+  assert.deepEqual(faults(), before);
 });

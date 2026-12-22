@@ -573,9 +573,9 @@ test("each board serves its hub links, and the slack link passes once every revi
   assert.equal(orch.setup, null);
   const shop = await api('shop');
   assert.deepEqual(linkState(shop.links), { github: true, events: false, wakes: true, slack: true });
-  const sub = Object.fromEntries((await (await fetch(`${base}/_hub/sidebar.json`)).json()).sites.map((x) => [x.route, x.sub]));
-  assert.deepEqual(sub.shop.status, { shape: 'dot', colour: 'red', word: 'not listening' });
-  assert.notEqual(sub.orch?.status?.word, 'not listening');
+  const row = Object.fromEntries((await (await fetch(`${base}/_hub/sidebar.json`)).json()).sites.map((x) => [x.route, x]));
+  assert.deepEqual([row.shop.listen, row.shop.sub.status.word], ['deaf', 'idle'], 'the row never says not listening');
+  assert.equal(row.orch.listen, 'listening');
   write(site('orch', 'data', 'pr-slack.json'), { 'o/r#11': { links: { Ann: { ts: '1.1', channel: 'D1' }, Bea: { ts: '1.2', channel: 'D2' } } } });
   assert.equal(linkState((await api('orch')).links).slack, true);
 });
@@ -718,19 +718,19 @@ test('listening again ends the outage, a watcher whose session is not running do
 });
 
 test("the sidebar reads a board's listening fresh: a watcher starting or exiting shows on the very next read, with its events link", async () => {
-  const sub = async () => (await (await fetch(`${base}/_hub/sidebar.json`)).json()).sites.find((x) => x.route === 'shop').sub?.status?.word ?? '';
+  const listen = async () => (await (await fetch(`${base}/_hub/sidebar.json`)).json()).sites.find((x) => x.route === 'shop').listen;
   const watcherFile = site('shop', 'data', 'watcher.json');
   const kept = fs.existsSync(watcherFile) ? fs.readFileSync(watcherFile, 'utf8') : null;
   const w = sleeper();
   const s = liveSession('s-shop');
   try {
     write(watcherFile, { pid: w.pid, since: ago(20), exited_at: ago(10) });
-    assert.match(await sub(), /not listening/);
+    assert.equal(await listen(), 'deaf');
     write(watcherFile, { pid: w.pid, since: ago(0) });
-    assert.doesNotMatch(await sub(), /not listening/);
+    assert.equal(await listen(), 'listening');
     assert.equal(linkState((await api('shop')).links).events, true);
     write(watcherFile, { pid: w.pid, since: ago(20), exited_at: ago(10) });
-    assert.match(await sub(), /not listening/);
+    assert.equal(await listen(), 'deaf');
   } finally {
     w.kill();
     s.kill();

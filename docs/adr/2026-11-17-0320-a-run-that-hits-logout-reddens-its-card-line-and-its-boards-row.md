@@ -1,5 +1,7 @@
 # A run that hits logout reddens its card line and its board's row
 
+Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): the row no longer reddens; one red line at the top of every board names the boards a logged-out Claude stopped.
+
 T-288 put a logged-out hub session on the board and pushed once, but a headless run's episode was keyed `headless` and marked nothing. The owner picked take A (q-t354-logout-card): a red live line and a red row, no banner and no left edge.
 
 - **Detection.** `runLoggedOut` (`hub/login-error.mjs`) reads a run's log: its newest `result` event is an error and its newest assistant event's `error` is `authentication_failed` (it matched the result's words until [a command's result is read from its exit code and JSON](2026-12-21-0140-a-commands-result-is-read-from-its-exit-code-and-json.md)). The runs checked are the open records' `session.log` (builders, landers, planners), so the log names its card and board.

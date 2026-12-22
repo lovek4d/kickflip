@@ -14,7 +14,7 @@
 //   /_hub/api/hub, /_hub/api/settings
 //                     those views' data and words (views.mjs), including integration readiness rows on /_hub/api/hub
 //   /_hub/sidebar.json what the sidebar shows (board/public/ui-sidebar.js): {code, version, total, start,
-//                     sites: [{route, title, board, state, count, changedAt, created, icon, sub, ctx}] (sub: home.mjs statusLine's data), hub: {tone, word, detail},
+//                     sites: [{route, title, board, state, since, count, changedAt, created, icon, sub, ctx}] (sub: home.mjs statusLine's data), hub: {tone, word, detail},
 //                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the owner session's {window, percent, at, tone} or null, pause the usage gate with machine {busy} (home.mjs sidebarPause); each site's row from its GET /_claude/needs
 //                     (home.mjs; docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md)
 //                     starting lists New boards still cloning, and courses, each with
@@ -256,13 +256,12 @@ import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sen
 import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
-import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, heldSite, listenSince, sidebarPause } from './home.mjs';
+import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, listenSince, sidebarPause } from './home.mjs';
 import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mjs';
 import { startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
 import { hubFaults } from './faults.mjs';
-import { mainRedRoutes } from './main-ci.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
 import { folderInfo, folderSuggestions, readableFolder, recentSources } from './folders.mjs';
 import { boardRepo, changeBoardRepo } from './board-repo.mjs';
@@ -1057,7 +1056,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // ---------- pages ----------
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // route -> {at, needs}: the last good answer, which a failed read shows in its place (home.mjs holdNeeds).
+  // route -> {at, needs}: the last good answer, shown while reads fail (home.mjs holdNeeds).
   const goodNeeds = new Map();
   // route -> {at, needs}: needs is a promise of home.mjs readNeeds' answer from the site's GET /_claude/needs,
   // or of null when the site doesn't serve it, errs or takes over NEEDS_TIMEOUT.
@@ -1071,15 +1070,17 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       return readNeeds(await r.json());
     } catch { return null; }
   }
-  // fresh: true refetches every site's answer, a Set of routes only those. A site with no owning session is never asked.
+  // fresh: true refetches every site's answer, a Set of routes only those. A site with no owning session is never asked;
+  // one not up is a failed read.
   async function waitingCounts(rows, { fresh = false } = {}) {
-    const up = rows.filter((r) => r.state === 'up' && r.owner && r.port);
-    for (const r of up) {
+    const owned = rows.filter((r) => r.owner && r.port);
+    for (const r of owned) {
       const c = needsCache.get(r.route);
-      if (fresh === true || fresh?.has?.(r.route) || !c || clock() - c.at >= NEEDS_TTL) needsCache.set(r.route, { at: clock(), needs: fetchNeeds(r.port) });
+      const up = r.state === 'up';
+      if (!up || fresh === true || fresh?.has?.(r.route) || !c || clock() - c.at >= NEEDS_TTL) needsCache.set(r.route, { at: clock(), needs: up && fetchNeeds(r.port) });
     }
-    const reads = await Promise.all(up.map((r) => needsCache.get(r.route).needs));
-    return new Map(up.map((r, i) => {
+    const reads = await Promise.all(owned.map((r) => needsCache.get(r.route).needs));
+    return new Map(owned.map((r, i) => {
       const held = holdNeeds(goodNeeds.get(r.route) ?? null, reads[i], needsCache.get(r.route).at, clock());
       if (held.good) goodNeeds.set(r.route, held.good); else goodNeeds.delete(r.route);
       return [r.route, held.needs];
@@ -1106,7 +1107,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         const loggedOut = routeRecord(episodes, b.route);
         const listen = loggedOut ? 'logged-out' : listenState(b, ctx);
         listens.set(b.route, listen);
-        heardSince.set(b.route, listenSince(listen, b, { wake: routeRecord(ctx.wakes, b.route), loggedOut }));
+        heardSince.set(b.route, listenSince(listen, { wake: routeRecord(ctx.wakes, b.route), loggedOut }));
         let c = linksCache.get(b.route);
         if (!c || c.listen !== listen || clock() - c.at >= NEEDS_TTL) {
           c = { at: clock(), listen, links: linksOf(b, { listen }) };
@@ -1140,8 +1141,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       else courses.set(r.route, courseResumes.has(r.route) ? 'starting' : 'asleep');
       heardSince.set(r.route, courseResumes.get(r.route));
     }
-    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, mainRedRoutes(), heardSince)
-      .map((s) => heldSite(s, gate.state === 'paused', pausedBoards.get(s.route) ?? null));
+    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, heardSince)
+      .map((s) => (pausedBoards.has(s.route) ? { ...s, pause: pausedBoards.get(s.route) } : s));
     const data = {
       code: code.running ?? null,
       version: VERSION,
@@ -1152,7 +1153,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       pause: sidebarPause(gate, now.getTime()),
       notifications: readSettings().notifications.on ? { state: 'on', text: 'On' } : { state: 'off', text: 'Off' },
       away: !owner.state().present,
-      faults: hubFaults({ boards, listens, servers: [...procs.keys()].filter((r) => procs.get(r).hung?.lost), now: clock() }),
+      faults: hubFaults({ sites, heardSince, servers: [...procs.keys()].filter((r) => procs.get(r).hung?.lost), now: clock() }),
     };
     return { data, rows, code };
   }

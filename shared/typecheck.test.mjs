@@ -192,7 +192,7 @@ const CEILINGS = {
   'hub/awake.mjs': 4,
   'hub/board-join.mjs': 1,
   'hub/boards.mjs': 5,
-  'hub/boards.test.mjs': 19,
+  'hub/boards.test.mjs': 18,
   'hub/cellar-node.test.mjs': 3,
   'hub/close-board.mjs': 2,
   'hub/close-board.test.mjs': 22,

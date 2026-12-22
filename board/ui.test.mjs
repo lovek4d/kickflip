@@ -29,7 +29,8 @@ const ago = (hours) => new Date(NOW - hours * 3600000).toISOString();
 const beforeComposer = (chunk) => chunk.split('<div class="composer"')[0];
 const options = (html) => html.split(/<label class="opt"[^>]*>/).slice(1).map(beforeComposer);
 const plain = (v) => JSON.parse(JSON.stringify(v));
-// A sidebar row's grey paused dot and word: the Hub row's (ui-icon-text.js iconText) or a board's (ui-progress-bar.js counted).
+// A grey paused dot and word in the sidebar, as the Hub row draws it (ui-icon-text.js iconText) or as a site's row would
+// (ui-progress-bar.js counted).
 const PAUSED = /<span class="it it-grey">(?:<span class="it it-current">)?<span class="it-i it-dot" aria-hidden="true"><\/span>(?:<\/span>|<span class="it-w">)paused<\/span>/g;
 // What a message marked ts waits on, counted from then.
 const waitingSince = (ts) => ui.counted('', 'waiting…', ts, '');
@@ -3157,30 +3158,19 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   assert.match(together, /name="value" value="off"/);
   assert.equal(hub.pauseBanner(gateOf(50)), '');
   const chips = [{ lane: 'todo', text: '3 todo' }];
-  // The hub sends a held board's row already grey paused (hub/home.mjs heldSite).
-  const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'dot', colour: 'grey', word: 'paused' }, stale: false, chips } }];
-  const sidebar = ui.sidebar({ pause, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.equal([...sidebar.matchAll(PAUSED)].length, 2);
+  // The Hub row alone says paused: a board's row keeps its own word (hub/home.mjs boardStatus).
+  const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'pulse', colour: 'blue', word: 'thinking', since: ago(5 / 60) }, stale: false, chips } }];
+  const sidebar = ui.sidebar({ pause, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
+  assert.equal([...sidebar.matchAll(PAUSED)].length, 1);
   assert.ok(text(sidebar).includes(`until ${until}`));
-  assert.match(text(sidebar), /paused 3 todo/);
-  assert.doesNotMatch(sidebar, />working</);
-  // A stale row under a pause: the chips first, then paused and (stale) beside it, all in one grey line.
-  const stale = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { ...sites[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.match(stale, /<span class="sb-status stale"><span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">paused<\/span><\/span><span class="stale-word">\(stale\)<\/span><span class="lcs"><span class="lc lc-todo">3 todo<\/span><\/span><\/span>/);
-  // A stale row with no status word and no chips draws no status line; no lone (stale).
-  const bare = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { status: null, stale: true, chips: null } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.doesNotMatch(bare, /\(stale\)/);
-  const bareChips = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { status: null, stale: true, chips } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.doesNotMatch(bareChips, /\(stale\)/);
-  assert.match(bareChips, /3 todo/);
-  // Red beats grey and orange: a fault on a board row or the Hub row stays while a pause or busy host lasts.
-  const faulty = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'dot', colour: 'red', word: 'not listening' }, stale: false, chips } }];
-  const down = ui.sidebar({ pause, sites: faulty, hub: { tone: 'down', word: '1 site down', detail: '0 of 1 site up' } });
+  assert.match(text(sidebar), /thinking \(5m\) 3 todo/);
+  // A stale row: the last word and chips, flat grey, with no pulse, no duration and nothing else.
+  const stale = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { ...sites[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
+  assert.match(stale, /<span class="sb-status stale"><span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">thinking<\/span><\/span><span class="lcs"><span class="lc lc-todo">3 todo<\/span><\/span><\/span>/);
+  // Red beats grey and orange: a fault on the Hub row stays while a pause or busy host lasts.
+  const down = ui.sidebar({ pause, sites, hub: { tone: 'down', word: '1 site down', detail: '0 of 1 site up' } });
   assert.equal([...down.matchAll(PAUSED)].length, 0);
-  assert.match(down, /it-red"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"><\/span><\/span>not listening</);
   assert.match(down, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">1 site down/);
-  const staleDown = ui.sidebar({ pause, sites: [{ ...faulty[0], sub: { ...faulty[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.match(staleDown, /it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">not listening<\/span><\/span><span class="stale-word">/, 'a stale fault keeps its word, grey');
   const busyDown = ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, since: new Date(NOW - 5 * 60_000).toISOString() } }, sites: [], hub: { tone: 'down', word: '1 site down', detail: 'x' } });
   assert.match(busyDown, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">1 site down/);
   assert.doesNotMatch(busyDown, />busy</);
@@ -3219,7 +3209,7 @@ test("the pause banner's icon and tint are red while work is paused or going, an
 });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test('Pause hub reads paused on the Hub row and every board with Resume on its banner; Pause board on its own row alone', () => {
+test("Pause hub reads paused on the Hub row, with Resume on its banner, and Pause board in that board's header, neither on a board's row", () => {
   const resets_at = new Date(NOW + 3600_000).toISOString();
   const until = ui.usageClock(resets_at);
   const manual = (scope) => usageGate({ hubPause: scope === 'hub' ? resets_at : null, boardPause: scope === 'board' ? resets_at : null, now: NOW });
@@ -3228,13 +3218,11 @@ test('Pause hub reads paused on the Hub row and every board with Resume on its b
   assert.equal(text(banner), `Work paused: you paused the hub. Resumes at ${until}. Resume`);
   assert.match(banner, /hold-banner ub-banner ub-paused/);
   assert.match(banner, /action="\/_hub\/settings\/hub-pause"><button class="btn quiet" name="pause" value="off">Resume/);
-  const held = { ...working, status: { shape: 'dot', colour: 'grey', word: 'paused' } };
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'b', title: 'B', board: true, icon: '', sub: working }];
-  const hubPaused = ui.sidebar({ pause: manual('hub'), sites: sites.map((s) => ({ ...s, sub: held })), hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.equal([...hubPaused.matchAll(PAUSED)].length, 3);
-  const boardPaused = ui.sidebar({ pause: { state: 'normal' }, sites: [{ ...sites[0], pause: manual('board'), sub: held }, sites[1]], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.equal([...boardPaused.matchAll(PAUSED)].length, 1, 'only the paused board');
-  assert.equal([...boardPaused.matchAll(/>working</g)].length, 1);
+  const hubPaused = ui.sidebar({ pause: manual('hub'), sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
+  assert.deepEqual([[...hubPaused.matchAll(PAUSED)].length, [...hubPaused.matchAll(/>working</g)].length], [1, 2], 'the Hub row alone');
+  const boardPaused = ui.sidebar({ pause: { state: 'normal' }, sites: [{ ...sites[0], pause: manual('board') }, sites[1]], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
+  assert.deepEqual([[...boardPaused.matchAll(PAUSED)].length, [...boardPaused.matchAll(/>working</g)].length], [0, 2]);
   assert.match(text(boardPaused), /healthy/);
   assert.equal(ui.statusLine(null, { pause: manual('board') }), `<span class="fresh" title="Paused until ${until}"></span>`);
 });
@@ -3258,10 +3246,9 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine }, hub: { tone: 'down' } }), 'down', 'a broken hub reads red before busy');
   assert.equal(ui.hubDot({ pause: { paused: true, machine: { ...machine, busy: false } }, hub: { tone: 'ok' } }), 'paused', 'a pause shows grey, not busy');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine: { state: 'normal' } }, hub: { tone: 'ok' } }), '');
-  const heldSites = [{ ...sites[0], sub: { ...working, status: { shape: 'dot', colour: 'grey', word: 'paused' } } }, sites[1]];
-  const both = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { ...machine, busy: false } }, sites: heldSites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
+  const both = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { ...machine, busy: false } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(both, />busy</, 'a pause reads first');
-  assert.equal([...both.matchAll(PAUSED)].length, 2);
+  assert.equal([...both.matchAll(PAUSED)].length, 1);
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal', reason: null } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(calm, />busy</);
   assert.match(calm, />working \(5m\)</);

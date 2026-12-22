@@ -1,6 +1,8 @@
 # A red test run on main is a hub fault, and a release refuses it
 
-Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): a red main pushes nothing; the sidebar row still reads red.
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): a red main pushes nothing.
+
+Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): the sidebar row says nothing of a red main; the red line at the top of every board does.
 
 lovek4d/kickflip#1700. A land runs the full suite on this Mac before it pushes, and GitHub's test.yml runs it again on Linux after the push, but nothing read that second result. main went red at d9e79085 and stayed red for three more pushes; the 0.29.7 release then tagged the red main, and its publish failed (lovek4d/kickflip#1697). The failure depended on the hour: the overnight triage filed a task while a test board's clock was in the night, and the land ran in the day.
 

@@ -839,8 +839,8 @@ test("questions on In Progress cards come first, in the lane's order, then the o
 test('the needs answer counts open cards by lane and says when a builder works on one', () => {
   const quiet = needsAnswer(board());
   assert.deepEqual(quiet, {
-    items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], working: 0, workingSince: null, summary: '1 draft waiting on Ready',
-    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null,
+    items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], summary: '1 draft waiting on Ready',
+    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null, thinking: false, thinkingSince: null,
   });
   const started = { label: 'Opus builder', started: '2026-10-23T10:00:00Z' };
   const fixing = needsAnswer(board({ pr: { ...greenDraft, isDraft: false }, agents: { A1: { main: started } } }));
@@ -860,7 +860,7 @@ test('a message marked working shows on its thread and card until Claude replies
   const topic = { key: 'w/A1', since: '2026-10-23T10:01:00Z' };
   const at = (events, lines = {}, held = topic) => {
     const b = buildBoard({ fromWaves: false, files, events, threads: lines, working, topic: held });
-    return { card: b.items.find((i) => i.key === 'w/A1').working, count: b.working, msgs: threadOf('w/A1', { lines: lines['w/A1'] || [], events, working }) };
+    return { card: b.items.find((i) => i.key === 'w/A1').working, count: b.workingOn.length, msgs: threadOf('w/A1', { lines: lines['w/A1'] || [], events, working }) };
   };
   const marked = at([ask, msg('m1', '2026-10-23T10:00:00Z'), msg('m2', '2026-10-23T10:05:00Z')]);
   assert.deepEqual(marked.msgs.map(({ text, state }) => [text, state]), [['m1', 'working'], ['m2', 'waiting']]);
@@ -872,7 +872,7 @@ test('a message marked working shows on its thread and card until Claude replies
   assert.deepEqual([later.msgs[0].state, later.card, later.count], ['answered', false, 1]);
   const replied = at([{ ...ask, reply: { html: 'Hello' } }, msg('m1', '2026-10-23T10:00:00Z', { reply: { html: 'On it' } })], {}, null);
   assert.deepEqual([replied.msgs[0].state, replied.card, replied.count], ['replied', false, 0]);
-  const count = (events, extra = {}) => buildBoard({ fromWaves: false, files, events, working: { ...working, g1: '2026-10-23T10:01:00Z', q1: '2026-10-23T10:01:00Z' }, ...extra }).working;
+  const count = (events, extra = {}) => buildBoard({ fromWaves: false, files, events, working: { ...working, g1: '2026-10-23T10:01:00Z', q1: '2026-10-23T10:01:00Z' }, ...extra }).workingOn.length;
   assert.equal(count([msg('g1', '2026-10-23T10:00:00Z', { data: { key: 'gone/G1', text: 'g1' } })]), 0);
   assert.equal(count([{ id: 'q1', ts: '2026-10-23T10:00:00Z', kind: 'owner-answer', data: { id: 'gone-q' }, reply: null }]), 0);
   // The ask's card closing after the mark answers it; a close before the mark doesn't.
@@ -991,7 +991,7 @@ test('a new task is a New card in Todo with no action while it waits or works, a
   ]);
   assert.equal(b.items.some((i) => i.kind === 'ask'), false);
   assert.deepEqual(b.items.find((i) => i.key === 'w/T-4').othersAt, ['2026-10-23T07:30:00Z']);
-  assert.equal(b.working, 1);
+  assert.equal(b.workingOn.length, 1);
   assert.deepEqual(b.needs, []);
   const msgs = threadOf('w/T-3', { events: [askAt('a3', '2026-10-23T08:00:00Z', { reply: { html: 'Yes.' } })], fromAsk: 'a3' });
   assert.deepEqual(msgs.map(({ who, text, state, reply }) => [who, text, state, reply]), [['love', 'a3 first line\nmore', 'replied', { html: 'Yes.' }]]);
@@ -1025,7 +1025,7 @@ test("an ask that became work or was folded into a card has no row of its own: t
   const b = askBoard([ask, askAt('a2', '2026-10-23T10:00:00Z')], { items, agents: runningBuilders('A1'), working: { a1: '2026-10-23T09:01:00Z' }, topic: { key: 'w/A1', since: '2026-10-23T09:01:00Z' } });
   assert.deepEqual(b.items.map((i) => [i.key, i.lane, i.title, i.working]), [['w/A1', 'progress', 'Header spacing', true]]);
   assert.deepEqual([b.moved, b.unfiled], [{ 'ask:a1': 'w/A1' }, ['a2']]);
-  assert.equal(b.working, 1);
+  assert.equal(b.workingOn.length, 1);
   const linked = threadOf('ask:a1', { events: [ask], working: { a1: '2026-10-23T09:01:00Z' }, links: [{ key: 'site/S21', ref: 'INT-21', became: true }, { key: 'w/B5', ref: 'B5', became: false }] });
   assert.deepEqual(linked.map(({ who, kind, text, link, state }) => [who, kind, text, link, state]), [
     ['love', 'ask', 'Fix the header', undefined, 'answered'], ['claude', 'ask-link', 'Became INT-21', '#selectedCard=site%2FS21', undefined], ['claude', 'ask-link', 'Added to B5', '#selectedCard=w%2FB5', undefined],
@@ -1034,7 +1034,7 @@ test("an ask that became work or was folded into a card has no row of its own: t
   const later = { id: 'm3', ts: '2026-10-23T09:10:00Z', kind: 'item-message', data: { key: 'ask:a3', text: 'And the footer' }, reply: null };
   const related = buildBoard({ fromWaves: false, askLinks: { a3: 'site/S4' }, events: [folded, later], working: { a3: '2026-10-23T09:01:00Z' },
     files: [{ slug: 'site', agents: runningBuilders('S4'), itemFile: { internal: true, items: [{ id: 'S4', title: 'Four', lane: 'progress' }] } }] });
-  assert.deepEqual([related.items.map((i) => [i.key, i.lane, i.threadCount]), related.moved, related.unfiled, related.working], [[['site/S4', 'progress', 2]], { 'ask:a3': 'site/S4' }, [], 0]);
+  assert.deepEqual([related.items.map((i) => [i.key, i.lane, i.threadCount]), related.moved, related.unfiled, related.workingOn.length], [[['site/S4', 'progress', 2]], { 'ask:a3': 'site/S4' }, [], 0]);
   assert.deepEqual(threadOf('ask:a3', { events: [folded, later], links: [{ key: 'site/S4', ref: 'S4', title: 'Four', became: false, folded: true }] })
     .filter((m) => m.kind === 'ask-link').map((m) => [m.text, m.link]), [['Moved to S4', '#selectedCard=site%2FS4']]);
   const movedIn = threadOf('site/S4', { events: [folded, later], moved: ['a3'], lines: [{ ts: '2026-10-23T09:20:00Z', who: 'claude', text: 'Folded in.' }] });
@@ -1153,7 +1153,7 @@ test("the owner's reply on a Done ask's card, sent on the card or the ask's old 
     assert.deepEqual(msgs.map(({ eventId, state }) => [eventId, state]), [['a1', 'replied'], ['m1', 'working']]);
     const b = askBoard([ask, msg], { working, items, topic: { key: 'w/T-1', since: working.m1 } });
     const item = b.items.find((i) => i.key === 'w/T-1');
-    assert.deepEqual([item.lane, item.reopened, item.working, item.threadCount, b.working], ['done', false, true, 2, 1]);
+    assert.deepEqual([item.lane, item.reopened, item.working, item.threadCount, b.workingOn.length], ['done', false, true, 2, 1]);
   }
 });
 

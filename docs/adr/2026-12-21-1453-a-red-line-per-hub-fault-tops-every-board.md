@@ -1,5 +1,7 @@
 # A red line per hub fault tops every board
 
+Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a board that is down, a full context and a logged-out Claude have a line too, and the row names no fault.
+
 lovek4d/kickflip#1789. [A bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md) ended the faults' pushes, which left a red word on one sidebar row, or on Hub › Slack, as their only sign. The owner asked to "highlight the others somehow on the board", and picked "A red line at the top of every board", one line per fault.
 
 - **The faults** are the ones that used to push: a board isn't listening while an event has waited, its orchestrator didn't come back, its server didn't come back, a repo's main failed its CI, and Claude's Slack connector has failed every call for 10 minutes. A logged-out Claude still pushes, so it is no fault of its own here; it changes a board's line to say so and offer Reauth.
