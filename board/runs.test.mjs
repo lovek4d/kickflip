@@ -6,6 +6,8 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import * as runs from './runs.mjs';
+import { cardName } from './cards.mjs';
+import { handingBack, landingAlone } from './land-marker.mjs';
 import { asActor, ORCHESTRATOR } from './actor.mjs';
 import { launchBuilder } from './headless.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
@@ -111,6 +113,49 @@ test("a build's run starts, reads alive, is relaunched once when its process die
   assert.equal((await runs.alive(site))['t/B1'], false, 'the card reads its run stopped');
   assert.ok(lines(site, 't/B1').some((m) => m.line === 'exited-twice'));
   assert.match(lines(site, 't/B1').find((m) => m.line === 'planner-ended')?.text ?? '', /^Builder ended after \d+ s: its process ended without a result$/);
+});
+
+// Each way a card's finish runs in a process of its own, marked (land-marker.mjs).
+/** @type {[string, (card: string, fn: () => Promise<void>) => Promise<unknown>][]} */
+const FINISHES = [['land', landingAlone], ["rebase run's hand-back", handingBack]];
+
+test("a build whose process is gone reads working while its card's land or hand-back runs, and silent once that ends", async (t) => {
+  for (const [what, running] of FINISHES) {
+    const { site, data } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+    const { launched, launch, gone } = launcher(t);
+    await runs.start(site, 't/B1', 'build', { launch });
+    const file = path.join(data, 'agents', 'B1.json');
+    // Silent far longer than a builder may be.
+    fs.writeFileSync(file, JSON.stringify({ ...readJSON(file), started: '2026-01-01T00:00:00.000Z' }));
+    await gone(launched[0].pid);
+    // The whole snapshot, which reads each run's process (runs.mjs alive).
+    const stale = async () => buildBoard(await readSnapshot(site, await outsideData(site))).items.find((c) => c.key === 't/B1').builder.stale;
+    await running(await cardName(site, 't/B1'), async () => {
+      assert.equal((await runs.alive(site))['t/B1'], true, what);
+      assert.equal(await stale(), false, what);
+    });
+    assert.equal(await stale(), true, `${what}: gone with nothing running`);
+  }
+});
+
+test("a rebase run whose process is gone isn't relaunched while its hand-back runs, and is once that ends", async (t) => {
+  const { site, data } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+  const { launched, launch, startLand, gone } = launcher(t);
+  const io = { launch, startLand };
+  await runs.start(site, 't/B1', 'build', io);
+  const file = path.join(data, 'agents', 'B1.json');
+  fs.writeFileSync(file, JSON.stringify({ ...readJSON(file), label: 'Rebase' }));
+  const tracked = path.join(data, 'headless-builders.json');
+  fs.writeFileSync(path.join(data, 'rebases.json'), JSON.stringify({ 't/B1': { ...readJSON(tracked)['t/B1'], conflict: 'aaa@main' } }));
+  fs.writeFileSync(tracked, '{}');
+  await gone(launched[0].pid);
+  const tick = async () => runs.tick(site, await built(site)(), io, []);
+  await handingBack(await cardName(site, 't/B1'), async () => {
+    assert.equal((await tick()).refused, true, 'the next minute looks again');
+    assert.equal(launched.length, 1);
+  });
+  await tick();
+  assert.equal(launched.length, 2);
 });
 
 test('stop with kill stops the board-launched builder and marks it, so revive never relaunches it; stop without kill closes the record', async (t) => {

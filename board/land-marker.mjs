@@ -46,6 +46,30 @@ export function runningLand(card) {
   return live(held) ? held : null;
 }
 
+// A rebase or CI fix run's `builder done` tests and pushes in its own command, which no land marks, and outlives the
+// run's session when that ends first. So it is marked too: ~/.claude/kickflip/handing/<card>/<pid> while it runs, one
+// file for each, since none refuses another.
+const handingOf = (card) => path.join(kickflipDir(), 'handing', encodeURIComponent(card));
+
+// fn, card's hand-back, run under its mark.
+export async function handingBack(card, fn) {
+  const file = path.join(handingOf(card), String(process.pid));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '');
+  try { return await fn(); } finally { fs.rmSync(file, { force: true }); }
+}
+
+// Whether a hand-back of card runs. The mark of one whose process is gone is taken off.
+export function runningHandBack(card) {
+  let pids;
+  try { pids = fs.readdirSync(handingOf(card)); } catch { return false; }
+  return pids.filter((pid) => alive(Number(pid)) || fs.rmSync(path.join(handingOf(card), pid), { force: true })).length > 0;
+}
+
+// Whether card's finish, a land or such a hand-back, runs in a process of its own: its run counts as working however
+// its session's process stands (runs.mjs).
+export const runningFinish = (card) => Boolean(runningLand(card)) || runningHandBack(card);
+
 // A land of card whose process is gone without removing its marker, as a land killed with its caller leaves it: the
 // marker {pid, at, merge?}, taken off, or null.
 export function takeStoppedLand(card) {

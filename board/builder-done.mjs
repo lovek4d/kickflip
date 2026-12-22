@@ -13,6 +13,7 @@ import { beside, ownsBuild } from './agent-kinds.mjs';
 import { parseKey } from './cards.mjs';
 import { pageFiles } from './affected.mjs';
 import { handOff, pushesToPR } from './hand-back-calls.mjs';
+import { handingBack } from './land-marker.mjs';
 import { unverifiedCalls } from './land-records.mjs';
 import { builderRepo, startRef } from './worktree.mjs';
 
@@ -32,7 +33,13 @@ export async function keepBody(site, key, file, f) {
 
 // A main build with calls or a page change is handed off here with no test run, and the board checks it: [A builder hands
 // off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md).
-export async function builderDone(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, 'body-file': bodyFile, ...f }) {
+export async function builderDone(site, key, flags) {
+  const run = () => done(site, key, flags);
+  if (!site || flags.dir || !pushesToPR(await recordOf(site, key, flags.agent))) return run();
+  return handingBack(await store.cardName(site, key), run);
+}
+
+async function done(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, 'body-file': bodyFile, ...f }) {
   if (risk !== undefined && (!site || f.dir)) throw new UsageError('--risk goes on a board task: pass --site, not --dir');
   if (risk !== undefined) await store.setItem(site, key, { risk });
   if (ownerStep !== undefined && (!site || f.dir)) throw new UsageError('--owner-step goes on a board task: pass --site, not --dir');
