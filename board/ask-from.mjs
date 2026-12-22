@@ -82,11 +82,29 @@ export function handedLine(e) {
   return [{ ...m, ...hubLineOf(m), html: null, link: source.link, via: null }];
 }
 
+// [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
+// the sources a message reaches a board from outside it, each by the name the board's words give it and the place a
+// reply to one posts.
+export const OUTSIDE = {
+  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
+  slack: { name: 'Slack', place: 'Slack thread' },
+  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
+  linear: { name: 'Linear', place: 'Linear issue' },
+  // [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)
+  github: { name: 'GitHub', place: 'GitHub issue' },
+};
+
 // The event ids of thread message m when the owner wrote it, each answer's of a submit; a message under another's name
 // (by) and a line with no event give none.
 const ownerIds = (m) => (m.who === 'love' && !m.by ? (m.answers || [m]).map((a) => a.eventId).filter(Boolean) : []);
-// A card's thread as {ts, who, ids?, via, text} each, its replies the orchestrator's; a session's message is under its
-// name, and ids are the owner's own messages' (ownerIds).
+// Who thread message m is printed under. One under another's name (by) reads that name, never the owner's, with where it
+// was written when that is outside the board.
+function writerOf({ who, by, via }) {
+  if (!by || who === 'claude') return who;
+  return OUTSIDE[via] ? `${by} on ${OUTSIDE[via].name}` : by;
+}
+// A card's thread as {ts, who, ids?, via, text} each, its replies the orchestrator's; a message the owner and the
+// orchestrator didn't write is under its writer (writerOf), and ids are the owner's own messages' (ownerIds).
 const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
-export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who === 'external' ? m.by : m.who, ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: writerOf(m), ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
   .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));

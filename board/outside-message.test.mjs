@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { outsideOf, respondLabel } from './domain.mjs';
+import { board, addEvents } from './board-fixture.mjs';
 
 const message = (data) => ({ id: 'e1', kind: 'item-message', data: { key: 'items/T-1', text: 'kickflip, why?', ...data } });
 
@@ -25,4 +26,20 @@ test('an ask a Slack @kickflip filed reads as a Slack message in its thread; any
 
 test("each source's recommended reply names it", () => {
   assert.deepEqual(['slack', 'linear', 'github'].map((source) => respondLabel({ source })), ['Reply to Slack message', 'Reply to Linear message', 'Reply to GitHub message']);
+});
+
+test('item thread names who wrote each message: the owner as love, anyone else by name and where', async () => {
+  const at = (second) => `2026-11-19T10:00:0${second}Z`;
+  const said = (id, second, data) => ({ id, ts: at(second), kind: 'item-message', data: { key: 'w/A1', ...data } });
+  const link = 'https://example.test/c';
+  addEvents(
+    said('m1', 1, { text: 'Mine' }),
+    said('m2', 2, { text: 'From Slack', slack: { by: 'Bob', link, thread: { channel: 'C1', thread_ts: '1.0' } } }),
+    said('m3', 3, { text: 'From GitHub', github: { by: 'octocat', link, issue: 'o/r#10' } }),
+    said('m4', 4, { text: 'My own on GitHub', github: { link, issue: 'o/r#10' } }),
+  );
+  const r = await board('item', 'thread', 'w/A1', '--site', 'orch');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.out.trim().split('\n').map((l) => l.replace(/^\S+ /, '')),
+    ['love (m1): Mine', 'Bob on Slack: From Slack', 'octocat on GitHub: From GitHub', 'love (m4): My own on GitHub']);
 });

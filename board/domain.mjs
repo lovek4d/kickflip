@@ -26,7 +26,7 @@ import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
 import { ADAPTERS, providerOf } from '../shared/run-log.mjs';
 import { actorWord } from './actor.mjs';
-import { NOT_THE_OWNER, TRIAGING, askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
+import { NOT_THE_OWNER, OUTSIDE, TRIAGING,askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
 import { newestMessage } from './bell-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
@@ -2702,17 +2702,7 @@ export const spanWords = (ms) => {
 };
 
 // The audit of the waits the event log records is waits-audit.mjs's.
-// [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
-// the sources a message reaches a board from outside it, each by the name the board's words give it and the place a
-// reply to one posts.
-export const OUTSIDE = {
-  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
-  slack: { name: 'Slack', place: 'Slack thread' },
-  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
-  linear: { name: 'Linear', place: 'Linear issue' },
-  // [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)
-  github: { name: 'GitHub', place: 'GitHub issue' },
-};
+export { OUTSIDE };
 // The message event as one from outside the board, {source, link, by?, thread? | issue?}, else null: an ask a Slack
 // @kickflip filed (its routed {by, link, slack}), or a message the hub copied onto a task from outside: a later reply
 // in a task's Slack thread (hub/slack-intake.mjs followSlackAsks, its slack {by?, link, thread}), or a comment on a

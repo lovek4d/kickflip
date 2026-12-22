@@ -6,6 +6,8 @@ Notes now hold what the orchestrator and planners found and decided, appended on
 
 The thread file on disk holds the board's and agents' lines and the owner's commands, not the owner's words, so pointing agents at that file would have shown them nothing. `item thread <file>/<id>` prints the thread as the page shows it (domain.mjs threadOf over the card's thread lines, its events, its answers and the asks folded into it), one line each, and every brief tells its agent to read it first. Mirroring the owner's words into the thread file was refused: it is the duplication this removes.
 
+Each line names who wrote it, from the event's stored fields: `love` is the owner alone, and anyone else is under their own name, with where they wrote from outside the board ("Ann on Slack").
+
 A builder now follows a later owner message over the notes where they contradict, where it used to treat the contradiction as blocked and ask.
 
 A fault line for a failed follow-up to Send now reads "moving the card on", the only step left after the answers.
