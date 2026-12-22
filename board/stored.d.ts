@@ -355,6 +355,8 @@ export interface RunRecord {
   // pr: the open PR an In Review task's build resumes on (resume.mjs reworkInReview).
   rerun?: { at: string; from: string; text: string; pr?: number };
   handed_back?: string;
+  // The test or typecheck refusal a rebase run handed back with (finish.mjs testHandBack).
+  failing?: string;
   hold_stopped?: boolean;
   // A spawner's record names the helper it waits on (helpers.mjs waitHelper).
   waits?: string;

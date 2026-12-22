@@ -68,9 +68,12 @@ async function buildTests(site, key, { dir, branch, on }) {
 // failure main shares excused), refusing on a failure before anything is handed back, so its builder fixes it. A clean
 // pass marks the branch's tip tested (land.mjs markTested), so the land of the same tree on the same base doesn't
 // run them again. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's fix
-// (failsOnBase), and a pass that excused one, are left for the land to run again and file.
+// (failsOnBase), and a pass that excused one, are left for the land to run again and file. A rebase run (the card's
+// rebase_run) is not refused: nothing of it is pushed, so it hands back, its record keeping the refusal (failing), which
+// builder calls prints ([A rebase run hands back with its tests still failing](../docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md)).
 export async function testHandBack(site, key) {
-  const tree = (await readJSON(await builderFile(site, key), null))?.worktree;
+  const file = await builderFile(site, key);
+  const tree = (await readJSON(file, null))?.worktree;
   if (!tree?.path) return;
   const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
   const on = remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
@@ -89,15 +92,24 @@ export async function testHandBack(site, key) {
     testedOn = git(tree.path, 'rev-parse', on).out;
     return fn(slot);
   }, { report });
+  const rebasing = Boolean((await loadItem(site, key)).item.rebase_run);
+  let failing;
   const passed = await passTests(tree.path, {
-    runTests: await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }), outcome: 'nothing was handed back; fix them, commit and run builder done again',
+    runTests: await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }),
+    outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
     report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts), turn: inTurn,
   }).catch((e) => {
-    if (!e.failsOnBase) throw e;
-    console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);
-    return { failingOnBase: e.failsOnBase };
+    if (e.failsOnBase) {
+      console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);
+      return { failingOnBase: e.failsOnBase };
+    }
+    if (!rebasing || !(e instanceof BoardError)) throw e;
+    console.log(e.message);
+    failing = e.message;
   });
-  if (!passed?.failingOnBase) markTested(tree.repo, tree.branch, git(tree.path, 'rev-parse', 'HEAD').out);
+  // Read again: the tests ran long enough for the record to have changed.
+  if (rebasing) await writeJSON(file, { ...await readJSON(file, null), failing });
+  if (!failing && !passed?.failingOnBase) markTested(tree.repo, tree.branch, git(tree.path, 'rev-parse', 'HEAD').out);
 }
 
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names

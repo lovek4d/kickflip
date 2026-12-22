@@ -71,14 +71,31 @@ test("a rebase run whose clean merge leaves a type error isn't pushed until the 
   assert.equal(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'create').length, 1);
 });
 
-test("a rebase run with a judgment call isn't handed back while an app fails its typecheck", async () => {
-  const { b } = await rebased();
-  assert.equal((await b('builder', 'call', 'w/A1', 'Kept the deletion')).code, 0);
-  const refused = await b('builder', 'done', 'w/A1', '--text', 'Rebased onto main.');
-  assert.equal(refused.code, 1);
-  assert.match(refused.err, /nothing was handed back/);
-  assert.match(refused.err, /typecheck in apps\/web exited 1/);
-});
+// A test main gained that imports the store the PR deletes: it passes on main and fails on the rebased branch.
+const STORE_TEST = { 'uses-store.test.mjs': "import test from 'node:test';\nimport './apps/web/src/store.mjs';\ntest('uses the store', () => {});\n" };
+
+// docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md
+/** @type {{what: string, gained: Record<string, string>, failure: RegExp}[]} */
+const STILL_FAILING = [
+  { what: 'its tests', gained: STORE_TEST, failure: /uses-store\.test\.mjs/ },
+  { what: "an app's typecheck", gained: NEW_CALLER, failure: /typecheck in apps\/web exited 1/ },
+];
+for (const { what, gained, failure } of STILL_FAILING) {
+  test(`a rebase run with a judgment call hands back while ${what} still fail, pushing nothing and telling the orchestrator why`, async () => {
+    const { b, origin, before } = await rebased({ gained });
+    assert.equal((await b('builder', 'call', 'w/A1', 'Kept the deletion')).code, 0);
+    const handed = await b('builder', 'done', 'w/A1', '--text', 'Rebased onto main.');
+    assert.equal(handed.code, 0, handed.err);
+    assert.match(handed.out, /^handed back: /m);
+    assert.equal(git(origin, 'rev-parse', 'me/orch/a1'), before);
+    assert.equal(typeof itemOf().rebase_run, 'object');
+    assert.equal(typeof record().handed_back, 'string');
+    const { out } = await b('builder', 'calls', 'w/A1');
+    assert.match(out, /Kept the deletion/);
+    assert.match(out, /nothing was pushed/);
+    assert.match(out, failure);
+  });
+}
 
 test("a typecheck that fails on the base commit too doesn't stop the rebase run, which says so and pushes", async () => {
   const { b, origin } = await rebased({ gained: MAINS_ERROR });

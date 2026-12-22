@@ -32,7 +32,8 @@ export async function recordCall(site, key, call, { dir, agent = 'main', kind, c
   return { file, lines: await builderReply(site, key, { dir, agent }) };
 }
 
-// → {lines}: each call numbered, then whether the session verified them.
+// → {lines}: each call numbered, then whether the session verified them, then the failing tests a rebase run handed
+// back with (finish.mjs testHandBack).
 /** @param {any} site @param {string} key @param {{dir?: string, agent?: string}} f */
 export async function listCalls(site, key, { dir, agent = 'main' }) {
   const record = await readRecord(await builderFile(site, key, dir, agent));
@@ -40,5 +41,5 @@ export async function listCalls(site, key, { dir, agent = 'main' }) {
   if (!calls.length) return { lines: ['no judgment calls recorded'] };
   const { verified } = record;
   const state = !unverifiedCalls(record).length ? `verified ${verified.at}${verified.note ? `: ${verified.note}` : ''}` : 'not verified yet';
-  return { lines: [...calls.map((c, i) => `${i + 1}. ${c.text}`), state] };
+  return { lines: [...calls.map((c, i) => `${i + 1}. ${c.text}`), state, ...(record.failing ? [record.failing] : [])] };
 }
