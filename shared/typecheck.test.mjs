@@ -155,7 +155,7 @@ const CEILINGS = {
   'board/review-overlap.mjs': 1,
   'board/reviewer.test.mjs': 2,
   'board/rules-editor.test.mjs': 6,
-  'board/runs.mjs': 27,
+  'board/runs.mjs': 26,
   'board/runs.test.mjs': 18,
   'board/script-offer.test.mjs': 1,
   'board/search-bar-phone.test.mjs': 1,

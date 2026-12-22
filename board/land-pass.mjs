@@ -10,13 +10,14 @@ import { builds, LANDER_AGENT } from './agent-kinds.mjs';
 import { appendHold, appendHoldEnd, appendStatus } from './cards.mjs';
 import { bumpIn, LANDER, landSkipOf, landWordsOf } from './domain.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
-import { readJSON, writeJSON } from './files.mjs';
+import { editJSON } from './files.mjs';
 import { landByBuilder, pidAlive, underClaim } from './headless.mjs';
 import { landTo } from './land-moves.mjs';
 import { landStep } from './land-step.mjs';
 import { landable } from './landable.mjs';
 import { startLander } from './lander.mjs';
-import { openRuns, readLanders, relaunchLander, trackLaunch } from './runs.mjs';
+import { buildNow, fileOf, LANDERS, readLanders, saveRun, trackLaunch } from './run-files.mjs';
+import { openRuns, relaunchLander } from './runs.mjs';
 
 // The land steps that write the card's held line: a hold or a skip.
 const LAND_WAITS = ['held', 'rate-limited', 'blocked', 'asking', 'worktree-gone'];
@@ -27,6 +28,17 @@ export async function startLand(site, key) {
   const land = startLander(key, ['--site', boardAt(site)?.route ?? path.basename(site), 'land', 'run', key]);
   if (!land.pid) throw (await land.ended).error;
   return land;
+}
+
+// readLanders' entry as landers.json holds it.
+const storedOf = ({ alive: _, limited, ...entry }) => ({ ...entry, ...(limited ? { limited } : {}) });
+// readLanders', each run seen ending on the usage limit marked so in the file, since the limit's reset clears what
+// runLimit reads.
+async function landersNow(site) {
+  const landers = await readLanders(site);
+  const limited = Object.entries(landers).filter(([, entry]) => entry.limited);
+  if (limited.length) await editJSON(fileOf(site, LANDERS), (stored) => { for (const [key, { pid, at }] of limited) if (stored[key]?.pid === pid && stored[key].at === at) stored[key].limited = true; });
+  return landers;
 }
 
 // Each card whose stored land waits (landable) takes the one step land-step.mjs landStep gives it: running and a skip
@@ -44,32 +56,32 @@ export async function startLand(site, key) {
 export async function launchLanders(site, items, stopped, io, pass) {
   const status = Object.fromEntries(items.map((i) => [i.key, i.waitsOn === 'checking' ? 'checking'
     : i.lane !== 'done' && i.agents?.some((a) => a.started && !a.done && a.label === LANDER) ? 'landing' : null]));
-  const file = path.join(site, 'data', 'landers.json');
-  const sent = await readLanders(site);
-  // A run seen ending on the usage limit keeps that mark, since the limit's reset clears what runLimit reads.
-  const kept = Object.fromEntries(Object.entries(sent).map(([key, { alive: _, limited, ...entry }]) => [key, { ...entry, ...(limited ? { limited } : {}) }]));
-  const stored = await readJSON(file, {});
-  const was = JSON.stringify(stored);
+  const sent = await landersNow(site);
   const gone = Object.entries(sent).filter(([key, entry]) => entry.pid && !entry.alive && !stopped.has(key) && status[key] !== 'checking').map(([key]) => key);
   for (const key of gone.filter((k) => status[k] === 'landing')) {
     // The entry's pid is the launched process; a lander resumed beside it (its own session) may still be landing.
     if ((await openRuns(site, key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid))) continue;
+    if ((await buildNow(site, key)).stopped) continue;
     await relaunchLander(site, key);
-    io.log({ call: 'lander', key, result: 'handed back again', reason: 'Its lander exited with its record still open.', inputs: kept[key] });
+    io.log({ call: 'lander', key, result: 'handed back again', reason: 'Its lander exited with its record still open.', inputs: storedOf(sent[key]) });
   }
   const waiting = await landable(site);
-  for (const key of gone) if (status[key] !== 'landing' && !waiting.some((c) => c.key === key)) delete kept[key];
+  for (const key of gone) if (status[key] !== 'landing' && !waiting.some((c) => c.key === key)) await saveRun(site, LANDERS, key, storedOf(sent[key]), null);
   const gate = readUsageGate({ dir: site });
   const cards = new Map(items.map((i) => [i.key, i]));
   const due = waiting.filter((c) => cards.has(c.key) && !cards.get(c.key).finished);
   const bump = bumpIn(items);
   if (items.some((i) => ['checking', 'landing'].includes(i.land?.state))) pass.refused = true;
-  for (const c of bumpedFirst(due, (d) => bump(d.key))) {
-    const last = sent[c.key];
+  for (const { key } of bumpedFirst(due, (d) => bump(d.key))) {
+    // As they are now: an earlier launch of this pass took long enough for a stop, or a restart that drops the entry.
+    const c = (await landable(site)).find((d) => d.key === key);
+    if (!c) continue;
+    const last = (await landersNow(site))[key];
+    const was = last && storedOf(last);
     // A land that comes to need a session starts its count over: the process that ended was no try of that session.
     const entry = last && (last.alive || Boolean(last.session) === Boolean(c.session)) ? last : undefined;
     const step = landStep({ land: c.land, verified: c.verified, entry, alive: last?.alive, limited: last?.limited, skip: landSkipOf(cards.get(c.key), c.skip), session: Boolean(c.session), held: launchHeldWords(gate, c.kind ?? 'claude', bump(c.key)) });
-    const inputs = { verified: c.verified, before: kept[c.key] ?? null };
+    const inputs = { verified: c.verified, before: was ?? null };
     const at = new Date().toISOString();
     if (step.step === 'held') pass.held = true;
     // No change of the board's data says the reset has passed, so the minute check's passes look.
@@ -95,17 +107,15 @@ export async function launchLanders(site, items, stopped, io, pass) {
           return land;
         });
       if (!launched) { pass.refused = true; io.log({ ...line, result: 'claimed elsewhere' }); continue; }
-      kept[c.key] = { ...next, pid: launched.pid, log: launched.log };
+      await saveRun(site, LANDERS, c.key, was, { ...next, pid: launched.pid, log: launched.log });
       io.log({ ...line, result: launched.resumed ? 'resumed its builder' : 'launched' });
       pass.refused = true;
       if (!c.session) await appendHoldEnd(site, c.key);
       await trackLaunch(site, c.key, null);
     } catch (e) {
       io.log({ ...line, result: 'failed', reason: `${line.reason} The launch failed: ${e.message}` });
-      kept[c.key] = { ...next, pid: null };
+      await saveRun(site, LANDERS, c.key, was, { ...next, pid: null });
       await appendStatus(site, c.key, 'lander-failed', { error: e.message });
     }
   }
-  // The cards' land steps read it. Merged with what restartLander wrote meanwhile.
-  if (JSON.stringify(kept) !== was) await writeJSON(file, kept, { from: stored });
 }

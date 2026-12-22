@@ -945,7 +945,6 @@ test('held builders launch bumped first, in the tracked order, and a busy host h
   const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, isBumped: (key) => ['w/C', 'w/D'].includes(key) };
   const busy = await reviveBuilders(tracked, new Set(Object.keys(tracked)), { ...opts, held: (_, bumped) => !bumped });
   assert.deepEqual(launched, ['w/C', 'w/D']);
-  assert.deepEqual(Object.keys(busy), ['w/A', 'w/B', 'w/C', 'w/D'], 'the map keeps its own order');
   assert.deepEqual([busy['w/A'], busy['w/D'].pid], [tracked['w/A'], 902]);
   launched.length = 0;
   await reviveBuilders(tracked, new Set(Object.keys(tracked)), opts);

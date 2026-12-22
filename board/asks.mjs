@@ -8,7 +8,8 @@ import { filedFromOf, fromPerson, keptAsked, sortedPhase, TRIAGING } from './ask
 import { BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace } from './files.mjs';
+import { readReview, saveReview } from './review-records.mjs';
 import { CONVERSATION, conversation } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
@@ -681,14 +682,12 @@ export async function fileTicketFor(site, key, { to, title, body }, options = {}
 }
 
 // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
-// data/reviews.json {<number>: {number, title, author, url, touches, asked, head, state: posted|needs, text, review_url?,
-// at}}: the session's review of an incoming PR, at the head the hub's poll last listed for it in data/incoming.json, or
-// at the head its last review saw once the PR has left that list (board/auto-review.mjs reviewsOf).
-export async function recordReview(site, number, { state, text } = {}) {
+// The session's review of an incoming PR, kept as review-records.mjs keeps it; stands is saveReview's.
+export async function recordReview(site, number, { state, text } = {}, stands = undefined) {
   needSite(site);
   if (!['posted', 'needs'].includes(state)) fail('review record needs --state posted or --state needs');
   if (!String(text ?? '').trim()) fail('review record needs the review text, as --text or --file');
-  return saveReview(site, await incomingPR(site, number, 'review record'), { state, text });
+  return saveReview(site, await incomingPR(site, number, 'review record'), { state, text }, stands);
 }
 
 // The incoming PR number as the hub last listed it in data/incoming.json, else as its last review saw it, with the repo
@@ -697,7 +696,7 @@ async function incomingPR(site, number, command) {
   if (!/^[1-9]\d{0,6}$/.test(String(number))) fail(`${command} takes the PR number, such as 437, not "${number}"`);
   const incoming = await readJSON(path.join(site, 'data', 'incoming.json'), {});
   const listed = (incoming?.prs || []).find((p) => p.number === Number(number));
-  const pr = listed || (await readJSON(path.join(site, 'data', 'reviews.json'), {}))[number] || fail(`PR #${number} is not an incoming PR on this board`);
+  const pr = listed || await readReview(site, number) || fail(`PR #${number} is not an incoming PR on this board`);
   return { ...pr, repo: incoming?.repo || boardRepoOf(site, {}) };
 }
 
@@ -720,21 +719,14 @@ async function taskPR(site, ref, key, login) {
   return { repo, number: parsed.number, head: await prHead({ repo, pr: parsed.number, login }) };
 }
 
-async function saveReview(site, { number, title, author, url, touches = [], asked = false, head }, { state, text, review_url }) {
-  const file = path.join(site, 'data', 'reviews.json');
-  const records = await readJSON(file, {});
-  records[number] = { number: Number(number), title, author, url, touches, asked, head, state, text, ...(review_url ? { review_url } : {}), at: new Date().toISOString() };
-  await writeJSON(file, records);
-  return { file, lines: [] };
-}
-
 // `review post`: the session's words as one Comment review on an incoming PR at its listed head, as the board's
 // github-login, under the board's header and the claude-bridge marker, then recorded as posted with the review's link.
 // It refuses, posting nothing, when a review or comment not ours came after readAt, which it requires. With task, a
 // task's key, the PR is one that task names (taskPR), at its head now, and nothing is recorded: its message's
-// reply links the review. → {lines}
+// reply links the review. A review of a newer commit recorded while it posted stays. → {lines}
 export async function postIncomingReview(site, number, { words, readAt, task }) {
   needSite(site);
+  const began = new Date().toISOString();
   const login = settingsOf(await boardConfig(site)).github_login;
   const pr = task === undefined ? await incomingPR(site, number, 'review post') : null;
   const text = String(words ?? '').trim() || fail('review post needs the review text, as --file');
@@ -747,7 +739,7 @@ export async function postIncomingReview(site, number, { words, readAt, task }) 
     const newer = (await reviewsSince({ repo, pr: target.number, since: readAt, login })).filter((r) => !r.ours);
     if (newer.length) fail(`PR #${target.number} got ${newer.length === 1 ? `a ${newer[0].kind}` : `${newer.length} reviews and comments`} after ${readAt} (${newer.map((r) => `${r.login} at ${r.at}`).join(', ')}); reread the PR and review again`);
     const review_url = await postReview({ repo, pr: target.number, head: target.head, body: signed(`${header}\n\n${text}`), login });
-    if (pr) await saveReview(site, pr, { state: 'posted', text, review_url });
+    if (pr) await saveReview(site, pr, { state: 'posted', text, review_url }, (stored) => stored.at > began && stored.head !== pr.head);
     return { lines: [`posted review on PR #${target.number}: ${review_url}${pr ? '' : `; reply to ${task}'s message with it`}`] };
   } catch (e) { if (e instanceof BoardError) throw e; fail(e.message); }
 }
@@ -755,7 +747,7 @@ export async function postIncomingReview(site, number, { words, readAt, task }) 
 // The held review of PR number, from data/reviews.json: the one `review record --state needs` wrote and the owner has not
 // answered. Refuses a PR with no held review.
 export async function heldReview(site, number) {
-  const rec = (await readJSON(path.join(site, 'data', 'reviews.json'), {}))[number];
+  const rec = await readReview(site, number);
   if (rec?.state !== 'needs') fail(`PR #${number} has no held review to answer`);
   return rec;
 }
@@ -767,5 +759,5 @@ export async function applyReviewAnswer(site, number, answer) {
   const held = await heldReview(site, number);
   if (answer === 'post') return postIncomingReview(site, number, { words: held.text, readAt: held.at });
   if (answer !== 'skip') fail(`a review answer is post or skip, not "${answer}"`);
-  return recordReview(site, number, { state: 'posted', text: held.text });
+  return recordReview(site, number, { state: 'posted', text: held.text }, (stored) => stored.at !== held.at);
 }

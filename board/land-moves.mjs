@@ -27,6 +27,16 @@ async function changeLand(site, key, change) {
 // The card's land goes to state `to` with fields. A card in Done has no land to move.
 export const landTo = (site, key, to, fields) => changeLand(site, key, (item) => { if (item.lane !== 'done') moveLand(item, to, fields); });
 
+// Why the card no longer has this process's land, as the line land-cancelled takes it: closed (in Done), sent back
+// (its build has no land any more) or stopped (its land is in another state, or another process's). → null while it has it
+export async function landLost(site, key) {
+  const { item } = await loadItem(site, key);
+  const land = readLand(item);
+  if (item.lane === 'done') return 'closed';
+  if (!land) return 'sent back';
+  return land.state === 'landing' && land.run.pid === process.pid ? null : 'stopped';
+}
+
 // [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
 // [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
 // What land.mjs landInTurn tells of one land's waits, its test runs and its commit on the base branch, and over what

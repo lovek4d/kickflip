@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import * as runs from './runs.mjs';
+import { readLanders } from './run-files.mjs';
 import { cardName } from './cards.mjs';
 import { handingBack, landingAlone } from './land-marker.mjs';
 import { asActor, ORCHESTRATOR } from './actor.mjs';
@@ -304,7 +305,7 @@ test("a lander whose start a busy host refused spends no relaunch, whatever its 
   const { launched, launch, gone } = launcher(t);
   const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, { launch });
   const machine = (state) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state, reason: state === 'busy' ? 'load high' : null }));
-  const lander = async () => (await runs.readLanders(site))['t/B1'];
+  const lander = async () => (await readLanders(site))['t/B1'];
   const start = () => runs.startBuilder(site, 't/B1', { label: 'Lander', kind: 'claude' });
 
   await tick();

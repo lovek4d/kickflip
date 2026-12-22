@@ -20,12 +20,14 @@ import { landRetry, saysSame, withUnpushed } from './hub-lines.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
 import { checkClose } from './questions.mjs';
-import { readJSON, writeJSON } from './files.mjs';
+import { editJSON, readJSON } from './files.mjs';
+import { editRecord } from './edit-item.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 import { askItem } from './ask-item.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { allowed } from './autonomous.mjs';
 import { checkCallsVerified, handBackLateCalls, workToCheck } from './hand-back-calls.mjs';
-import { recordedWorktree, landFailed, refuseNews, landingLine, isBumped, testReport, isVerified, recordRebase, endFixRun } from './runs.mjs';
+import { recordedWorktree, landFailed, refuseNews, landingLine, isBumped, testReport, isVerified, readRecord, recordRebase, endFixRun } from './runs.mjs';
 import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
@@ -39,7 +41,7 @@ import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
 import { landingAlone } from './land-marker.mjs';
-import { landTo, landTries, settleLand, startHandBackTests } from './land-moves.mjs';
+import { landLost, landTo, landTries, settleLand, startHandBackTests } from './land-moves.mjs';
 import { boardAt, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
@@ -86,6 +88,7 @@ export async function testHandBack(site, key, check = { holds: async () => true,
   const work = await workToCheck(site, key);
   if (!work) return;
   const { file, tree, on, at: { base, remote } } = work;
+  const { started, done } = await readRecord(file);
   const say = await testReport(site, key, { phase: 'checking' });
   const whileHeld = (write) => async (...line) => { if (await check.holds()) await write(...line); };
   const report = { start: whileHeld(say.start), update: whileHeld(say.update), end: whileHeld(say.end) };
@@ -129,8 +132,8 @@ export async function testHandBack(site, key, check = { holds: async () => true,
     console.log(e.message);
     failing = e.message;
   });
-  // Read again: the tests ran long enough for the record to have changed.
-  if (rebasing) await writeJSON(file, { ...await readJSON(file, null), failing });
+  // The tests ran long enough for the run to have been closed or another started, whose record this is no part of.
+  if (rebasing) await editRecord(file, (record) => { if (record.started === started && record.done === done) record.failing = failing; });
   if (whole && !failing && !passed?.failingOnBase) markTested(tree.repo, tree.branch, git(tree.path, 'rev-parse', 'HEAD').out);
 }
 
@@ -192,6 +195,12 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     await callsVerified().catch((e) => { throw Object.assign(e, { lateCalls: !dir }); });
   };
   const refusable = (finish) => finish().catch(async (e) => {
+    // Nothing is resumed, verified again or filed for a card that no longer wants its land: its thread says why main
+    // doesn't have its code.
+    if (e.cancelled) {
+      await appendStatus(site, key, 'land-cancelled', { why: e.cancelled });
+      return { said: e.message, lines: [] };
+    }
     if (e.lateCalls) return handBackLateCalls(site, key);
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
     if (resume && e.limited) return waitOutLimit(site, key, e.limited, text);
@@ -280,29 +289,32 @@ const mainFixesFile = (site) => path.join(site, 'data', 'main-fixes.json');
 // Main's fix for test files failing on base, each file covered by an open task other than key: the task its recorded
 // ask became or was folded into (a record whose task closed is dropped). The files none covers go in one ask filed in
 // key's item file, saying asking(those files), related to key and, with block, blocking it, recorded with them.
+// One land looks, files and records at a time, under a lock of its own (<site>/main-fixes), so two lands failing on the
+// same red base file one ask: filing takes the locks of other files, and is too slow for an edit.
 // → {covering: Map of each open task's key to the files it covers, filed: the ask's key or null}
-async function mainFix(site, key, files, base, asking, { block = false } = {}) {
+const mainFix = (site, ...of) => withFileLock(path.join(site, 'main-fixes'), () => coverOrFile(site, ...of), { timeout: 60_000, heartbeat: true });
+async function coverOrFile(site, key, files, base, asking, { block = false } = {}) {
   const open = await openKeys(site);
   const live = (fix) => fix && fix !== key && open.has(fix);
   /** @type {import('./stored.d.ts').MainFixes} */
   const record = await readJSON(mainFixesFile(site), {});
   const links = await readAskLinks(site);
   const covered = new Map();
+  const ended = [];
   for (const [ask, failure] of Object.entries(record)) {
     const failing = failure.base === base ? files.filter((f) => failure.files.includes(f)) : [];
     if (!failing.length) continue;
     const fix = (await askCardOf(site, ask))?.key ?? routeRecord(links, ask);
     if (live(fix)) for (const file of failing) covered.set(file, fix);
-    else delete record[ask];
+    else ended.push(ask);
   }
   const uncovered = files.filter((f) => !covered.has(f));
-  let filed = null;
-  if (uncovered.length) {
-    filed = (await askItem(site, parseKey(key).file, { text: asking(uncovered), by: 'land', source: key, ...(block ? { before: key } : {}) })).key;
-    const { item } = await loadItem(site, filed);
-    record[item.from_ask] = { base, files: uncovered };
-  }
-  await writeJSON(mainFixesFile(site), record);
+  const filed = uncovered.length ? (await askItem(site, parseKey(key).file, { text: asking(uncovered), by: 'land', source: key, ...(block ? { before: key } : {}) })).key : null;
+  const asked = filed && (await loadItem(site, filed)).item.from_ask;
+  await editJSON(mainFixesFile(site), (fixes) => {
+    for (const ask of ended) delete fixes[ask];
+    if (asked) fixes[asked] = { base, files: uncovered };
+  });
   const covering = new Map();
   for (const [file, fix] of covered) covering.set(fix, [...covering.get(fix) || [], file]);
   return { covering, filed };
@@ -362,6 +374,13 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   await checkClose(site, key, text, ownerStep, check);
   await callsVerified();
   await landTo(site, key, 'landing', { run: { pid: process.pid } });
+  // A card in Done has no land to lose.
+  const landing = !await landLost(site, key);
+  const refuseCancelled = async () => {
+    const cancelled = landing && await landLost(site, key);
+    if (cancelled) throw Object.assign(new BoardError(`not landed: ${ref} was closed, sent back or stopped while its land ran`), { cancelled });
+  };
+  const stillLands = async () => { await refuseCancelled(); await lastCheck(); };
   const sync = () => (remote ? syncBase(tree.lands, base) : followOwnFolder({ base, remote, lands: tree.lands }));
   await sync();
   await landingLine(site, key, go ? undefined : 'rebasing onto main and testing');
@@ -379,8 +398,10 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const push = (commit) => { if (pushes) unpushed = pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
+    landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, tries, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await stillLands(); await sync(); } });
   } catch (e) {
+    // One whose push failed is on the base branch already.
+    if (!e.pushFailed) await refuseCancelled();
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
     if (!e.failsOnBase) throw e;
@@ -392,7 +413,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
     await testWaits.over();
   }
   if (!go) {
-    await lastCheck();
+    await stillLands();
     await tries.over('held');
     const set = await setItem(site, key, { mergeReady: tree.branch, ownerStep, check });
     await appendMessage(site, key, { text });

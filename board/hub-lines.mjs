@@ -49,7 +49,7 @@ export function deniedCall(tool, input) {
 
 const HELD = 'Held', RESUMED = 'Resumed', BLOCKED = 'Blocked', FAULT = 'Fault', MOVE = 'move', QUESTIONS = 'questions';
 const REMINDER = 'Reminder';
-const REMIND_WORDS = { done: "it's done", 'needs-you': 'it needs you' };
+const REMIND_WORDS ={ done: "it's done", 'needs-you': 'it needs you' };
 const BUILD = 'Implementation requested', PROTOTYPE = 'Prototype requested', DONE = 'Marked done';
 // The longest of a few inputs several kinds take: a planner kind, a time, a PR and a ticket, each a ref whose long form
 // is as long as another repo's makes it.
@@ -132,6 +132,9 @@ export const HUB_LINES = {
   'split-moved': { tone: 'grey', mark: BLOCKED, text: ({ card, to }) => fit('Split: ', `${card} became ${to}`, ', so it waits on those now') },
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
   'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => fit('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
+  // [A launch pass saves each launch as it makes it](../docs/adr/2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md):
+  // a land that ended because its task no longer had it, for why (land-moves.mjs landLost).
+  'land-cancelled': { tone: 'orange', mark: HELD, text: ({ why }) => `Not landed: the task was ${why} while its build landed`, longest: { why: 'sent back' } },
   // [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md): on
   // the task covering main's failing test files, as another land goes on past them: info, never a fault, since that
   // task is already main's fix.

@@ -196,8 +196,8 @@ test('every status line kind has a tone: a fault is red from its fault flag, eve
 test('a block or unblock line reads blue, like the blocked footer; a hold, a pause or a waiting builder keeps its tone', () => {
   const block = ['unblocked', 'unblocked-done', 'unblocked-closed', 'unblocked-merged', 'unblocked-pr-closed', 'hold-ended', 'blocked-pausing', 'blocked-stays', 'merge-blocked'];
   for (const name of block) assert.equal(hubLineOf({ line: name }).tone, 'blue', name);
-  assert.deepEqual(Object.fromEntries(['land-waiting', 'test-waiting', 'land-held-on-base', 'split-moved', 'paused'].map((k) => [k, hubLineOf({ line: k }).tone])),
-    { 'land-waiting': 'orange', 'test-waiting': 'orange', 'land-held-on-base': 'orange', 'split-moved': 'grey', paused: 'grey' });
+  assert.deepEqual(Object.fromEntries(['land-waiting', 'test-waiting', 'land-held-on-base', 'land-cancelled', 'split-moved', 'paused'].map((k) => [k, hubLineOf({ line: k }).tone])),
+    { 'land-waiting': 'orange', 'test-waiting': 'orange', 'land-held-on-base': 'orange', 'land-cancelled': 'orange','split-moved': 'grey', paused: 'grey' });
 });
 
 test('the CSS colours every tone a status line can take, merged purple from the shared colour constant', () => {
