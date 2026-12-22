@@ -2,12 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { at, site, write, read, wave, onOrch, hubReviewers } from './board-fixture.mjs';
+import { at, site, write, read, wave, onOrch, hubReviewers, slackAnswered } from './board-fixture.mjs';
 
 const slack = { thread: { channel: 'D1', thread_ts: '1.0' } };
 const message = (id, key, text, extra = {}) => ({ id, ts: `2026-11-24T10:0${id.at(-1)}:00Z`, kind: 'item-message', data: { key, text, ...extra } });
 // A1 is the task replied on: its PR o/r#12, its ticket #10. T-3 is another task, with o/r#44 and ticket #40.
 function boardWithTasks({ a1 = {}, others = [], events = [], config = {} } = {}) {
+  slackAnswered();
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [
     { id: 'A1', title: 'feat: one', ticket: '#10', prs: [{ number: 12 }], ...a1 },
     { id: 'T-3', title: 'feat: three', ticket: '#40', prs: [{ number: 44 }] },

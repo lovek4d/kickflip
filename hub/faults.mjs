@@ -1,12 +1,13 @@
 // [A red line per hub fault tops every board](../docs/adr/2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md)
 // [The hub writes each fault line's words](../docs/adr/2026-12-21-2340-the-hub-writes-each-fault-lines-words.md)
 // The faults that stand now and push nothing, read from what the hub stored of each. The sidebar's data carries them to
-// every page, each with its line's words and tap, and each board draws one red line per fault (board/public/ui-hub.js
-// faultLines).
+// every page, each with its line's words and tap, and each board draws one line per fault (board/public/ui-hub.js
+// faultLines), red, or orange for one with warn: an integration that is on and not ready
+// ([Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)).
 import { deafStateFile, readJSON, resumeStateFile } from './boards.mjs';
 import { mainCIFile } from './main-ci.mjs';
 import { routeRecord } from './routes.mjs';
-import { slackStatus } from './slack.mjs';
+import { slackOn, slackStatus } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
 // The claude.ai Slack server answers not-found while it is still connecting, so only an outage this long is a fault.
@@ -28,7 +29,7 @@ const openBoard = (route, title) => ({ label: `Open ${title}`, href: `/${encodeU
 //   {kind: 'context', route, title, since}   it stopped listening with its context full
 //   {kind: 'listening', route, title, since}   an event has waited since then
 //   {kind: 'main', repo, branch, workflow, failure, url}   failure: the run's first failing test, or null
-//   {kind: 'slack', why}
+//   {kind: 'slack', why, warn: true}   last, so the orange line sits under the red ones; only while Slack is on
 /** @param {{sites: {route: string, title: string, board: boolean, state: string, since: string | null, listen?: string}[], heardSince: Map<string, string | null>, servers: string[], now: number}} state */
 export function hubFaults({ sites, heardSince, servers, now }) {
   const wakes = readJSON(resumeStateFile(), {});
@@ -62,9 +63,9 @@ export function hubFaults({ sites, heardSince, servers, now }) {
       says: failure ? `first failing test: ${failure}` : 'its log names no failing test', tap: { label: 'Open run', href: url, out: true } } });
   }
   const slack = slackStatus();
-  if (slack.down_since && now - Date.parse(slack.down_since) >= SLACK_DOWN_MS) {
+  if (slackOn() && slack.down_since && now - Date.parse(slack.down_since) >= SLACK_DOWN_MS) {
     const why = SLACK_UNREACHABLE[slack.error] || slack.error;
-    faults.push({ kind: 'slack', why, words: { head: 'Claude’s Slack connector didn’t answer', says: `Slack sends and reads wait until it does: ${why}`, tap: { label: 'Open settings', href: '/_hub/#slack' } } });
+    faults.push({ kind: 'slack', why, warn: true, words: { head: 'Slack is not ready', says: `Slack sends and reads wait until Claude’s connector answers: ${why}`, tap: { label: 'Open settings', href: '/_hub/#slack' } } });
   }
   return faults;
 }

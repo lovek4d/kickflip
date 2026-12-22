@@ -70,7 +70,9 @@ test('Hub Settings words the Reminders sheet: a group per board, the timed ones 
 
 test('Hub Settings says whether pushes go and what turning them off drops', () => {
   const now = t(10);
-  const v = settingsView({ now, st: status(now, DEFAULTS), rules: [{ id: 'r1', text: 'Be brief' }] });
+  const v = settingsView({ now, st: status(now, DEFAULTS), rules: [{ id: 'r1', text: 'Be brief' }], slack: { on: true } });
+  const slackOff = settingsView({ now, st: status(now, DEFAULTS), slack: { on: false } });
+  assert.equal(slackOff.nightly.digest.sub, "Reviewers' weekday digest DMs go out from here. Slack is off (turn it on in Hub › Integrations), so none go.");
   assert.deepEqual(plain(v.on), { on: true, sub: 'On. Turn off to drop every push.',
     confirm: 'Turn off notifications? Every push is dropped until you turn them back on. Action needed and the badge still update.' });
   assert.equal(v.nightly.summary, '2:00am');
@@ -128,7 +130,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   const posts = [];
   const now = t(10);
   let linear = { set: false };
-  let slack = {};
+  let slack = { on: false };
   let checked = null;
   let pausedUntil = null;
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
@@ -183,7 +185,11 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
         return { ok: true, json: async () => data() };
       }
       if (url === '/_hub/settings/slack-retry') {
-        slack = { answered_at: now.toISOString() };
+        slack = { on: true, answered_at: now.toISOString() };
+        return { ok: true, json: async () => data() };
+      }
+      if (url === '/_hub/settings/slack') {
+        slack = { on: opts.body.get('value') === 'on' };
         return { ok: true, json: async () => data() };
       }
       if (url === '/_hub/settings/hub-pause') {
@@ -385,7 +391,8 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   assert.equal(modal.open, false);
   assert.equal(done.getAttribute('aria-busy'), null);
   await B.openSettings({ hash: '#linear' });
-  assert.match(content.textContent, /doesn’t work · Linear refused the key/);
+  assert.match(content.textContent, /not ready · Linear refused the key/);
+  assert.equal(content.querySelector('.st.wait').textContent, 'not ready', 'in orange');
   assert.ok(content.querySelector('a[href="https://linear.app/settings/account/security"]'));
   assert.ok(content.querySelector('[data-linear-remove]'));
   const keyInput = root.querySelector('#linearKey');
@@ -410,11 +417,27 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
 
   // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: Slack is the connector's
   // state, with no token, then the reactions and signature.
+  // docs/adr/2026-12-22-1212-linear-and-slack-start-off.md: off, it holds only Turn on Slack, at the end of its row, where
+  // Turn off is once it is on.
   await B.openSettings({ hash: '#slack' });
   assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Slack');
   const slackSlot = root.querySelector('.setting-content');
-  assert.match(slackSlot.querySelector('.slack-status').textContent, /Not reached yet\. The hub reaches Slack through Claude’s Slack connector, once a minute/);
+  const slackState = () => slackSlot.querySelector('.slack-status .st')?.textContent;
+  const toggle = () => slackSlot.querySelector('.slack-acts form[action="/_hub/settings/slack"] button');
+  const tapToggle = async () => {
+    const button = toggle();
+    await fire(root, 'submit', { target: button.parentNode, submitter: Object.assign(button, { name: button.getAttribute('name'), value: button.getAttribute('value') }) });
+    await settle();
+  };
+  assert.match(slackSlot.querySelector('.slack-status').textContent, /The hub reaches Slack through Claude’s Slack connector, once a minute/);
   assert.equal(slackSlot.querySelector('.slack-status input'), null, 'no token to paste');
+  assert.deepEqual([slackState(), toggle().textContent, slackSlot.querySelectorAll('.se-row').length], ['not configured', 'Turn on Slack', 0]);
+  await tapToggle();
+  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/slack', 'value=on']);
+  assert.deepEqual([slackState(), toggle().textContent], ['checking', 'Turn off']);
+  await tapToggle();
+  assert.deepEqual([posts.at(-1).opts.body.toString(), slackState(), slackSlot.querySelectorAll('.se-row').length], ['value=off', 'not configured', 0]);
+  await tapToggle();
   // The emoji rows are there as the pane opens, from the settings data.
   assert.doesNotMatch(slackSlot.textContent, /Loading/);
   assert.equal(posts.some((p) => p.url.includes('slack-emoji')), false);
@@ -431,27 +454,26 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   picks = { ...picks, merged: 'rocket' };
   live.paint(data());
   assert.equal(emoji('merged').value, ':rocket:');
-  slack = { answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not signed in' };
-  assert.deepEqual([data().slack.refused, data().slack.down, data().slack.sub.split('. ')[0]], [true, 'doesn’t answer', 'not signed in']);
+  slack = { on: true, answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not signed in' };
+  assert.deepEqual([data().slack.state, data().slack.sub], ['not ready', 'not signed in']);
   slack = { ...slack, error: 'not-found' };
-  assert.equal(data().slack.sub.split('. ')[0], 'Slack connector not found');
-  slack = { answered_at: t(9, 45).toISOString(), read_at: t(9, 45).toISOString() };
+  assert.equal(data().slack.sub, 'Slack connector not found');
+  slack = { on: true, answered_at: t(9, 45).toISOString(), read_at: t(9, 45).toISOString() };
   assert.match(data().slack.sub, /^Answers · DMs read /);
   // The runs of the last 24 hours (slack.mjs slackState's runs) read as a failure rate; an older run counts for none.
   const run = (hours, outcome) => ({ start: new Date(now.getTime() - hours * 3_600_000).toISOString(), outcome });
   const runs = [run(30, 'error'), run(20, 'unreachable'), run(10, 'error'), ...Array.from({ length: 38 }, () => run(1, 'ok'))];
   slack = { ...slack, runs };
-  assert.match(data().slack.sub, /^Answers · DMs read [^.]+ · 2 of 40 runs failed in 24 hours \(5%\)\. /);
-  assert.match(data().slack.summary, / · 2 of 40 runs failed in 24 hours \(5%\)$/);
-  slack = { answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not-found', runs };
-  assert.match(data().slack.sub, /^Slack connector not found · 2 of 40 runs failed in 24 hours \(5%\)\. /);
+  assert.match(data().slack.sub, /^Answers · DMs read [^.]+ · 2 of 40 runs failed in 24 hours \(5%\)$/);
+  slack = { on: true, answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not-found', runs };
+  assert.equal(data().slack.sub, 'Slack connector not found · 2 of 40 runs failed in 24 hours (5%)');
   slack = { ...slack, runs: [] };
-  assert.equal(data().slack.sub.split('. ')[0], 'Slack connector not found', 'no runs logged, no rate');
+  assert.equal(data().slack.sub, 'Slack connector not found', 'no runs logged, no rate');
   assert.equal(data().slack.retry, false, 'two failures poll at the usual pace, so there is nothing to retry');
 
   // While the poll is backed off the pane says when it tries next, with Retry, which posts and paints the answer.
-  slack = { failed_at: t(9, 55).toISOString(), down_since: t(9).toISOString(), error: 'not-found', misses: 5 };
-  assert.deepEqual([data().slack.retry, data().slack.sub.split('. ')[0]], [true, 'Slack connector not found · next try 10:03am']);
+  slack = { on: true, failed_at: t(9, 55).toISOString(), down_since: t(9).toISOString(), error: 'not-found', misses: 5 };
+  assert.deepEqual([data().slack.retry, data().slack.sub], [true, 'Slack connector not found · next try 10:03am']);
   live.paint(data());
   const retry = slackSlot.querySelector('.slack-status form[action="/_hub/settings/slack-retry"]');
   assert.equal(retry.querySelector('button').textContent, 'Retry');
@@ -459,7 +481,8 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   await settle();
   assert.equal(posts.at(-1).url, '/_hub/settings/slack-retry');
   assert.match(slackSlot.querySelector('.slack-status').textContent, /Answers/);
-  assert.equal(slackSlot.querySelector('.slack-status form'), null);
+  assert.equal(slackSlot.querySelector('.slack-status form[action="/_hub/settings/slack-retry"]'), null);
+  assert.equal(toggle().textContent, 'Turn off');
 });
 
 test("the hub page's data says what the hub runs and whether pushes go, and lists no site", () => {
@@ -546,9 +569,9 @@ test('the hub page shows Health and each integration, escaped', async () => {
   const integrations = [
     { id: 'github', name: 'GitHub', ready: false, missing: "gh isn't logged in <img>", fix: { command: 'gh auth login <img>' }, waits: 'GitHub polling and PR reports wait on this.' },
     { id: 'codex', name: 'Codex', ready: true, detail: 'Installed and logged in <img>' },
-    { id: 'linear', name: 'Linear', ready: false, missing: 'No Linear key set', keyButton: 'Add key', waits: null },
+    { id: 'linear', name: 'Linear', ready: false, grey: 'not configured', detail: 'No key', keyButton: 'Set up', waits: null },
     { id: 'slack', name: 'Slack', ready: true, detail: 'Token set · Acme workspace, sending as love', keyButton: 'Configure', waits: null },
-{ id: 'tailscale', name: 'Tailnet', ready: false, off: true, detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null },
+{ id: 'tailscale', name: 'Tailnet', ready: false, grey: 'off', detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null },
     { id: 'notifications', name: 'Notifications', ready: true, detail: 'Pushes on · 2 devices', devices: [
       { id: 'mine', kind: 'Mac', browser: 'Chrome', added: new Date(Date.now() - 2 * 3600_000).toISOString() },
       { id: 'other', kind: 'iPhone', browser: '', added: new Date(Date.now() - 5 * 60_000).toISOString() }] },
@@ -597,7 +620,7 @@ test('the hub page shows Health and each integration, escaped', async () => {
   assert.match(codex.textContent, /Installed and logged in <img>/);
   assert.match(codex.querySelector('.icon').getAttribute('style'), /var\(--color-quiet\)/);
   // Linear's and Slack's rows end in a button that opens their key modal, whichever state they are in.
-  assert.equal(linear.querySelector('[data-settings-open="linear"]').textContent, 'Add key');
+  assert.equal(linear.querySelector('[data-settings-open="linear"]').textContent, 'Set up');
   assert.equal(slack.querySelector('[data-settings-open="slack"]').textContent, 'Configure');
   assert.equal(slack.querySelector('.rd-waits'), null);
   assert.equal(linear.querySelector('.rd-fix'), null);

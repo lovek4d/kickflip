@@ -18,6 +18,7 @@ import { collaborators, githubUser, orgMembers, searchGithubUsers } from './pr-r
 import path from 'node:path';
 import { boardFiles, listBoards, readManifest } from './boards.mjs';
 import { closedBoards } from './close-board.mjs';
+import { SLACK_OFF, slackOn } from './slack.mjs';
 import { slackPeople, SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { addReviewer, editReviewer, readReviewerList, removeReviewer } from '../shared/reviewer-list.mjs';
 import { writeReviewerPicks } from '../board/settings.mjs';
@@ -78,9 +79,10 @@ export async function changeReviewers(body, boards = everyBoard(), exists = gith
   return reviewersView();
 }
 
-// search(name) → the connector's {members, unreachable?} (slack-connector.mjs slackPeople).
+// search(name) → the connector's {members, unreachable?} (slack-connector.mjs slackPeople), never called while Slack is off.
 export async function searchSlack(name, search = slackPeople) {
   if (typeof name !== 'string' || !name.trim()) return { status: 400, error: 'Type a name to search for.' };
+  if (!slackOn()) return { members: [], unreachable: SLACK_OFF };
   let found;
   try { found = await search(name.trim()); } catch (e) { return { status: 502, error: `Slack search failed: ${e.message}` }; }
   return found.unreachable ? { members: [], unreachable: SLACK_UNREACHABLE[found.unreachable] } : { members: found.members };

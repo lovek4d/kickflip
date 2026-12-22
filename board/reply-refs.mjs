@@ -1,11 +1,17 @@
 // docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
-// The check on a reply bound outside the board (asks.mjs writeReply): it draws only on its own task.
+// The checks on a reply bound outside the board (asks.mjs writeReply): it draws only on its own task, and one bound for
+// Slack needs Slack on ([Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)).
+import { SLACK_OFF, slackOn } from '../hub/slack.mjs';
 import { boardConfig } from './files.mjs';
 import { prKeyOf } from '../shared/card-prs.mjs';
 import { refsIn } from './cites.mjs';
 import { fail } from './checks.mjs';
 import { settingsOf } from './settings.mjs';
 import { boardTasks, threadWords } from './cards.mjs';
+
+export function refuseSlackOff(eventId, source) {
+  if (source === 'slack' && !slackOn()) fail(`${SLACK_OFF}, so a reply to "${eventId}" can't post to its Slack thread: handle it, then mark it with reply ${eventId} --no-reply`);
+}
 
 // Refuses md, bound for card key's Slack thread or Linear issue (where), when it names a PR or ticket that isn't the
 // card's: its ticket, its PRs, or one its ask or thread names. allowRefs, reply --allow-ref's values, each keep one more.

@@ -1,8 +1,9 @@
 // HubSettings: summary rows open centred settings modals ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)), using
 // settingsView's words from GET /_hub/api/settings. Linear's key and Slack open the same modal from the button on their Integrations rows (view-hub.js),
 // with no summary row of their own ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)); Slack's
-// says how Claude's Slack connector answers the hub, with Retry, posting to /_hub/settings/slack-retry, while the Slack poll
-// is backed off, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Push notifications posts to
+// says how Claude's Slack connector answers the hub, its row ending in Turn on Slack or Turn off, one place, posting to
+// /_hub/settings/slack, with Retry, posting to /_hub/settings/slack-retry, while the Slack poll is backed off; then, while
+// Slack is on, holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Push notifications posts to
 // /_hub/settings/notifications. The Reminders row
 // opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
 // nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
@@ -190,16 +191,19 @@
           }
         } else if (active === 'slack') {
           // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: how Claude's Slack
-          // connector answers the hub (hub/views.mjs slackWords), then the reactions and signature (slack-emoji.js).
-          if (emojiSlot) emojiSlot.set(last.slackEmoji);
-          else {
-            content.innerHTML = '<div class="slack-status"></div><div class="slack-emoji"></div>';
-            emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { view: last.slackEmoji, saved: (view) => { last.slackEmoji = view; answers.keep(); } });
-          }
+          // connector answers the hub (hub/views.mjs slackWords), then, while Slack is on, the reactions and signature
+          // (slack-emoji.js).
           const s = last.slack;
-          B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', s.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(s.title),
-            sub: `${s.down ? `<span class="st down">${esc(s.down)}</span> · ` : ''}${esc(s.sub)}`,
-            trail: s.retry ? '<form method="post" action="/_hub/settings/slack-retry"><button class="btn">Retry</button></form>' : '' })}</div>`;
+          if (!B.$('.slack-status')) content.innerHTML = '<div class="slack-status"></div><div class="slack-emoji"></div>';
+          if (!s.on) { emojiSlot?.destroy(); emojiSlot = null; B.$('.slack-emoji').innerHTML = ''; }
+          else if (emojiSlot) emojiSlot.set(last.slackEmoji);
+          else emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { view: last.slackEmoji, saved: (view) => { last.slackEmoji = view; answers.keep(); } });
+          const failing = s.state === 'not ready';
+          const retry = s.retry ? '<form method="post" action="/_hub/settings/slack-retry"><button class="btn quiet">Retry</button></form>' : '';
+          const toggle = `<form method="post" action="/_hub/settings/slack"><button class="btn${s.on ? ' quiet danger' : ''}" name="value" value="${s.on ? 'off' : 'on'}">${s.on ? 'Turn off' : 'Turn on Slack'}</button></form>`;
+          B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', failing ? 'var(--color-notice)' : 'var(--color-quiet)'), title: esc(s.title),
+            sub: [s.state && `<span class="st ${failing ? 'wait' : 'off'}">${esc(s.state)}</span>`, esc(s.sub)].filter(Boolean).join(' · '),
+            trail: `<span class="slack-acts">${retry}${toggle}</span>` })}</div><p class="note">${esc(s.note)}</p>`;
         } else if (active === 'reviewers') {
           if (reviewersSlot) reviewersSlot.set(last.reviewers);
           else {
@@ -455,12 +459,14 @@
         else on.checked = true;
       });
       HubKit.forms(B, { answers, answered() { flash = null; ctx.sidebarChanged?.(); } });
+      // An open modal holds the refreshes, but Slack's while it reads checking, which waits only to be told the answer.
+      const held = () => (active === 'slack' && last?.slack.state === 'checking' ? '[data-dirty], input:focus, textarea:focus' : 'dialog[open], [data-dirty], input:focus, textarea:focus');
       B.refreshSettings = HubKit.live(B, {
         answers,
         signal: ctx.signal,
         streaming: ctx.streaming,
         linked(online) { if (online) loadDevices(); },
-        busy: () => Boolean(pending) || Boolean(removing) || Boolean(unblocking) || device.busy() || Boolean(root.querySelector('dialog[open], [data-dirty], input:focus, textarea:focus')),
+        busy: () => Boolean(pending) || Boolean(removing) || Boolean(unblocking) || device.busy() || Boolean(root.querySelector(held())),
       });
       paint();
       B.openSettings(ctx.view);

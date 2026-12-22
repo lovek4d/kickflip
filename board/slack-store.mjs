@@ -12,7 +12,7 @@ import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { reviewersOn, reviewTime } from './review.mjs';
 import { pickedReviewers, readReviewerList, sameName } from '../shared/reviewer-list.mjs';
 import { readiness } from '../hub/readiness.mjs';
-import { readSlack, slackDay, slackMarkdown } from '../hub/slack.mjs';
+import { readSlack, SLACK_OFF, slackDay, slackMarkdown, slackOn } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
@@ -22,6 +22,9 @@ import { builtBoard, builtCards } from './snapshot.mjs';
 import { boardRepoOf, boardTarget, settingsOf, storedTickets } from './settings.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
+// Refuses words for Slack while it is off, which would sit in the queue unposted
+// ([Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)).
+export const needSlack = () => { if (!slackOn()) fail(`${SLACK_OFF}, so nothing was queued`); };
 // The reviewers with a Slack member, the ones PR links, digests and day threads go to: (item) → the board's picks and
 // that card's extras (review.mjs reviewersOn).
 function slackReviewers(cfg) {
@@ -483,6 +486,7 @@ export async function slackAnswer(site, eventId, words) {
   const q = await slackQuestion(site, eventId);
   if (!namesKickflip(q.text)) fail(`slack answer posts words back only to a message that names kickflip; ${q.from === 'owner' ? "the owner's message" : `${q.reviewer}'s`} names none: act on it (slack task for a request for work) or slack skip it instead`);
   const message = orchestratorWords(words);
+  needSlack();
   await queueSlack({ what: `an answer in ${q.reviewer}'s day thread`, channel: q.channel, thread_ts: q.thread_ts, text: slackMarkdown(message) });
   await slackHandled(site, eventId, 'answer');
   return { lines: [`queued the answer for ${q.reviewer}'s day thread; the hub posts it within a minute`] };
@@ -517,6 +521,7 @@ export async function slackSay(site, name, words, { now = new Date() } = {}) {
   needSite(site);
   const message = orchestratorWords(words);
   const reviewer = await reviewerNamed(site, name);
+  needSlack();
   await queueSlack({ what: `the orchestrator's words to ${reviewer.name}`, ...(await reviewerPlace(site, reviewer, now)), text: slackMarkdown(message) });
   return { lines: [`queued for ${reviewer.name}; the hub posts it within a minute`] };
 }
@@ -533,6 +538,7 @@ export async function slackLink(site, pr, to, { now = new Date(), readPR = prSiz
   const key = prKeyOf({ repo, number: ref.number });
   const reviewer = await reviewerNamed(site, to, key);
   if (held((await readPRSlack(site))[key]?.links?.[reviewer.name])) fail(`already sent ${key} to ${reviewer.name}`);
+  needSlack();
   const cfg = await boardConfig(site);
   let card = {};
   let ticket = null;

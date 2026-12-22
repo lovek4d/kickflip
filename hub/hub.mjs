@@ -116,7 +116,7 @@
 //   /_hub/settings/linear POST key=<Linear personal API key>, checked with Linear and saved, as refused if Linear
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
 //                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
-//   /_hub/settings/slack-emoji|slack-retry  Hub › Slack's (slack-routes.mjs)
+//   /_hub/settings/slack|slack-emoji|slack-retry  (slack-routes.mjs)
 //   /_hub/api/reviewers, /_hub/settings/reviewers|reviewer-search  Hub settings › Reviewers' (reviewer-routes.mjs)
 //   /_hub/claude-login/start|code|cancel  the Claude login row's Reauth (claude-reauth.mjs)
 //   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
@@ -762,8 +762,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (back && polls.startedAt && !polls.running) runPoll().catch((e) => log('poll failed:', e.message));
   }
 
-  // The GitHub and Linear poll, which the tick starts when nextPollAt says (schedule.mjs checkEvery). Every Slack read
-  // and post is the Slack poll's (slack-poll.mjs).
+  // The GitHub and Linear poll, which the tick starts when nextPollAt says (schedule.mjs checkEvery). Slack's
+  // is slack-poll.mjs's.
   // poll: github-poll
   function runPoll({ flush = true } = {}) {
     if (polls.running) return polls.running;
@@ -1282,7 +1282,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   };
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
-  const slackRoute = slackRoutes({ poller: slackPoller, settingsData, readBody, redirect, log });
+  const slackRoute = slackRoutes({ poller: slackPoller, settingsData, readBody, redirect, log, changed: stream.refresh, track });
   const loginRoute = claudeLoginRoutes(reauth({ check: runSessionCheck }), readBody);
   const reviewerRoute = reviewerRoutes({ readJSONBody, log });
   const linearRoute = linearRoutes({ readJSONBody });

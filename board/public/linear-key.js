@@ -16,12 +16,12 @@
     const { esc, row, tile } = HubUI;
     const k = KINDS[kind];
     const sub = checking ? `<span class="lk-checking">${SPIN}${k.checking}</span>`
-      : `${state.down ? `<span class="st down">${esc(state.down)}</span> · ` : ''}${state.keys
+      : `${state.down ? `<span class="st wait">${esc(state.down)}</span> · ` : ''}${state.keys
         ? esc(state.sub).replace(esc(state.keys.label), `<a href="${esc(state.keys.url)}" target="_blank" rel="noopener">${esc(state.keys.label)}</a>`)
         : esc(state.sub)}`;
     const remove = state.set && !checking ? `<button type="button" class="btn quiet danger" data-${kind}-remove>Remove</button>` : '';
     const placeholder = checking ? 'Checking…' : state.set ? k.replace : k.first;
-    return `${HubUI.flash(flash)}<div class="group">${row({ icon: tile('key', state.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(state.title), sub, wrap: !works(state), trail: remove })}`
+    return `${HubUI.flash(flash)}<div class="group">${row({ icon: tile('key', state.refused ? 'var(--color-notice)' : 'var(--color-quiet)'), title: esc(state.title), sub, wrap: !works(state), trail: remove })}`
       + `<form class="block lk-form"><input id="${k.input}" name="${k.field}" type="password" required${checking ? ' disabled' : ''} placeholder="${placeholder}" aria-label="${k.label}" autocomplete="off" autocapitalize="off" spellcheck="false"></form></div>`
       + `<p class="note">${k.note}</p>`;
   }

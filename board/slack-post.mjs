@@ -6,7 +6,7 @@ import { readEvents } from './files.mjs';
 import { appendStatus, loadItem, readAskLinks, readOwner } from './cards.mjs';
 import { recordDropped } from './outside-posts.mjs';
 import { BoardError, needSite } from './checks.mjs';
-import { orchestratorWords } from './slack-store.mjs';
+import { needSlack, orchestratorWords } from './slack-store.mjs';
 import { slackThreadOf } from './slack-threads.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
@@ -39,6 +39,7 @@ export async function slackPost(site, key, link, words) {
   if (!(await threadsGiven(site, key)).some((t) => same(t, thread))) {
     fail(`${link} is not a Slack thread the owner linked on ${key}, nor the one it was filed from, so the board posts nothing there. Only a link the owner pasted in their own words on this task counts, saved since the board began storing them: when it was pasted earlier, the owner pastes it again`);
   }
+  needSlack();
   await queueSlack({ what: `${key}'s post to its Slack thread`, ...thread, text: slackMarkdown(message), post: { site, key } });
   return { lines: [`queued for ${key}'s Slack thread; the hub posts it within a minute`] };
 }

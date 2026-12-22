@@ -3,7 +3,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { appendEvent, readEvents } from './files.mjs';
-import { board, home, site, write, read, lines, at } from './board-fixture.mjs';
+import { annReviewer, board, home, hubReviewers, site, write, read, lines, at, slackAnswered } from './board-fixture.mjs';
 import { slackThreadOf, slackThreadsIn } from './slack-threads.mjs';
 import { signedOff } from '../hub/slack.mjs';
 
@@ -20,6 +20,7 @@ const realHome = process.env.HOME;
 afterEach(() => { process.env.HOME = realHome; });
 beforeEach(() => {
   process.env.HOME = home;
+  slackAnswered();
   write(site('orch', 'board.json'), { title: 'Orch', items: 'data/items.json', slug: 'w' });
   write(site('orch', 'data', 'items.json'), { items: [{ id: 'A1', title: 'feat: one', lane: 'progress', from_ask: 'a1' }, { id: 'A2', title: 'feat: two', lane: 'progress' }] });
   write(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'a1', ts: '2026-12-18T10:00:00Z', kind: 'ask', data: { text: 'Do A1' } }) + '\n');
@@ -118,6 +119,18 @@ test('the thread the task was filed from works with no link', async () => {
   write(site('orch', 'data', 'events.jsonl'), JSON.stringify(filed) + '\n');
   assert.equal((await post(top)).code, 0);
   assert.deepEqual([queued()[0].channel, queued()[0].thread_ts], ['C1', '1792801001.000100']);
+});
+
+// docs/adr/2026-12-22-1212-linear-and-slack-start-off.md
+test('with Slack off a post and a DM are refused with where to turn it on, and nothing is queued', async () => {
+  hubReviewers('orch', annReviewer);
+  write(at('kickflip', 'slack.json'), { on: false });
+  await appendEvent(orch(), 'item-message', { key: 'w/A1', text: top });
+  for (const r of [await post(top), await board('slack', 'say', 'ann', '--text', 'Hello.', '--site', 'orch')]) {
+    assert.notEqual(r.code, 0);
+    assert.match(r.err, /^Slack is off \(turn it on in Hub › Integrations\), so nothing was queued/);
+  }
+  assert.equal(fs.existsSync(at('kickflip', 'slack-queue.json')), false);
 });
 
 test('words past 250 characters are refused', async () => {

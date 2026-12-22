@@ -3648,7 +3648,7 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
   const posts = [], keyPosts = [], dismissed = [];
   const KEYS = { url: 'https://linear.app/settings/account/security', label: 'Linear › Settings › Security & access › Personal API keys' };
   const words = () => (hubKey === 'works' ? { set: true, title: 'Acme workspace', sub: 'Key ••••••••', summary: 'Key set · Acme workspace' }
-    : { set: true, refused: true, title: 'Acme workspace', down: 'doesn’t work', sub: `Linear refused the key. Make a new one in ${KEYS.label} and paste it here.`, keys: KEYS, summary: 'Key doesn’t work · Acme workspace' });
+    : { set: true, refused: true, title: 'Acme workspace', down: 'not ready', sub: `Linear refused the key. Make a new one in ${KEYS.label} and paste it here.`, keys: KEYS, summary: 'Key doesn’t work · Acme workspace' });
   page.win.fetch = async (url, options = {}) => {
     if (url === '/_hub/api/settings') return repoResponse({ linear: words() });
     if (url === '/_hub/settings/linear') { keyPosts.push(String(options.body)); await hold?.promise; hubKey = 'works'; return repoResponse({ linear: words() }); }
@@ -3699,7 +3699,7 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
   assert.equal(keyModal.open, true);
   assert.equal(modal.open, true);
   assert.equal(pressed(), 'none');
-  assert.match(keyModal.textContent, /doesn’t work · Linear refused the key|Linear refused the key/);
+  assert.match(keyModal.textContent, /not ready · Linear refused the key/);
   assert.equal(keyModal.querySelector(`a[href="${KEYS.url}"]`).textContent, KEYS.label);
   page.fire(keyModal, 'click', { target: keyModal.querySelector('.settings-footer [data-lk-done]') }); await tick();
   assert.equal(doc.getElementById('linearKeyModal'), null);

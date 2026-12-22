@@ -126,7 +126,7 @@
 .hub-view .hub-setting:disabled { cursor: default; opacity: .6; }
 .hub-view .hub-modal .settings-body { padding-top: 2px; }
 .hub-view .hub-modal .setting-content > .label:first-child { margin-top: 14px; }
-.hub-view .hub-modal .setting-content > .group:first-child { margin-top: 16px; }
+.hub-view .hub-modal .setting-content > .group:first-child, .hub-view .slack-status > .group { margin-top: 16px; }
 .hub-view .hub-modal .rules-box { margin-top: 14px; }
 /* Notifications' Reminders row opens the Reminders sheet stacked on the modal (docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md). */
 .hub-view .group > button.row { width: 100%; border: 0; border-radius: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
@@ -190,6 +190,11 @@
 .hub-view .u-share-desc { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
 .hub-view .u-share-fix { margin: 6px 2px 0; }
 .hub-view .u-share-fix code { display: inline-block; padding: 3px 7px; border-radius: 6px; background: var(--chip); color: var(--text); font-size: 12.5px; user-select: all; }
+/* Hub › Slack's row (view-hub-settings.js): Turn on Slack or Turn off ends it, with Retry before it, above it when narrow. */
+.hub-view .slack-acts { flex:none; max-width:50%; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.hub-view .slack-acts form { margin:0; }
+/* The scrollbar the reactions bring once Slack is on has its room kept, so Turn off is where Turn on Slack was. */
+.hub-view .settings-body:has(.slack-status) { scrollbar-gutter:stable; }
 .hub-view .lk-form { display:flex; gap:8px; align-items:center; }
 .hub-view .lk-form input { flex:1; min-width:0; font:16px var(--mono); color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:.3rem .6rem; min-height:2.75rem; }
 .hub-view .lk-form input::placeholder { font-family:var(--sans); }
@@ -199,13 +204,14 @@
 /* The usage banner: red while work is paused or going past the buffer; reducing parallel tasks keeps .hold-banner's orange. */
 .hub-view .hold-banner.ub-paused, .hub-view .hold-banner.ub-going { border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background: color-mix(in srgb, var(--color-danger) 10%, var(--panel)); }
 .hub-view .hold-banner.ub-paused > svg, .hub-view .hold-banner.ub-going > svg { color: var(--color-danger); }
-/* ui-hub.js faultLines: a red line per hub fault. */
+/* ui-hub.js faultLines: a red line per hub fault, and .hold-banner's own orange for one that only warns. */
 .hub-view .hold-banner.fault { border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); background: color-mix(in srgb, var(--color-danger) 10%, var(--panel)); }
-.hub-view .hold-banner.fault + .hold-banner.fault { margin-top: -6px; }
+.hub-view .hold-banner.fault + .hold-banner:is(.fault, .warn) { margin-top: -6px; }
 .hub-view .hold-banner.fault > svg, .hub-view .hold-banner.fault b { color: var(--color-danger); }
-.hub-view .hold-banner.fault b { font-weight: 600; }
-.hub-view .hold-banner.fault > span { overflow-wrap: anywhere; }
-.hub-view .hold-banner.fault > .btn { display: inline-flex; align-items: center; max-width: 45%; text-decoration: none; }
+.hub-view .hold-banner.warn b { color: var(--color-notice); }
+.hub-view .hold-banner:is(.fault, .warn) b { font-weight: 600; }
+.hub-view .hold-banner:is(.fault, .warn) > span { overflow-wrap: anywhere; }
+.hub-view .hold-banner:is(.fault, .warn) > .btn { display: inline-flex; align-items: center; max-width: 45%; text-decoration: none; }
 /* The board's chain banner (app-banner.js renderLinked): blue, information for the owner to see. */
 .hub-view .hold-banner.linked { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 11%, var(--panel)); }
 .hub-view .hold-banner.linked > svg { color: var(--accent); }

@@ -22,6 +22,7 @@ const since = new Date(Date.now() - 12 * 60_000).toISOString();
 // A fault as hub/faults.mjs sends it (hub/faults.test.mjs holds each kind's words).
 const fault = (kind, head, says, label, href, fields = {}) => ({ kind, ...fields, words: { head, says, tap: { label, href } } });
 const RUN = 'https://github.com/o/kickflip/actions/runs/1';
+/** @type {Record<string, any>} */
 const FAULTS = {
   login: fault('login', 'Claude is logged out', 'it does nothing on Shop, Blog', 'Reauth', '/_hub/', { since }),
   down: fault('down', 'Shop is down', 'its server isn’t running', 'Open Shop', '/shop/', { route: 'shop', since }),
@@ -30,7 +31,7 @@ const FAULTS = {
   context: fault('context', 'Shop’s context is full', 'its orchestrator stopped listening', 'Open Shop', '/shop/', { route: 'shop', since }),
   listening: fault('listening', 'Shop isn’t listening', 'an event has waited', 'Open Shop', '/shop/', { route: 'shop', since }),
   main: { kind: 'main', words: { head: 'kickflip’s main failed its test run', says: 'first failing test: a <down> board pushes once', tap: { label: 'Open run', href: RUN, out: true } } },
-  slack: fault('slack', 'Claude’s Slack connector didn’t answer', 'Slack sends and reads wait until it does: Slack connector refused', 'Open settings', '/_hub/#slack'),
+  slack: fault('slack', 'Slack is not ready', 'Slack sends and reads wait until Claude’s connector answers: Slack connector refused', 'Open settings', '/_hub/#slack', { warn: true }),
 };
 
 const context = vm.createContext({});
@@ -38,7 +39,7 @@ for (const file of ['ui-icon-text.js', 'ui.js', 'ui-progress-bar.js','ui-hub.js'
 const unescaped = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 // Each line drawn as [its words, its button's label, where the button goes], the last two null with no button.
 function lines(faults, options) {
-  return context.HubUI.faultLines(faults, options).split('<div class="hold-banner fault"').slice(1).map((html) => {
+  return context.HubUI.faultLines(faults, options).split(/<div class="hold-banner (?:fault|warn)"/).slice(1).map((html) => {
     const [, attrs, label] = /<a class="btn quiet"([^>]*)>(.*?)<\/a>/.exec(html) || [];
     const words = html.slice(html.indexOf('>') + 1).replace(/<a .*/, '').replace(/<[^>]*>/g, '');
     return [unescaped(words), label ?? null, attrs ? /href="([^"]*)"/.exec(attrs)[1] : null];
@@ -54,7 +55,7 @@ test('each fault says what is wrong and holds its one tap', () => {
     ['Shop’s context is full · its orchestrator stopped listening (12m)', 'Open Shop', '/shop/'],
     ['Shop isn’t listening · an event has waited (12m)', 'Open Shop', '/shop/'],
     ['kickflip’s main failed its test run · first failing test: a <down> board pushes once', 'Open run', 'https://github.com/o/kickflip/actions/runs/1'],
-    ['Claude’s Slack connector didn’t answer · Slack sends and reads wait until it does: Slack connector refused', 'Open settings', '/_hub/#slack'],
+    ['Slack is not ready · Slack sends and reads wait until Claude’s connector answers: Slack connector refused', 'Open settings', '/_hub/#slack'],
   ]);
   assert.match(context.HubUI.faultLines([FAULTS.main]), /target="_blank" rel="noopener"/, "the run opens beside the hub's app");
   assert.equal(context.HubUI.faultLines([]), '');
@@ -138,7 +139,11 @@ function measure() {
   const strip = /** @type {HTMLElement} */ (document.querySelector('#faultLines'));
   const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
   const pause = document.querySelector('#pauseBanner .hold-banner');
+  // A token's colour as the browser computes it.
+  const token = (name) => { const el = strip.appendChild(document.createElement('i')); el.style.color = `var(${name})`; const { color } = getComputedStyle(el); el.remove(); return color; };
+  const tokens = { [token('--color-danger')]: 'red', [token('--color-notice')]: 'orange' };
   return {
+    colours: [...strip.querySelectorAll('.hold-banner > svg, .hold-banner b')].map((el) => tokens[getComputedStyle(el).color]),
     hidden: strip.hidden,
     wide: document.documentElement.scrollWidth - innerWidth,
     lines: [...strip.querySelectorAll('.hold-banner')].map((el) => ({ ...box(el), words: el.querySelector('span')?.textContent, cut: [el, ...el.querySelectorAll('*')].some((x) => x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 0) })),
@@ -175,6 +180,8 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       const paused = { paused: true, banner: { kind: 'paused', text: 'Work paused: Claude’s 5-hour usage is at 91%. Resumes {until}', until: new Date(Date.now() + 3600_000).toISOString() } };
       const all = await draw('every-fault', Object.values(FAULTS), paused);
       assert.equal(all.lines.length, Object.keys(FAULTS).length, 'one line per fault');
+      // [Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md): Slack's is orange, under the red ones.
+      assert.deepEqual(all.colours, Object.values(FAULTS).flatMap((f) => (f.warn ? ['orange', 'orange'] : ['red', 'red'])), "each line's sign and first words");
       assert.ok(all.wide <= 0, `no sideways scroll (${all.wide}px)`);
       assert.deepEqual(all.lines.filter((l) => l.cut).map((l) => l.words), [], 'nothing is cut');
       for (const [i, line] of all.lines.entries()) if (i) assert.ok(line.top > all.lines[i - 1].bottom, 'the lines stand apart');

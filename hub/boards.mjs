@@ -20,6 +20,7 @@ import { validBuildTarget } from '../board/build-script.mjs';
 import { readSettings } from './push.mjs';
 import { overnightOn } from './overnight.mjs';
 import { SLOWEST_CHECK_MINUTES } from './schedule.mjs';
+import { SLACK_OFF, slackOn } from './slack.mjs';
 import { liveSessions, ps, sessionRecords } from './live.mjs';
 import { withFileLock } from './locks.mjs';
 import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
@@ -509,6 +510,7 @@ function wakesLink(board, settings, wakeState, wakeOn) {
 }
 
 function slackLink(board, state) {
+  if (!slackOn()) return { link: 'slack', ok: true, detail: `${SLACK_OFF}, so reviewers get no links.` };
   const record = readJSON(path.join(board.dir, 'data', 'pr-slack.json'), {});
   const list = readReviewerList();
   const missing = [];

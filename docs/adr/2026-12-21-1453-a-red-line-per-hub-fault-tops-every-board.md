@@ -1,6 +1,6 @@
 # A red line per hub fault tops every board
 
-Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a board that is down, a full context and a logged-out Claude have a line too, and the row names no fault. [The hub writes each fault line's words](2026-12-21-2340-the-hub-writes-each-fault-lines-words.md) has `hubFaults` send each line's words and tap, which `faultLines` only draws.
+Superseded in part by [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md): a board that is down, a full context and a logged-out Claude have a line too, and the row names no fault. [The hub writes each fault line's words](2026-12-21-2340-the-hub-writes-each-fault-lines-words.md) has `hubFaults` send each line's words and tap, which `faultLines` only draws. By [Linear and Slack start off](2026-12-22-1212-linear-and-slack-start-off.md) Slack's line is orange, comes after the red ones and shows only while Slack is on.
 
 lovek4d/kickflip#1789. [A bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md) ended the faults' pushes, which left a red word on one sidebar row, or on Hub › Slack, as their only sign. The owner asked to "highlight the others somehow on the board", and picked "A red line at the top of every board", one line per fault.
 

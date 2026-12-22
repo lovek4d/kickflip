@@ -1,7 +1,7 @@
 // [The owner's confirmed tap sends a recommended reply](../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { site, write, read, lines, onHome } from './board-fixture.mjs';
+import { at, site, write, read, lines, onHome, slackAnswered } from './board-fixture.mjs';
 import { buildBoard } from './domain.mjs';
 import { clearRecommends, dismissRecommend, sendRecommend, recommendPosted, recommendDropped } from './recommend.mjs';
 import { recommendStates } from './recommend-state.mjs';
@@ -16,6 +16,7 @@ const recOf = (id) => stored().recommends.find((r) => r.id === id);
 const thread = () => lines(site('orch', 'data', 'threads', 'w__A1.jsonl'));
 // A board whose card A1 waits on recommends, each with its line, the orchestrator's words reading "Words for <id>.".
 function sendBoard(recommends) {
+  slackAnswered();
   write(site('orch', 'board.json'), { title: 'Orch', items: 'data/w.json' });
   write(site('orch', 'data', 'w.json'), { repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', phase: 'ready', recommends }] });
   write(site('orch', 'data', 'threads', 'w__A1.jsonl'), recommends.map((r) => `${JSON.stringify({ ts: r.at, who: 'claude', text: `Words for ${r.id}.`, recommend: { id: r.id, source: r.source, url: r.url } })}\n`).join(''));
@@ -104,6 +105,16 @@ test("Send queues a Slack reply unsigned in the message's thread; it reads sendi
   await sendRecommend(dir(), 'w/A1', 'r2', { writers: w });
   await recommendPosted({ site: dir(), key: 'w/A1', id: 'r2' }, { channel: 'D2', ts: '4.4', thread_ts: '1.1' });
   assert.equal(recOf('r2').sent.url, 'https://acme.slack.com/archives/D2/p44?thread_ts=1.1&cid=D2');
+});
+
+// docs/adr/2026-12-22-1212-linear-and-slack-start-off.md
+test('with Slack off Send says so and leaves the reply open', async (ctx) => {
+  onHome(ctx);
+  sendBoard([rec('r1', 'slack', { channel: 'D2', thread_ts: '1.1' })]);
+  write(at('kickflip', 'slack.json'), { on: false });
+  const w = writers();
+  await assert.rejects(sendRecommend(dir(), 'w/A1', 'r1', { writers: w }), /Slack is off \(turn it on in Hub › Integrations\), so this reply can't be sent/);
+  assert.deepEqual([w.sent, recOf('r1').sending], [[], undefined]);
 });
 
 test("the hub's Slack queue posts a sent reply unsigned and records it sent, or not sent once it gives it up", async (ctx) => {

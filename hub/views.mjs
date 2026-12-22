@@ -7,7 +7,7 @@ import { CHOICES as DURATIONS, FOREVER, durationEnd } from './duration.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_SERVES, MAX_TASKS_IN_PROGRESS } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
-import { PR_EMOJI, SIGN_OFF_DEFAULT, slackFailureRate, slackNextTry } from './slack.mjs';
+import { PR_EMOJI, SIGN_OFF_DEFAULT, SLACK_OFF, slackFailureRate, slackNextTry } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
 let stamp = 0;
@@ -115,7 +115,7 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
       sub: n.on ? 'On. Turn off to drop every push.' : 'Off. Every push is dropped. Action needed and the badge still update.',
       confirm: `Turn off notifications? Every push is dropped until you turn them back on.${queued} Action needed and the badge still update.`,
     },
-    nightly: nightlyView(s, now, overnight),
+    nightly: nightlyView(s, now, overnight, slack),
     reminders: remindersView(reminders, now),
     rules,
     linear: linearWords(linear),
@@ -145,19 +145,22 @@ function remindersView({ boards, timed }, now) {
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
 // What Hub › Slack says of Claude's Slack connector, from the hub's calls to it (slack.mjs slackState): whether it
 // answers, when the hub last read the owner's DMs through it, and how many of its runs in the last 24 hours failed
-// (docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md).
+// (docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md). on is whether Slack is turned on
+// ([Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)); state is its
+// word: not configured, checking or not ready, and '' while it answers.
 function slackWords(slack, now) {
   const read = slack.read_at ? ` · DMs read ${clock(new Date(slack.read_at), now)}` : '';
   const failures = slackFailureRate(slack.runs, now.getTime());
   const rate = failures && ` · ${failures}`;
-  const how = 'The hub reaches Slack through Claude’s Slack connector, once a minute, and posts as you through Claude’s app. Connect Slack in claude.ai, signed in on the host.';
+  const words = { on: slack.on, title: 'Claude’s Slack connector', note: 'The hub reaches Slack through Claude’s Slack connector, once a minute, and posts as you through Claude’s app. Connect Slack in claude.ai, signed in on the host.' };
+  if (!slack.on) return { ...words, state: 'not configured', sub: '' };
   if (slack.error && !(slack.answered_at > slack.failed_at)) {
     const next = slackNextTry(slack);
     const tries = next === null ? '' : ` · next try ${clock(new Date(next), now)}`;
-    return { set: true, refused: true, retry: next !== null, title: 'Claude’s Slack connector', down: 'doesn’t answer', sub: `${SLACK_UNREACHABLE[slack.error] || slack.error}${tries}${rate}. ${how}`, summary: `Connector doesn’t answer${rate}` };
+    return { ...words, state: 'not ready', retry: next !== null, sub: `${SLACK_UNREACHABLE[slack.error] || slack.error}${tries}${rate}` };
   }
-  if (!slack.answered_at) return { set: false, title: 'Claude’s Slack connector', sub: `Not reached yet${rate}. ${how}`, summary: `Not reached yet${rate}` };
-  return { set: true, title: 'Claude’s Slack connector', sub: `Answers${read}${rate}. ${how}`, summary: `Connector answers${read}${rate}` };
+  if (!slack.answered_at) return { ...words, state: 'checking', sub: 'Waiting for it to answer' };
+  return { ...words, state: '', sub: `Answers${read}${rate}` };
 }
 
 // docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md
@@ -184,7 +187,7 @@ function linearWords(linear) {
   const workspace = linear.workspace ? `${linear.workspace} workspace` : '';
   if (!linear.set) return { set: false, title: 'No key', sub: `Make a personal API key in ${LINEAR_KEYS.label}, then paste it here.`, keys: LINEAR_KEYS, summary: 'No key' };
   if (linear.refused) {
-    return { set: true, refused: true, title: workspace || 'Linear key', down: 'doesn’t work', sub: `Linear refused the key. Make a new one in ${LINEAR_KEYS.label} and paste it here.`,
+    return { set: true, refused: true, title: workspace || 'Linear key', down: 'not ready', sub: `Linear refused the key. Make a new one in ${LINEAR_KEYS.label} and paste it here.`,
       keys: LINEAR_KEYS, summary: workspace ? `Key doesn’t work · ${workspace}` : 'Key doesn’t work' };
   }
   return { set: true, title: workspace, sub: 'Key ••••••••', summary: `Key set · ${workspace}` };
@@ -193,7 +196,7 @@ function linearWords(linear) {
 // The Overnight work modal ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md),
 // docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md): the nightly time's row and the
 // review digest time's, the check cadence's hint, then each job's line and its last run, whose tone is never and off grey, ok green and failed red.
-function nightlyView(s, now, jobs) {
+function nightlyView(s, now, jobs, slack) {
   const at = timeOfDay(s.nightly);
   const lastRun = (job) => {
     if (!job.on) return { tone: 'off', text: 'Off' };
@@ -204,7 +207,7 @@ function nightlyView(s, now, jobs) {
   };
   return {
     at: s.nightly, summary: at, title: 'Nightly time', sub: 'Overnight work and the daily wake start here.', hint: CHECK_HINT,
-    digest: { at: s.digest, title: 'Review digest time', sub: "Reviewers' weekday digest DMs go out from here." },
+    digest: { at: s.digest, title: 'Review digest time', sub: `Reviewers' weekday digest DMs go out from here.${slack.on ? '' : ` ${SLACK_OFF}, so none go.`}` },
     jobs: jobs.map((job) => ({ id: job.id, title: job.title, icon: job.icon, sub: job.does({ at }), on: job.on, last: lastRun(job) })),
   };
 }

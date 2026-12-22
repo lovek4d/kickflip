@@ -55,6 +55,8 @@ test("the owner's Send queues the reply for its Slack thread and the line reads 
     recommends: [{ id: 'r1', source: 'slack', at: '2026-12-08T10:06:00Z', url, message: 's1', channel: 'D2', thread_ts: '1.1' }] }] }));
   fs.writeFileSync(path.join(site, 'data', 'threads', 't__A1.jsonl'), `${JSON.stringify({ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'Friday.', recommend: { id: 'r1', source: 'slack', url } })}\n`);
   fs.writeFileSync(path.join(site, 'data', 'owner.json'), '{"items":[]}');
+  fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'slack.json'), '{"on":true}');
   const { base } = await startBoard(t, { site });
   const send = () => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'recommend-send', key: 't/A1', id: 'r1' }) });
   const r = await send();

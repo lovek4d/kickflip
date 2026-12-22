@@ -37,7 +37,7 @@ beforeEach(() => {
   fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [ann.id] });
   write(kf('reviewers.json'), { reviewers: [ann] });
-  write(kf('slack.json'), { timezone: 'America/Los_Angeles', owner_slack_user: 'U0', slack_domain: 'acme' });
+  write(kf('slack.json'), { on: true, timezone: 'America/Los_Angeles', owner_slack_user: 'U0', slack_domain: 'acme' });
   write(kf('settings.json'), { nightly: '00:00' });
 });
 
@@ -327,7 +327,7 @@ test("the owner's own later reply in a Slack-filed task's thread clears the reco
   assert.deepEqual(lines.filter((l) => l.command === 'recommend-cleared').map((l) => l.text), ['Reply to Slack message cleared: you answered there']);
 });
 
-test("a call the connector can't answer reads red with why at once, is pushed once after 10 minutes down, and the next answer clears it; nothing it was handed counts as sent", async () => {
+test("a call the connector can't answer is recorded with why at once and logged once, and the next answer clears it; nothing it was handed counts as sent", async () => {
   const p = poller();
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();

@@ -28,18 +28,19 @@
     const mine = (() => { try { return localStorage.getItem('kickflip.push.id'); } catch { return null; } })();
     const deviceLine = (d) => `<span class="rd-device">${esc([d.kind, d.browser, `seen ${BoardUI.ago(d.added)}`].filter(Boolean).join(' · '))}${d.id === mine ? ' · <b>this device</b>' : ''} <button type="button" class="link" data-forget-device="${esc(d.id)}">Remove</button></span>`;
     const devices = (it) => it.devices?.length ? `<span class="links">${it.devices.map(deviceLine).join('')}</span>` : '';
-    // Linear and Slack carry a key button instead of a fix, in both states.
+    // Linear and Slack carry a key button in every state: Set up while off, Configure once on.
     const keyButton = (it) => it.keyButton ? `<button type="button" class="btn quiet" data-settings-open="${esc(it.id)}" aria-haspopup="dialog">${esc(it.keyButton)}</button>` : '';
     const missingLinks = (it) => it.fix || it.waits
       ? `<span class="links">${it.fix ? `<span class="rd-fix">${fixHtml(it.fix)}</span>` : ''}${it.waits ? `<span class="rd-waits">${esc(it.waits)}</span>` : ''}</span>` : '';
     // GitHub's row while its rate limit holds is red, a fault, and says when it resets
     // (docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md).
-    // An integration turned off (the tailnet, docs/adr/2026-11-18-0300-the-tailnet-is-opt-in-with-kickflip-tailnet.md) reads grey off, with the command that turns it on.
-    const tone = (it) => it.limited || it.refused ? 'var(--color-danger)' : it.ready || it.off ? 'var(--color-quiet)' : 'var(--color-notice)';
+    // Any other row that isn't ready is orange, whatever the reason, and one with a grey word is grey: the tailnet, Linear or
+    // Slack while it is off, or Slack until it first answers (docs/adr/2026-12-22-1212-linear-and-slack-start-off.md).
+    const tone = (it) => it.limited ? 'var(--color-danger)' : it.ready || it.grey ? 'var(--color-quiet)' : 'var(--color-notice)';
     const rows = integrations.map((it) => row({ icon: tile(it.id, tone(it)), title: esc(it.name), trail: keyButton(it),
-      sub: it.off ? `<span class="st off">off</span> · ${esc(it.detail)}${missingLinks(it)}`
+      sub: it.grey ? `<span class="st off">${esc(it.grey)}</span> · ${esc(it.detail)}${missingLinks(it)}`
         : it.ready ? `<span class="st ok">ready</span> · ${esc(it.detail)}${devices(it)}`
-        : `${it.limited ? '<span class="st down">rate limited</span>' : `<span class="st ${it.refused ? 'down' : 'wait'}">not ready</span>`} · ${esc(it.missing)}${missingLinks(it)}` })).join('');
+        : `${it.limited ? '<span class="st down">rate limited</span>' : '<span class="st wait">not ready</span>'} · ${esc(it.missing)}${missingLinks(it)}` })).join('');
     return `<h2 class="label" id="integrations">Integrations</h2><div class="group">${rows}</div>
 <p class="note">A feature that needs an integration stays off until it’s ready, and says why.</p>
 `;

@@ -16,7 +16,7 @@ import { HUB, hubText } from './hub-lines.mjs';
 import { postReview, prHead, reviewsSince, signed, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { hasPR, parsePRRef } from '../shared/card-prs.mjs';
-import { refuseOtherRefs } from './reply-refs.mjs';
+import { refuseOtherRefs, refuseSlackOff } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
@@ -74,10 +74,9 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   // it became, which alone takes --title.
   const card = event.kind === 'ask' ? await askCardOf(site, eventId) : null;
   const key = card ? card.key : event.kind === 'ask' ? `ask:${eventId}` : event.kind === 'item-message' && typeof event.data?.key === 'string' ? event.data.key : null;
-  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md: the reply posts to a Slack thread
-  // when its message came from Slack. A folded ask's task is the one it was folded into; its reply goes to the ask's own
-  // thread. docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md: so does one to a woken
-  // Linear comment, onto its issue.
+  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md: a reply to a Slack message
+  // posts to its thread; a folded ask's task is the one it was folded into.
+  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md: a woken Linear comment's posts too.
   const task = event.kind === 'ask' ? await askTaskOf(site, eventId) : null;
   const taskKey = task ? task.key : key;
   const posts = Boolean(taskKey) && !taskKey.startsWith('ask:') && Boolean(outside);
@@ -91,6 +90,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
     const slack = outside.source === 'slack';
     fail(`reply posts words back to ${OUTSIDE[outside.source].name} only for a message that names kickflip; ${outside.by ? `${outside.by}'s` : "the owner's message"} names none: act on it and ${slack ? `mark it with reply ${eventId} --no-reply` : 'answer it with a thread line'} instead`);
   }
+  if (posts) refuseSlackOff(eventId, outside.source);
   if (posts) await refuseOtherRefs(site, taskKey, md, allowRefs, OUTSIDE[outside.source].place);
   else if (allowRefs.length) fail(`--allow-ref goes on a reply that posts to a Slack thread; the reply to "${eventId}" doesn't`);
   if (card && answerable(card.item)) {

@@ -49,14 +49,14 @@
   // [A red line per hub fault tops every board](../../docs/adr/2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md)
   // faults: hub/faults.mjs hubFaults', each drawn from the words it carries, whatever its kind. here: the route of the
   // board they are drawn on, which has no Open button for itself and, with restart (its menu has Restart), names that row
-  // instead. Each line says what is wrong, for how long on a fault with a since, and holds the one tap for it; none has a
+  // instead. A line is red, or orange for a fault with warn. Each line says what is wrong, for how long on a fault with a since, and holds the one tap for it; none has a
   // dismiss, since a line goes when its fault clears. A hub, or a sidebar this device stored, older than this page sends
   // faults with no words, which draw nothing.
   function faultLines(faults, { here = '', restart = false } = {}) {
-    return faults.filter((fault) => fault.words).map(({ route, since, words: { head, says, tap } }) => {
+    return faults.filter((fault) => fault.words).map(({ route, since, warn, words: { head, says, tap } }) => {
       const own = route === here;
       const button = own ? '' : `<a class="btn quiet" href="${esc(tap.href)}"${tap.out ? ' target="_blank" rel="noopener"' : ''}>${esc(tap.label)}</a>`;
-      return `<div class="hold-banner fault" role="status">${ALERT}<span><b>${esc(head)}</b> · ${globalThis.BoardUI.counted('', says, since, '')}${own && restart ? '. Tap the board’s name, then Restart' : ''}</span>${button}</div>`;
+      return `<div class="hold-banner ${warn ? 'warn' : 'fault'}" role="status">${ALERT}<span><b>${esc(head)}</b> · ${globalThis.BoardUI.counted('', says, since, '')}${own && restart ? '. Tap the board’s name, then Restart' : ''}</span>${button}</div>`;
     }).join('');
   }
 

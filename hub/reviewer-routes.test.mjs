@@ -110,6 +110,7 @@ function fakeClaude(answer) {
 }
 
 test("the Slack name search answers the connector's members, and a picked member fills the reviewer added", async (t) => {
+  write(kf('slack.json'), { on: true });
   const was = process.env.KICKFLIP_CLAUDE;
   t.after(() => { if (was === undefined) delete process.env.KICKFLIP_CLAUDE; else process.env.KICKFLIP_CLAUDE = was; });
   process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { members: [{ id: 'U5', name: 'Grace Hopper', handle: 'grace' }, { id: 'not-an-id', name: 'Bot' }] } });

@@ -65,6 +65,7 @@ test("the hub serves Hub › Slack's PR state emoji and signature, the standard 
 
 test("Hub › Slack's Retry calls the connector at once while the poll is backed off, and answers the settings view", async (t) => {
   write(path.join(kf(), 'manifest.json'), { version: 1, sites: {} });
+  write(kf('slack.json'), { on: true });
   // A claude that answers that it has no Slack tools.
   const claude = kf('fake-claude');
   fs.writeFileSync(claude, `#!/bin/sh\necho '{"structured_output":{"unreachable":"not-found","sent":[],"failed":[],"asks":[],"threads":[]}}'\n`, { mode: 0o755 });
@@ -125,20 +126,21 @@ test("Hub's pick of a PR state's emoji wins over its default, one set in slack.j
 });
 
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-test("Hub › Integrations › Slack reads the connector's calls: not reached yet, then answering with when it last read the DMs, red while its last call failed", () => {
-  const row = () => readinessRows({ slack: slackStatus() }, { now: Date.parse('2026-11-02T18:00:00Z') })[0];
-  assert.deepEqual([row().ready, row().missing], [false, "Claude's Slack connector hasn't answered yet"]);
+test("Hub › Integrations › Slack reads the connector's calls once Slack is on: checking, then answering with when it last read the DMs, not ready while its last call failed", () => {
+  write(kf('slack.json'), { on: true });
+  const row = () => readinessRows({ slack: { ...slackStatus(), on: true } }, { now: Date.parse('2026-11-02T18:00:00Z') })[0];
+  assert.deepEqual([row().ready, row().grey, row().missing], [false, 'checking', "Claude's Slack connector hasn't answered yet"]);
   recordSlackCall({ at: '2026-11-02T17:00:00.000Z', read: false });
   assert.equal(row().ready, true);
   assert.doesNotMatch(row().detail, /DMs read/);
   recordSlackCall({ at: '2026-11-02T17:01:00.000Z', read: true });
   assert.match(row().detail, /^Claude's Slack connector answers · DMs read /);
   recordSlackCall({ at: '2026-11-02T17:02:00.000Z', error: 'not signed in' });
-  assert.deepEqual([row().ready, row().refused, row().missing], [false, true, "Claude's Slack connector didn't answer: not signed in"]);
+  assert.deepEqual([row().ready, row().grey, row().missing], [false, undefined,"Claude's Slack connector didn't answer: not signed in"]);
   assert.equal(slackStatus().read_at, '2026-11-02T17:01:00.000Z', 'a failed call keeps when the DMs were last read');
   for (const [error, words] of [['not-found', 'Slack connector not found'], ['refused', 'Slack connector refused']]) {
     recordSlackCall({ at: '2026-11-02T17:02:30.000Z', error });
-    assert.deepEqual([row().refused, row().missing, row().fix.text], [true, words, 'Connect Slack in claude.ai, and sign in to claude.ai on the host']);
+    assert.deepEqual([row().grey, row().missing, row().fix.text], [undefined, words, 'Connect Slack in claude.ai, and sign in to claude.ai on the host']);
   }
   recordSlackCall({ at: '2026-11-02T17:03:00.000Z', read: true });
   assert.deepEqual([row().ready, slackStatus().error], [true, undefined]);

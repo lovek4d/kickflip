@@ -8,7 +8,7 @@ import { codexStatusReader } from '../shared/codex.mjs';
 import { codexSandboxFault, codexVersion } from '../shared/codex-sandbox.mjs';
 import { readCodexShare } from '../shared/hub-settings.mjs';
 import { linearStatus } from '../tickets/linear.mjs';
-import { slackFailureRate, slackNextTry, slackState } from './slack.mjs';
+import { SLACK_OFF, slackFailureRate, slackNextTry, slackState } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { readSettings, subscriptions } from './push.mjs';
 import { tailnetOn, adapter } from '../shared/tailnet.mjs';
@@ -16,6 +16,9 @@ import { tailnetOn, adapter } from '../shared/tailnet.mjs';
 // The third entry is the sentence a missing integration shows, or null for a row that shows none. Linear and Slack rows carry keyButton, the words of the
 // button that opens their key modal on the Hub page, in every state (docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md).
 // Slack's row shows no waits line, but its sends still wait on it.
+// A row that isn't ready is orange, or red while GitHub's limit holds. One with grey, its word, is grey instead: an
+// integration that is off, or Slack until its connector first answers; the row shows its detail, and what waits on it
+// says its missing ([Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)).
 const GATES = { slack: 'Reviewer DMs and digests wait on this.' };
 const INTEGRATIONS = [
   ['github', 'GitHub', 'GitHub polling and PR reports wait on this.'],
@@ -42,20 +45,21 @@ export function readinessRows(checks, { now = Date.now(), platform = process.pla
         : { ready: false, missing: "gh isn't logged in on the host", fix: { command: 'gh auth login' } };
       case 'codex': return value.usable ? { ready: true, detail: 'Installed and logged in' }
         : { ready: false, missing: value.words, fix: value.fix ? { command: value.fix } : { text: value.fixText } };
-      case 'linear': return !value.set ? { ready: false, missing: 'No Linear key set', keyButton: 'Add key' }
-        : value.refused ? { ready: false, refused: true, missing: 'Linear refused the key', keyButton: 'Configure' }
+      case 'linear': return !value.set ? { ready: false, grey: 'not configured', detail: 'Boards can use Linear for tickets once it’s set up.', keyButton: 'Set up' }
+        : value.refused ? { ready: false, missing: 'Linear refused the key', keyButton: 'Configure' }
         : { ready: true, detail: `Key set · ${value.workspace} workspace`, keyButton: 'Configure' };
       // value: slack.mjs slackState, how the hub's calls to Claude's Slack connector go
       // (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md), with the failure rate of
       // its runs on an answering row (docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md), and while the
       // poll is backed off, when it tries next.
-      case 'slack': return value.error && !(value.answered_at > value.failed_at)
-        ? { ready: false, refused: true, missing: (SLACK_UNREACHABLE[value.error] || `Claude's Slack connector didn't answer: ${value.error}`) + nextTry(value, now), fix: { text:'Connect Slack in claude.ai, and sign in to claude.ai on the host' }, keyButton: 'Configure' }
-        : !value.answered_at ? { ready: false, missing: "Claude's Slack connector hasn't answered yet", keyButton: 'Configure' }
+      case 'slack': return !value.on ? { ready: false, grey: 'not configured', detail: 'The hub makes no Slack calls until it’s set up.', missing: SLACK_OFF, keyButton: 'Set up' }
+        : value.error && !(value.answered_at > value.failed_at)
+        ? { ready: false, missing: (SLACK_UNREACHABLE[value.error] || `Claude's Slack connector didn't answer: ${value.error}`) + nextTry(value, now), fix: { text:'Connect Slack in claude.ai, and sign in to claude.ai on the host' }, keyButton: 'Configure' }
+        : !value.answered_at ? { ready: false, grey: 'checking', detail: 'Waiting for Claude’s Slack connector to answer', missing: "Claude's Slack connector hasn't answered yet", keyButton: 'Configure' }
         : { ready: true, detail: ["Claude's Slack connector answers", value.read_at && `DMs read ${clock(new Date(value.read_at), new Date(now))}`, slackFailureRate(value.runs, now)].filter(Boolean).join(' · '), keyButton: 'Configure' };
       // value: {off: true} while the tailnet is off (../shared/tailnet.mjs), a grey row nothing waits on; else the
       // tailnet adapter's check, which words its own row.
-      case 'tailscale': return value.off ? { ready: false, off: true, detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null }
+      case 'tailscale': return value.off ? { ready: false, grey: 'off', detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null }
         : adapter.readinessRow(value, { platform });
       case 'notifications': return value.on && value.devices.length ? { ready: true, detail: `Pushes on · ${value.devices.length} device${value.devices.length === 1 ? '' : 's'}`, devices: value.devices.map(({ id, kind, browser, added }) => ({ id, kind, browser, added })) }
         : { ready: false, missing: value.on ? 'No device has turned on notifications' : 'Pushes are off', fix: settingsFix('notifications', 'Notifications', 'Turn on notifications in') };

@@ -76,12 +76,13 @@ test("a red main is one fault however many boards share its repo, and a server t
 });
 
 test("Slack's connector is a fault once it has failed every call for 10 minutes, until it answers", () => {
+  store('slack.json', { on: true });
   store('slack-call.json', { failed_at: ago(0), error: 'refused', down_since: ago(9) });
   assert.deepEqual(faults(), [], 'one failed call between good ones is no fault');
   store('slack-call.json', { failed_at: ago(0), error: 'refused', down_since: ago(10) });
-  assert.deepEqual(faults(), [{ kind: 'slack', why: 'Slack connector refused' }]);
+  assert.deepEqual(faults(), [{ kind: 'slack', why: 'Slack connector refused', warn: true }]);
   store('slack-call.json', { failed_at: ago(0), error: 'timed out', down_since: ago(10) });
-  assert.deepEqual(faults(), [{ kind: 'slack', why: 'timed out' }]);
+  assert.deepEqual(faults(), [{ kind: 'slack', why: 'timed out', warn: true }]);
   store('slack-call.json', { answered_at: ago(0) });
   assert.deepEqual(faults(), []);
 });
@@ -114,12 +115,13 @@ test('each fault carries the words and tap its line is drawn with, so a page nee
   const url = 'https://github.com/o/shop/actions/runs/1';
   const run = { repo: 'o/shop', branch: 'main', workflow: 'test', url, since: ago(40) };
   store('main-ci.json', { 'o/shop@main': { ...run, failure: 'a <cart> keeps its lines' }, 'o/blog@main': { ...run, repo: 'o/blog', failure: null } });
+  store('slack.json', { on: true });
   store('slack-call.json', { failed_at: ago(0), error: 'refused', down_since: ago(10) });
   const tap = { label: 'Open run', href: url, out: true };
   assert.deepEqual(wordsOf({}), [
     { head: 'shop’s main failed its test run', says: 'first failing test: a <cart> keeps its lines', tap },
     { head: 'blog’s main failed its test run', says: 'its log names no failing test', tap },
-    { head: 'Claude’s Slack connector didn’t answer', says: 'Slack sends and reads wait until it does: Slack connector refused', tap: { label: 'Open settings', href: '/_hub/#slack' } },
+    { head: 'Slack is not ready', says: 'Slack sends and reads wait until Claude’s connector answers: Slack connector refused', tap: { label: 'Open settings', href: '/_hub/#slack' } },
   ]);
 });
 

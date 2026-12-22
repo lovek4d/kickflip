@@ -8,7 +8,7 @@ import { SLACK_EVERY } from './schedule.mjs';
 import '../board/public/standard-emoji.js';
 
 const fields = ['self_dm', 'owner_slack_user', 'slack_domain', 'timezone'];
-const fileOf = () => path.join(os.homedir(), '.claude', 'kickflip', 'slack.json');
+const fileOf = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'slack.json');
 const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
 const identityOf = (value) => Object.fromEntries(fields.map((key) => [key, typeof value?.[key] === 'string' ? value[key] : '']));
 function save(value) {
@@ -20,6 +20,18 @@ function save(value) {
   fs.renameSync(tmp, file);
   return value;
 }
+
+// [Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)
+// slack.json's on, whether the hub uses Slack at all, set by Hub › Slack's Turn on Slack and Turn off. Until either is
+// tapped, Slack is on only where Claude's connector has answered the hub before.
+export const slackOn = (home) => read(fileOf(home)).on ?? Boolean(slackStatus(home).answered_at);
+// Turning it on forgets how the calls went before, so it reads checking until the connector answers.
+export const setSlackOn = (on) => withFileLock(fileOf(), () => {
+  if (on) fs.rmSync(callFile(), { force: true });
+  save({ ...read(fileOf()), on });
+});
+// What anything that needs Slack says while it is off.
+export const SLACK_OFF = 'Slack is off (turn it on in Hub › Integrations)';
 
 export function readSlack() {
   const saved = identityOf(read(fileOf()));
@@ -138,8 +150,8 @@ export function recordSlackRun(run) {
   fs.renameSync(tmp, file);
 }
 // What Hub › Integrations › Slack shows (its row, readiness.mjs; its modal, views.mjs settingsView's slack): slackStatus,
-// with the runs logged as runs.
-export const slackState = (home) => ({ ...slackStatus(home), runs: slackRuns(home) });
+// with the runs logged as runs, and on, whether Slack is turned on.
+export const slackState = (home) => ({ ...slackStatus(home), runs: slackRuns(home), on: slackOn(home) });
 // The runs started in the 24 hours before now (ms) as a failure rate, any outcome but ok a failure: "2 of 40 runs failed
 // in 24 hours (5%)", '' with none.
 export function slackFailureRate(runs = [], now) {

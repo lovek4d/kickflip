@@ -93,6 +93,7 @@ write(claude('waves', 'w1', 'wave.json'), { repo: 'o/r', items: [
   { id: 'A1', prs: [{ number: 11 }], gh_since: '2026-10-20T00:00:00Z' }, { id: 'A2', lane: 'review', prs: [{ number: 12, merged_at: '2026-10-21T00:00:00Z' }] }, { id: 'A3' }, { id: 'A4', lane: 'done', prs: [{ number: 13 }] },
 ] });
 fs.mkdirSync(claude('waves', 'notes'), { recursive: true });
+write(claude('kickflip', 'slack.json'), { on: true });
 // Orch picks Ann and Bea, who have Slack, and Cy, who has only a GitHub login and so gets no PR link.
 write(claude('kickflip', 'reviewers.json'), { reviewers: [{ id: 'rann', name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' },
   { id: 'rbea', name: 'Bea', slack_user: 'U2', github: '' }, { id: 'rcy', name: 'Cy', slack_user: '', github: 'cy' }] });

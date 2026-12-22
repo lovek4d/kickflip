@@ -714,6 +714,7 @@ test('item set records a UTC gh-since and pr prints the board report through gh'
 });
 
 test("a PR's posted links drive the card age, stale In Review and hub Slack link", async () => {
+  slackAnswered();
   const sent = String(Math.floor((Date.now() - 8 * 86400000) / 1000)) + '.000100';
   // A board's reviewers reach its cards once it opens PRs: on GitHub, with PRs on.
   write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
@@ -868,6 +869,8 @@ test('reviewDigest waits without changing the record while Slack is not ready', 
   const file = site('orch', 'data', 'review-digests.json');
   const record = { last_date: '2026-10-30', digests: [] };
   write(file, record);
+  assert.equal(slackOwed('reviewDigest', now).waiting, 'Reviewer DMs and digests wait on Slack: Slack is off (turn it on in Hub › Integrations).');
+  write(at('kickflip', 'slack.json'), { ...read(at('kickflip', 'slack.json')), on: true });
   const digest = slackOwed('reviewDigest', now);
   assert.equal(digest.due, false);
   assert.equal(digest.waiting, "Reviewer DMs and digests wait on Slack: Claude's Slack connector hasn't answered yet.");

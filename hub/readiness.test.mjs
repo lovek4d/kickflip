@@ -10,8 +10,8 @@ const CLI = { kind: 'cli', cli: 'tailscale' };
 
 const now = Date.parse('2026-11-02T17:00:00Z');
 const tailscale = { installed: true, signedIn: true, pointsAtHub: true, dns: 'host.ts.net', operatorChecked: true, operator: 'love', username: 'love' };
-const ready = () => ({ github: 'love', codex: { usable: true }, linear: { set: true, workspace: 'Work' }, slack: { answered_at: '2026-11-02T16:59:00Z' }, tailscale, notifications: { on: true, devices: DEVICES } });
-const off = () => ({ github: null, codex: { usable: false, words: "Codex isn't installed on the host.", fix: 'install codex' }, linear: { set: false }, slack: {}, tailscale: { ...tailscale, installed: false }, notifications: { on: false, devices: [] } });
+const ready = () => ({ github: 'love', codex: { usable: true }, linear: { set: true, workspace: 'Work' }, slack: { on: true, answered_at: '2026-11-02T16:59:00Z' }, tailscale, notifications: { on: true, devices: DEVICES } });
+const off = () => ({ github: null, codex: { usable: false, words: "Codex isn't installed on the host.", fix: 'install codex' }, linear: { set: false }, slack: { on: true }, tailscale: { ...tailscale, installed: false }, notifications: { on: false, devices: [] } });
 const DEVICES = [{ id: 'a1', kind: 'Mac', browser: 'Chrome', added: '2026-11-02T15:00:00Z', agent: 'x' }, { id: 'b2', kind: 'iPhone', browser: 'Safari', added: '2026-11-02T16:55:00Z' }];
 const probesOf = (checks) => Object.fromEntries(Object.entries(checks).map(([id, value]) => [id, () => value]));
 
@@ -26,11 +26,11 @@ test('readiness shares fixed row order, ready details, fixes, waits and waiting 
   for (const row of rows) assert.equal(await r.waiting(row.id), null);
   const reader = readinessReader({ now: () => now, tailnet: () => true, probes: probesOf(off()) });
   const missing = await reader.rows();
-  assert.ok(missing.every((r) => !r.ready && r.missing && (r.fix || r.keyButton)));
+  assert.ok(missing.every((r) => !r.ready && (r.grey ? r.detail : r.missing) && (r.fix || r.keyButton)));
   assert.deepEqual(missing.map((r) => r.waits), ['GitHub polling and PR reports wait on this.', 'Codex working on tasks and reviewing them wait on this; Codex share stays Off.', null, null, 'Try builds wait on this.', 'Pushes wait on this.']);
   assert.equal(missing[0].fix.command, 'gh auth login');
   assert.equal(missing[1].fix.command, 'install codex');
-  assert.deepEqual([missing[2].fix, missing[2].keyButton], [undefined, 'Add key']);
+  assert.deepEqual([missing[2].fix, missing[2].keyButton], [undefined, 'Set up']);
   assert.equal(missing[5].fix.settings, 'notifications');
   assert.equal(await reader.waiting('slack'), "Reviewer DMs and digests wait on Slack: Claude's Slack connector hasn't answered yet.");
   assert.equal(await reader.waiting('tailscale'), "Try builds wait on Tailnet: Tailscale isn't installed on the host.");
@@ -95,7 +95,7 @@ test('file-backed checks see changes immediately while gh and tailscale stay cac
   assert.ok((await r.rows()).every((r) => r.ready));
   write(path.join(state, 'secrets.json'), { linear: { key: 'secret', workspace: 'Office', refused_at: new Date(now).toISOString() } });
   const refused = (await r.rows())[2];
-  assert.deepEqual([refused.ready, refused.refused, refused.missing, refused.keyButton], [false, true, 'Linear refused the key', 'Configure']);
+  assert.deepEqual([refused.ready, refused.grey, refused.missing, refused.keyButton], [false, undefined, 'Linear refused the key', 'Configure']);
   fs.rmSync(path.join(home, '.codex', 'auth.json'));
   write(path.join(state, 'secrets.json'), {});
   fs.rmSync(path.join(state, 'slack-call.json'));
@@ -194,11 +194,11 @@ test('with the tailnet off, its row is one grey Tailnet: off with the command, n
   fs.writeFileSync(path.join(bin, 'tailscale'), `#!/bin/sh\necho "$@" >> '${calls}'\necho '{}'\n`, { mode: 0o700 });
   const r = readinessReader({ home, env: { PATH: bin, KICKFLIP_TAILSCALE: path.join(bin, 'tailscale') }, now: () => now, probes: { github: () => 'love' } });
   const row = async () => (await r.rows()).find((it) => it.id === 'tailscale');
-  assert.deepEqual(await row(), { id: 'tailscale', name: 'Tailnet', ready: false, off: true, detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null });
+  assert.deepEqual(await row(), { id: 'tailscale', name: 'Tailnet', ready: false, grey: 'off', detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null });
   assert.equal(await r.waiting('tailscale'), null);
   assert.equal(fs.existsSync(calls), false);
   fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tailnet: true }));
-  assert.equal((await row()).off, undefined);
+  assert.equal((await row()).grey, undefined);
   assert.ok(fs.existsSync(calls));
 });

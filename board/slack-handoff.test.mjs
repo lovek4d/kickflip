@@ -1,7 +1,7 @@
 // docs/adr/2026-12-22-1215-a-handed-slack-task-takes-its-thread-with-it.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { home, site, at, write, read, board, boardsManifest, addEvents } from './board-fixture.mjs';
+import { home, site, at, write, read, board, boardsManifest, addEvents, slackAnswered } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { outsideOf } from './domain.mjs';
 import { slackOutbox, slackStatusDue } from './slack-store.mjs';
@@ -34,6 +34,7 @@ const hear = async (...replies) => {
 const sorted = () => {
   // orch keeps its items in the waves under HOME, which the calls made in this process read too.
   process.env.HOME = home;
+  slackAnswered();
   boardsManifest();
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'fix: export', lane: 'todo', phase: 'discussing', from_ask: 'k1' }] });
   write(site('audit', 'data', 'items.json'), { items: [] });

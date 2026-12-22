@@ -10,8 +10,9 @@
 // run at a time: a run asked for while one runs joins it, so no post goes twice. A run whose call fails records why,
 // which Hub › Integrations › Slack shows, with when the outage began (the stored call status, slack.mjs): the claude.ai
 // Slack server answers not-found while it is still connecting, so one failed call between good ones is no fault.
+// While Slack is off (slack.mjs slackOn) no run starts, Retry's included.
 import { SLACK_EVERY } from './schedule.mjs';
-import { recordSlackCall, recordSlackRun, slackNextTry, slackStatus } from './slack.mjs';
+import { recordSlackCall, recordSlackRun, slackNextTry, slackOn, slackStatus } from './slack.mjs';
 import { slackConnector } from './slack-connector.mjs';
 import { slackOwed, sendShape } from './slack-out.mjs';
 import { askReads, fileSlackAsks, followReads, followSlackAsks } from './slack-intake.mjs';
@@ -146,6 +147,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
   return {
     async run({ retry = false } = {}) {
       if (running) return running;
+      if (!slackOn()) return null;
       const now = new Date(clock());
       const fresh = async () => (await slackOwed({ boards: boards(), now, listening })).sends.some((s) => !handed.has(s.id));
       if (!retry) {
