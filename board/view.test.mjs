@@ -8685,7 +8685,7 @@ function stackHistory(page, start, moves = []) {
 
 // A card with a running script, whose Live output links its log, and a run whose notes log the page reads.
 function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
-  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet agent', text: 'Claude Sonnet agent started', finished: false };
+  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet agent', text: 'Claude Sonnet agent started', finished: false, running: true };
   const script = { ts: '2026-10-30T09:01:00.000Z', who: 'claude', text: 'Run this.', script: { id: 's1', state: 'running', host: 'mac', user: 'love', body: 'npm test', sha: 'x', log: 'builder-A1-1.log' } };
   const card = workCard('A1', { lane: 'progress', hasNotes: true });
   const b = boardOnDom({ open: ['w/A1'], width, board: topics ? { ...questionsBoard(topics, []), items: [card] } : boardOf([card]), threads: { 'w/A1': [launch, script] }, notes });
@@ -8803,7 +8803,8 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   assert.equal(r.inSheet('.reader-raw'), null);
 
   // The run's end closes its notes, and they are read no more.
-  r.threadIs([r.launch, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet agent finished', finished: true }, r.script]);
+  const ended = { ...r.launch, running: false };
+  r.threadIs([ended, { ...ended, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet agent finished', finished: true }, r.script]);
   r.page.runTimers(3000);
   await r.settle();
   assert.equal(r.inSheet('.reader-end').textContent, 'Run finished · notes are complete');
@@ -9059,7 +9060,8 @@ test("a card's notes in the sheet open at their top, follow their end once read 
   assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden], [1000, true], 'read at the end, they follow');
   r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="source"]') });
   assert.equal(r.inSheet('.reader-raw').textContent, '# The plan\n\n- One\n- Two\n- Three\n');
-  r.threadIs([{ ...r.launch, notes: undefined }, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', finished: true }, r.script]);
+  const ended = { ...r.launch, running: false };
+  r.threadIs([{ ...ended, notes: undefined }, { ...ended, ts: '2026-10-30T09:03:00.000Z', finished: true }, r.script]);
   r.view.B.refreshNotes();
   assert.equal(r.inSheet('.reader-live').hidden, true, 'no run of the card works any more');
   r.view.unmount();

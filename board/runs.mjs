@@ -966,7 +966,7 @@ export async function noteLoggedOut(site, key) {
   if (run) await statusToThread(site, key, 'main', run, { detail: LOGGED_OUT_WORDS }, new Date().toISOString());
 }
 
-// The card's newest build record, a lander's included: a lander's run folds into the build it lands (domain.mjs sectionOf),
+// The card's newest build record, a lander's included: a lander's run folds into the build it lands (sectionOf),
 // and after a failed land its record is the card's only live one. A status line written with no run while a record is
 // open would draw loose, so that is an error; with no record open there is no run to keep (a card never built).
 async function newestBuild(site, key) {

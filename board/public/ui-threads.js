@@ -228,8 +228,9 @@
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
   // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a reviewer's
   // findings, its finished line and the board's planner-ended line): who ran it and where it is.
-  // running while it works; waiting once it ended and the orchestrator owes its output an answer (threadOf's waiting);
-  // failed when it died (the planner-ended line, whose own waiting says whether an answer is owed); else finished.
+  // running while threadOf says so (its lines' running: its agent works or its land is under way); waiting once it ended
+  // and the orchestrator owes its output an answer (threadOf's waiting); failed when it died (the planner-ended line);
+  // else finished.
   const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
   // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
   // A run's row is its run and its section (threadOf's section, a resume's time), the first section having none.
@@ -238,9 +239,10 @@
   // later section of the run follows, so this one reads finished.
   function runSummary(lines, { agent, ended }) {
     const failed = lines.find((f) => f.line === 'planner-ended');
-    const end = lines.findLast((f) => f.kind !== 'reviewer' && (!failed || f === failed));
-    const state = failed ? 'failed' : ended ? 'finished' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
+    // The line whose answer is owed, which the waiting count starts at.
+    const end = failed ?? lines.findLast((f) => f.waiting);
     const first = lines[0];
+    const state = failed ? 'failed' : ended ? 'finished' : first.running ? 'running' : end ? 'waiting' : 'finished';
     const newest = lines.at(-1);
     // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), since when
     // the first still running started, else null.

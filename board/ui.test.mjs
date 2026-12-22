@@ -3900,17 +3900,17 @@ test("one helper draws every card reference: its current ref, linked to the card
 });
 
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
-test("a run's section reads finished or running by its newest line, so a finished build that lands reads running again with its finished line kept in place", () => {
-  const r = { agent: 'Claude agent', run: 'build' };
-  const l = (n, extra) => ({ ts: ago(10 - n), who: 'claude', ...extra, ...r });
-  const lines = [l(1, { kind: 'agent', text: 'started', finished: false }), l(2, { kind: 'status', text: 'Building: x' }), l(3, { kind: 'agent', text: 'finished', finished: true })];
-  assert.match(ui.threadMessages(lines), /class="msg status-line run-row finished"/);
-  const landing = ui.threadMessages([...lines, l(4, { kind: 'status', text: 'Landing: rebasing' })]);
+test("a run's section reads finished or running as its lines' running says, so a finished build that lands reads running again with its finished line kept in place", () => {
+  const section = (running) => {
+    const r = { agent: 'Claude agent', run: 'build', running };
+    const l = (n, extra) => ({ ts: ago(10 - n), who: 'claude', ...extra, ...r });
+    return [l(1, { kind: 'agent', text: 'started', finished: false }), l(2, { kind: 'status', text: 'Building: x' }), l(3, { kind: 'agent', text: 'finished', finished: true }), l(4, { kind: 'status', text: 'Landing: rebasing' })];
+  };
+  const landing = ui.threadMessages(section(true));
   assert.match(landing, /class="msg status-line run-row running"/);
   assert.match(text(landing), /^Claude agent · running/);
-  assert.match(text(ui.runLines([...lines, l(4, { kind: 'status', text: 'Landing: rebasing' })], {})), /finished · \S.* Landing: rebasing/, 'its finished line kept in place in its notes');
-  const relanded = ui.threadMessages([...lines, l(4, { kind: 'agent', text: 'lander started', finished: false }), l(5, { kind: 'agent', text: 'lander finished', finished: true })]);
-  assert.match(relanded, /class="msg status-line run-row finished"/);
+  assert.match(text(ui.runLines(section(true), {})), /finished · \S.* Landing: rebasing/, 'its finished line kept in place in its notes');
+  assert.match(ui.threadMessages(section(false)), /class="msg status-line run-row finished"/, 'its land over, though its newest line says nothing of it');
 });
 
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md

@@ -17,9 +17,9 @@ import { routeRecord } from '../hub/routes.mjs';
 //   as their other fields (a take's preview, an option's description) are most of owner.json.
 // - working, delivered: each of those events' marks, and delivered.since.
 // - cards: every card's ref, since a line may name any card; keyed once per build.
-// - the rest whole: topic, actedAt, clearedAt, noReply, fromAsk, sorted, links, agents, subagents, moved.
+// - the rest whole: topic, actedAt, clearedAt, noReply, fromAsk, sorted, links, agents, subagents, landUnderWay, moved.
 export const THREAD_INPUTS = ['lines', 'events', 'owner', 'index', 'working', 'delivered', 'topic', 'cards',
-  'actedAt', 'clearedAt', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'moved'];
+  'actedAt', 'clearedAt', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'landUnderWay', 'moved'];
 
 const ids = new WeakMap();
 let nextId = 0;
@@ -45,8 +45,9 @@ function sharedKey(key, { lines = [], index, working = {}, delivered = {}, acted
     (index.questions.get(`item:${key}`) || []).map(questionKey), index.scripts.get(key), events.map((e) => [index.edits.get(e.id), index.editFiles.get(e.id)]),
     cardsKey, actedAt, clearedAt, noReply, fromAsk, sorted, links, moved]);
 }
-// What buildBoard's two threads of a card share: they differ only in agents, subagents and topic.
-const SHARED = THREAD_INPUTS.filter((n) => n !== 'agents' && n !== 'subagents' && n !== 'topic');
+// What buildBoard's two threads of a card share: they differ only in agents, subagents, landUnderWay and topic.
+const OWN = ['agents', 'subagents', 'landUnderWay', 'topic'];
+const SHARED = THREAD_INPUTS.filter((n) => !OWN.includes(n));
 
 // → threadOf(key, thread) that answers from the cache. Each build passes one cards map to all its threads, so a new map
 // starts a build: what the build before it did not read is dropped then. A call with the shared inputs of the call before
@@ -63,7 +64,7 @@ export function threadCache(compute = computeThread) {
     const shared = before?.key === key && SHARED.every((n) => before.thread[n] === thread[n]) ? before.shared : sharedKey(key, thread, cardsKey);
     before = { key, thread, shared };
     // A thread with no topic named (undefined) reads apart from one whose card isn't the topic (null).
-    const k = `${shared}\n${JSON.stringify([thread.topic === undefined ? 'unnamed' : thread.topic, thread.agents || {}, thread.subagents || {}])}`;
+    const k = `${shared}\n${JSON.stringify([thread.topic === undefined ? 'unnamed' : thread.topic, thread.agents || {}, thread.subagents || {}, Boolean(thread.landUnderWay)])}`;
     const msgs = kept.get(k) ?? last.get(k) ?? frozen(compute(key, thread));
     kept.set(k, msgs);
     return msgs;

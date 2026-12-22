@@ -5,8 +5,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { loadItemFile, parseKey } from './cards.mjs';
-import { sectionOf } from './domain.mjs';
 import { readJSON } from './files.mjs';
+import { sectionOf } from './resumed-rows.mjs';
 import { adapterOf, lastSteps, launchedAt, logsDir } from '../shared/run-log.mjs';
 
 export const runNotesDir = (site) => path.join(site, 'data', 'run-notes');
@@ -15,7 +15,7 @@ const STEPS = 200;
 // The run on card key that started at run, among its open and past records (runs.mjs keepPastRun):
 // {notes, activity, activityGone, subagents}, or null when no run of the card started then. notes is its notes log's markdown, else
 // null. activity is the latest steps of its log, oldest first (run-log.mjs lastSteps), and of the logs of the landers that fold into
-// its row (domain.mjs sectionOf), which keep no notes because this is their log; else null when it keeps no log of its
+// its row (resumed-rows.mjs sectionOf), which keep no notes because this is their log; else null when it keeps no log of its
 // own: a run its session started itself, or a past record from before each run kept its own log, which names the next
 // run's, launched after it was done. activityGone says its logs have expired (shared/retention.mjs run-logs) while its
 // notes are kept. subagents, beside an activity read, is each subagent its logs start (run-log.mjs ADAPTERS subagents).

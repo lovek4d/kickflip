@@ -57,6 +57,15 @@ export const inProgress = (item, records, finished) => !hasPR(item) && !item.pus
 export const landRests = (item, records) => Boolean(openLand(item)) && !waitsOnMerge(item, records) && !records.some((r) => r?.started && !r.done && isBuild(r));
 const waitsOnMerge = ({ merge_ready: held }, records) => Boolean(held) && [held.at, held.tapped, held.stopped].some((at) => at && !(landRound(records) > String(at)));
 
+// [The board says whether a run's row is still running](../docs/adr/2026-12-22-0700-the-board-says-whether-a-runs-row-is-still-running.md)
+// Whether the card's land is under way: it runs, its builder is fixing what it hit, or its verified build waits its turn.
+// A verified build held for the owner's Merge waits on them, and a failed or unpushed land is over. A Done card has none.
+export function landUnderWay(item) {
+  if (item.lane === 'done') return false;
+  const state = openLand(item)?.state;
+  return state === 'landing' || state === 'fixing' || (state === 'verified' && !item.merge_ready);
+}
+
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
 // The two marks that make a record's build ready to land: the session's verification of its calls (verified), and the
 // finish of a build with none to verify (finished, ready-land.mjs readyLand).
