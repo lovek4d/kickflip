@@ -489,8 +489,9 @@ BoardView.part((B) => {
   // A tap goes into the outbox and shows at once, and its button is free for the next. attached names a composer whose
   // files the tap takes into its own box, to send once they are all up.
   // A tap keeps the version of the card it was drawn on (domain.mjs version), which the board checks the card against.
-  // said: a keyless tap's words in the New strip.
-  function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said } = {}) {
+  // said: a keyless tap's words in the New strip. pin: the card the page holds on screen, when the owner tapped on
+  // another than key.
+  function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, pin = key } = {}) {
     const version = key && state.board?.items.find((i) => i.key === key)?.version;
     const m = { sendId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(version ? { version } : {}), ts: new Date().toISOString() };
     if (attached) {
@@ -499,7 +500,7 @@ BoardView.part((B) => {
     }
     setOutbox([...outbox(), m]);
     ownerTapped.add(m.sendId);
-    if (key && kind !== 'card-done') B.pinCard(key);
+    if (pin && kind !== 'card-done') B.pinCard(pin);
     repaint(key);
     flush(key);
   }

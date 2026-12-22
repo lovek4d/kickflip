@@ -1,11 +1,11 @@
 // [A card adds extra reviewers from the hub's list](../../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
-// The open card's Reviewers row and its search's hits (app-cards.js ADD_ROWS). Load it after ui-cards.js.
+// The open card's Reviewers row and its search's hits (app-cards.js ADD_ROWS). Load it after ui-card-links.js.
 (function () {
-  const { esc, marked, searchWords, searchAddChip } = globalThis.BoardUI;
+  const { esc, marked, searchWords, chipHtml, searchAddChip } = globalThis.BoardUI;
   // The board's own reviewers as plain chips, then each extra (it.extraReviewers) as a chip with a ×, then + Add reviewer.
   function reviewerRow(it, search) {
     const extras = it.extraReviewers;
-    const picked = it.reviewers.filter((name) => !extras.some((r) => r.name === name)).map((name) => `<span class="add-chip picked"><span>${esc(name)}</span></span>`);
+    const picked = it.reviewers.filter((name) => !extras.some((r) => r.name === name)).map((name) => chipHtml({ cls: 'picked', html: `<span>${esc(name)}</span>` }));
     return [...picked, searchAddChip({ row: 'reviewers', key: it.key, add: 'Add reviewer', label: `Add a reviewer to ${it.ref}`, search,
       chips: extras.map((r) => ({ value: r.id, html: `<span>${esc(r.name)}</span>`, remove: `Remove the reviewer ${r.name}` })) })].join(' ');
   }

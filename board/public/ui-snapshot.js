@@ -140,9 +140,10 @@
     const relinks = new Map();
     const relink = (key, other, on) => relinks.set(key, [...(relinks.get(key) || []), { other, on }]);
     // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's or a condition's pick or ×
-    // (card-block) disables nothing either; its card's Blocked by row draws it put on or taken off at once, and its
-    // footer as the board answers.
+    // (card-block) disables nothing either; its card's Blocked by row and the blocker's Blocks row draw it put on or
+    // taken off at once, and its footer as the board answers.
     const reblocks = new Map();
+    const reblocking = new Map();
     // A bell (card-bell) disables nothing; its card draws with the bell lit, or it and any reminder gone, at once.
     const bells = new Map();
     // A card with a failed send in the outbox carries notSent, red on its card (ui-cards.js timeLine).
@@ -153,7 +154,11 @@
       if (m.kind === 'card-tag' && !m.failed) picks.set(key, [...(picks.get(key) || []), m.fields]);
       if (m.kind === 'card-reviewer' && !m.failed) reviewing.set(key, [...(reviewing.get(key) || []), m.fields]);
       if (m.kind === 'card-bell' && !m.failed) bells.set(key, m.fields.on ? { bell: true } : { bell: false, remindWhen: null });
-      if (m.kind === 'card-block' && !m.failed) reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
+      if (m.kind === 'card-block' && !m.failed) {
+        reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
+        const { dep, on } = m.fields;
+        if (dep) reblocking.set(dep, [...(reblocking.get(dep) || []), { other: key, on }]);
+      }
       if (m.kind === 'card-relate' && !m.failed) {
         relink(key, m.fields.other, m.fields.on);
         relink(m.fields.other, key, m.fields.on);
@@ -192,10 +197,11 @@
       const tags = picks.get(it.key)?.reduce(picked, it.tags || []);
       const related = relinks.get(it.key)?.reduce(linked, it.related || []);
       const blocked = reblocks.get(it.key)?.reduce(reblocked, { blockers: it.blockers || [], condition: it.condition ?? null });
+      const blocks = reblocking.get(it.key)?.reduce(linked, it.blocks || []);
       const extraReviewers = reviewing.get(it.key)?.reduce(reviewed, it.extraReviewers);
       // An extra taken off leaves the card's reviewers too, as one put on has no PR face to draw until the board answers.
       const reviewers = extraReviewers && it.reviewers.filter((n) => !it.extraReviewers.some((r) => r.name === n) || extraReviewers.some((r) => r.name === n));
-      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...bells.get(it.key) };
+      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...(blocks ? { blocks } : {}),...bells.get(it.key) };
       if (!acts) return Object.keys(drawn).length ? { ...it, ...drawn } : it;
       const clears = acts.some((act) => resolves[act] === resolvedByOf(it.action));
       return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null, resolved: it.action } : {}) };

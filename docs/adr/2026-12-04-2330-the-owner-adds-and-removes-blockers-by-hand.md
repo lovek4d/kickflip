@@ -4,10 +4,13 @@ An open card's Blocked by was text the orchestrator wrote with `item set --block
 asked to edit it like Related to: chips with a ×, and one add field. They picked "One field takes everything" and
 "Right away: adding it wakes Claude once".
 
-- **Every task has a Blocked by row**, on every lane, Done included. `ui-cards.js blockedRow` draws it with the
+Amended: Blocks is edited too ([below](#blocks-is-the-same-link-edited-from-the-blocker)), and the chip rows live in
+`ui-card-links.js`.
+
+- **Every task has a Blocked by row**, on every lane, Done included. `ui-card-links.js blockedRow` draws it with the
   shared [SearchAddChip](2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md). Its chips are the card's
   blockers, then its condition. A PR or another board's task links out and wraps. The condition chip wraps over several
-  lines with a smaller radius. Blocks, Parent and Children stay text.
+  lines with a smaller radius.
 - **One field takes everything.** `blockHits` groups its hits as Tasks, then Pull request or other board, then
   Condition last:
   - Enter takes a matching task first.
@@ -38,5 +41,17 @@ asked to edit it like Related to: chips with a ×, and one add field. They picke
   it through open cards' deps, naming the chain (`W2 → W3 → W1`). This applies to `item set --blocked-by` too. A Done
   blocker waits on nothing, so it never makes a circle.
 - **Each × asks first.** The confirm says a paused build resumes when a slot is free if nothing else blocks it.
+
+## Blocks is the same link, edited from the blocker
+
+The owner: "Blocks and blocked by should both delete and add bidirectionally." Blocks has a × on each chip and + Add
+task, shown always, as Blocked by is.
+
+- **Nothing new is stored.** "T-1 blocks T-9" is T-9's blocker T-1, and Blocks is derived from the blockers. A pick or ×
+  on T-1's Blocks sends the `card-block` tap for T-9, `{key: T-9, dep: T-1, on}`, so the server's refusals, pauses and
+  resumes are the ones a tap on T-9 has. A tap from either side redraws both rows at once. A send that fails reads not
+  sent on the blocked task, whose tap it is.
+- **The search offers this board's open tasks**, leaving out the task, the ones it blocks already and every one it waits
+  on through any chain, which would make a circle. A task blocks no PR, other board or condition.
 
 Builds on [the owner links and unlinks a card's Related to by hand](2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md).

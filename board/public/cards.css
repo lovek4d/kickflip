@@ -110,8 +110,9 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .line1 .tag-chip { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: -3px; margin-right: 3px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--text); }
 .line1 .tag-chip.archived { color: var(--muted); opacity: .6; }
 [data-tag-filter] { cursor: pointer; }
-.grid .add-chip.picked { padding-right: 10px; }
-/* The open card's chip rows (ui-cards.js searchAddChip): each chip whole, then a dashed add chip or its
+/* A chip with no ×. */
+.grid .add-chip:not(:has(> button)) { padding-right: 10px; }
+/* The open card's chip rows (ui-card-links.js searchAddChip): each chip whole, then a dashed add chip or its
    search's field; all are 28px, so a row is 32px with chips or without
    (docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md). */
 .grid .add-chip, .grid .add-open, .grid .add-field { box-sizing: border-box; min-height: 28px; margin: 2px 0; border-radius: 999px; font: inherit; font-size: 13px; }

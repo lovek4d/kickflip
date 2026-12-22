@@ -3,7 +3,7 @@
 // app-core.js and app-threads.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, installButton, tryButton, tryWords, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, installButton, tryButton, tryWords, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -215,22 +215,24 @@ BoardView.part((B) => {
     const ctx = links(it.key);
     // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md: the face above carries the
     // card's state, CI and reviewers, so the rows start at the card links; a row with nothing to say is left out.
-    const rows = [];
-    // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md: each link row is comma-separated text links that open their cards, oldest first.
-    for (const [label, list] of [['Parent', it.parent ? [it.parent] : []], ['Children', it.children], ['Related to', it.related], ['Blocked by', it.blockers], ['Blocks', it.blocks]]) {
+    const rows = [
+      // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md: Parent and Children, oldest first, are chips
+      // that only open their cards.
+      ...(it.parent ? [['Parent', linkRow([it.parent])]] : []),
+      ...(it.children?.length ? [['Children', linkRow(it.children)]] : []),
       // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: the Tags row, always shown for its + Add tag, sits
       // above Related to, and the Reviewers row under it on an unfinished card of a board that opens PRs.
-      if (label === 'Related to') rows.push(['Tags', BoardUI.tagRow(it, searchOn('tags', it))]);
-      if (label === 'Related to' && takesReviewers(it)) rows.push(['Reviewers', reviewerRow(it, searchOn('reviewers', it))]);
+      ['Tags', BoardUI.tagRow(it, searchOn('tags', it))],
+      ...(takesReviewers(it) ? [['Reviewers', reviewerRow(it, searchOn('reviewers', it))]] : []),
       // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: Related to, always shown for
-      // its + Add link, draws its links as chips, as Tags does.
-      if (label === 'Related to') rows.push([label, BoardUI.relatedRow(it, searchOn('related', it))]);
+      // its + Add link.
+      ['Related to', BoardUI.relatedRow(it, searchOn('related', it))],
       // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: Blocked by, always shown for its
       // + Add blocker, draws every blocker as a chip, a Done one with its done ring, and the condition, while the
-      // footer's "blocked by" names only what still blocks.
-      else if (label === 'Blocked by') rows.push([label, BoardUI.blockedRow(it, searchOn('blocked', it), ctx)]);
-      else if (list?.length) rows.push([label, list.map(cardLink).join(', ')]);
-    }
+      // footer's "blocked by" names only what still blocks. Blocks, always shown too, is the same link from the other side.
+      ['Blocked by', BoardUI.blockedRow(it, searchOn('blocked', it), ctx)],
+      ['Blocks', blocksRow(it, searchOn('blocks', it))],
+    ];
     // The builder's risk (builder done --risk), its word coloured as its PR's Slack bar.
     if (it.risk) rows.push(['Risk', `<span class="risk tone-${BoardUI.RISK_TONES[it.risk]}">${esc(it.risk)}</span>`]);
     if (pr?.state === 'OPEN' && pr.mergeStateStatus) rows.push(['Merge', esc(pr.mergeStateStatus.toLowerCase())]);
@@ -257,7 +259,6 @@ BoardView.part((B) => {
     </div>`;
   }
 
-  const cardLink = (l) => BoardUI.taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url });
   // A card whose branch is pushed to a plain git remote has no PR to link, so its line copies the branch name
   // (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   const pushedLink = (it) => `<a href="#" data-copy-branch="${esc(it.pushed.branch)}" title="Copy the branch name">${esc(pushedWords(it))}</a>`;
@@ -542,7 +543,7 @@ BoardView.part((B) => {
   });
 
   // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
-  // An open card's + Add tag or + Add link turns into a search field in its row (ui-cards.js searchAddChip), the hits under
+  // An open card's + Add tag or + Add link turns into a search field in its row (ui-card-links.js searchAddChip), the hits under
   // it narrowed as the field changes; a hit's tap, or Enter for the first, picks it and closes the field, which Esc, its ×
   // or a tap anywhere else closes too. A chip's × asks to confirm, then takes it off. ADD_ROWS is what each row's hits,
   // picks and ×s are: a tag is a card-tag {key, tag, on}, a reviewer a card-reviewer {key, reviewer: id, name, on}, a link a card-relate {key, other, on}, a blocker or a
@@ -581,6 +582,13 @@ BoardView.part((B) => {
         return `${value === BoardUI.UNTIL ? `Clear “until ${refWords(it.condition, links(key))}” on ${it.ref}?` : `Remove ${it.blockers.find((b) => b.key === value).ref} from what blocks ${it.ref}?`} If nothing else blocks it, a paused build resumes when a slot is free.`;
       },
       remove: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value === BoardUI.UNTIL ? { until: '', on: false } : { dep: value, on: false } }),
+    },
+    // "key blocks other" is other's blocker key, so a pick or × here is other's card-block.
+    blocks: {
+      hits: (it, typed) => blocksHits(it, drawnItems(), typed, links(it.key)),
+      pick: (key, other) => B.enqueue(other, { kind: 'card-block', fields: { dep: key, on: true }, pin: key }),
+      asks: (key, other) => `Remove ${menuCard(key).ref} from what blocks ${menuCard(other).ref}? If nothing else blocks ${menuCard(other).ref}, a paused build of it resumes when a slot is free.`,
+      remove: (key, other) => B.enqueue(other, { kind: 'card-block', fields: { dep: key, on: false }, pin: key }),
     },
   };
   // The board's answers to the PRs and other boards' tasks typed in the open Blocked by search (GET api/blocker, cards.mjs

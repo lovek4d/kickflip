@@ -230,8 +230,10 @@ const PLAIN = {
   'app-pane.js': ["esc(d.title || '')"],
   'app-reader.js': ["esc(answer.error || 'Could not load this log.')", 'esc(answer.text)', "esc(answer.error || 'Could not load this run.')"],
   'ui.js': ["esc(p.error || 'Upload failed')"],
-  // A refused blocker, a pick's chip, another board's session, and the hub page's routed asks.
-  'ui-cards.js': ['esc(answer.error)', 'esc(c.label)', 'esc(ask.from.words)', 'esc(q.from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
+  // A refused blocker.
+  'ui-card-links.js': ['esc(answer.error)'],
+  // A pick's chip, another board's session, and the hub page's routed asks.
+  'ui-cards.js': ['esc(c.label)', 'esc(ask.from.words)', 'esc(q.from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
   'ui-header.js': ['esc(show.words)'],
   'ui-hub.js': null,
   'ui-questions.js': ['esc(sending.request.said)'],

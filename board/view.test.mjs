@@ -27,7 +27,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [], ...board },
   new Map(board.items.map((i) => [i.key, threads[i.key] || []])), new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), cards);
 
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-markdown.js', 'ui-hub.js', 'rules-editor.js',
+const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-markdown.js', 'ui-hub.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'ui-repo-facts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
@@ -5892,6 +5892,41 @@ test("an open card's + Add blocker, on any lane, takes a task, a typed pull requ
   assert.equal(field(), null, 'a pick closes the field');
 });
 
+test("an open card's Blocks adds and takes off a task as that task's Blocked by does, and both rows draw it at once", async () => {
+  const cards = [workCard('T1', { bumpable: false, blockers: [], blocks: [] }), workCard('T2', { bumpable: false, title: 'Second card', blockers: [], blocks: [] })];
+  // The board keeps one link, on the blocked card, and derives Blocks from it.
+  const send = (kind, data, server) => {
+    const card = (key) => server.board.items.find((i) => i.key === key);
+    const [it, dep] = [card(data.key), card(data.dep)];
+    const link = (of) => ({ key: of.key, ref: of.ref, lane: of.lane });
+    it.blockers = data.on ? [...it.blockers, link(dep)] : it.blockers.filter((x) => x.key !== dep.key);
+    dep.blocks = data.on ? [...dep.blocks, link(it)] : dep.blocks.filter((x) => x.key !== it.key);
+    return { id: 'e1', board: structuredClone(server.board) };
+  };
+  const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf(cards), threads: {}, confirm: true, send });
+  await b.settle();
+  const detail = (key) => b.root.querySelector(`details.item[data-key="${key}"] .detail`);
+  const chips = (key, row) => detail(key).querySelectorAll(`[data-add-row="${row}"]`).map((x) => x.dataset.chipRemove);
+  const both = () => [chips('w/T1', 'blocks'), chips('w/T2', 'blocked')];
+  // The page holds the card the owner tapped on, not the one the tap is sent on.
+  const pinned = [];
+  b.view.B.pinCard = (key) => pinned.push(key);
+  b.page.fire(b.root, 'click', { target: detail('w/T1').querySelector('button[data-add-open="blocks"]') });
+  const field = () => detail('w/T1').querySelector('[data-add-field="blocks"]');
+  field().value = 'second';
+  b.page.fire(b.root, 'input', { target: field() });
+  b.page.fire(b.root, 'keydown', { key: 'Enter', target: field() });
+  assert.deepEqual(both(), [['w/T2'], ['w/T1']], 'drawn before the board answers');
+  await b.settle();
+  assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/T2', dep: 'w/T1', on: true }]]);
+  b.page.fire(b.root, 'click', { target: detail('w/T1').querySelector('button[data-chip-remove="w/T2"]') });
+  await b.settle();
+  assert.deepEqual(b.confirms, ['Remove T1 from what blocks T2? If nothing else blocks T2, a paused build of it resumes when a slot is free.']);
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T2', dep: 'w/T1', on: false }]);
+  assert.deepEqual(both(), [[], []]);
+  assert.deepEqual(pinned, ['w/T1', 'w/T1']);
+});
+
 test("an open card's Tags row sits above its Related to: its × asks first, then takes a tag off", async () => {
   const cards = [workCard('T1', { bumpable: false, tags: ['phone', 'perf'], related: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }] }), workCard('T2', { bumpable: false })];
   const b = boardOnDom({ open: ['w/T1'], board: boardOf(cards), threads: {}, confirm: true });
@@ -7045,9 +7080,9 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   // counts 2px per element: the sending line's spinner is one element where its mark's icon was several (an svg and its
   // shapes), so the line is shorter here; the real .mark is a fixed 18x12 box, so the line's pixel height is the same.
   // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
-  // the open card's Tags, Related to and Blocked by rows (each its dt, dd and add chip) 6px more each.
+  // the open card's Tags, Related to, Blocked by and Blocks rows (each its dt, dd and add chip) 6px more each.
   assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems], view.scrolls],
-    ['done', false, [], [-128]]);
+    ['done', false, [], [-134]]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };
