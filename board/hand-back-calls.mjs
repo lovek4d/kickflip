@@ -1,11 +1,18 @@
 // The judgment calls nobody verified yet on a card's builder records: a land's refusal over them, and the hand-back they
 // ask for ([A builder records its judgment calls and the session verifies them before land](../docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md)).
 import path from 'node:path';
+import { ownsBuild } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
-import { parseKey, setItem } from './cards.mjs';
-import { endLand } from './land-moves.mjs';
+import { cardName, parseKey, setItem } from './cards.mjs';
+import { git } from './git.mjs';
+import { refuseLanding } from './land-marker.mjs';
+import { endLand, startCheck } from './land-moves.mjs';
 import { CALL, unverifiedCalls } from './land-records.mjs';
-import { builderFile, builderFiles, readRecord } from './runs.mjs';
+import { builderFile, builderFiles, FIX_LABEL, readRecord, REBASE_LABEL } from './runs.mjs';
+import { builderRepo, startRef } from './worktree.mjs';
+
+// Whether record is a rebase or CI fix run's, which tests and pushes to the card's open PR in its own command.
+export const pushesToPR = (record) => [REBASE_LABEL, FIX_LABEL].includes(record?.label);
 
 // The card's records holding unverified calls, each {agent, calls}.
 async function owingCalls(site, key, dir) {
@@ -25,29 +32,59 @@ export async function checkCallsVerified(site, key, { dir } = {}) {
   fail(`land: ${key} has judgment calls nobody verified yet; check them with ${owing.map((a) => `builder calls ${key}${a}`).join(', ')}, then run ${owing.map((a) => `builder verified ${key}${a}`).join(', ')}`);
 }
 
-// Closes the card's records as handed back with the Next calls ask for, a question first. → {lines}
-async function handBack(site, key, calls) {
-  const next = calls.some((c) => c.kind === CALL.question) ? "Answer the builder's questions" : "Verify the builder's judgment calls";
+const nextOf = (calls) => (calls.some((c) => c.kind === CALL.question) ? "Answer the builder's questions" : "Verify the builder's judgment calls");
+export const handedBack = (next) => `handed back: Next "${next}"`;
+
+// Closes the card's records as handed back to the orchestrator with next. → {lines}
+async function handBack(site, key, next) {
   const set = await setItem(site, key, { handBack: true, next });
   await endLand(site, key);
-  return { lines: [`handed back: Next "${next}"`, ...set.lines] };
+  return { lines: [handedBack(next), ...set.lines] };
 }
 
-// `builder done`'s hand-back for a record with unverified calls, once tested passes. → {lines}, or null when the record
-// has none.
-/** @param {any} site @param {string} key @param {{dir?: string, agent?: string, next?: string}} f @param {() => any} [tested] */
-export async function handBackCalls(site, key, { dir, agent = 'main', next }, tested = () => {}) {
+// The card's build as its check tests it: {file, tree, at, on}, its main record's file and worktree, the repo it goes to
+// (worktree.mjs builderRepo) and the base's ref. Refuses uncommitted changes. → null for a build with no worktree or no
+// commits, which has nothing to test
+export async function workToCheck(site, key) {
+  const file = await builderFile(site, key);
+  const tree = (await readRecord(file))?.worktree;
+  if (!tree?.path) return null;
+  const at = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const on = startRef(at);
+  if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return null;
+  if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
+  return { file, tree, at, on };
+}
+
+// [A builder hands off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md)
+// The card's build handed off for the orchestrator's check, with the Next that asks for it: its records close, and the
+// land pass checks its commit first (build-check.mjs checkBuild). One with nothing to test goes straight to the
+// orchestrator. → {lines}
+export async function handOff(site, key, next) {
+  refuseLanding(await cardName(site, key));
+  const work = await workToCheck(site, key);
+  if (!work) return handBack(site, key, next);
+  const commit = git(work.tree.path, 'rev-parse', 'HEAD').out;
+  // The check is stored before the records close, so the closed build never reads as waiting for the orchestrator.
+  await startCheck(site, key, commit);
+  const { lines } = await setItem(site, key, { handBack: true, next });
+  return { lines: [`handed off: the board checks ${commit.slice(0, 7)} next, and resumes the builder if a test fails; stop here`, ...lines] };
+}
+
+// `builder done`'s hand-back for a record with unverified calls: a build's is checked first (handOff), but for a run
+// that tested in its own command (pushesToPR) and an agent beside the build. → {lines}, or null when the record has none.
+/** @param {any} site @param {string} key @param {{dir?: string, agent?: string, next?: string}} f */
+export async function handBackCalls(site, key, { dir, agent = 'main', next }) {
   const record = await readRecord(await builderFile(site, key, dir, agent));
   const calls = record && !record.done ? unverifiedCalls(record) : [];
   if (!calls.length) return null;
   if (next !== undefined) fail(`builder done sets ${key}'s Next itself while its record has judgment calls; run it without --next`);
-  await tested();
-  return handBack(site, key, calls);
+  return ownsBuild(agent) && !pushesToPR(record) ? handOff(site, key, nextOf(calls)) : handBack(site, key, nextOf(calls));
 }
 
 // [A land checks for judgment calls again before main moves](../docs/adr/2026-12-20-1750-a-land-checks-for-judgment-calls-again-before-main-moves.md)
 // The hand-back of a finish that found calls recorded since it started. → {said, lines}
 export async function handBackLateCalls(site, key) {
   const calls = (await owingCalls(site, key)).flatMap((r) => r.calls);
-  return { said: 'not finished: a judgment call came in while it ran, so the build waits for its check', ...await handBack(site, key, calls) };
+  return { said: 'not finished: a judgment call came in while it ran, so the build waits for its check', ...await handBack(site, key, nextOf(calls)) };
 }

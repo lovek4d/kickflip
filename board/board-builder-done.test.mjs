@@ -350,7 +350,8 @@ test("builder done with no calls on a build that changes the page hands back for
   const main = git(repo, 'rev-parse', 'main');
   const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Made links red.', '--text', 'Checked it.');
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^handed back for the orchestrator's check: board\/public\/style\.css; Next "Check the build, then run builder verified w\/A1"$/m);
+  assert.match(r.out, /^it changes the page, so the orchestrator checks it before it lands: board\/public\/style\.css\nhanded off: the board checks /m);
+  assert.match(r.out, /^handed back: Next "Check the build, then run builder verified w\/A1"$/m);
   assert.deepEqual([itemOf().lane, typeof record().handed_back, git(repo, 'rev-parse', 'main'), itemOf().next], [undefined, 'string', main, 'Check the build, then run builder verified w/A1']);
   const verified = await onOrch('builder', 'verified', 'w/A1', '--note', 'The visual matches.');
   assert.equal(verified.code, 0, verified.err);

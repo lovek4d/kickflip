@@ -307,7 +307,7 @@ export const HUB_LINES = {
   'planner-ended': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, after, error }) => fit(`${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `, error), longest: { kind: 'visual agent', after: '99 h 59 m' } },
   'planner-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, error }) => fit(`Couldn't start the ${kind}: `, error), longest: { kind: 'visual agent' } },
   'helper-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ name, error }) => fit(`Couldn't start helper ${name}: `, error), longest: { name: 'a-helper-name-of-24-char' } },
-  // run names what exited: the builder, the lander or the rebase run (runs.mjs reviveHeadless and launchRebases, land-pass.mjs).
+  // run names what exited: the builder, the lander, the check or the rebase run (runs.mjs reviveHeadless and launchRebases, land-pass.mjs).
   'exited-twice': { mark: FAULT, fault: true, text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'rebase run' } },
   'resume-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't resume the builder headless: ", error) },
   'relaunch-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't relaunch the builder headless: ", error) },
@@ -318,6 +318,8 @@ export const HUB_LINES = {
   'gh-limited': { mark: FAULT, fault: true, detail: ({ words }) => words, text: ({ what, words }) => fit(`${what}: `, words), longest: { what: 'Not merged' } },
   'merge-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why) },
   'land-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why) },
+  // A handed-off build's check failed and the board can't resume its builder (build-check.mjs checkBuild).
+  'check-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Check failed: ', why) },
   'push-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ base, error }) => fit(`Landed, but ${base} didn't reach origin: `, error), longest: { base: 'a-long-base-branch' } },
   // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
   // a post's first failure, where it went and why (outside-posts.mjs recordPost).

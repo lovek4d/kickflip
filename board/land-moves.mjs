@@ -57,7 +57,7 @@ export function landTries(site, key) {
   };
 }
 
-// The test run of the card's hand-back, asked for at asked, starts now, kept on the card as a step of its own: it is no
+// The test run of the check of the card's build, asked for at asked, starts now, kept on the card as a step of its own: it is no
 // land's. → what ends it, taking passed or failed
 export async function startHandBackTests(site, key, asked) {
   const { source } = await loadItem(site, key);
@@ -75,10 +75,39 @@ async function landedIn(site, commits) {
 // The card's build starts over, or hands back with calls to verify: it has no land until it is verified.
 export const endLand = (site, key) => changeLand(site, key, dropLand);
 
+// [A builder hands off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md)
+// The card's build was handed off at commit: the land pass starts its check next.
+export const startCheck = (site, key, commit) => changeLand(site, key, (item) => {
+  if (readLand(item)?.state === 'landed') dropLand(item);
+  moveLand(item, 'checking', { check: { at: new Date().toISOString(), commit } });
+});
+
+// The running check of the card's hand-off made at at, which another run of the card may replace while it tests: holds,
+// whether the card still waits on it; testing, the commit it now stands for; stands, whether it still waits on it and
+// that is commit; pass, which leaves the build to the orchestrator's check when it does, answering whether it did.
+/** @param {string} site @param {string} key @param {{at: string}} handOff */
+export function buildCheck(site, key, { at }) {
+  const holds = (item, commit = item.land?.check?.commit) => readLand(item)?.state === 'checking' && item.land.check.at === at && item.land.check.commit === commit;
+  const read = async () => (await loadItem(site, key)).item;
+  return {
+    holds: async () => holds(await read()),
+    testing: (commit) => changeLand(site, key, (item) => { if (holds(item)) item.land.check.commit = commit; }),
+    stands: async (commit) => holds(await read(), commit),
+    pass: async (commit) => {
+      let passed = false;
+      await changeLand(site, key, (item) => {
+        passed = holds(item, commit);
+        if (passed) dropLand(item);
+      });
+      return passed;
+    },
+  };
+}
+
 // The card's land once no land of it runs, as its run records leave it: a build whose run was stopped failed, one that
 // runs or waits on the board to resume it is fixing what the land hit (reason), one that closed with its land's commit
-// on the base branch but not on origin is unpushed, a verified one that closed is verified, to land again, and any other
-// has no land. A build still at work with no land has none yet. A land another process runs, a landed one and a card in
+// on the base branch but not on origin is unpushed, a verified one that closed is verified, to land again, one whose
+// check hasn't passed is checked again, and any other has no land. A build still at work with no land has none yet. A land another process runs, a landed one and a card in
 // Done stay as they are, and so does a land already in that state. file and record settle it as though the record
 // at file already read so, ahead of the write (build-resume.mjs markRerun). refused is what a verified land was refused
 // for when the board can't resume its builder with it, kept on the land for the lander session the pass starts
@@ -95,11 +124,13 @@ export async function settleLand(site, key, reason = 'its land stopped before it
   await changeLand(site, key, (item) => {
     const land = readLand(item);
     if (item.lane === 'done' || land?.state === 'landed') return;
-    const to = build ? land && (build.stopped ? 'failed' : 'fixing') : unpushed ? 'unpushed' : waitsToLand(item, records) ? 'verified' : null;
+    const to = build ? land && (build.stopped ? 'failed' : 'fixing') : unpushed ? 'unpushed' : waitsToLand(item, records) ? 'verified' : land?.check ? 'checking' : null;
+    const check = land?.check && { check: land.check };
     if (to === land?.state && !refused) return;
     if (to === 'verified' && refused) moveLand(item, to, { refused });
     else if (to === 'failed') moveLand(item, to, { reason: 'its run was stopped' });
-    else if (to === 'fixing') moveLand(item, to, { from: build.rerun?.from ?? 'land', reason });
+    else if (to === 'fixing') moveLand(item, to, { from: build.rerun?.from ?? 'land', reason, ...(build.rerun?.from === 'check' ? check : {}) });
+    else if (to === 'checking') moveLand(item, to, check);
     else if (to === 'unpushed') moveLand(item, to, { base: unpushed.base, error: unpushed.error ?? 'its land stopped before the push' });
     else if (to) moveLand(item, to);
     else if (!build) dropLand(item);

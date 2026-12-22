@@ -705,21 +705,21 @@ async function resumeBuild(site, key, io, pass) {
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
-// A handed-back build marked rerun, by the orchestrator's builder resume or a failed land (landFailed), opens again
-// (takeRerun) and its builder's own session resumes with the news since its hand-back (resumeFor).
+// A handed-back build marked rerun, by the orchestrator's builder resume, or a failed land or check, opens
+// (takeRerun) and its builder's own session resumes with the news since (resumeFor).
 async function rerunBuild(site, key, io, pass) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return;
   const { record } = build;
   const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, record.news ?? []) } };
   await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), agent: build.agent, record, kind: 'claude',
-    brief: (facts, { news }) => rerunBrief({ ...facts, news, land: record.rerun.from === 'land', pr: record.rerun.pr }), why: ({ news }) => news.join(' ') });
+    brief: (facts, { news }) => rerunBrief({ ...facts, news, from: record.rerun.from, pr: record.rerun.pr }), why: ({ news }) => news.join(' ') });
 }
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launch passes on built, the built board's items, over due, its launches due (domain.mjs launchesDue on
-// launchState), as one call on each Auto check: the lands (land-pass.mjs launchLanders), which no hold keeps but the ones
+// launchState): lands and checks (land-pass.mjs launchLanders), which no hold keeps but the ones
 // that need an agent, and, while no hold stands, the planners a hold queued, the agents due from briefs, the rebase runs,
 // the fix runs, the paused builds due to resume, the reruns the orchestrator asked for, and the requested helpers. Each pass takes its bumped cards' launches first and stops at the first launch
 // a hold keeps, marking the pass held so the minute check runs the passes again once it lifts; a hold that keeps
@@ -1735,7 +1735,7 @@ export async function checkAskQuestion(site, q, name) {
 }
 
 // The session's review puts each deferred ask to the owner before it marks the calls verified. A build handed back with
-// no calls is marked too, as builder done with none finishes: that is the way back for one whose verification was lost.
+// no calls is marked too, as builder done with none finishes.
 // On a fix run, the checks its calls find not caused by the change are excused on the PR's head (ci-fix.mjs excuseChecks).
 // The land that follows closes the card with note and commits as title (ready-land.mjs landReady).
 /** @param {any} site @param {string} key @param {{dir?: string, agent?: string, note?: string, title?: string}} f */
@@ -1749,6 +1749,7 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note, title 
     const owed = (await builderAsks(site, key)).find((a) => a.deferred && a.agent === agent && !put.has(a.id));
     if (owed) fail(`${owed.id} on ${key} was deferred to the owner; add its question with "ask": "${owed.id}" first`);
     const { source, itemFile, item } = await loadItem(site, key);
+    if (item.land?.state === 'checking') fail('the board is still checking the build; verify it once that passes');
     if (agent === 'main' && excuseChecks(item, unverifiedCalls(record))) await writeJSON(source.file, itemFile);
   }
   await writeJSON(file, { ...record, verified: { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }), ...(title === undefined ? {} : { title }) } });

@@ -56,7 +56,7 @@ test('builder resume on an In Review task with an open PR moves it to In Progres
 });
 
 test("a resumed build's brief says its finish pushes to its open PR", () => {
-  const brief = rerunBrief({ ref: 'A1', worktree: '/tree', news: ['New on w/A1 while you build: the orchestrator wrote: Rename it'], pr: 100 });
+  const brief = rerunBrief({ ref: 'A1', worktree: '/tree', news: ['New on w/A1 while you build: the orchestrator wrote: Rename it'], from: 'orchestrator', pr: 100 });
   assert.match(brief, /^The orchestrator resumes your build of task A1 on its open PR #100 to change it\./);
   assert.match(brief, /with no new calls it pushes to PR #100 and the task goes back to In Review/);
   assert.match(brief, /Rename it$/);

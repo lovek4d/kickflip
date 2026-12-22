@@ -1,6 +1,8 @@
 // [A card holds one land state](../docs/adr/2026-12-18-1230-a-card-holds-one-land-state.md)
-// The land of a card's verified build, stored on its item file entry as item.land {state, since, …} (stored.d.ts Land).
-// This module is the one that writes it; land-moves.mjs makes the moves the board's steps ask for.
+// The land of a card's build, from the check of its hand-off, stored on its item file entry as item.land {state, since, …}
+// (stored.d.ts Land). This module is the one that writes it; land-moves.mjs makes the moves the board's steps ask for.
+// [A builder hands off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md):
+// a land with a check is a build's that hasn't passed its check yet: being checked, fixed after it, or failed.
 
 /** @typedef {{key: string, stall: string}} Ways the card's key, and the words of the orchestrator's stall, a wait's way out when no fix comes */
 
@@ -9,13 +11,21 @@
 // it; to, the states it may move to. card and next take the stored land, and next the Ways too.
 /** @type {Record<string, {mover: string, tone: string, card: (land: any) => string, next: (land: any, ways: Ways) => string, commands: string[], to: string[]}>} */
 export const LAND_STATES = {
+  checking: {
+    mover: 'the board',
+    tone: 'live',
+    card: () => 'Checking the build',
+    next: () => 'The board checks the handed-off build, and resumes its builder if a test fails',
+    commands: ['lander', 'builder resume'],
+    to: ['checking', 'verified', 'fixing', 'failed', 'landed'],
+  },
   verified: {
     mover: 'the board',
     tone: 'live',
     card: () => 'Verified, waiting to land',
     next: () => 'The board lands the verified build once nothing holds it',
     commands: ['lander', 'land', 'builder resume'],
-    to: ['landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
+    to: ['checking', 'landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
   },
   landing: {
     mover: 'the land',
@@ -23,23 +33,23 @@ export const LAND_STATES = {
     card: (land) => retestWords(land) ?? 'Landing',
     next: () => 'The verified build is landing',
     commands: ['land stop'],
-    to: ['landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
+    to: ['checking', 'landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
   },
   fixing: {
     mover: 'the builder',
     tone: 'live',
-    card: () => 'Builder fixing its land',
-    next: ({ from, reason }, { key }) => `${from === 'orchestrator' ? 'Its builder takes your builder resume' : 'Its builder fixes what its land hit'}: ${reason}. If its builder stopped, builder resume ${key} --text "<what to carry on with>" starts it again, and board.mjs lander ${key} lands the build as it is`,
+    card: ({ check }) => (check ? 'Builder fixing what its check found' : 'Builder fixing its land'),
+    next: ({ from, reason, check }, { key }) => `${from === 'orchestrator' ? 'Its builder takes your builder resume' : `Its builder fixes what its ${check ? 'check' : 'land'} hit`}: ${reason}. If its builder stopped, builder resume ${key} --text "<what to carry on with>" starts it again, and board.mjs lander ${key} ${check ? 'checks' : 'lands'} the build as it is`,
     commands: ['lander', 'builder resume', 'builder stop'],
-    to: ['landing', 'verified', 'failed', 'unpushed', 'landed'],
+    to: ['checking', 'landing', 'verified', 'failed', 'unpushed', 'landed'],
   },
   failed: {
     mover: 'the orchestrator',
     tone: 'danger',
-    card: ({ reason }) => `Land failed: ${reason}`,
-    next: ({ reason }, { key, stall }) => `Its land failed: ${reason}. Read its log, then file the fix with item add ${key.split('/')[0]} --title "<the fix>" --notes "<what its log says>" --parent ${key} --blocks ${key} --phase discussing --text "<first message>" (it blocks this task until the fix lands), board.mjs lander ${key} to land it again, builder resume ${key} --text "<what to fix>" to send it back to its builder, or ${stall}`,
+    card: ({ reason, check }) => `${check ? 'Check' : 'Land'} failed: ${reason}`,
+    next: ({ reason, check }, { key, stall }) => `Its ${check ? 'check' : 'land'} failed: ${reason}. Read its log, then file the fix with item add ${key.split('/')[0]} --title "<the fix>" --notes "<what its log says>" --parent ${key} --blocks ${key} --phase discussing --text "<first message>" (it blocks this task until the fix lands), board.mjs lander ${key} to ${check ? 'check' : 'land'} it again, builder resume ${key} --text "<what to fix>" to send it back to its builder, or ${stall}`,
     commands: ['lander', 'builder resume', 'item stall'],
-    to: ['landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
+    to: ['checking', 'landing', 'verified', 'fixing', 'failed', 'unpushed', 'landed'],
   },
   unpushed: {
     mover: 'the board',
@@ -47,7 +57,7 @@ export const LAND_STATES = {
     card: ({ base, error }) => `${base} didn't reach origin: ${error}`,
     next: ({ base, error }) => `${base} didn't reach origin: ${error}. Its next land pushes and finishes it without testing again`,
     commands: ['lander', 'land', 'builder resume'],
-    to: ['landing', 'verified', 'fixing', 'failed'],
+    to: ['checking', 'landing', 'verified', 'fixing', 'failed'],
   },
   landed: {
     mover: 'nobody',
@@ -59,10 +69,12 @@ export const LAND_STATES = {
   },
 };
 // The states a card with no land may take: a land whose card was closed or handed back under it still ends in one.
-const FROM_NONE = ['verified', 'landing', 'failed', 'unpushed', 'landed'];
+const FROM_NONE = ['checking', 'verified', 'landing', 'failed', 'unpushed', 'landed'];
 
-// The states of a verified build that waits for the land pass, with no run of it going.
+// The states of a build that waits for the land pass to land it, with no land of it going.
 export const WAITING = ['verified', 'failed', 'unpushed'];
+// The states the land pass has a step for: a build that waits to land, and one being checked, whose check it starts.
+export const STEPS = ['checking', ...WAITING];
 
 // The card's land, or null when it has none. A state this table lacks reads as failed, with that as its reason.
 /** @param {{land?: import('./stored.d.ts').Land}} item @returns {import('./stored.d.ts').Land | null} */

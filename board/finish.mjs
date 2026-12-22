@@ -24,12 +24,12 @@ import { readJSON, writeJSON } from './files.mjs';
 import { askItem } from './ask-item.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { allowed } from './autonomous.mjs';
-import { checkCallsVerified, handBackLateCalls } from './hand-back-calls.mjs';
-import { recordedWorktree, landFailed, refuseNews, landingLine, landFirst, testReport, builderFile, isVerified, recordRebase, endFixRun } from './runs.mjs';
+import { checkCallsVerified, handBackLateCalls, workToCheck } from './hand-back-calls.mjs';
+import { recordedWorktree, landFailed, refuseNews, landingLine, landFirst, testReport, isVerified, recordRebase, endFixRun } from './runs.mjs';
 import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
-import { builderRepo, followOwnFolder, skillRepo, startRef, worktreePath } from './worktree.mjs';
+import { builderRepo, followOwnFolder, skillRepo, worktreePath } from './worktree.mjs';
 import { git, hasOrigin } from './git.mjs';
 import { checksRun, failingOnBase, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
 import { scriptFileOf } from './build-script.mjs';
@@ -66,11 +66,14 @@ async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, 
 const askOf = async (site, key) => ({ site, key, first: await landFirst(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
 
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
-// builder done's hand-back of the main build to the orchestrator (hand-back-calls.mjs handBackCalls, builder-done.mjs handBackPage), first: the
+// The tests between a build and the orchestrator, which the board runs on a build its builder handed off (build-check.mjs
+// checkBuild), and a rebase or CI fix run with calls in its own command (builder-done.mjs testPushRun): the
 // repo's checks and the change's own tests (test-runs.mjs checksRun), on the branch as it is, refusing on a failure
-// before anything is handed back, so its builder fixes it. It takes no test turn and marks nothing tested: the land
-// runs the full set. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's
-// fix (failsOnBase), and one the base shares, don't refuse it.
+// before the orchestrator reads the build, so its builder fixes it. They take no test turn and mark nothing tested: the
+// land runs the full set. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's
+// fix (failsOnBase), and one the base shares, don't refuse it. check is the hand-off tested (land-moves.mjs
+// buildCheck), kept told of the commit a rebase leaves; one the card no longer waits on writes no more lines, and is
+// refused once its turn comes, before it touches the branch.
 // Two builds run the whole set instead, as a land does: in a repo with its own test script, which can't be split, and a
 // rebase run (the card's rebase_run), whose failures the orchestrator needs in full. That run takes a check's test turn
 // and, on a board that lands here, is rebased onto the base as it is once its turn starts and the host has eased
@@ -78,16 +81,14 @@ const askOf = async (site, key) => ({ site, key, first: await landFirst(site, ke
 // on the same base doesn't run it again. A rebase run is not refused: nothing of it is pushed, so it hands back, its
 // record keeping the refusal (failing), which builder calls prints
 // ([A rebase run hands back with its tests still failing](../docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md)).
-export async function testHandBack(site, key) {
-  const file = await builderFile(site, key);
-  const tree = (await readJSON(file, null))?.worktree;
-  if (!tree?.path) return;
-  const at = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  const { base, remote } = at;
-  const on = startRef(at);
-  if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return;
-  if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
-  const report = await testReport(site, key, { phase: 'checking' });
+/** @param {string} site @param {string} key @param {{holds: () => Promise<boolean>, testing: (commit: string) => Promise<void>}} [check] */
+export async function testHandBack(site, key, check = { holds: async () => true, testing: async () => {} }) {
+  const work = await workToCheck(site, key);
+  if (!work) return;
+  const { file, tree, on, at: { base, remote } } = work;
+  const say = await testReport(site, key, { phase: 'checking' });
+  const whileHeld = (write) => async (...line) => { if (await check.holds()) await write(...line); };
+  const report = { start: whileHeld(say.start), update: whileHeld(say.update), end: whileHeld(say.end) };
   const rebasing = Boolean((await loadItem(site, key)).item.rebase_run);
   const whole = rebasing || fs.existsSync(scriptFileOf(site, 'test', tree.path));
   const runTests = whole ? await buildTests(site, key, { dir: tree.path, branch: tree.branch, on }) : repoRun({ site, base: on, nodeRun: checksRun(on) });
@@ -96,7 +97,11 @@ export async function testHandBack(site, key) {
   const name = await cardName(site, key);
   const run = async () => {
     await untilHostEases({ report, bumped: Boolean(ask.first) });
-    if (whole && !remote) rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again; nothing was handed back' });
+    if (!await check.holds()) fail('the build changed since its hand-off');
+    if (whole && !remote) {
+      rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again' });
+      await check.testing(git(tree.path, 'rev-parse', 'HEAD').out);
+    }
     // The base's commit under the branch, where main's failures are rerun however the base moves meanwhile
     // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
     const testedOn = git(tree.path, 'merge-base', 'HEAD', on).out;
@@ -104,7 +109,7 @@ export async function testHandBack(site, key) {
     const ended = await startHandBackTests(site, key, asked);
     try {
       const answer = await passTests(tree.path, {
-        runTests, outcome: rebasing ? 'nothing was pushed' : 'nothing was handed back; fix them, commit and run builder done again',
+        runTests, outcome: rebasing ? 'nothing was pushed' : 'fix them, commit and run builder done again',
         report, onBaseRun: (files, of) => failingOnBase(tree.repo, testedOn, files, of), whose: { site, key, name },
       });
       await ended('passed');

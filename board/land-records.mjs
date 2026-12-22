@@ -58,12 +58,13 @@ export const landRests = (item, records) => Boolean(openLand(item)) && !waitsOnM
 const waitsOnMerge = ({ merge_ready: held }, records) => Boolean(held) && [held.at, held.tapped, held.stopped].some((at) => at && !(landRound(records) > String(at)));
 
 // [The board says whether a run's row is still running](../docs/adr/2026-12-22-0700-the-board-says-whether-a-runs-row-is-still-running.md)
-// Whether the card's land is under way: it runs, its builder is fixing what it hit, or its verified build waits its turn.
+// Whether the card's land is under way: its build is being checked, the land runs, its builder is fixing what either hit,
+// or its verified build waits its turn.
 // A verified build held for the owner's Merge waits on them, and a failed or unpushed land is over. A Done card has none.
 export function landUnderWay(item) {
   if (item.lane === 'done') return false;
   const state = openLand(item)?.state;
-  return state === 'landing' || state === 'fixing' || (state === 'verified' && !item.merge_ready);
+  return ['checking', 'landing', 'fixing'].includes(state) || (state === 'verified' && !item.merge_ready);
 }
 
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
@@ -79,9 +80,18 @@ export function newestReady(records) {
   return marks.sort((a, b) => String(a.record[a.mark].at).localeCompare(String(b.record[b.mark].at))).at(-1) ?? null;
 }
 
-// What a land's one relaunch counts for (land-step.mjs landStep): the newest time the card's build was made ready to
-// land, or the oldest build's start on a card whose build landed before that was kept.
-export const landRound = (records) => (records.map(readyAt).sort().at(-1)
+// Since when a card's closed build (item, its records, its unfinished land) has waited: on its land, or on the
+// orchestrator's check, from its hand-off or the end of the board's check of it (hand_back_tests), or null.
+export function checkingSince(item, records, land) {
+  if (landRests(item, records)) return land.since;
+  const handed = handedBackAt(records);
+  return handed && [handed, item.hand_back_tests?.at(-1)?.ended ?? ''].map(String).sort().at(-1);
+}
+
+// What a land's or a check's one relaunch counts for (land-step.mjs landStep): the hand-off a check is of, else the
+// newest time the card's build was made ready to land, or the oldest build's start on a card whose build landed before
+// that was kept.
+export const landRound = (records, land) => (land?.check?.at || records.map(readyAt).sort().at(-1)
   || records.filter((r) => r?.started && isBuild(r)).map((r) => String(r.started)).sort()[0]) ?? null;
 
 // Whether a finished build of the card waits to land, as its records alone say, which settles what its land is stored

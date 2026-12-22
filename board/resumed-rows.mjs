@@ -52,7 +52,7 @@ export function resumeOf(resume) {
   const { from, notes_from: notesFrom } = resume;
   const cleared = PAUSE_CLEARS[/** @type {keyof typeof PAUSE_CLEARS} */ (from)];
   const why = from === 'retest' ? retestWhy(resume)
-    : { land: 'land failed', orchestrator: 'sent back', pr: 'PR rework', lander: 'to land', landing: 'landing' }[from] || cleared?.[1];
+    : { land: 'land failed', check: 'check failed', orchestrator: 'sent back', pr: 'PR rework', lander: 'to land', landing: 'landing' }[from] || cleared?.[1];
   return { why, notesFrom };
 }
 

@@ -3321,6 +3321,8 @@ test("a card's phase bars enter as it lands in In Progress, empty or not, fill a
   assert.equal(ui.phaseStrip({ lane: 'progress', waitsOn: 'checking' }).label, 'Orchestrator review, step 3 of 4');
   const landing = ui.phaseStrip({ lane: 'progress', waitsOn: 'checking', landLine: { words: 'Verified, waiting to land', tone: 'live', since: ago(1) } });
   assert.deepEqual([landing.done, landing.now, landing.label], [4, 3, 'Landing, step 4 of 4'], 'a verified land is past the review');
+  const check = ui.phaseStrip({ lane: 'progress', waitsOn: 'checking', land: { check: { commit: 'abc1234' } }, landLine: { words: 'Checking the build', tone: 'live', since: ago(1) } });
+  assert.deepEqual([check.done, check.now, check.label], [3, 2, 'Board check, step 3 of 4'], "the board's check comes before the review");
   assert.equal(reached({ lane: 'todo', builder: { phase: 'building' } }), null);
   assert.equal(reached({ lane: 'progress', builder: { planner: true, phase: 'building' } }), null);
   assert.equal(ui.phaseMotion(undefined, 0), 'enter');

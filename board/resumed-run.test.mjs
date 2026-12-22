@@ -125,9 +125,10 @@ test("the notes link carries the row's section, and runsOf gives each row its pa
 });
 
 test('a resumed session is asked to head its new notes with the why its row reads', () => {
-  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], land: true, pr: undefined }), /under a new heading, "## Resumed: land failed", and send it with builder notes\.$/);
-  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], pr: undefined }), /"## Resumed: sent back"/);
-  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], pr: 7 }), /"## Resumed: PR rework"/);
+  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'land', pr: undefined }), /under a new heading, "## Resumed: land failed", and send it with builder notes\.$/);
+  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'check', pr: undefined }), /its check failed\. .*the board then checks your build again\. .*"## Resumed: check failed"/);
+  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'orchestrator', pr: undefined }), /"## Resumed: sent back"/);
+  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'orchestrator', pr: 7 }), /"## Resumed: PR rework"/);
   assert.match(resumeBrief({ ref: 'A1', worktree: '/tree', cleared: 'unblocked' }), /"## Resumed: unblocked"/);
 });
 

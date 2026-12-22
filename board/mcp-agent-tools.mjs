@@ -56,7 +56,7 @@ export const AGENT_TOOLS = {
     properties: { key: KEY, wait: FLAG('block until every ask is answered'), timeout: MINUTES },
     read: true,
   }),
-  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it runs the change's own tests and the repo-wide checks (a repo's own test script whole) and hands the task back to the orchestrator; the board runs the full suite when the task lands and brings the builder back if a test fails there. With none, the main build's done leaves it ready to land and returns, and the board lands it or opens the draft PR. A refusal says why and leaves the record open. One still running its tests after 45 seconds runs on as its own process and the call says so: call it again to wait on it. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
+  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it hands the build off and returns, running no test: the board then runs the change's own tests and the repo-wide checks (a repo's own test script whole), and the full suite when the task lands, and brings the builder back if a test fails. A rebase or CI fix run's done runs its tests itself before it hands back or pushes. With none, the main build's done leaves it ready to land and returns, and the board lands it or opens the draft PR. A refusal says why and leaves the record open. One still running its tests after 45 seconds runs on as its own process and the call says so: call it again to wait on it. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
     args: ['key'],
     properties: {
       key: KEY, agent: AGENT,

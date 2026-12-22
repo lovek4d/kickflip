@@ -1,7 +1,7 @@
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
 // [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
-// The one next step of a card whose stored land waits (land-state.mjs WAITING): land-pass.mjs launchLanders acts on it, and
+// The one next step of a card whose stored land waits, or whose build is being checked (land-state.mjs STEPS): land-pass.mjs launchLanders acts on it, and
 // the card and the orchestrator's waits line read what holds the land from it (shownLand), so no line promises a launch
 // the server won't make. land is the stored land, or none for a rebase run's step. verified is the
 // verification the card waits to land, entry its data/landers.json entry {verified, pid, log, relaunched}
@@ -20,14 +20,14 @@
 // relaunch takes a fresh lander (fresh).
 // → {step, relaunched, fresh?, held?, blocked?, until?}, relaunched the count the entry records with a launch now.
 import { limitWords } from '../shared/gh.mjs';
-import { LAND_STATES, WAITING } from './land-state.mjs';
+import { LAND_STATES, STEPS } from './land-state.mjs';
 
 export function landStep({ land = null, verified, entry, alive = false, held = null, session = false, limited = false, skip = null, now = Date.now() }) {
   const again = Boolean(entry) && entry.verified === verified;
   const count = again ? entry.relaunched ?? 0 : 0;
   if (again && alive) return { step: 'running', relaunched: count };
   // A block on the task ends a fault: the fix it waits on is the step.
-  if (skip?.step === 'blocked') return { ...skip, relaunched: count };
+  if (skip?.step === 'blocked') return { ...skip, ...(land?.check ? { check: true } : {}), relaunched: count };
   if (land?.state === 'failed' || (again && count > 0 && !limited)) return { step: 'fault', relaunched: count };
   if (skip) return { ...skip, relaunched: count };
   if (Date.parse(land?.limited) > now) return { step: 'rate-limited', until: land.limited, relaunched: count };
@@ -41,7 +41,7 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
 export const LAND_HOLDS = {
   running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
   held: { tone: 'quiet', card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
-  blocked: { tone: 'quiet', card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board lands it once nothing blocks it` },
+  blocked: { tone: 'quiet', card: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${blocked}`, next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${blocked}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
   'rate-limited': { tone: 'quiet', card: ({ until }) => `Landing held: ${limitWords(until)}`, next: ({ until }) => `Landing held: ${limitWords(until)}; the board lands it after that` },
   asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
   'worktree-gone': { tone: 'danger', card: () => "Can't land: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
@@ -51,10 +51,10 @@ export const LAND_HOLDS = {
 // it ({step, held?, blocked?}) or null; and landLine, what the card's status line draws, {words, since, tone}, or null
 // while a run of the card's says more. from is landStep's inputs with heldAt, the thread's newest hold line, and rests,
 // whether the land is in the board's hands (land-records.mjs landRests). An unpushed land keeps its own words under a
-// hold: origin still lacks its commit.
+// hold: origin still lacks its commit. A check's own run holds nothing: its state says it.
 export function shownLand(land, from) {
-  const { relaunched: _, fresh: __, ...step } = WAITING.includes(land.state) ? landStep({ ...from, land }) : { step: 'none' };
-  const hold = Object.hasOwn(LAND_HOLDS, step.step) ? step : null;
+  const { relaunched: _, fresh: __, ...step } = STEPS.includes(land.state) ? landStep({ ...from, land }) : { step: 'none' };
+  const hold = Object.hasOwn(LAND_HOLDS, step.step) && !(land.check && step.step === 'running') ? step : null;
   const shown = { ...land, hold };
   if (!from.rests && land.state !== 'failed') return { land: shown, landLine: null };
   const own = !hold || (land.state === 'unpushed' && hold.step !== 'running');

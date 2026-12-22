@@ -35,7 +35,7 @@ import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { briefsDue, STAGED_PHASES } from './briefs-due.mjs';
-import { handedBackAt, landRests, landRound, landUnderWay, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { checkingSince, handedBackAt, landRests, landRound, landUnderWay, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { landingOf } from './landing-line.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
@@ -256,9 +256,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // Progress instead of In Review for the owner's Done (docs/adr/2026-11-07-1300-a-next-set-after-a-reopen-keeps-the-card-in-progress.md).
   const followUp = Boolean(reopenAt) && Boolean(it.next) && String(it.next_at || '') > String(it.reopened_at || closed || '');
   if (reopenAt && !followUp) it = { ...it, next: undefined };
-  // Its verified build's land while it is unfinished, or its hand-back, waiting on the orchestrator's check.
+  // Its build's unfinished land, or its hand-back, waiting on the orchestrator's check.
   const land = openLand(it);
-  const checkingAt = landRests(it, agents) ? land.since : handedBackAt(agents);
+  const checkingAt = checkingSince(it, agents, land);
   // The owner's reply to a reopened card that Claude hasn't answered, since its oldest message still owed one.
   const replyAt = reopenAt ? said.filter((m) => String(m.ts) > doneAt && (m.state === 'waiting' || m.state === 'working')).map((m) => String(m.ts)).sort()[0] || null : null;
   const ownerPending = Boolean(replyAt);
@@ -357,10 +357,10 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // bumped card's landHeld.bumped), landSkips and landSessions. buildBoard takes it once it knows what blocks the card.
   const lander = routeRecord(landers, key);
   const landFrom = {
-    verified: landRound(agents), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, session: landSession,
+    verified: landRound(agents, land), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, session: landSession,
     held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null,
     heldAt: thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts)).sort().at(-1),
-    rests: landRests(it, agents) && !unverifiedOf(agents),
+    rests: landRests(it, agents) && !unverifiedOf(it, agents),
   };
   return {
     land: lane === 'done' ? null : land, landLine: null, landFrom,
@@ -467,8 +467,8 @@ function ownerWordOf(said, thread, closed) {
   return words.length ? { at: String(words[0].ts), from: words.some((m) => !OUTSIDE[m.via]) ? 'board' : 'outside', picked: words.every((m) => m.since) ? words.map((m) => m.since).sort().pop() : null } : null;
 }
 
-// Whether any of a card's records holds a judgment call made since its verification, or with none.
-const unverifiedOf = (agents) => agents.some((a) => unverifiedCalls(a).length > 0);
+// Whether a card's records hold a call to verify now: none while the board checks its build.
+const unverifiedOf = (it, agents) => !it.land?.check && agents.some((a) => unverifiedCalls(a).length);
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // What a card's wait on the orchestrator is read from (orchestratorWaitOf), kept on the item only until buildBoard places
@@ -511,7 +511,7 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     limboFrom: [it.created, it.sorted_at, it.waits_on_owner?.at, ...agents.map((a) => a.done),
       ...thread.filter((m) => m.command || m.kind === HUB).map((m) => m.ts), ...said.filter((m) => m.kind === 'owner-answer').map((m) => m.ts)]
       .filter(Boolean).map(String).sort().pop() || null,
-    unverified: unverifiedOf(agents),
+    unverified: unverifiedOf(it, agents),
     // The newest planner run still waiting on the orchestrator's answer (runWaits).
     run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a) })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
@@ -2096,7 +2096,7 @@ export function archivedOf(built, keep = DONE_KEPT) {
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md
 // A work card's phase in the lane the board shows it in (PHASES). Todo's is the stored one, new until set; a card whose
 // prototype answer picked no take prototypes again, and one stored in another lane reads its todoPhase. In Progress's is
-// the step its build reached, the orchestrator's check being checking. In Review's is what the review waits on: the
+// the step its build reached, its check being checking. In Review's is what the review waits on: the
 // draft, the reviewers, or the merge, a pushed branch's included; a card there for another owner wait has none. Done's
 // is how it closed, which a card not yet moved there reads from its PRs.
 const REVIEW_PHASE = { ready: 'draft', ci: 'draft', reviewers: 'reviewers', merge: 'merge' };
@@ -2105,7 +2105,7 @@ function phaseOf(it) {
     if (it.unpicked) return 'prototyping';
     return PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
   }
-  if (it.lane === 'progress') return it.waitsOn === 'checking' ? (it.landLine ? 'landing' : 'checking') : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
+  if (it.lane === 'progress') return it.waitsOn === 'checking' ? (it.landLine && !it.land.check ? 'landing' : 'checking') : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
   if (it.lane === 'review') return it.waitsOn === 'owner' && it.pushed ? 'merge' : REVIEW_PHASE[it.waitsOn] ?? null;
   if (it.storedLane === 'done' && PHASES.done.includes(it.storedPhase)) return it.storedPhase;
   return it.prs.some((p) => p.status === PR_STATE.merged) ? 'merged' : 'closed';

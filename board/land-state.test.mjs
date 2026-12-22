@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { dropLand, endTimes, endTry, endWait, LAND_ENDS, LAND_STATES, landAsWritten, moveLand, readLand, startTry, startWait, WAITING } from './land-state.mjs';
 
 // The fields each state is written with.
-const FIELDS = { landing: { run: { pid: 7 } }, fixing: { from: 'land', reason: 'tests failed' }, failed: { reason: 'tests failed' }, unpushed: { base: 'main', error: 'rejected' }, landed: { sha: 'abc1234' } };
+const FIELDS = { checking: { check: { at: '2026-12-18T09:00:00.000Z', commit: 'abc1234' } }, landing: { run: { pid: 7 } }, fixing: { from: 'land', reason: 'tests failed' }, failed: { reason: 'tests failed' }, unpushed: { base: 'main', error: 'rejected' }, landed: { sha: 'abc1234' } };
 const held = (state) => ({ id: 'A1', land: { state, since: '2026-12-18T10:00:00.000Z', ...FIELDS[state] } });
 const states = Object.keys(LAND_STATES);
 
 test('every land state names who moves it, its words on the card, its Next and commands, and where it may go', () => {
-  assert.deepEqual(states, ['verified', 'landing', 'fixing', 'failed', 'unpushed', 'landed']);
+  assert.deepEqual(states, ['checking', 'verified', 'landing', 'fixing', 'failed', 'unpushed', 'landed']);
   for (const [state, row] of Object.entries(LAND_STATES)) {
     assert.deepEqual(Object.keys(row).sort(), ['card', 'commands', 'mover', 'next', 'to', 'tone'], state);
     assert.ok(row.mover, `${state} names its mover`);
@@ -19,6 +19,18 @@ test('every land state names who moves it, its words on the card, its Next and c
     assert.ok(row.to.length && row.to.every((to) => states.includes(to)), `${state} moves to states of the table`);
   }
   assert.ok(WAITING.every((state) => LAND_STATES[state].to.includes('landing')), 'a land that waits can start');
+});
+
+test("a build's failed check, and its builder's fix, read as the check's and not a land's", () => {
+  const ways = { key: 'w/A1', stall: 'stall it' };
+  const { check } = FIELDS.checking;
+  const words = (state) => { const land = { ...held(state).land, check }; return [LAND_STATES[state].card(land), LAND_STATES[state].next(land, ways)]; };
+  const [failed, next] = words('failed');
+  assert.equal(failed, 'Check failed: tests failed');
+  assert.match(next, /^Its check failed: tests failed\. .*board\.mjs lander w\/A1 to check it again/);
+  const [fixing, fix] = words('fixing');
+  assert.equal(fixing, 'Builder fixing what its check found');
+  assert.match(fix, /^Its builder fixes what its check hit: tests failed\. .*board\.mjs lander w\/A1 checks the build as it is$/);
 });
 
 test('a land moves only where its state allows, keeps only its new fields, and any other move throws', () => {

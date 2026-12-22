@@ -5,15 +5,17 @@ import { cardName } from './cards.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { runningLand } from './land-marker.mjs';
 import { landRests, landRound, unverifiedCalls } from './land-records.mjs';
-import { openLand, WAITING } from './land-state.mjs';
+import { openLand, STEPS } from './land-state.mjs';
 import { cardQuestions } from './questions.mjs';
 import { builderFiles, readRecord } from './runs.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
 // [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
-// The cards whose stored land waits (land-state.mjs WAITING) in the board's hands (land-records.mjs landRests), every
-// call on their records verified. A lander lands one with no skip; skip says why one gets none (land-step.mjs landStep
+// [A builder hands off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md)
+// The cards the land pass has a step for (land-state.mjs STEPS) in the board's hands (land-records.mjs landRests): a
+// stored land that waits, every call on its records verified, and a build being checked, which needs no session and
+// waits on no question. A lander lands one with no skip; skip says why one gets none (land-step.mjs landStep
 // reads it as the card's step): {step: 'worktree-gone'}, else {step: 'asking'} while a question on it is open, else
 // {step: 'running'} while a land of it runs. What blocks the card, and whether it finished, are the built card's
 // (domain.mjs landSkipOf, finished): the snapshot reader calls this before any card is built (snapshot.mjs
@@ -28,20 +30,21 @@ export async function landable(site) {
     const itemFile = await readJSON(source.file, null);
     for (const item of itemFile?.items || []) {
       const land = openLand(item);
-      if (item.lane === 'done' || !WAITING.includes(land?.state)) continue;
+      if (item.lane === 'done' || !STEPS.includes(land?.state)) continue;
       const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).filter(Boolean);
-      if (!landRests(item, records) || records.some((r) => unverifiedCalls(r).length)) continue;
+      if (!landRests(item, records) || (!land.check && records.some((r) => unverifiedCalls(r).length))) continue;
       const key = `${source.slug}/${item.id}`;
       const own = records.filter((r) => builds(r) && r.kind !== HELPER).sort(byLatestRun);
       const newest = own.findLast((r) => r.worktree?.path);
       const { asked } = await cardQuestions(site, key);
       const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
+        : land.check ? null
         : asked.some((q) => q.state === 'open') ? { step: 'asking' }
         : runningLand(await cardName(site, key)) ? { step: 'running' } : null;
       const built = newest ?? own.at(-1);
-      const verified = landRound(records);
+      const verified = landRound(records, land);
       const answered = asked.some((q) => q.ask && q.answers.some((a) => String(a.ts) > verified));
-      const session = land.refused ? `its land was refused: ${land.refused}` : answered ? "the owner answered the builder's deferred asks" : null;
+      const session = land.check ? null : land.refused ? `its land was refused: ${land.refused}` : answered ? "the owner answered the builder's deferred asks" : null;
       out.push({ key, land, verified, kind: providerOf(built?.kind), model: built?.model, skip, session });
     }
   }

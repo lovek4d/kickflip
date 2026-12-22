@@ -43,9 +43,9 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       marks that agent's record done; the item's thread shows when it started and finished. On a record with
       unverified judgment calls it hands the task back: its records close marked handed back, with Next "Answer the
       builder's questions" when a call is of kind question, else "Verify the builder's judgment calls"; --next is
-      refused there. A hand-back first runs the change's own tests and the repo's checks, refusing on a failure, and
-      no more: the board runs the full suite when the task lands, and brings the builder back with the failing tests
-      if one fails there. A repo's own test script, and a rebase run's tests, run whole before the hand-back. Else, on a
+      refused there. It runs no test and returns at once: the board then runs the change's own tests and the repo's
+      checks, or the repo's own test script whole, and the full suite when the task lands, and brings the builder back
+      with the failing tests if one fails. A rebase or CI fix run's done runs its tests first itself. Else, on a
       board, the main build's record that keeps a worktree is made ready to land, as land does, --text its closing
       line, and this returns. The board then lands it, pushes the base branch when the repo has
       an origin, and closes the task and its ticket; on a GitHub board it pushes the task's branch,

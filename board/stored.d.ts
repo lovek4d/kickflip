@@ -15,14 +15,18 @@ export interface ItemBrief {
   brief?: { heading?: string; text?: string; at: string };
 }
 
-// The land of a card's verified build, which land-state.mjs alone writes: one of LAND_STATES, since when, and what that
-// state keeps. A card whose build isn't verified, or whose work went to review, has none.
+// The land of a card's build, which land-state.mjs alone writes: one of LAND_STATES, since when, and what that state
+// keeps. A card whose build runs for the first time, waits on the orchestrator's check, or whose work went to review, has
+// none.
 export interface Land {
   state: string;
   since: string;
+  /** checking, and fixing and failed after a check that didn't pass: the hand-off being checked, when it was made and the
+   *  commit its check stands for. Any other land has none */
+  check?: { at: string; commit: string };
   /** landing: the process that runs the land */
   run?: { pid: number };
-  /** fixing: who the builder is at it for, a refused land (land) or the orchestrator's builder resume */
+  /** fixing: who the builder is at it for, a refused land (land), a check that failed (check) or the orchestrator's builder resume */
   from?: string;
   /** fixing and failed: what the land hit */
   reason?: string;

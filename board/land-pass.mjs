@@ -1,6 +1,8 @@
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
-// The board server's land pass, part of runs.mjs tick: the one place a verified card's land starts.
+// [A builder hands off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md)
+// The board server's land pass, part of runs.mjs tick: the one place a verified card's land starts, and the check of a
+// build its builder handed off, which takes the same steps: one at a time for a card, started again once if it stops.
 import path from 'node:path';
 import { boardAt } from '../hub/boards.mjs';
 import { launchHeldWords, readUsageGate } from '../shared/usage-gate.mjs';
@@ -60,7 +62,7 @@ export async function launchLanders(site, items, stopped, io, pass) {
   const cards = new Map(items.map((i) => [i.key, i]));
   const due = waiting.filter((c) => cards.has(c.key) && !cards.get(c.key).finished);
   const bump = bumpIn(items);
-  if (items.some((i) => i.land?.state === 'landing')) pass.refused = true;
+  if (items.some((i) => ['checking', 'landing'].includes(i.land?.state))) pass.refused = true;
   for (const c of byBump(due, (d) => bump(d.key))) {
     const last = sent[c.key];
     // A land that comes to need a session starts its count over: the process that ended was no try of that session.
@@ -73,13 +75,15 @@ export async function launchLanders(site, items, stopped, io, pass) {
     if (step.step === 'running' || step.step === 'rate-limited') pass.refused = true;
     if (LAND_WAITS.includes(step.step)) await appendHold(site, c.key, 'held', { words: landWordsOf(step) });
     if (step.step === 'fault' && c.land.state !== 'failed') {
-      io.log({ call: 'lander', key: c.key, result: 'handed back', reason: 'Its lander was relaunched and exited again without landing.', inputs });
-      const { base, error } = c.land;
-      await landTo(site, c.key, 'failed', { reason: `its lander exited twice${base ? `, and ${base} didn't reach origin: ${error}` : ' without landing'}` });
-      await appendStatus(site, c.key, 'exited-twice', { run: 'lander' });
+      const { base, error, check } = c.land;
+      io.log({ call: 'lander', key: c.key, result: 'handed back', reason: check ? 'Its check was started again and stopped again before it finished.' : 'Its lander was relaunched and exited again without landing.', inputs });
+      await landTo(site, c.key, 'failed', check ? { check, reason: 'its check stopped twice before it finished' }
+        : { reason: `its lander exited twice${base ? `, and ${base} didn't reach origin: ${error}` : ' without landing'}` });
+      await appendStatus(site, c.key, 'exited-twice', { run: check ? 'check' : 'lander' });
     }
     if (step.step !== 'launch') continue;
-    const line = { call: 'lander', key: c.key, reason: step.relaunched ? 'Its lander exited without landing, the first time.' : c.session ? `Its build waits to land, and an agent takes it: ${c.session}.` : 'Its build waits to land.', inputs };
+    const line = { call: 'lander', key: c.key, reason: c.land.check ? (step.relaunched ? 'Its check stopped before it finished, the first time.' : 'Its handed-off build waits for its check.')
+      : step.relaunched ? 'Its lander exited without landing, the first time.' : c.session ? `Its build waits to land, and an agent takes it: ${c.session}.` : 'Its build waits to land.', inputs };
     const next = { verified: c.verified, at, ...(c.session ? { session: true } : {}), relaunched: step.relaunched };
     try {
       const launched = c.session

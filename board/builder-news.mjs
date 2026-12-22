@@ -37,14 +37,14 @@ export async function openBuild(site, key) {
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // News is what reached a card In Progress for its builder after the build started: the orchestrator's builder resume,
 // the owner's words as the orchestrator relays them, a notes section added. It waits on the card's running build record, or its main build record handed back,
-// as news [{at, from: orchestrator|owner|notes|land, text}] (land: what a failed land hit, build-resume.mjs landFailed), until it reaches the builder: a running one at its next command
+// as news [{at, from: orchestrator|owner|notes|land|check, text}] (land and check: what a failed one hit, build-resume.mjs landFailed, checkFailed), until it reaches the builder: a running one at its next command
 // (runs.mjs builderReply), its PostToolUse hook (hooks-plugin board-messages.mjs, through data/builder-news/<session id>.json,
 // which names the card), or the refusal of its builder done; a handed-back one in the brief it is resumed with (build-resume.mjs takeRerun).
-const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner wrote: ', notes: 'its notes gained ', land: 'its land failed: ' };
+const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner wrote: ', notes: 'its notes gained ', land: 'its land failed: ', check: 'its check failed: ' };
 export const newsPointer = (site, session) => path.join(site, 'data', 'builder-news', `${session}.json`);
-// A failed land's words have the builder rerun the tests it names: a hand-back runs only the change's own and the repo's
-// checks (finish.mjs testHandBack), so it may never run them.
-const LAND_RERUN = "Where the land failed tests, rerun those files yourself until they pass, with the board's test command and a --file <test file> for each: builder done may not run them before it hands back.";
+// A failed land's words have the builder rerun the tests it names: a build's check runs only the change's own and the
+// repo's checks (finish.mjs testHandBack), so it may never run them.
+const LAND_RERUN = "Where the land failed tests, rerun those files yourself until they pass, with the board's test command and a --file <test file> for each: the board's check of your build may not run them.";
 export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
   ...(news.some((n) => n.from === 'land') ? [LAND_RERUN] : []),
   'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];

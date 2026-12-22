@@ -58,14 +58,20 @@ test("a hand-back runs the repo's checks and the change's own tests and nothing 
   assert.equal(itemOf().lane, 'done');
 });
 
-test('a check that fails refuses the hand-back, naming it, and the build stays with its builder', async () => {
+// The land a build whose check failed keeps when the board can't resume its builder: the check it failed, and why.
+const checkFailedWith = () => { const { state, check, reason } = itemOf().land; return [state, check.commit === git(boardWorktree(), 'rev-parse', 'HEAD'), reason]; };
+
+test("a failing test fails the handed-off build's check, naming it, and one whose builder the board can't resume waits on the orchestrator", async () => {
   const repo = guarded();
   await started(repo, { 'board/slow.test.mjs': `import test from 'node:test';\ntest('slow', () => new Promise((done) => ${TIMER}(done, 1)));\n` });
-  const refused = await done();
-  assert.equal(refused.code, 1, refused.out);
-  assert.match(refused.err, /^tests failed in .* \(1 failing\); nothing was handed back/);
-  assert.match(refused.err, /board\/timer-free\.test\.mjs/);
-  assert.deepEqual([record().done, record().handed_back, itemOf().next], [undefined, undefined, 'Old']);
+  const failed = await done();
+  assert.equal(failed.code, 1, failed.out);
+  assert.match(failed.err, /^tests failed in .* \(1 failing\); fix them, commit and run builder done again/);
+  assert.match(failed.err, /board\/timer-free\.test\.mjs/);
+  assert.equal(typeof record().handed_back, 'string');
+  assert.deepEqual(checkFailedWith(), ['failed', true, failed.err.split('\n')[0]]);
+  const early = await verified();
+  assert.ok(itemOf().lane !== 'done', early.out);
 });
 
 test("a check already failing where the branch left main doesn't hold the hand-back, though main has fixed it since", async () => {
@@ -148,15 +154,15 @@ test("a hand-back in a repo with its own test script waits in the lands' line, a
   assert.equal(landed.out.includes('.kickflip/test passed'), false, landed.out);
 });
 
-test('in a repo with its own test script, a branch that conflicts with main is refused before the script runs, naming the files, and nothing is handed back', async () => {
+test('in a repo with its own test script, a branch that conflicts with main fails its check before the script runs, naming the files', async () => {
   const repo = scratchRepo();
   await started(repo, { 'shared.txt': 'branch\n' });
   commit(repo, 'shared.txt', 'main\n');
-  const refused = await done();
-  assert.equal(refused.code, 1, refused.out);
-  assert.match(refused.err, /rebasing me\/orch\/a1 onto main conflicts in shared\.txt; resolve it in .* and run builder done again/);
-  assert.equal(refused.out.includes('.kickflip/test passed'), false, refused.out);
-  assert.deepEqual([record().done, record().handed_back, itemOf().next], [undefined, undefined, 'Old']);
+  const failed = await done();
+  assert.equal(failed.code, 1, failed.out);
+  assert.match(failed.err, /rebasing me\/orch\/a1 onto main conflicts in shared\.txt; resolve it in .* and run builder done again/);
+  assert.equal(failed.out.includes('.kickflip/test passed'), false, failed.out);
+  assert.deepEqual(checkFailedWith(), ['failed', true, failed.err.split('\n')[0]]);
   assert.equal(git(repo, 'for-each-ref', 'refs/kickflip'), '');
   assert.equal(git(boardWorktree(), 'status', '--porcelain'), '');
 });

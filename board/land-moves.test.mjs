@@ -81,7 +81,7 @@ test('a land names its process while it runs', async (t) => {
   assert.equal(land().state, 'landed');
 });
 
-test("a hand-back's own test run writes no land, and is kept as a step of its own", async (t) => {
+test("a hand-back's check holds the card's land only while it runs, and its test run is kept as a step of its own", async (t) => {
   onHome(t);
   const seen = path.join(home, 'seen.json');
   await started(scratchRepo());
@@ -90,7 +90,7 @@ test("a hand-back's own test run writes no land, and is kept as a step of its ow
   await ok('builder', 'call', 'w/A1', 'Kept the old name');
   await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   const during = read(seen).items.find((i) => i.id === 'A1');
-  assert.equal(during.land, undefined);
+  assert.deepEqual([during.land.state, during.land.check.commit], ['checking', git(worktree(), 'rev-parse', 'HEAD')]);
   assert.equal(land(), null);
   const [run, ...others] = itemOf().hand_back_tests;
   assert.deepEqual([others, during.hand_back_tests], [[], [{ asked: run.asked, at: run.at }]]);

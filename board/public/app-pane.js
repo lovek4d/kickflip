@@ -41,7 +41,7 @@ BoardView.part((B) => {
   function faultOf(it) {
     if (it.stalled) return 'Stalled';
     if (it.rebaseFailed) return 'Rebase failed';
-    if (it.landLine?.tone === 'danger') return 'Land failed';
+    if (it.landLine?.tone === 'danger') return it.land?.check ? 'Check failed' : 'Land failed';
     if (it.refusal) return 'Refused';
     if (it.builder?.loggedOut) return 'Logged out';
     return null;
@@ -56,7 +56,7 @@ BoardView.part((B) => {
     if (fault) return { kind: 'blocked', tone: 'danger', word: fault };
     if (it.blocked) return { kind: 'blocked', tone: blockedTone(it), word: it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked' };
     if (builder?.pause?.paused) return { kind: 'paused', tone: 'quiet', word: 'Paused' };
-    if (it.landLine) return { kind: 'landing', tone: 'notice', word: 'Landing' };
+    if (it.landLine && !it.land?.check) return { kind: 'landing', tone: 'notice', word: 'Landing' };
     if (it.waitsOn === 'checking' || (!builder && globalThis.BoardUI.shownWait(it))) return { kind: 'building', tone: 'notice', word: 'Checking' };
     // A landing build's word says what its land does (domain.mjs builderOf landingOf): red once it failed.
     if (builder?.failed) return { kind: 'blocked', tone: 'danger', word: builder.word };

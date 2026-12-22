@@ -9435,19 +9435,21 @@ test("under the pane landing's chips the glance lists each lane with its count a
 });
 
 // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
-test("the glance reads a card's land line: Landing in orange, Land failed in red, and Checking for a build not verified yet", async () => {
-  const checking = (id, m, landLine = null) => workCard(id, { lane: 'progress', waitsOn: 'checking', landLine, progressSince: minsAgo(m), waits: [{ kind: 'checking', since: minsAgo(m) }] });
+test("the glance reads a card's land line: Landing in orange, Land failed in red, and Checking for a build the board checks or nobody verified yet", async () => {
+  const checking = (id, m, landLine = null, land = null) => workCard(id, { lane: 'progress', waitsOn: 'checking', landLine, land, progressSince: minsAgo(m), waits: [{ kind: 'checking', since: minsAgo(m) }] });
   const line = (tone, words) => ({ tone, words, since: minsAgo(1) });
+  const check = { check: { commit: 'abc1234' } };
   const wide = boardOnDom({ board: { ...boardOf([
     checking('P1', 5, line('live', 'Verified, waiting to land')), checking('P2', 6, line('quiet', 'Landing held: host busy')),
     checking('P3', 7, line('danger', 'Land failed: tests failed')), checking('P4', 8),
+    checking('P5', 9, line('live', 'Checking the build'), check), checking('P6', 10, line('danger', 'Check failed: tests failed'), check),
   ]), title: 'Shop', version: 'v1' }, threads: {}, width: 1280 });
   await wide.settle();
-  assert.equal(glanceOf(wide.root).lanes.find(([lane]) => lane === 'progress')[2], 'In Progress1 building · 2 landing · 1 blocked', 'the tally counts each row as it reads');
+  assert.equal(glanceOf(wide.root).lanes.find(([lane]) => lane === 'progress')[2], 'In Progress2 building · 2 landing · 2 blocked', 'the tally counts each row as it reads');
   assert.deepEqual(glanceOf(wide.root).lanes.find(([lane]) => lane === 'review').slice(2), ['In Review', '0']);
   assert.ok(wide.root.querySelector('#glance-lane-review').classList.contains('empty'));
   assert.deepEqual(glanceOf(wide.root).building.map(([key, tone, , word]) => [key, tone, word]).sort(),
-    [['w/P1', 'notice', 'Landing'], ['w/P2', 'notice', 'Landing'], ['w/P3', 'danger', 'Land failed'], ['w/P4', 'notice', 'Checking']]);
+    [['w/P1', 'notice', 'Landing'], ['w/P2', 'notice', 'Landing'], ['w/P3', 'danger', 'Land failed'], ['w/P4', 'notice', 'Checking'], ['w/P5', 'notice', 'Checking'], ['w/P6', 'danger', 'Check failed']]);
   wide.view.unmount();
 });
 

@@ -65,8 +65,10 @@ export async function readyLand(site, key, { agent, text, title }) {
 // `land run <file/id>`, which the land pass alone runs: the land of the card's build that waits, closing the card with
 // the words it was made ready with. Its thread lines name who made it ready: the orchestrator for a verified build
 // (docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md). A refusal resumes the build's own builder with it (finish.mjs finishCard's resume).
+// On a build its builder handed off it runs the build's check instead (build-check.mjs checkBuild).
 export async function landReady(site, key) {
   const land = await settledLand(site, key);
+  if (land?.state === 'checking') return (await import('./build-check.mjs')).checkBuild(site, key, land);
   if (!WAITING.includes(land?.state)) fail(`${await cardName(site, key)} has no build waiting to land`);
   const { record, mark } = newestReady((await recordsOf(site, key)).map((r) => r.record));
   const { text, note, title, by } = record[mark];

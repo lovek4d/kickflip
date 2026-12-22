@@ -1,8 +1,8 @@
 // [A land started from a tool call runs as a detached lander](../docs/adr/2026-12-10-1100-a-land-started-from-a-tool-call-runs-as-a-detached-lander.md)
 // [A land started from the CLI runs as a detached lander it follows](../docs/adr/2026-12-10-1530-a-land-started-from-the-cli-runs-as-a-detached-lander-it-follows.md)
 // The lander a land runs in: the CLI detached in a process group of its own, its output in a log, so the end of what
-// started it leaves the land running. The board server's land pass runs each verified build's in one (land-pass.mjs
-// startLand). The commands whose own work takes minutes (LANDS: a hand-back's tests, a push to an open PR, a land the
+// started it leaves the land running. The board server's land pass runs each verified build's, and each check of
+// a handed-off one, in one (land-pass.mjs startLand). The commands whose own work takes minutes (LANDS: a rebase run's tests, a push to an open PR, a land the
 // pass has no card for, a Merge) run in one too, which their caller follows: a caller stopped with every process under
 // it (Claude Code's task stop walks them by parent pid) stops that one, and the board finds a landing marker's process
 // gone and says so ([A land stops with its caller, and the board says so](../docs/adr/2026-12-11-0930-a-land-stops-with-its-caller-and-the-board-says-so.md)).

@@ -198,11 +198,13 @@
   function phaseStrip(it) {
     if (it.lane !== 'progress' || it.builder?.planner) return null;
     const all = BUILD_PHASES.length;
-    // Orchestrator review is the checking phase, before landing (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md).
+    // The board's check of the build, then the orchestrator's review, are the checking phase, before landing
+    // (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md).
     if (it.waitsOn === 'checking') {
-      const phase = it.landLine ? 'landing' : 'checking';
+      const landing = it.landLine && !it.land?.check;
+      const phase = landing ? 'landing' : 'checking';
       const step = BUILD_PHASES.indexOf(phase);
-      return { count: all, done: step + 1, now: step, label: `${it.landLine ? 'Landing' : 'Orchestrator review'}, ${stepWords(phase)}` };
+      return { count: all, done: step + 1, now: step, label: `${landing ? 'Landing' : it.landLine ? 'Board check' : 'Orchestrator review'}, ${stepWords(phase)}` };
     }
     const asking = it.action?.kind === ACTION_KIND.questions || it.action?.kind === ACTION_KIND.pick;
     const answers = asking ? ', waiting on your answers' : '';
