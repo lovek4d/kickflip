@@ -403,7 +403,7 @@ import { mergeCard } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
-import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
+import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -708,35 +708,28 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
 
-  // The setup checklist after a join's handshake (hub/boards.mjs handshake), or null: when the board never had one, or
-  // once the session acked the newest ping and the GitHub link passed, which marks it done for good. A board on another
-  // git remote has no GitHub link, so no github step.
-  async function setupOf(links) {
-    const h = await readHandshake(here);
-    if (!h?.ping?.id || h.done_at) return null;
-    const github = links?.find((l) => l.link === 'github');
-    const steps = { events: h.ack?.id === h.ping.id, ...(github || !links ? { github: Boolean(github?.ok) } : {}) };
-    if (steps.events && steps.github !== false) { await finishHandshake(here); return null; }
-    return steps;
-  }
-
   // The Block sheet's chips by length, so the board's version doesn't change with the clock; the page words when each ends
   // (ui-cards.js holdPicker).
   const HOLD_CHOICES = CHOICES.map(([value, label]) => ({ value, label, ms: value === FOREVER ? null : Number(durationEnd(new Date(0), value)) }));
+
+  // The shared build as the hub reads it now (with-hub.mjs).
+  async function heardBoard() {
+    const self = boardAt(here);
+    const listen = self ? listenState(self) : 'deaf';
+    return { self, listen, built: withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, now: now().getTime() }) };
+  }
 
   // generatedAt is when the board began reading, so of two boards the later one holds every change the earlier one does.
   async function board() {
     const generatedAt = now().toISOString();
     const cfg = await config();
     const picks = new Set(cfg.reviewer_picks || []);
-    const self = boardAt(here);
-    const listen = self ? listenState(self) : 'deaf';
-    const built = withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, now: now().getTime() });
+    const { self, listen, built } = await heardBoard();
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
     const links = self ? linksOf(self, { listen }) : null;
     // The board menu's Join in terminal (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
     const join = self ? joinOf(self) : null;
-    return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(links),
+    return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(here, links),
       holdChoices: HOLD_CHOICES, orchestratorWaits: await waitsShown(), arch: self ? archOf(await readReviews(here), built.items, built.owner, { repo: repoName(boardRepo(self.route)), waits: reviewWaits() }) : null };
   }
   // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
@@ -861,7 +854,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // thread the board's sync carries (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md); an archived card's or an
   // ask's is made here, and is no topic (topic.mjs), which only a card on the board is.
   async function thread(key) {
-    const built = (await sharedBoard()).threadViews[key];
+    const built = (await heardBoard()).built.threadViews[key];
     if (built) return built;
     const { item, agents, questions } = key.startsWith('ask:') ? { item: null, agents: {}, questions: [] } : await itemOf(key);
     const stored = await readJSON(path.join(data, 'owner.json'), { items: [] });

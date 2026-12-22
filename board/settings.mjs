@@ -48,6 +48,18 @@ export async function finishHandshake(site) {
   if (h && !h.done_at) await writeJSON(handshakeFile(site), { ...h, done_at: new Date().toISOString() });
 }
 
+// The setup checklist after a join's handshake (hub/boards.mjs handshake), or null: when the board never had one, or
+// once the session acked the newest ping and the GitHub link passed, which marks it done for good. A board on another
+// git remote has no GitHub link, so no github step. links: the board's (hub/boards.mjs linksOf), null when unknown.
+export async function setupOf(site, links) {
+  const h = await readHandshake(site);
+  if (!h?.ping?.id || h.done_at) return null;
+  const github = links?.find((l) => l.link === 'github');
+  const steps = { events: h.ack?.id === h.ping.id, ...(github || !links ? { github: Boolean(github?.ok) } : {}) };
+  if (steps.events && steps.github !== false) { await finishHandshake(site); return null; }
+  return steps;
+}
+
 // [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
 // board.json reviewer_picks [id]: the people of the hub's reviewer list this board picks (shared/reviewer-list.mjs).
 // change(picks, list) → the picks to write; each must be on the list. → {file, before, after}, the picked reviewers

@@ -915,7 +915,7 @@ test("withHub reads no thinking on the topic and its New ask waiting once the se
 });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test("withHub reads a new board whose orchestrator is booting as starting: its watcher reads starting and each New ask waits for the orchestrator", () => {
+test("withHub reads an orchestrator that is booting as starting: its watcher reads starting and each New ask waits for it to wake", () => {
   const ask = (id) => ({ id, ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Hi' }, reply: null });
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Hi', from_ask: 'a1' }, { id: 'T-2', title: 'Hi', from_ask: 'a2' }, { id: 'T-3', title: 'Plain' }] } }];
   const built = buildBoard({ fromWaves: false, files, events: [ask('a1'), ask('a2')], working: { a2: '2026-10-23T08:01:00Z' } });

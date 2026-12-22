@@ -4240,12 +4240,31 @@ test('New is one list, counting every entry, which its remembered state shuts', 
   assert.match(strip({ new: false }), /<details class="lane new-lane" data-lane="new" >/);
 });
 
-test("a New ask on a board whose orchestrator is starting reads waiting for the orchestrator and deletes, with no Edit", () => {
+test("a New ask on a board whose orchestrator is starting reads waking up… and deletes, with no Edit", () => {
   const sent = ago(1);
   const strip = ui.newStrip(ui.newEntries({ items: [{ kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', isNew: true, created: sent, ask: { eventId: 'a1', askedAt: sent, canEdit: true, text: 'Fix it', files: [], state: 'starting' } }], merges: [] }, {}));
-  assert.match(strip, /<span class="pickup-wait" data-since="[^"]+" data-word="waiting for the orchestrator">waiting for the orchestrator(?: \([^)]+\))?<\/span>/);
+  assert.match(strip, /<span class="pickup-wait" data-since="[^"]+" data-word="waking up…">waking up…(?: \([^)]+\))?<\/span>/);
   assert.match(strip, /data-withdraw="a1"/, 'it deletes and has no Edit');
   assert.doesNotMatch(strip, /data-edit/);
+});
+
+// docs/adr/2026-12-21-2231-a-task-reads-waking-up-while-its-orchestrator-starts.md
+test("while the orchestrator starts, a message, a tap's line, a builder's calls, a board's question and a card read waking up… from when the wait began, and waiting otherwise", () => {
+  const sent = ago(3);
+  const waking = ui.counted('', 'waking up…', sent, '');
+  const mine = (state) => ({ ts: sent, who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state });
+  const tap = (state) => ({ ts: sent, who: 'love', via: 'site', kind: 'prototype-request', text: 'Prototype requested', request: true, command: 'prototype', eventId: 'e2', reply: null, state });
+  const calls = (state) => ({ ts: sent, who: 'claude', kind: 'calls', calls: [{ text: 'a call' }], text: 'calls', verified: null, state });
+  for (const line of [mine, tap, calls]) {
+    assert.ok(ui.threadMessages([line('starting')]).includes(waking), line.name);
+    assert.ok(ui.threadMessages([line('waiting')]).includes(waitingSince(sent)), line.name);
+  }
+  const question = (state) => ui.newStrip(ui.newEntries({ items: [], merges: [], boardAsks: [{ id: 'q1', sent, text: 'Why?', from: { words: '/other', link: '/other/' }, state }] }, {}));
+  assert.ok(question('starting').includes('data-word="waking up…"'));
+  assert.ok(question('waiting').includes('data-word="waiting…"'));
+  const card = (waking_) => workLines({ ...workCard, lane: 'progress', laneSince: '2020-01-01T10:00:00.000Z', waits: [{ kind: 'calls', since: sent, picked: null, next: 'x' }], ...(waking_ ? { waking: true } : {}) });
+  assert.match(card(true), /<div class="line3 sub agent in-progress waiting-gray"><span data-since="[^"]+" data-word="waking up…">waking up… \(3h\)<\/span>/);
+  assert.match(card(false), /data-word="waiting for orchestrator"/);
 });
 
 // docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md

@@ -130,6 +130,9 @@ function wrote(file) {
   }
 }
 
+// Tells the board at site, as a write to its data/ does, that something it draws changed outside its folders.
+export const tellBoard = (site) => wrote(path.join(site, 'data'));
+
 // text replaces file by a rename of a tmp file named for this write alone, so two writes of one file at once each
 // rename their own. told false: a file no board shows (a cache of what the board just read, a server pass's own marker),
 // so telling would only build the board again for nothing. mode: the file's mode.

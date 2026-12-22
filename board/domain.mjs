@@ -41,10 +41,11 @@ import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-waits.mjs';
-import { checksOf, requestedAt } from './board-checks.mjs';
+import { checksOf } from './board-checks.mjs';
+import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { resumeOf, sectionRuns } from './resumed-rows.mjs';
-import { actionNeeded, needsAnswer, needsSummary } from './needs.mjs';
+import { needsAnswer } from './needs.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
@@ -1737,32 +1738,7 @@ export function buildBoard(snapshot) {
   // unfiled: the asks with no card yet, for the board server to file (asks.mjs fileAsks).
   return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, working, turn), owner: questions, ownerTopics: topicList, reviews, needs, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
 }
-
-// docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
-// A built board with the hub's side added: listen (hub/boards.mjs listenState) names the watcher's state. buildBoard adds
-// its snapshot's; the server adds it to the build it shares, so the hub's state, which changes outside the board's data, is read each time.
-// docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: a listen state that isn't listening, or
-// a session that is idle (busy false), thinks about nothing: each New ask and the topic's thread messages read waiting,
-// and the topic's card its wait or nothing
-// (docs/adr/2026-12-21-0810-every-card-the-orchestrator-takes-up-is-answered-before-it-moves-on.md); the shared build,
-// which pulls and waits read, keeps its marks. A listen the caller didn't name leaves the build as built.
-const notListening = (listen, busy) => (Boolean(listen) && listen !== 'listening') || busy === false;
-const ASK_WAITS = ({ since, ...ask }) => ({ ...ask, state: ask.state === 'working' ? 'waiting' : ask.state });
-const NOT_WORKING = ({ workingWord, ...it }) => ({ ...it, working: false, workingSince: null, ...(it.ask ? { ask: ASK_WAITS(it.ask) } : {}) });
-// Listen 'starting' (hub/boards.mjs listenState) is a new board whose orchestrator is booting behind it
-// (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); its watcher reads starting, so
-// the header says nothing of listening, and each New ask waiting reads starting, which the New strip words "waiting
-// for the orchestrator".
-const ASK_STARTS = (ask) => (ask.state === 'waiting' ? { ...ask, state: 'starting' } : ask);
-export function withHub(built, { listen, busy, now = Date.now() } = {}) {
-  const quiet = notListening(listen, busy);
-  const waited = quiet ? built.items.map((it) => (it.working || it.ask?.state === 'working' ? NOT_WORKING(it) : it)) : built.items;
-  const items = listen === 'starting' ? waited.map((it) => (it.ask ? { ...it, ask: ASK_STARTS(it.ask) } : it)) : waited;
-  const boardAsks = quiet ? built.boardAsks.map(ASK_WAITS) : built.boardAsks;
-  const topic = quiet && built.items.find((it) => it.working)?.key;
-  const threadViews = topic ? { ...built.threadViews, [topic]: built.threadViews[topic].map((m) => (m.state === 'working' ? ASK_WAITS(m) : m)) } : built.threadViews;
-  return { ...built, items, boardAsks, threadViews, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
-}
+export { withHub };
 
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
 // A card's links name other cards by {key, ref}. An item file entry stores its Parent and Related to as keys, a bare id

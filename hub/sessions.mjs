@@ -39,6 +39,7 @@ import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
 import { storedPath, watcherCommand } from '../bin/install.mjs';
 import { joinHandshake, setUpBoard } from './board-join.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
+import { tellBoard } from '../board/files.mjs';
 import { reposDir } from '../shared/repos.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { isClone } from './repos.mjs';
@@ -626,5 +627,11 @@ export async function checkSessions({
     if (entry) next[board.route] = entry;
   }
   if (JSON.stringify(next) !== JSON.stringify(state)) saveJSON(resumeStateFile(), next);
+  // docs/adr/2026-12-21-2231-a-task-reads-waking-up-while-its-orchestrator-starts.md: resume-state.json is outside every
+  // board's folder, so a board whose start began or was given up is told, and its open pages redraw.
+  const beingStarted = (e) => Boolean(e?.started_at && !e.error && !e.lost_at);
+  for (const board of listBoards(manifest)) {
+    if (beingStarted(routeRecord(state, board.route)) !== beingStarted(next[board.route])) tellBoard(board.dir);
+  }
   return out;
 }

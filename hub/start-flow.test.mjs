@@ -17,6 +17,7 @@ const {
   CACHE_TTL, COMEBACK_WAIT, RESTART_AFTER,
 } = await import('./sessions.mjs');
 const { readRestarts, autoRestartsFile } = await import('./auto-restarts.mjs');
+const { tellOnWrite } = await import('../board/files.mjs');
 
 const NOW = new Date('2026-12-09T03:00:00.000Z');
 const T0 = NOW.getTime();
@@ -131,6 +132,23 @@ test('the check starts each board a wait needs, one that never had a session inc
   assert.match(audited('broken')[0][2], /no auth$/);
   assert.equal(read(web('resume-state.json')).idle, undefined, 'a board with only limbo has no outage');
   assert.equal((await check(MIN)).started.length, 0, 'one start per outage');
+});
+
+// docs/adr/2026-12-21-2231-a-task-reads-waking-up-while-its-orchestrator-starts.md
+test('the check tells a board when its orchestrator starts being started and when that start is lost, so an open page redraws', async (t) => {
+  const manifest = setup(['shop', 'idle']);
+  const told = [];
+  for (const route of ['shop', 'idle']) t.after(tellOnWrite(manifest.sites[route].dir, () => told.push(route)));
+  const check = (ms) => checkSessions({
+    manifest, now: new Date(T0 + ms), live: () => new Map(), listening: () => false, waits: (b) => (b.route === 'shop' ? [wait('intake')] : []),
+    start: async () => ({ fresh: false }), gateOf: () => ({ state: 'normal' }),
+  });
+  await check(0);
+  assert.deepEqual(told, ['shop']);
+  await check(MIN);
+  assert.deepEqual(told, ['shop'], 'nothing changed, nothing told');
+  await check(COMEBACK_WAIT);
+  assert.deepEqual(told, ['shop', 'shop']);
 });
 
 test("the check stops a running deaf session through the start, logs it to auto-restarts.jsonl, and records it lost when it doesn't come back", async () => {

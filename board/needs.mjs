@@ -1,5 +1,5 @@
 // What waits on the owner as the hub reads it: the Needs you lines' one-line summary, the count of Action needed and the
-// GET /_claude/needs body (domain.mjs withHub adds the first two to a built board).
+// GET /_claude/needs body (with-hub.mjs withHub adds the first two to a built board).
 import { needsAction } from './domain.mjs';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

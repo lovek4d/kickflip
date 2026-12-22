@@ -366,10 +366,10 @@
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
   // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working… <what> (workingWord), while it is the
-  // orchestrator's topic (working, workingSince), and waiting for orchestrator otherwise.
+  // orchestrator's topic (working, workingSince), else waking up… (waking), else waiting for orchestrator.
   function orchestratorStatus(it, links) {
     if (it.working) return `<div class="line3 sub agent">${countedText('thinking', it.workingWord || 'thinking…', it.workingSince, links)}</div>`;
-    return `<div class="line3 sub agent${tone(it)} waiting-gray">${counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
+    return `<div class="line3 sub agent${tone(it)} waiting-gray">${counted('', it.waking ? 'waking up…' : 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
   }
   // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
   // An unfinished land's line (land-step.mjs shownLand) in its tone: danger red, quiet grey, live in its lane's colour
@@ -499,14 +499,12 @@
   // "thinking…", the owner's word, while the orchestrator triages it.
   const thinking = (since) => counted('new-thinking', 'thinking…', since);
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: what waits for pick-up, a
-  // New task, another board's question or a routed row, reads a grey "waiting…", its dot still, counting up from when
-  // it was asked.
-  const pickupWait = (askedAt, word = 'waiting…') => counted('pickup-wait', word, askedAt, '');
+  // New task, another board's question or a routed row, reads a grey "waiting…", or "waking up…" (state starting,
+  // with-hub.mjs), counting up from when it was asked.
+  const pickupWait = (askedAt, state) => counted('pickup-wait', state === 'starting' ? 'waking up…' : 'waiting…', askedAt, '');
   // A handed ask's source line links the card it came from
-  // (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md). On a New board whose
-  // orchestrator hasn't joined yet, a waiting ask reads waiting for the orchestrator (state starting, domain.mjs withHub;
-  // docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md).
-  const askWait = (ask) => (ask.state === 'starting' ? pickupWait(ask.askedAt, 'waiting for the orchestrator') : ask.state === 'waiting' && pickupWait(ask.askedAt));
+  // (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md).
+  const askWait = (ask) => ['waiting', 'starting'].includes(ask.state) && pickupWait(ask.askedAt, ask.state);
   const askLine = (ask) => [ask.from && `<a class="new-source" href="${esc(ask.from.link)}">From ${esc(ask.from.words)}</a>`, ask.edited && 'Edited', ask.state === 'working' ? thinking(ask.since) : askWait(ask)].filter(Boolean).join(' · ');
   // An entry waiting or thinking deletes its ask; an ingested one links to its card, the link blue in its grey footer,
   // and dismisses with no confirm. The link and Dismiss both read the card up to the ingest (app-asks.js), so following
@@ -532,7 +530,7 @@
     if (e.question) {
       const q = e.question;
       const away = /^https:/.test(q.from.link) ? ' target="_blank" rel="noopener"' : '';
-      const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : pickupWait(e.sent)].join(' · ');
+      const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : pickupWait(e.sent, q.state)].join(' · ');
       return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words, links)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.

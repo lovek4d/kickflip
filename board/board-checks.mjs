@@ -1,4 +1,4 @@
-// The board's GitHub checks and watcher health as the page reads them (domain.mjs buildBoard's checks, withHub).
+// The board's GitHub checks and watcher health as the page reads them (domain.mjs buildBoard's checks, with-hub.mjs withHub).
 
 // A page's GitHub check request reads pending until a check lands or GITHUB_GIVE_UP passes; checksOf names it pending or landed
 // and this, read each time since the shared build is cached, gives a pending one up.
