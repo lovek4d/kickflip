@@ -7,7 +7,7 @@ import { byLatestRun } from './agent-kinds.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { cardName, loadItem, messageText, setItem, shownCard } from './cards.mjs';
 import { blockWordsOf } from './domain.mjs';
-import { writeJSON } from './files.mjs';
+import { editRecord } from './edit-item.mjs';
 import { checkReady, finishCard } from './finish.mjs';
 import { checkCallsVerified } from './hand-back-calls.mjs';
 import { refuseLanding } from './land-marker.mjs';
@@ -55,7 +55,7 @@ export async function readyLand(site, key, { agent, text, title }) {
   await checkReady(site, key, { title, text });
   const built = (await recordsOf(site, key)).filter(({ record }) => isBuild(record)).sort((a, b) => byLatestRun(a.record, b.record));
   const file = agent === undefined ? built.at(-1).file : await builderFile(site, key, undefined, agent);
-  await writeJSON(file, { ...await readRecord(file), finished: { at: new Date().toISOString(), text, by: actorNow(), ...(title === undefined ? {} : { title }) } });
+  await editRecord(file, (record) => { record.finished = { at: new Date().toISOString(), text, by: actorNow(), ...(title === undefined ? {} : { title }) }; });
   // The land is stored before the records close, so the closed build never reads as waiting for the orchestrator's check.
   await landTo(site, key, 'verified');
   const { lines } = await setItem(site, key, { handBack: true });
@@ -86,5 +86,5 @@ export async function restampReady(site, key, text) {
   const records = await recordsOf(site, key);
   const { record, mark } = newestReady(records.map((r) => r.record)) ?? { record: records.find((r) => isBuild(r.record)).record, mark: 'finished' };
   const { file } = records.find((r) => r.record === record);
-  await writeJSON(file, { ...record, [mark]: { text, ...record[mark], at: new Date().toISOString() } });
+  await editRecord(file, (now) => { now[mark] = { text, ...now[mark], at: new Date().toISOString() }; });
 }

@@ -19,7 +19,7 @@ export async function rerunTriageTask(site, key, title, date) {
   item.title = title;
   await writeJSON(source.file, itemFile);
   const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
-  for (const id of open) await resolveQuestion(site, id, `Replaced by the overnight triage of ${date}`);
+  for (const id of open) await resolveQuestion(site, id, `Replaced by the overnight triage of ${date}`, { skipAnswered: true });
   return open;
 }
 

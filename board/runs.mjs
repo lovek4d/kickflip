@@ -53,7 +53,7 @@ import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPl
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
 import { addCall } from './judgment-calls.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
-import { dropPause, dropRerun, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
+import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun } from './build-resume.mjs';
 import { launchLanders } from './land-pass.mjs';
 import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves.mjs';
 import { CALL, handedBackAt, unverifiedCalls } from './land-records.mjs';
@@ -1307,35 +1307,6 @@ async function bumpBlocked(site, key, blockers) {
   return { key, ref: await cardName(site, key), bumped: blockers, line: `bumped: ${key} waits on ${names}, so it stays in Todo, bumped to the top` };
 }
 
-// docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-// A card pause rides on the card's running build record (builder-news.mjs openBuild) as pause {cause, words, at, by?, until?, paused?, phase?}:
-// cause blocked, held, usage or bumped (domain.mjs PAUSE_CLEARS), words what the card reads after "pausing · "
-// ("blocked by #61"), by the card a bump-out made room for, until the reset of the usage limit that stopped the run.
-// The builder's next progress report, call or ask is its stopping point (builderReply): the record reads paused at its
-// phase, and the reply tells it to commit and stop. The board server resumes it once nothing pauses it (server.mjs).
-
-// Asks the card's running build to pause for cause; one already pausing keeps its first cause. → whether it asked
-export async function requestPause(site, key, { cause, words, by, until }) {
-  const open = await openBuild(site, key);
-  if (!open || open.record.pause) return false;
-  await writeJSON(open.file, { ...open.record, pause: { cause, words, at: new Date().toISOString(), ...(by ? { by } : {}), ...(until ? { until } : {}) } });
-  return true;
-}
-
-// Marks the card's pausing build paused at the newest phase its build reported, with the thread line saying so.
-// → its pause, or null when none was asked
-export async function markPaused(site, key) {
-  const open = await openBuild(site, key);
-  const pause = open?.record.pause;
-  if (!pause || pause.paused) return pause ?? null;
-  const at = new Date().toISOString();
-  const phase = (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status' && m.phase && !m.planner && String(m.ts) >= String(open.record.started)).pop()?.phase;
-  const paused = { ...pause, paused: at, ...(phase ? { phase } : {}) };
-  await writeJSON(open.file, { ...open.record, pause: paused });
-  await appendStatus(site, key, 'paused', { words: pause.words });
-  return paused;
-}
-
 // What the board says to the card's own builder or lander after its own command (progress, call, ask, asks --wait): the news
 // waiting for it (takeNews), then, at a stopping point it reached while a pause was asked, the reply that stops it, its
 // record marked paused (markPaused). → its lines, none while neither waits
@@ -1348,8 +1319,9 @@ export async function builderReply(site, key, { dir, agent = 'main' }) {
 
 // News for the card's running build is builder-news.mjs's.
 
-// The orchestrator's builder resume is resume.mjs builderResume; the causes a build resumes for are build-resume.mjs's.
-export { dropPause, landFailed, markRerun, resumable, resumePaused, takeRerun };
+// The orchestrator's builder resume is resume.mjs builderResume; a build's pause and the causes it resumes for are
+// build-resume.mjs's.
+export { dropPause, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun };
 
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // A build the board server started whose agent couldn't launch goes back to Todo: its open main record closes, the card
@@ -1358,7 +1330,7 @@ export async function abandonLaunch(site, key, why) {
   const file = await builderFile(site, key);
   const record = await readRecord(file);
   const now = new Date().toISOString();
-  if (record && !record.done) await writeJSON(file, { ...record, done: now });
+  if (record && !record.done) await editRecord(file, (open) => { open.done ??= now; });
   releaseLaunch(site, key);
   const { source, itemFile, item } = await loadItem(site, key);
   if (item.lane === 'progress') placeIn(item, 'todo', now);
@@ -1371,7 +1343,7 @@ export async function abandonLaunch(site, key, why) {
 export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') {
   const file = await builderFile(site, key, undefined, agent);
   const record = await readRecord(file);
-  if (record && !record.done) await writeJSON(file, { ...record, done: new Date().toISOString() });
+  if (record && !record.done) await editRecord(file, (open) => { open.done ??= new Date().toISOString(); });
   releaseLaunch(site, key, agent);
   await appendStatus(site, key, kind, inputs, { run: kind === 'planner-ended' ? record?.started : undefined });
 }
@@ -1404,9 +1376,9 @@ export async function markStopped(site, key, run) {
   releaseLaunch(site, key, LANDER_AGENT);
   const { source } = await loadItem(site, key);
   const at = new Date().toISOString();
+  const running = (record) => record?.started && !record.done && builds(record);
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
-    const record = await readRecord(file);
-    if (record?.started && !record.done && builds(record)) await writeJSON(file, { ...record, stopped: { run, at } });
+    if (running(await readRecord(file))) await editRecord(file, (record) => { if (running(record)) record.stopped = { run, at }; });
   }
 }
 // The orchestrator's stop of the land a held card's Merge tap started: merge_ready.stopped, read until the next tap.
@@ -1487,14 +1459,15 @@ export function refuseUnforced(model) {
 export async function startHelper(site, key, name, make) {
   const file = await builderFile(site, key, undefined, name);
   const asked = await readRecord(file);
-  if (asked?.kind !== HELPER || asked.started || asked.done) return null;
+  const requested = (record) => record?.kind === HELPER && !record.started && !record.done;
+  if (!requested(asked)) return null;
   const { item } = await loadItem(site, key);
   const pick = builderPick({ card: item });
   const forced = readClaudeModel();
   const model = asked.model ?? (forced !== 'auto' ? forced : pick.model ?? 'opus');
   const tree = asked.writes ? await cardWorktree(site, key) : null;
   if (asked.writes && !tree) fail(`${key} has no worktree for helper ${name} to branch from`);
-  await writeJSON(file, { ...asked, model });
+  if (!await editRecord(file, (record) => requested(record) && Object.assign(record, { model }))) return null;
   const started = await startBuilder(site, key, { agent: name, kind: HELPER, dispatch: 'hub', worktree: tree ? ({ busy }) => make({ repo: tree.repo, base: tree.branch, busy }) : undefined });
   return { key, kind: HELPER, model, agent: name, task: asked.task, writes: asked.writes, worktree: started.worktree };
 }
@@ -1587,6 +1560,7 @@ export async function recordedSession(site, key) {
   return newest ? { id: sessionIdOf(newest.session), worktree: newest.worktree.path, log: newest.session.log ?? null } : null;
 }
 
+/** @param {any} site @param {string} key @param {string} progress @param {{phase?: string, dir?: string, agent?: string, eta?: string, clearEta?: boolean}} f */
 export async function builderProgress(site, key, progress, { phase, dir, agent = 'main', eta, clearEta }) {
   if (eta !== undefined && clearEta) fail('pass --eta or --clear-eta, not both');
   const given = progressLine(site, phase, progress, 'builder progress');
@@ -1594,9 +1568,8 @@ export async function builderProgress(site, key, progress, { phase, dir, agent =
   const record = await readRecord(file);
   if (!record?.started || record.done) fail(`builder progress needs an open builder record on ${key}; run builder start first`);
   const line = forAgent(given, plans(record), 'builder progress');
-  if (eta !== undefined) record.eta = isoTime(eta, '--eta');
-  if (clearEta) delete record.eta;
-  if (eta !== undefined || clearEta) await writeJSON(file, record);
+  const at = eta === undefined ? undefined : isoTime(eta, '--eta');
+  if (at || clearEta) await editRecord(file, (open) => { if (at && !open.done) open.eta = at; else delete open.eta; });
   await statusToThread(site, key, agent, record, line, new Date().toISOString());
   return { file, lines: await builderReply(site, key, { dir, agent }) };
 }
@@ -1725,7 +1698,11 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note, title 
     if (item.land?.state === 'checking') fail('the board is still checking the build; verify it once that passes');
     if (agent === 'main' && excuseChecks(item, unverifiedCalls(record))) await writeJSON(source.file, itemFile);
   }
-  await writeJSON(file, { ...record, verified: { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }), ...(title === undefined ? {} : { title }) } });
+  await editRecord(file, (now) => {
+    // The stamp covers every call made before it, so one recorded since the read above would pass unread.
+    if ((now.calls?.length ?? 0) > (record.calls?.length ?? 0)) fail(`${key}'s builder recorded another judgment call as this ran; read it with builder calls ${key}, then verify them`);
+    now.verified = { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }), ...(title === undefined ? {} : { title }) };
+  });
   if (site && !dir) await settleLand(site, key);
   return file;
 }
@@ -1811,7 +1788,7 @@ export async function recordSummary(site, key, summary, { agent = 'main', next }
   }
   const words = typeof summary === 'string' ? summary.trim() : '';
   if (!words) fail(`builder done ends ${key}'s build: pass --summary "${SUMMARY_HINT}"`);
-  await writeJSON(file, { ...record, summary: words });
+  await editRecord(file, (now) => { now.summary = words; });
 }
 
 // Whether builder done finishes the card is builder-done.mjs finishesCard's.
@@ -1847,16 +1824,20 @@ export async function builderFiles(fileDir, id) {
 /** @param {string} fileDir @param {string} id @param {boolean} cardFinished @param {{handedBack?: string, endHandBack?: boolean, held?: boolean}} [opts] */
 export async function closeBuilders(fileDir, id, cardFinished, { handedBack, endHandBack = false, held = false } = {}) {
   const now = new Date().toISOString();
+  // Makes a record's change on it. → whether it has one
+  const close = (record) => {
+    if (record.done || (!cardFinished && (record.kind === 'install' || (beside(record) && !held)))) {
+      return endHandBack && Boolean(record.handed_back) && delete record.handed_back;
+    }
+    if (held && record.pause) return false;
+    delete record.eta;
+    delete record.handed_back;
+    Object.assign(record, { done: now }, handedBack && { handed_back: handedBack }, held && record.started && { hold_stopped: true });
+    return true;
+  };
   for (const file of await builderFiles(fileDir, id)) {
     const record = await readRecord(file);
-    if (!record) continue;
-    if (record.done || (!cardFinished && (record.kind === 'install' || (beside(record) && !held)))) {
-      if (endHandBack && record.handed_back) { const { handed_back, ...rest } = record; await writeJSON(file, rest); }
-      continue;
-    }
-    if (held && record.pause) continue;
-    const { eta, handed_back, ...rest } = record;
-    await writeJSON(file, { ...rest, done: now, ...(handedBack ? { handed_back: handedBack } : {}), ...(held && record.started ? { hold_stopped: true } : {}) });
+    if (record && close(record)) await editRecord(file, close);
   }
 }
 
@@ -1890,11 +1871,12 @@ export async function removeCardWorktrees(site, key, fileDir, item, { landed, ow
 // brief}, brief a planner's briefs entry (startPlanner) or null, or null when the hold stopped none.
 export async function takeHoldStopped(site, key) {
   const file = await builderFile(site, key);
-  const record = await readRecord(file);
-  if (!record?.hold_stopped) return null;
-  const { hold_stopped, ...rest } = record;
-  await writeJSON(file, rest);
-  return { kind: record.kind ?? null, label: record.label ?? null, brief: record.brief ?? null };
+  if (!(await readRecord(file))?.hold_stopped) return null;
+  return editRecord(file, (record) => {
+    if (!record.hold_stopped) return null;
+    delete record.hold_stopped;
+    return { kind: record.kind ?? null, label: record.label ?? null, brief: record.brief ?? null };
+  });
 }
 
 // Closes an agent's builder record (stop without kill, finish and agent wait reach it from outside). The
@@ -1908,13 +1890,12 @@ export async function takeHoldStopped(site, key) {
 export async function closeRecord(site, key, { dir, agent, startId, note, next, requireNext = false, exited = false }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
-  if (!record || record.done || (startId && record.start_id !== startId)) return file;
-  const { eta, ...rest } = record;
-  const done = new Date().toISOString();
-  const stopped = { ...rest, done, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}) };
+  const closes = (now) => now && !now.done && !(startId && now.start_id !== startId);
+  if (!closes(record)) return file;
+  const end = { done: new Date().toISOString(), ...(note ? { note } : {}), ...(exited ? { exited: true } : {}) };
   const { id } = parseKey(key);
   const fileDir = path.dirname(path.dirname(file));
-  const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? stopped : readRecord(f))));
+  const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? { ...record, ...end } : readRecord(f))));
   const source = dir ? { file: path.join(fileDir, 'wave.json') } : (await loadItem(site, key)).source;
   const itemFile = await readJSON(source.file, null);
   const item = itemFile?.items?.find((it) => it.id === id);
@@ -1925,7 +1906,13 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
   if (requireNext && !beside(record) && item && owesNext(item, records)) {
     fail(`builder done closes ${key}'s last open builder, which leaves it In Progress with no Next; pass --next "<what happens next>", or record a judgment call with builder call ${key} or land`);
   }
-  await writeJSON(file, stopped);
+  const closed = await editRecord(file, (now) => {
+    if (!closes(now)) return false;
+    delete now.eta;
+    Object.assign(now, end);
+    return true;
+  });
+  if (!closed) return file;
   if (site) releaseLaunch(site, key, agent);
   if (next !== undefined) await writeJSON(source.file, itemFile);
   if (site && !dir && ownsBuild(agent ?? 'main') && item?.land?.state === 'fixing') await leaveFix(site, key, item.land);

@@ -10,86 +10,25 @@ import { STAGED_PHASES } from './briefs-due.mjs';
 import { plans, SKILL, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside, runsBeside } from './agent-kinds.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { boardConfig, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
+import { boardConfig, editJSON, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
 import { CONVERSATION, talk } from './lane-of.mjs';
 import { builtCards } from './snapshot.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
 import { hasPR } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, PROTOTYPE_PAGE, VISUAL_PAGE } from './checks.mjs';
+import { checkOptions, checkSuggested } from './question-options.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
 import { leaveNew } from './asks.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
-import { editItem } from './edit-item.mjs';
-import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
-
-// docs/adr/2026-10-29-1639-a-questions-takes-show-inline.md: rows of at most 4 boxes {text, tone?, to?}, `to` naming boxes of the
-// next row, and a diagram always comes with its practice lines.
-const DIAGRAM_TONES = ['quiet', 'info', 'notice', 'danger', 'success'];
-function checkDiagram(o, at) {
-  if ((o.diagram === undefined) !== (o.practice === undefined)) fail(`${at} needs diagram and practice together`);
-  if (o.diagram === undefined) return;
-  const rows = o.diagram;
-  if (!Array.isArray(rows) || !rows.length) fail(`${at}.diagram must be a non-empty array of rows`);
-  rows.forEach((row, r) => {
-    if (!Array.isArray(row) || !row.length || row.length > 4) fail(`${at}.diagram[${r}] must be a row of 1 to 4 boxes`);
-    row.forEach((b, n) => {
-      const box = `${at}.diagram[${r}][${n}]`;
-      onlyKeys(b, ['text', 'tone', 'to'], box);
-      text(b.text, `${box}.text`);
-      optional(b.tone, (v) => (DIAGRAM_TONES.includes(v) ? v : fail(`${box}.tone takes ${DIAGRAM_TONES.join(', ')}`)));
-      optional(b.to, (v) => (Array.isArray(v) && r + 1 < rows.length && v.every((t) => Number.isInteger(t) && t >= 0 && t < rows[r + 1].length)
-        ? v : fail(`${box}.to must list boxes of the next row by index`)));
-    });
-  });
-  if (!Array.isArray(o.practice) || !o.practice.length) fail(`${at}.practice must be a non-empty array of lines`);
-  o.practice.forEach((l, n) => text(l, `${at}.practice[${n}]`));
-}
-
-// An option label made only of short codes, such as "L4 and L1", means nothing unless its detail says what they are.
-const CODES_ONLY = /^[A-Z]\d+( and [A-Z]\d+)*$/;
-function checkOptions(options, name) {
-  if (!Array.isArray(options) || !options.length) fail(`${name}.options must be a non-empty array`);
-  const ids = new Set();
-  options.forEach((o, i) => {
-    const at = `${name}.options[${i}]`;
-    onlyKeys(o, ['id', 'label', 'recommended', 'existing', 'detail', 'diagram', 'practice'], at);
-    checkDiagram(o, at);
-    if (ids.has(text(o.id, `${at}.id`))) fail(`${name} has two options with id "${o.id}"`);
-    ids.add(o.id);
-    if (text(o.label, `${at}.label`).startsWith(`${o.id}. `)) fail(`${at}.label starts with "${o.id}. ", but the page adds the option letter itself`);
-    optional(o.recommended, (v) => bool(v, `${at}.recommended`));
-    optional(o.existing, (v) => bool(v, `${at}.existing`));
-    optional(o.detail, (v) => (typeof v === 'string' ? v : fail(`${at}.detail must be text`)));
-    if (CODES_ONLY.test(o.label.trim()) && !o.detail?.trim()) fail(`${at}.label "${o.label}" is only codes with no detail; a question stands alone, so say what each one is in the label or the detail`);
-  });
-  if (options.filter((o) => o.recommended).length > 1) fail(`${name} recommends more than one option`);
-  if (options.filter((o) => o.existing).length > 1) fail(`${name} marks more than one option existing`);
-}
-
-// docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md
-// The option the overnight triage is confident the owner already chose, from their answer on an earlier card: the
-// task's ref and the answer as they gave it. With a reason, the option is preselected for that reason alone, such as
-// onboarding's for a script the repo already has (docs/adr/2026-11-23-1730-onboarding-asks-per-script-and-files-a-task-for-each.md).
-function checkSuggested(s, options, at) {
-  onlyKeys(s, ['option', 'task', 'answer', 'reason'], at);
-  if (!options.some((o) => o.id === text(s.option, `${at}.option`))) fail(`${at}.option names no option "${s.option}"`);
-  if (s.reason === undefined) {
-    text(s.task, `${at}.task`);
-    text(s.answer, `${at}.answer`);
-  } else {
-    text(s.reason, `${at}.reason`);
-    optional(s.task, (v) => text(v, `${at}.task`));
-    optional(s.answer, (v) => text(v, `${at}.answer`));
-  }
-}
+import { editItem, editOwner, editRecord } from './edit-item.mjs';
+import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItem, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
 // A prototype is a topic recorded here, served as prototype-<topic>.html from one template (board/public/prototype.html,
 // board/server.mjs), whose takes are the site's public/prototypes/<topic>/<KEY>.js (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md).
-// Each record's id is its topic, so a merging write of the file (writeJSON, merge3) would merge it per record.
-// (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md)
+// Each record's id is its topic (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md).
 const prototypesFile = (site) => path.join(site, 'data', 'prototypes.json');
 export const takeFile = (site, topic, key) => path.join(site, 'public', 'prototypes', topic, `${key}.js`);
 export async function readPrototypes(site) {
@@ -111,12 +50,8 @@ export async function pageServed(site, link, name) {
     fail(`${name} names ${page}, which the board does not serve: no recorded prototype ${topic} and no file at ${file}`);
   }
 }
-// change(list) → the new list, run under the file's lock on the records the file holds now, so what it checks of them
-// still holds when it writes: the sub-agents of one prototype round record their topics at once.
-const changePrototypes = (site, change) => withFileLock(prototypesFile(site), async () => {
-  const list = await change(await readPrototypes(site));
-  await replace(prototypesFile(site), JSON.stringify({ prototypes: list }, null, 2) + '\n');
-});
+// One edit of the records: change(list) → the new list. The sub-agents of one prototype round record their topics at once.
+const changePrototypes = (site, change) => editJSON(prototypesFile(site), async (file) => { file.prototypes = await change(file.prototypes ?? []); });
 const prototypeTopic = (v) => (typeof v === 'string' && /^[a-z0-9-]+$/.test(v) ? v : fail(`a prototype topic uses only a-z, 0-9 and "-", not "${v}"`));
 function prototypeTake(spec) {
   const m = /^([^:]*):(.*)$/s.exec(spec);
@@ -127,6 +62,7 @@ function prototypeTake(spec) {
 }
 const pageTopic = (url) => /^prototype-(.+)\.html$/.exec(path.posix.basename(String(url || '').split(/[?#]/)[0]))?.[1];
 
+/** @param {any} site @param {{topic: string, title: string, card?: string, takes?: string[]}} record */
 export async function addPrototype(site, { topic, title, card, takes = [] }) {
   needSite(site);
   prototypeTopic(topic);
@@ -156,12 +92,13 @@ export async function listPrototypes(site) {
 // The take files stay, so a topic recorded again keeps them.
 export async function removePrototype(site, topic) {
   needSite(site);
-  const list = await readPrototypes(site);
-  if (!list.some((p) => p.topic === topic)) fail(`no prototype "${topic}" is recorded`);
-  const owner = await readOwner(site, { items: [] });
-  const open = (owner.items || []).filter((q) => !q.resolved && pageTopic(q.url) === topic).map((q) => q.id);
-  if (open.length) fail(`prototype ${topic} backs open question ${open.join(', ')}; resolve ${open.length === 1 ? 'it' : 'them'} first`);
-  await changePrototypes(site, (now) => now.filter((p) => p.topic !== topic));
+  await changePrototypes(site, async (list) => {
+    if (!list.some((p) => p.topic === topic)) fail(`no prototype "${topic}" is recorded`);
+    const { items = [] } = await readOwner(site, { items: [] });
+    const open = items.filter((q) => !q.resolved && pageTopic(q.url) === topic).map((q) => q.id);
+    if (open.length) fail(`prototype ${topic} backs open question ${open.join(', ')}; resolve ${open.length === 1 ? 'it' : 'them'} first`);
+    return list.filter((p) => p.topic !== topic);
+  });
   return prototypesFile(site);
 }
 
@@ -189,9 +126,9 @@ async function checkPrototype(site, q, name) {
 // runs for each recorded prototype the questions link, and throws to refuse them, so a prototype question posts only
 // once every take renders (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
 export async function addQuestions(site, input, renderCheck = async () => {}) {
-  const { owner, items, questions } = await checkQuestions(site, input, renderCheck);
+  const questions = await checkQuestions(site, input, renderCheck);
   // asked_by is the actor adding the question (actor.mjs), never a field of the question's JSON (checkQuestions refuses one).
-  return publishQuestions(site, owner, items, questions.map((q) => ({ ...q, asked_by: actorNow() })));
+  return publishQuestions(site, questions.map((q) => ({ ...q, asked_by: actorNow() })));
 }
 
 // A question about something the card's visual or prototype shows links that page, so its context names no page the
@@ -211,13 +148,12 @@ async function checkPageLinked(site, q, name) {
   }
 }
 
-// Refuses a question file addQuestions would refuse, and writes nothing. → what addQuestions then reads.
+// Refuses a question file addQuestions would refuse, and writes nothing. → its questions
 export async function checkQuestions(site, input, renderCheck = async () => {}) {
   needSite(site);
   const questions = Array.isArray(input) ? input : [input];
   if (!questions.length) fail('the question file is empty');
-  const owner = await readOwner(site, { topics: [], items: [] });
-  const items = owner.items || [];
+  const items = (await readOwner(site, { items: [] })).items || [];
   const taken = new Set(items.map((q) => q.id));
   for (const [i, q] of questions.entries()) {
     const name = `question ${q?.id ?? i + 1}`;
@@ -251,21 +187,28 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     await checkPrototype(site, q, name);
     if (!q.url) await checkPageLinked(site, q, name);
     if (q.ask !== undefined) await checkAskQuestion(site, q, name);
-    optional(q.round_of, (id) => {
-      const from = items.find((x) => x.id === id);
-      if (!from) fail(`${name}.round_of names no question "${id}" in owner.json`);
-      if (from.topic !== q.topic) fail(`${name}.round_of names ${id} on topic ${from.topic}; a round stays on its question's topic, ${q.topic}`);
-      if (!pageTopic(q.url)) fail(`${name}.round_of needs a url on a recorded prototype, prototype-<topic>.html?q=${q.id}`);
-    });
-    optional(q.reask_of, (id) => {
-      const from = items.find((x) => x.id === id);
-      if (!from) fail(`${name}.reask_of names no question "${id}" in owner.json`);
-      if (from.topic !== q.topic) fail(`${name}.reask_of names ${id} on topic ${from.topic}; a re-ask stays on its question's topic, ${q.topic}`);
-      if (!from.resolved) fail(`${name}.reask_of names ${id}, which is not resolved; only a resolved question is asked again`);
-    });
+    checkFollows(items, q, name);
   }
   for (const topic of new Set(questions.map((q) => pageTopic(q.url)).filter(Boolean))) await renderCheck(site, topic);
-  return { questions, owner, items };
+  return questions;
+}
+// Refuses a question whose id one of items, the board's questions, already has.
+function checkIds(items, questions) {
+  for (const { id } of questions) if (items.some((q) => q.id === id)) fail(`question id "${id}" is already used`);
+}
+// Refuses a round or a re-ask of a question that items, the board's questions, don't hold as it needs.
+function checkFollows(items, q, name) {
+  const followed = (field, id, what) => {
+    const from = items.find((x) => x.id === id) || fail(`${name}.${field} names no question "${id}" in owner.json`);
+    return from.topic === q.topic ? from : fail(`${name}.${field} names ${id} on topic ${from.topic}; a ${what} stays on its question's topic, ${q.topic}`);
+  };
+  optional(q.round_of, (id) => {
+    followed('round_of', id, 'round');
+    if (!pageTopic(q.url)) fail(`${name}.round_of needs a url on a recorded prototype, prototype-<topic>.html?q=${q.id}`);
+  });
+  optional(q.reask_of, (id) => {
+    if (!followed('reask_of', id, 're-ask').resolved) fail(`${name}.reask_of names ${id}, which is not resolved; only a resolved question is asked again`);
+  });
 }
 
 // The orchestrator settles an open question the board already answers, naming where the answer lives (a task, a commit
@@ -277,53 +220,64 @@ export async function settleQuestion(site, id, note, answeredBy) {
   needSite(site);
   const said = text(note, '--note');
   const where = text(answeredBy, '--answered-by');
-  const owner = await readOwner(site, { topics: [], items: [] });
-  const q = (owner.items || []).find((x) => x.id === id && x.topic?.startsWith('item:'));
-  if (!q) fail(`no question "${id}" on a task; question settle takes a task's open question, or a staged task's answered one`);
+  const toSettle = (asked) => asked.find((x) => x.id === id && x.topic?.startsWith('item:')) || fail(`no question "${id}" on a task; question settle takes a task's open question, or a staged task's answered one`);
+  const before = toSettle((await topicQuestionsAll(site)).asked);
+  const q = await editOwner(site, async (owner) => {
+    const at = new Date().toISOString();
+    const now = toSettle(await askedOf(site, owner));
+    refuseAnswered(now, before);
+    if (!now.resolved && now.prototype_gate) fail(`${id} is the task's prototype question, which is the owner's`);
+    if (now.resolved) {
+      const { file, id: card } = parseKey(now.topic.slice('item:'.length));
+      // Never loadItem here: it would bring an archived card's questions back into the file this edit holds.
+      if ((await loadItemFile(site, file)).itemFile.items.find((it) => it.id === card)?.phase !== 'staging') fail(`${file}/${card} isn't staged, so its question ${id} stays answered as it is`);
+    }
+    setResolved(owner, [id], `Settled by the orchestrator, answered in ${where}: ${said}`, at);
+    return now;
+  });
   const key = q.topic.slice('item:'.length);
-  if (!q.resolved && q.prototype_gate) fail(`${id} is the task's prototype question, which is the owner's`);
-  if (q.resolved && (await loadItem(site, key)).item.phase !== 'staging') fail(`${key} isn't staged, so its question ${id} stays answered as it is`);
-  setResolved(owner, [id], `Settled by the orchestrator, answered in ${where}: ${said}`);
-  await writeJSON(ownerFile(site), owner);
   await appendNotes(site, key, `Answers (orchestrator, ${noteStamp()})`, `- ${id} (${q.question}): settled by the orchestrator, answered in ${where}. "${said}"`);
   await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   return ownerFile(site);
 }
 
-// Posts questions, checked, to owner.json with one write, and a questions-added line on each card they are on. → {file, lines}
-export async function publishQuestions(site, owner, items, questions) {
-  // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
-  const { answers, requests } = await ownerEvents(site);
-  const at = new Date().toISOString();
+// Posts questions, checked, to owner.json in one edit, which checks again what of them its questions decide, and a
+// questions-added line on each card they are on. → {file, lines}
+export async function publishQuestions(site, questions) {
   const replaced = [];
   const resolved = [];
-  // docs/adr/2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md
-  for (const q of questions.filter((x) => x.round_of)) {
-    q.round = roundOf(items.find((x) => x.id === q.round_of)) + 1;
-    setResolved(owner, [q.round_of], `Followed by prototype round ${q.round}`, at);
-    resolved.push(q.round_of);
-  }
-  // A re-ask resolves its question again, which ends the owner's pending reask-request.
-  for (const q of questions.filter((x) => x.reask_of)) {
-    setResolved(owner, [q.reask_of], `Asked again as ${q.id}`, at);
-    resolved.push(q.reask_of);
-  }
-  for (const q of questions) {
-    const topic = pageTopic(q.url);
-    const views = items.filter((old) => old.topic === q.topic).map((old) => ownerQuestion(old, answers, requests));
-    const followed = q.topic.startsWith('item:') ? answeredOnClaude(views) : [];
-    for (const old of views) {
-      if (followed.includes(old.id)) {
-        setResolved(owner, [old.id], `Followed by ${q.id}`, at);
-        resolved.push(old.id);
-      } else if (!old.resolved && topic && pageTopic(old.url) === topic) {
-        setResolved(owner, [old.id], `Replaced by ${q.id}`, at);
-        replaced.push(old.id);
+  await editOwner(site, async (owner) => {
+    const at = new Date().toISOString();
+    checkIds(owner.items, questions);
+    for (const q of questions) checkFollows(owner.items, q, `question ${q.id}`);
+    // docs/adr/2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md
+    for (const q of questions.filter((x) => x.round_of)) {
+      q.round = roundOf(owner.items.find((x) => x.id === q.round_of)) + 1;
+      setResolved(owner, [q.round_of], `Followed by prototype round ${q.round}`, at);
+      resolved.push(q.round_of);
+    }
+    // A re-ask resolves its question again, which ends the owner's pending reask-request.
+    for (const q of questions.filter((x) => x.reask_of)) {
+      setResolved(owner, [q.reask_of], `Asked again as ${q.id}`, at);
+      resolved.push(q.reask_of);
+    }
+    for (const q of questions) {
+      const topic = pageTopic(q.url);
+      // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
+      const views = (await askedOf(site, owner)).filter((old) => old.topic === q.topic);
+      const followed = q.topic.startsWith('item:') ? answeredOnClaude(views) : [];
+      for (const old of views) {
+        if (followed.includes(old.id)) {
+          setResolved(owner, [old.id], `Followed by ${q.id}`, at);
+          resolved.push(old.id);
+        } else if (!old.resolved && topic && pageTopic(old.url) === topic) {
+          setResolved(owner, [old.id], `Replaced by ${q.id}`, at);
+          replaced.push(old.id);
+        }
       }
     }
-  }
-  const written = { ...owner, topics: owner.topics || [], items: [...items, ...questions.map((q) => ({ ...q, asked_at: at }))] };
-  await writeJSON(ownerFile(site), written);
+    owner.items.push(...questions.map((q) => ({ ...q, asked_at: at })));
+  });
   // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
   for (const key of new Set(questions.map((q) => cardOfTopic(q.topic)).filter(Boolean))) {
     const ids = questions.filter((q) => cardOfTopic(q.topic) === key).map((q) => q.id);
@@ -369,10 +323,8 @@ async function keepGate(site, key, flag, choice, note) {
 // closes does. → whether one resolved.
 async function resolveGate(site, key, kind, note) {
   const ofKind = (q) => Object.keys(GATES).some((f) => q[f] && GATES[f].kind === kind);
-  const { owner, asked } = await cardQuestions(site, key);
-  const open = asked.filter((q) => ofKind(q) && q.state === 'open').map((q) => q.id);
-  if (open.length) await markResolved(site, owner, open, note);
-  return open.length > 0;
+  const closed = await resolveAsked(site, (asked) => asked.filter((q) => q.topic === `item:${key}` && ofKind(q) && q.state === 'open').map((q) => q.id), note);
+  return closed.length > 0;
 }
 
 // docs/adr/2026-11-06-0130-every-grill-ends-with-a-prototype-question-the-board-acts-on.md,
@@ -389,7 +341,7 @@ export async function settleAnswers(site, answers) {
     const flag = Object.keys(GATES).find((f) => q?.[f]);
     if (!flag || !(a.choice in GATES[flag].keeps)) continue;
     const said = `Prototype round: ${a.choice}. The board moves the task on once every question is answered.`;
-    await markResolved(site, await readOwner(site, { topics: [], items: [] }), [q.id], said);
+    await resolveAsked(site, () => [q.id], said);
     const key = q.topic.slice(5);
     const card = await loadItem(site, key).catch(() => null);
     if (!card) continue;
@@ -658,20 +610,18 @@ async function endPlanners(site, key) {
   const { source, item } = await loadItem(site, key);
   const now = new Date().toISOString();
   const stopped = [];
+  const toEnd = (record) => record?.started && !record.done && plans(record) && record.kind !== SKILL;
   for (const file of await builderFiles(source.dir, item.id)) {
-    const record = await readJSON(file, null);
-    if (!record?.started || record.done || !plans(record) || record.kind === SKILL) continue;
-    await writeJSON(file, { ...record, done: now, note: 'Stopped by your Start tap' });
-    stopped.push({ pid: record.session?.pid ?? null, at: record.session?.at ?? null });
+    if (!toEnd(await readJSON(file, null))) continue;
+    await editRecord(file, (record) => {
+      if (!toEnd(record)) return;
+      Object.assign(record, { done: now, note: 'Stopped by your Start tap' });
+      stopped.push({ pid: record.session?.pid ?? null, at: record.session?.at ?? null });
+    });
   }
-  const { owner, asked } = await cardQuestions(site, key);
-  const unresolved = asked.filter((q) => q.state !== 'resolved').map((q) => q.id);
-  if (unresolved.length) await markResolved(site, owner, unresolved, 'Skipped: you tapped Start', { resolved_as: RESOLVED_AS.implement });
+  await resolveAsked(site, (asked) => asked.filter((q) => q.topic === `item:${key}` && q.state !== 'resolved').map((q) => q.id), 'Skipped: you tapped Start', { resolved_as: RESOLVED_AS.implement });
   // A note's unpicked round is resolved already: mark it moot.
-  if (await unpickedPrototype(site, key)) {
-    for (const q of owner.items) if (q.topic === `item:${key}`) q.moot_at = now;
-    await writeJSON(ownerFile(site), owner);
-  }
+  if (await unpickedPrototype(site, key)) await editOwner(site, (owner) => { for (const q of owner.items) if (q.topic === `item:${key}`) q.moot_at = now; });
   await editItem(site, key, (card) => { if (card.briefs) card.briefs = card.briefs.filter((b) => b.kind === SKILL); });
   return stopped;
 }
@@ -849,67 +799,93 @@ function answeredOnClaude(views) {
 }
 
 // The board acts on stored, {resolved_as: one of RESOLVED_AS, filed: a task's key}, never on note.
-function setResolved(owner, ids, note, at = new Date().toISOString(), stored = {}) {
+function setResolved(owner, ids, note, at, stored = {}) {
   for (const q of owner.items || []) if (ids.includes(q.id)) Object.assign(q, { resolved: note, resolved_as: undefined, filed: undefined, resolved_at: at, resolved_by: actorNow() }, stored);
 }
 
-async function markResolved(site, owner, ids, note, stored) {
-  setResolved(owner, ids, note, undefined, stored);
-  await writeJSON(ownerFile(site), owner);
-  return ownerFile(site);
+// Resolves, with note, the questions whose ids pick(asked) names, asked being the board's questions as they stand in the
+// edit. Resolved at a time from before their answers are read, so an answer that comes after reads as a new one
+// (domain.mjs ownerQuestion). None picked saves nothing. → the ids
+async function resolveAsked(site, pick, note, stored) {
+  if (!pick((await topicQuestionsAll(site)).asked).length) return [];
+  return editOwner(site, async (owner) => {
+    const at = new Date().toISOString();
+    const ids = pick(await askedOf(site, owner));
+    setResolved(owner, ids, note, at, stored);
+    return ids;
+  });
+}
+// Refuses to close q, as it reads in the edit, over an answer that came since before was read.
+function refuseAnswered(q, before) {
+  if (q.answers.length > before.answers.length) fail(`${q.id} was answered as this ran, so it stays as it is; read the answer first`);
 }
 
 // waitsOn (close | implement) also puts the note in the card's thread and marks the card waiting on that tap, marked first
 // (docs/adr/2026-11-13-2030-question-resolve-takes-close-so-implement-never-flashes.md). shown: the thread has its line.
-/** @param {any} site @param {string} id @param {any} note @param {{waitsOn?: any, overAnswered?: boolean, shown?: boolean, filed?: string}} [f] */
-export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, shown, filed } = {}) {
+// An answer that comes meanwhile is kept: the close is refused, or with skipAnswered left undone.
+/** @param {any} site @param {string} id @param {any} note @param {{waitsOn?: any, overAnswered?: boolean, shown?: boolean, filed?: string, skipAnswered?: boolean}} [f] */
+export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, shown, filed, skipAnswered } = {}) {
   needSite(site);
-  const owner = await readOwner(site, { topics: [], items: [] });
-  const q = (owner.items || []).find((x) => x.id === id);
-  if (!q) fail(`no question "${id}" in owner.json`);
-  const { answers, requests } = await ownerEvents(site);
-  const view = ownerQuestion(q, answers, requests);
-  // A question Send already resolved still takes --close, --implement and arch file's filing.
-  if (view.state === 'resolved' && !((waitsOn || overAnswered) && q.resolved_as === RESOLVED_AS.sent)) return ownerFile(site);
-  // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
-  if (view.state === 'requested' && view.request.kind === 'grill-more') fail(`${id} waits on the grill the owner sent it to; the grill's next question add resolves it`);
-  if (view.state === 'requested') fail(`${id} waits on the prototype the owner asked for; question add with round_of ${id} resolves it`);
+  // The question while it is still to close, or null once it is resolved.
+  const toClose = (asked) => {
+    const q = asked.find((x) => x.id === id) || fail(`no question "${id}" in owner.json`);
+    // A question Send already resolved still takes --close, --implement and arch file's filing.
+    if (q.state === 'resolved' && !((waitsOn || overAnswered) && q.resolved_as === RESOLVED_AS.sent)) return null;
+    // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
+    if (q.state === 'requested' && q.request.kind === 'grill-more') fail(`${id} waits on the grill the owner sent it to; the grill's next question add resolves it`);
+    if (q.state === 'requested') fail(`${id} waits on the prototype the owner asked for; question add with round_of ${id} resolves it`);
+    return q;
+  };
+  const q = toClose((await topicQuestionsAll(site)).asked);
+  if (!q) return ownerFile(site);
   const said = waitsOn ? messageText(note) : text(note, '--note');
   const key = cardOfTopic(q.topic);
   if (waitsOn && !key) fail(`${id} is not a card's question (topic ${q.topic}), so there is no card to mark waiting on ${waitsOn}`);
-  // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
-  const moot = Boolean(pageTopic(q.url)) && !roundSettled(owner, q, answers);
-  if (moot) q.moot_at = new Date().toISOString();
-  if (waitsOn) await markWaiting(site, key, waitsOn);
-  const file = await markResolved(site, owner, [id], said, { filed });
+  // An archived card comes back with its questions before their file is locked, so marking it below never waits on that.
+  if (waitsOn) await loadItem(site, key);
+  const closed = await editOwner(site, async (owner) => {
+    const at = new Date().toISOString();
+    const asked = await askedOf(site, owner);
+    const now = toClose(asked);
+    if (!now || (skipAnswered && now.answers.length > q.answers.length)) return null;
+    if (!overAnswered) refuseAnswered(now, q);
+    // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
+    const moot = Boolean(pageTopic(now.url)) && !roundSettled(asked, now);
+    if (waitsOn) await markWaiting(site, key, waitsOn);
+    setResolved(owner, [id], said, at, { filed, ...(moot ? { moot_at: at } : {}) });
+    return { moot };
+  });
+  if (!closed) return ownerFile(site);
   if (waitsOn) await appendMessage(site, key, { text: said });
   else if (key && !shown) await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   await clearWaitedNext(site, q.topic);
   // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question closed here counts as
   // answered: a grilling card with none left open moves on, as does a prototyping one whose round is moot.
   const phase = key && (await loadItem(site, key).catch(() => null))?.item.phase;
-  const moved = phase === 'grilling' || (moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
+  const moved = phase === 'grilling' || (closed.moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
   // The mark holds the phase it was set in, so a card that moved on is marked again: a Start only where it is owed.
   if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
-  return file;
+  return ownerFile(site);
 }
 
 // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
 // The owner's request of kind sent from a question, data its event's {question, note?, choice?}, settles that question as
 // the orchestrator's close does (resolveQuestion), noted with the request, the pick and the note. A question the
 // board no longer holds, or one a prototype or the grill already holds, is left as it is.
+/** @param {any} site @param {string} kind @param {{question: any, note?: any, choice?: any}} data */
 export async function settleRequested(site, kind, { question, note, choice }) {
   const { asked } = await topicQuestionsAll(site);
   const q = asked.find((x) => x.id === String(question));
   if (!q || q.state === 'requested') return;
   const picked = q.options.find((o) => o.id === choice);
-  await resolveQuestion(site, q.id, [ACTION_LABELS[kind], picked && `${picked.id}. ${picked.label}`, String(note || '').trim()].filter(Boolean).join(' · '), { shown: true });
+  await resolveQuestion(site, q.id, [ACTION_LABELS[kind], picked && `${picked.id}. ${picked.label}`, String(note || '').trim()].filter(Boolean).join(' · '), { shown: true, skipAnswered: true });
 }
 
 // docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md
 // The triage's merge of questions that ask one thing. ids are open questions, the first the one that stays: it moves
 // onto card `to` (topic item:<to>). The others resolve "Duplicate of <to's ref>'s question <first>". Each card in
-// `block`, in order, is then blocked by the one before it (the first by `to`) and related to `to`.
+// `block`, in order, is blocked by the one before it (the first by `to`) and related to `to`, before the questions move:
+// one answered meanwhile then moves none of them.
 export async function moveQuestions(site, ids, to, block = []) {
   needSite(site);
   const [kept, ...others] = [...new Set(ids)];
@@ -918,22 +894,25 @@ export async function moveQuestions(site, ids, to, block = []) {
   const chain = [to, ...block];
   if (new Set(chain).size !== chain.length) fail('question move names a task twice');
   for (const key of block) await loadItem(site, key);
-  const owner = await readOwner(site, { topics: [], items: [] });
-  const { answers, requests } = await ownerEvents(site);
-  for (const id of [kept, ...others]) {
-    const q = (owner.items || []).find((x) => x.id === id) || fail(`no question "${id}" in owner.json`);
-    const { state } = ownerQuestion(q, answers, requests);
-    if (state !== 'open') fail(`${id} is ${state}; question move takes open questions`);
-  }
+  const refuseUnopen = (asked) => {
+    for (const id of [kept, ...others]) {
+      const { state } = asked.find((x) => x.id === id) || fail(`no question "${id}" in owner.json`);
+      if (state !== 'open') fail(`${id} is ${state}; question move takes open questions`);
+    }
+  };
+  refuseUnopen((await topicQuestionsAll(site)).asked);
   for (const [i, key] of block.entries()) {
     const { item } = await loadItem(site, key);
     const deps = [...(item.deps || []), chain[i]].join(',');
     await setItem(site, key, { deps, relate: to });
   }
   const ref = await cardName(site, to);
-  Object.assign(owner.items.find((x) => x.id === kept), { topic: `item:${to}` });
-  setResolved(owner, others, `Duplicate of ${ref}'s question ${kept}`);
-  await writeJSON(ownerFile(site), owner);
+  await editOwner(site, async (owner) => {
+    const at = new Date().toISOString();
+    refuseUnopen(await askedOf(site, owner));
+    owner.items.find((x) => x.id === kept).topic = `item:${to}`;
+    setResolved(owner, others, `Duplicate of ${ref}'s question ${kept}`, at);
+  });
   return ownerFile(site);
 }
 
@@ -941,29 +920,20 @@ export async function moveQuestions(site, ids, to, block = []) {
 // Each owner answer with a note and no take resolves its question, noting "Answered with a note", in one write.
 export async function resolveNoteAnswers(site, answers) {
   const ids = answers.filter(({ choice, note }) => !choice && String(note || '').trim()).map((a) => a.id);
-  const owner = ids.length ? await readOwner(site, { topics: [], items: [] }) : null;
-  if (!owner?.items?.some((q) => ids.includes(q.id))) return;
-  setResolved(owner, ids, 'Answered with a note');
-  await writeJSON(ownerFile(site), owner);
+  await resolveAsked(site, (asked) => asked.filter((q) => ids.includes(q.id)).map((q) => q.id), 'Answered with a note');
 }
 
 // docs/adr/2026-11-15-1200-an-answered-question-folds-on-send.md
 // Each owner answer to a card's question that Send leaves unresolved (a gate's is resolved by settleAnswers) resolves
 // its question as sent, so it folds at once; the orchestrator's answer wait ends at its next thread line.
 export async function resolveSentAnswers(site, answers) {
-  const { owner, asked } = await topicQuestionsAll(site);
   const sent = new Set(answers.map((a) => String(a.id)));
-  const ids = asked.filter((q) => sent.has(q.id) && q.state === 'answered' && cardOfTopic(q.topic) && !Object.keys(GATES).some((f) => q[f])).map((q) => q.id);
-  if (ids.length) await markResolved(site, owner, ids, 'Answered', { resolved_as: RESOLVED_AS.sent });
+  await resolveAsked(site, (asked) => asked.filter((q) => sent.has(q.id) && q.state === 'answered' && cardOfTopic(q.topic) && !Object.keys(GATES).some((f) => q[f])).map((q) => q.id), 'Answered', { resolved_as: RESOLVED_AS.sent });
 }
 
 // docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
 // Whether an answer settles q's round.
-function roundSettled(owner, q, answers) {
-  const n = roundOf(q);
-  const round = owner.items.filter((x) => x.topic === q.topic && roundOf(x) === n).map((x) => ownerQuestion(x, answers));
-  return Boolean(roundSettledBy(round, n));
-}
+const roundSettled = (asked, q) => Boolean(roundSettledBy(asked.filter((x) => x.topic === q.topic), roundOf(q)));
 
 // The owner's answers, each with whether it has a reply, and prototype requests, from the event log: what
 // domain.mjs ownerQuestion reads a question's state from. → {answers, requests}
@@ -989,26 +959,19 @@ export async function handedOver(site, answers) {
   const waiting = asked.find((q) => q.state === 'requested' && answers.some((a) => String(a.id) === q.id));
   return waiting ? `${waiting.id} waits on the ${waiting.request.kind === 'grill-more' ? 'grill' : 'prototype'} the owner asked for; its next round resolves it.` : null;
 }
-export async function topicQuestionsAll(site) {
-  const owner = await readOwner(site, { topics: [], items: [] });
+// owner's questions as the owner's events read them now.
+async function askedOf(site, owner) {
   const { answers, requests } = await ownerEvents(site);
-  return { owner, asked: (owner.items || []).map((q) => ownerQuestion(q, answers, requests)) };
+  return (owner.items || []).map((q) => ownerQuestion(q, answers, requests));
 }
-
-export async function topicQuestions(site, topic) {
-  const owner = await readOwner(site, { topics: [], items: [] });
-  const { answers, requests } = await ownerEvents(site);
-  const asked = (owner.items || []).filter((q) => q.topic === topic).map((q) => ownerQuestion(q, answers, requests));
-  return { owner, asked };
-}
+export const topicQuestionsAll = async (site) => ({ asked: await askedOf(site, await readOwner(site, { items: [] })) });
+export const topicQuestions = async (site, topic) => ({ asked: (await topicQuestionsAll(site)).asked.filter((q) => q.topic === topic) });
 export const cardQuestions = (site, key) => topicQuestions(site, `item:${key}`);
 
 export const resolveAnswered = (site, key, note) => resolveAnsweredOn(site, `item:${key}`, note);
 export async function resolveAnsweredOn(site, topic, note) {
   if (!site) return [];
-  const { owner, asked } = await topicQuestions(site, topic);
-  const ids = answeredOnClaude(asked);
-  if (ids.length) await markResolved(site, owner, ids, note);
+  const ids = await resolveAsked(site, (asked) => answeredOnClaude(asked.filter((q) => q.topic === topic)), note);
   await clearWaitedNext(site, topic);
   return ids.map((id) => `resolved: ${id}`);
 }
@@ -1055,14 +1018,11 @@ export async function refuseCloseWhileAsking(site, key) {
 // `by`, unless force. → resolve(): writes the resolutions and returns `resolved: <id>` lines. Changes nothing itself.
 export async function closeQuestions(site, key, by, force) {
   if (!site) return async () => [];
-  const { owner, asked } = await cardQuestions(site, key);
-  const open = asked.filter((q) => q.state === 'open').map((q) => q.id);
+  const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
   if (open.length && !force) fail(`${by}: ${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')} with no answer yet; the owner's Done resolves ${open.length === 1 ? 'it' : 'them'} with the task`);
-  const ids = asked.filter((q) => q.state !== 'resolved').map((q) => q.id);
-  return async () => {
-    if (ids.length) await markResolved(site, owner, ids, 'Closed with the task');
-    return ids.map((id) => `resolved: ${id}`);
-  };
+  // One asked since the check above stays open, unless force.
+  const toClose = (q) => q.topic === `item:${key}` && q.state !== 'resolved' && (force || q.state !== 'open');
+  return async () => (await resolveAsked(site, (asked) => asked.filter(toClose).map((q) => q.id), 'Closed with the task')).map((id) => `resolved: ${id}`);
 }
 
 // Refuses what `item set <key> --status done --text <said>` (with ownerStep and check, land's --owner-step and --check)
@@ -1078,9 +1038,7 @@ export async function checkClose(site, key, said, ownerStep, check) {
 // docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
 // The card's noTakePicked, from owner.json and the owner's answers. → {id, note}, or null.
 export async function unpickedPrototype(site, key) {
-  const owner = await readOwner(site, { items: [] });
-  const { answers, requests } = await ownerEvents(site);
-  return noTakePicked((owner.items || []).map((q) => ownerQuestion(q, answers, requests)), key);
+  return noTakePicked((await topicQuestionsAll(site)).asked, key);
 }
 export const clip = (s) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
 

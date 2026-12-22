@@ -29,7 +29,7 @@ A caller holds no lock, read mark or merge rule. The rules it keeps:
 
 **`writeJSON` is going.** It stays for the callers not moved yet, with three of the four losses closed: it throws on a value with no mark, `readJSON` marks an object fallback, and a write moves the value's mark on to what it saved. The fourth, a decision made on an old read, ends only as each caller becomes an edit. `shared/write-ceilings.json` holds each file's count of `writeJSON` calls to a ceiling that only drops. With the last call go `writeJSON`, its `check`, the mark and merge3.
 
-On edits now: data/ask-links.json, data/acted-on.json, data/handshake.json (the hub's ping included), a run's session on its record, and the session permissions.
+On edits now: data/ask-links.json, data/acted-on.json, data/handshake.json (the hub's ping included), the board's questions and the runs' records ([a question closes only on the answers it has as it is saved](2026-12-22-1416-a-question-closes-only-on-the-answers-it-has-as-it-is-saved.md)), the prototype records, and the session permissions.
 
 ## Corrected
 

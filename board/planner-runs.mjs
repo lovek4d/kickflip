@@ -8,7 +8,8 @@ import { appendStatus, cardName, loadItem, parseKey, readThreadLog, shownCard, t
 import { ANSWER, beside, besideAgent, plans, PLANNER_PHASE, RESEARCH, REVIEWER, SKILL, VISUAL } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { orchestratorDid } from './domain.mjs';
-import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { editRecord } from './edit-item.mjs';
+import { itemSources, readJSON } from './files.mjs';
 import { stopRuns } from './headless.mjs';
 import { ranFor } from './hub-lines.mjs';
 import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
@@ -65,9 +66,12 @@ export async function restoreHeldBeside(site, key) {
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
     const record = await readRecord(file);
     if (!record?.hold_stopped || !beside(record)) continue;
-    const { hold_stopped, ...rest } = record;
-    await writeJSON(file, rest);
-    await restoreBrief(site, key, record.brief);
+    const taken = await editRecord(file, (now) => {
+      const { hold_stopped: held } = now;
+      delete now.hold_stopped;
+      return held;
+    });
+    if (taken) await restoreBrief(site, key, record.brief);
   }
 }
 

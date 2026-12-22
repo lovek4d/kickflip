@@ -26,8 +26,8 @@ import { askedOriginal } from './lead-notes.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
-import { editItem } from './edit-item.mjs';
-import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { editItem, editOwner } from './edit-item.mjs';
+import { boardSource,appendThreadLine, readThreadLog, threadFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
 import { skillEntry } from './skills.mjs';
 import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
@@ -271,10 +271,8 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     filed.push(key);
   }
   const cardOf = (topic) => carded.get(/^item:ask:(.+)$/.exec(topic || '')?.[1]);
-  const owner = await readOwner(site, null);
-  if (owner?.items?.some((q) => cardOf(q.topic))) {
-    for (const q of owner.items) if (cardOf(q.topic)) q.topic = `item:${cardOf(q.topic)}`;
-    await writeJSON(ownerFile(site), owner);
+  if ((await readOwner(site, null))?.items?.some((q) => cardOf(q.topic))) {
+    await editOwner(site, (owner) => { for (const q of owner.items) if (cardOf(q.topic)) q.topic = `item:${cardOf(q.topic)}`; });
   }
   for (const f of ['ask-progress.json', 'ask-titles.json']) await remove(data(f));
   return filed;

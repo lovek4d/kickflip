@@ -30,7 +30,7 @@ import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
 export { retryTicketMove } from './task-ticket.mjs';
 import { addPRs, dropPR } from './card-pr.mjs';
-import { editItem } from './edit-item.mjs';
+import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
 import { landAsWritten } from './land-state.mjs';
@@ -2182,7 +2182,6 @@ export const archiveCards = (site, picks) => archiveWrite(site, async () => {
   }
   if (!moved.length) return [];
   const owner = await readOwner(site, { items: [] });
-  const topics = new Map(moved.map((m) => [`item:${m.key}`, m]));
   for (const m of moved) m.questions = (owner.items || []).filter((q) => q.topic === `item:${m.key}` && q.resolved);
   const links = await readAskLinks(site);
   for (const m of moved) m.asks = m.item.from_ask && routeRecord(links, m.item.from_ask) === undefined ? [m.item.from_ask] : [];
@@ -2190,8 +2189,9 @@ export const archiveCards = (site, picks) => archiveWrite(site, async () => {
   await writeArchive(site, (cards) => [...cards.filter((a) => !keys.has(a.key)), ...moved.map(({ key, file, archived_at, closed_at, item, questions, asks }) => ({ key, file, archived_at, closed_at, item, questions, asks }))]);
   if (moved.some((m) => m.asks.length)) await editAskLinks(site, (now) => { for (const m of moved) for (const id of m.asks) now[id] = m.key; });
   for (const [file, itemFile] of writes) await writeJSON(file, itemFile);
-  const kept = (owner.items || []).filter((q) => !(topics.has(q.topic) && q.resolved));
-  if (kept.length !== (owner.items || []).length) await writeJSON(ownerFile(site), { ...owner, items: kept });
+  // Only what the archive now holds leaves the file.
+  const gone = new Set(moved.flatMap((m) => m.questions.map((q) => q.id)));
+  if (gone.size) await editOwner(site, (now) => { now.items = now.items.filter((q) => !gone.has(q.id)); });
   return [...keys];
 });
 
@@ -2219,10 +2219,7 @@ async function restoreArchived(site, key) {
     const itemFile = source && await readJSON(source.file, null);
     if (!Array.isArray(itemFile?.items)) return false;
     if (!itemFile.items.some((it) => it.id === entry.item.id)) await writeJSON(source.file, { ...itemFile, items: [...itemFile.items, entry.item] });
-    const owner = await readOwner(site, { items: [] });
-    const have = new Set((owner.items || []).map((q) => q.id));
-    const back = (entry.questions || []).filter((q) => !have.has(q.id));
-    if (back.length) await writeJSON(ownerFile(site), { ...owner, items: [...(owner.items || []), ...back] });
+    if (entry.questions?.length) await editOwner(site, ({ items }) => { items.push(...entry.questions.filter((q) => !items.some((had) => had.id === q.id))); });
     if (entry.asks?.length) await editAskLinks(site, (links) => { for (const id of entry.asks) if (links[id] === key) delete links[id]; });
     await writeArchive(site, (cards) => cards.filter((a) => a.key !== key));
     return true;

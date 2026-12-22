@@ -1,8 +1,7 @@
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper's spawner's commands: agent launch asks for one, agent wait reads its hand-back and agent merge brings in its
 // branch. The board server's start of a helper is runs.mjs startHelper.
-import { existsSync } from 'node:fs';
-import { replaceJSON, writeJSON } from './files.mjs';
+import { editRecord } from './edit-item.mjs';
 import { HELPER } from './agent-kinds.mjs';
 import { mergeHelper } from './worktree.mjs';
 import { fail, needSite, text } from './checks.mjs';
@@ -16,6 +15,7 @@ import { builderFile, cardWorktree, closeRecord, helperName, readRecord, refuseU
 // start until the server's. --model is a Claude model, refused when the hub's Claude model rules it out; without one
 // the server takes builder pick's, as a build does. A helper that writes needs the card's worktree, since its own
 // branches from the card's branch. → {lines}
+/** @param {any} site @param {string} key @param {{name: string, task: string, writes?: boolean, model?: string}} f */
 export async function requestHelper(site, key, { name, task, writes, model }) {
   needSite(site);
   const agent = helperName(name);
@@ -24,9 +24,11 @@ export async function requestHelper(site, key, { name, task, writes, model }) {
   refuseUnforced(model);
   if ((await shownCard(site, key)).finished) fail(`${await cardName(site, key)} is Done; a helper needs an open task`);
   const file = await builderFile(site, key, undefined, agent);
-  if (existsSync(file)) fail(`${key} already has an agent named ${agent}; pick another --name`);
   if (writes && !(await cardWorktree(site, key))) fail(`a helper that writes branches from ${key}'s worktree, and the task has none; start its build first, or drop --writes`);
-  await replaceJSON(file, { label: agent, kind: HELPER, task: job, writes: Boolean(writes), ...(model ? { model } : {}), requested: new Date().toISOString() });
+  await editRecord(file, (record) => {
+    if (Object.keys(record).length) fail(`${key} already has an agent named ${agent}; pick another --name`);
+    Object.assign(record, { label: agent, kind: HELPER, task: job, writes: Boolean(writes), ...(model ? { model } : {}), requested: new Date().toISOString() });
+  });
   await appendStatus(site, key, 'helper-asked', { agent, writes });
   return { lines: [`helper ${agent} requested: the board launches it now`, `wait for it with agent wait ${key} --name ${agent}`] };
 }
@@ -46,10 +48,12 @@ export async function waitHelper(site, key, { name, agent = 'main', timeout = 9,
   const helperFile = await builderFile(site, key, undefined, helperName(name));
   const spawnerFile = await builderFile(site, key, undefined, agent);
   const mark = async (waits) => {
-    const spawner = await readRecord(spawnerFile);
-    if (!spawner?.started || spawner.done) return;
-    const { waits: _, ...rest } = spawner;
-    await writeJSON(spawnerFile, waits ? { ...rest, waits } : rest);
+    const open = (spawner) => spawner?.started && !spawner.done;
+    if (!open(await readRecord(spawnerFile))) return;
+    await editRecord(spawnerFile, (spawner) => {
+      if (!open(spawner)) return;
+      if (waits) spawner.waits = waits; else delete spawner.waits;
+    });
   };
   const deadline = now() + minutes * 60_000;
   const exited = [`helper ${name}'s process exited without builder done, so it is closed with nothing to merge; do its task yourself`];

@@ -1,14 +1,15 @@
 // The causes a card's build resumes for, apart from the launch passes that resume it (runs.mjs rerunBuild, resumeBuild):
-// the rerun mark a failed land or the orchestrator's builder resume leaves, a pause that cleared, the board server's take
-// of each under its launch claim, and the resume line each writes once its session is up.
+// the rerun mark a failed land or the orchestrator's builder resume leaves, a pause, from its asking until it clears, the
+// board server's take of each under its launch claim, and the resume line each writes once its session is up.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { editJSON, remove, writeJSON } from './files.mjs';
+import { editRecord } from './edit-item.mjs';
+import { editJSON, remove } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
 import { settleLand } from './land-moves.mjs';
 import { liveRun, newsBuild, newsLines, newsPointer, openBuild, pointNews, withNews } from './builder-news.mjs';
-import { appendStatus, shownCard } from './cards.mjs';
+import { appendStatus, readThreadLog, shownCard, threadFile } from './cards.mjs';
 import { clearNext } from './questions.mjs';
 import { readRecord } from './runs.mjs';
 import { runNotesDir } from './run-read.mjs';
@@ -75,8 +76,11 @@ export async function checkFailed(site, key, why) {
 export async function dropRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return;
-  const { rerun: _, news: __, ...rest } = build.record;
-  await writeJSON(build.file, rest);
+  await editRecord(build.file, (record) => {
+    if (!record.rerun) return;
+    delete record.rerun;
+    delete record.news;
+  });
 }
 
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
@@ -127,20 +131,61 @@ export async function takeRerun(site, key) {
   };
 }
 
+// docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
+// A card pause rides on the card's running build record (builder-news.mjs openBuild) as pause {cause, words, at, by?, until?, paused?, phase?}:
+// cause blocked, held, usage or bumped (domain.mjs PAUSE_CLEARS), words what the card reads after "pausing · "
+// ("blocked by #61"), by the card a bump-out made room for, until the reset of the usage limit that stopped the run.
+// The builder's next progress report, call or ask is its stopping point (runs.mjs builderReply): the record reads paused
+// at its phase, and the reply tells it to commit and stop. The board server resumes it once nothing pauses it (server.mjs).
+
+// Asks the card's running build to pause for cause; one already pausing keeps its first cause. → whether it asked
+/** @param {string} site @param {string} key @param {{cause: string, words: string, by?: string, until?: string}} asked */
+export async function requestPause(site, key, { cause, words, by, until }) {
+  const open = await openBuild(site, key);
+  if (!open || open.record.pause) return false;
+  return editRecord(open.file, (record) => {
+    if (record.done || record.pause) return false;
+    record.pause = { cause, words, at: new Date().toISOString(), ...(by ? { by } : {}), ...(until ? { until } : {}) };
+    return true;
+  });
+}
+
+// Marks the card's pausing build paused at the newest phase its build reported, with the thread line saying so.
+// → its pause, or null when none was asked
+export async function markPaused(site, key) {
+  const open = await openBuild(site, key);
+  const pause = open?.record.pause;
+  if (!pause || pause.paused) return pause ?? null;
+  const at = new Date().toISOString();
+  const phase = (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status' && m.phase && !m.planner && String(m.ts) >= String(open.record.started)).pop()?.phase;
+  const { now, marked } = await editRecord(open.file, (record) => {
+    const marked = Boolean(record.pause) && !record.pause.paused && !record.done;
+    if (marked) Object.assign(record.pause, { paused: at }, phase && { phase });
+    return { now: record.pause ?? null, marked };
+  });
+  if (marked) await appendStatus(site, key, 'paused', { words: now.words });
+  return now;
+}
+
 // The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause comes off
 // its record. → {undo(): puts the pause back, resumed(session): once the resume is up, the thread says why, on the run
 // when its own session carried on}, or null when it isn't paused
 export async function resumePaused(site, key) {
-  const open = await openBuild(site, key);
-  const pause = open?.record.pause;
-  if (!pause?.paused) return null;
-  const { pause: _, ...rest } = open.record;
-  await writeJSON(open.file, rest);
-  const resume = await resumeOf(site, rest, pause.cause);
+  const build = await openBuild(site, key);
+  if (!build?.record.pause?.paused) return null;
+  const taken = await editRecord(build.file, (record) => {
+    const { pause } = record;
+    if (!pause?.paused) return null;
+    delete record.pause;
+    return { pause, open: { ...record } };
+  });
+  if (!taken) return null;
+  const { pause, open } = taken;
+  const resume = await resumeOf(site, open, pause.cause);
   return {
     undo: async () => {
       const now = await openBuild(site, key);
-      if (now) await writeJSON(now.file, { ...now.record, pause });
+      if (now) await editRecord(now.file, (record) => { record.pause = pause; });
     },
     resumed: (session) => appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }, resumedRun(session, resume)),
   };
@@ -150,6 +195,5 @@ export async function resumePaused(site, key) {
 export async function dropPause(site, key) {
   const open = await openBuild(site, key);
   if (!open?.record.pause || open.record.pause.paused) return;
-  const { pause: _, ...rest } = open.record;
-  await writeJSON(open.file, rest);
+  await editRecord(open.file, (record) => { if (!record.pause?.paused) delete record.pause; });
 }
