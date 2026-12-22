@@ -72,7 +72,7 @@ test('the poll files an unnamed open issue once as a GH-<n> task in Backlog and 
   const pulled = board.items().find((i) => i.id === 'GH-14');
   assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', '#14', 'todo', 'backlog']);
   assert.deepEqual(board.items().map((i) => i.id), ['T-1', 'T-2', 'GH-14']);
-  assert.match(fs.readFileSync(path.join(board.dir, 'data', pulled.plan), 'utf8'), /https:\/\/github\.com\/o\/r\/issues\/14/);
+  assert.match(fs.readFileSync(path.join(board.dir, 'data', pulled.plan), 'utf8'), /^# Crash on start\n\n## Original task\nTicket #14, https:\/\/github\.com\/o\/r\/issues\/14:\n\n> Crash on start\n\n## Orchestrator triage\nPulled in from GitHub issue #14.*\n\n## Working notes\n$/, 'its notes quote the issue as the poll read it');
   assert.deepEqual(board.thread('pull-all/GH-14').map((l) => l.text), ['Pulled in from GitHub issue o/r#14']);
   assert.deepEqual(board.events().map((e) => e.data), [{ key: 'pull-all/GH-14', ticket: '#14', title: 'Crash on start', url: 'https://github.com/o/r/issues/14' }]);
   await board.poll();

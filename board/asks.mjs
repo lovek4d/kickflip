@@ -20,12 +20,14 @@ import { refuseOtherRefs } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
-import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
+import { ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
+import { askSource, askSourceOf, createItem } from './create-item.mjs';
+import { askedOriginal } from './lead-notes.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
 import { editItem } from './edit-item.mjs';
-import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource,appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
 import { skillEntry } from './skills.mjs';
 
@@ -149,7 +151,7 @@ function askTitle(ask, events) {
   return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || (ask.data?.skill ? `/${ask.data.skill}` : 'Ask');
 }
 
-// Files ask eventId as a T-<n> card (newAskCard) in the board's first item file, with no thread line (its thread opens
+// Files ask eventId as a T-<n> card (create-item.mjs createItem) in the board's first item file, with no thread line (its thread opens
 // with the ask). The board server runs it as an ask arrives, with pending, the ask event it is about to write, filed
 // first so the watcher's line names its card. → its key, or null when the ask already has a card or isn't New: deleted,
 // moved, folded or answered (askNotNew). One ask-item.mjs askItem wrote goes in the item file it names, with its links.
@@ -158,11 +160,8 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   const events = await readEvents(site);
   const ask = pending || events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   if (await askCardOf(site, eventId) || await askNotNew(site, eventId, events)) return null;
-  const { source, itemFile } = await askFile(site, ask.data?.file);
-  const item = await newAskCard(site, source, ask, askTitle(ask, events), events);
-  itemFile.items.push(item);
-  await writeJSON(source.file, itemFile);
-  const key = `${source.slug}/${item.id}`;
+  const place = await askFile(site, ask.data?.file);
+  const key = await createItem(site, place, await askItemOf(site, place, ask, askTitle(ask, events), events), askNotes(ask, events), options);
   await postAskLinks(site, key, ask.data, options);
   // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research ask's question is its
   // research brief, from which the board launches the planner with no triage.
@@ -206,13 +205,15 @@ async function askFile(site, slug) {
   await fs.mkdir(sources[0].dir, { recursive: true });
   return { source: sources[0], itemFile: { items: [] } };
 }
-// A T-<n> card for ask, New for a person's, else Triaging, with its notes file, headed by its title over the ask's
-// notes. An ask's request owes that kind's brief, with its words and files, as a card's tap does
-// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A research ask goes straight to researching,
-// owing its brief (fileAsk writes it). A skill's owes its run. Run under the tickets lock.
-async function newAskCard(site, source, ask, title, events) {
+// What createItem writes in the notes of ask's card: who asked with its words, and under Working notes the notes it came
+// with.
+const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)), working: ask.data?.notes });
+// The fields of a T-<n> card for ask, New for a person's, else Triaging. An ask's request owes that kind's brief, with
+// its words and files, as a card's tap does (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A
+// research ask goes straight to researching, owing its brief (fileAsk writes it). A skill's owes its run.
+async function askItemOf(site, { source }, ask, title, events) {
   const created = new Date().toISOString();
-  const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
+  const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
   await askLinks(site, item, source.slug, ask.data?.links);
   if (ask.data?.asked?.by === 'triage') item.triage = true;
   const words = askText(ask, events);
@@ -223,8 +224,6 @@ async function newAskCard(site, source, ask, title, events) {
   if (ask.data?.skill) item.briefs = [skillEntry(ask.data)];
   if (request === RESEARCH) Object.assign(item, { phase: PLANNER_PHASE[RESEARCH], sorted_at: created });
   else if (!fromPerson(ask)) item.phase = TRIAGING;
-  item.plan = freeNotesName(source.dir, item.id);
-  await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n${ask.data?.notes ? `\n${ask.data.notes}` : ''}`);
   return item;
 }
 
@@ -260,15 +259,13 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     const said = thread.filter((m) => m.who === 'claude' && m.kind !== 'status').map((m) => String(m.ts));
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
-    const item = await newAskCard(site, target.source, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events);
+    const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events);
     item.created = ask.ts;
     if (answeredAt) placeIn(item, 'done', answeredAt);
-    target.itemFile.items.push(item);
-    // Each card is written as it is made, so the next one's number counts it.
-    await writeJSON(target.source.file, target.itemFile);
-    carded.set(ask.id, `${target.source.slug}/${item.id}`);
-    await postAskLinks(site, carded.get(ask.id), ask.data);
-    filed.push(carded.get(ask.id));
+    const key = await createItem(site, target, item, askNotes(ask, events));
+    carded.set(ask.id, key);
+    await postAskLinks(site, key, ask.data);
+    filed.push(key);
   }
   const cardOf = (topic) => carded.get(/^item:ask:(.+)$/.exec(topic || '')?.[1]);
   const owner = await readOwner(site, null);
@@ -280,13 +277,16 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
   return filed;
 });
 
-// Retitles the New card ask eventId became from the ask's latest text. → its key, or null.
+// Retitles the New card ask eventId became, and rewrites its notes' Original task, from the ask's latest text. → its key,
+// or null.
 export const retitleAskCard = (site, eventId) => ticketWrite(site, async () => {
   const card = await askCardOf(needSite(site), eventId);
   if (!card || !stillNew(card.item)) return null;
   const events = await readEvents(site);
-  card.item.title = askTitle(events.find((e) => e.id === eventId && e.kind === 'ask'), events);
+  const ask = events.find((e) => e.id === eventId && e.kind === 'ask');
+  card.item.title = askTitle(ask, events);
   await writeJSON(card.source.file, card.itemFile);
+  await leadNotes(site, card.key, { original: askedOriginal(askNotes(ask, events).from) });
   return card.key;
 });
 
@@ -451,7 +451,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   // docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md
   if (tags.length) await tagItem(site, key, { tag: tags });
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
-  const asked = item.from_ask && await originalAsk(site, item.from_ask);
+  const asked = item.from_ask && await askSourceOf(site, item.from_ask);
   await leadNotes(site, key, { original: askedOriginal(asked || { asked: 'Added by an agent, with no ask; its title', words: item.title }), summary: fillRefs(summary, refs, refLink) });
   return sorted;
 }

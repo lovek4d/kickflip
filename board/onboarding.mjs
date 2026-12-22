@@ -6,7 +6,8 @@ import { turnBackOn } from './script-homes.mjs';
 import { appendEvent, editJSON } from './files.mjs';
 import { titleType } from './commit-message.mjs';
 import { glossaryIn, lsTree } from './main-tree.mjs';
-import { askedOriginal, filedNotes, freeNotesName, owe, writeNotesFile } from './questions.mjs';
+import { freeNotesName, owe, writeNotesFile } from './questions.mjs';
+import { askedOriginal, ledNotes } from './lead-notes.mjs';
 
 // docs/adr/2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md,
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
@@ -188,7 +189,7 @@ export const onboardingCards = (has, board) => cardsFor(has, board);
 // A new board's first tasks, T-1 on, filed straight into Todo as the board is made, with no ask for the orchestrator to
 // triage: each grilling and owing its grill's brief, which the orchestrator writes once it listens, as item add
 // --phase grilling files a task. Each card's notes file goes in dir, the item file's folder, led as a filed task's are
-// (questions.mjs filedNotes). at is when they were filed. → the items, for the new item file
+// (lead-notes.mjs ledNotes). at is when they were filed. → the items, for the new item file
 export async function onboardingItems(cards, dir, at = new Date()) {
   const created = at.toISOString();
   const items = [];
@@ -196,7 +197,7 @@ export async function onboardingItems(cards, dir, at = new Date()) {
     const item = { id: `T-${i + 1}`, title, type: titleType(title), onboarding, created, lane: 'todo', lane_at: created, phase: 'grilling' };
     owe(item, 'grill', {}, created);
     item.plan = freeNotesName(dir, item.id);
-    await writeNotesFile(path.join(dir, item.plan), filedNotes(title, askedOriginal({ asked: 'Filed by the hub as it made this board; its title', words: title }), notes));
+    await writeNotesFile(path.join(dir, item.plan), ledNotes(title, askedOriginal({ asked: 'Filed by the hub as it made this board; its title', words: title }), { body: notes }));
     items.push(item);
   }
   return items;

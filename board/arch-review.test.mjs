@@ -119,8 +119,11 @@ test('arch file files each answered finding as a Child of the audit card that wa
   answer('f1', 'A', 'Keep the API.');
   answer('f2', 'skip');
   assert.deepEqual(await archFile(b), ['findings of T-1 filed', 'filed: T-2 from f1', 'skipped: f2', 'waiting: f3']);
-  const filed = itemFile().items.find((it) => it.id === 'T-2');
-  assert.deepEqual([filed.title, fs.readFileSync(path.join(b.site, 'data', filed.plan), 'utf8'), filed.deps, filed.parent], ['Split the store', "# Split the store\n\nMove the readers out.\n\n- Readers own their files.\n\nOwner's note: Keep the API.\n\nFrom the finding: Split the store?\n", ['T-1'], 'app/T-1']);
+  const [review, filed] = ['T-1', 'T-2'].map((id) => itemFile().items.find((it) => it.id === id));
+  const notesOf = (it) => fs.readFileSync(path.join(b.site, 'data', it.plan), 'utf8');
+  assert.equal(notesOf(review), `# ${review.title}\n\n## Original task\nMade by the architecture review\n\n## Orchestrator triage\n\n## Working notes\n`);
+  assert.deepEqual([filed.title, filed.deps, filed.parent], ['Split the store', ['T-1'], 'app/T-1']);
+  assert.equal(notesOf(filed), `# Split the store\n\n## Original task\nFrom app/T-1: ${review.title}\n\n## Orchestrator triage\nMove the readers out.\n\n- Readers own their files.\n\nOwner's note: Keep the API.\n\nFrom the finding: Split the store?\n\n## Working notes\n`);
   assert.deepEqual(resolved(), { f1: 'Filed as T-2.', f2: 'Skipped.', f3: undefined });
   answer('f3', 'A');
   assert.deepEqual((await archFile(b)).slice(0, 2),['findings of T-1 filed', 'filed: T-3 from f3']);

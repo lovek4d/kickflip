@@ -18,6 +18,7 @@ import { hasPR } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, PROTOTYPE_PAGE, VISUAL_PAGE } from './checks.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
+import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
 import { leaveNew } from './asks.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
@@ -490,22 +491,7 @@ export function freeNotesName(dir, id) {
 }
 export const writeNotesFile = (file, content) => replace(file, content, { mode: NOTES_MODE });
 const notesHeading = (v) => (/\n/.test(text(v, '--heading')) ? fail('--heading is one line, the section\'s title') : text(v, '--heading'));
-// docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
-// A task triaged since the lead sections has notes led by Original task, Orchestrator triage and Working notes, the
-// last of them: every later write appends to the end of Working notes as a ### sub-section, or to the end of
-// Orchestrator triage as a stamped paragraph. Notes without them take ## sections at the end, as before.
-const LED = /^## Working notes$/m;
-const trimmed = (body) => body.replace(/^\n+|\s+$/g, '');
-// body with its markdown headings, outside code fences, by levels deeper (at most ######), so they sit inside the
-// section they are written to.
-function nested(body, by) {
-  let fenced = false;
-  return body.split('\n').map((line) => {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const hashes = !fenced && /^(#{1,6}) /.exec(line)?.[1].length;
-    return hashes ? `${'#'.repeat(Math.min(6, hashes + by))}${line.slice(hashes)}` : line;
-  }).join('\n');
-}
+// Notes with no lead sections (lead-notes.mjs) take ## sections at the end.
 const withSection = (notes, heading, body, level = 2) => `${notes.replace(/\n*$/, '\n')}\n${'#'.repeat(level)} ${heading}\n${trimmed(body)}\n`;
 // notes with body written into section (triage or working) of card key's notes; heading heads a working section.
 function written(notes, key, section, heading, body) {
@@ -543,21 +529,11 @@ export async function appendNotes(site, key, heading, body, { section = 'working
   });
 }
 
-// body as a markdown quote, each line behind "> ".
-export const quoted = (body) => trimmed(body).split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n');
-// The Original task of a task an ask became: asked (who asked, and when) over the ask's words quoted verbatim.
-export const askedOriginal = ({ asked, words }) => `${asked}:\n\n${quoted(words)}`;
-// A task's notes in the lead sections: its title, Original task, Orchestrator triage, then Working notes.
-const ledNotes = (title, original, triage, working) => `# ${title}\n\n## Original task\n${original}\n\n## Orchestrator triage\n${triage ? `${triage}\n` : ''}\n## Working notes\n${working ? `${working}\n` : ''}`;
-// docs/adr/2026-12-04-2300-item-add-writes-the-lead-sections-and-names-the-source-task.md
-// item add's notes for the task it makes: body, the notes file or text it was filed with, under Orchestrator triage, its
-// opening title line dropped for the task's own and its headings one level down.
-export const filedNotes = (title, original, body) => ledNotes(title, original, nested(trimmed(trimmed(body).replace(/^# .*\n?/, '')), 1));
-
-// item triage's notes for the card it sorts: Original task holding original, Orchestrator triage holding summary, then
-// Working notes, under which any notes the card was filed with stay
-// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). Written as the card is triaged, they are not its
-// investigation, so its investigate wait stays.
+// The lead of the notes of a card in intake, retitled to the card's: with summary, item triage's, which heads Orchestrator
+// triage; with none, its ask's edit, which rewrites Original task. Notes filed before createItem led them get original,
+// and stay under Working notes (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). Neither is the
+// card's investigation, so its investigate wait stays.
+/** @param {string} site @param {string} key @param {{ original: string, summary?: string }} lead */
 export async function leadNotes(site, key, { original, summary }) {
   const { source, item: { id } } = await loadItem(site, key);
   return notesLock(source.dir, id, async () => {
@@ -565,8 +541,9 @@ export async function leadNotes(site, key, { original, summary }) {
     item.plan ??= freeNotesName(source.dir, item.id);
     await writeJSON(source.file, itemFile);
     const file = path.join(source.dir, item.plan);
-    const had = existsSync(file) ? trimmed((await fs.readFile(file, 'utf8')).replace(/^# .*\n?/, '')) : '';
-    await writeNotesFile(file, ledNotes(item.title, original, nested(trimmed(summary), 2), nested(had, 1)));
+    const had = existsSync(file) ? await fs.readFile(file, 'utf8') : '';
+    const led = LED.test(had) ? had : ledNotes(item.title, original, { working: untitled(had) });
+    await writeNotesFile(file, summary === undefined ? withOriginal(led, item.title, original) : withTriage(led, item.title, summary));
     return item.plan;
   });
 }

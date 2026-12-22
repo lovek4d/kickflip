@@ -4,6 +4,8 @@ status: accepted
 
 # A task's notes lead with Original task, Orchestrator triage and Working notes
 
+Amended by [createItem owns a task's first notes](2026-12-22-1146-createitem-owns-a-tasks-first-notes.md): the board writes the sections as it makes the task, and `item triage` fills in Orchestrator triage.
+
 Amends [the board owns a card's notes file](2026-11-09-1100-the-board-owns-a-cards-notes-file.md) and, for one section, [agents read the card's thread and notes stop copying it](2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md).
 
 Owner, on #1308: "notes should lead with a section: > Original task <user new task input> > Orchestrator triage <some small summary of the orchestrator's understanding> > Working notes <everything else the orchestrator decides to save for the task> open to workshopping or more sections that would be useful"

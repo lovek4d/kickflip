@@ -71,11 +71,12 @@ test('Original task names who filed an ask that is not the owner\'s, and the own
 test('item triage needs --summary, but a fold takes none', async () => {
   auditEvents(ask('a1', 'Fix the header'), ask('a2', 'Fix the header again'));
   const key = await fileAsk('a1');
+  const filed = notesOf('T-1');
   // run spawns the CLI as it is, with no fixture stub adding a summary.
   const r = run('board.mjs', ['item', 'triage', key, '--title', 'fix(board): x', '--phase', 'discussing', '--site', 'audit']);
   assert.equal(r.code, 1);
   assert.match(r.err, /item triage needs --summary "<your understanding of the task>"/);
-  assert.deepEqual([item('T-1').phase, notesOf('T-1')], [undefined, '# Fix the header\n'], 'a refusal writes nothing: the notes hold only the title the ask was filed with');
+  assert.deepEqual([item('T-1').phase, notesOf('T-1')], [undefined, filed], 'a refusal writes nothing');
   const k2 = await fileAsk('a2');
   assert.match((await board('item', 'triage', k2, '--fold-into', 'audit/A1', '--summary', 'x', '--site', 'audit')).err, /--fold-into .* takes only --text/);
   const fold = await board('item', 'triage', k2, '--fold-into', 'audit/A1', '--site', 'audit');

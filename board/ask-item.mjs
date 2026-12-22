@@ -10,7 +10,7 @@ import { loadItemFile, cardName, askCardOf, depKey, depList, parentKey, relatedK
 // [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
 // The task it becomes is Triaging, in Todo, until the orchestrator sorts it. The ask event carries asked {by, key, ref},
 // the task (source) and which of its agents asked, which opens its thread (domain.mjs askedLine); request, the agent it
-// asks for (newAskCard); file, the item file its card goes in; and links {parent?, via?, related?, deps?, before?}, as
+// asks for (askItemOf); file, the item file its card goes in; and links {parent?, via?, related?, deps?, before?}, as
 // keys, which its card is born with (askLinks): source is its Parent, or for a land, whose fix is no follow-up of it, a
 // related task. Every link is checked before the event is written. Filed at once, as handoff files on a board that may
 // be down. → its card's key.

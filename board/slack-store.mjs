@@ -567,7 +567,8 @@ export const recordQueuedLink = ({ site, pr, reviewer }, { channel, ts }) => edi
 export async function slackTask(site, eventId, file, { title, notes, notesFrom, refs }) {
   const q = await slackQuestion(site, eventId);
   if (typeof q.text !== 'string') fail('the hub heard that Slack message before it kept its words; file the task with item add');
-  const filed = await addItem(site, file, { title, notes, notesFrom, refs, phase: 'discussing', intake: true });
+  const source = { kind: 'slack', by: q.from === 'owner' ? 'the owner' : q.reviewer, at: new Date(Number(q.ts) * 1000), words: q.text };
+  const filed = await addItem(site, file, { title, notes, notesFrom, refs, phase: 'discussing', intake: true, source });
   const domain = readSlack().slack_domain;
   const link = domain ? `https://${domain}.slack.com/archives/${q.channel}/p${q.ts.replace('.', '')}?thread_ts=${q.thread_ts}&cid=${q.channel}` : undefined;
   await appendMessage(site, filed.key, { text: q.text, who: q.from === 'owner' ? 'love' : q.reviewer, via: 'slack', link });

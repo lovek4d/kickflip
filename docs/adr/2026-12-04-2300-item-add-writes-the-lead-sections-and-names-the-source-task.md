@@ -4,6 +4,8 @@ status: accepted
 
 # item add writes the lead sections and names the source task
 
+Amended by [createItem owns a task's first notes](2026-12-22-1146-createitem-owns-a-tasks-first-notes.md): the tasks named under Not covered get the sections too.
+
 Amends [a task's notes lead with Original task, Orchestrator triage and Working notes](2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md), which left `item add` tasks in the plain shape and, for the flags that name a source, [a filed task links where it came from and the tasks it names](2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md).
 
 Owner, picking "The board writes the title heading and a From line" for "Should item add give every new task's notes the same top, whatever the notes file holds?": "what about the sections?" Then, on #1404: "and original task can be either the user new task message or another task? filed by orchestrator should also always be from another task no?"

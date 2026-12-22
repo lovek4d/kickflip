@@ -77,15 +77,16 @@ export async function startReview(site, board, { now = new Date(), home = os.hom
 
   // made: {file} for the review's own item file on a board over ~/.claude/waves, where a card needs a file to live in.
   let made = {}, key;
+  const audit = { title: `Architecture review of ${name}`, source: { kind: 'board', why: 'Made by the architecture review' } };
   if ((await boardConfig(site)).items === 'waves') {
     const fileSlug = await freeSlug(`arch-${stampOf(now)}`, (slug) => exists(path.join(wavesDir(), slug)));
     const file = path.join(wavesDir(), fileSlug, 'wave.json');
     await writeJSON(file, { title, ...(target.github ? { repo: target.github } : {}), items: [] });
-    key = (await addItem(site, `${fileSlug}/audit`, { title: `Architecture review of ${name}` })).key;
+    key = (await addItem(site, `${fileSlug}/audit`, audit)).key;
     made = { file: fileSlug };
   } else {
     const [source] = await itemSources(site);
-    key = (await addItem(site, source.slug, { title: `Architecture review of ${name}` })).key;
+    key = (await addItem(site, source.slug, audit)).key;
   }
 
   await startBuilder(site, key, { label: 'Architecture review', review: true });

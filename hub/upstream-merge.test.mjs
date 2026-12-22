@@ -67,7 +67,7 @@ test('with auto update on, a new release fetches its tag and files one ready Mer
   assert.equal(item.title, 'chore: merge upstream v0.5.0');
   assert.deepEqual([item.lane, item.phase, item.size, item.upstream_merge], ['todo', 'ready', 'large', 'v0.5.0']);
   assert.deepEqual((await commitRefs(dir, `kickflip/${item.id}`)).upstream, { tag: 'v0.5.0', title: 'chore: merge upstream v0.5.0' }, 'the land reads the mark');
-  assert.match(fs.readFileSync(path.join(dir, 'data', item.plan), 'utf8'), /git merge v0\.5\.0/);
+  assert.match(fs.readFileSync(path.join(dir, 'data', item.plan), 'utf8'), /^# chore: merge upstream v0\.5\.0\n\n## Original task\nMade by the hub: upstream released v0\.5\.0\n\n## Orchestrator triage\nUpstream .*git merge v0\.5\.0/);
   const key = `kickflip/${item.id}`;
   assert.deepEqual(first, { version: '0.5.0', key, href: `/kickflip-hub/#selectedCard=${encodeURIComponent(key)}` });
   assert.deepEqual(again, first);
