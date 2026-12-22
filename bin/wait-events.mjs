@@ -62,7 +62,7 @@ import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { replace } from '../board/files.mjs';
-import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, settingsOf, WORKING_KINDS } from '../board/store.mjs';
+import { ackPing, markDelivered, markWorking, readBoardSettings, readDelivered, settingsLines, WORKING_KINDS } from '../board/store.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
@@ -293,7 +293,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
         try { for (const line of waitLines(route, s.dir, shownFile)) log(line); } catch { for (const w of waitsOf(s.dir)) log(waitLine(w)); }
       }
       if (board) for (const line of ruleLines(readHubRules(), rulesOf(board))) log(`rule ${line}`);
-      if (board) for (const line of settingsLines(settingsOf(board))) log(line);
+      if (board) for (const line of settingsLines(await readBoardSettings(s.dir))) log(line);
       if (board) log(QUIET);
       if (gate.state === 'paused') log(pausedLine(gate));
       if (gate.machine.state === 'busy') log(`host busy ${gate.machine.reason}`);

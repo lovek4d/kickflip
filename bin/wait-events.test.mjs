@@ -156,6 +156,18 @@ test('a link line says to fix what is yours and tell the owner the rest; a hando
   assert.equal(removed.out(), "site-removed: the route left the hub, so stop and don't relaunch the watcher\n");
 });
 
+test("a wake on a hub board with nothing saved says PRs are off; another board's says on", async (t) => {
+  for (const [hub, word] of [[true, 'off'], [false, 'on']]) {
+    const { home, dir, add } = shop(t);
+    write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir, hub, cmd: ['node', 'board/server.mjs'], watch: ['data/events.jsonl'], owner: { session: 's1' } } } });
+    write(path.join(dir, 'board.json'), { title: 'Shop' });
+    add('board-ask');
+    const watcher = inProcess(t, home, { pid: 900001 });
+    assert.equal(await watcher.run(), 0);
+    assert.match(watcher.out(), new RegExp(`^setting prs ${word}$`, 'm'));
+  }
+});
+
 const WATCHER = new URL('./wait-events.mjs', import.meta.url).pathname;
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
