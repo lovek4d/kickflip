@@ -134,13 +134,11 @@
 //                                line per answer, appended in one write with each answer's side effects → {ids, board};
 //                                an answer naming no question in owner.json, or none at all, → 400 {error} and nothing
 //                                recorded (docs/adr/2026-11-03-1519-send-records-every-ready-answer-in-one-request.md).
-//                                prototype-request, grill-more, visual-request, review-request and research-request
-//                                {key, text?, files?, question?, note?, choice?} ask for that of a card, with the owner's
-//                                text, or of one question, with its note and pick. A question's prototype or grill takes
-//                                it off the owner's open questions at once, reading requested until a question naming it
-//                                in round_of or the grill's next questions resolve it (domain.mjs ownerQuestion); any
-//                                other resolves it (questions.mjs settleRequested;
-//                                docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
+//                                prototype-request, grill-more and visual-request
+//                                {key, text?, files?, question?, note?, choice?} ask for that of a card or of one
+//                                question. A question's prototype or grill takes it off the open ones at once, reading
+//                                requested until a round_of question or the grill's next ones resolve it; a visual
+//                                resolves it (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
 //                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
 //                                PROTOTYPE_WAIT with no prototype agent running on the card (prototype-waits.mjs).
@@ -216,7 +214,7 @@
 //                                the run its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it
 //                                moves the card back to In Review before its event (cards.mjs recordOwnerTap),
 //                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: moves the card back to its conversation before its event, its Start owed again, the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
-//                                grill-more, prototype-request, visual-request or research-request
+//                                grill-more, prototype-request or visual-request
 //                                (docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md); one whose item
 //                                file couldn't be written, or whose card is merged or dropped, → 400 or 500 {error}
 //                                and no event (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md).
@@ -429,6 +427,7 @@ import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
 import { listSkills, oweSkill, probeSkills, refuseSkill } from './skills.mjs';
+import { refusedRequest } from './requests.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
 // The taps a board copied under another HOME refuses: Build, Merge and Run (startServer's copy).
@@ -1122,6 +1121,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         try {
           const recorded = await recordedSend(sendId ?? body.answers?.[0]?.sendId, String(body.key || ''));
           if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
+          const gone = refusedRequest(kind, body, owner);
+          if (gone) return json(res, 400, { error: gone });
           if (kind === 'skill-run' || body.skill !== undefined) {
             try { await refuseSkill(here, body.skill); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
           }

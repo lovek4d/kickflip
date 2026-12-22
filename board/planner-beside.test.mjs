@@ -69,7 +69,7 @@ test('a brief on a Done task is refused, and an owner request there says it is D
   assert.equal(w.item().briefs, undefined);
   for (const kind of KINDS) await assert.rejects(w.brief(kind), /is done; there is nothing to brief/);
   const card = { ref: '#7', lane: 'done', kind: 'work' };
-  for (const kind of ['grill-more', 'prototype-request', 'research-request', 'visual-request', 'review-request']) {
+  for (const kind of ['grill-more', 'prototype-request', 'visual-request']) {
     assert.deepEqual(tapPlan(card, kind, { key: 't/A1', text: 'why?' }), { refuse: { status: 409, words: '#7 is Done, so nothing can run on it. Reopen it to ask for one; nothing changed.' } }, kind);
     assert.equal(tapPlan({ ...card, lane: 'progress' }, kind, { key: 't/A1' })[0].do, 'event', kind);
   }

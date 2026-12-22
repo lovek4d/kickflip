@@ -280,7 +280,7 @@ test("a prototype request on a question keeps its note and pick on the event and
 });
 
 // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
-test("a review or visual request from a question settles it at once, noted with the request, pick and note, and a grilling card it leaves with nothing open goes back to discussing, still owing the brief", async () => {
+test("a visual request from a question settles it at once, noted with the request, pick and note, and a grilling card it leaves with nothing open goes back to discussing, still owing the brief", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   await putWave(JSON.stringify({ items: [{ id: 'RV1', title: 'Search', phase: 'grilling' }, { id: 'RV2', title: 'Filter' }] }));
   const ask = (id, key) => ({ id, topic: `item:t/${key}`, question: `${id}?`, options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }] });
@@ -288,14 +288,14 @@ test("a review or visual request from a question settles it at once, noted with 
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const stored = () => JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items;
   try {
-    const review = await send({ kind: 'review-request', key: 't/RV1', question: 'audit', note: "Don't recall, just audit it", choice: null });
-    await ok200(review);
-    const b = (await review.json()).board;
-    assert.equal(stored()[0].resolved, "Review requested · Don't recall, just audit it");
+    const visual = await send({ kind: 'visual-request', key: 't/RV1', question: 'audit', note: "Don't recall, just draw it", choice: null });
+    await ok200(visual);
+    const b = (await visual.json()).board;
+    assert.equal(stored()[0].resolved, "Visual requested · Don't recall, just draw it");
     assert.ok(stored()[0].resolved_at);
     assert.deepEqual([b.owner.map((q) => q.id), b.ownerTopics.find((t) => t.id === 'item:t/RV1').open], [['look'], 0]);
     const card = b.items.find((i) => i.key === 't/RV1');
-    assert.deepEqual([card.phase, card.briefs.map((x) => x.kind)], ['discussing', ['reviewer']]);
+    assert.deepEqual([card.phase, card.briefs.map((x) => x.kind)], ['discussing', ['visual']]);
     await ok200(send({ kind: 'visual-request', key: 't/RV2', question: 'look', note: '', choice: 'B' }));
     assert.equal(stored()[1].resolved, 'Visual requested · B. Icon');
     // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request naming no task is refused, not dropped.
@@ -306,6 +306,22 @@ test("a review or visual request from a question settles it at once, noted with 
       assert.equal(stored()[0].resolved, undefined, kind);
     }
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
+});
+
+// docs/adr/2026-12-22-1135-only-grill-prototype-and-visual-are-the-owners-buttons.md
+test("the owner's Review or Research, from a task, a question or a New task, is refused and records nothing", async () => {
+  const events = () => { try { return fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8'); } catch { return ''; } };
+  const before = events();
+  const bodies = [
+    { kind: 'review-request', key: 't/RV1' }, { kind: 'research-request', key: 't/RV1', text: 'How slow is it?' },
+    { kind: 'review-request', key: 't/RV1', question: 'audit', note: '', choice: null },
+    { kind: 'ask', text: 'Check the plan', request: 'reviewer' }, { kind: 'ask', text: 'How slow is it?', request: 'research' },
+  ];
+  for (const body of bodies) {
+    const refused = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    assert.deepEqual([refused.status, (await refused.json()).error], [400, 'Review and Research aren’t buttons any more, so nothing ran. Ask for one in a message.'], `${body.kind} ${body.request ?? ''}`);
+  }
+  assert.equal(events(), before);
 });
 
 // docs/adr/2026-12-06-1130-a-grill-more-request-is-not-an-unpicked-prototype.md
@@ -734,7 +750,7 @@ test("a Start message stages a Todo card where it is, its words left out of the 
     // A Grill tap takes a ready card out of it; a typed request on a staged card is refused and leaves it staged.
     await post({ kind: 'grill-more', key: 't/IMPG1' });
     const staged2 = item('IMPP1').staged_at;
-    for (const kind of ['prototype-request', 'grill-more', 'visual-request', 'review-request']) {
+    for (const kind of ['prototype-request', 'grill-more', 'visual-request']) {
       const refused = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, key: 't/IMPP1' }) });
       assert.equal(refused.status, 409, kind);
     }
@@ -1013,7 +1029,7 @@ test("a new task sent from its Prototype, Grill or Visual carries its request: i
   const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const before = fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8');
   const sent = [];
-  for (const request of ['prototype', 'grill', 'visual', 'reviewer']) {
+  for (const request of ['prototype', 'grill', 'visual']) {
     const { id } = await post('/_claude/events', { kind: 'ask', text: `Draw the ${request}`, request });
     sent.push(id);
     const card = JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.from_ask === id);
@@ -1021,7 +1037,7 @@ test("a new task sent from its Prototype, Grill or Visual carries its request: i
     assert.deepEqual([owed.tap, owed.asks ?? [owed.ask]], [true, [{ text: `Draw the ${request}` }]], request);
     const key = (await (await fetch(`${base}/api/board`)).json()).moved[`ask:${id}`];
     const shown = (await (await fetch(`${base}/api/thread?key=${encodeURIComponent(key)}`)).json()).find((m) => m.eventId === id);
-    assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', reviewer: 'Review requested' }[request]]);
+    assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested' }[request]]);
   }
   await hide(sent);
   await putWave(before);

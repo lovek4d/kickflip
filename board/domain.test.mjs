@@ -3727,10 +3727,9 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
     ['grill-more', { text: 'and the edges' }, 'grill', { text: 'and the edges' }],
     ['prototype-request', { files: ['a.png'], text: '' }, 'prototype', { files: ['a.png'] }],
     ['visual-request', {}, 'visual', {}],
-    // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md: no round follows a review or a
-    // visual request, so one from a question settles it; a prototype or grill request holds its question for the round.
-    ['review-request', { question: 'q1', note: 'n', choice: 0 }, 'reviewer', { question: 'q1', note: 'n', choice: 0 }, { do: 'settle' }],
-    ['visual-request', { question: 'q1' }, 'visual', { question: 'q1' }, { do: 'settle' }],
+    // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md: no round follows a visual request,
+    // so one from a question settles it; a prototype or grill request holds its question for the round.
+    ['visual-request', { question: 'q1', note: 'n', choice: 0 }, 'visual', { question: 'q1', note: 'n', choice: 0 }, { do: 'settle' }],
     ['grill-more', { question: 'q1', choice: null, files: [] }, 'grill', { question: 'q1' }],
     ['prototype-request', { question: 'q1' }, 'prototype', { question: 'q1' }],
   ];
@@ -3739,7 +3738,7 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
   }
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
   const nowhere = { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
-  for (const [kind, body] of [['grill-more', { text: 'no card' }], ['review-request', { question: 'q1' }], ['visual-request', { question: 'q1' }]]) {
+  for (const [kind, body] of [['grill-more', { text: 'no card' }], ['visual-request', { question: 'q1' }]]) {
     assert.deepEqual(tapPlan(undefined, kind, body), nowhere, `${kind} naming no task is refused, not dropped`);
   }
 });
@@ -3747,7 +3746,7 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
 test("tapPlan moves a bumped card's queued lands after its event, then writes the owner's line", () => {
   assert.deepEqual(tapPlan(tapCard(), 'card-bump', { key: 'w/A1' }), [EVENT, { do: 'moveLand', first: true }, { do: 'line', command: 'bumped' }]);
   assert.deepEqual(tapPlan(tapCard(), 'card-unbump', { key: 'w/A1' }), [EVENT, { do: 'moveLand', first: false }, { do: 'line', command: 'unbumped' }]);
-  assert.deepEqual([...TAP_KINDS].sort(), ['card-bell', 'card-block', 'card-build', 'card-bump', 'card-cancel', 'card-done', 'card-hold', 'card-merge', 'card-relate', 'card-reopen', 'card-reviewer', 'card-tag', 'card-unbump', 'grill-more', 'item-message', 'prototype-request', 'research-request', 'review-request', 'skill-run', 'tag-archive', 'visual-request']);
+  assert.deepEqual([...TAP_KINDS].sort(), ['card-bell', 'card-block', 'card-build', 'card-bump', 'card-cancel', 'card-done', 'card-hold', 'card-merge', 'card-relate', 'card-reopen', 'card-reviewer', 'card-tag', 'card-unbump', 'grill-more', 'item-message', 'prototype-request', 'skill-run', 'tag-archive', 'visual-request']);
 });
 
 test("a built card is landing while its own newest status line is the finish step's landing line", () => {

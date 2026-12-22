@@ -11,8 +11,6 @@
     { flag: 'grill', event: 'grill-more', brief: 'grill', words: 'Grill requested' },
     { flag: 'prototype', event: 'prototype-request', brief: 'prototype', words: 'Prototype requested' },
     { flag: 'visual', event: 'visual-request', brief: 'visual', words: 'Visual requested' },
-    { flag: 'review', event: 'review-request', brief: 'reviewer', words: 'Review requested' },
-    { flag: 'research', event: 'research-request', brief: 'research', words: 'Research requested' },
   ];
   // The request whose field (flag, event or brief) is value, or undefined.
   const requestBy = (field, value) => REQUESTS.find((r) => r[field] === value);

@@ -34,10 +34,10 @@ export const shownFile = (dir, session) => path.join(dir, 'data', `.shown-${sess
 
 // docs/adr/2026-11-05-1000-record-only-events-do-not-wake-the-session.md,
 // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md: a button tap the board server applies
-// itself (Block, Unblock, Done, Reopen, Unbump, a bare or worded Grill, Prototype, Visual, Review or Research, or a /name that runs a skill) and an unblock wake nobody. A lifted
+// itself (Block, Unblock, Done, Reopen, Unbump, a bare or worded Grill, Prototype or Visual, or a /name that runs a skill) and an unblock wake nobody. A lifted
 // pause (usage-resumed) wakes nobody either: the watcher reads the gate itself, and the work it held wakes the session.
 export const RECORD_ONLY = ['main-pulled', 'settings', 'reviewers-removed', 'reviewers-added','repo-changed', 'ping', 'hello',
-  'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-unbump', 'card-unblocked', 'review-answer', 'brief-written', 'grill-more', 'prototype-request', 'visual-request', 'review-request', 'research-request', 'skill-run', 'usage-resumed',
+  'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-unbump', 'card-unblocked', 'review-answer', 'brief-written', 'grill-more', 'prototype-request', 'visual-request', 'skill-run', 'usage-resumed',
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: the orchestrator's own answer.
   'board-ask-answered',
   // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: the owner's skip
@@ -139,9 +139,6 @@ export const ON_CARD = {
   'prototype-request': (c) => `prototype asked on ${c}`,
   // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
   'visual-request': (c) => `visual asked on ${c}: the board launches its visual agent`,
-  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-  'review-request': (c) => `review asked on ${c}: the board launches its reviewer`,
-  'research-request': (c) => `research asked on ${c}`,
   // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
   'skill-run': (c, e) => `the owner ran /${e.data?.skill} on ${c}: the board runs it beside the work and it answers in the thread`,
   'reask-request': (c) => `question asked again on ${c}: ask it again with question add reask_of`,

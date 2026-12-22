@@ -1840,8 +1840,8 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
 });
 
 // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
-test("a typed grill, prototype or research on an In Progress task launches from its brief beside the live build, whose record, lane and phase stay, and a Done task refuses it in words", async (t) => {
-  const kinds = [['grill-more', 'grill'], ['prototype-request', 'prototype'], ['research-request', 'research']];
+test("a typed grill or prototype on an In Progress task launches from its brief beside the live build, whose record, lane and phase stay, and a Done task refuses it in words", async (t) => {
+  const kinds = [['grill-more', 'grill'], ['prototype-request', 'prototype']];
   const b = oneLaunchBoard(t, [...kinds.map(([, kind], i) => ({ id: `B${i}`, title: `Build with a ${kind}`, lane: 'progress', phase: 'building' })), { id: 'D1', title: 'Shipped', lane: 'done' }]);
   fs.mkdirSync(path.join(b.data, 'agents'), { recursive: true });
   const build = { kind: 'claude', model: 'opus', started: new Date().toISOString(), worktree: { path: b.clone } };

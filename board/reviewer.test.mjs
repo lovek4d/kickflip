@@ -12,7 +12,6 @@ import { briefsDue } from './briefs-due.mjs';
 import { REVIEWER, plans } from './agent-kinds.mjs';
 import { reviewerBrief } from './agent-briefs.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
-import { ON_CARD, PLAIN, recordOnly } from '../bin/event-lines.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { footerOf } from './domain.mjs';
 
@@ -178,12 +177,6 @@ test("a reviewer's brief opens with the orchestrator's, reviews the worktree's d
   assert.ok(!plan.includes('git -C'), 'a plan review reads no diff');
   assert.match(plan, /review the plan/i);
   assert.throws(() => reviewerBrief({ ...card, target: 'plan', brief: null }), /no orchestrator's brief/);
-});
-
-test("a review-request wakes no session and has the watcher's line", () => {
-  const e = { id: 'e1', ts: at(1), kind: 'review-request', data: { key: 'w/A1' } };
-  assert.equal(recordOnly(JSON.stringify(e)), true);
-  assert.ok(Object.hasOwn(ON_CARD, 'review-request') || Object.hasOwn(PLAIN, 'review-request'));
 });
 
 // The page's helpers, in a sandbox as ui.test.mjs loads them.

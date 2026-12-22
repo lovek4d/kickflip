@@ -4489,7 +4489,7 @@ test("a thread's request words show only while its card is in Todo, disabled wit
     return [el.dataset.requestWords, [...el.querySelectorAll('.request-row button')].map((x) => x.disabled).join()];
   };
   assert.deepEqual([row('w/T1'), row('w/S1'), row('w/P1'), row('w/R1')],
-    [['shown', 'false,false,false,false,false'], ['shown', 'true,true,true,true,true'], ['hidden', 'false,false,false,false,false'], ['hidden', 'false,false,false,false,false']]);
+    [['shown', 'false,false,false'], ['shown', 'true,true,true'], ['hidden', 'false,false,false'], ['hidden', 'false,false,false']]);
   assert.equal(b.root.querySelectorAll('[data-thread="w/P1"] button[data-intent="reply"]').length, 1, 'send stays');
   b.view.unmount();
 });
@@ -4530,8 +4530,8 @@ test("the New task box has the thread's request words spread under its text box,
   await b.settle();
   const form = b.root.querySelector('#askForm');
   assert.deepEqual(form.querySelector('.note-tools').children.map((c) => c.getAttribute('class')), ['pending-files', 'request-row']);
-  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for a grill', 'Ask for prototypes', 'Ask for a visual', 'Ask for a review', 'Ask for research']);
-  assert.deepEqual(form.querySelector('.request-row').children.map((c) => c.textContent), ['Grill⌥G', 'Prototype⌥P', 'Visual⌥V', 'Review⌥R', 'Research⌥S']);
+  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for a grill', 'Ask for prototypes', 'Ask for a visual']);
+  assert.deepEqual(form.querySelector('.request-row').children.map((c) => c.textContent), ['Grill⌥G', 'Prototype⌥P', 'Visual⌥V']);
   assert.ok(form.querySelector('.dz .attach'));
   assert.equal(form.querySelector('.request-row .attach'), null);
   const tap = async (text, sel) => {
@@ -4546,12 +4546,10 @@ test("the New task box has the thread's request words spread under its text box,
   assert.equal(b.root.querySelector('#sheet').open, false);
   await tap('Ask me about the footer', '[data-grill]');
   await tap('Draw the queue', '[data-visual]');
-  await tap('Check the plan', '[data-review]');
-  await tap('How slow is the CLI?', '[data-research]');
   await tap('', '[data-visual]');
   assert.deepEqual(sentNoIds(b), [
     ['ask', { text: 'Show the header', request: 'prototype' }], ['ask', { text: 'Ask me about the footer', request: 'grill' }],
-    ['ask', { text: 'Draw the queue', request: 'visual' }], ['ask', { text: 'Check the plan', request: 'reviewer' }], ['ask', { text: 'How slow is the CLI?', request: 'research' }],
+    ['ask', { text: 'Draw the queue', request: 'visual' }],
   ]);
   b.view.unmount();
 });
@@ -4587,9 +4585,9 @@ test("a New task sent with a request reads that request in its New strip row fro
     await b.settle();
   };
   await tap('Ask me about the footer', '[data-grill]');
-  await tap('Check the plan', '[data-review]');
+  await tap('Draw the queue', '[data-visual]');
   await askTap(b, 'Fix the header', 'quick');
-  assert.deepEqual(askOut(b), [['Ask me about the footer', 'Grill requested · sending…'], ['Check the plan', 'Review requested · sending…'], ['Fix the header', 'sending…']]);
+  assert.deepEqual(askOut(b), [['Ask me about the footer', 'Grill requested · sending…'], ['Draw the queue', 'Visual requested · sending…'], ['Fix the header', 'sending…']]);
   b.view.unmount();
 });
 const recorded = (id, at, text, sendId) => { const it = newAsk(id, at, 'waiting', text); return { ...it, ask: { ...it.ask, askedAt: at, sendId } }; };
@@ -5309,7 +5307,7 @@ test("a Todo card's thread box has Reply (↵) and Start (⌥↵), which send th
 });
 
 // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
-test("a thread box's row holds only Grill, Prototype, Visual, Review and Research, with the attach icon inside the text box, and the send pair below", async () => {
+test("a thread box's row holds only Grill, Prototype and Visual, with the attach icon inside the text box, and the send pair below", async () => {
   const b = boardOnDom({ open: ['w/T1', 'w/P1'], board: boardOf([workCard('T1'), workCard('P1', { lane: 'progress' })]), threads: { 'w/T1': [], 'w/P1': [] } });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
@@ -5318,7 +5316,7 @@ test("a thread box's row holds only Grill, Prototype, Visual, Review and Researc
   assert.deepEqual(row('w/T1'), ['request-row', 'todo']);
   assert.deepEqual(row('w/P1'), ['request-row', 'progress']);
   for (const key of ['w/T1', 'w/P1']) {
-    assert.deepEqual(icons(key), ['grill', 'proto', 'visual', 'review', 'research']);
+    assert.deepEqual(icons(key), ['grill', 'proto', 'visual']);
     assert.ok(form(key).querySelector('.dz .attach'));
     assert.equal(form(key).querySelector('.request-row .attach'), null);
     assert.ok(form(key).querySelector('.dz .dz-hint'));
@@ -6393,7 +6391,7 @@ const SENDING_TAPS = [
   { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true },
   { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true },
   { name: 'Bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 1 }), bump: true },
-  ...[['Grill', 'grill'], ['Prototype', 'proto'], ['Visual', 'visual'], ['Review', 'review']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
+  ...[['Grill', 'grill'], ['Prototype', 'proto'], ['Visual', 'visual']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
 ];
 const PENDING = [true, false, null];
 for (const row of SENDING_TAPS) {
@@ -7082,7 +7080,7 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
   // the open card's Tags, Related to, Blocked by and Blocks rows (each its dt, dd and add chip) 6px more each.
   assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems], view.scrolls],
-    ['done', false, [], [-134]]);
+    ['done', false, [], [-122]]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };
@@ -7144,13 +7142,13 @@ function questionsOnDom({ topics, questions, at = null, gate = null, items = [],
     if (gate?.down) throw Object.assign(new Error('send failed'), { status: 0 });
     if (gate?.unreachable) throw Object.assign(new TypeError('Failed to fetch'), { unreachable: true });
     if (gate?.refuse) throw Object.assign(new Error('send failed: 400'), { status: 400, reason: gate.refuse });
-    // A question's prototype or grill request is recorded, and reads requested; a visual or review request resolves it.
+    // A question's prototype or grill request is recorded, and reads requested; a visual request resolves it.
     if (kind === 'prototype-request' || kind === 'grill-more') {
       Object.assign(q, { state: 'requested', request: { id: 'r1', kind, ts: '2026-10-30T10:00:00.000Z', note: data.note, choice: data.choice } });
       if (kind === 'prototype-request') topics.find((t) => t.id === q.topic).round = { n: (q.round || 0) + 1, state: 'making' };
       return { id: 'e1', board: structuredClone(boardBody()) };
     }
-    if (kind === 'visual-request' || kind === 'review-request') {
+    if (kind === 'visual-request') {
       Object.assign(q, { state: 'resolved', resolved: 'Requested', resolved_at: '2026-10-30T10:00:00.000Z' });
       return { id: 'e1', board: structuredClone(boardBody()) };
     }
@@ -7472,8 +7470,8 @@ test("the sheet's Prototype, Grill, Visual and Review put their request for that
   assert.deepEqual([$('[data-qs-row="q2"] .when').textContent !== '', $('[data-qs-row="q2"] .pick')?.textContent], [true, '→ A. Yes'], 'its resolved row reads when the owner asked, and the pick');
   v.page.fire(v.sheet(), 'click', { target: $('[data-qs="resolved"]') });
   await ask('q3', '[data-grill]');
-  await ask('q4', '[data-review]');
-  assert.deepEqual([v.sent.slice(-2).map(([kind]) => kind), v.questionsShown()], [['grill-more', 'review-request'], ['q5']]);
+  await ask('q4', '[data-visual]');
+  assert.deepEqual([v.sent.slice(-2).map(([kind]) => kind), v.questionsShown()], [['grill-more', 'visual-request'], ['q5']]);
   gate.refuse = 'board busy';
   v.answer('q5');
   await ask('q5', '[data-grill]');
@@ -9165,19 +9163,15 @@ test("the reader sheet wraps long lines in monospace and never scrolls sideways"
   assert.doesNotMatch(css, /85dvh/);
 });
 
-// docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-test("the thread's Review and Research buttons, after Visual, each send their request: a bare tap the bare request, typed text with it", async () => {
-  const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
+// docs/adr/2026-12-22-1135-only-grill-prototype-and-visual-are-the-owners-buttons.md: a page keeps its unsent taps, so
+// one made before the two buttons went still draws.
+test('a New task still waiting with a Review or Research from before reads as sending, with no request words', async () => {
+  const sends = heldSends();
+  const b = boardOnDom({ board: boardOf([]), threads: {}, send: sends.send });
   await b.settle();
-  const form = () => b.root.querySelector('form[data-reply="w/A1"]');
-  const box = () => form().querySelector('textarea');
-  assert.deepEqual(form().querySelector('.request-row').children.map((c) => c.textContent).map((t) => t.replace(/(⌥|Alt\+).$/, '')), ['Grill', 'Prototype', 'Visual', 'Review', 'Research']);
-  const tap = async (word, text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: form().querySelector(`button[data-${word}]`) }); await b.settle(); };
-  for (const [word, text] of [['review', 'Check the diff'], ['research', 'How slow is it?']]) {
-    await tap(word);
-    await tap(word, text);
-    assert.deepEqual(sentNoIds(b).slice(-2), [[`${word}-request`, { key: 'w/A1' }], [`${word}-request`, { key: 'w/A1', text }]]);
-  }
+  for (const request of ['reviewer', 'research']) b.view.B.enqueue(undefined, { kind: 'ask', text: request, fields: { request } });
+  await b.settle();
+  assert.deepEqual(askOut(b), [['reviewer', 'sending…'], ['research', 'sending…']]);
   b.view.unmount();
 });
 
@@ -10503,7 +10497,7 @@ test('a selected option draws the blue selected look', async () => {
 });
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-test("the thread's Visual button, between Prototype and Review, asks for a visual at once, with the typed text if any", async () => {
+test("the thread's Visual button, after Prototype, asks for a visual at once, with the typed text if any", async () => {
   const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');

@@ -2,7 +2,7 @@
 // and status word of each planner, and the kinds the orchestrator briefs. A leaf: domain.mjs and the modules that
 // launch or read agents import it.
 
-import { REQUESTS } from './requests.mjs';
+export { ASK_REQUESTS } from './requests.mjs';
 
 // Two kinds of agent: planners, the grill and prototype agents, which write no output code, and implementers, every
 // other kind. A planner works toward a build, so it never starts a card or puts it in In Progress, and its lines are
@@ -13,8 +13,8 @@ import { REQUESTS } from './requests.mjs';
 // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md).
 export const VISUAL = 'visual';
 // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-// A reviewer is a planner too: the owner's Review has it attack the card's diff, or its plan before there is one, and
-// post its findings in the thread, beside whatever else runs on the card, moving nothing.
+// A reviewer is a planner too: it attacks the card's diff, or its plan before there is one, and posts its findings in
+// the thread, beside whatever else runs on the card, moving nothing.
 export const REVIEWER = 'reviewer';
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 // A skill's run is a planner too: the owner's /name has it run that Claude Code skill on the card and answer in the
@@ -76,5 +76,3 @@ export const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating visual' };
 // orchestrator owes that brief (a reviewer's has none).
 export const BRIEF_KINDS = ['grill', 'prototype', RESEARCH, VISUAL, REVIEWER];
 export const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [RESEARCH]: 'planning research', [VISUAL]: 'planning visual' };
-// The brief kinds an ask's request names, one for each of the page's requests (ui-requests.js REQUESTS).
-export const ASK_REQUESTS = REQUESTS.map((r) => r.brief);

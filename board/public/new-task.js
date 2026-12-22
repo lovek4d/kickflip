@@ -81,8 +81,7 @@ globalThis.BoardNewTask = (function () {
     // has it. docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md: the box's files go
     // with the task, uploads still running, and it is sent once every one is up; its row shows them meanwhile.
     // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md: the request row's buttons under the box send
-    // the task at once with their request, its brief kind (ui-requests.js REQUESTS): a Review is a reviewer, whose brief
-    // is the orchestrator's next step (docs/adr/2026-11-19-0930-review-sits-in-every-request-row.md). A request takes the
+    // the task at once with their request, its brief kind (ui-requests.js REQUESTS). A request takes the
     // place of Start's quick, as a thread's request takes the place of its intent, and so does a skill the words start
     // with (ui.js boxSkill, by B.skills), whose refusal toasts over the open box.
     const { boxSkill, requestBy, requestOf, typedText, REQUEST_BUTTON } = BoardUI;

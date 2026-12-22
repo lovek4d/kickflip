@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { COMMANDS, REQUEST_COMMANDS, threadOf, tapPlan } from './domain.mjs';
+import { COMMANDS, REQUEST_COMMANDS, TAP_KINDS, threadOf } from './domain.mjs';
 import { ASK_REQUESTS } from './agent-kinds.mjs';
 import { readEvents } from './files.mjs';
 import { appendEvent } from '../hub/boards.mjs';
@@ -16,13 +16,13 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 test("the page's one table of requests names each request the board takes, with the board's event, brief kind and words", () => {
   const requests = plain(ui.REQUESTS);
-  assert.deepEqual(requests.map((r) => r.flag), ['grill', 'prototype', 'visual', 'review', 'research'], "the request row's order");
+  assert.deepEqual(requests.map((r) => r.flag), ['grill', 'prototype', 'visual'], "the request row's order");
   for (const r of requests) {
     assert.equal(REQUEST_COMMANDS[r.event], r.brief, `${r.flag}: the board reads its event as its brief`);
     assert.equal(COMMANDS[r.brief], r.words, `${r.flag}: the board's words`);
   }
-  assert.deepEqual(requests.map((r) => r.brief).sort(), [...ASK_REQUESTS].sort(), "one row for each brief kind an ask's --request names");
-  assert.deepEqual(plain(ui.requestBy('event', 'review-request')), requests[3]);
+  assert.deepEqual(ASK_REQUESTS, [...requests.map((r) => r.brief), 'reviewer', 'research'], "an ask's --request also names the orchestrator's own two");
+  assert.deepEqual(plain(ui.requestBy('event', 'visual-request')), requests[2]);
   assert.equal(ui.requestBy('event', 'item-message'), undefined);
 });
 
@@ -47,9 +47,14 @@ test('an ask written to a board through the hub, as Slack, handoff and item add 
   assert.deepEqual((await readEvents(dir)).map((e) => e.data), [...asks, { text: 'the flow', request: 'grill' }]);
 });
 
-test("a thread's Research owes its research brief, as Grill owes a grill's", () => {
-  const card = { key: 'w/A1', ref: '#1', kind: 'work', lane: 'todo', storedPhase: 'discussing' };
-  assert.equal(ui.requestBy('flag', 'research').event, 'research-request');
-  assert.deepEqual(tapPlan(card, 'research-request', { key: 'w/A1', text: 'How slow is it?' }), [{ do: 'event' }, { do: 'clearOwnerWait' }, { do: 'plan', kind: 'research', ask: { text: 'How slow is it?' } }]);
-  assert.deepEqual(tapPlan(card, 'grill-more', { key: 'w/A1', text: 'How slow is it?' })[2], { do: 'plan', kind: 'grill', ask: { text: 'How slow is it?' } });
+// docs/adr/2026-12-22-1135-only-grill-prototype-and-visual-are-the-owners-buttons.md
+test("Review and Research are no taps of the owner's, and a thread that holds one from before reads it still", () => {
+  for (const [kind, words] of [['review-request', 'Review requested'], ['research-request', 'Research requested']]) {
+    assert.equal(TAP_KINDS.has(kind), false, kind);
+    const event = { id: 'e1', ts: '2026-12-02T10:00:00Z', kind, data: { key: 'w/A1' }, reply: null };
+    const [bare] = threadOf('w/A1', { events: [event] });
+    assert.deepEqual([bare.text, bare.request], [words, true], kind);
+    const [typed] = threadOf('w/A1', { events: [{ ...event, data: { key: 'w/A1', text: 'How slow is it?' } }] });
+    assert.deepEqual([typed.text, typed.status], ['How slow is it?', words], kind);
+  }
 });

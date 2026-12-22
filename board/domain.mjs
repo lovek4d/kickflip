@@ -31,7 +31,7 @@ import { newestMessage } from './bell-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
-import { REQUESTS, typedText } from './requests.mjs';
+import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { briefsDue, STAGED_PHASES } from './briefs-due.mjs';
@@ -59,9 +59,9 @@ for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSy
 export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction } = enums.BoardUI;
 const { ASKING, laneOrder, isMessage } = enums.BoardUI;
 
-// The owner's requests on a card, one event each (ui-requests.js REQUESTS): grill-more, prototype-request,
-// visual-request, review-request and research-request.
-const REQUEST_EVENTS = REQUESTS.map((r) => r.event);
+// The owner's requests on a card, one event each (ui-requests.js REQUESTS), and those a thread may hold from before
+// (requests.mjs PAST_REQUESTS).
+const REQUEST_EVENTS = [...REQUESTS.map((r) => r.event), ...Object.keys(PAST_REQUESTS)];
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md: the owner's /name on a card.
 const SKILL_RUN = 'skill-run';
 export const ITEM_EVENTS = ['item-message', 'mark-ready', SKILL_RUN, ...REQUEST_EVENTS, 'reask-request'];
@@ -1087,7 +1087,7 @@ export const COMMAND_TONES = {
 };
 // A tap that asks for a planner, and the brief it owes.
 const REQUEST_BRIEFS = Object.fromEntries(REQUESTS.map((r) => [r.event, r.brief]));
-export const REQUEST_COMMANDS = { ...REQUEST_BRIEFS, 'reask-request': 'reask' };
+export const REQUEST_COMMANDS = { ...REQUEST_BRIEFS, ...PAST_REQUESTS, 'reask-request': 'reask' };
 export const ACTION_LABELS = { 'mark-ready': 'Mark ready', ...Object.fromEntries(Object.entries(REQUEST_COMMANDS).map(([kind, key]) => [kind, COMMANDS[key]])) };
 export const ANSWERS_SUBMITTED = 'answers submitted';
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
@@ -2139,8 +2139,6 @@ function moveWhy(i, to) {
 export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in progress', review: 'in review', done: 'done' };
 // The taps that move a card, each carrying the version of the card the page drew it from.
 const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
-// The requests from a question that no round of questions follows, so the tap itself settles the question.
-const SETTLING_REQUESTS = ['visual-request', 'review-request', 'research-request'];
 // The event kinds tapPlan decides.
 export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
 
@@ -2233,7 +2231,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
   // brief, and ends a Start or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
   // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
-  const settle = body.question && SETTLING_REQUESTS.includes(kind) ? [{ do: 'settle' }] : [];
+  const settle = body.question && kind === 'visual-request' ? [{ do: 'settle' }] : [];
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request names its task, so one naming none, as from an
   // old question with no task, is refused rather than dropped.
   if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };

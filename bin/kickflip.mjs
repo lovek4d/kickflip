@@ -69,7 +69,7 @@
 //               thread's line, and prints "handed to <link>". With no route it posts the objective to the running hub's
 //               /_hub/route, whose router files it on the board it fits at once; when the hub doesn't answer, it queues
 //               it on the file (../hub/router.mjs queueRequest) for the hub's next 15-second tick.
-//               --request is the agent the task owes, as New task's Grill, Prototype, Visual or Review.
+//               --request is the agent the task owes, as New task's Grill, Prototype or Visual, or a reviewer or research.
 //               Exit 2 for a route with no board or another --request
 //   kickflip attach
 //               gives every new Claude session on this host the hub's boards, read-only, with no flags: it registers the

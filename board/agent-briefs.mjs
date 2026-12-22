@@ -324,7 +324,7 @@ export function reviewerBrief({ route, key, ref, title, notes, thread, repo, age
   const diff = target === 'diff';
   const glossary = glossaryName(repo, base);
   return [
-    `You are the headless reviewer for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The owner asked for a review in the task's thread: attack ${diff ? 'its diff' : 'its plan'} and report what is wrong with it. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code anywhere, never commit, never restart the hub or a board server, and never push.`,
+    `You are the headless reviewer for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The orchestrator asked for a review of this task: attack ${diff ? 'its diff' : 'its plan'} and report what is wrong with it. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code anywhere, never commit, never restart the hub or a board server, and never push.`,
     '',
     ...orchestratorsBrief(brief, 'review'),
     `1. Run \`${b} builder start ${key} --kind ${REVIEWER} --agent ${agent}\`. If it refuses, stop.`,

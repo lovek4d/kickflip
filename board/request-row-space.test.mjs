@@ -51,11 +51,11 @@ for (const width of [390, 1280]) {
 
 // On a phone, in the narrowest pane, around each width the row changes at, and in a wide pane.
 for (const [width, inner] of [[390, 334], [1280, 330], [1280, 480], [1280, 482], [1280, 600], [1280, 602], [1280, 760]]) {
-  test(`at ${width}px, a request row ${inner}px wide keeps its five words whole on one line`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px, a request row ${inner}px wide keeps its three words whole on one line`, { skip: !chromeInstalled }, async () => {
     const file = path.join(tempDir('rrow-'), 'page.html');
     fs.writeFileSync(file, FIXTURE(BOXES.thread, inner));
     const got = await chrome.probe(`file://${file}`, width);
-    assert.deepEqual([got.count, got.cramped], [5, []]);
+    assert.deepEqual([got.count, got.cramped], [3, []]);
   });
 }
 
