@@ -1,5 +1,7 @@
 # A prototype page's landing shows its site's start steps
 
+Superseded by [a prototype is a static page that acts out its logic](2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md): no prototype has a site to start.
+
 This extends [a prototype round is a page in the board's base worktree](2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md), whose served viewer showed one "Starting the prototype site…" line until the base serve was up. The page now shows the real start steps and the log's last line, never an estimated bar (owner, T-98 t98-progress).
 
 ## The steps

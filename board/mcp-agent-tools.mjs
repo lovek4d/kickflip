@@ -126,19 +126,16 @@ export const AGENT_TOOLS = {
       ref: REF,
     },
   }),
-  prototype_add: tool('prototype add', "Records a prototype the board serves as prototype-<topic>.html: a title, its takes in order, and the task it is for. Prints each take file to write, public/prototypes/<topic>/<K>.js, exporting render(stage, kit). With served, a round framed from the board's base prototype worktree instead.", {
+  prototype_add: tool('prototype add', "Records a prototype the board serves as prototype-<topic>.html: a title, its takes in order, and the task it is for. Prints each take file to write, public/prototypes/<topic>/<K>.js, exporting render(stage, kit).", {
     args: ['topic'],
     properties: {
       topic: TEXT('a-z, 0-9 and "-"'),
       title: TEXT('the page\'s title'),
       take: LIST('each take as "<K>:<label>", K one capital letter in take order; the label never starts "A. "'),
       card: KEY,
-      served: TEXT('a served round: the page\'s path in the base prototype worktree'),
-      state: LIST('a served round\'s states, each "<key>:<label>"'),
     },
     required: ['topic', 'title', 'take'],
   }),
-  prototype_base: tool('prototype base', "Makes the board's base prototype worktree, a detached checkout of its repo's main, or moves it to main's tip; prints its path, whether its build script is there and the listener a page loads.", {}),
   prototype_list: tool('prototype list', 'One line per recorded prototype.', { read: true }),
   visual_add: tool('visual add', "Posts an .html page that draws its answer on the task's thread and prints its link; a written answer is a thread message, not a page. The page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.", {
     args: ['key'],

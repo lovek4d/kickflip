@@ -166,13 +166,6 @@ answer enough. With --keep the line answers and you still hold the topic, and co
       letter, in take order; a label never starts with "A. ", since the pill shows it alone. Prints each take file to
       write, public/prototypes/<topic>/<K>.js, which exports render(stage, kit) (board/public/prototype-kit.js lists
       kit). --card starts that task: it leaves Todo
-    [--served <path> [--state <key>:<label> …]]   a served round: no take files; the template frames <path> from the
-      board's base prototype worktree (prototype base), passing ?variant=<K>&state=<key>, then each switch by message
-      (shared/prototype-frame.js). The viewer bar lists the states; key: a-z, 0-9 and "-"
-  prototype base   makes the board's base prototype worktree, a detached checkout of its repo's main, or moves it to
-      main's tip, keeping the rounds' pages; prints its path, whether its build script is there and the listener a
-      page loads. The hub serves it while an open question links a served round
-      (docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md)
   prototype list   one line per recorded prototype
   prototype rm <topic>   drops the record, keeping its take files; refuses while an open question links it
 ${PR_USAGE}

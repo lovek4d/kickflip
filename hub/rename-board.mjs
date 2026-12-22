@@ -12,7 +12,6 @@ import { restartHeld } from './auto-restarts.mjs';
 import { withFileLock } from './locks.mjs';
 import { editJSON, itemSources, sitesDir } from '../board/files.mjs';
 import { worktreesDir } from '../board/worktree.mjs';
-import { baseWorktreeOf } from '../board/prototype-base.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const webDir = () => path.join(os.homedir(), '.claude', 'kickflip');
@@ -48,12 +47,10 @@ async function rewrite(file, change) {
   });
 }
 
-// The folders a rename moves, [[from, to]]: the site's, its builders' worktrees, and the worktrees of its prototype base
-// and of Main's tries.
+// The folders a rename moves, [[from, to]]: the site's, its builders' worktrees, and the worktrees of Main's tries.
 const foldersOf = (route, to) => [
   [path.join(sitesDir(), route), path.join(sitesDir(), to)],
   [path.join(worktreesDir(), route), path.join(worktreesDir(), to)],
-  [baseWorktreeOf(route), baseWorktreeOf(to)],
   ...['', '-a', '-b'].map((side) => [path.join(webDir(), 'try', `${route}-main${side}`), path.join(webDir(), 'try', `${to}-main${side}`)]),
 ].filter(([from]) => fs.existsSync(from));
 

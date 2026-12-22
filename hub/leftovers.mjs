@@ -116,7 +116,7 @@ async function expireTryLogs(now, manifest) {
     const dir = path.join(site.dir, 'data', 'try');
     const saved = await readJSON(path.join(site.dir, 'data', 'try.json'), {});
     const up = new Set();
-    for (const [key, entry] of [['main', saved.main], ['prototypes', saved.prototypes], ...Object.entries(saved.cards || {})]) {
+    for (const [key, entry] of [['main', saved.main], ...Object.entries(saved.cards || {})]) {
       if (['running', 'ready'].includes(entry?.state)) up.add(`${key.split('/').at(-1)}.log`);
     }
     for (const name of (await list(dir)).filter((n) => n.endsWith('.log') && !up.has(n))) {

@@ -1,5 +1,7 @@
 # A prototype round is take files unless a board rule asks for in situ
 
+Superseded in its in-situ half by [a prototype is a static page that acts out its logic](2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md): every round is take files, whatever a board rule asks. Take files as the way to build a round stand.
+
 Card #463. ADR 2026-11-06-1500 made every web prototype run in situ, in the board's base prototype worktree. The owner asked on 11/09 to drop that default: serving the spare worktree proved fragile, and on a board whose prototypes live in the same repo the existing components are already at hand.
 
 ## Decision

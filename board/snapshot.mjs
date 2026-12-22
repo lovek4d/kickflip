@@ -54,7 +54,7 @@ export async function outsideData(site) {
 }
 
 // The last 40 lines of a hub run's log, data/try/<name>.log, from at most its last 64 KiB; [] with no log.
-export async function tryLogTail(site, name) {
+async function tryLogTail(site, name) {
   let file;
   try {
     file = await fs.open(path.join(site, 'data', 'try', `${name}.log`), 'r');
@@ -70,13 +70,6 @@ export async function tryLogTail(site, name) {
     if (e.code === 'ENOENT') return [];
     throw e;
   } finally { await file?.close(); }
-}
-
-// A log's last non-empty line as a terminal last showed it: the text after its last carriage return, without escape
-// codes; null with none.
-export function lastLogLine(lines) {
-  const shown = lines.map((line) => (line.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\r').findLast((part) => part.trim()) || '').trim());
-  return shown.findLast(Boolean) || null;
 }
 
 // Hidden events leave every list a page reads (docs/adr/2026-10-29-1639-dismissals-hide-on-the-server.md).

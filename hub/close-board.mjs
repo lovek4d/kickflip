@@ -7,7 +7,6 @@ import { clearOutage, stopSession, withSessionLock } from './sessions.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 import { closeBoardBuilders } from '../board/runs.mjs';
 import { itemSources, sitesDir } from '../board/files.mjs';
-import { baseWorktreeOf } from '../board/prototype-base.mjs';
 import { removeClosedWorktree } from '../board/worktree.mjs';
 import { isClone } from './repos.mjs';
 import { copyOf, localSettings, makeBase, removeBase, unpushedOn } from './base-worktree.mjs';
@@ -68,8 +67,8 @@ const closeEntry = (route, name, { live, stop }) =>
 async function removeBaseBoardTrees(route, site) {
   const kept = [];
   const keep = (at, why) => { if (why) kept.push(`${at}: ${why}`); };
-  const { trees } = await boardWork(route, { site });
-  for (const t of trees.filter((tree) => tree.branch)) {
+  const { trees } = await boardWork({ site });
+  for (const t of trees) {
     try { keep(t.path, await removeClosedWorktree(t, { base: site.branch || 'main', lands: site.base })); } catch (e) { keep(t.path, e.message); }
   }
   try {
@@ -136,10 +135,10 @@ function worktreesOf(repo) {
 }
 
 // What deleting the closed board at entry removes: each worktree its builder records name that git still lists on the
-// record's branch, with that branch, and the prototype base worktree, each {repo, path, branch, base}; and the branches
+// record's branch, with that branch, each {repo, path, branch}; and the branches
 // of records whose worktree is already gone, {repo, branch}. A path another board's build has since taken (on another
 // branch) is not this board's.
-async function boardWork(route, entry) {
+async function boardWork(entry) {
   const records = [];
   for (const source of await itemSources(entry.site.dir)) {
     if (!source.dir.startsWith(entry.site.dir + path.sep)) continue;
@@ -154,18 +153,15 @@ async function boardWork(route, entry) {
   const listOf = (repo) => { if (!listed.has(repo)) listed.set(repo, real(repo) ? worktreesOf(repo) : []); return listed.get(repo); };
   for (const wt of records.filter((w) => w?.repo && w.branch)) {
     const at = real(wt.path);
-    if (at && listOf(wt.repo).some((w) => w.path === at && w.branch === wt.branch)) trees.set(at, { repo: wt.repo, path: at, branch: wt.branch, base: false });
+    if (at && listOf(wt.repo).some((w) => w.path === at && w.branch === wt.branch)) trees.set(at, { repo: wt.repo, path: at, branch: wt.branch });
     else if (real(wt.repo) && git(wt.repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${wt.branch}`).ok) branches.set(`${wt.repo}\0${wt.branch}`, { repo: wt.repo, branch: wt.branch });
   }
-  const repo = copyOf(entry.site);
-  const base = real(baseWorktreeOf(route));
-  if (repo && base && listOf(repo).some((w) => w.path === base)) trees.set(base, { repo, path: base, branch: null, base: true });
   return { trees: [...trees.values()], branches: [...branches.values()] };
 }
 
 // docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md
-// Deletes the closed board at route for good: its builder worktrees and their local branches, its prototype base
-// worktree, its own base worktree (base-worktree.mjs), its site folder, its shared clone under the clone home when no
+// Deletes the closed board at route for good: its builder worktrees and their local branches,
+// its base worktree (base-worktree.mjs), its site folder, its shared clone under the clone home when no
 // other open, closed or starting board records it, and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
 // builder worktree holds uncommitted work or a builder branch holds commits on neither base nor a remote branch, naming
 // each, and for a site folder outside the hub's sites folder. The owner's
@@ -179,25 +175,25 @@ export async function deleteClosedBoard(route) {
     if (!isBoardSite(entry?.site)) refuse('That board is not closed.', 404);
     const dir = path.resolve(entry.site.dir);
     if (path.dirname(dir) !== path.resolve(sitesDir())) refuse(`Its folder ${dir} is outside the hub’s sites folder; delete refused.`, 409);
-    const { trees, branches } = await boardWork(route, entry);
+    const { trees, branches } = await boardWork(entry);
     // Builders never push, so commits on a builder branch that are on neither the base branch nor any remote branch
     // exist nowhere else: they refuse the delete as uncommitted work does.
     const base = entry.site.branch || 'main';
-    const unlanded = [...trees.filter((t) => t.branch), ...branches].map((b) => {
+    const unlanded = [...trees, ...branches].map((b) => {
       const local = [base, entry.site.base?.branch].filter(Boolean).map((name) => `refs/heads/${name}`).filter((ref) => git(b.repo, 'rev-parse', '--verify', '--quiet', ref).ok);
       return { ...b, count: Number(git(b.repo, 'rev-list', '--count', `refs/heads/${b.branch}`, '--not', '--remotes', ...local).out) };
     }).filter((b) => b.count);
-    const dirty = trees.filter((t) => !t.base && git(t.path, 'status', '--porcelain').out);
+    const dirty = trees.filter((t) => git(t.path, 'status', '--porcelain').out);
     // A copy already gone from disk took the base worktree's branch with it.
     const own = entry.site.base && real(entry.site.base.copy) ? entry.site.base : null;
     const unpushed = own ? await unpushedOn(own, base) : 0;
     const faults = [...dirty.map((t) => `${t.path} holds uncommitted work`), ...unlanded.map((b) => `${b.branch} has ${b.count} commit${b.count === 1 ? '' : 's'} not on ${base}`), ...(unpushed ? [`${own.branch} has ${unpushedWords(unpushed, entry.site)}`] : [])];
     if (faults.length) refuse(`${faults.join('; ')}. Land, push or remove it, then delete again.`, 409);
     const run = (cwd, ...args) => { const r = git(cwd, ...args); if (!r.ok) refuse(`git ${args.join(' ')} failed: ${r.err}`, 500); };
-    // --force takes ignored files (node_modules and the like), and the prototype base's untracked pages.
+    // --force takes ignored files (node_modules and the like).
     for (const t of trees) {
       run(t.repo, 'worktree', 'remove', '--force', t.path);
-      if (t.branch) run(t.repo, 'branch', '--quiet', '-D', t.branch);
+      run(t.repo, 'branch', '--quiet', '-D', t.branch);
     }
     for (const b of branches) run(b.repo, 'branch', '--quiet', '-D', b.branch);
     if (own) await removeBase(own);

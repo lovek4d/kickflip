@@ -256,7 +256,7 @@ function gitRepo(dir) {
   return dir;
 }
 const gitOut = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
-// A closed Shop whose session works in repo, with a builder worktree on S1's branch and the prototype base worktree.
+// A closed Shop whose session works in repo, with a builder worktree on S1's branch.
 async function closedWithWork(repo) {
   const { dir, data, site } = fixture();
   const manifest = readManifest();
@@ -264,24 +264,21 @@ async function closedWithWork(repo) {
   saveJSON(web('manifest.json'), manifest);
   const tree = web('worktrees', 'S1');
   gitOut(repo, 'worktree', 'add', '--quiet', '-b', 'me/shop/s1', tree, 'main');
-  const base = web('worktrees', 'shop-prototypes');
-  gitOut(repo, 'worktree', 'add', '--quiet', '--detach', base, 'main');
-  fs.writeFileSync(path.join(base, 'prototype-page.html'), 'a round');
   write(path.join(data, 'agents', 'S2.json'), { label: 'Finished', started: '2026-10-29T00:00:00Z', done: '2026-10-30T00:00:00Z', worktree: { path: tree, branch: 'me/shop/s1', repo } });
   await closeBoard('shop', 'The Shop', { live });
-  return { dir, site, tree, base };
+  return { dir, site, tree };
 }
 const branches = (repo) => gitOut(repo, 'branch', '--format=%(refname:short)').split('\n');
 const exists = (p) => fs.existsSync(p);
 
-test('a delete removes the closed entry, the site folder, the builder and prototype worktrees and branches, and a clone only it used', async () => {
+test('a delete removes the closed entry, the site folder, the builder worktrees and branches, and a clone only it used', async () => {
   const clone = gitRepo(path.join(reposDir(), 'o', 'r'));
-  const { dir, tree, base } = await closedWithWork(clone);
+  const { dir, tree } = await closedWithWork(clone);
   assert.deepEqual(closedBoards().map((b) => [b.route, b.repo]), [['shop', clone]]);
   const out = await deleteClosedBoard('shop');
   assert.equal(out.route, 'shop');
   assert.equal(readManifest().closed, undefined);
-  assert.deepEqual([exists(dir), exists(tree), exists(base), exists(clone)], [false, false, false, false]);
+  assert.deepEqual([exists(dir), exists(tree), exists(clone)], [false, false, false]);
 });
 
 // Two boards, Shop with a task worktree and Other, each on its own base worktree of the copy of repo, whose origin has
@@ -374,7 +371,7 @@ test('a delete keeps the owner’s own repo and a clone another board uses, taki
   for (const [shared, other] of [[path.join(home, 'own repo'), null], [path.join(reposDir(), 'o', 'shared'), 'open'], [path.join(reposDir(), 'o', 'shared2'), 'closed']]) {
     const repo = gitRepo(shared);
     gitOut(repo, 'branch', 'keep-me');
-    const { dir, site, tree, base } = await closedWithWork(repo);
+    const { dir, site, tree } = await closedWithWork(repo);
     const manifest = readManifest();
     const otherSite = { ...site, title: 'Other', dir: web('sites', 'other'), port: 49005, owner: { ...site.owner, session: 'abcdef01-1234-1234-1234-123456789abc', repo } };
     if (other === 'open') manifest.sites.other = otherSite;
@@ -382,21 +379,21 @@ test('a delete keeps the owner’s own repo and a clone another board uses, taki
     saveJSON(web('manifest.json'), manifest);
     await deleteClosedBoard('shop');
     assert.equal(readManifest().closed?.shop, undefined);
-    assert.deepEqual([exists(dir), exists(tree), exists(base), exists(repo)], [false, false, false, true]);
+    assert.deepEqual([exists(dir), exists(tree), exists(repo)], [false, false, true]);
     assert.deepEqual(branches(repo).sort(), ['keep-me', 'main']);
-    assert.doesNotMatch(gitOut(repo, 'worktree', 'list'), /worktrees\/(S1|shop-prototypes)\b/);
+    assert.doesNotMatch(gitOut(repo, 'worktree', 'list'), /worktrees\/S1\b/);
     if (other === 'closed') assert.ok(readManifest().closed.other);
   }
 });
 
 test('a delete refuses, changing nothing, while a builder worktree holds uncommitted work, an open board, and a folder outside the sites folder', async () => {
   const repo = gitRepo(path.join(home, 'dirty repo'));
-  const { dir, tree, base } = await closedWithWork(repo);
+  const { dir, tree } = await closedWithWork(repo);
   fs.writeFileSync(path.join(tree, 'wip.txt'), 'unsaved');
   const before = readManifest();
   await assert.rejects(deleteClosedBoard('shop'), (e) => e.status === 409 && e.message.includes(tree) && /uncommitted/.test(e.message));
   assert.deepEqual(readManifest(), before);
-  assert.deepEqual([exists(dir), exists(tree), exists(base)], [true, true, true]);
+  assert.deepEqual([exists(dir), exists(tree)], [true, true]);
   assert.ok(branches(repo).includes('me/shop/s1'));
   fs.rmSync(path.join(tree, 'wip.txt'));
   const moved = readManifest();

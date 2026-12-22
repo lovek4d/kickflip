@@ -220,19 +220,13 @@ test("a take pick on a prototyped card leaves it discussing and owes no brief: t
   assert.equal(picked.card(), 'discussing');
   assert.equal(picked.read().briefs, undefined);
 
-  // The pick names the picked take's file in the notes, for the builder: a take file, or a served round's page.
-  const recorded = (w, record) => fs.writeFileSync(path.join(w.site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'look', topic: 'look', title: 'Look', takes: [{ key: 'A', label: 'Badge' }, { key: 'B', label: 'Dot' }], ...record }] }));
+  // The pick names the picked take's file in the notes, for the builder.
   const filed = world('prototyping');
-  recorded(filed, {});
+  fs.writeFileSync(path.join(filed.site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'look', topic: 'look', title: 'Look', takes: [{ key: 'A', label: 'Badge' }, { key: 'B', label: 'Dot' }] }] }));
   filed.put(take);
   await settleAnswers(filed.site, [filed.answer('q-take', 'B', 'Round the corners')]);
   assert.match(filed.notes('notes.md'), /Picked take/);
   assert.ok(filed.notes('notes.md').includes(`take B, "Dot", of prototype look: ${path.join(filed.site, 'public', 'prototypes', 'look', 'B.js')}`), filed.notes('notes.md'));
-  const served = world('prototyping');
-  recorded(served, { served: 'board/public/look.html' });
-  served.put(take);
-  await settleAnswers(served.site, [served.answer('q-take', 'A')]);
-  assert.ok(served.notes('notes.md').includes('take A, "Badge", of prototype look: board/public/look.html?variant=A in the base prototype worktree'), served.notes('notes.md'));
 
   const none = world('prototyping');
   none.put(take);

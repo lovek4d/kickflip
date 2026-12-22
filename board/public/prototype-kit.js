@@ -1,4 +1,3 @@
-// A served round (prototype add --served) has no take files: start frames its page instead (served below).
 // What a prototype's take files get, on the stage board/server.mjs serves from prototype-stage.html for each topic recorded
 // with board.mjs prototype add (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md). The
 // viewer, prototype.html, frames the stage, which runs in an opaque origin of its own (a sandbox header, no
@@ -30,8 +29,6 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const wait = globalThis.setTimeout.bind(globalThis);
   const unwait = globalThis.clearTimeout.bind(globalThis);
-  const every = globalThis.setInterval.bind(globalThis);
-  const unevery = globalThis.clearInterval.bind(globalThis);
 
   // Phone width: the page caps the take's boxes to the stage (prototype.html). Panels the take puts side by side get
   // data-stack, which CSS stacks in one column, and a frame the take gives a width of 600px or more (a 720px or desktop
@@ -187,161 +184,12 @@
   // place → [scrollTop, scrollLeft] of each box in stage scrolled away from its start.
   const scrolledBoxes = (stage) => new Map(placesIn(stage).filter(([el]) => el.scrollTop || el.scrollLeft).map(([el, place]) => [place, [el.scrollTop, el.scrollLeft]]));
 
-  // docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md
-  // A served round frames its page from the board's base prototype worktree, at that serve's try port on this host, the
-  // take and state in its URL at first and then sent by message, which shared/prototype-frame.js hands the page. A page
-  // the host opened over http, as it is while the tailnet is off, frames the port on 127.0.0.1 (hub/try.mjs openPort).
-  function servedSrc({ https, path, take, state }) {
-    const url = new URL(path, `${location.protocol === 'http:' ? 'http://127.0.0.1' : `https://${location.hostname}`}:${https}`);
-    url.searchParams.set('variant', take);
-    if (state) url.searchParams.set('state', state);
-    return url.href;
-  }
-  // The site's start steps as hub/try.mjs records them, and their captions.
-  const START_STEPS = { building: 'building', starting: 'starting server', opening: 'opening' };
-  const STOPPED = 'The prototype site had stopped. Starting it again...';
-  // The stage while the serve isn't ready (api/try/prototypes; {} before the hub runs it), its landing
-  // (docs/adr/2026-11-14-1446-a-prototype-pages-landing-shows-its-sites-start-steps.md): the start steps' bars, centred,
-  // a caption under each, and the log's last line. Only the running step's caption is coloured, orange, with its seconds
-  // since stepAt (a host clock ahead counts from 0s); a finished one is grey with its time, a later one grey. A failure
-  // turns its step red, then the error, the log's last lines and Try again; a site that failed once up (step ready) has
-  // every step done. stopped: T-120's line above the steps, while the site starts again.
-  function servedStatus(run, now = Date.now(), stopped = false) {
-    const failed = run.state === 'failed';
-    const keys = Object.keys(START_STEPS);
-    const at = run.step === 'ready' ? keys.length : Math.max(0, keys.indexOf(run.step));
-    const seconds = (ms) => `${Math.max(0, Math.floor(ms / 1000))}s`;
-    const caption = (key, i) => {
-      if (i === at) return failed ? `<span class="kit-step failed">${START_STEPS[key]}</span>`
-        : `<span class="kit-step now">${START_STEPS[key]} · ${seconds(run.stepAt ? now - Date.parse(run.stepAt) : 0)}</span>`;
-      const done = i < at && (run.steps || []).find((s) => s.name === key);
-      return `<span class="kit-step">${START_STEPS[key]}${done ? ` · ${seconds(done.ms)}` : ''}</span>`;
-    };
-    const up = at === keys.length;
-    const label = up ? 'started, then stopped' : `${START_STEPS[keys[at]]}${failed ? ' failed' : ''}, step ${at + 1} of ${keys.length}`;
-    const bars = BoardUI.progressBar({ count: keys.length, done: at, ...(failed ? { failed: at } : { now: at }), label });
-    const why = up ? 'The prototype site stopped after it started.' : `The prototype site didn’t start while ${START_STEPS[keys[at]]}.`;
-    const end = failed
-      ? `<p class="kit-landing-why">${why}</p>${run.error ? `<p class="kit-landing-error">${esc(run.error)}</p>` : ''}`
-        + `<pre>${esc((run.lines || []).join('\n'))}</pre><button type="button" data-kit-served="retry">Try again</button>`
-      : run.last ? `<p class="kit-landing-last">${esc(run.last)}</p>` : '';
-    return `<div class="kit-landing">${stopped && !failed ? `<p class="kit-landing-stopped">${STOPPED}</p>` : ''}`
-      + `<div class="kit-landing-steps">${bars}<div class="kit-landing-captions">${keys.map(caption).join('')}</div></div>${end}</div>`;
-  }
-  const KEEP_UP_MS = 5 * 60_000;
-  function served(data) {
-    const site = globalThis.ClaudeSite;
-    const stage = document.getElementById('stage');
-    let at = { take: null, state: null };
-    let frame = null;
-    // The run the frame shows: its since from api/try/prototypes.
-    let framed = null;
-    let origin = null;
-    // Set once the stage says the site had stopped, until it shows a run again.
-    let stopped = false;
-    const serve = () => fetch(site.url('api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'prototypes' }) }).catch(() => {});
-    const visible = () => document.visibilityState === 'visible';
-    // The page's ask keeps the site up (docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md):
-    // on load, every 5 minutes while visible, and on becoming visible again.
-    const keepUp = () => { if (visible()) serve(); wait(keepUp, KEEP_UP_MS); };
-    nativeAdd.call(document, 'visibilitychange', () => { if (visible()) serve(); });
-    const post = () => frame.contentWindow.postMessage({ kickflip: 'prototype', ...at }, origin);
-    // While the site starts, its landing counts the running step's seconds in place, reading nothing.
-    let starting = null;
-    let ticker = null;
-    const count = (run) => {
-      starting = run.state === 'running' ? run : null;
-      if (starting) ticker ??= every(() => { stage.innerHTML = servedStatus(starting, Date.now(), stopped); }, 1000);
-      else if (ticker !== null) { unevery(ticker); ticker = null; }
-    };
-    // Reads the serve on load and on each of the board's change signals
-    // (docs/adr/2026-11-07-1231-a-base-move-restarts-the-prototype-serve-and-a-demo-hub-never-restarts-itself.md,
-    // docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md):
-    // a ready run the frame doesn't show, the first or a new one after a restart or a base move, gets a new frame at the
-    // current take and state; a serve that's down shows its landing. A read that can't reach the board leaves the stage.
-    async function read() {
-      let run;
-      try { run = await (await fetch(site.url('api/try/prototypes'), { cache: 'no-store' })).json(); } catch {
-        if (!frame && !stage.innerHTML) stage.innerHTML = servedStatus({});
-        return;
-      }
-      count(run);
-      if (run.state === 'ready' && run.https) {
-        if (!frame || (run.since ?? null) !== framed) {
-          const src = servedSrc({ https: run.https, path: data.served, ...at });
-          origin = new URL(src).origin;
-          framed = run.since ?? null;
-          stopped = false;
-          frame = document.createElement('iframe');
-          frame.className = 'kit-frame';
-          frame.title = data.title;
-          frame.src = src;
-          // A switch made while the page loaded reaches it once it has.
-          nativeAdd.call(frame, 'load', post);
-          stage.replaceChildren(frame);
-        }
-        return;
-      }
-      frame = null;
-      // A site the page had framed that is now down had stopped: say so and ask again at once. A failed serve waits for Try again.
-      if (!run.state && framed !== null) { framed = null; stopped = true; serve(); }
-      stage.innerHTML = servedStatus(run, Date.now(), stopped);
-    }
-    // One read at a time, so an older answer never lands over a newer one; a signal meanwhile reads once more after it.
-    let reading = null;
-    let readAgain = false;
-    function refresh() {
-      if (reading) { readAgain = true; return; }
-      reading = read().finally(() => {
-        reading = null;
-        if (readAgain) { readAgain = false; refresh(); }
-      });
-    }
-    // The hub's one stream (hub/stream.mjs) sends `change {route}` for each board; this board's reads the serve, since
-    // hub/try.mjs records each of the serve's steps in its data/try.json. A stream the hub dropped, such as while it
-    // restarts, opens again after 1 s, doubling up to 30 s, and reads once open, since a change may have gone by.
-    const route = decodeURIComponent(new URL(site.url(''), location.href).pathname.replace(/^\/+|\/+$/g, ''));
-    let opened = false;
-    let tries = 0;
-    function listen() {
-      const stream = new EventSource('/_hub/stream');
-      stream.addEventListener('open', () => {
-        tries = 0;
-        if (opened) refresh();
-        opened = true;
-      });
-      stream.addEventListener('change', (e) => {
-        let d = null;
-        try { d = JSON.parse(e.data); } catch { return; }
-        if (d?.route === route) refresh();
-      });
-      stream.addEventListener('error', () => { if (stream.readyState === EventSource.CLOSED) wait(listen, Math.min(30000, 1000 * 2 ** tries++)); });
-    }
-    nativeAdd.call(stage, 'click', (e) => {
-      if (!e.target.closest?.('[data-kit-served="retry"]')) return;
-      stage.innerHTML = servedStatus({});
-      serve().then(refresh);
-    });
-    const takes = Object.fromEntries(data.takes.map((t) => [t.key, t.label]));
-    const states = data.states ? Object.fromEntries(data.states.map((s) => [s.key, s.label])) : null;
-    const sw = PrototypeSwitcher.mount({ takes, states, initial: data.takes[0].key, render(take, state) {
-      at = { take, state };
-      document.documentElement.dataset.take = take;
-      if (frame) post();
-    } });
-    refresh();
-    listen();
-    serve();
-    wait(keepUp, KEEP_UP_MS);
-    return sw;
-  }
-
   // The viewer (prototype.html): the switcher's bar over the stage's frame, which loads at the URL's take and then is
-  // sent each switch, {kickflip: 'prototype', take}, as a served round's page is. The stage sends back the ←/→ keys and
+  // sent each switch, {kickflip: 'prototype', take}. The stage sends back the ←/→ keys and
   // swipes made in it, {kickflip: 'prototype-step', step}, which switch as the viewer's own do, and a pull down at its top,
   // {kickflip: 'pull'} (pull-relay.js), which the viewer passes on to the sheet framing it. The page's dark-mode pick
   // goes in the frame's URL, since the stage can't read the board's localStorage.
-  function framed(data) {
+  function start(data) {
     const stage = document.getElementById('stage');
     const frame = document.createElement('iframe');
     frame.className = 'kit-frame';
@@ -367,10 +215,6 @@
       stage.replaceChildren(frame);
     } });
     return sw;
-  }
-
-  function start(data) {
-    return data.served ? served(data) : framed(data);
   }
 
   // The stage (prototype-stage.html): draws the URL's take, then each take the viewer framing it sends.
@@ -471,5 +315,5 @@
     return { render };
   }
 
-  globalThis.PrototypeKit = { ...kit, start, stage, servedSrc, servedStatus, drawn };
+  globalThis.PrototypeKit = { ...kit, start, stage, drawn };
 })();

@@ -1574,7 +1574,11 @@ test('a recorded prototype is the one template with its record filled in, and no
     const plain = await (await fetch(`${base}/prototype-plain.html`)).text();
     assert.match(plain, /<a class="back" href="\.\/" aria-label="Back to the board">/);
     assert.match(await (await fetch(`${base}/prototype-written.html`)).text(), /^<p>Hand-written<\/p><script>/);
-    for (const p of ['/prototype-missing.html', '/prototype.html']) assert.equal((await fetch(base + p)).status, 404, p);
+    // An old link to a round whose record is gone says so.
+    for (const p of ['/prototype-missing.html', '/prototype.html']) {
+      const gone = await fetch(base + p);
+      assert.deepEqual([gone.status, await gone.text()], [404, 'This page isn’t on the board.'], p);
+    }
   } finally {
     fs.rmSync(path.join(site, 'data', 'prototypes.json'));
     fs.rmSync(path.join(pub, 'prototypes'), { recursive: true });
@@ -1600,7 +1604,6 @@ test("a take-file round's stage and every file of the site's own public/ come sa
   fs.writeFileSync(path.join(pub, 'shape.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
   fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [
     { topic: 'moon', title: 'Moon', takes: [{ key: 'A', label: 'Light' }] },
-    { topic: 'live', title: 'Live', served: '/proto/live', takes: [{ key: 'A', label: 'One' }] },
   ] }));
   const csp = (r) => r.headers['content-security-policy'];
   try {
@@ -1624,7 +1627,7 @@ test("a take-file round's stage and every file of the site's own public/ come sa
       const own = await raw(p);
       assert.deepEqual([own.status, csp(own), own.headers['access-control-allow-origin']], [200, undefined, undefined], p);
     }
-    for (const p of ['/prototype-live.stage.html', '/prototype-stage.html', '/prototype-gone.stage.html']) assert.equal((await raw(p)).status, 404, p);
+    for (const p of ['/prototype-stage.html', '/prototype-gone.stage.html']) assert.equal((await raw(p)).status, 404, p);
   } finally {
     fs.rmSync(path.join(site, 'data', 'prototypes.json'));
     for (const p of ['prototypes', 'visuals', 'shape.svg']) fs.rmSync(path.join(pub, p), { recursive: true });
@@ -1908,7 +1911,7 @@ test('try forwards only the board route and key over loopback, returning hub sta
   try {
     const post = (body) => fetch(`http://127.0.0.1:${boardPort}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-host': 'mac.example' }, body: JSON.stringify(body) });
     // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: a card's Serve or Kill the
-    // hub took leaves the owner's line on the card; a refusal, main's and the prototypes' leave none.
+    // hub took leaves the owner's line on the card; a refusal and main's leave none.
     const threadFile = path.join(site, 'data', 'threads', 't__A1.jsonl');
     const tapLines = () => (fs.existsSync(threadFile) ? fs.readFileSync(threadFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
       .filter((m) => ['served', 'killed'].includes(m.command)).map((m) => [m.text, m.who]);
@@ -1920,26 +1923,6 @@ test('try forwards only the board route and key over loopback, returning hub sta
     assert.equal((await post({ key: 'main' })).status, 202);
     assert.deepEqual(seen[1].slice(0, 2), ['/_hub/build', { route: 'own-route', key: 'main' }]);
     fs.mkdirSync(path.join(site, 'data/try'), { recursive: true });
-    // docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md: the served viewer's poll.
-    const baseURL = `http://127.0.0.1:${boardPort}/api/try/prototypes`;
-    const none = { step: null, stepAt: null, steps: [], last: null, error: null };
-    assert.deepEqual(await (await fetch(baseURL)).json(), { state: null, https: null, since: null, lines: [], ...none });
-    const tryFile = path.join(site, 'data/try.json');
-    const tryBefore = fs.existsSync(tryFile) ? fs.readFileSync(tryFile, 'utf8') : null;
-    fs.writeFileSync(tryFile, JSON.stringify({ kind: 'web', cards: {}, prototypes: { state: 'ready', port: 40001, https: 8503, since: '2026-11-07T20:00:00.000Z' } }));
-    assert.deepEqual(await (await fetch(baseURL)).json(), { state: 'ready', https: 8503, since: '2026-11-07T20:00:00.000Z', lines: [], ...none });
-    // docs/adr/2026-11-14-1446-a-prototype-pages-landing-shows-its-sites-start-steps.md: a running serve's step, its
-    // finished steps' times and the log's last non-empty line, without its colour codes or a progress line's overwritten part.
-    const steps = [{ name: 'building', ms: 4000 }];
-    fs.writeFileSync(tryFile, JSON.stringify({ kind: 'web', cards: {}, prototypes: { state: 'running', step: 'starting', stepAt: '2026-11-07T20:00:04.000Z', steps } }));
-    fs.writeFileSync(path.join(site, 'data/try/prototypes.log'), 'vite v5\n\x1b[32m✓\x1b[0m 12 modules\rtransforming (412) src/a.ts\x1b[K\n\n');
-    assert.deepEqual(await (await fetch(baseURL)).json(), { state: 'running', https: null, since: null, lines: [], step: 'starting', stepAt: '2026-11-07T20:00:04.000Z', steps, last: 'transforming (412) src/a.ts', error: null });
-    fs.writeFileSync(tryFile, JSON.stringify({ kind: 'web', cards: {}, prototypes: { state: 'failed', step: 'starting', stepAt: '2026-11-07T20:00:04.000Z', steps, error: 'Nothing answered.' } }));
-    fs.writeFileSync(path.join(site, 'data/try/prototypes.log'), 'npm ERR! missing\nexit 1\n');
-    assert.deepEqual(await (await fetch(baseURL)).json(), { state: 'failed', https: null, since: null, lines: ['npm ERR! missing', 'exit 1'], step: 'starting', stepAt: '2026-11-07T20:00:04.000Z', steps, last: null, error: 'Nothing answered.' });
-    if (tryBefore === null) fs.rmSync(tryFile); else fs.writeFileSync(tryFile, tryBefore);
-    assert.equal((await post({ key: 'prototypes' })).status, 202);
-    assert.deepEqual(seen.at(-1).slice(0, 2), ['/_hub/build', { route: 'own-route', key: 'prototypes' }]);
     refuse = true;
     const refusal = await post({ key: 't/A1' });
     assert.equal(refusal.status, 409);

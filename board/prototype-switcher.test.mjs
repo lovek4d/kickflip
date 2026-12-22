@@ -247,22 +247,20 @@ test('the note field stays after a take is picked', async () => {
 });
 
 // docs/adr/2026-11-07-2030-on-desktop-the-prototype-viewer-opens-in-the-right-pane.md
-test('the bar is the full-width footer at every width, and from 900px its pill and note are 640px and its state pills wrap', () => {
+test('the bar is the full-width footer at every width, and from 900px its pill and note are 640px', () => {
   const css = prototypePage('https://mac.ts.net/orch/prototype-snooze.html', { owner: [] }).styles;
   assert.match(css, /\n\.ps-switch \{[^}]*left:0; right:0; bottom:var\(--app-bottom, 0px\);[^}]*background:#202026; border-top:1px solid #fff3;/);
   assert.match(css, /\n\.ps-pill \{[^}]*border-radius:0;/);
   assert.doesNotMatch(css, /max-width: 899px/, 'no floating bar at any width');
   assert.match(css, /@media \(min-width: 900px\) \{[^@]*\.ps-pill \{[^}]*width:min\(640px, 100%\)/);
-  assert.match(css, /@media \(min-width: 900px\) \{[^@]*\.ps-states \{[^}]*flex-wrap:wrap/);
 });
 
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md
-test("framed in the board's reader sheet, the page hides its ✕ and Round pill, which the sheet's header holds, starts at the top and wraps its state pills", () => {
+test("framed in the board's reader sheet, the page hides its ✕ and Round pill, which the sheet's header holds, and starts at the top", () => {
   const inSheet = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { inSheet: true, owner: [question] });
   assert.deepEqual(inSheet.classes, ['ps-in-sheet']);
   assert.match(inSheet.styles, /\.ps-in-sheet \.ps-top \{ display:none; \}/);
   assert.match(inSheet.styles, /\.ps-in-sheet main\.proto-main \{ padding-top:0; \}/);
-  assert.match(inSheet.styles, /\.ps-in-sheet \.ps-states \{[^}]*flex-wrap:wrap;/);
   assert.deepEqual(prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { framed: true, owner: [question] }).classes, [], 'a page framed anywhere else keeps them');
 });
 

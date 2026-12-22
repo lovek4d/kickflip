@@ -15,12 +15,10 @@ import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
 import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
 import { appendStatus, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
-import { servedRoundsOpen } from '../board/questions.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
 import { backgroundArgv } from '../board/background.mjs';
 import { recordedWorktree } from '../board/runs.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
-import { BASE_KEY, baseWorktreeOf } from '../board/prototype-base.mjs';
 import { cardPRs, hasPR, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
@@ -43,8 +41,6 @@ export const isTryPort = (port) => /^\d+$/.test(String(port)) && Number(port) >=
 // reads Serve failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
 const RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
-// The base prototype serve stays up this long after a viewer last asked for it or loaded through it, with no open served round.
-const IDLE_MS = 30 * 60_000;
 const BUSY_ASK = 'The host is busy, start this serve anyway?';
 // How long a relay waits for its try port while another process holds it: the hub a restart replaces closes its relays
 // as it stops.
@@ -61,20 +57,8 @@ export function appHeaders(req, port) {
   const cookie = withoutOwnerCookie(req.headers.cookie);
   return { ...headers, host: `127.0.0.1:${port}`, 'x-forwarded-host': req.headers.host || '', ...(headers.origin && { origin: `http://127.0.0.1:${port}` }), ...(cookie && { cookie }) };
 }
-// What stops a page from being framed by the board, which is another origin on the same host.
-const FRAME_HEADERS = ['x-frame-options'];
-const withoutFraming = (headers) => {
-  const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !FRAME_HEADERS.includes(name)));
-  if (typeof kept['content-security-policy'] === 'string') {
-    const policy = kept['content-security-policy'].split(';').filter((part) => !/^\s*frame-ancestors\b/i.test(part)).join(';').trim();
-    if (policy) kept['content-security-policy'] = policy; else delete kept['content-security-policy'];
-  }
-  return kept;
-};
-// Main and the board's base prototype worktree (docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md)
-// are no card: each keeps its own entry in try.json, posts no thread line and takes no serve slot.
-const OWN_ENTRY = { main: 'main', [BASE_KEY]: 'prototypes' };
-const isCard = (key) => !Object.hasOwn(OWN_ENTRY, key);
+// Main is no card: it keeps its own entry in try.json, posts no thread line and takes no serve slot.
+const isCard = (key) => key !== 'main';
 // The board's build script a run in dir spawns: the board's kickflip-held one, else dir's .kickflip/ one
 // (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
 const buildHomeOf = (board) => scriptHomeOf(board.dir, buildNameOf(board.build_target));
@@ -233,8 +217,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     } else if (state.main?.state === 'running') { delete state.main.state; delete state.main.sha; }
     // A hub stops every server it started, so no old Main server outlives it.
     if (state.main) delete state.main.serving;
-    // The next tick serves the base worktree again; a failure stays until Try again.
-    if (saved.prototypes?.state === 'failed') state.prototypes = saved.prototypes;
     persist(board);
     return record;
   }
@@ -284,9 +266,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     log(`build /${board.route} ${key}: ${message}`);
   }
   const runKey = (board, key) => `${board.dir}\0${key}`;
-  const entryOf = (state, key) => isCard(key) ? state.cards[key] : state[OWN_ENTRY[key]];
-  const setEntry = (state, key, entry) => { if (isCard(key)) state.cards[key] = entry; else state[OWN_ENTRY[key]] = entry; };
-  const dropEntry = (state, key) => { if (isCard(key)) delete state.cards[key]; else state[OWN_ENTRY[key]] = null; };
+  const entryOf = (state, key) => isCard(key) ? state.cards[key] : state.main;
+  const setEntry = (state, key, entry) => { if (isCard(key)) state.cards[key] = entry; else state.main = entry; };
+  const dropEntry = (state, key) => { if (isCard(key)) delete state.cards[key]; else state.main = null; };
   function update(board, key, change) {
     const { state } = stateOf(board);
     const entry = entryOf(state, key);
@@ -341,11 +323,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const verdict = await gate(req);
       if (verdict !== 'owner') { log(refusalLine(req, verdict, run.https)); refuse(req, res, verdict); return; }
       if (!signedIn(req)) { refuse(req, res, 'signed-out', { hub: hubAddress() }); return; }
-      run.visited = now();
       const headers = appHeaders(req, run.port);
       const up = http.request({ host: '127.0.0.1', port: run.port, method: req.method, path: req.url, headers }, (answer) => {
-        // The prototype serve is framed by the board's own page, so its answers lose the headers that refuse a frame.
-        res.writeHead(answer.statusCode, run.key === BASE_KEY ? withoutFraming(answer.headers) : answer.headers);
+        res.writeHead(answer.statusCode, answer.headers);
         answer.pipe(res);
         answer.on('close', () => { if (!answer.complete) res.destroy(); });
       });
@@ -436,7 +416,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     } catch (e) { last = `could not read the build log: ${e.message}`; }
     // Every run's failure names one reason, the keychain, the error, the signal or the exit code: at the end of its log,
     // where a script that exits silently would leave its own last line looking like the cause, in hub.log, and on its
-    // try.json entry. The base serve's step stays where it stopped.
+    // try.json entry.
     const reason = keychain ? 'Unlock the login keychain on the host.' : error?.message || (signal ? `The build script was stopped by ${signal}.` : `The build script exited with code ${code}.`);
     if (last !== reason) fs.appendFileSync(run.logFile, `${reason}\n`, { mode: 0o600 });
     log(`build /${board.route} ${key}: failed (${signal || `code ${code}`}): ${reason}`);
@@ -500,11 +480,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
     const { state } = stateOf(board);
     const previous = entryOf(state, key);
-    // since: when the run started, which its line counts from; a new one tells a viewer the base serve ran anew. step:
-    // its start step, running since stepAt, and steps each finished one's ms, for the prototype page's landing
-    // (docs/adr/2026-11-14-1446-a-prototype-pages-landing-shows-its-sites-start-steps.md).
-    const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(isCard(key) ? { at: stamp(), head: sha } : {}),
-      ...(key === BASE_KEY ? { step: 'building', stepAt: stamp(), steps: [] } : {}) };
+    // since: when the run started, which its line counts from.
+    const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(isCard(key) ? { at: stamp(), head: sha } : {}) };
     delete entry.port;
     delete entry.https;
     delete entry.error;
@@ -518,14 +495,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       env: { ...process.env, KICKFLIP_BOARD: board.route, HOST: '127.0.0.1' } });
     setEntry(state, key, entry);
     const id = runKey(board, key);
-    const run = { child, board, key, worktree, sha, at: metadata.at, metadata, logFile, stopped: false, port: null, ready: false, visited: now() };
+    const run = { child, board, key, worktree, sha, at: metadata.at, metadata, logFile, stopped: false, port: null, ready: false };
     recordGroup(run);
     runs.set(id, run);
-    // The base serve moves on to its next start step, keeping the finished one's time.
-    const stepTo = (step) => {
-      if (key !== BASE_KEY) return;
-      update(board, key, { step, stepAt: stamp(), steps: [...entry.steps, { name: entry.step, ms: now() - Date.parse(entry.stepAt) }] });
-    };
     let spawnError;
     let failed;
     const fail = (message) => { failed ||= new Error(message); terminate(run); };
@@ -541,7 +513,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       run.port = port;
       run.group.port = port;
       persist(board);
-      stepTo('starting');
       clearTimeout(run.deadline);
       let until;
       let probing = false;
@@ -551,14 +522,12 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         try {
           if (await answers(port)) {
             if (run.stopped || failed || child.exitCode !== null || child.signalCode !== null) return;
-            stepTo('opening');
             run.opening = openPort(run);
             await run.opening;
             if (run.stopped || failed || child.exitCode !== null || child.signalCode !== null) return;
             run.ready = true;
             state.kind = 'web';
             update(board, key, { state: 'ready', port, https: run.https });
-            stepTo('ready');
             clearInterval(run.poll);
             if (key === 'main') await retire(board);
           } else if (now() >= until) fail('Nothing answered on the build script’s port within 60 seconds.');
@@ -575,7 +544,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       else probeFrom();
     });
     // A serve that prints no port within the hour has hung; an app build, such as an archive, prints none and may run longer.
-    if (key === BASE_KEY || kindOf(board) === 'web') run.deadline = setTimeout(() => fail('No port line within 60 minutes.'), 60 * 60_000);
+    if (kindOf(board) === 'web') run.deadline = setTimeout(() => fail('No port line within 60 minutes.'), 60 * 60_000);
     // A script's process owns the server; surviving children cannot keep a dead run served.
     child.once('exit', () => { terminate(run); });
     run.done = new Promise((resolve) => child.once('close', (code, signal) => {
@@ -616,9 +585,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           await failure(run, code ?? 1, signal, new Error(`The serve exited on its own ${RESTARTS + 1} times within ${RESTART_WINDOW_MS / 60_000} minutes.`));
           return;
         }
-        // The prototype site is a web page, so a script that ends without serving one failed.
-        const unserved = key === BASE_KEY && !run.port ? new Error('Build script exited without printing "port <n>".') : null;
-        if (failed || spawnError || code !== 0 || (run.port && !run.ready) || unserved) await failure(run, code ?? 1, signal, failed || spawnError || (run.port && !run.ready ? new Error('Build script exited before its port answered.') : unserved));
+        if (failed || spawnError || code !== 0 || (run.port && !run.ready)) await failure(run, code ?? 1, signal, failed || spawnError || (run.port && !run.ready ? new Error('Build script exited before its port answered.') : null));
         else if (run.ready) {
           if (key === 'main') { delete state.main.state; delete state.main.port; delete state.main.https; }
           else dropEntry(state, key);
@@ -694,7 +661,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       throw e;
     } finally { starting.delete(id); }
   }
-  async function start(input, { manifest = readManifest(), moved = false } = {}) {
+  async function start(input, { manifest = readManifest() } = {}) {
     await initialize(manifest);
     reserveMains(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
@@ -709,12 +676,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (reason) throw new BuildError(reason, 409);
     const id = runKey(board, key);
     const current = runs.get(id);
-    // A viewer's ask on a ready prototype serve is a keep-alive: only the base moving restarts it (serveBase).
-    if (key === BASE_KEY && !moved && current?.ready && !current.stopped && !current.finished && !starting.has(id)) {
-      current.visited = now();
-      return { status: 'ready' };
-    }
-    if (starting.has(id) || (current && !current.ready && !current.finished)) throw new BuildError(`A build is already running for ${key === 'main' ? 'main' : key === BASE_KEY ? 'the prototype site' : 'this task'}.`, 409);
+    if (starting.has(id) || (current && !current.ready && !current.finished)) throw new BuildError(`A build is already running for ${key === 'main' ? 'main' : 'this task'}.`, 409);
     if (key === 'main') {
       const entry = stateOf(board).state.main;
       if (entry?.state === 'running') throw new BuildError('A build is already running for main.', 409);
@@ -723,15 +685,14 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       return launchMain(board, boardRepo(route, manifest).repo, { sha, branch, slug, at, script, ...(board.build_target ? { target: board.build_target } : {}), ...(savedOf(board) ? { saved: savedOf(board) } : {}) });
     }
     // A Serve past the cap is refused, and one on a busy host unless anyway; an interrupted one takes back its slot.
-    const held = isCard(key) && !interrupted.has(id) ? servesHeld(board, id) : null;
+    const held = !interrupted.has(id) ?servesHeld(board, id) : null;
     if (held?.ask === 'cap') throw new BuildError(`The hub is at its cap of ${held.cap} parallel serves. Kill another serve, or raise Maximum parallel serves in Hub settings.`, 409, 'cap');
     if (held?.ask === 'busy' && !input.anyway) throw new BuildError(BUSY_ASK, 409, 'busy');
     starting.add(id);
     const resuming = interrupted.delete(id);
     try {
       if (runs.has(id)) await stopRun(runs.get(id), true);
-      const worktree = key === BASE_KEY ? baseWorktree(board) : await installWorktree(board, key, manifest, { run: exec });
-      return await launch(board, key, worktree);
+      return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }));
     } catch (e) {
       cardPorts.delete(id);
       if (resuming && e.status !== 503) update(board, key, { state: undefined, sha: undefined });
@@ -754,41 +715,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     restarts.delete(id);
     log(`build /${board.route} ${input.key}: killed`);
     return { status: 'stopped' };
-  }
-  // The board's base prototype worktree, when it exists; launch refuses ''.
-  const baseWorktree = (board) => {
-    const dir = baseWorktreeOf(board.route);
-    return exists(dir) && fs.statSync(dir).isDirectory() ? fs.realpathSync(dir) : '';
-  };
-  // Serves the base worktree while an open question links a served round or a viewer asked within IDLE_MS (a ready serve
-  // starts again from the page's next ask), and stops it once neither holds; a failed serve
-  // waits for Try again (start with BASE_KEY) while a round stays open. A ready serve whose worktree moved to another
-  // commit (prototype base) restarts on the same https port, so every open page reloads into the new tree whole
-  // (docs/adr/2026-11-07-1231-a-base-move-restarts-the-prototype-serve-and-a-demo-hub-never-restarts-itself.md).
-  async function serveBase(board, manifest) {
-    const { state } = stateOf(board);
-    const id = runKey(board, BASE_KEY);
-    const run = runs.get(id);
-    const wanted = (await servedRoundsOpen(board.dir)).length > 0 || starting.has(id) || (run && now() - run.visited < IDLE_MS);
-    const open = wanted && baseWorktree(board);
-    if (!open) {
-      if (run) await stopRun(run);
-      if (state.prototypes) { state.prototypes = null; persist(board); }
-      return;
-    }
-    if (run?.ready && !run.stopped && !starting.has(id)) {
-      const head = await git(open, 'rev-parse', 'HEAD');
-      if (head === state.prototypes?.sha) return;
-      log(`try /${board.route} prototypes: the base moved to ${head.slice(0, 7)}; restarting its serve`);
-    } else if (run || starting.has(id) || state.prototypes?.state === 'failed' || await waiting()) return;
-    try { await start({ route: board.route, key: BASE_KEY }, { manifest, moved: true }); }
-    catch (e) {
-      if ([409, 503].includes(e.status)) return;
-      state.prototypes = { state: 'failed', error: e.message };
-      failureLog(board, BASE_KEY, e);
-      persist(board);
-      throw e;
-    }
   }
   function lookup(route, id, { manifest = readManifest() } = {}) {
     const board = listBoards(manifest).find((b) => b.route === route);
@@ -864,7 +790,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         }
         for (const key of Object.keys(state.cards)) if (!open.has(key) && interrupted.delete(runKey(board, key))) dropEntry(state, key);
         persist(board);
-        await serveBase(board, manifest).catch((e) => log(`try /${board.route} prototypes: ${e.message}`));
         // A script main lost files its chore(kickflip) task again, however main moved.
         if (source.repo) await refileDropped(board, source.repo, ref).catch((e) => log(`try /${board.route} scripts: ${e.message}`));
         try {

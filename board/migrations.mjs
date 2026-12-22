@@ -23,7 +23,8 @@ import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { storeRereviews, storeState } from './stored-state-migration.mjs';
 import { repoOf, startLimit } from './test-limits.mjs';
-import { builderRepo } from './worktree.mjs';
+import { builderRepo, worktreesDir } from './worktree.mjs';
+import { gitAsync } from './git.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 
@@ -37,6 +38,7 @@ const writePlain = (file, value, options) => replace(file, JSON.stringify(value,
 // as the board server starts; run({site, archived}) writes the board's files itself. Each run → the lines to log.
 // An id stays in the list until migrationsLeft finds no ledger without it; then its entry and code can go, and its id
 // joins RETIRED.
+/** @type {{ id: string, scope: string, run: (at: any) => any }[]} */
 export const MIGRATIONS = [
   { id: 'drop-idle-notification', scope: 'hub', run: () => dropHubSetting('idleNotification') },
   { id: 'drop-push-minutes', scope: 'hub', run: () => dropHubSetting('pushMinutes') },
@@ -59,7 +61,37 @@ export const MIGRATIONS = [
   { id: 'auto-start-board', scope: 'board', run: ({ site }) => autoStartBoard(site) },
   { id: 'drop-test-minutes', scope: 'hub', run: () => dropHubSetting('testMinutes') },
   { id: 'test-minutes-to-repo', scope: 'board', run: ({ site }) => minutesToRepo(site) },
+  { id: 'drop-served-prototypes', scope: 'board', run: ({ site }) => dropServedPrototypes(site) },
+  { id: 'drop-prototype-worktrees', scope: 'hub', run: ({ manifest }) => dropPrototypeWorktrees(manifest) },
 ];
+
+// [A prototype is a static page that acts out its logic](../docs/adr/2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md)
+// The records of served rounds, whose pages nothing serves, go from data/prototypes.json. → one line when there were any
+async function dropServedPrototypes(site) {
+  const file = path.join(site, 'data', 'prototypes.json');
+  return withFileLock(file, async () => {
+    const { prototypes = [] } = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+    const kept = prototypes.filter((p) => !p.served);
+    const dropped = prototypes.length - kept.length;
+    if (!dropped) return [];
+    await writePlain(file, { prototypes: kept }, { told: false });
+    return [`prototypes.json: dropped ${dropped} served prototype${dropped === 1 ? '' : 's'}`];
+  });
+}
+
+// The worktree each board, open or closed, served its rounds from, worktrees/<route>-prototypes, goes when git removes
+// it without force and its detached HEAD holds no commit of its own; one holding work stays. → a line for each
+async function dropPrototypeWorktrees(manifest) {
+  const lines = [];
+  for (const route of Object.keys({ ...manifest.sites, ...manifest.closed })) {
+    const dir = await fs.realpath(path.join(worktreesDir(), `${route}-prototypes`)).catch(() => null);
+    if (!dir || (await gitAsync(dir, 'rev-parse', '--show-toplevel')).out !== dir) continue;
+    const own = await gitAsync(dir, 'rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes');
+    const removed = own.out === '0' ? await gitAsync(dir, 'worktree', 'remove', dir) : { ok: false, err: own.ok ? 'it holds commits on no branch' : own.err };
+    lines.push(removed.ok ? `removed ${dir}` : `kept ${dir}: ${removed.err}`);
+  }
+  return lines;
+}
 
 // [A split's tasks start on their own only with Auto start on](../docs/adr/2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md)
 // A saved auto_implement moves to auto_start, a value already there standing, and stage_splits goes, in the hub's

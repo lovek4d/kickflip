@@ -29,18 +29,15 @@ const ROWS = {
   'lightbox file name': '.lightbox-name',
   'search hit name': '.grid .add-hit .add-name',
   'prototype take name': '.ps-name',
-  'prototype landing line': '.kit-landing-last',
   'request button word': '.request-row .req .req-word',
 };
 
-// The switcher's and the prototype page's own styles, which their scripts and markup carry.
-const source = (file) => fs.readFileSync(path.join(pub, file), 'utf8');
-const SWITCHER_CSS = /const CSS = `([\s\S]*?)`;/.exec(source('prototype-switcher.js'))[1];
-const PROTOTYPE_CSS = /<style>([\s\S]*?)<\/style>/.exec(source('prototype.html'))[1];
+// The switcher's own styles, which its script carries.
+const SWITCHER_CSS = /const CSS = `([\s\S]*?)`;/.exec(fs.readFileSync(path.join(pub, 'prototype-switcher.js'), 'utf8'))[1];
 
 const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"><link rel="stylesheet" href="${pub}sidebar.css"><link rel="stylesheet" href="${pub}hub.css">
-<style>${PROTOTYPE_CSS}</style><style>${SWITCHER_CSS.replace('body > header.top { display:none; }', '')}</style></head>
+<style>${SWITCHER_CSS.replace('body > header.top { display:none; }', '')}</style></head>
 <body class="has-sidebar">
 <header class="top plain"><div class="brand"><h1>${long}</h1></div></header>
 <header class="top"><div class="brand"><h1><button class="title-menu">${long}</button></h1></div></header>
@@ -58,7 +55,6 @@ const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=de
 <dialog class="lightbox" open><div class="lightbox-head"><b class="lightbox-name">${long}</b><button type="button" class="ghost">✕</button></div></dialog>
 <div class="grid"><div class="add-hits"><button type="button" class="add-hit"><span class="link-ref">T-12</span><span class="add-name">${long}</span></button></div></div>
 <div class="ps-switch"><div class="ps-pill"><div class="ps-row"><button type="button">‹</button><span class="ps-name">${long}</span><button type="button">›</button></div></div></div>
-<div class="kit-landing"><p class="kit-landing-last">${long}</p></div>
 <span class="request-row"><button type="button" class="req"><span class="req-word">${long}</span><span class="key-hint">⌥P</span></button><button type="button" class="req"><span class="req-word">Grill</span></button></span>
 <script>{
   const out = {};

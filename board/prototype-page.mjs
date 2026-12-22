@@ -26,12 +26,12 @@ export const versionOf = (st) => `${Math.floor(st.mtimeMs).toString(36)}-${st.si
 const scriptJSON = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 async function pageData(site, proto) {
-  const takes = proto.served ? proto.takes : await Promise.all(proto.takes.map(async (t) => {
+  const takes = await Promise.all(proto.takes.map(async (t) => {
     const src = `prototypes/${proto.topic}/${t.key}.js`;
     const st = await fs.stat(takeFile(site, proto.topic, t.key)).catch(() => null);
     return { key: t.key, label: t.label, src: st?.isFile() ? `${src}?v=${versionOf(st)}` : null, file: src };
   }));
-  return { topic: proto.topic, title: proto.title, takes, ...(proto.served ? { served: proto.served, states: proto.states || null } : {}) };
+  return { topic: proto.topic, title: proto.title, takes };
 }
 
 export async function prototypePage(site, proto) {

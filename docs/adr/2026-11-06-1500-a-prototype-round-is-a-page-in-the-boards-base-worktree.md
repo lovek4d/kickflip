@@ -1,5 +1,7 @@
 # A prototype round is a page in the board's base prototype worktree
 
+Superseded by [a prototype is a static page that acts out its logic](2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md): served rounds are gone.
+
 Card #366 (folding in #308). The owner wants every web prototype, in any repo, to run in situ: loaded with the real site's components, helpers and scripts, fully interactive, with buttons for the states that matter, and cheap enough that one served checkout carries many rounds at once.
 
 ## Decision

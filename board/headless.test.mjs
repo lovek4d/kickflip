@@ -264,8 +264,6 @@ test("a prototype planner draws each prototype the brief names and each of the o
     '- question a1-head, noting "On a phone", leaning to option B: draw that question\'s next round, its question naming round_of a1-head.',
     '- writing "Try a dark mode too", attaching /up/shot.png.',
   ]) assert.ok(proto.includes(want), want);
-  // A served round's base worktree and build script are made once, before the fan-out.
-  assert.ok(proto.includes(`run \`${b} prototype base\` yourself before the sub-agents launch`));
   // With no request, the brief's named prototypes are the rounds, or the planner finds the questions worth seeing.
   const none = plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop' });
   assert.ok(!none.includes("The owner's requests") && none.includes('When the brief names none and no request names a question, find the design questions worth seeing yourself, one round each.'));
@@ -292,19 +290,14 @@ test("a headless planner's brief names its card and its notes so far, spells its
   for (const brief of [grill, proto]) assert.ok(brief.includes('Anything you leave open becomes a question with question add, never only a line in the notes'));
   for (const brief of [grill, proto]) assert.ok(brief.includes("A question's text is one line of at most 100 characters") && brief.includes('which take markdown'));
   assert.ok(grill.includes(`${b} builder done w/A1`) && !grill.includes(`builder done w/A1 --text`));
-  // docs/adr/2026-11-09-1300-a-prototype-round-is-take-files-unless-a-board-rule-asks-for-in-situ.md: take files by default.
-  for (const want of ['Invoke the prototype skill with the Skill tool and build the round as take files', `${b} prototype add <topic> --card w/A1 --take <K>:<label>`, "repo's existing components", "Build in situ only where one of the board's rules asks for it"]) {
+  // [A prototype is a static page that acts out its logic](../docs/adr/2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md)
+  for (const want of ['Invoke the prototype skill with the Skill tool and build the round as take files', `${b} prototype add <topic> --card w/A1 --take <K>:<label>`, "repo's existing components", 'A take is a static page that acts out the logic it proposes', 'small plain-JS simulation inside the take']) {
     assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   }
-  assert.ok(proto.indexOf('--take <K>:<label> …`, write the take files') < proto.indexOf('prototype base'));
+  assert.doesNotMatch(proto, /in situ|prototype base|--served|--state/);
   // docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md: a take is drawn to build from.
   for (const want of ['natural size', 'light and the dark theme', 'desktop and phone (390px) width', 'scrolling to its end']) assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   assert.ok(!proto.includes('Only a repo whose app can'));
-  // docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md: where a rule asks for in situ, a
-  // round is a page in the base prototype worktree, recorded --served, that takes ?variant= and ?state= and the viewer's message.
-  for (const want of [`${b} prototype base`, '--served <path>', '--state <key>:<label>', '?variant=', '?state=', 'KickflipPrototype.on', 'real components', 'mock data', 'prints "port <n>"']) {
-    assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
-  }
   assert.match(proto, /write no output code in .*?\/r\/shop itself/);
   assert.ok(grill.includes('write no output code there'));
   // docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a grill ends with no Start

@@ -309,7 +309,7 @@
 //                                says why a switch can't be turned on; 404 off the manifest
 //   POST /api/permissions        {id, on} → that rule written or removed, and the same answer; 400 {error} for a bad
 //                                body or settings file, or a switch turned on while it is unavailable
-//   POST /api/try                {key, anyway?}: forwards a card build, main retry or the prototype site's start (key prototypes) to the hub's loopback /_hub/build;
+//   POST /api/try                {key, anyway?}: forwards a card build or main retry to the hub's loopback /_hub/build;
 //                                anyway: true starts a card's serve on a busy host
 //   POST /api/try/kill           {key}: a card's Kill, forwarded to the hub's loopback /_hub/kill. A card's Serve or Kill
 //                                the hub took writes the owner's line, "Serve started" or "Serve killed".
@@ -319,13 +319,6 @@
 //                                them and re-reads them while the run works
 //   GET  /api/log?file=<name>.log {text, truncated, size}: the last 256 KiB of that file in ~/.claude/kickflip/logs, by name
 //                                only; log.html and the reader sheet (app-reader.js) show it and re-read it while it grows
-//   GET  /api/try/prototypes    {state, https, since, lines, step, stepAt, steps, last, error}: the hub's serve of the
-//                                board's base prototype worktree, which a served round's viewer frames, since when its
-//                                ready run started, and its log's last 40 lines and error once it failed
-//                                (docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md);
-//                                while it starts or once it failed, its start step since stepAt and each finished step's
-//                                ms, and while it starts the log's last line, for the page's landing
-//                                (docs/adr/2026-11-14-1446-a-prototype-pages-landing-shows-its-sites-start-steps.md)
 
 // data/try.json is the hub's run state; data/main.json holds main's published install link.
 //   GET  /_claude/events         events not hidden, newest first, each with Claude's reply if written
@@ -342,7 +335,7 @@
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
 import { unansweredTopic } from './topic.mjs';
-import { cardNotesOf, lastLogLine, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, tryLogTail, withReply as eventWithReply } from './snapshot.mjs';
+import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
 import { moveQueuedLand } from './land-queue.mjs';
@@ -877,13 +870,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return null;
   }
 
-  // A recorded prototype's page is the template with its record filled in, and a take-file topic's stage the stage
-  // template with it: → {proto, stage}. A topic not recorded falls through to the site's own files, so questions on
+  // A recorded prototype's page is the template with its record filled in, and its stage the stage template with it: → {proto, stage}. A topic not recorded falls through to the site's own files, so questions on
   // hand-written pages keep opening them.
   async function recordedPrototype(p) {
     const [, topic, stage] = /^\/prototype-([a-z0-9-]+)(\.stage)?\.html$/.exec(p) || [];
     const proto = topic ? (await readPrototypes(here)).find((r) => r.topic === topic) : null;
-    return proto && !(stage && proto.served) ? { proto, stage: Boolean(stage) } : null;
+    return proto ? { proto, stage: Boolean(stage) } : null;
   }
   // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md: an HTML page of the site's own tells the
   // reader sheet framing it its title and its link taps by message, since the sheet can't reach into its opaque origin.
@@ -1324,13 +1316,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           return json(res, 200, await permissionsView(folder, here));
         } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
-      if (p === '/api/try/prototypes' && req.method === 'GET') {
-        const run = (await readJSON(path.join(here, 'data', 'try.json'), {}))?.prototypes || {};
-        const starting = run.state === 'running' || run.state === 'failed';
-        return json(res, 200, { state: run.state || null, https: run.state === 'ready' ? run.https || null : null, since: run.state === 'ready' ? run.since || null : null, lines: run.state === 'failed' ? await tryLogTail(here, 'prototypes') : [],
-          step: starting ? run.step || null : null, stepAt: starting ? run.stepAt || null : null, steps: starting ? run.steps || [] : [],
-          last: run.state === 'running' ? lastLogLine(await tryLogTail(here, 'prototypes')) : null, error: run.state === 'failed' ? run.error || null : null });
-      }
       if (p === '/api/log' && req.method === 'GET') {
         const name = url.searchParams.get('file') || '';
         if (!/^[\w.-]+\.log$/.test(name) || name.startsWith('.')) return json(res, 400, { error: 'file takes a log file’s name.' });
@@ -1367,15 +1352,15 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const copied = await copy();
         if (copied) return json(res, 409, { error: copied });
         if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => k !== 'key' && (kill || k !== 'anyway')) || typeof body.key !== 'string'
-          || (kill && ['main', 'prototypes'].includes(body.key)) || !['undefined', 'boolean'].includes(typeof body.anyway)) return json(res, 400, { error: kill ? 'Send only the task key.' : 'Send only the task key and anyway.' });
+          || (kill && body.key === 'main') || !['undefined', 'boolean'].includes(typeof body.anyway)) return json(res, 400, { error: kill ? 'Send only the task key.' : 'Send only the task key and anyway.' });
         try {
           const response = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/${kill ? 'kill' : 'build'}`, {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ route: prefix.slice(1) || path.basename(here), key: body.key, ...(body.anyway ? { anyway: true } : {}) }), signal: AbortSignal.timeout(10_000),
           });
           const out = await response.json();
-          // A card's Serve or Kill the hub took leaves the owner's line on the card; main's and the prototypes' have no card.
-          if (response.ok && !['main', 'prototypes'].includes(body.key)) await appendCommand(here, body.key, { who: 'love', command: kill ? 'killed' : 'served' });
+          // A card's Serve or Kill the hub took leaves the owner's line on the card; main has no card.
+          if (response.ok && body.key !== 'main') await appendCommand(here, body.key, { who: 'love', command: kill ? 'killed' : 'served' });
           return json(res, response.status, out);
         } catch (e) { return json(res, 502, { error: `Could not ${kill ? 'kill the serve' : 'start the build'}: ${e.message}` }); }
       }
@@ -1420,7 +1405,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const recorded = shell ? null : await recordedPrototype(p);
       const found = shell || recorded || ['/prototype.html', '/prototype-stage.html'].includes(p) ? null : await staticFile(decodeURIComponent(p));
       const file = recorded ? (recorded.stage ? STAGE_TEMPLATE : PROTOTYPE_TEMPLATE) : found?.file;
-      if (!shell && !file) { res.writeHead(404).end(); return; }
+      // The words show where a page opens: a link in an old thread can name one the board no longer has.
+      if (!shell && !file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('This page isn’t on the board.'); return; }
       const ext = shell ? '.html' : path.extname(file).toLowerCase();
       if (!owner && ext === '.html') return refuse(req, res, 'signed-out');
       const st = shell ? null : await fs.stat(file);

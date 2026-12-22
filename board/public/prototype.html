@@ -17,9 +17,8 @@
 <link rel="stylesheet" href="settings-scripts.css">
 <style>
   /* The viewer every recorded prototype is (board/server.mjs fills the {{…}} slots): the switcher's bar and the stage,
-     a frame. A take-file round's stage is prototype-stage.html, a sandboxed document of its own
-     (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md); a served round's is its page on the try
-     port. main keeps room below the stage for the viewer's footer, at its measured height (prototype-switcher.js),
+     a frame of prototype-stage.html, a sandboxed document of its own
+     (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md). main keeps room below the stage for the viewer's footer, at its measured height (prototype-switcher.js),
      which already holds the bottom inset. */
   main.proto-main { max-width: none; padding-left: 0; padding-right: 0; padding-bottom: calc(var(--ps-footer-h, 150px) + var(--app-bottom, 0px)); }
   #stage { position: relative; max-width: 1180px; min-width: 0; margin: 0 auto; padding: 0 16px; }
@@ -28,23 +27,6 @@
   #stage:has(> .kit-frame) { max-width: none; padding: 0; }
   .kit-frame { display: block; width: 100%; min-height: 320px; height: calc(100dvh - 60px - var(--ps-footer-h, 150px) - var(--app-bottom, 0px) - env(safe-area-inset-top)); border: 0; background: var(--panel); }
   .ps-in-sheet .kit-frame { height: calc(100dvh - var(--ps-footer-h, 150px)); }
-  /* A served round's landing while its site starts (prototype-kit.js servedStatus), centred in the frame's place: the
-     start steps' bars with a caption under each, grey but for the running one's orange and a failed one's red. */
-  .kit-landing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; box-sizing: border-box; padding: 16px;
-    min-height: calc(100dvh - 60px - var(--ps-footer-h, 150px) - var(--app-bottom, 0px) - env(safe-area-inset-top)); text-align: center; color: var(--muted); font-size: 13px; }
-  .ps-in-sheet .kit-landing { min-height: calc(100dvh - var(--ps-footer-h, 150px)); }
-  .kit-landing > p { margin: 0; max-width: 100%; }
-  .kit-landing-steps { width: min(100%, 320px); }
-  .kit-landing-steps .phase-bars { display: flex; gap: 4px; }
-  .kit-landing-steps .phase-bars i { flex: 1 1 0; width: auto; height: 5px; }
-  .kit-landing-captions { display: flex; gap: 4px; margin-top: 5px; }
-  .kit-step { flex: 1 1 0; min-width: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
-  .kit-step.now { color: var(--color-notice); }
-  .kit-step.failed, .kit-landing-why, .kit-landing-error { color: var(--color-danger); }
-  .kit-landing-last { width: min(100%, 320px); font: 11px ui-monospace, monospace; overflow-wrap: anywhere; }
-  .kit-landing-error { font: 12px ui-monospace, monospace; overflow-wrap: anywhere; }
-  .kit-landing pre { width: min(100%, 640px); box-sizing: border-box; margin: 0; max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px;
-    text-align: left; white-space: pre; font: 11px/1.35 ui-monospace, monospace; color: var(--text); }
 </style>
 </head>
 <body>

@@ -1,5 +1,7 @@
 # A base move restarts the prototype serve, and a demo hub never restarts itself
 
+Superseded in the prototype serve and its viewer by [a prototype is a static page that acts out its logic](2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md). `KICKFLIP_TAILSCALE`, `KICKFLIP_CODE_RESTARTS` and the footer gap's fix stand.
+
 A served prototype round's page went blank on the phone after it had shown (#435). hub.log showed three causes.
 
 **A demo hub reached the host's Tailscale.** A try run's build script (`.kickflip/build`) runs a scratch hub with failing stubs first on PATH. Since [kickflip runs the tailscale CLI whose daemon is running](2026-11-06-1530-kickflip-runs-the-tailscale-cli-whose-daemon-is-running.md), `tailscaleBin` passes over a stub whose daemon isn't Running and picks the host's real CLI. Every demo hub that started then ran try.mjs's startup cleanup against the host and turned off the real hub's try ports, which the real hub put back on its next tick. A frame that loaded in that gap stayed blank. Now `KICKFLIP_TAILSCALE` names the only tailscale CLI kickflip runs (shared/tailscale.mjs `tailscaleCandidates`), and the build script sets it to its stub.
