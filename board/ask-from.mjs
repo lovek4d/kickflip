@@ -43,13 +43,16 @@ export const filedFromOf = (asked, links = {}) => (asked?.by === 'land' ? asked.
 export const askedCard = ({ data }) => (data?.asked?.by === 'orchestrator' ? filedFromOf(data.asked, data.links) : data?.asked?.key) || null;
 
 // What an ask moved to another board from `route` keeps of who filed it: an external session's stays its own, any other
-// this board filed is its orchestrator's there, and a session's keeps its route, with no reason, so it draws no routed
-// line.
+// this board filed is its orchestrator's there, a session's keeps its route, and a Slack one its sender, link and
+// thread, which the new board follows and replies into. Neither keeps a reason, so it draws no routed line.
+// [A moved Slack ask keeps its sender and thread](../docs/adr/2026-12-22-1157-a-moved-slack-ask-keeps-its-sender-and-thread.md)
 export function keptAsked(ask, route) {
   const { asked, routed } = ask.data || {};
+  const { via, by, link, slack } = routed || {};
   return {
     ...(asked ? { asked: asked.by === 'external' ? asked : { by: 'orchestrator', route } } : {}),
-    ...(SESSION_VIAS.includes(routed?.via) ? { routed: { via: routed.via, by: routed.by } } : {}),
+    ...(SESSION_VIAS.includes(via) ? { routed: { via, by } } : {}),
+    ...(via === 'slack' ? { routed: { via, by, link, slack } } : {}),
   };
 }
 
