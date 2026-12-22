@@ -4,12 +4,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import { byLatestRun } from './agent-kinds.mjs';
 import { cardName, loadItem, parseKey } from './cards.mjs';
-import { editJSON } from './files.mjs';
+import { editJSON, itemSources, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
 import { runningLand } from './land-marker.mjs';
 import { isBuild, waitsToLand } from './land-records.mjs';
 import { dropLand, endTry, moveLand, readLand, startTry } from './land-state.mjs';
-import { builderFiles, readRecord } from './runs.mjs';
+import { resumeOf } from './resumed-rows.mjs';
+import { builderFiles, landingLine, readRecord } from './runs.mjs';
 import { unpushedOf } from './unpushed.mjs';
 
 // change, which moves or drops the land of the item it is given, on the card at key. A change that leaves the land as it
@@ -27,14 +28,33 @@ async function changeLand(site, key, change) {
 export const landTo = (site, key, to, fields) => changeLand(site, key, (item) => { if (item.lane !== 'done') moveLand(item, to, fields); });
 
 // [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
-// What land.mjs landInTurn tells of the land's test runs, kept on the card's land. A card closed or handed back under
-// its land has no landing land to keep them.
+// What land.mjs landInTurn tells of one land's test runs and its commit on the base branch, kept on the card's land. A
+// card closed or handed back under its land has no landing land to keep them.
+// [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md):
+// each test run after the land's first writes its line, a resume point with the stored try's why and the tasks whose
+// lands are among commits, the base branch's new ones.
 export function landTries(site, key) {
   const kept = (change) => changeLand(site, key, (item) => { if (readLand(item)?.state === 'landing') change(item); });
+  let retest = false;
   return {
-    start: (moved) => kept((item) => startTry(item, moved)),
+    start: async (moved, commits) => {
+      let tried = null;
+      await kept((item) => { startTry(item, moved); tried = item.land.tries.at(-1); });
+      if (retest && tried) {
+        const { why, base } = tried;
+        const resume = { from: 'retest', notes_from: null, why, ...(base ? { base } : {}), landed: await landedIn(site, commits) };
+        await landingLine(site, key, resumeOf(resume).why, resume);
+      }
+      retest = true;
+    },
     end: (result) => kept((item) => endTry(item, result)),
+    landed: (commit) => kept((item) => { item.land.sha = commit; }),
   };
+}
+// The keys of the board's tasks that landed one of commits, a land that hasn't closed its task yet included.
+async function landedIn(site, commits) {
+  const files = await Promise.all((await itemSources(site)).map(async ({ slug, file }) => ({ slug, items: (await readJSON(file, null))?.items ?? [] })));
+  return files.flatMap(({ slug, items }) => items.filter((it) => commits.includes(it.land?.sha)).map((it) => `${slug}/${it.id}`));
 }
 
 // The card's build starts over, or hands back with calls to verify: it has no land until it is verified.

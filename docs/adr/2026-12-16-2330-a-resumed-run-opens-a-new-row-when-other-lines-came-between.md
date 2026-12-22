@@ -1,5 +1,7 @@
 # A resumed run opens a new row when other lines came between
 
+Amended by [a land and its retests are resume points of the build's run](2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md): a land's start and each time it tests again are resume points too.
+
 The owner (12/06), on [every agent run is one row with a notes log and waits on the orchestrator](2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md): "Also thinking we should have resumes start a new section for that agent (e.g. builders) rather than putting that into the same log. But only if there is a different status log in between." A prototype round followed, and the owner picked A on each question: the new row reads "Builder · resumed · <why>" with the earlier row as it was; any other line counts as in between, the owner's and the orchestrator's messages included; and the Notes link opens the agent's one notes file at the row's part, highlighted.
 
 ## Decision

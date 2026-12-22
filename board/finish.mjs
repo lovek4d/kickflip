@@ -301,7 +301,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
     syncBase(tree.lands, base);
     git(tree.repo, 'branch', '--unset-upstream', tree.branch);
   }
-  if (go) await landingLine(site, key);
+  await landingLine(site, key, go ? undefined : 'rebasing onto main and testing');
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: only the fast-forward waits for the land lock,
   // and base is brought up to origin's again under it.
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bumped card's land goes ahead in the queue.

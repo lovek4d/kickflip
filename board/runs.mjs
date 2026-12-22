@@ -1692,11 +1692,10 @@ export async function builderProgress(site, key, progress, { phase, dir, agent =
   return { file, lines: await builderReply(site, key, { dir, agent }) };
 }
 
-// The finish step's own landing line, so the card's fifth bar lights while it rebases and lands, whoever finishes it.
-export async function landingLine(site, key) {
-  const file = threadFile(site, key);
-  if ((await readThreadLog(file)).filter((m) => m.kind === 'status').pop()?.phase === 'landing') return;
-  await appendThreadLine(file, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing', run: (await newestBuild(site, key)).started });
+// A land's own line on the build's run, at its start and each retest, which lights the card's fifth bar. resume makes it
+// a resume point (resumed-rows.mjs).
+export async function landingLine(site, key, words = 'rebasing onto main and landing', resume = { from: 'landing', notes_from: null }) {
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: `Landing: ${words}`, run: (await newestBuild(site, key)).started, resume });
 }
 
 // Whether `builder verified` has stamped any of the card's records, a lander's carrying the mark of the build it lands.

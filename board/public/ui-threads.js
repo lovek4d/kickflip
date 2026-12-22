@@ -247,7 +247,8 @@
   }
   // A thread's runs, each section of one its own, oldest first. A run of several sections gives each its part of the
   // run's one notes file, notes {from, to}: lines from where it resumed (its resume's notesFrom, 0 for the first) to
-  // where the next resumed (null: the end); null for a run of one section or a resume that keeps no notes length.
+  // where the next that keeps a notes length resumed (null: the end); null for a run of one section or a resume that
+  // keeps none.
   function runsOf(msgs) {
     const rows = new Map();
     for (const m of msgs) if (folds(m)) rows.set(rowKey(m), [...(rows.get(rowKey(m)) || []), m]);
@@ -255,10 +256,10 @@
     const startOf = (lines) => (lines[0].section ? lines[0].resume.notesFrom : 0);
     return sections.map((lines) => {
       const own = sections.filter((s) => s[0].run === lines[0].run);
-      const next = own[own.indexOf(lines) + 1];
+      const later = own.slice(own.indexOf(lines) + 1);
       const from = startOf(lines);
-      return { ...runSummary(lines, { agent: own[0][0].agent, ended: Boolean(next) }),
-        notes: own.length > 1 && from !== null ? { from, to: next ? startOf(next) : null } : null };
+      return { ...runSummary(lines, { agent: own[0][0].agent, ended: later.length > 0 }),
+        notes: own.length > 1 && from !== null ? { from, to: later.map(startOf).find((start) => start !== null) ?? null } : null };
     });
   }
   // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the whole line coloured by its newest

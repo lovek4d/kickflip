@@ -82,6 +82,38 @@ test("a lander on the builder's run, after other lines, opens a resumed row to l
   assert.equal(rows(ui.threadMessages(threadOf('w/A1', { agents, lines: worked }))).length, 1, 'right after its build');
 });
 
+// [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md)
+const landing = (minute, text, resume) => ({ ...status(minute, text), phase: 'landing', run: at(4), ...(resume ? { resume } : {}) });
+const landStart = (minute) => landing(minute, 'Landing: rebasing onto main and landing', { from: 'landing', notes_from: null });
+const retest = (minute, tried) => landing(minute, 'Landing: the words say otherwise', { from: 'retest', notes_from: null, ...tried });
+const rowWords = (lines) => rows(ui.threadMessages(threadOf('w/A1', { agents: build, lines }))).map((r) => textOf(r).replace(/ (?:\(\d+m\) )?· notes.*/, ''));
+const saidAt = (minute) => ({ ts: at(minute), who: 'love', text: 'Why so long?' });
+
+test("a land after another entry opens a new row reading landing, and one right after its build's lines stays in the build's row", () => {
+  assert.deepEqual(rowWords([...worked, saidAt(10), landStart(12), landing(13, 'Landing: 12 test files')]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · landing · running']);
+  assert.deepEqual(rowWords([...worked, landStart(12), landing(13, 'Landing: 12 test files')]), ['Claude Opus agent · running']);
+});
+
+test('a retest after an owner message opens a new row naming why and the task that landed, and one with nothing between stays in its row', () => {
+  const moved = { why: 'base-moved', base: 'main', landed: ['w/A2'] };
+  const before = [...worked, landStart(10), landing(11, 'Landing: 12 test files')];
+  assert.deepEqual(rowWords([...before, saidAt(12), retest(13, moved)]), ['Claude Opus agent · finished', 'Claude Opus agent · resumed · testing again, main moved (w/A2 landed) · running']);
+  assert.deepEqual(rowWords([...before, retest(13, moved)]), ['Claude Opus agent · running']);
+  const why = (tried) => rowWords([...before, saidAt(12), retest(13, tried)])[1];
+  assert.match(why({ why: 'base-moved', base: 'trunk', landed: [] }), /resumed · testing again, trunk moved ·/);
+  assert.match(why({ ...moved, landed: ['w/A2', 'w/A3'] }), /main moved \(w\/A2, w\/A3 landed\)/);
+  assert.match(why({ why: 'build-changed', landed: [] }), /resumed · testing again, the build changed ·/);
+});
+
+test('a land line stored before lands were resume points stays in its run\'s one row', () => {
+  assert.deepEqual(rowWords([...worked, saidAt(10), landing(12, 'Landing: rebasing onto main and landing')]), ['Claude Opus agent · running']);
+});
+
+test('a row whose next row keeps no notes length still marks its notes only up to the next resume that does', () => {
+  const msgs = threadOf('w/A1', { agents: build, lines: [...worked, saidAt(10), landStart(12), saidAt(14), rerun(16, { from: 'land', notes_from: 9 })] });
+  assert.deepEqual(plain(ui.runsOf(msgs).map((r) => r.notes)), [{ from: 0, to: 9 }, null, { from: 9, to: null }]);
+});
+
 test("the notes link carries the row's section, and runsOf gives each row its part of the one notes file", () => {
   const said = (minute) => ({ ts: at(minute), who: 'love', text: 'Hm' });
   const msgs = threadOf('w/A1', { agents: build, lines: [...worked, said(10), rerun(12, { from: 'land', notes_from: 4 }), status(13, 'Fixing'), said(14), rerun(16, { from: 'orchestrator', notes_from: 9 })] });

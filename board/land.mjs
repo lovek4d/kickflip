@@ -104,6 +104,9 @@ export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, a
   say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);
 }
 
+// A land of no card, which keeps no tries.
+const NO_TRIES = { start: (_moved, _commits) => {}, end: (_result) => {}, landed: (_commit) => {} };
+
 // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md
 // The part of a land that runs outside the land lock: the checks, the squash of the branch into one commit (squash),
 // or a Merge upstream task's one merge commit on base (landUpstreamMerge, when commit.upstream names its tag), the rebase
@@ -148,13 +151,16 @@ function prepareLand(tree, { say = console.log } = {}) {
 // The repo's tests (repoRun: its test script, else the node tests the change affects) on prepared, prepareLand's
 // answer, unless that commit passed them already; a pass marks it tested, so a head testedAsIs is not tested again.
 // concurrency is its test turn's (test-runs.mjs testTurn). tries, the card's land-moves.mjs landTries, is told each test
-// run's start, with base's name when base moved past the commit tested last, and its result.
+// run's start, with base's name when base moved past the commit tested last and the commits base gained since, and its
+// result.
 /** @param {any} tree @param {{head: string, testedOn: string, tested: boolean}} prepared @param {{say?: any, runTests?: any, report?: any, found?: any, concurrency?: number, tries?: any}} [opts] */
-async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, concurrency, tries = { start: () => {}, end: () => {} } } = {}) {
+async function testPrepared(tree, { head, testedOn, tested }, { say = console.log, runTests = repoRun({ site: tree.site, base: landsIn(tree).onto, say }), report, found = () => {}, concurrency, tries = NO_TRIES } = {}) {
   if (tested) return;
   const { path: dir, branch, base } = tree;
   const { repo } = landsIn(tree);
-  await tries.start(git(repo, 'merge-base', '--is-ancestor', testedOn, testedRef(branch)).ok ? null : base);
+  const moved = git(repo, 'merge-base', '--is-ancestor', testedOn, testedRef(branch)).ok ? null : base;
+  const gained = git(repo, 'rev-list', `${testedRef(branch)}..${testedOn}`).out.split('\n').filter(Boolean);
+  await tries.start(moved, gained);
   let passed;
   try {
     passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, concurrency, onBaseRun: (files, opts) => failingOnBase(repo, testedOn, files, opts) });
@@ -213,11 +219,18 @@ function onBase(repo, base) {
 // turn ends, when it had one, whether it got its turn or its land stopped.
 /** @param {any} tree @param {{hold?: boolean, onWait?: any, onTurn?: any, onTestWait?: any, onTestTurn?: any, slots?: number, wait?: any, sync?: any, queue?: {site?: any, key?: string, first?: string | null, blocked?: boolean}, say?: any, report?: any, runTests?: any, found?: any, tries?: any, push?: any}} [opts] */
 export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWait, onTestTurn, slots, wait, sync = () => {}, queue = {}, ...opts } = {}) {
-  const { say = console.log, report } = opts;
+  const { say = console.log, report, tries = NO_TRIES } = opts;
   const asked = Date.now();
   const card = tree.ref ?? tree.branch;
+  // tries is told the landed commit under the lock, so a land that finds base moved reads whose commit moved it.
+  const fastForward = async (head) => {
+    await sync();
+    const landed = landPrepared(tree, head, opts);
+    if (landed) await tries.landed(landed.commit);
+    return landed;
+  };
   const moveBase = async (head) => {
-    const landed = await holdingLandLock(card, async () => { await sync(); return landPrepared(tree, head, opts); }, { onWait, asked, ...queue });
+    const landed = await holdingLandLock(card, () => fastForward(head), { onWait, asked, ...queue });
     if (!landed) say(`${tree.base} moved while ${tree.branch} was tested; testing it on ${tree.base} again`);
     return landed;
   };

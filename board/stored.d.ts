@@ -29,7 +29,7 @@ export interface Land {
   /** unpushed: the base branch that didn't reach origin, and git's reason */
   base?: string;
   error?: string;
-  /** landed: the commit it landed, none when there was nothing to land */
+  /** landed: the commit it landed, none when there was nothing to land; landing: that commit once it is on the base branch */
   sha?: string;
   /** any state: the land's test runs in order, kept through each move; none before the first */
   tries?: LandTry[];
@@ -44,6 +44,18 @@ export interface LandTry {
   base?: string;
   /** passed or failed, none while it runs or once it was stopped */
   result?: string;
+}
+
+// A resume point on a line of a run (resumed-rows.mjs): where a new row of it may begin.
+export interface Resume {
+  /** land, orchestrator or pr (a builder resume's), a pause's cause, lander, landing (a land's start) or retest */
+  from: string;
+  /** how many lines the run's notes held then, null where the resumed part keeps none */
+  notes_from: number | null;
+  /** retest: its try's why and base (LandTry), and the tasks, by key, whose lands moved that base */
+  why?: string;
+  base?: string;
+  landed?: string[];
 }
 
 // data/main-fixes.json (finish.mjs mainFix): each ask filed for tests failing on a base branch, by its event id.
@@ -235,6 +247,7 @@ export interface ThreadLine {
   sendId?: string;
   phase?: string;
   run?: string;
+  resume?: Resume;
   live?: boolean;
   test?: string;
   failed?: number;

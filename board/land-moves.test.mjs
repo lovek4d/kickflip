@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { builtCards } from './snapshot.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
-import { landTo, settleLand } from './land-moves.mjs';
+import { landTo, landTries, settleLand } from './land-moves.mjs';
 import { LAND_STATES } from './land-state.mjs';
 import { landable, takeRerun } from './store.mjs';
 import { at, boardWorktree as worktree, commit, git, heldBoard, home, itemOf, launched, lines, onHome, onOrch, read, record, scratchRepo, site, tapMerge, threadOf, write } from './board-fixture.mjs';
@@ -206,6 +206,55 @@ test('seen', () => {
   assert.equal(LAND_STATES.landing.card(during(2)), 'Landing: testing (try 2), main moved');
   assert.equal(land().state, 'landed');
   assert.deepEqual(tries(), [{ why: 'first', result: 'passed' }, { why: 'base-moved', base: 'main', result: 'passed' }]);
+});
+
+// [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md)
+const points = () => threadOf().filter((m) => m.resume).map(({ run, phase, resume }) => { assert.deepEqual([run, phase], [record().started, 'landing']); return resume; });
+
+test("a land's start, and its retest once main moved, are stored as resume points of the build's run, the retest naming the task that landed", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
+  // The first run of this test moves main by a commit another card, still landing, has put there.
+  const ran = path.join(home, 'ran');
+  write(path.join(worktree(), 'moves.test.mjs'), `import test from 'node:test';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+test('moves', () => {
+  if (fs.existsSync(${JSON.stringify(ran)})) return;
+  fs.writeFileSync(${JSON.stringify(ran)}, '');
+  const git = (...args) => execFileSync('git', ['-C', ${JSON.stringify(repo)}, ...args], { encoding: 'utf8' }).trim();
+  git('commit', '--quiet', '--allow-empty', '-m', 'moved');
+  const file = ${JSON.stringify(at('waves', 'w', 'wave.json'))};
+  const wave = JSON.parse(fs.readFileSync(file, 'utf8'));
+  wave.items.push({ id: 'Z9', title: 'feat: other', lane: 'progress', land: { state: 'landing', since: '2026-12-20T00:00:00.000Z', sha: git('rev-parse', 'HEAD') } });
+  fs.writeFileSync(file, JSON.stringify(wave));
+});
+`);
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.deepEqual(points(), [{ from: 'landing', notes_from: null }, { from: 'retest', notes_from: null, why: 'base-moved', base: 'main', landed: ['w/Z9'] }]);
+  assert.equal(threadOf().filter((m) => m.resume).at(-1).text, 'Landing: testing again, main moved (w/Z9 landed)');
+});
+
+test('each land of a card writes its own start, the land after a failed one included', async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  await ok('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
+  const testing = (body) => commit(worktree(), 'work.test.mjs', `import test from 'node:test';\ntest('work', () => {${body}});\n`, 'feat: work\n\nRefs: A1');
+  testing(" throw new Error('boom'); ");
+  assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.')).code, 1);
+  testing('');
+  await ok('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.deepEqual(points().map((r) => r.from), ['landing', 'landing']);
+});
+
+test("a land's commit is on its card once it is on main, before the card closes", async (t) => {
+  onHome(t);
+  await handedBack(scratchRepo());
+  await landTo(site('orch'), 'w/A1', 'landing', { run: { pid: process.pid } });
+  await landTries(site('orch'), 'w/A1').landed('f00');
+  assert.deepEqual(land(), { state: 'landing', run: { pid: process.pid }, sha: 'f00' });
 });
 
 test('a land refused by its tests keeps the failed try, and the land after the fix says why it tests again', async (t) => {

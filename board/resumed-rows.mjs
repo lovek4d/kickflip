@@ -1,13 +1,21 @@
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
 // How domain.mjs threadOf splits a run's lines into rows at its resumes.
 import { PAUSE_CLEARS } from './domain.mjs';
+import { tryWords } from './land-state.mjs';
 
-/** A resume (build-resume.mjs, or a lander's start on the build's run) as its row reads it: why, by its stored from,
- * and notesFrom, its notes' length then (null for a lander).
- * @param {{from: string, notes_from: number | null}} resume */
-export function resumeOf({ from, notes_from: notesFrom }) {
+// [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md)
+// A retest's why: its try's (land-state.mjs startTry), then the tasks that moved the base branch, by key.
+/** @param {import('./stored.d.ts').Resume} resume */
+const retestWhy = ({ why, base, landed }) => `testing again, ${tryWords({ why, base })}${landed?.length ? ` (${landed.join(', ')} landed)` : ''}`;
+
+/** A resume (build-resume.mjs, a lander's start on the build's run, or a land's start or retest) as its row reads it:
+ * why, by its stored from, and notesFrom, its notes' length then (null for a lander or a land, which keeps no notes).
+ * @param {import('./stored.d.ts').Resume} resume */
+export function resumeOf(resume) {
+  const { from, notes_from: notesFrom } = resume;
   const cleared = PAUSE_CLEARS[/** @type {keyof typeof PAUSE_CLEARS} */ (from)];
-  const why = { land: 'land failed', orchestrator: 'sent back', pr: 'PR rework', lander: 'to land' }[from] || cleared?.[1];
+  const why = from === 'retest' ? retestWhy(resume)
+    : { land: 'land failed', orchestrator: 'sent back', pr: 'PR rework', lander: 'to land', landing: 'landing' }[from] || cleared?.[1];
   return { why, notesFrom };
 }
 

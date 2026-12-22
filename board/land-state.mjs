@@ -90,7 +90,7 @@ export function moveLand(item, to, fields = {}) {
 
 // [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
 // Why a land's test run ran, by its try's why (stored.d.ts LandTry), in the card's words.
-/** @type {Record<string, (tried: import('./stored.d.ts').LandTry) => string>} */
+/** @type {Record<string, (tried: {base?: string}) => string>} */
 const TRY_WORDS = {
   first: () => 'its first run',
   'base-moved': ({ base }) => `${base} moved`,
@@ -98,6 +98,8 @@ const TRY_WORDS = {
   stopped: () => 'after a stopped run',
   'build-changed': () => 'the build changed',
 };
+/** @param {{why?: string, base?: string}} tried */
+export const tryWords = (tried) => TRY_WORDS[tried.why](tried);
 
 // A test run of item's land starts, a new try: moved is the base branch when it moved since the land's last clean pass,
 // else null.
@@ -117,7 +119,7 @@ export function endTry(item, result) { item.land.tries.at(-1).result = result; }
 export function retestWords(land) {
   const last = land?.tries?.at(-1);
   if (land?.state !== 'landing' || !last || last.result || land.tries.length === 1) return null;
-  return `Landing: testing (try ${land.tries.length}), ${TRY_WORDS[last.why](last)}`;
+  return `Landing: testing (try ${land.tries.length}), ${tryWords(last)}`;
 }
 
 // The card has no land any more: its build isn't verified, its work went to review, or the card closed another way.
