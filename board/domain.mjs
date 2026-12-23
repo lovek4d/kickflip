@@ -34,7 +34,7 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
-import { READER_JOB, lastReadNext, readNext, readerOf } from './reader-waits.mjs';
+import { READER_JOB, investigateNext, lastReadNext, readNext, readerOf } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, PROTOTYPE_LINE, picksNoTake, prototypesOf, roundState } from './prototype-rounds.mjs';
 // The server's, which reads the round helpers here with the rest of the board's.
@@ -2321,7 +2321,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     resumeAt && !it.blocked && { kind: 'resuming', since: resumeAt, ...(it.busyHold ? { owed: null } : {}), next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
     ...facts.answers.map((s) => ({ kind: 'answer', from: 'board', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
-    facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: `Investigate ${it.key}: write its notes (item notes), then reply` },
+    facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: investigateNext(it.key) },
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: the
     // owner's word last on the card is owed, whatever else the card waits on, until the orchestrator's next line.
     // It is picked up when the message was handed over, not at a line written before that.

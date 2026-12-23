@@ -207,7 +207,10 @@ const triage = async (phase = 'discussing') => {
 // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
 test('a triaged task owes an investigate wait that item notes ends', async () => {
   const key = await triage();
-  assert.match(investigate(key).next, /^Investigate audit\/T-1: write its notes \(item notes\), then reply$/);
+  const { next } = investigate(key);
+  assert.match(next, /^Investigate audit\/T-1: write its notes \(item notes\), then reply; a build or fix reply opens with how you'd solve it\./);
+  // docs/adr/2026-12-23-0132-a-reader-is-optional-for-a-new-task-and-a-build-reply-opens-with-its-solution.md
+  assert.match(next, /If reading would help you take it in .*, you may first send a reader \(item_brief audit\/T-1 --kind reader, --model sonnet suggested\); none when what you know is enough\.$/);
   const notes = path.join(home, 'n.md');
   fs.writeFileSync(notes, 'The header is sticky.');
   assert.equal((await board('item', 'notes', key, '--heading', 'Scope', '--file', notes, '--site', 'audit')).code, 0);
