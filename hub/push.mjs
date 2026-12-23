@@ -386,7 +386,8 @@ export async function withdraw(tags, route, { home = os.homedir(), fetch = globa
     const { items } = readQueue(home);
     const gone = items.filter(matches);
     if (gone.length) save(items.filter((item) => !matches(item)));
-    return [...new Set(gone.map((item) => item.tag))];
+    // One a flush was sending may be on the devices, so it is closed there too.
+    return [...new Set(gone.filter((item) => !item.sending).map((item) => item.tag))];
   });
   const sent = tags.filter((tag) => !dropped.includes(tag));
   if (!sent.length || !readSettings(home).notifications.on || !readSubs(home).length) return { dropped, closed: [] };
@@ -395,35 +396,35 @@ export async function withdraw(tags, route, { home = os.homedir(), fetch = globa
 }
 
 let flushing = null;
-// Sends the queue as schedule.mjs notifications to every subscription at flush time. The queue is emptied before sending, so two flushes at
-// once never send a push twice. Returns null when nothing was queued, else {count, sent, ok, results}, with sent the
-// notifications that went: the pushes behind one no device took go back to the queue unless a newer one has their tag.
+// Sends the queue as schedule.mjs notifications to every subscription at flush time, one flush at a time. A push is
+// marked sending before it goes and leaves the queue only once a device took it, so a hub stopped partway may send it
+// again but never loses it; one withdrawn or replaced before its turn is skipped
+// ([A queued push leaves the queue only once it went](../docs/adr/2026-12-22-2140-a-queued-push-leaves-the-queue-only-once-it-went.md)).
+// Returns null when nothing was queued, else {count, sent, ok, results}, with sent the notifications that went.
 export function flushQueue({ home = os.homedir(), fetch = globalThis.fetch } = {}) {
   flushing ||= (async () => {
-    const items = await withQueueLock(home, (save) => {
-      const q = readQueue(home);
-      if (q.items.length) save([]);
-      return q.items;
-    });
+    const items = await withQueueLock(home, () => readQueue(home).items);
     if (!items.length) return null;
-    const sent = [];
-    const failed = [];
+    let sent = 0;
+    let ok = true;
     const results = [];
     const needs = await hubNeeds(fetch);
     for (const m of notifications(items)) {
+      const theirs = (i) => m.members.includes(i.id);
+      const queued = await withQueueLock(home, (save) => {
+        const q = readQueue(home).items;
+        if (!q.some(theirs)) return false;
+        save(q.map((i) => (theirs(i) ? { ...i, sending: true } : i)));
+        return true;
+      });
+      if (!queued) continue;
       const r = await sendTo(readSubs(home), { title: m.title, body: m.body, url: m.url, tag: m.tag }, needs, { home, fetch });
       results.push(...r);
-      (delivered(r) ? sent : failed).push(m);
+      if (!delivered(r)) { ok = false; continue; }
+      sent++;
+      await withQueueLock(home, (save) => save(readQueue(home).items.filter((i) => !theirs(i))));
     }
-    const unsent = items.filter((i) => failed.some((f) => f.members.includes(i.id)));
-    if (unsent.length) await withQueueLock(home, (save) => {
-      const q = readQueue(home);
-      const newer = new Set(q.items.map((i) => i.tag).filter(Boolean));
-      save([...unsent.filter((i) => !(i.tag && newer.has(i.tag))), ...q.items]);
-    }).catch((e) => {
-      throw new Error(`${unsent.length} queued push${unsent.length === 1 ? '' : 'es'} no device took ${unsent.length === 1 ? 'is' : 'are'} lost (${unsent.map((i) => i.title).join('; ')}): ${e.message}`, { cause: e });
-    });
-    return { count: items.length, sent: sent.length, ok: !failed.length, results };
+    return { count: items.length, sent, ok, results };
   })().finally(() => { flushing = null; });
   return flushing;
 }

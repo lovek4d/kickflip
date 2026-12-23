@@ -12,7 +12,7 @@ The push queue had a lock of its own, an empty directory a waiter removed once i
 - **A save is made only from a queue that was read.** A missing file is empty. Any other failed read stops the save and leaves the file as it is. Settings' count shows such a queue as empty.
 - **A queue that doesn't parse has its bytes kept beside it and starts over empty**, as an edit of a board's file does. The same bytes are kept and logged once.
 - **A push that went stays sent** when the older one queued under its tag can't be dropped: that is logged.
-- **A flush that can't put back the pushes no device took says which are lost**, in the hub's log.
+- **A flush that can't put back the pushes no device took says which are lost**, in the hub's log. Superseded by [a queued push leaves the queue only once it went](2026-12-22-2140-a-queued-push-leaves-the-queue-only-once-it-went.md).
 
 ## Considered
 

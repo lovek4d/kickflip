@@ -92,7 +92,7 @@ test('notifications sends a board\'s one push as it is, keeping the newest of a 
   ];
   assert.deepEqual(notifications(queue), [
     { title: 'Claude is logged out', body: '', url: '/y/', tag: undefined, kind: 'login', members: ['2'] },
-    { title: 'Answered: keep it?', body: 'Latest', url: '/x/#selectedCard=ask%3Ae1', tag: 'ask-e1', kind: 'action', members: ['3'] },
+    { title: 'Answered: keep it?', body: 'Latest', url: '/x/#selectedCard=ask%3Ae1', tag: 'ask-e1', kind: 'action', members: ['1', '3'] },
     { title: 'Hub is down', body: '', url: '/', tag: undefined, kind: 'fault', members: ['4'] },
   ]);
   assert.deepEqual(notifications([]), []);
@@ -111,7 +111,7 @@ test('notifications sends every queued push as itself, the newest of each tag, w
     ['#624 stalled for 15 minutes', 'stalled-w/A1', '/x/#selectedCard=w%2FA1', ['1']],
     ['T-2 stalled for 15 minutes', 'stalled-w/T-2', '/x/#selectedCard=w%2FT-2', ['2']],
     ['Claude is logged out', undefined, '/x/', ['4']],
-    ['X idle for 15 minutes', 'idle-x', '/x/', ['5']],
+    ['X idle for 15 minutes', 'idle-x', '/x/', ['3', '5']],
   ]);
 });
 

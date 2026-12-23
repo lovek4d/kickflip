@@ -93,14 +93,15 @@ export function wakesDue(now, s, sent = {}) {
 }
 
 // The notifications a queue of {id, title, body, url, tag, kind}, oldest first, goes out as: each push as itself,
-// keeping only the newest of each tag, in queue order of those kept, each {title, body, url, tag, kind, members: [its
-// queued id]}. No count of what needs the owner goes out, as it goes stale on the phone
+// keeping only the newest of each tag, in queue order of those kept, each {title, body, url, tag, kind, members: the
+// queued ids it stands for, the older ones of its tag among them}. No count of what needs the owner goes out, as it
+// goes stale on the phone
 // (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
 export function notifications(items) {
   const newest = new Map();
   items.forEach((i, k) => { if (i.tag) newest.set(i.tag, k); });
   return items.filter((i, k) => !i.tag || newest.get(i.tag) === k)
-    .map((i) => ({ title: i.title, body: i.body || '', url: i.url || '/', tag: i.tag || undefined, kind: i.kind, members: [i.id] }));
+    .map((i) => ({ title: i.title, body: i.body || '', url: i.url || '/', tag: i.tag || undefined, kind: i.kind, members: i.tag ? items.filter((o) => o.tag === i.tag).map((o) => o.id) : [i.id] }));
 }
 
 // "6:30pm", or "8:00am tomorrow" when `d` falls on a later day than `now`.

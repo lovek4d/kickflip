@@ -252,12 +252,83 @@ test("a push that went is reported sent even when its queued copy can't be dropp
   assert.deepEqual(queuedTitles(), ['Older']);
 });
 
-test('a flush that cannot put back the pushes no device took says which are lost', async () => {
+// [A queued push leaves the queue only once it went](../docs/adr/2026-12-22-2140-a-queued-push-leaves-the-queue-only-once-it-went.md)
+const queueTwo = async () => {
   down = true;
-  await queueOne('Lost one', 't-1');
-  await queueOne('Lost two', 't-2');
-  const unreadable = (url, init) => { fs.chmodSync(pushFile('queue.json'), 0o000); return fetch(url, init); };
-  await assert.rejects(push.flushQueue({ home, fetch: unreadable }), /2 queued pushes no device took are lost \(Lost one; Lost two\).*EACCES/s);
+  await queueOne('One', 't-1');
+  await queueOne('Two', 't-2');
+  down = false;
+};
+// A flush that runs step before the nth push it sends to a device.
+const flushWith = (nth, step) => {
+  let n = 0;
+  return push.flushQueue({ home, fetch: async (url, init) => {
+    if (new URL(url).hostname !== '127.0.0.1' && ++n === nth) await step();
+    return fetch(url, init);
+  } });
+};
+const titles = () => device.received.map((m) => m.title ?? `close ${m.close}`);
+
+test('a flush stopped partway keeps queued each push that has not gone', async () => {
+  await queueTwo();
+  const left = [];
+  // What the queue holds while a send is under way is what a hub stopped then leaves.
+  await flushWith(1, () => left.push(queuedTitles()));
+  await queueTwo();
+  await flushWith(2, () => left.push(queuedTitles()));
+  assert.deepEqual(left, [['One', 'Two'], ['Two']]);
+  assert.deepEqual(queuedTitles(), []);
+});
+
+test('a send step that throws loses no push', async () => {
+  await queueTwo();
+  fs.rmSync(pushFile('log.jsonl'));
+  fs.mkdirSync(pushFile('log.jsonl'));
+  await assert.rejects(flushQueue(), { code: 'EISDIR' });
+  assert.deepEqual(queuedTitles(), ['One', 'Two']);
+});
+
+test('a flush whose queue can no longer be read keeps every push', async () => {
+  await queueTwo();
+  await assert.rejects(flushWith(1, () => fs.chmodSync(pushFile('queue.json'), 0o000)), { code: 'EACCES' });
+  fs.chmodSync(pushFile('queue.json'), 0o600);
+  assert.deepEqual(queuedTitles(), ['One', 'Two']);
+});
+
+test('a push replaced mid-flush is not sent, and the newer one stays queued', async () => {
+  await queueTwo();
+  await flushWith(1, async () => {
+    down = true;
+    await queueOne('Two, newer', 't-2');
+    down = false;
+  });
+  assert.deepEqual(titles(), ['One']);
+  assert.deepEqual(queuedTitles(), ['Two, newer']);
+});
+
+test('a push replaced while being sent to no device does not come back', async () => {
+  await queueTwo();
+  await flushWith(1, async () => {
+    down = true;
+    await queueOne('One, newer', 't-1');
+  });
+  assert.deepEqual(queuedTitles(), ['Two', 'One, newer']);
+});
+
+test('a push withdrawn mid-flush is not sent, and one withdrawn while being sent is closed on the devices', async () => {
+  await queueTwo();
+  let withdrawn;
+  await flushWith(1, async () => { withdrawn = await push.withdraw(['t-1', 't-2'], 'orch', { home, fetch }); });
+  assert.deepEqual(withdrawn, { dropped: ['t-2'], closed: ['t-1'] });
+  assert.deepEqual(titles(), ['close t-1', 'One']);
+  assert.deepEqual(queuedTitles(), []);
+});
+
+test('an older queued push under a sent tag leaves the queue with it', async () => {
+  write(pushFile('queue.json'), { items: ['Older', 'Newer'].map((title) => ({ id: title, title, url: '/orch/', tag: 't' })) });
+  await flushQueue();
+  assert.deepEqual(titles(), ['Newer']);
+  assert.deepEqual(queuedTitles(), []);
 });
 
 // docs/adr/2026-12-16-0600-a-push-is-cut-only-to-the-push-services-limit.md
