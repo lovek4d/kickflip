@@ -61,7 +61,7 @@ const ANSWERS_WITH_TEXT = new Set(['item set', 'item reopen', 'item review']);
 const releases = (name, f) => (ANSWERS.has(name) && !f.keep) || (ANSWERS_WITH_TEXT.has(name) && f.text !== undefined)
   || (name === 'item set' && (f.done !== undefined || f.working?.trim() === ''));
 
-// The cards command name acts on as the topic reads it: actedOn (commands.mjs ACTS), but a reply to an event acts on
+// The cards command name acts on as the topic reads it: actedOn (its record's acts), but a reply to an event acts on
 // the event's card, and an inbox read of a card's words on that card.
 async function cardsOf(site, name, args, actedOn) {
   if (name === 'inbox read') return args.slice(0, 1);

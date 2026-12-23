@@ -34,8 +34,7 @@ test('<command> --help prints only that command\'s usage block, and a group list
   assert.doesNotMatch(set.out, /^  (item add|reply|builder done) /m);
   const reply = board('reply', 'abc', '--help');
   assert.equal(reply.code, 0, reply.err);
-  assert.match(reply.out, /^  reply <eventId> \(--text/);
-  assert.match(reply.out, /^  reply <file>\/<id>/m, 'every block of the command');
+  assert.match(reply.out, /^  reply <eventId>\|<file>\/<id> /);
   assert.doesNotMatch(reply.out, /^  thread /m);
   const builder = board('builder', '--help');
   assert.equal(builder.code, 0, builder.err);

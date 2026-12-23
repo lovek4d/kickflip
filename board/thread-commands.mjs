@@ -1,0 +1,170 @@
+// The board commands that read the owner's words and answer in a task's thread: inbox read, reply and thread, the posts an
+// agent makes of its own output (thread-posts.mjs), and item brief, the orchestrator's words to the task's next agent.
+import { fillRefs, refLink } from '../shared/refs.mjs';
+import { UsageError, questionWords, questionsWithRefs, readInput, readJSONInput, refsWith, titleWith } from './command-flags.mjs';
+import { KEY, REF, on, path, value, words } from './command-record.mjs';
+import { card, onCard, store } from './command-store.mjs';
+import { visualCheck } from './page-check.mjs';
+import { askedAfter, withQuestions } from './question-commands.mjs';
+
+const posts = () => import('./thread-posts.mjs');
+const ownWords = (f) => (f.who ?? 'claude') === 'claude';
+
+const QUESTIONS = { value: '<json>', more: 'Checked first, then the message is posted and the questions asked after it, so the thread reads message then questions.' };
+
+/** @type {Record<string, import('./command-record.mjs').Command>} */
+export const THREAD_COMMANDS = {
+  // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md
+  'inbox read': {
+    says: "Prints the owner's unread words, on the task or on every task, each with its sent time, age and event line, and stamps each picked up, so it reads thinking.",
+    more: 'With a task it takes that task as your topic, so it reads thinking… until your line on it. The watcher and the PostToolUse hook only signal the words ("new reply on <task>: inbox read <key>").',
+    args: [{ ...KEY, optional: true }],
+    needsSite: true,
+    run: async (site, [key]) => (await import('../bin/event-lines.mjs')).readInbox(site, key ?? null),
+  },
+  reply: {
+    says: "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New or an ask edited since you read it. Text asking the owner to tap Start or Done is refused without implement or close.",
+    helpHas: 'every rule',
+    more: [
+      'Takes --text or --file. A reply to an event is data/replies/<eventId>.md, markdown the board draws. A reply to an ask answers the task it became, as reply <file>/<id> does, and resolves that task\'s answered questions, noting "Acted on: replied". A reply to overnight-triage ends that triage.',
+      "On a task, the answer goes in its thread and the task stays in its Todo conversation. It refuses a task sorted another way or that isn't one an ask became; a New task is refused until item triage sorts it. While a Slack message on the task is unanswered, it is refused and lists each unanswered message's id and source: answer one with reply <eventId>.",
+      'reply, item set --phase, --title, --ticket and --new-ticket, and item relate-ask refuse an ask (or the task it became) the owner edited after its Working-on-it mark, or edited and never handed over: they print the new text and move the mark to now, so a rerun goes through.',
+    ].join(' '),
+    args: [{ ...value("the ask's event id, or the task, <file>/<id>"), name: 'event', label: 'eventId|file/id' }],
+    flags: {
+      text: words('the reply, markdown', { to: 'owner' }),
+      file: path('the reply, markdown, in place of text'),
+      title: words('retitles the discussing task the ask became'),
+      implement: on('the reply ends at "tap Start": marks the task waiting on the owner\'s Start', {
+        more: 'Its Start goes orange and it reads Action needed until the owner taps Start or writes in its thread. The mark lasts while the task keeps its phase and lane.',
+      }),
+      close: on("the reply leaves only the owner's Done: marks the task waiting on it", {
+        more: 'Its Done goes orange and it reads Action needed until the owner taps Done or writes in its thread (thread <task> --close does the same).',
+      }),
+      questions: path("questions to ask after the message, a JSON file in question add's shape; refused beside implement or close", QUESTIONS),
+      'no-reply': on('a Slack message handled with no words back (a thanks, or one naming no kickflip): ends its wait and posts nothing', {
+        more: 'It goes on the event alone, with nothing else, once you have acted on the message. A reply that would post to Slack or Linear is refused for a message naming no kickflip (Linear with Mirror Linear issues on excepted).',
+      }),
+      note: value('"<question id>: <answer>" for each note in the owner\'s answers it replies to; the first reply under a submission needs one per note', {
+        value: '"<question id>: <answer>"', list: true,
+        more: "Such a reply goes under their submission, ending its answer wait; each quotes that question's note above its answer, after the reply's text, and then --text and --file may be left out.",
+      }),
+      'allow-ref': value('a PR or ticket ref a Slack-bound reply may name though the task does not', {
+        value: "'<ref>'", list: true,
+        more: "A reply that posts to a Slack thread draws only on its task: it is refused when it names a PR or ticket (#n, owner/repo#n, a Linear id or either's URL) that isn't the task's ticket or PR, or named in its ask or thread. No flag lets a task key through.",
+      }),
+      keep: on('keep the task as your topic, still reading thinking…; without it the reply releases it'),
+      ref: REF,
+    },
+    writes: (site, [id]) => [id],
+    acts: (site, [id]) => (id.includes('/') ? [id] : []),
+    said: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`),
+    run: async (site, [id], f) => {
+      if (f['no-reply']) {
+        if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
+        return store.markNoReply(site, id);
+      }
+      // Notes' answers are words enough, so --note goes with neither.
+      if ((f.text !== undefined && f.file !== undefined) || (f.text ?? f.file ?? f.note) === undefined) throw new UsageError('reply takes --text or --file');
+      if ((f.implement || f.close) && !id.includes('/')) throw new UsageError('reply --implement and --close mark a task: name it <file>/<id>');
+      if (f.note && id.includes('/')) throw new UsageError('reply --note answers a note in the owner\'s answers: name their event, as the answer wait does');
+      if (f['allow-ref'] && id.includes('/')) throw new UsageError('reply --allow-ref goes on a reply that posts to a Slack thread: name the Slack message\'s event');
+      const notes = (f.note || []).map((n) => {
+        const [, question, answer] = /^\s*([^:\s]+)\s*:\s*(\S[\s\S]*)$/.exec(n) || [];
+        if (!question) throw new UsageError(`--note takes "<question id>: <answer>", not "${n}"`);
+        return { question, answer };
+      });
+      await store.refuseQuestionIds(site, notes.map((n) => n.answer));
+      if (f.implement && f.close) throw new UsageError('reply takes --implement or --close, not both');
+      const md = f.text ?? (f.file === undefined ? '' : readInput(f.file));
+      if (f.file !== undefined) await store.refuseQuestionIds(site, [md]);
+      const all = [md, ...notes.map((n) => n.answer)].join('\n\n');
+      store.refuseUnflaggedTap(all, f);
+      await store.refuseUnborn(site, all);
+      await store.refuseUnreadEdit(site, id);
+      const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
+      const refs = refsWith(f, [md, f.title, ...notes.map((n) => n.answer), ...questionWords(asked)]);
+      const title = titleWith(f.title, refs);
+      // A reply to an event is a markdown file, which may post to Slack or Linear, where its message came from: its
+      // placeholders are written as links.
+      const event = async () => (await import('./reply-to-event.mjs')).replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
+      return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined, refs }) : event()), id.includes('/') ? id : undefined);
+    },
+  },
+  thread: {
+    says: "Writes one line in the task's thread (ask:<eventId> in place of the key writes in an ask's). With implement or close it marks the task waiting on the owner's Start or Done, and the tap words need their flag; with script it offers a shell script for the owner to Run or Decline.",
+    more: "The marks are reply's, for any ticket. Each line records who ran the command as its actor: the agent the board launched, or the orchestrator. The thread's unread mark carries the line, and with the task's bell on it pushes under the task's tag.",
+    args: [KEY],
+    flags: {
+      text: words('the line', { to: 'owner' }),
+      link: value('a url the line links', { value: '<url>' }),
+      who: value("the author of a comment brought in with via; the owner's words go quoted in your own line, never in their name", { value: '<name>', more: 'Only a comment brought in takes it.' }),
+      via: value('github, slack or linear: where a comment brought in was written', { value: 'github|slack|linear' }),
+      implement: on("mark the task waiting on the owner's Start; refused on a task already staged, ready or past Todo"),
+      close: on("mark the task waiting on the owner's Done"),
+      questions: path("questions to ask after the line, a JSON file in question add's shape", { ...QUESTIONS, more: `${QUESTIONS.more} Refused beside --implement or --close.` }),
+      script: path("a shell script the board server runs in the repo on the owner's Run; text says what it does and why you couldn't", {
+        value: '<file>',
+        more: 'The task gets a card with the whole script, "Runs on <host> as <user>", and Run (held) and Decline, and reads Action needed until the owner runs or declines it; a newer offer replaces it. It runs 10 minutes at most, and a script-result event brings back its exit code and output tail.',
+      }),
+      keep: on('keep the task as your topic, still reading thinking…, while commands on other tasks go through; without it the line releases it'),
+      ref: REF,
+    },
+    ownWords,
+    writes: (site, [key], f) => (ownWords(f) ? [key] : []),
+    acts: (site, [key], f) => (ownWords(f) ? [key] : []),
+    said: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}`,
+    run: async (site, [key], f) => {
+      if (ownWords(f)) store.refuseLocalPaths([f.text], key);
+      const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
+      let refs = [];
+      if (ownWords(f) && f.via === undefined) {
+        store.refuseUnflaggedTap(f.text, f);
+        await store.refuseUnborn(site, f.text);
+        refs = refsWith(f, [f.text, ...questionWords(asked)]);
+      } else if (f.ref !== undefined) throw new UsageError('--ref goes with your own words; a comment brought in with --via stays as its author wrote it');
+      return withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs }));
+    },
+  },
+  'visual add': {
+    says: "Posts an .html page that draws its answer on the task's thread and prints its link; a written answer is a thread message, not a page. The page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.",
+    more: 'It is copied to public/visuals/<id>/<slug>.html, a new name each time. artifact add, its old name, is the same command.',
+    args: [KEY],
+    flags: { file: path('the page (.html)', { required: true, value: '<page.html>' }), title: words('its title', { required: true }) },
+    run: async (site, [key], f) => (await posts()).addVisual(site, key, f, visualCheck()),
+  },
+  'answer post': {
+    says: "Posts a skill's written answer, text or file, on the task it runs on as one thread message under the agent's name, whole at any length.",
+    args: [KEY],
+    flags: { text: words('the answer, markdown'), file: path('the answer, markdown, in place of text', { value: '<answer.md>' }), ref: REF },
+    run: async (site, [key], f) => {
+      if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('answer post needs --text <markdown> or --file <answer.md>');
+      const answer = f.text ?? readInput(f.file);
+      return (await posts()).postAnswer(site, key, { words: answer, refs: refsWith(f, [answer]) });
+    },
+  },
+  'report post': {
+    says: "Keeps a reader's report with its run and links it in the thread of the task it runs on. Posted again, it replaces the report.",
+    args: [KEY],
+    flags: { file: path('the report, markdown', { required: true, value: '<report.md>' }) },
+    run: async (site, [key], f) => {
+      if (f.file === undefined) throw new UsageError('report post needs --file <report.md>');
+      return (await posts()).postReport(site, key, readInput(f.file));
+    },
+  },
+  'item brief': {
+    says: "Writes the orchestrator's brief for the task's next agent of a kind, appended to its notes as \"Brief for <kind> round N\"; the board launches that agent from it alone. A grill or prototype brief moves a Todo task to that phase; past Todo its agent runs beside the build and moves nothing. A reader brief moves nothing: its agent answers a question or finds the faults in the plan or diff and posts one markdown report, as the task's work while the task is in reading, else beside it.",
+    more: "MCP only: the CLI refuses it, call the item_brief MCP tool. In reading, the task goes back to discussing with the report. Beside the work, the report then waits on you: fold it into the notes, answer in the thread, fix or file the clear findings, ask about the rest. A reader changes nothing.",
+    args: [KEY],
+    flags: {
+      kind: value('grill, prototype, visual or reader', { required: true, value: 'grill|prototype|visual|reader' }),
+      file: path("the brief's draft: what is settled, what is open, what the round should cover and the files that matter; for a reader, the job and what its report holds", { required: true, value: '<draft.md>', more: "The round's cover is its questions, takes, page or report." }),
+      model: value('for a reader, sonnet or opus; opus when left out', { value: 'sonnet|opus' }),
+      skills: value('for a reader, the skills it runs for the job, "<name>,<name>", each one of this board\'s', { value: '<name>,<name>' }),
+    },
+    writes: onCard,
+    acts: onCard,
+    run: (site, [key], f) => store.writeBrief(site, key, f),
+  },
+};
+THREAD_COMMANDS['artifact add'] = THREAD_COMMANDS['visual add'];

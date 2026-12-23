@@ -1,41 +1,37 @@
-// A board command's flags as a call gives them (commands.mjs runCommand): which take no value, and how they are read
-// and checked before the command runs, the --ref values and the words they fill among them.
+// A board command's flags as a call gives them (commands.mjs runCommand): how they are read and checked before the
+// command runs, the --ref values and the words they fill among them.
 import fs from 'node:fs';
 import { VISUAL } from './agent-kinds.mjs';
 import { BoardError } from './checks.mjs';
 import { fillRefs, parseRef, refLink, refsFault, RefError } from '../shared/refs.mjs';
 
 export class UsageError extends Error {}
-// The flags that take no value: argv's --<name> alone, an MCP tool's true.
-export const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-next', 'clear-eta', 'blocked', 'unblocked', 'idle', 'wait', 'hub', 'clear-install', 'force', 'worktree', 'dispatch', 'writes', 'implement', 'close', 'split', 'no-reply', 'cancel', 'chain', 'keep', 'all', 'json', 'skill']);
 
 // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: the link flags the task
 // commands took before each was named for its row on the card.
 const RENAMED_LINKS = { from: '--parent', 'split-of': '--parent <task> --split', after: '--blocked-by', before: '--blocks', deps: '--blocked-by' };
-// A command's flags, each a value, or a list for a flag its allowed list names as ...<name>, which may repeat.
 // docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md: artifact, the visual's old name, still
 // reads visual in --kind, --phase and --request, so briefs and notes written with it still run.
 const OLD_VISUAL_FLAGS = ['kind', 'phase', 'request'];
-export function flagsOf(name, allowed, flags) {
-  const repeated = new Set(allowed.filter((a) => a.startsWith('...')).map((a) => a.slice(3)));
-  const known = new Set(allowed.map((a) => a.replace(/^\.\.\./, '')));
-  const unknown = Object.keys(flags).filter((k) => !known.has(k));
+// A command's flags as given, by its record's fields (command-record.mjs): each a value, or a list for one that repeats.
+/** @param {string} name @param {Record<string, import('./command-record.mjs').Field>} fields @param {Record<string, any>} flags */
+export function flagsOf(name, fields, flags) {
+  const unknown = Object.keys(flags).filter((k) => !Object.hasOwn(fields, k));
   const renamed = name.startsWith('item ') && unknown.find((k) => RENAMED_LINKS[k]);
   if (renamed) throw new UsageError(`--${renamed} is now ${RENAMED_LINKS[renamed]}, the name of its link on the card`);
   if (unknown.length) throw new UsageError(`${name} does not take ${unknown.map((k) => '--' + k).join(', ')}`);
   return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
-    if (v === true || repeated.has(k)) return [k, v];
+    if (v === true || fields[k].list) return [k, v];
     if (v.length > 1) throw new UsageError(`--${k} is given twice`);
     return [k, OLD_VISUAL_FLAGS.includes(k) && v[0] === 'artifact' ? VISUAL : v[0]];
   }));
 }
 
 /*
- * Flags whose value is shown to the owner as written. A bare file path there is a slip that posts
+ * A flag marked shown has its value shown as written. A bare file path there is a slip that posts
  * the path itself (a reply once read "/private/tmp/…/exp-reply.html"), so it is refused: one
  * token that names an existing file, or that looks like a path to a document.
  */
-const TEXT_FLAGS = ['text', 'note', 'notes', 'heading', 'summary', 'title', 'body', 'next', 'progress', 'install-label', 'task', 'reason', 'working'];
 const DOC_PATH = /^(?:\/|~\/|\.{1,2}\/)\S*\.(?:html?|md|json|txt)$/;
 
 function looksLikePath(value) {
@@ -45,15 +41,23 @@ function looksLikePath(value) {
   try { return fs.statSync(v).isFile(); } catch { return false; }
 }
 
-export function checkInputs(allowed, opts) {
-  for (const name of TEXT_FLAGS) {
-    if (typeof opts[name] !== 'string' || !looksLikePath(opts[name])) continue;
-    const hint = allowed.includes('file') ? `; for a file use --file ${opts[name].trim()}` : '';
+/** @param {Record<string, import('./command-record.mjs').Field>} fields @param {Record<string, any>} opts */
+export function checkInputs(fields, opts) {
+  for (const [name, { shown }] of Object.entries(fields)) {
+    if (!shown || typeof opts[name] !== 'string' || !looksLikePath(opts[name])) continue;
+    const hint = Object.hasOwn(fields, 'file') ?`; for a file use --file ${opts[name].trim()}` : '';
     throw new UsageError(`--${name} takes text, not a file path (${opts[name].trim()})${hint}`);
   }
   if (typeof opts.file === 'string' && opts.file !== '-' && !fs.existsSync(opts.file)) {
     throw new UsageError(`--file ${opts.file}: no such file`);
   }
+}
+
+// A --file's contents; - is stdin.
+export const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
+export function readJSONInput(file) {
+  if (!file) throw new UsageError('--file <path> is required');
+  try { return JSON.parse(readInput(file)); } catch (e) { throw new BoardError(`${file}: ${e.message}`); }
 }
 
 // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: an agent names each PR, issue or

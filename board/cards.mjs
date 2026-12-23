@@ -204,7 +204,7 @@ export async function commitRefs(site, key) {
   return { ticket: card?.cited ?? null, refs, cites: (message) => citeFault(tasks, [message]), upstream: card?.upstream ?? null };
 }
 
-// The cards owner.json's questions ids are asked on, for the question commands' ACTS entries.
+// The cards owner.json's questions ids are asked on, for the question commands' acts.
 export async function questionCards(site, ids) {
   const owner = await readOwner(site, { items: [] });
   return (owner.items || []).filter((q) => ids.includes(q.id)).map((q) => cardOfTopic(q.topic)).filter(Boolean);

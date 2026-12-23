@@ -4,7 +4,7 @@ Any `--help`, even `board.mjs reply --help`, printed the whole usage text: 110 K
 
 `board.mjs <command> --help` (or `help <command>`) now prints only that command's blocks; a group such as `builder --help` prints the signature line of each command under it. Bare `--help` prints the header and one signature line per command, 5.4 KB. A usage refusal prints its message, then the refused command's blocks, in place of the pointer; a refusal with no known command keeps the pointer. `install` prints `build`'s blocks, as its alias.
 
-The blocks come from `USAGE` itself: a line indented two spaces opens one and deeper lines continue it, and a block belongs to the longest command its words start with. Building the blocks throws on a block that names no command and on a command with no block, so the text and `COMMANDS` can't drift apart.
+A command's block is made from its record ([Each command is declared once, and its tool and help are made from it](2026-12-23-0156-each-command-is-declared-once-and-its-tool-and-help-are-made-from-it.md)). It was cut from one usage text, `USAGE`, by its indents.
 
 The usage text drops its 57-column description layout for hanging indents rewrapped at 118 characters, and the header's ticket prose shrinks to its contract with a pointer to SKILL.md's Tickets: the whole text is 67 KB (about 16.8k tokens), though no single call prints it any more.
 

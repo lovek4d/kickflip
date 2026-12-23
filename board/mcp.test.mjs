@@ -63,23 +63,6 @@ test("each role lists only its own tools, a builder's about 15, and the orchestr
   assert.deepEqual(missing, ['land run'], "every command is a tool of the orchestrator but the land pass's own");
 }));
 
-test('every tool runs a command, its positionals and flags are ones the command takes, and its schema is closed', () => {
-  for (const [name, tool] of Object.entries(TOOLS)) {
-    const command = COMMANDS[tool.command];
-    assert.ok(command, `${name} runs ${tool.command}, which is no command`);
-    const [params, allowed] = command;
-    const flags = new Set(allowed.map((a) => a.replace(/^\.\.\./, '')));
-    // An optional positional the command also takes as a flag (builder progress's detail or --text) is the flag alone.
-    const needed = params.filter((p) => !p.endsWith('?'));
-    assert.ok(tool.args.length >= needed.length && tool.args.length <= params.length, `${name} names each positional of ${tool.command}`);
-    for (const prop of Object.keys(tool.input.properties)) {
-      assert.ok(tool.args.includes(prop) || flags.has(prop), `${name}.${prop} is no positional or flag of ${tool.command}`);
-    }
-    assert.equal(tool.input.additionalProperties, false, name);
-    assert.ok(tool.description.length > 20, `${name} says what it does`);
-  }
-});
-
 test('a tool call maps its input onto the command: positionals in order, a string or number a value, true a bare flag, a list repeated', () => {
   assert.deepEqual(callOf('builder_progress', { key: 's/A1', phase: 'building', text: 'the tests' }), { name: 'builder progress', args: ['s/A1'], flags: { phase: ['building'], text: ['the tests'] } });
   assert.deepEqual(callOf('ask', { route: 'other', question: 'Why X?', from: 's/A1' }), { name: 'ask', args: ['other', 'Why X?'], flags: { from: ['s/A1'] } });

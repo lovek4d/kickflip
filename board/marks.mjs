@@ -54,8 +54,8 @@ export async function markTaken(site, stamps) {
 }
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
-// data/acted-on.json {cards: {<file>/<id>: ts}}: when the orchestrator's last command on each card ran (bin/board.mjs
-// ACTS). It ends the working of the card's messages before it, as a later thread line of Claude's does (domain.mjs threadOf).
+// data/acted-on.json {cards: {<file>/<id>: ts}}: when the orchestrator's last command on each card ran (each
+// command's acts, command-record.mjs). It ends the working of the card's messages before it, as a later thread line of Claude's does (domain.mjs threadOf).
 const actedOnFile = (site) => path.join(site, 'data', 'acted-on.json');
 export async function readActedOn(site) {
   return (await readJSON(actedOnFile(site), {})).cards || {};

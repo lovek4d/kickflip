@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard } from './domain.mjs';
-import { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './bin/board.mjs';
+import { ITEM_SET } from './item-set-command.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
 
 const ask = { id: 'a1', ts: '2026-11-09T10:00:00Z', kind: 'ask', data: { text: 'Fix the header\nIt jumps on scroll' } };
@@ -251,7 +251,8 @@ test('item set --blocked-by sets Blocked by, bare or prefixed, and a blocked car
 });
 
 test('every flag item set takes is named in the line it prints, or is one that only shapes another', () => {
-  for (const flag of ITEM_SET_FLAGS.map((f) => f.replace('...', ''))) assert.ok(flag in ITEM_SET_SAYS, `item set --${flag} is neither reported nor listed as a modifier`);
+  const unsaid = Object.entries(ITEM_SET.flags).filter(([, { said }]) => !said).map(([flag]) => flag);
+  assert.deepEqual(unsaid.sort(), ['clear-status', 'install-label', 'install-sha', 'notes-file', 'plan', 'ref', 'reply-on', 'status', 'text']);
 });
 
 // docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md

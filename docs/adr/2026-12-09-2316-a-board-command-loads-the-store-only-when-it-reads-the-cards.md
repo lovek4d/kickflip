@@ -8,7 +8,7 @@ status: accepted
 
 Decided:
 
-- **`commands.mjs` loads the cycle when a command needs it.** `store`, `runs` and `worktrees` are bindings `runCommand` fills by dynamic import before it runs any command but the ones in `NO_STORE` (`waits`, `settings`, `slack`, `slack signature`, `script show`), which read no card. `--help` never calls `runCommand`, so it loads none of it. A command added to `NO_STORE` that calls `store` fails at once on the CLI with `store` undefined.
+- **`commands.mjs` loads the cycle when a command needs it.** `store`, `runs` and `worktrees` are bindings (`board/command-store.mjs`) `runCommand` fills by dynamic import before it runs any command but the ones whose record says `noStore` (`waits`, `settings`, `slack`, `slack signature`, `script show`), which read no card. `--help` never calls `runCommand`, so it loads none of it. A `noStore` command that calls `store` fails at once on the CLI with `store` undefined.
 - **What every command needs before it runs moved out of the cycle.** `siteDir` moved from `cards.mjs` to `files.mjs`; `commands.mjs` and `bin/board.mjs` take `BoardError` from `checks.mjs`.
 - **The cheap commands' own paths leave the cycle by one edge each.** `settings.mjs` imports `cards.mjs` on use, for the two settings that read cards (the reviewers write and the description proposal). `bin/event-lines.mjs`, which `waits` loads, takes the marks from `marks.mjs` and imports `cards.mjs` when a line names a card.
 - **`store.mjs` stays** as the facade the tests, the server and the hub's modules import. It costs one file; removing it touches every importer for no load saved.
