@@ -1,7 +1,7 @@
 // docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // The board server launches every agent a card gets, through the adapter (agents.mjs): each build, Claude or Codex, in
-// the card's worktree, a lander the same way for a build whose land needs an agent (landable.mjs session), and each planner, a grill or a prototype, in the board's repo, each with the brief
+// the card's worktree, a lander the same way for a build whose land needs an agent (landable.mjs session), and each planner, a grill, a prototype or a reader, in the board's repo, each with the brief
 // agent-briefs.mjs builds from the card. A builder finishes its own work with builder done (finish.mjs), resolving any
 // rebase conflict itself; only judgment calls and deferred asks go to the session.
 import fs from 'node:fs';
@@ -18,8 +18,8 @@ import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
 import { appendHoldEnd, appendStatus, loadItem } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
-import { HELPER, LANDER_AGENT, plans, RESEARCH, REVIEWER, SKILL, VISUAL } from './agent-kinds.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, researchBrief, reviewerBrief, visualBrief } from './agent-briefs.mjs';
+import { HELPER, LANDER_AGENT, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief } from './agent-briefs.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
 import { logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
@@ -136,7 +136,7 @@ async function launchClaimed(site, key, agent, label, launch, args, { claim, spa
 
 // Launches the agent of a build startTappedBuild started ({key, kind, model}), the rebase run when the card has one
 // open (runs.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
-// a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|research, model, a grill's text? and
+// a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
 // files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}) or the visual agent startVisual opened ({key, kind: visual, model, agent, text?, files?}), or with skill that skill of the owner's, reading in the card's
 // worktree when it has one (skill-brief.mjs), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
 // build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for a build or lander that carries
@@ -146,7 +146,7 @@ async function launchClaimed(site, key, agent, label, launch, args, { claim, spa
 // its log names by then, become the board's list (skills.mjs).
 // → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent (launchClaimed); rejects
 // when the agent can't start.
-export async function launchBuilder(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree, target, skill }, { lander = false, handoff, claim, launch = launchAgent } = {}) {
+export async function launchBuilder(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree, skill }, { lander = false, handoff, claim, launch = launchAgent } = {}) {
   // A lander runs on its own record (agent-kinds.mjs LANDER_AGENT).
   const agent = lander ? LANDER_AGENT : named;
   const facts = await briefFacts(site, key);
@@ -159,11 +159,13 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
   const repo = at.lands.dir;
   const base = rebase ? at.base : baseRef(at);
   const visual = kind === VISUAL;
-  const cwd = kind === SKILL && facts.worktree && fs.existsSync(facts.worktree) ? facts.worktree : planner ? repo : helper ? worktree ?? facts.worktree ?? repo : facts.worktree;
-  const reviewer = kind === REVIEWER;
-  const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, target, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text };
-  const role = visual ? 'Visual agent' : reviewer ? 'Reviewer' : skill ? 'Skill' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
-  const roleBrief = visual ? visualBrief(card) : reviewer ? reviewerBrief(card) : skill ? skillPrompt(card) : helper ? helperBrief(card) : planner ? (kind === RESEARCH ? researchBrief(card) : plannerBrief(card)) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
+  // The card's worktree while it is on disk.
+  const onDisk = facts.worktree && fs.existsSync(facts.worktree) ? facts.worktree : null;
+  const cwd = kind === SKILL && onDisk ? onDisk : planner ? repo : helper ? worktree ?? facts.worktree ?? repo : facts.worktree;
+  const reader = kind === READER;
+  const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text };
+  const role = visual ? 'Visual agent' : reader ? 'Reader' : skill ? 'Skill' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
+  const roleBrief = visual ? visualBrief(card) : reader ? readerBrief({ ...card, worktree: onDisk }) : skill ? skillPrompt(card) : helper ? helperBrief(card) : planner ? plannerBrief(card) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
   const prompt = handoff
     ? [roleBrief, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
     : roleBrief;
@@ -172,8 +174,8 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
   // still finds what resume needs (sessionIdOf reads the id from the log).
   let atSpawn = Promise.resolve();
   // The board's MCP tools its brief names (mcp-tools.mjs ROLES): a lander, rebase run and helper call a builder's.
-  const tools = visual ? 'visual' : reviewer ? 'reviewer' : skill ? 'skill' : planner ? 'planner' : 'builder';
-  const label = skill ? `/${skill}` : planner ? `${kind[0].toUpperCase()}${kind.slice(1)} planner` : role;
+  const tools = visual ? 'visual' : reader ? 'reading' : skill ? 'skill' : planner ? 'planner' : 'builder';
+  const label = skill ? `/${skill}` : planner && !reader ? `${kind[0].toUpperCase()}${kind.slice(1)} planner` : role;
   const launched = await launchClaimed(site, key, agent, label, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}), ...(skill ? { system: skillBrief(card), deny: SKILL_DENY } : {}) }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
   if (!launched) return null;
   await atSpawn;

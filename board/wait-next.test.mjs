@@ -84,9 +84,9 @@ test("a routed ask's intake wait says to pass it on down the Router's ranking wh
   assert.doesNotMatch(plain, /ask move/);
 });
 
-test("a posted review's limbo wait says a review or audit task ends on its report and Done, never Start", () => {
-  const next = wait('limbo', { items: [card({ phase: 'discussing' })], agents: { A1: { reviewer: { kind: 'reviewer', started: at(4), done: at(8) } } } });
-  assert.match(next, /^A1's reviewer posted its findings: fold them into the notes, then reply w\/A1\. A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing \(File as a task or Skip\), file each pick as its own task, and end on thread w\/A1 --close, never --implement$/);
+test("a posted report's limbo wait says a task whose work is the read ends on its questions and Done, never Start", () => {
+  const next = wait('limbo', { items: [card({ phase: 'discussing' })], agents: { A1: { main: { kind: 'reader', model: 'opus', started: at(4), done: at(8), report: 'w__A1-1.report.md' } } } });
+  assert.match(next, /^Read the Claude Opus reader's report, data\/run-notes\/w__A1-1\.report\.md: fold what matters into the notes, .*A task whose work is the read builds nothing: ask one question per finding worth fixing \(File as a task or Skip\), file each pick as its own task, and end on thread w\/A1 --close, never --implement$/);
 });
 
 test("the owner's word on a building task says its builder never sees it until relayed with --quote", () => {

@@ -314,8 +314,7 @@ BoardView.part((B) => {
   // docs/adr/2026-11-05-0430-the-eye-and-fire-send-their-request-at-once.md
   // The composer's Visual asks for a visual, its Grill for a grill and its Prototype for prototypes: a tap sends the
   // request at once, with whatever is typed. Nothing typed sends the bare request
-  // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md). Review asks for a reviewer
-  // (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md), and Research for a report.
+  // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md).
   const PLACEHOLDER = 'Reply in this thread…';
   // The board's skills, which /name at the start of a box runs (ui.js boxSkill).
   B.skills = async () => {

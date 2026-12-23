@@ -1,7 +1,7 @@
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 // The board's words for a run of one of the owner's Claude Code skills, which go in its system prompt: its prompt is
 // /name and the owner's words alone, since a skill marked disable-model-invocation runs only from a prompt that opens
-// with its name. card as agent-briefs.mjs researchBrief's, with cwd the folder the run reads in and files the owner's
+// with its name. card as agent-briefs.mjs readerBrief's, with cwd the folder the run reads in and files the owner's
 // attachments.
 import { boardCli } from '../shared/board-cli.mjs';
 import { linkLines, ORCHESTRATORS_RULES, REFS, ruleLines, STANDALONE, threadCommand } from './agent-briefs.mjs';

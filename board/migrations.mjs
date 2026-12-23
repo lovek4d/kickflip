@@ -11,6 +11,7 @@ import { editJSON, itemSources, readEvents } from './files.mjs';
 import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
+import { PAST_READERS, PLANNER_PHASE, READER, queuedPlannerCard, queuedPlannerKey } from './agent-kinds.mjs';
 import { BoardError } from './checks.mjs';
 import { archiveFile, archiveWrite, cardName, readThreadLog, threadFile } from './cards.mjs';
 import { clearReady } from './blockers.mjs';
@@ -62,7 +63,42 @@ export const MIGRATIONS = [
   { id: 'test-minutes-to-repo', scope: 'board', run: ({ site }) => minutesToRepo(site) },
   { id: 'drop-served-prototypes', scope: 'board', run: ({ site }) => dropServedPrototypes(site) },
   { id: 'drop-prototype-worktrees', scope: 'hub', run: ({ manifest }) => dropPrototypeWorktrees(manifest) },
+  { id: 'reader', scope: 'board', run: ({ site }) => toReader(site) },
 ];
+
+// [Research and review are one reader agent](../docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md)
+// Each card in or back from Researching is in Reading, in every field that holds a phase, and each brief and queued
+// launch of a researcher or reviewer is a reader's, in the item files, the Done archive and data/queued-planners.json. An
+// agent's own record keeps its kind, so one running then still ends as what it is. → a line per file changed
+async function toReader(site) {
+  const lines = [];
+  const phases = (item) => [[item, 'phase'], [item, 'todo_phase'], [item.waits_on_owner, 'phase'], [item.triaged, 'phase']].filter(([holder, field]) => holder?.[field] === 'researching');
+  const briefs = (item) => (item.briefs ?? []).filter((b) => PAST_READERS.includes(b.kind));
+  const due = (item) => phases(item).length + briefs(item).length > 0;
+  const moveFile = async (file, cardsOf) => {
+    const now = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+    if (!cardsOf(now).some(due)) return;
+    const moved = await editJSON(file, (value) => cardsOf(value).filter(due).map((item) => {
+      for (const [holder, field] of phases(item)) holder[field] = PLANNER_PHASE[READER];
+      for (const brief of briefs(item)) brief.kind = READER;
+      return item.id;
+    }), { told: false });
+    lines.push(`${path.basename(file)}: ${moved.join(', ')} to the reader`);
+  };
+  for (const { file } of await itemSources(site)) await moveFile(file, (itemFile) => itemFile.items ?? []);
+  await archiveWrite(site, () => moveFile(archiveFile(site), (archive) => (archive.cards ?? []).map((entry) => entry.item)));
+  const queue = path.join(site, 'data', 'queued-planners.json');
+  const past = (queued) => Object.entries(queued).filter(([, { kind }]) => PAST_READERS.includes(kind));
+  if (past(await readPlain(queue).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; })).length) {
+    const moved = await editJSON(queue, (queued) => past(queued).map(([key, entry]) => {
+      delete queued[key];
+      queued[queuedPlannerKey(queuedPlannerCard(key), READER)] = { ...entry, kind: READER, ...(entry.kept && { kept: { ...entry.kept, kind: READER } }) };
+      return key;
+    }), { told: false });
+    lines.push(`queued-planners.json: ${moved.length} launch${moved.length === 1 ? '' : 'es'} to the reader`);
+  }
+  return lines;
+}
 
 // [A prototype is a static page that acts out its logic](../docs/adr/2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md)
 // The records of served rounds, whose pages nothing serves, go from data/prototypes.json. → one line when there were any

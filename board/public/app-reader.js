@@ -28,7 +28,7 @@ BoardView.part((B) => {
   const dot = sheet.querySelector('.reader-live');
   // The script log the sheet shows, its file's name, else null.
   let logFile = null;
-  // The run the sheet shows, {key, run, view, markdown, activity, gone, subagents} as readRun keeps them, and lane, the
+  // The run the sheet shows, {key, run, view, report, markdown, activity, gone, subagents} as readRun keeps them, and lane, the
   // lane its Activity narrows to (all, main or a subagent's), else null.
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
@@ -57,7 +57,8 @@ BoardView.part((B) => {
     if (pill) more.textContent = `↓ ${flow.unseen} new ${flow.unseen === 1 ? 'line' : 'lines'}`;
     dot.hidden = !flow?.live;
     if (page) return;
-    const views = runView?.view ? ['notes', 'activity'].map((v) => `<button type="button" data-reader="view" data-view="${v}" aria-pressed="${runView.view === v}">${v === 'notes' ? 'Notes' : 'Activity'}</button>`).join('') : '';
+    const views = runView?.view ? Object.entries({ ...(runView.report === null ? {} : { report: 'Report' }), notes: 'Notes', activity: 'Activity' })
+      .map(([v, name]) => `<button type="button" data-reader="view" data-view="${v}" aria-pressed="${runView.view === v}">${name}</button>`).join('') : '';
     const source = flow?.source === undefined || runView?.view === 'activity' ? '' : `<button type="button" data-reader="source" aria-pressed="${flow.source}">Source</button>`;
     tools.innerHTML = views + source;
   }
@@ -160,15 +161,17 @@ BoardView.part((B) => {
   }
   // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
   // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
-  // One run, opened from its line in the card's thread, in two views the tools switch between. Notes: the notes log its
+  // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
+  // One run, opened from its line in the card's thread, in the views the tools switch between. Report, a reader's that
+  // posted one: its report, opened at its top, which the report's own line opens first. Notes: the notes log its
   // agent keeps, sent whole each time it grows, then the run's own lines from the card's thread (ui-threads.js runsOf).
   // Activity: the latest steps of its log, each tool call with its main argument and each text, newest at the bottom.
-  // It opens on Notes, or on Activity while its notes are empty. GET /api/run answers both by card and start; read again
+  // Its row opens it on Notes, or on Activity while its notes are empty. GET /api/run answers them all by card and start; read again
   // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
   // run: the run's start, threadOf's `run`; section: a resumed row's (threadOf's `section`), null for the run's first.
-  function openRunNotes(key, run, section = null) {
+  function openRunNotes(key, run, section = null, view = null) {
     const n = show('notes', '');
-    runView = { key, run, section, view: null, markdown: null, activity: null, gone: false, subagents: [], lane: 'all' };
+    runView = { key, run, section, view, report: null, markdown: null, activity: null, gone: false, subagents: [], lane: 'all' };
     flow = newFlow({ source: false });
     readRun(n);
   }
@@ -183,7 +186,7 @@ BoardView.part((B) => {
     if (n !== opened) return;
     if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return; }
     if (answer) {
-      Object.assign(runView, { markdown: answer.notes, activity: answer.activity, gone: answer.activityGone, subagents: answer.subagents || [] });
+      Object.assign(runView, { report: answer.report ?? null, markdown: answer.notes, activity: answer.activity, gone: answer.activityGone, subagents: answer.subagents || [] });
       runView.view ??= answer.notes === null ? 'activity' : 'notes';
     }
     // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again.
@@ -196,6 +199,15 @@ BoardView.part((B) => {
   function paintRun(run) {
     const { view } = runView;
     sheet.querySelector('.reader-ref').textContent = `${run.agent} ${view}`;
+    sheet.querySelector('#readerTitle').textContent = view === 'report' ? 'report' : 'notes';
+    if (view === 'report') {
+      const opening = flow.lines === null;
+      const report = runView.report ?? '';
+      drawFlow(!report ? '<p class="muted reader-empty">Could not load this report.</p>'
+        : flow.source ? `<pre class="reader-raw">${esc(report)}</pre>` : `<article class="plan reader-md">${markdown(report, B.links(runView.key))}</article>`, countLines(report));
+      if (opening) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
+      return;
+    }
     const ended = run.state === 'running' ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
     if (view === 'activity') {
       const activity = runView.activity && runActivity(runView.activity, runView.subagents, { lane: runView.lane, links: B.links(runView.key) });
@@ -492,7 +504,7 @@ BoardView.part((B) => {
     const views = [...under, { logFile, runView, notesKey, page }].map((v, i, all) => {
       if (v.page) return { page: v.page.url };
       if (v.logFile) return { log: v.logFile };
-      if (v.runView) return { run: { key: v.runView.key, run: v.runView.run, section: v.runView.section } };
+      if (v.runView) return { run: { key: v.runView.key, run: v.runView.run, section: v.runView.section, view: v.runView.view === 'report' ? 'report' : null } };
       return v.notesKey ? { notes: v.notesKey, auto: autoNotes && i === all.length - 1 } : null;
     }).filter(Boolean);
     return views.length ? views : null;
@@ -502,7 +514,7 @@ BoardView.part((B) => {
     for (const v of views) {
       if (v.page) openPage(v.page);
       else if (v.log) openLog(v.log);
-      else if (v.run) openRunNotes(v.run.key, v.run.run, v.run.section ?? null);
+      else if (v.run) openRunNotes(v.run.key, v.run.run, v.run.section ?? null, v.run.view ?? null);
       else if (state.board?.items.some((i) => i.key === v.notes)) openNotes(`?item=${encodeURIComponent(v.notes)}`, { auto: v.auto });
     }
   }
@@ -519,7 +531,7 @@ BoardView.part((B) => {
     const href = a.getAttribute('href');
     const search = new URLSearchParams(href.slice(href.indexOf('?')));
     if (href.startsWith('log.html')) openLog(search.get('file'));
-    else if (search.has('run')) openRunNotes(a.closest('[data-thread]').dataset.thread, search.get('run'), search.get('section'));
+    else if (search.has('run')) openRunNotes(a.closest('[data-thread]').dataset.thread, search.get('run'), search.get('section'), search.has('report') ? 'report' : null);
     else openNotes(href.slice(href.indexOf('?')));
   });
   B.on(sheet, 'click', (ev) => {
@@ -531,7 +543,7 @@ BoardView.part((B) => {
       flow.lines = null;
       const run = runOf();
       if (run) paintRun(run);
-      follow();
+      if (runView.view !== 'report') follow();
     }
     else if (act === 'lane') {
       runView.lane = ev.target.closest('[data-lane]').dataset.lane;

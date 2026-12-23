@@ -49,10 +49,12 @@ test('a grilling or prototyping card with no brief, planner, request or open que
   }
 });
 
-test("a card whose reviewer posted last waits to fold the findings into the notes, then reply", () => {
-  const reviewer = { kind: 'reviewer', started: at(4), done: at(8) };
-  assert.deepEqual(waits({ items: [card()], agents: { A1: { reviewer } } }), [['w/A1', 'limbo', at(8), "A1's reviewer posted its findings: fold them into the notes, then reply w/A1. A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread w/A1 --close, never --implement"]]);
-  assert.deepEqual(waits({ items: [card()], agents: { A1: { reviewer, grill: { kind: 'grill', started: at(9), done: at(12) } } } }), [['w/A1', 'limbo', at(12), LIMBO]], 'a later planner end is the plain limbo');
+test("a card whose reader reported last waits to fold the report into the notes and act on it", () => {
+  const reader = { kind: 'reader', model: 'opus', started: at(4), done: at(8), report: 'w__A1-1.report.md' };
+  const [[key, kind, since, next]] = waits({ items: [card()], agents: { A1: { reader } } });
+  assert.deepEqual([key, kind, since], ['w/A1', 'limbo', at(8)]);
+  assert.match(next, /^Read the Claude Opus reader's report, data\/run-notes\/w__A1-1\.report\.md: fold what matters into the notes/);
+  assert.deepEqual(waits({ items: [card()], agents: { A1: { reader, grill: { kind: 'grill', started: at(9), done: at(12) } } } }), [['w/A1', 'limbo', at(12), LIMBO]], 'a later planner end is the plain limbo');
 });
 
 test('the limbo waits come after every other wait, oldest first, so a deploy surfaces them once in one batch', () => {

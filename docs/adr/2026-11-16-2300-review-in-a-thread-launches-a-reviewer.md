@@ -1,5 +1,7 @@
 # /review in a thread launches a reviewer
 
+Superseded in part by [research and review are one reader agent](2026-12-23-0100-research-and-review-are-one-reader-agent.md): a reader does the review from the orchestrator's brief, and its findings are a ranked section of its report.
+
 The owner asked for an adversarial review of a task in one step from its thread, instead of asking for "adversarial discuss this with a subagent" in words. The grill on T-300 settled it: the command is /review (owner: "/review for the command as well"); it reviews whichever exists, the diff once built and the plan before; the board launches the agent from a brief, as it does a visual; the findings post as one ranked message and move nothing. The prototype round picked take B: a compact grey Reviewer row while it runs, the findings a separate message under it, with no verdict line from the orchestrator. The request row's Review button is T-542.
 
 - **Request.** /review typed in a task's thread sends `review-request {key, text?, files?}`, the same way /visual does. It is a thread word only: the New task box's /review is plain text, since a new task has nothing to review. A bare request is the line "Review requested", led by a magnifying glass. It wakes nobody. A reviewer brief the orchestrator writes with no request reads "Review started" under the same glass, as a grill, prototype or visual it starts does.

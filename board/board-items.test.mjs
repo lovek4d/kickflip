@@ -115,7 +115,7 @@ test('item set --phase sets ready, grilling or prototyping, with --from-ask too,
   assert.match(r.out, /grilling/);
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
   assert.equal(state(), 'prototyping');
-  assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'done'), { code: 1, out: '', err: '--phase takes ready, discussing, grilling, prototyping or researching\n' });
+  assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'done'), { code: 1, out: '', err: '--phase takes ready, discussing, grilling, prototyping or reading\n' });
   write(path.join(home, 'card.json'), question('q1', { topic: 'item:w/A1' }));
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'card.json'))).code, 0);
   stage();
@@ -468,7 +468,7 @@ test("item add on a board refuses a card with no --phase, naming grilling and pr
   const events = () => eventLog(site('audit')).filter((e) => e.kind === 'card-added');
   const before = events().length;
   const stateless = await board('item', 'add', 'audit/F1', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: follow it up');
-  assert.deepEqual([stateless.code, stateless.err, item('F1')], [1, 'item add files a task on a board: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later\n', undefined]);
+  assert.deepEqual([stateless.code, stateless.err, item('F1')], [1, 'item add files a task on a board: pass --phase discussing, grilling, prototyping or reading, or --blocked to file it for later\n', undefined]);
   const filed = await board('item', 'add', 'audit/F1', '--site', 'audit', '--title', 'feat: follow it up', '--phase', 'grilling', '--relate', 'A1');
   assert.deepEqual([filed.code, filed.err], [0, '']);
   assert.deepEqual([item('F1').phase, 'unfiled' in item('F1'), item('F1').related], ['grilling', false, ['audit/A1']]);
@@ -483,7 +483,7 @@ test("item add on a board refuses a card with no --phase, naming grilling and pr
   assert.equal((await board('item', 'set', 'audit/F4', '--site', 'audit', '--phase', 'grilling')).code, 0);
   assert.deepEqual([item('F4').phase, item('F4').briefs?.map((b) => b.kind)], ['grilling', ['grill']]);
   const bad = await board('item', 'add', 'audit/F3', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: x', '--phase', 'done');
-  assert.deepEqual([bad.code, /^--phase takes ready, discussing, grilling, prototyping or researching/.test(bad.err), item('F3')], [1, true, undefined]);
+  assert.deepEqual([bad.code, /^--phase takes ready, discussing, grilling, prototyping or reading/.test(bad.err), item('F3')], [1, true, undefined]);
 });
 
 test('--parent works when an ancestor of the new Parent no longer exists', async () => {
@@ -772,7 +772,7 @@ test('item relate-ask folds an ask into an item with one summary line, ask unfol
   assert.match((await board('ask', 'unfold', 'e1', '--site', 'orch')).err, /ask "e1" is not folded into a task/);
   await board('item', 'relate-ask', 'e1', 'w/A1', '--summary', 'Back in', '--site', 'orch');
   const stateless = await board('item', 'set', 'w/A1', '--from-ask', 'e1', '--site', 'orch', '--text', 'Building it.');
-  assert.deepEqual([stateless.code, stateless.err], [1, '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later\n']);
+  assert.deepEqual([stateless.code, stateless.err], [1, '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or reading, or --blocked to file it for later\n']);
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].from_ask, undefined);
   assert.equal((await board('item', 'set', 'w/A1', '--from-ask', 'e1', '--phase', 'grilling', '--site', 'orch', '--text', 'Building it.')).code, 0);
   assert.deepEqual([read(site('orch', 'data', 'ask-links.json')), read(at('waves', 'w', 'wave.json')).items[0].from_ask], [{ links: {} }, 'e1']);

@@ -21,7 +21,7 @@ test("the page's one table of requests names each request the board takes, with 
     assert.equal(REQUEST_COMMANDS[r.event], r.brief, `${r.flag}: the board reads its event as its brief`);
     assert.equal(COMMANDS[r.brief], r.words, `${r.flag}: the board's words`);
   }
-  assert.deepEqual(ASK_REQUESTS, [...requests.map((r) => r.brief), 'reviewer', 'research'], "an ask's --request also names the orchestrator's own two");
+  assert.deepEqual(ASK_REQUESTS, [...requests.map((r) => r.brief), 'reader'], "an ask's --request also names the orchestrator's own");
   assert.deepEqual(plain(ui.requestBy('event', 'visual-request')), requests[2]);
   assert.equal(ui.requestBy('event', 'item-message'), undefined);
 });

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
 import { filedFromOf, fromPerson, keptAsked, sortedPhase, TRIAGING } from './ask-from.mjs';
-import { BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
+import { BRIEF_KINDS, PLANNER_PHASE, READER, builds, kindNow } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace } from './files.mjs';
@@ -166,10 +166,9 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   const place = await askFile(site, ask.data?.file);
   const key = await createItem(site, place, await askItemOf(site, place, ask, askTitle(ask, events), events), askNotes(ask, events), options);
   await postAskLinks(site, key, ask.data, options);
-  // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research ask's question is its
-  // research brief, from which the board launches the planner with no triage.
+  // A reader ask's words are its brief, from which the board launches the reader with no triage.
   const words = askText(ask, events);
-  if (ask.data?.request === RESEARCH && words) await placeBrief(site, key, RESEARCH, words);
+  if (kindNow(ask.data?.request) === READER && words) await placeBrief(site, key, READER, words);
   return key;
 });
 
@@ -213,19 +212,19 @@ export async function askFile(site, slug) {
 const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)), working: ask.data?.notes });
 // The fields of a T-<n> card for ask, New for a person's, else Triaging. An ask's request owes that kind's brief, with
 // its words and files, as a card's tap does (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A
-// research ask goes straight to researching, owing its brief (fileAsk writes it). A skill's owes its run.
+// reader ask goes straight to reading, owing its brief (fileAsk writes it). A skill's owes its run.
 async function askItemOf(site, { source }, ask, title, events) {
   const created = new Date().toISOString();
   const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding };
   await askLinks(site, item, source.slug, ask.data?.links);
   if (ask.data?.asked?.by === 'triage') item.triage = true;
   const words = askText(ask, events);
-  const request = ask.data?.request;
+  const request = kindNow(ask.data?.request);
   if (BRIEF_KINDS.includes(request)) {
     owe(item, request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
   }
   if (ask.data?.skill) item.briefs = [skillEntry(ask.data)];
-  if (request === RESEARCH) Object.assign(item, { phase: PLANNER_PHASE[RESEARCH], sorted_at: created });
+  if (request === READER) Object.assign(item, { phase: PLANNER_PHASE[READER], sorted_at: created });
   else if (!fromPerson(ask)) item.phase = TRIAGING;
   return item;
 }
@@ -404,7 +403,7 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
 // sets its title, phase and links, which sorts it and ends its intake wait, and posts nothing in its thread, whose ask
 // reads thinking until the first real reply. visual sorts it as discussing does. foldInto, for a
 // duplicate, merges the card into that task as item relate-ask does.
-export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'researching', 'visual'];
+export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'reading', 'visual'];
 export const inIntake = (item) => (item.from_ask ? stillNew(item) : Boolean(item.unfiled) && !item.phase);
 // Every command that writes to a card in intake refuses until item triage sorts it. A name without a "/" is an ask's
 // event id, for the card it became, if it has one.

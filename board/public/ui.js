@@ -147,13 +147,13 @@
     'Prototype requested': shape('eye'),
     'Grill requested': shape('flame'),
     'Visual requested': shape('image'),
-    'Review requested': shape('search'),
-    'Research requested': shape('search'),
+    'Reader requested': shape('search'), 'Reader started': shape('search'), report: shape('search'),
     'Prototype started': shape('eye'),
     'Grill started': shape('flame'),
     'Visual started': shape('image'),
-    'Review started': shape('search'),
-    'Research started': shape('search'),
+    // Lines from before the reader.
+    'Review requested': shape('search'), 'Research requested': shape('search'),
+    'Review started': shape('search'), 'Research started': shape('search'),
     'Re-ask requested': shape('retry'),
     // Request lines written while the visual was named artifact keep their words.
     'Artifact requested': shape('image'), 'Artifact started': shape('image'),

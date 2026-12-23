@@ -137,7 +137,7 @@ export const COMMANDS = {
     } else if (f.ref !== undefined) throw new UsageError('--ref goes with your own words; a comment brought in with --via stays as its author wrote it');
     return withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs }));
   }],
-  'item brief': [['file/id'], ['kind', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
+  'item brief': [['file/id'], ['kind', 'file', 'model', 'skills'], (site, [key], f) => store.writeBrief(site, key, f)],
   'question add': [[], ['file', '...ref'], async (site, _, f) => {
     const read = readJSONInput(f.file);
     const input = questionsWithRefs(read, refsWith(f, questionWords(read)));

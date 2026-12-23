@@ -1,5 +1,5 @@
 // The board's MCP tools a headless agent's brief names (mcp-tools.mjs ROLES): a builder's check-in and helpers, and a
-// planner's, visual agent's and reviewer's posts. mcp-tools.mjs merges them into TOOLS ahead of the orchestrator's own.
+// planner's, visual agent's, reader's and skill's posts. mcp-tools.mjs merges them into TOOLS ahead of the orchestrator's own.
 import { CALL } from './land-records.mjs';
 import { KEY, AGENT, TEXT, FLAG, LIST, MINUTES, PATH, REF, tool } from './mcp-schema.mjs';
 
@@ -8,7 +8,7 @@ export const AGENT_TOOLS = {
     args: ['key'],
     properties: {
       key: KEY, agent: AGENT,
-      kind: TEXT('the run: build for a task\'s build (its kind is builder pick\'s), else the planner\'s kind (grill, prototype, research, visual, reviewer)'),
+      kind: TEXT('the run: build for a task\'s build (its kind is builder pick\'s), else the planner\'s kind (grill, prototype, visual, reader)'),
       label: TEXT('who the thread names, such as "Fix CI"'),
       model: TEXT('opus or sonnet: the model running the agent'),
       phase: TEXT('a first progress line\'s phase, as builder_progress takes'),
@@ -75,7 +75,7 @@ export const AGENT_TOOLS = {
     args: ['key'],
     properties: {
       key: KEY,
-      name: TEXT('the helper\'s short name: lowercase and "-", not main, visual-… or reviewer-…'),
+      name: TEXT('the helper\'s short name: lowercase and "-", not main, visual-… or reader-…'),
       task: TEXT('the whole task: the files, and what to hand back'),
       writes: FLAG('it changes code or runs tests'),
       model: TEXT('opus or sonnet'),
@@ -147,14 +147,14 @@ export const AGENT_TOOLS = {
     properties: { key: KEY, file: PATH('the page (.html)'), title: TEXT('its title') },
     required: ['key', 'file', 'title'],
   }),
-  answer_post: tool('answer post', "Posts a research, reviewer or skill agent's written answer, text or file, on the task it runs on as one thread message under the agent's name, whole at any length.", {
+  answer_post: tool('answer post', "Posts a skill's written answer, text or file, on the task it runs on as one thread message under the agent's name, whole at any length.", {
     args: ['key'],
     properties: { key: KEY, text: TEXT('the answer, markdown'), file: PATH('the answer, markdown, in place of text'), ref: REF },
     required: ['key'],
   }),
-  reviewer_post: tool('reviewer post', "Posts a reviewer's findings as one Reviewer message on the task's thread, most severe first, from a JSON list of {severity: high|medium|low, at?: \"<file>:<line>\", text}.", {
+  report_post: tool('report post', "Keeps a reader's report with its run and links it in the thread of the task it runs on. Posted again, it replaces the report.", {
     args: ['key'],
-    properties: { key: KEY, file: PATH('the findings JSON') },
+    properties: { key: KEY, file: PATH('the report, markdown') },
     required: ['key', 'file'],
   }),
 };

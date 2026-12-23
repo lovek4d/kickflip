@@ -350,9 +350,9 @@ test("a card's --size and --model feed builder pick's Claude model, and builder 
   // docs/adr/2026-11-07-0700-staging-then-ready.md: item add never files a card ready; it reaches ready through staging.
   const count = () => read(at('waves', 'w', 'wave.json')).items.length;
   const before = count();
-  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'planned')).err, /--phase takes ready, discussing, grilling, prototyping or researching/);
+  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'planned')).err, /--phase takes ready, discussing, grilling, prototyping or reading/);
   write(at('waves', 'w', 'q1.md'), '# Quick\n');
-  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'ready', '--size', 'small')).err, /item add files a task discussing, grilling, prototyping or researching/);
+  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'ready', '--size', 'small')).err, /item add files a task discussing, grilling, prototyping or reading/);
   assert.equal(count(), before, 'a refused add writes no task');
 
   write(at('kickflip', 'settings.json'), { claudeModel: 'sonnet' });
@@ -903,7 +903,7 @@ test('builder start refuses a build of every kind while the host is busy, starts
     assert.match(r.err, /Work is held: the host is busy \(load high\)\. It starts again when the host eases\./);
   }
   assert.equal(fs.existsSync(at('waves', 'w', 'agents')), false);
-  for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) {
+  for (const kind of ['grill', 'prototype', 'visual', 'reader']) {
     const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', kind, '--kind', kind);
     assert.equal(r.code, 0, `${kind}: ${r.err}`);
   }

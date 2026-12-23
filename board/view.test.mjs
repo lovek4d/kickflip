@@ -8724,7 +8724,7 @@ function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
   const b = boardOnDom({ open: ['w/A1'], width, board: topics ? { ...questionsBoard(topics, []), items: [card] } : boardOf([card]), threads: { 'w/A1': [launch, script] }, notes });
   const log = { text: logText };
   // What GET /api/run answers for the run: its notes, its activity and whether its log has expired.
-  const runNotes = { markdown: '# Run notes\n\n- Read the code\n', activity: [], gone: false };
+  const runNotes = { markdown: '# Run notes\n\n- Read the code\n', activity: [], gone: false, report: null };
   const moves = [];
   const { land, ownerBack } = stackHistory(b.page, { idx: 3 }, moves);
   const boardFetch = b.page.win.fetch;
@@ -8733,7 +8733,7 @@ function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
     if (u.pathname.endsWith('/api/log')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ text: log.text, truncated: false, size: log.text.length }) }; }
     if (u.pathname.endsWith('/api/run')) {
       b.gets.push(`${u.pathname}?${u.searchParams}`);
-      return { ok: true, status: 200, json: async () => ({ notes: runNotes.markdown, activity: runNotes.activity, activityGone: runNotes.gone }) };
+      return { ok: true, status: 200, json: async () => ({ ...(runNotes.report ? { report: runNotes.report } : {}), notes: runNotes.markdown, activity: runNotes.activity, activityGone: runNotes.gone }) };
     }
     if (u.pathname.endsWith('/api/notes') && !u.searchParams.has('all')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, text: async () => JSON.stringify({ key: 'w/A1', ref: 'A1', title: 'Work A1', markdown: '# The plan\n\nBuild it, then see [the prototype](prototype-reader.html).' }) }; }
     return boardFetch(url, opts);
@@ -8851,6 +8851,30 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   r.page.runTimers();
   assert.deepEqual([r.sheet().open, r.moves], [false, []], 'Escape closes it, spending no history entry');
   r.view.unmount();
+});
+
+// docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
+test("at 390px and 1280px a reader's report opens from its line in the board's sheet, at its top, with the run's Notes and Activity beside it", async () => {
+  for (const width of [390, 1280]) {
+    const r = readerOnDom('', { width });
+    r.runNotes.report = '# The lock is dropped\n\n1. **High** two lands interleave.\n';
+    await r.settle();
+    const agent = 'Claude Opus reader';
+    const started = { ...r.launch, agent, text: `${agent} started`, planner: true, running: false };
+    const line = { ts: '2026-10-30T09:02:00.000Z', who: 'Reader', kind: 'report', run: 'r1', text: `${agent}'s report`, link: 'notes.html?run=r1&report=1' };
+    r.threadIs([started, line, { ...started, ts: '2026-10-30T09:03:00.000Z', text: `${agent} finished`, finished: true, waiting: true }]);
+    const link = r.root.querySelector('[data-thread="w/A1"] .msg.report a');
+    assert.equal(link.textContent, `${agent}'s report →`, String(width));
+    Object.assign(r.inSheet('.reader-body'), { scrollHeight: 1000, clientHeight: 500, scrollTop: 500 });
+    assert.equal(r.tap(link).defaultPrevented, true, 'the line opens the sheet in place of a page');
+    await r.settle();
+    assert.deepEqual([r.sheet().open, r.sheet().modal], [true, width === 390], String(width));
+    assert.deepEqual([...r.inSheet('.reader-tools').querySelectorAll('[data-view]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Report', 'true'], ['Notes', 'false'], ['Activity', 'false']]);
+    assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-md h1').textContent, r.inSheet('.reader-body').scrollTop], ['report', 'The lock is dropped', 0]);
+    r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-view="notes"]') });
+    assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
+    r.view.unmount();
+  }
 });
 
 // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md

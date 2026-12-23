@@ -23,18 +23,19 @@
   // Each lane's phases, in order, which a card stores beside its lane (docs/adr/2026-11-11-1200-every-lane-has-phases.md).
   // In Progress's are the four build steps its progress bar draws, a builder's own tests being part of building and
   // the land's run part of landing (docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md);
-  // a review's "reviewers" and "merge" draw no word on the card (ui-cards.js PHASE_LOOK).
+  // a review's "reviewers" and "merge" draw no word on the card (ui-cards.js PHASE_LOOK). Todo and In Progress each have a
+  // reading, a reader's and a builder's, so a phase is read with its lane.
   const PHASES = Object.freeze({
-    todo: Object.freeze(['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']),
+    todo: Object.freeze(['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'reading', 'staging', 'ready']),
     progress: Object.freeze(['reading', 'building', 'checking', 'landing']),
     review: Object.freeze(['draft', 'reviewers', 'merge']),
     done: Object.freeze(['merged', 'closed']),
   });
   // A message is a line someone wrote: the owner's text, Claude's or a builder's prose, a GitHub comment. A status, agent,
-  // calls, ask-link, visual, move or hub line, a command line and a bare request or tap line carry no words of
+  // calls, ask-link, visual, report, move or hub line, a command line and a bare request or tap line carry no words of
   // their own, so they are not messages. The thread's window, its "N previous messages" and the unread count (domain.mjs
   // othersAt) all count by this.
-  const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'command', 'move', 'hub']);
+  const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub']);
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
   Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage });
 })();

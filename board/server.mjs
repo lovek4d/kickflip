@@ -143,7 +143,7 @@
 //                                question?, since} once per request still waiting on its prototype after
 //                                PROTOTYPE_WAIT with no prototype agent running on the card (prototype-waits.mjs).
 //                                Each owes the orchestrator's brief for its agent, an orchestrator wait, and a grill,
-//                                prototype or research first moves a discussing or ready Todo card to its phase
+//                                prototype first moves a discussing or ready Todo card to its phase
 //                                (questions.mjs planAgain). Once the orchestrator writes the brief (item
 //                                brief), the server launches the agent, a Todo card's planner once no build or planner
 //                                runs on it, any other beside the build once none of its kind runs there
@@ -421,7 +421,7 @@ import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
-import { listSkills, oweSkill, probeSkills, refuseSkill } from './skills.mjs';
+import { boardSkills, oweSkill, refuseSkill } from './skills.mjs';
 import { refusedRequest } from './requests.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
@@ -1227,7 +1227,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/skills') {
         const copied = await copy();
         if (copied) return json(res, 409, { error: copied });
-        try { return json(res, 200, { skills: await listSkills(here, { probe: () => probeSkills(builderRepo(here).lands.dir) }) }); }
+        try { return json(res, 200, { skills: await boardSkills(here) }); }
         catch (e) { return json(res, 409, { error: e.message }); }
       }
       if (p === '/api/rules' && req.method === 'GET') return json(res, 200, { board: await readBoardRules(here), hub: readHubRules() });
@@ -1455,7 +1455,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md); triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the
   // review to the next pass. None but a land goes out while usage is paused; a busy Mac holds the pull, resumes and lander agents unless the card is bumped, and no
-  // planner or reviewer (shared/usage-gate.mjs heldFor), each launch checking
+  // planner (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).

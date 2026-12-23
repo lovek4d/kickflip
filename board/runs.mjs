@@ -6,7 +6,7 @@
 //
 // The interface:
 // - start(site, key, kind, io): opens a run's record and launches it (a build, a grill or prototype, a visual or
-//   reviewer, a helper).
+//   reader, a helper).
 // - stop(site, key, {kill}): with kill, the orchestrator's builder stop of the card's board-launched run; without, the
 //   close of an agent's own record (the SubagentStop hook, a closed board).
 // - finish(site, key, flags): builder done's close of a helper, planner or builder record that hands back no card.
@@ -33,7 +33,7 @@
 //   keeps waiting.
 // - launches/<key>~<agent>: the exclusive claim each launch takes before it spawns, holding the agent's pid, so two
 //   servers launch a run once (docs/adr/2026-11-18-2030-a-launch-is-one-exclusive-claim.md).
-// A run's record, agents/<id>.json on its card (a builder, planner, visual agent, reviewer, helper, lander or rebase
+// A run's record, agents/<id>.json on its card (a builder, planner, visual agent, reader, helper, lander or rebase
 // run), is in this module too, below the launch passes: opening it at a start, the builder's commands on it (progress,
 // calls, asks, summary, done) and closing it, with the card and question writes those make through cards.mjs and
 // questions.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
@@ -49,7 +49,7 @@ import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, 
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
 import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, PLANNER_PHASE, RESEARCH, builds, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, REVIEWER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
+import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plannerWord, plans, READER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
 import { addCall } from './judgment-calls.mjs';
@@ -258,7 +258,7 @@ async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) 
 // An agent beside the card's work (agent-kinds.mjs runsBeside), headless in the board's repo
 // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startBeside). One that can't
 // start or launch leaves a thread line and its record, if any, closed.
-const goesBeside = async (site, key, kind) => runsBeside(kind, (await shownCard(site, key)).lane);
+const goesBeside = async (site, key, kind) => runsBeside(kind, await shownCard(site, key));
 async function launchBeside(site, key, kind, io) {
   const named = kind === VISUAL ? 'visual agent' : kind;
   try {
@@ -294,8 +294,8 @@ async function launchHelper(site, key, name, io) {
 // Starts a run of kind on the card and launches it:
 // - build: the build's record (startTappedBuild, dispatched by io.dispatch, 'hub' unless a tap's, full when
 //   the tap found In Progress full) and its builder. → the start ({key, kind, model, worktree, bumped?}) or null when refused.
-// - grill, prototype or research on a Todo card: the planner from its brief, or io.kept (a Block's stopped briefs entry).
-// - any of them past Todo, a visual or a reviewer: the agent beside the card's other runs.
+// - a planner as its card's work: from its brief, or io.kept (a Block's stopped briefs entry).
+// - one that runs beside it (agent-kinds.mjs runsBeside): the agent beside the card's other runs.
 // - helper: the helper io.name.
 // → {held, started?}
 export async function start(site, key, kind, io) {
@@ -328,7 +328,8 @@ async function resumeHeld(site, key, io) {
   const run = await takeHoldStopped(site, key);
   if (!run) return { held: false };
   io.log({ call: 'resume', key, result: run.kind, reason: 'Its hold stopped this run.', inputs: run });
-  if (PLANNER_PHASE[run.kind]) return start(site, key, run.kind, { ...io, kept: run.brief });
+  const kind = kindNow(run.kind);
+  if (PLANNER_PHASE[kind]) return start(site, key, kind, { ...io, kept: run.brief });
   if (run.label === 'Builder') return start(site, key, 'build', io);
   return { held: false };
 }
@@ -418,7 +419,7 @@ export async function closeGone(site, io) {
     limited: (record) => (record.session.log ? runLimit(path.join(logs, record.session.log)) : null),
   });
   for (const c of gone) {
-    if (c.limited) await queuePlanner(site, c.key, c.kind, { kept: c.limited.brief, until: c.limited.until });
+    if (c.limited) await queuePlanner(site, c.key, kindNow(c.kind), { kept: c.limited.brief, until: c.limited.until });
     io.log({ call: 'planner-gone', key: c.key, result: c.limited ? 'queued' : c.failed ? 'failed' : 'closed', reason: c.limited ? `Its ${c.kind} run stopped at the usage limit, which resets at ${c.limited.until}; it relaunches then.` : `Its ${c.kind} planner's process was gone with its record open.`, inputs: c });
   }
   if (gone.length) io.stale();
@@ -900,7 +901,7 @@ const forAgent = (line, planner, name) => {
 async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed } = {}) {
   const planner = plans(builder);
   const who = planner || ownsBuild(agent) ? '' : builder.kind === HELPER ? agent : modelName(builder) || builder.kind || agent;
-  const head = planner ? PLANNER_WORD[builder.kind] : [who, phase].filter(Boolean).join(' ');
+  const head = planner ? plannerWord(builder.kind) : [who, phase].filter(Boolean).join(' ');
   const repeat = new RegExp(`^(?:${head}|${phase ?? head})\\s*:?\\s+`, 'i');
   const body = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${detail.replace(repeat, '')}` : detail;
   const file = threadFile(site, key);
@@ -957,8 +958,8 @@ export async function cardOfWorktree(site, dir) {
 }
 
 // A planner's model without --model (owner, #111's grill).
-// A visual agent should be fast (owner, gh298-agent); a reviewer takes a stronger model.
-const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', [VISUAL]: 'sonnet', [REVIEWER]: 'opus', [SKILL]: 'opus' };
+// A visual agent should be fast (owner, gh298-agent); a reader takes a stronger model unless its brief names one.
+const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [READER]: 'opus', [VISUAL]: 'sonnet', [SKILL]: 'opus' };
 
 // A build marks an open card building first (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
 // Every build start but the owner's tap asks that a Todo card read Ready (ready-gate.mjs).
@@ -991,7 +992,7 @@ export async function startBuilder(site, key, flags) {
 }
 // In its turn (start-turn.mjs); seen: the record's started when asked.
 /** @param {any} site @param {string} key @param {any} flags */
-async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, ownRecord = false, review = false, asLine, file, seen }) {
+async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, ownRecord = false, review = false, asLine, file, seen }) {
   const now = new Date().toISOString();
   const given = optional(kind, (v) => (/^[\w.-]{1,30}$/.test(v) ? v : fail('--kind takes a short word such as claude or codex')));
   // A legacy --kind opus or sonnet is kind claude with that model.
@@ -1007,7 +1008,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   if (build && ['hub', 'tap'].includes(dispatch) && before && !before.done && before.started !== seen) return{ file, kind: before.kind, model: before.model ?? null, reason: null, worktree: before.worktree?.path ?? null, lines: [] };
   const boardBuild = build && ownsBuild(agent) && site && !dir;
   if (boardBuild && !['hub', 'tap'].includes(dispatch) && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
-  // ownRecord marks a grill, prototype or research beside the card's work (startBeside), whose own start keeps the mark.
+  // ownRecord marks a grill, prototype or reader beside the card's work (startBeside), whose own start keeps the mark.
   // An agent beside the work, or a helper, runs beside any other, the tap's record included.
   const besideWork = ownRecord || Boolean(before?.beside);
   const alongside = beside({ kind: given, beside: besideWork }) || given === HELPER;
@@ -1065,8 +1066,6 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     // A planner's or visual agent's record keeps the brief the board launched it from (startPlanner, startVisual).
     ...((brief ?? takeUp?.brief) && plans({ kind: k }) ? { brief: brief ?? takeUp.brief } : {}),
     ...(besideWork ? { beside: true } : {}),
-    // A reviewer's record keeps what it reviews, diff or plan (startReviewer).
-    ...((target ?? takeUp?.target) && k === REVIEWER ? { target: target ?? takeUp.target } : {}),
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),
   };
   const marked = marking ? await setItem(site, key, { start: true, pulled: pull }) : { lines: [] };

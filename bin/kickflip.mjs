@@ -61,7 +61,7 @@
 //   kickflip page <name> (--port <n> | --dir <folder> [--cmd …] | --session <id>) [join's flags]
 //               join for a site that isn't a board: a plain page with --port, --dir or --cmd, or with --session one this
 //               session answers, with --watch. Exit 2 for neither, for --template, and for a route a board holds
-//   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>] [--request grill|prototype|visual|reviewer|research]
+//   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>] [--request grill|prototype|visual|reader]
 //               with no route and no objective it prints the boards as the router reads them (../hub/router.mjs
 //               routingBoards: route, title, description, recent open tasks) for the session to pick from.
 //               files a session's objective on the board at route as an ask, which becomes a Triaging task, carrying
@@ -69,7 +69,7 @@
 //               thread's line, and prints "handed to <link>". With no route it posts the objective to the running hub's
 //               /_hub/route, whose router files it on the board it fits at once; when the hub doesn't answer, it queues
 //               it on the file (../hub/router.mjs queueRequest) for the hub's next 15-second tick.
-//               --request is the agent the task owes, as New task's Grill, Prototype or Visual, or a reviewer or research.
+//               --request is the agent the task owes, as New task's Grill, Prototype or Visual, or a reader.
 //               Exit 2 for a route with no board or another --request
 //   kickflip attach
 //               gives every new Claude session on this host the hub's boards, read-only, with no flags: it registers the

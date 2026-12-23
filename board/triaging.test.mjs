@@ -29,10 +29,10 @@ const NOT_A_PERSON = {
 };
 const PERSON = { owner: {}, slack: routed('slack'), hub: routed('hub'), quick: { quick: true } };
 
-test("a person's ask is filed New, anyone else's Triaging, and a research ask goes straight to researching whoever sent it", async () => {
+test("a person's ask is filed New, anyone else's Triaging, and a reader ask goes straight to reading whoever sent it", async () => {
   for (const [id, data] of Object.entries(NOT_A_PERSON)) assert.equal(item(await file1(ask(id, data))).phase, 'triaging', id);
   for (const [id, data] of Object.entries(PERSON)) assert.equal(item(await file1(ask(id, data))).phase, undefined, id);
-  assert.equal(item(await file1(ask('research', { ...HANDOFF, request: 'research' }))).phase, 'researching');
+  assert.equal(item(await file1(ask('read', { ...HANDOFF, request: 'reader' }))).phase, 'reading');
 });
 
 test('a handoff and a nightly failure are Todo rows naming who filed them, never New, and wait to be sorted; the owner\'s and Slack\'s stay New', () => {

@@ -34,7 +34,8 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
-import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { READER_JOB, lastReadNext, readNext, readerOf } from './reader-waits.mjs';
+import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, PROTOTYPE_LINE, picksNoTake, prototypesOf, roundState } from './prototype-rounds.mjs';
 // The server's, which reads the round helpers here with the rest of the board's.
 export { picksNoTake };
@@ -353,10 +354,12 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     ? `Rebased onto ${lastRebase.base || base}, pushed${pr.mergeable === 'MERGEABLE' ? ' · PR is clean again' : ''}` : null;
   // A rebase run that handed back: its newest judgment call says why (headless.mjs rebaseBrief).
   const rebaseCall = rebasing && waitsOn === 'checking' ? agents.flatMap((a) => a.calls).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1) : null;
-  // A reviewer's owed brief is the orchestrator's wait alone: the card's status line stays what its work says.
-  const owed = BRIEF_KINDS.filter((k) => k !== REVIEWER).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
+  // A reader beside the work leaves the card's status line what its work says: its owed brief is the orchestrator's wait
+  // alone, and its run a row of its own.
+  const reads = inPhaseOf(READER, { lane, storedLane, storedPhase: it.phase });
+  const owed = BRIEF_KINDS.filter((k) => k !== READER || reads).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
   const briefing = owed?.kind ?? null;
-  const drawing = agents.find((a) => PLANNER_WORD[a.kind] && beside(a) && a.started && !a.done);
+  const drawing = agents.find((a) => plannerWord(a.kind) && kindNow(a.kind) !== READER && beside(a) && a.started && !a.done);
   // What holds the card's land (land-step.mjs shownLand), from the snapshot's landers, landHeld ({<kind>: words}, a
   // bumped card's landHeld.bumped), landSkips and landSessions. buildBoard takes it once it knows what blocks the card.
   const lander = routeRecord(landers, key);
@@ -412,15 +415,14 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
     threadCount: thread.length + events.length, lastTs, othersAt,
-    grilling: planningOf('grill', events, agents, askedAt), prototyping: planningOf('prototype', events, agents, askedAt), researching: planningOf(RESEARCH, events, agents, askedAt),
+    grilling: planningOf('grill', events, agents, askedAt), prototyping: planningOf('prototype', events, agents, askedAt), reading: planningOf(READER, events, agents, askedAt),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, the kind whose brief the orchestrator owes (briefing), and the card's blue status word for them:
     // the brief's while it is owed, else the word of the visual agent or planner running beside its work.
     briefs: it.briefs || [], briefing,
-    planning: owed ? BRIEF_WORD[briefing] : drawing ? PLANNER_WORD[drawing.kind] : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
-    // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: the running reviewer's grey row, what it
-    // reviews (diff or plan) and since when, and the running skill's, its name and since when.
-    reviewer: reviewerOf(agents), skillRun: skillRunOf(agents),
+    planning: owed ? BRIEF_WORD[briefing] : drawing ? plannerWord(drawing.kind) : null, planningSince: (owed ? owed.at : drawing?.started) ?? null,
+    // The row of the reader running beside the work, since when, and the running skill's, its name and since when.
+    reader: readerOf(agents), skillRun: skillRunOf(agents),
     storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
@@ -517,7 +519,7 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
       .filter(Boolean).map(String).sort().pop() || null,
     unverified: unverifiedOf(it, agents),
     // The newest planner run still waiting on the orchestrator's answer (runWaits).
-    run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a) })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
+    run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), report: a.report })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
     // The line of an ask item triage folded into it is no reply. A task triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
     triagedAt: it.triaged && !it.triaged.investigated_at && it.triaged.phase === it.phase && it.phase !== 'staging'
@@ -781,7 +783,7 @@ export const stoppedWords = (run) => orchestratorDid(run, 'stopped');
 const REQUEST_KIND = { grill: 'grill-more', prototype: 'prototype-request' };
 export const isRequest = (e, kind) => e.kind === REQUEST_KIND[kind] && !(kind === 'prototype' && e.data?.question);
 function planningOf(kind, events, agents, askedAt) {
-  if (agents.some((a) => a.kind === kind && a.started && !a.done)) return true;
+  if (agents.some((a) => kindNow(a.kind) === kind && a.started && !a.done)) return true;
   const last = events.filter((e) => isRequest(e, kind)).pop();
   return Boolean(last && !last.reply && !askedAt.some((t) => String(t) > String(last.ts))
     && !agents.some((a) => a.kind === kind && a.done && String(a.started) >= String(last.ts)));
@@ -796,7 +798,7 @@ function agentsOf(records = {}, withPast = false) {
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, finished: r.finished || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
-    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.kind === SKILL ? { skill: r.brief.skill } : {}), ...(r.beside ? { beside: true } : {}),
+    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.report ? { report: r.report } : {}), ...(r.kind === SKILL ? { skill: r.brief.skill } : {}), ...(r.beside ? { beside: true } : {}),
   })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
 }
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
@@ -829,11 +831,6 @@ const stepOf = (phase) => (phase === 'testing' ? 'building' : phase);
 // (docs/adr/2026-11-13-2030-stale-is-a-footer-word-after-15-minutes.md).
 // A run the orchestrator stopped (a record's stopped {run, at}, written since that record last started) reads stopped
 // with its words from the stop, gone and waiting on the orchestrator from then.
-// The card's running reviewer as its row reads it, {target: 'diff' | 'plan', since}, or null while none runs.
-function reviewerOf(agents) {
-  const running = agents.filter((a) => a.kind === REVIEWER && a.started && !a.done).at(-1);
-  return running ? { target: running.target || 'plan', since: running.started } : null;
-}
 function skillRunOf(agents) {
   const running = agents.find((a) => a.skill && a.started && !a.done);
   return running ? { skill: running.skill, since: running.started } : null;
@@ -859,7 +856,7 @@ function builderOf(agents, stored, lines = [], now, movedAt = null, alive = null
   const quiet = line?.ts || since;
   const silentSince = stop ? stop.at : movedAt !== null && movedAt > Date.parse(quiet) ? new Date(movedAt).toISOString() : quiet;
   const land = planner ? null : landingOf(lines, line, stored);
-  const progress = land ? land.words : line ? (line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null) : planner ? PLANNER_WORD[kind] : null;
+  const progress = land ? land.words : line ? (line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null) : planner ? plannerWord(kind) : null;
   const silent = now - Date.parse(silentSince);
   // Once a build asked to pause has paused it is neither live nor stale, since the board
   // resumes it when its cause clears (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md).
@@ -1014,8 +1011,8 @@ function ownerTopics(topics, questions, closed = new Set()) {
 // with a request and an answer are the owner's messages, with the tap's words as their footer's status
 // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
 export const COMMANDS = {
-  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', [REVIEWER]: 'Review requested', [RESEARCH]: 'Research requested',
-  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Visual started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
+  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', reader: 'Reader requested', [REVIEWER]: 'Review requested', [RESEARCH]: 'Research requested',
+  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Visual started', 'reader-started': 'Reader started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
   reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Start',
   discussing: 'Marked as discussing', staged: 'Marked as staged', readied: 'Marked as ready',
   related: 'Related to', unrelated: 'Unrelated from', followup: 'Follow-up', 'followup-of': 'Follow-up of', filed: 'Filed',
@@ -1040,7 +1037,7 @@ export const COMMANDS = {
 };
 // Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's lines.
 export const COMMAND_TONES = {
-  prototype: 'blue', grill: 'blue', visual: 'blue', [REVIEWER]: 'blue', [RESEARCH]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
+  prototype: 'blue', grill: 'blue', visual: 'blue', reader: 'blue', [REVIEWER]: 'blue', [RESEARCH]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', 'reader-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
   discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
   created: 'blue', 'created-from': 'blue', 'blocked-by': 'blue', unblocks: 'blue',
   bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
@@ -1219,8 +1216,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
   const scriptView = (s) => ({ id: s.id, body: s.body, sha: s.sha, host: s.host, user: s.user, ...scriptStateOf(s, scriptEvents, liveScript) });
   const msgs = [
     // First, so a start sorts above the status line `builder start` writes at the same moment.
-    // A planner's lines are marked planner, which the thread draws in the owner's blue; a reviewer's carry what it
-    // reviews instead, drawn grey (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md).
+    // A planner's lines are marked planner, which the thread draws in the owner's blue; a past reviewer's carry what it
+    // reviewed instead, drawn grey (docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md).
     ...agentList.flatMap((a) => [
       // Its started line carries its subagents' tally (snapshot.mjs subagentCounts); its finished line, whether it waits
       // on the orchestrator (runWaits).
@@ -1235,7 +1232,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, for "by"; a line
       // older than the field has none.
@@ -1253,7 +1250,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     ...inLogOrder(index, [...new Set(askIds)].map((id) => (index.asks.has(id) ? [index.asks.get(id)] : [])))
       // The message is under its author (ask-from.mjs authorOf), an asked one below its From line.
       .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, via: 'ask', kind: e.kind, text: typedText(e.data ?? {}), files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...authorOf(e), ...viaOf(e),
-        ...(sourceOf(e) ? { from: sourceOf(e) } : {}), ...(typeof e.data?.note === 'string' ? { note: e.data.note } : {}), ...(BRIEF_KINDS.includes(e.data?.request) ? { status: COMMANDS[e.data.request] } : {}) },
+        ...(sourceOf(e) ? { from: sourceOf(e) } : {}), ...(typeof e.data?.note === 'string' ? { note: e.data.note } : {}), ...(e.data?.request ? { status: COMMANDS[e.data.request] } : {}) },
         ...links.map((l) => naming({ ts: e.ts, who: 'claude', kind: 'ask-link', html: null, via: null }, l.folded ? 'Moved to' : l.became ? 'Became' : 'Added to', l.key, new Map([[l.key, l]])))]),
   ].sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || isStatusLine(a) - isStatusLine(b));
   // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: the orchestrator's last action on the card
@@ -1950,7 +1947,7 @@ function tagsLine(items, it, archived) {
 }
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
-const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|researching|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
+const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: whether ask id came with the owner's Start, the
 // New task sheet's (quick) or one tapped on its New card, which item triage turns into staging. A Slack @kickflip
 // discusses first, Start or not (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
@@ -1962,7 +1959,7 @@ export function implementAsk(events, id) {
 const candidatesLine = (cards) => (cards.length ? ` Likely related (check them, don't hunt): ${cards.map((c) => `${c.key} "${c.title}"`).join(', ')}.` : '');
 // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: the default next step for a
 // task a builder or planner filed.
-const UNCHECKED_CLAIM = (key) => `If it rests on a claim nobody has checked (a number from a log line, a premise taken as fact), the next step is a reviewer brief (item_brief ${key} --kind reviewer), before any plan or reply that rests on it.`;
+const UNCHECKED_CLAIM = (key) => `If it rests on a claim nobody has checked (a number from a log line, a premise taken as fact), the next step is a reader brief (item_brief ${key} --kind ${READER}), before any plan or reply that rests on it.`;
 const filedByAgent = (e) => ['builder', 'planner'].includes(e.data?.asked?.by);
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
 const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move ${e.id} --next "<why, 76 characters at most>". ` : '');
@@ -2058,7 +2055,7 @@ const REVIEW_PHASE = { ready: 'draft', ci: 'draft', reviewers: 'reviewers', merg
 function phaseOf(it) {
   if (it.lane === 'todo') {
     if (it.unpicked) return 'prototyping';
-    return PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
+    return (it.storedLane ?? 'todo') === 'todo' && PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
   }
   if (it.lane === 'progress') return it.waitsOn === 'checking' ? (it.landLine && !it.land.check ? 'landing' : 'checking') : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
   if (it.lane === 'review') return it.waitsOn === 'owner' && it.pushed ? 'merge' : REVIEW_PHASE[it.waitsOn] ?? null;
@@ -2250,10 +2247,10 @@ const RESTART_NEXT = 'restart it once from its worktree with a thread line; if t
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
 const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
 const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
-const UNPLANNED_NEXT = (it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
+const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
 // carries: no planner asked for or running, and no question open or being written.
-const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) && !it.grilling && !it.prototyping && !it.researching && !questioned;
+const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) && !it.grilling && !it.prototyping && !it.reading && !questioned;
 // A sorted Todo card in OWES_IMPLEMENT, or unplanned, that owes nobody anything: nothing the owner acts on (a mark, a
 // question, a script), no brief owed or waiting to launch, no planner or visual agent running or queued, and no task or
 // date blocking it. It goes only on a card with no other wait: orchestratorWaitsOf drops it beside the card's others, and
@@ -2263,12 +2260,6 @@ const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes
   && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);
 // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: the waits that drop while their card is blocked, each owed
 // from the block's end (unblocked_at) once it ends. Staging is not among them.
-// docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
-const REPORT_ENDS = (key) => `A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
-// The step a reviewer's posted findings owe the orchestrator.
-const REVIEW_POSTED = (it) => `${it.ref}'s reviewer posted its findings: fold them into the notes, then reply ${it.key}. ${REPORT_ENDS(it.key)}`;
-// Whether the newest agent to end on a card is its reviewer.
-const reviewPosted = (it) => it.agents.filter((a) => a.done).sort((a, b) => (a.done < b.done ? -1 : 1)).at(-1)?.kind === REVIEWER;
 // docs/adr/2026-12-04-2100-a-task-rows-time-is-when-it-entered-its-lane.md
 // When the card came into the lane it shows in, which its time line reads, or null. movedIn is its move into that lane
 // where it is the stored one (cards.mjs placeIn). Todo: the later of that and its making. In Progress: its reopening or
@@ -2306,11 +2297,11 @@ function replyNext(it) {
 function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, workingSince }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
-  const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === REVIEWER && !b.brief) ?? null;
+  const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === READER && !b.brief) ?? null;
   const briefed = (kind) => it.briefs.some((b) => b.kind === kind);
   const lastBuild = [it.progressSince, ...it.agents.map((a) => a.done)].filter(Boolean).map(String).sort().pop() || null;
-  const unasked = facts.unasked && it.storedPhase === PLANNER_PHASE[facts.unasked.kind]
-    && !it.agents.some((a) => a.kind === facts.unasked.kind && a.started && (!a.done || String(a.started) > facts.unasked.at)) ? facts.unasked : null;
+  const unasked = facts.unasked && inPhaseOf(facts.unasked.kind, it)
+    && !it.agents.some((a) => kindNow(a.kind) === kindNow(facts.unasked.kind) && a.started && (!a.done || String(a.started) > facts.unasked.at)) ? facts.unasked : null;
   const unplaced = facts.unplaced && !facts.pages.some((t) => String(t) > facts.unplaced)
     && !it.agents.some((a) => a.kind === VISUAL && a.started && (!a.done || String(a.started) > facts.unplaced)) ? facts.unplaced : null;
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: the wait a
@@ -2345,11 +2336,11 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
     // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: a planner
     // run's output, until the orchestrator answers it, unless its own unasked or unplaced wait says what it lacks.
-    facts.run && !unasked && !unplaced && { kind: 'run', since: facts.run.at, next: facts.run.kind === REVIEWER ? REVIEW_POSTED(it)
-      : `Reply to ${facts.run.name}'s output: read its lines and notes log in the thread, then answer it in the thread, brief the next agent, or decline it in a thread line` },
+    facts.run && !unasked && !unplaced && { kind: 'run', since: facts.run.at, next: facts.run.kind === READER ? readNext(it, facts.run)
+      :`Reply to ${facts.run.name}'s output: read its lines and notes log in the thread, then answer it in the thread, brief the next agent, or decline it in a thread line` },
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
-    // prototype or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
-    owed && { kind: 'brief', since: owed.at, next: `Write the ${owed.kind} brief: item_brief ${it.key} --kind ${owed.kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', [RESEARCH]: 'report', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
+    // prototype, reader or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
+    owed && { kind: 'brief', since: owed.at, next: `Write the ${owed.kind} brief: item_brief ${it.key} --kind ${owed.kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', [READER]: 'report', visual: 'page' }[owed.kind]} should cover and the files that matter${{ prototype: PROTOTYPE_ROUNDS, [READER]: READER_JOB }[owed.kind] ?? ''}` },
     // While the owner owes the card an answer, the waits below are theirs to unblock.
     ...(ASKING.has(it.action?.kind) ? [] : [
       // A block's end the orchestrator acts on: the block-ended step (cards.mjs blockEnded) moved nothing itself.
@@ -2367,8 +2358,8 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },
       // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md: held until the card
       // has a question (the owner's answer it owes, above), a planner of that kind running or started since, or a new phase.
-      unasked && { kind: 'unasked', since: unasked.at, next: unasked.kind === RESEARCH
-        ? `Its research planner ended without its report: read its log, then write its answer with thread ${it.key}, start the planner again, or move the task's phase`
+      unasked && { kind: 'unasked', since: unasked.at, next: kindNow(unasked.kind) === READER
+        ? "Its reader ended without its report: read its log, then brief the reader again, or move the task's phase"
         : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase` },
       // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: held until a page lands or a newer visual agent starts.
       unplaced && { kind: 'visual', since: unplaced, next: 'Its visual agent ended without placing its page: read its log, then place the page with visual add, or ask for the visual again' },
@@ -2376,8 +2367,8 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
       it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it.key) },
       // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: a sorted
       // Todo card still owing Start, with no mark, question, brief or planner, owes nobody anything.
-      // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: a posted review is folded in first.
-      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? REVIEW_POSTED(it) : `${it.ref} owes nobody anything: ask for Start (reply ${it.key} --implement), ask questions, or close it` },
+      // A posted report is folded in first.
+      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : lastReadNext(it) ?? `${it.ref} owes nobody anything: ask for Start (reply ${it.key} --implement), ask questions, or close it` },
     ]),
   ];
   const open = waits.filter((wait) => wait?.since && !(it.blocked && HELD_BY_BLOCK.has(wait.kind)));

@@ -94,17 +94,20 @@ answer enough. With --keep the line answers and you still hold the topic, and co
       390px and 1280px in headless Chrome (it scrolls, opens no modal dialog, runs no wider than the screen and throws
       nothing), else it is refused naming each fault; copied to public/visuals/<id>/<slug>.html (a new name each time),
       linked by a visual line in the item's thread; prints the page's link. artifact add, its old name, is the same command
-  answer post <file>/<id> (--text <md> | --file <answer.md>) [--ref '<json>' …]   a research, reviewer or skill agent's
-      written answer on the task it runs on: one message in the thread under the agent's name, whole at any length
-  reviewer post <file>/<id> --file <findings.json>   a reviewer's findings, a JSON list of {severity: high|medium|low,
-      at?: "<file>:<line>", text}: one Reviewer message in the task's thread, most severe first
-  item brief <file>/<id> --kind grill|prototype|research|visual|reviewer
+  answer post <file>/<id> (--text <md> | --file <answer.md>) [--ref '<json>' …]   a skill's written
+      answer on the task it runs on: one message in the thread under its name, whole at any length
+  report post <file>/<id> --file <report.md>   a reader's report on the task it runs on, kept with its run and linked in
+      the task's thread; posted again, it replaces the report
+  item brief <file>/<id> --kind grill|prototype|visual|reader [--model sonnet|opus] [--skills <name>,<name>]
     --file <draft.md>   MCP only: the CLI refuses it, call the item_brief MCP tool. The orchestrator's brief for the task's next agent of that kind: what the discussion
-      settled, what is still open, what the questions, takes, report, page or review should cover and the files that
+      settled, what is still open, what the questions, takes, page or report should cover and the files that
       matter. Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from
-      nothing else. A grill, prototype or research brief moves a Todo task to grilling, prototyping or researching;
-      past Todo its agent runs beside the build and moves nothing. A research planner reads and measures, posts its answer on the thread and its findings in the notes, and
-      commits nothing; its task goes back to discussing for the owner's Done, another round, or Start
+      nothing else. A grill or prototype brief moves a Todo task to grilling or prototyping; past Todo its agent runs
+      beside the build and moves nothing. A reader answers the question its brief asks, or finds the faults it names a plan
+      or diff to look in, runs the board's skills --skills names, on --model (Opus when left out), and posts one report
+      (report post); it changes nothing. In reading it is the task's work, which goes back to discussing with its report;
+      anywhere else it runs beside it. Its report then waits on you: fold it into the notes, answer in the thread, fix or
+      file the clear findings, ask about the rest
   question add --file <json>   one question or an array of them:
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],
     source?, context?, url?, no_page?, urgent?, round_of?, reask_of?, ask?, suggested?, prototype_gate?}; topic is a task's, item:<file>/<id> (an ask's
@@ -377,7 +380,7 @@ function wordsOf(argv) {
   return words[0] === 'help' ? words.slice(1) : words;
 }
 
-const BRIEF_REFUSAL = 'item brief is not a CLI command: call the item_brief MCP tool (key, kind, file). With the tool missing, the brief waits until the MCP server is back.';
+const BRIEF_REFUSAL = 'item brief is not a CLI command: call the item_brief MCP tool (key, kind, file; model, skills). With the tool missing, the brief waits until the MCP server is back.';
 
 export async function main(argv, options = {}) {
   try {

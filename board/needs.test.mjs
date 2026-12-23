@@ -37,7 +37,7 @@ test("the needs answer says any agent's open record is building, and a task or a
   };
   const none = { building: false, buildingSince: null, thinking: false, thinkingSince: null };
   assert.deepEqual(answer([task('progress', null, { agents: [{ started: early, done: late }] })], [{ state: 'waiting' }]), none);
-  for (const kind of ['claude', 'grill', 'reviewer', 'lander', 'visual']) {
+  for (const kind of ['claude', 'grill', 'reader', 'lander', 'visual']) {
     assert.deepEqual(answer([task('todo', null, { agents: [{ kind, started: late }, { kind, started: early }] })]), { ...none, building: true, buildingSince: early }, kind);
   }
   assert.deepEqual(answer([task('todo', null, { working: true, workingSince: late })], [{ state: 'working', since: early }]), { ...none, thinking: true, thinkingSince: early });

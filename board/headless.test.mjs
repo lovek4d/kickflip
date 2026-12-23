@@ -1516,16 +1516,16 @@ test('a grill briefed during a pause waits on the card and launches when the pau
 });
 
 // docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
-test('a grill and a reviewer briefed while the host is busy launch at once, with no held line', async (t) => {
+test('a grill and a reader briefed while the host is busy launch at once, with no held line', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling' }, { id: 'R1', title: 'Review me' }]);
   fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
   const { brief } = await b.start();
   await brief('G1', 'grill', 'Ask about the footer.');
   assert.equal(b.runs.length, 1, 'the grill launches on a busy host');
   assert.match(b.runs[0].prompt, /builder start t\/G1 --kind grill/);
-  await brief('R1', 'reviewer', 'Attack the plan.');
-  assert.equal(b.runs.length, 2, 'so does the reviewer');
-  assert.match(b.runs[1].prompt, /--kind reviewer/);
+  await brief('R1', 'reader', 'Attack the plan.');
+  assert.equal(b.runs.length, 2, 'so does the reader');
+  assert.match(b.runs[1].prompt, /--kind reader/);
   assert.deepEqual(['G1', 'R1'].flatMap((id) => b.thread(id).map((m) => m.line)).filter((l) => l === 'host-busy' || l === 'planner-held'), []);
 });
 

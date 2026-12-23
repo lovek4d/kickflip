@@ -5,7 +5,7 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { askedBy, OUTSIDE, outsideOf, owedSince, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
 import { longWaitsLine } from '../board/waits-audit.mjs';
-import { RESEARCH } from '../board/agent-kinds.mjs';
+import { READER, kindNow } from '../board/agent-kinds.mjs';
 import { markDelivered, markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/marks.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
@@ -161,16 +161,16 @@ export const ON_CARD = {
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
   // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: a schedule's fire comes with Start.
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: so does any quick ask.
-  // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research ask is sorted as it is filed.
-  ask: (c, e) => (e.data?.request === RESEARCH
-    ? `new task ${e.id} received as ${c}, a research ask: the board filed it researching and launches its research planner from its question; nothing to triage`
+  // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md: a reader ask is sorted as it is filed.
+  ask: (c, e) => (kindNow(e.data?.request) === READER
+    ? `new task ${e.id} received as ${c}, a reader ask: the board filed it reading and launches its reader from its words; nothing to triage`
     : e.data?.skill
     ? `new task ${e.id} received as ${c}, which the owner filed with /${e.data.skill}: the board runs that skill on it and its answer lands in the thread, so triage it as any task, fold it into none while the skill runs, and leave the question it was asked to the skill`
     : e.data?.asked?.by === 'schedule'
     ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
     : e.data?.quick === true
       ? `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
-      : `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|researching|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reviewer first (item_brief <its key> --kind reviewer)' : ''}`),
+      : `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|reading|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`),
 };
 
 // One plain line per event line, from its kind and card (data.key, data.id for an ask-* event, or an ask's own id), or null for a

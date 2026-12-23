@@ -35,7 +35,7 @@ test('a ready task, a build under way and a planner on a task in discussion stil
   // The agent's own start takes the launch up, and one with another name works beside it.
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--agent', 'two', '--kind', 'build', '--dispatch')).code, 0);
-  for (const kind of ['grill', 'prototype', 'reviewer']) {
+  for (const kind of ['grill', 'prototype', 'reader']) {
     card({ phase: 'discussing' });
     fs.rmSync(at('waves', 'w', 'agents'), { recursive: true, force: true });
     const r = await onOrch('builder', 'start', 'w/A1', '--dispatch', '--kind', kind);

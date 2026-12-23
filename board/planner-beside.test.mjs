@@ -1,5 +1,5 @@
 // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md
-// A grill, prototype or research on a task past Todo runs beside its build on its own record: the task keeps its lane and
+// A grill, prototype or reader on a task past Todo runs beside its build on its own record: the task keeps its lane and
 // phase, and nothing that reads the build (its close, land, rebase, stop, block or hand-back) takes the planner for it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,10 +12,10 @@ import { buildBoard, owesNext, rebasesDue, tapPlan } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { beside } from './agent-kinds.mjs';
 import { landRests, waitsToLand } from './land-records.mjs';
-import { plannerBrief, researchBrief } from './agent-briefs.mjs';
+import { plannerBrief } from './agent-briefs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
-const KINDS = ['grill', 'prototype', 'research'];
+const KINDS = ['grill', 'prototype', 'reader'];
 const at = (m) => `2026-12-19T10:${String(m).padStart(2, '0')}:00.000Z`;
 const build = { label: 'Builder', kind: 'claude', model: 'opus', started: at(1) };
 const planner = (kind, more = {}) => ({ label: 'Builder', kind, model: 'opus', started: at(5), beside: true, ...more });
@@ -75,7 +75,7 @@ test('a brief on a Done task is refused, and an owner request there says it is D
   }
 });
 
-test('a written planner brief is due past Todo beside a build, one of its kind at a time, and in Todo once no other work runs', () => {
+test('a written planner brief is due past Todo beside a build, one of its kind at a time, and in Todo once no other work runs, which only a reader outside Reading is beside', () => {
   const brief = (kind) => ({ kind, at: at(1), brief: { heading: 'h', text: 't', at: at(2) } });
   const card = (key, lane, kind, agents) => ({ key, lane, kind: 'work', agents: agents.map((a) => ({ started: at(1), done: null, ...a })), briefs: [brief(kind)] });
   const items = KINDS.flatMap((kind) => [
@@ -83,7 +83,7 @@ test('a written planner brief is due past Todo beside a build, one of its kind a
     card(`w/${kind}-same`, 'progress', kind, [{ kind: 'claude' }, { kind, beside: true }]), card(`w/${kind}-done`, 'done', kind, []),
     card(`w/${kind}-todo`, 'todo', kind, []), card(`w/${kind}-todo-busy`, 'todo', kind, [{ kind: 'grill' }]),
   ]);
-  assert.deepEqual(briefsDue(items).map((d) => d.key), KINDS.flatMap((kind) => [`w/${kind}-progress`, `w/${kind}-review`, `w/${kind}-todo`]));
+  assert.deepEqual(briefsDue(items).map((d) => d.key), KINDS.flatMap((kind) => [`w/${kind}-progress`, `w/${kind}-review`, `w/${kind}-todo`, ...(kind === 'reader' ? ['w/reader-todo-busy'] : [])]));
 });
 
 const built = (item, agents) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)),
@@ -101,8 +101,8 @@ test('an open planner beside the build is no builder: a card left with it alone 
   assert.equal(owesNext(item, [{ ...build, done: at(4) }, planner('grill')]), true);
   assert.equal(owesNext(item, [build, planner('grill')]), false);
   const verified = { ...build, done: at(4), verified: { at: at(3) } };
-  assert.equal(waitsToLand(item, [verified, planner('research')]), true);
-  assert.equal(landRests({ ...item, land: { state: 'verified', since: at(4) } }, [verified, planner('research')]), true);
+  assert.equal(waitsToLand(item, [verified, planner('reader')]), true);
+  assert.equal(landRests({ ...item, land: { state: 'verified', since: at(4) } }, [verified, planner('reader')]), true);
   const pr = { state: 'OPEN', mergeable: 'CONFLICTING', repo: 'o/r', headRefOid: 'abc', headRefName: 'b', number: 3 };
   const card = { key: 'w/A1', kind: 'work', lane: 'review', repo: 'o/r', prs: [pr], agents: [planner('grill')] };
   assert.equal(rebasesDue([card], {}, () => 'main').length, 1);
@@ -145,14 +145,14 @@ test('a planner beside the build whose process is gone closes under its own name
 
 test('beside reads the stored mark or the kind, and no helper takes a planner run its name', () => {
   assert.deepEqual([beside({ kind: 'grill' }), beside({ kind: 'grill', beside: true }), beside({ kind: 'visual' }), beside({ kind: 'claude' })], [false, true, true, false]);
-  for (const kind of [...KINDS, 'visual', 'reviewer']) assert.throws(() => helperName(`${kind}-1`), /--name takes/);
+  for (const kind of [...KINDS, 'visual']) assert.throws(() => helperName(`${kind}-1`), /--name takes/);
   assert.equal(helperName('docs-pass'), 'docs-pass');
 });
 
 test("a planner's brief beside a build names its record in every command, moves no phase and passes what changes the build to the orchestrator", () => {
   const card = { route: 'shop', key: 'w/A1', ref: '#1', title: 'Go', notes: '/n.md', thread: '/t.jsonl', repo: '/r', base: 'main', text: '', brief: { heading: 'h', text: 'Cover it.' } };
-  for (const kind of KINDS) {
-    const write = (agent) => (kind === 'research' ? researchBrief : plannerBrief)({ ...card, kind, agent });
+  for (const kind of ['grill', 'prototype']) {
+    const write = (agent) => plannerBrief({ ...card, kind, agent });
     const own = write(`${kind}-1`);
     for (const command of [`builder start w/A1 --kind ${kind} --agent ${kind}-1`, `builder done w/A1 --agent ${kind}-1`, `builder progress w/A1 --agent ${kind}-1`]) assert.ok(own.includes(command), `${kind}: ${command}`);
     assert.match(own, /The task is past Todo[^\n]*keeps its lane and phase[^\n]*orchestrator[^\n]*builder/);

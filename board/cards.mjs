@@ -678,14 +678,14 @@ export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
 // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-07-0700-staging-then-ready.md,
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md, docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a Todo
 // card's phase. Staging is the board's alone, set on an owner action; --phase takes the rest.
-const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping', 'researching'];
-const AGENT_PHASE_LIST = 'ready, discussing, grilling, prototyping or researching';
+const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping', 'reading'];
+const AGENT_PHASE_LIST = 'ready, discussing, grilling, prototyping or reading';
 function checkPhase(phase, state) {
   if (state !== undefined) fail(`--state is now --phase: pass --phase ${AGENT_PHASES.includes(state) ? state : AGENT_PHASE_LIST}`);
   if (phase === 'staging') fail(`--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split of a staged task; pass ${AGENT_PHASE_LIST}`);
   if (phase !== undefined && !AGENT_PHASES.includes(phase)) fail(`--phase takes ${AGENT_PHASE_LIST}`);
 }
-export const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later';
+export const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or reading, or --blocked to file it for later';
 export const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start or Reply";
 export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `${slug}/${dep}`);
 // A dep is a card, by key or by bare id in item file slug, or one outside the board (deps.mjs). → the keys of the cards
@@ -1762,8 +1762,8 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
   if (ask && phase === undefined && !hold) fail(FROM_ASK_PHASE);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a task goes ready only from staging.
-  if (phase === 'ready') fail(`item add files a task discussing, grilling, prototyping or researching; ${NOT_STAGED}`);
-  if (intake && site && phase === undefined && !hold) fail('item add files a task on a board: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later');
+  if (phase === 'ready') fail(`item add files a task discussing, grilling, prototyping or reading; ${NOT_STAGED}`);
+  if (intake && site && phase === undefined && !hold) fail('item add files a task on a board: pass --phase discussing, grilling, prototyping or reading, or --blocked to file it for later');
   // A card an agent files stands alone from the start; an ask-born card starts from the ask's text instead.
   if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone; a split takes its slice of the parent\'s proposed split');
   // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md

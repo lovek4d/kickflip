@@ -7,7 +7,7 @@
 .msg.love { background: var(--accent-soft); }
 /* Grey is every voice neither the owner's nor the orchestrator's: a teammate's Slack reply or Linear comment, a builder, any other; its header names it. */
 .msg.slack, .msg.linear, .msg.builder, .msg.reviewer, .msg.other { background: var(--chip); }
-/* docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a reviewer's findings, ranked, each its severity,
+/* docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md: a past reviewer's findings, ranked, each its severity,
    file:line and sentence; the top three shown, the rest under Show all. */
 .msg.reviewer .body { white-space: normal; }
 .msg.reviewer .body p { margin: 0 0 4px; }

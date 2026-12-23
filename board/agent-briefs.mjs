@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { BRIEF_LINE_LIMIT } from './hub-lines.mjs';
 import { guideWords } from './pr-guide.mjs';
 import { standardWords } from './commit-message.mjs';
-import { REVIEWER } from './agent-kinds.mjs';
+import { READER } from './agent-kinds.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
 import { glossaryOf } from './main-tree.mjs';
 import { DESIGN_RULES } from './design-rules.mjs';
@@ -178,7 +178,7 @@ export function rebaseBrief({ route, key, ref, title, thread, worktree, base, pr
 }
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// The orchestrator's brief, {heading, text} as its notes section, which a grill, prototype or visual agent reads before
+// The orchestrator's brief, {heading, text} as its notes section, which a grill, prototype, reader or visual agent reads before
 // anything else, what naming what the agent makes; an agent with none is a bug, so it throws.
 function orchestratorsBrief(brief, what) {
   if (!brief?.text) throw new Error("no orchestrator's brief: the board launches a planner or visual agent only from one (item_brief)");
@@ -247,31 +247,28 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, agen
   ].join('\n');
 }
 
-const answerCommand = (b, key) => `\`${b} answer post ${key} --file <answer.md>\``;
-// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md
-// The brief for a research planner on a Todo card in researching: it reads the code, measures in a scratch folder, and
-// reports, its answer on the thread and its findings in the notes, then the board takes the card back to discussing. It
-// changes no code: research never gets a commit, a Start or a land. card as plannerBrief's.
-export function researchBrief({ route, key, ref, title, notes, agent = 'main', repo, base, brief, rules = [], links = [], text, files = [] }) {
+// docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
+// The brief for a reader: the orchestrator's says the job, a question to answer or faults to find in the plan or the
+// diff, and what the report holds, and names the skills the reader runs for it (brief.skills). It reads and measures,
+// changes nothing, and ends in one markdown report, which report post keeps with its run. card as plannerBrief's, with
+// worktree the card's while it is on disk, whose diff against base it reads, else null.
+export function readerBrief({ route, key, ref, title, notes, agent = 'main', repo, base, worktree, brief, rules = [], links = [], text, files = [] }) {
   const b = cli(route);
-  const { own, named, past } = runOf(agent);
-  const glossary = glossaryName(repo, base);
+  const { own, named } = runOf(agent);
   return [
-    `You are the headless research planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}, but change nothing there: never commit, never edit a tracked file, never restart the hub or a board server, and never push.`,
+    `You are the headless reader for task ${ref} (${key}, "${title}") on the kickflip board /${route}. You read, and write one report. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}, but change nothing there or in any worktree: never commit, never edit a tracked file, never restart the hub or a board server, and never push. The task keeps its lane and phase, and any other agent on it keeps working.`,
     '',
-    ...past,
     ...orchestratorsBrief(brief, 'report'),
-    `1. Run \`${b} builder start ${key} --kind research${named}\`. If it refuses, stop.`,
+    `1. Run \`${b} builder start ${key} --kind ${READER}${named}\`. If it refuses, stop.`,
     notesStep(b, key, own && agent),
-    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossary}, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
-    progressStep(b, key, named),
-    '4. Answer the research question: read the code, and run what measures it (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where a number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.',
-    `5. Write the answer in markdown, the conclusion first, then its evidence, in ${DRAFT}, and post it with ${answerCommand(b, key)}, which puts it whole in the thread as your own message. ${REFS} Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, never with pages of prose, and place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault visual add names.`,
-    `6. Record the findings in the task's notes: write them in ${DRAFT}, then run ${notesCommand(b, key, 'Research (<MM/DD>)')}, which appends them as a section. The notes file is read-only; never write into it. Notes hold what you found and what it means for the code, never quotes of the owner's words, so a build from them later stands on its own.`,
-    `7. Ask no questions and no Start${own ? '.' : ': once the answer is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or taps Start to build from it.'}`,
-    // A research ask's question is its brief already.
-    ...(text && text !== brief?.text ? [`   The owner asked, writing: "${text}"`] : []),
+    `2. Gather the context the job needs: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)}, the repo's docs/adr and ${glossaryName(repo, base)}, and the tasks its notes and thread link.${worktree ? ` The task's worktree is ${worktree}: \`git -C ${worktree} diff ${base}\` is its diff, the branch's commits and any uncommitted work against ${base}.` : ''} ${askBoardLine(b, key)}`,
+    // A reader ask's words are its brief already.
+    ...(text && text !== brief?.text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
+    progressStep(b, key, named),
+    `4. Do the job the orchestrator's brief gives.${brief.skills?.length ? ` Run ${brief.skills.map((s) => `\`${s}\``).join(', ')} for it, each invoked with the Skill tool: its findings go in your report, and where it says to edit, commit, post or ask, don't. If one can't be invoked, say so in the report.` : ''} Verify each claim before you keep it, by reading the code or running a read-only command that shows it, and drop what you can't show. Measure (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where each number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.`,
+    `5. Write one report in markdown, in ${DRAFT}: the conclusion first, then its evidence. Faults go in a section of their own, ranked worst first, each with its severity, its file and line, and the concrete failure in one sentence; when you looked for faults and found none, say so. Post it with \`${b} report post ${key} --file <report.md>\`, which keeps it with this run and links it in the thread; posting again replaces it. Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} outside the repo, fill it as its opening comment says, never with pages of prose, and place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault visual add names.`,
+    '6. Ask no questions, of the owner or in the report: what you could not settle, the report says. The orchestrator reads the report, folds what matters into the task\'s notes and acts on it, so write no notes, task state or Next.',
     '',
     ...linkLines(links),
     ...ruleLines(rules, ORCHESTRATORS_RULES),
@@ -304,39 +301,6 @@ export function visualBrief({ route, key, ref, title, notes, thread, repo, agent
     `3. Copy the visual shell, ${VISUAL_SHELL}, to a temporary folder outside the repo and fill it as its opening comment says: keep its <link>s and <style> block whole, write the header, and draw each diagram, chart or flow in its own captioned frame at its natural size. Draw a part of the board it points at from the shell's sample markup and the board's real classes, which its links style, and never restyle them. No board script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS, script and images inline; it may load a library such as Mermaid or D3 from a CDN.`,
     `   ${DESIGN_RULES}`,
     `4. Place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread.`,
-    '',
-    'Write nothing else: no task notes, questions, task state, Next or progress lines.',
-    '',
-    ...linkLines(links),
-    ...ruleLines(rules, ORCHESTRATORS_RULES),
-    `To finish, run \`${b} builder done ${key} --agent ${agent}\`.`,
-    '',
-    'Never push.',
-  ].join('\n');
-}
-
-// docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-// The brief for a reviewer: an adversarial review of the card's diff (target diff, in its worktree against base) or of
-// its plan (target plan, its notes), its verified findings posted as one ranked thread message with reviewer post. card as
-// visualBrief's, with target, worktree and base.
-export function reviewerBrief({ route, key, ref, title, notes, thread, repo, agent, brief, target, worktree, base, rules = [], links = [], text, files = [] }) {
-  const b = cli(route);
-  const diff = target === 'diff';
-  const glossary = glossaryName(repo, base);
-  return [
-    `You are the headless reviewer for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The orchestrator asked for a review of this task: attack ${diff ? 'its diff' : 'its plan'} and report what is wrong with it. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code anywhere, never commit, never restart the hub or a board server, and never push.`,
-    '',
-    ...orchestratorsBrief(brief, 'review'),
-    `1. Run \`${b} builder start ${key} --kind ${REVIEWER} --agent ${agent}\`. If it refuses, stop.`,
-    notesStep(b, key, agent),
-    `2. Read what the task is for: ${notes ? `its notes, ${notes}, all sections, where later sections override earlier ones; ` : ''}its thread, ${threadCommand(b, key)}, and the repo's ${glossary} and docs/adr where they bear on it.`,
-    ...(text ? [`   The owner wrote, asking for it: "${text}"`] : []),
-    ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
-    diff
-      ? `3. Review the diff: \`git -C ${worktree} diff ${base}\` (the branch's commits and any uncommitted work against ${base}), and read the code around each change in ${worktree}. Look for bugs, a broken caller, a state the change doesn't handle, a race, a test that doesn't test what it says, and anything the notes ask for that the diff misses or contradicts.`
-      : '3. Review the plan: the notes and the thread, against the code they name. Look for a contradiction, a decision left open, a case the plan misses, a step the code makes harder than the plan assumes, and a cheaper way to the same end.',
-    '   Verify each finding before you keep it: read the code or run a read-only command that shows it. Drop what you cannot show; a short list of real findings beats a long one.',
-    `4. Write the findings as a JSON list in a file outside the repo, each {"severity": "high" | "medium" | "low", "at": "<file>:<line>", "text": "<the concrete failure, one sentence>"}, "at" left out where no line holds it. Post them with \`${b} reviewer post ${key} --file <findings.json>\`, which ranks them and posts one message in the thread; post an empty list when you find nothing. Where you were asked a question, answer it in words with ${answerCommand(b, key)}, your own message in the thread. ${REFS}`,
     '',
     'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',

@@ -167,8 +167,8 @@
     gone: () => 'Private · not posted',
   };
   const recommendTag = (m) => RECOMMEND_TAG[m.recommend.state](m.recommend, m);
-  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-  // A reviewer's findings (board.mjs reviewer post): one grey Reviewer message, its count and target, then each finding
+  // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
+  // A past reviewer's findings, in threads from before the reader: one grey Reviewer message, its count and target, then each finding
   // ranked, severity badge, file:line and its sentence; the top three show and the rest fold under Show all.
   const SEVERITY_TONES = { high: 'danger', medium: 'notice', low: 'normal' };
   const TOP_FINDINGS = 3;
@@ -192,8 +192,8 @@
     // A run's row, whose first line may be any of its kinds (a resumed section's is the board's resume line).
     : m.folded ? runRow(m, links)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
-    // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
-    : m.kind === 'visual' || m.kind === 'prototype' ? statusLine(`link ${m.kind}`, statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
+    // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet. A reader's report opens there too (app-reader.js openRunNotes).
+    : ['visual', 'prototype', 'report'].includes(m.kind) ? statusLine(`link ${m.kind}`, statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
     // A request line's mark is its words' icon, or m.mark's for a line whose words vary; a Full person's names them.
     : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
@@ -223,8 +223,8 @@
       </div>`);
 
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
-  // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a reviewer's
-  // findings, its finished line and the board's planner-ended line): who ran it and where it is.
+  // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a past
+  // reviewer's findings, its finished line and the board's planner-ended line): who ran it and where it is.
   // running while threadOf says so (its lines' running: its agent works or its land is under way); waiting once it ended
   // and the orchestrator owes its output an answer (threadOf's waiting); failed when it died (the planner-ended line);
   // else finished.
@@ -331,7 +331,7 @@
   const STEP = 3;
   const UNREAD_CAP = 10;
   // Every kind of system line; each leads with a mark, and a test renders each, so a new kind needs an entry in ui.js MARK_ICONS.
-  const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'command', 'move', 'hub'];
+  const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'report', 'command', 'move', 'hub'];
   const { isMessage } = globalThis.BoardUI;
   // Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are unread, as on the badge
   // (domain.mjs othersAt, ui-cards.js unreadCount); the orchestrator's answer to a builder's ask never is.

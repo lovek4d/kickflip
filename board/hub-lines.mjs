@@ -296,7 +296,7 @@ export const HUB_LINES = {
   // as its red status line, with the same detail (denials.mjs recordDenial). whole: that detail is never cut, so the call
   // and the reason read in full (detailOf).
   'tool-denied': { mark: FAULT, fault: true, more: true, whole: true, detail: ({ tool, input, reason }) => `${deniedCall(tool, input)}\n\n${reason}`, text: () => 'Auto mode denied action' },
-  'planner-unasked': { mark: FAULT, fault: true, more: false, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
+  'planner-unasked': { mark: FAULT, fault: true, more: false, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind === 'reader' ? 'reader ended without posting its report' : `${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}`}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
   'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
   // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
   'skill-unanswered': { mark: FAULT, fault: true, more: false, detail: ({ skill }) => skill, text: ({ skill }) => `/${skill} ended without an answer`, longest: { skill: 'x'.repeat(40) } },

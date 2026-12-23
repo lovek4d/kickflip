@@ -31,14 +31,14 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       line; it leaves a task it was folded into; refuses a task from another ask (use item relate-ask), an ask that is
       already a task, naming it (sort that task instead), and one with no phase when --phase is missing, and a Quick
       build ask, whose New task item triage stages
-    [--phase ready|discussing|grilling|prototyping|researching] a Todo task's phase: what it does next; a New task is refused
+    [--phase ready|discussing|grilling|prototyping|reading] a Todo task's phase: what it does next; a New task is refused
       until item triage sorts it (an answered one leaves In Review for Todo). discussing is a conversation in its
       thread, which reads backlog until the owner writes on the task. Like --title, --ticket and --new-ticket, refused on an ask edited after you read it, as reply is.
       Refused on a task in another lane, whose phase the board sets, and as --state, its old name. Staging is the
       board's, set by the owner's Start or their Reply on a ready task, so --phase staging is refused. ready
       refuses a task not staging or ready, a Quick build ask's too, which item triage stages; and a task with an open
       question, and a task without --size or a notes file, since a builder starts from it; it resolves the task's
-      answered questions. grilling, prototyping or researching on a discussing, staging or ready task owes your
+      answered questions. grilling, prototyping or reading on a discussing, staging or ready task owes your
       brief for that round's planner, which the board starts from it. A ready task whose block ended waits on your re-check: ready
       again with --text "<what you re-checked>", which goes into its notes, releases it to the pull
     [--blocked | --unblocked] blocks or unblocks the task on the owner's words; the board server records the
@@ -119,7 +119,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     --parent <key> --split: --phase staging, with a Marked as staged line, for your judgment, while the Parent is
     staged and Auto start is on, else --phase discussing. The other form is refused
   item add <file> --ask <request> --by builder|planner --parent <file>/<id> [--relate <ids>] [--blocked-by <ids>]
-    [--blocks <ids>] [--request grill|prototype|visual|reviewer|research]
+    [--blocks <ids>] [--request grill|prototype|visual|reader]
       a request the Parent's builder or planner made, in plain text: filed at once as a Triaging T-<n> task in
       <file>'s Todo, born with the links it carries, which waits for your item triage. --request makes it owe that
       agent's brief, as the owner's New task does. Its thread opens with "From <ref>'s builder". Refuses --title,
@@ -132,7 +132,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       never asks it again
     [--relate <id>,<file>/<id>]   the tasks it touches, worth reading together, neither causing the other; nothing is
       inherited
-    [--phase discussing|grilling|prototyping|researching]   files it at once, as item set's --phase, discussing in backlog; the session's
+    [--phase discussing|grilling|prototyping|reading]  files it at once, as item set's --phase, discussing in backlog; the session's
       own form, linking it with --relate in the same call. Never ready: a task goes ready only from staging
     [--text <t>]   with --phase discussing, required: the task's first thread line, after Created from, in the same
       write; it reads the owner's turn
@@ -180,7 +180,7 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
   item triage <file>/<id> --title <t> [--phase <p>] [--relate <id>,<file>/<id>] [--ticket <id>]
       the first move on a new task, from what you know of the board, reading no code: one call sets the title
       (Conventional),
-    [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, researching, or
+    [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, reading, or
       visual, which files as discussing does for the visual's brief) and the links as item set's and item add's, which sorts the New
       or Triaging task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
       reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Start, from New

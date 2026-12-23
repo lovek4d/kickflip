@@ -1,16 +1,17 @@
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
-// The Claude Code skills the owner can run with /name on this board: the list, kept per board from what each Claude run
-// loaded, and the run a task owes once the owner sends one, which the launch passes start beside the task's work
+// The Claude Code skills the owner can run with /name on this board, and the orchestrator's brief can name for a reader:
+// the list, kept per board from what each Claude run loaded, and the run a task owes once the owner sends one, which the launch passes start beside the task's work
 // (briefs-due.mjs, planner-runs.mjs startBeside).
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { claudeBin } from '../hub/sessions.mjs';
 import { claudeEnv } from '../hub/claude-login.mjs';
 import { skillsOf } from '../shared/run-log.mjs';
-import { SKILL } from './agent-kinds.mjs';
+import { READER, SKILL } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { readJSON, replaceJSON } from './files.mjs';
 import { restoreBrief } from './questions.mjs';
+import { builderRepo } from './worktree.mjs';
 
 const skillsFile = (site) => path.join(site, 'data', 'skills.json');
 // kickflip's own skill and its hooks plugin's run a board, not a task on one.
@@ -55,6 +56,23 @@ export async function listSkills(site, { probe }) {
   if (kept) return kept;
   if (!probing.has(site)) probing.set(site, probe().then((names) => noteSkills(site, names)).finally(() => probing.delete(site)));
   return probing.get(site);
+}
+
+// listSkills, probed in the board's repo.
+export const boardSkills = (site) => listSkills(site, { probe: () => probeSkills(builderRepo(site).lands.dir) });
+
+// What a reader runs with, from its brief's flags (item brief --model, and --skills a,b, each one of the board's).
+// → {model?, skills?: names}, none for any other kind of agent, whose brief takes neither.
+export async function readerRuns(site, kind, { model, skills }) {
+  if (kind !== READER && (model ?? skills) !== undefined) fail(`--model and --skills go with --kind ${READER}`);
+  if (![undefined, 'sonnet', 'opus'].includes(model)) fail('--model takes sonnet or opus');
+  const names = (skills ?? '').split(',').map((n) => n.trim()).filter(Boolean);
+  if (names.length) {
+    const kept = await boardSkills(site).catch((e) => fail(e.message));
+    const missing = names.filter((n) => !kept.includes(n));
+    if (missing.length) fail(`no skill ${missing.join(', ')} on this board, which has ${kept.join(', ')}`);
+  }
+  return { ...(model && { model }), ...(names.length && { skills: names }) };
 }
 
 export async function refuseSkill(site, name) {

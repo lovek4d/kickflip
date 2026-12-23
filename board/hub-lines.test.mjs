@@ -136,8 +136,8 @@ test('a line written once per change keeps its inputs, which say whether the nex
 });
 
 test('a run that died reads "ended after", how long it ran, and a launch that never ran reads "Couldn\'t start"', () => {
-  assert.equal(hubText('planner-ended', { kind: 'research', after: ranFor(206000), error: 'its process crashed' }), 'Research ended after 3 m: its process crashed');
-  assert.equal(hubText('planner-failed', { kind: 'research', error: 'no slot' }), "Couldn't start the research: no slot");
+  assert.equal(hubText('planner-ended', { kind: 'reader', after: ranFor(206000), error: 'its process crashed' }), 'Reader ended after 3 m: its process crashed');
+  assert.equal(hubText('planner-failed', { kind: 'reader', error: 'no slot' }), "Couldn't start the reader: no slot");
   assert.deepEqual([ranFor(40000), ranFor(180000), ranFor(3900000)], ['40 s', '3 m', '1 h 5 m']);
 });
 

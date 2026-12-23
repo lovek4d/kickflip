@@ -2143,7 +2143,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
   assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null });
-  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or researching for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead$/);
+  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead$/);
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
   assert.equal('starts' in pullOf(b.items), false);
@@ -2187,12 +2187,12 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
   assert.deepEqual([drawing.planning, drawing.builder], ['generating visual', null]);
-  for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) for (const lane of ['progress', 'review']) {
+  for (const kind of ['grill', 'prototype', 'visual', 'reader']) for (const lane of ['progress', 'review']) {
     const it = one({ lane, briefs: [{ kind, at: at(5) }] });
     assert.deepEqual([it.waits[0]?.kind, it.waits[0]?.since], ['brief', at(5)], `${kind} in ${lane}`);
   }
   // A closed, split or folded card owes no brief, even one its record still carries.
-  for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) assert.deepEqual(one({ lane: 'done', briefs: [{ kind, at: at(5) }] }).waits, [], `${kind} in done`);
+  for (const kind of ['grill', 'prototype', 'visual', 'reader']) assert.deepEqual(one({ lane: 'done', briefs: [{ kind, at: at(5) }] }).waits, [], `${kind} in done`);
 });
 
 test('a card-unbump after a card-bump unbumps the card, and a later bump bumps it again', () => {
@@ -2510,7 +2510,7 @@ test("a thread-file line a button wrote is a request line carrying its command k
   const cards = new Map([['w/A2', { ref: '#12' }]]);
   const linked = threadOf('w/A1', { lines: [{ ts: '2026-11-06T10:00:00Z', who: 'claude', text: 'Related to', command: 'related', card: 'w/A2' }], cards });
   assert.deepEqual(linked.map((m) => [m.text, m.words, m.link, m.card, m.mark]), [['Related to #12', 'Related to', '#selectedCard=w%2FA2', 'w/A2', 'Related to']]);
-  assert.deepEqual(Object.keys(COMMANDS), ['prototype', 'grill', 'visual', 'reviewer', 'research', 'prototype-started', 'grill-started', 'visual-started', 'reviewer-started', 'research-started', 'reask', 'hold', 'resume', 'done', 'reopened', 'cancelled', 'discussing', 'staged', 'readied', 'related', 'unrelated', 'followup', 'followup-of', 'filed', 'created', 'created-from', 'blocked-by', 'unblocks',
+  assert.deepEqual(Object.keys(COMMANDS), ['prototype', 'grill', 'visual', 'reader', 'reviewer', 'research', 'prototype-started', 'grill-started', 'visual-started', 'reader-started', 'reviewer-started', 'research-started', 'reask', 'hold', 'resume', 'done', 'reopened', 'cancelled', 'discussing', 'staged', 'readied', 'related', 'unrelated', 'followup', 'followup-of', 'filed', 'created', 'created-from', 'blocked-by', 'unblocks',
     'bumped', 'unbumped', 'merge', 'served', 'killed', 'script-ran', 'script-declined', 'tagged', 'untagged', 'reviewer-added', 'reviewer-removed', 'tag-archived', 'tag-restored', 'belled', 'unbelled',
     'blocker-removed', 'blocks-removed', 'blocked-until', 'until-cleared', 'recommend-cleared', 'recommend-dismissed']);
 });
@@ -2754,11 +2754,11 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
     const key = `w/T-${id.slice(1)}`;
     return `Triage the new task first, from what you know of the board, reading no code: ${triage(key)}. Then investigate: item notes, questions, a reply ${key}.`;
   };
-  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|researching|visual --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
+  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading|visual --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
   const cards = [asked('e1'), asked('e2')];
 
   const byBuilder = ask('e1', 1, { data: { text: 'Task e1', asked: { by: 'builder', ref: 'T-9', key: 'w/T-9' } } });
-  assert.match(waits([byBuilder], { waveItems: cards })[0][4], /a reply w\/T-1\. If it rests on a claim nobody has checked .* \(item_brief w\/T-1 --kind reviewer\), before any plan or reply that rests on it\.$/);
+  assert.match(waits([byBuilder], { waveItems: cards })[0][4], /a reply w\/T-1\. If it rests on a claim nobody has checked .* \(item_brief w\/T-1 --kind reader\), before any plan or reply that rests on it\.$/);
   assert.doesNotMatch(waits([ask('e1', 1)], { waveItems: cards })[0][4], /reviewer/);
   // An ask with no card yet waits on no one: it is unfiled, for the board server to file.
   assert.deepEqual(waits([ask('e1', 1)]), []);
@@ -3501,14 +3501,12 @@ test("an owner event's thread line, an answer's included, carries the sendId of 
   assert.deepEqual(threadOf('w/A1', { events, owner }).map((m) => m.sendId), ['s-1', 'p-1', undefined, 'a-1']);
 });
 
-test('a reviewer and a prototype queued on one card keep separate entries', () => {
-  const reviewer = queuedPlannerKey('w/A1', 'reviewer');
+test('a reader and a prototype queued on one card keep separate entries', () => {
+  const reader = queuedPlannerKey('w/A1', 'reader');
   const prototype = queuedPlannerKey('w/A1', 'prototype');
-  assert.notEqual(reviewer, prototype);
-  assert.equal(queuedPlannerCard(reviewer), 'w/A1');
+  assert.notEqual(reader, prototype);
+  assert.equal(queuedPlannerCard(reader), 'w/A1');
   assert.equal(queuedPlannerCard(prototype), 'w/A1');
-  const queued = { ...{ [reviewer]: { kind: 'reviewer' } }, [prototype]: { kind: 'prototype' } };
-  assert.deepEqual(Object.values(queued).map((q) => q.kind), ['reviewer', 'prototype']);
 });
 
 test('a card whose planner waits in the queue for a launch hold carries plannerQueued, from the server only', () => {

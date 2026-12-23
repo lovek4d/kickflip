@@ -12,7 +12,8 @@ export interface ItemBrief {
   tap?: boolean;
   skill?: string;
   ask?: { text?: string; files?: unknown[] };
-  brief?: { heading?: string; text?: string; at: string };
+  // model and skills: a reader's, as item brief --kind reader named them (skills.mjs readerRuns).
+  brief?: { heading?: string; text?: string; at: string; model?: string; skills?: string[] };
 }
 
 // The land of a card's build, which land-state.mjs alone writes: one of LAND_STATES, since when, and what that state
@@ -478,8 +479,11 @@ export interface RunRecord {
   waits?: string;
   dispatched?: string;
   requested?: string;
+  // A past reviewer's: the diff or the plan.
   target?: string;
-  // A grill, prototype or research launched past Todo, which runs beside the build (agent-kinds.mjs beside).
+  // A reader's report, a markdown file beside the run notes (thread-posts.mjs postReport).
+  report?: string;
+  // A grill or prototype launched past Todo, or a reader anywhere but on a task in Reading (agent-kinds.mjs runsBeside).
   beside?: boolean;
   task?: string;
   writes?: boolean;

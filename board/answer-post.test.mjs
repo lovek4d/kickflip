@@ -1,5 +1,6 @@
-// docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md: a research or reviewer
-// agent's written answer is its own message in the task's thread, whole and under its name, never the orchestrator's.
+// docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md: a skill's written answer,
+// and a past researcher's or reviewer's, is its own message in the task's thread, whole and under its name, never the
+// orchestrator's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,8 +8,6 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { buildBoard, threadOf } from './domain.mjs';
 import { stampEnv } from './actor.mjs';
-import { ROLES } from './mcp-tools.mjs';
-import { researchBrief, reviewerBrief, VISUAL_SHELL } from './agent-briefs.mjs';
 import { board, boardWith, home, site, write, lines } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);
@@ -26,7 +25,7 @@ function post(kind, words, ...flags) {
   return boardWith(['answer', 'post', 'audit/A1', '--file', draft(words), ...flags, '--site', 'audit'], stampEnv(role, { key: 'audit/A1', agent, label }));
 }
 
-test("a research or reviewer agent's answer is one thread message under its own name, whole at any length, with its refs", async () => {
+test("the answer of a researcher or reviewer still running from before the reader is one thread message under its own name, whole at any length, with its refs", async () => {
   const long = `# The CLI takes 80 ms\n\n${'Measured ten times. '.repeat(400)}\n\nSee {ref1}.`;
   const r = await post('research', long, '--ref', '{"type":"pr","project":"o/r","id":12}');
   assert.deepEqual([r.code, r.err], [0, '']);
@@ -37,8 +36,8 @@ test("a research or reviewer agent's answer is one thread message under its own 
   assert.deepEqual([reviewer.who, reviewer.kind, reviewer.text], ['Reviewer', 'agent-answer', 'The lock holds.']);
 });
 
-test("only a research, reviewer or skill agent posts an answer, on its own task, and it names nothing the owner can't open or read", async () => {
-  const own = /a research, reviewer or skill agent's own answer/;
+test("a grill or the orchestrator posts no answer, and one names nothing the owner can't open or read", async () => {
+  const own = /answer post is a skill's own answer/;
   assert.match((await board('answer', 'post', 'audit/A1', '--file', draft('Mine.'), '--site', 'audit')).err, own);
   assert.match((await post('grill', 'Mine.')).err, own);
   assert.match((await post('research', '  \n')).err, /--file/);
@@ -72,16 +71,4 @@ test("it counts as unread, and answers no message of the owner's", () => {
   }).items.find((i) => i.key === 'w/A1');
   assert.ok(card.othersAt.includes(said.ts));
   assert.ok(card.waits.some((w) => w.kind === 'reply'), 'the owner still waits on the orchestrator');
-});
-
-test("the research and reviewer briefs send a written answer to the thread, and a page only for what is drawn", () => {
-  const card = { route: 'shop', key: 'w/A1', ref: '#7', title: 'perf: the CLI', notes: '/n/A1.md', thread: '/t/A1.jsonl', text: undefined, worktree: undefined, repo: '/r/shop', base: 'main', brief: { heading: 'Brief', text: 'Time the CLI.' } };
-  const research = researchBrief(card);
-  const reviewer = reviewerBrief({ ...card, agent: 'reviewer-1', target: 'plan' });
-  for (const brief of [research, reviewer]) assert.ok(brief.includes('kickflip board --site shop answer post w/A1 --file <answer.md>'));
-  assert.ok(research.indexOf('answer post') < research.indexOf('visual add'));
-  assert.ok(research.includes(VISUAL_SHELL));
-  assert.match(research, /visual add w\/A1 --file <page\.html> --title/);
-  assert.doesNotMatch(research, /\.md report|report\.md/);
-  for (const role of ['planner', 'reviewer']) assert.ok(ROLES[role].includes('answer_post'), role);
 });

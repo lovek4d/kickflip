@@ -93,12 +93,14 @@ export const TOOLS = {
     },
     required: ['key'],
   }),
-  item_brief: tool('item brief', "Writes the orchestrator's brief for the task's next agent of a kind, appended to its notes as \"Brief for <kind> round N\"; the board launches that agent from it alone. A grill, prototype or research brief moves a Todo task to that phase; past Todo its agent runs beside the build and moves nothing.", {
+  item_brief: tool('item brief', "Writes the orchestrator's brief for the task's next agent of a kind, appended to its notes as \"Brief for <kind> round N\"; the board launches that agent from it alone. A grill or prototype brief moves a Todo task to that phase; past Todo its agent runs beside the build and moves nothing. A reader brief moves nothing: its agent answers a question or finds the faults in the plan or diff and posts one markdown report, as the task's work while the task is in reading, else beside it.", {
     args: ['key'],
     properties: {
       key: KEY,
-      kind: TEXT('grill, prototype, research, visual or reviewer'),
-      file: PATH('the brief\'s draft: what is settled, what is open, what the round should cover and the files that matter'),
+      kind: TEXT('grill, prototype, visual or reader'),
+      file: PATH('the brief\'s draft: what is settled, what is open, what the round should cover and the files that matter; for a reader, the job and what its report holds'),
+      model: TEXT('for a reader, sonnet or opus; opus when left out'),
+      skills: TEXT('for a reader, the skills it runs for the job, "<name>,<name>", each one of this board\'s'),
     },
     required: ['key', 'kind', 'file'],
   }),
@@ -137,7 +139,7 @@ export const TOOLS = {
     args: ['key'],
     properties: {
       key: KEY,
-      phase: TEXT('a Todo task\'s phase: ready, discussing (which reads backlog until the owner writes on it), grilling, prototyping or researching; never staging'),
+      phase: TEXT('a Todo task\'s phase: ready, discussing (which reads backlog until the owner writes on it), grilling, prototyping or reading; never staging'),
       title: TEXT('renames the task'),
       done: FLAG('mark it Done while the Close switch is on: takes text, and nothing else but ref'),
       text: TEXT('with done, its closing line; with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
@@ -186,7 +188,7 @@ export const TOOLS = {
       title: TEXT('its title, Conventional'),
       notes: TEXT('its triage notes, in place of notes-from'),
       'notes-from': PATH('a draft of its triage notes, outside the board\'s data'),
-      phase: TEXT('discussing, grilling, prototyping or researching (staging only for a split while Auto start is on); never ready'),
+      phase: TEXT('discussing, grilling, prototyping or reading (staging only for a split while Auto start is on); never ready'),
       text: TEXT('with phase discussing, its first thread line, required; with from-ask, the item\'s first line'),
       implement: FLAG('with phase discussing and text: the first message is the Start ask'),
       relate: TEXT('tasks it touches, "<id>,<file>/<id>"'),
@@ -203,7 +205,7 @@ export const TOOLS = {
       tag: LIST('live tags to put on it, as item_triage; not with ask'),
       'from-ask': TEXT('the ask event it is filed from, with text and phase'),
       ask: TEXT('a request the builder or planner of parent made, in plain text; refuses title, notes and phase'),
-      request: TEXT('with ask: grill, prototype, visual or reviewer, the agent whose brief it owes'),
+      request: TEXT('with ask: grill, prototype, visual or reader, the agent whose brief it owes'),
       by: TEXT('with ask, required: builder or planner, who asked'),
       'reply-on': TEXT('your reply to the owner, written first on a linked card that waits on one'),
       ref: REF,
@@ -225,7 +227,7 @@ export const TOOLS = {
     properties: {
       key: KEY,
       title: TEXT('its title, Conventional'),
-      phase: TEXT('discussing, grilling, prototyping, researching or visual'),
+      phase: TEXT('discussing, grilling, prototyping, reading or visual'),
       summary: TEXT('a summary line'),
       relate: TEXT('tasks it touches, "<id>,<file>/<id>"'),
       parent: TEXT('the task it came from, <file>/<id>'),
@@ -562,9 +564,10 @@ export const TOOLS = {
 const CHECK_IN = ['builder_start', 'builder_progress', 'builder_notes', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
 export const ROLES = {
   builder: [...CHECK_IN, 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test'],
-  planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_show', 'prototype_list', 'visual_add', 'answer_post'],
+  planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_show', 'prototype_list', 'visual_add'],
   visual: [...CHECK_IN, 'visual_add'],
-  reviewer: [...CHECK_IN, 'answer_post', 'reviewer_post'],
+  // The board's own reader agent (agent-kinds.mjs READER); reader below is a session's.
+  reading: [...CHECK_IN, 'visual_add', 'report_post'],
   // The owner's skill (skill-brief.mjs), whose record is open from its launch.
   skill: ['item_thread', 'question_add', 'answer_post', 'builder_done'],
   // A session the board never launched, through the hub's endpoint (hub/mcp-hub.mjs): reads alone.

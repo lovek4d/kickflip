@@ -315,7 +315,7 @@ test("the owner's Review or Research, from a task, a question or a New task, is 
   const bodies = [
     { kind: 'review-request', key: 't/RV1' }, { kind: 'research-request', key: 't/RV1', text: 'How slow is it?' },
     { kind: 'review-request', key: 't/RV1', question: 'audit', note: '', choice: null },
-    { kind: 'ask', text: 'Check the plan', request: 'reviewer' }, { kind: 'ask', text: 'How slow is it?', request: 'research' },
+    ...['reader', 'reviewer', 'research'].map((request) => ({ kind: 'ask', text: 'How slow is it?', request })),
   ];
   for (const body of bodies) {
     const refused = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

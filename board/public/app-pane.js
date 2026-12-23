@@ -71,7 +71,7 @@ BoardView.part((B) => {
   const closedToday = (it) => doneToday(it) && !landedToday(it);
   const box = (id) => BoardUI.FILTER_BOXES.find((b) => b.id === id).matches;
   // The Todo tally's discussing count: not a filter box.
-  const discussing = (it) => it.lane === 'todo' && ['new', 'discussing', 'grilling', 'prototyping', 'researching'].includes(it.phase);
+  const discussing = (it) => it.lane === 'todo' && ['new', 'discussing', 'grilling', 'prototyping', 'reading'].includes(it.phase);
   const tally = (pairs) => pairs.filter(([n]) => n).map(([n, words]) => `${n} ${words}`).join(' · ');
   function breakdown(laneId, cards) {
     const n = (match) => cards.filter(match).length;

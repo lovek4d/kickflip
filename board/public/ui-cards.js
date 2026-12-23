@@ -285,7 +285,7 @@
   // In Progress shows its phase only as its progress bar, and In Review only draft: its reviewer chips and
   // Next line say what else it waits on. A card's block follows it.
   const PHASE_LOOK = {
-    new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
+    new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], reading: ['reading', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
     draft: ['draft', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };
@@ -293,7 +293,7 @@
   // several ready gives its place (pull-queue.mjs).
   function phaseWord({ kind, lane, phase, ask, queuePlace: at }, links) {
     const look = PHASE_LOOK[phase];
-    if (kind !== 'work' || lane === 'progress' || !look) return '';
+    if (kind !== 'work' || lane === 'progress' || !look || !PHASES[lane].includes(phase)) return '';
     const [word, tone] = look;
     const from = phase === 'triaging' && ask ? `${SEP}<span class="card-from">From ${ask.from ? esc(ask.from.words) : linkText(ask.by, links)}</span>` : '';
     return `<span class="card-phase ph-${tone}">${word}${at?.of > 1 ? ` ${at.n}/${at.of}` : ''}</span>${from}`;
@@ -515,9 +515,8 @@
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
       : it.working ? orchestratorStatus(it, links)
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
-    // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row and a
-    // skill's blue one, under the status line always.
-    const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${countedText('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since, links)}</div>` : '';
+    // The blue rows of a reader and a skill running beside the work, under the status line always.
+    const reader = it.reader ? `<div class="line3 sub agent planner">${countedText('', 'Reader · reading', it.reader.since, links)}</div>` : '';
     const skill = it.skillRun ? `<div class="line3 sub agent planner">${countedText('', `Running /${it.skillRun.skill}`, it.skillRun.since, links)}</div>` : '';
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
@@ -526,7 +525,7 @@
       : `<div class="line3 sub check">${linkText(`Checks: ${ownerCheck.words}`, links)}</div>`;
     const tags = tagChips(it);
     return `${cardActions(it, links)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${markHtml(refText(it.title, links), words)}</div>
-      ${status}${releaseLine(it.release, links)}${reviewer}${skill}${check}${eta}
+      ${status}${releaseLine(it.release, links)}${reader}${skill}${check}${eta}
       ${chips ? `<div class="line2 meta">${chips}</div>` : ''}
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links)}`;
   }

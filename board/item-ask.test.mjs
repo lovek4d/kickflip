@@ -40,7 +40,7 @@ test('item add --ask --request files an ask whose card owes that brief, and --re
   assert.deepEqual([event.data.request, event.data.asked.by], ['grill', 'planner']);
   const card = items().find((it) => it.from_ask === event.id);
   assert.deepEqual([card.phase, card.briefs.map((b) => [b.kind, b.ask, b.tap])], ['triaging', [['grill', { text: 'Settle the header' }, true]]]);
-  assert.match((await ask('--ask', 'x', '--by', 'planner', '--parent', 'A1', '--request', 'build')).err, /--request takes grill, prototype, visual, reviewer/);
+  assert.match((await ask('--ask', 'x', '--by', 'planner', '--parent', 'A1', '--request', 'build')).err, /--request takes grill, prototype, visual, reader/);
   assert.match((await board('item', 'add', 'audit/R1', '--site', 'audit', '--relate', 'A1', '--title', 'feat: x', '--phase', 'grilling', '--notes', 'n', '--request', 'grill')).err, /--request names the agent an ask is for, with --ask/);
   assert.equal(asks().length, 1);
 });

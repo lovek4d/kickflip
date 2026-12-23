@@ -135,7 +135,7 @@ test('kickflip handoff files the objective as a New ask on the named board, with
   assert.equal(cli('handoff', 'desk', '--text', 'Settle it', '--request', 'grill').status, 0);
   assert.equal(eventLog(path.join(web, 'sites', 'desk')).at(-1).data.request, 'grill');
   const wrong = cli('handoff', 'desk', '--text', 'x', '--request', 'build');
-  assert.deepEqual([wrong.status, /--request takes grill, prototype, visual, reviewer/.test(wrong.stderr)], [2, true]);
+  assert.deepEqual([wrong.status, /--request takes grill, prototype, visual, reader/.test(wrong.stderr)], [2, true]);
 });
 
 test('kickflip handoff with no board hands the objective to the running hub, which routes it at once', async (t) => {

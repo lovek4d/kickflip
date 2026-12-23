@@ -18,7 +18,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       grill) so the record is open at launch and the task reads starting; the agent's own builder start takes it up.
       On a record the tap or pull opened it changes nothing, printing "already open"; it refuses as a start
       does. --agent <other name> refuses while the tap's main record is open and not taken
-      up. On a Todo task, every start but a planner's, a reviewer's or a read-only helper's refuses until the task reads
+      up. On a Todo task, every start but a planner's or a read-only helper's refuses until the task reads
       ready, which follows the owner's Start or Reply, saying what to run instead. A build's start clears the task's Next. A build (--kind build, claude or codex) on a task not done and not
       In Progress moves it to In Progress first, refusing what item set's build start refuses; Prints "ref: <ref>",
       the task's label, which commits name in a "Refs: <ref>" trailer. Resolves the task's answered questions, noting
@@ -142,7 +142,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       "<at> <call> by <who acted>: <result>. <reason>". The hub's own: kickflip audit
   agent launch <file>/<id> --name <n> --task <t> [--writes] [--model <opus|sonnet>]
       any session's helper on an open task, an agent the board server launches headless with the task as its brief,
-      under its own name (lowercase, "-", not main, visual-… or reviewer-…), its record <id>@<name> requested until
+      under its own name (lowercase, "-", not main, visual-… or reader-…), its record <id>@<name> requested until
       then. It launches at once, on its task's slot; one with --writes works in its own worktree, branch
       <id>-<name> from the task's, so it needs the task's worktree. --model else builder pick's Claude model. Its
       lines carry its name. Launch board work and code writers this way; an Agent-tool subagent shares your folder,

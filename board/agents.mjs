@@ -191,9 +191,9 @@ function sessionOf(child, log, offset, session, wait) {
 
 // Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), unless it is a builder and
 // Hub settings' Builders priority is Normal, detached in cwd, in its kind's env (no launching session's CLAUDE_*), its
-// output going to log as it runs. builder is false for a planner or reviewer, which stays at background priority.
-// role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual, reviewer
-// or skill; none, the CLI alone. A Codex agent keeps the CLI. system, with a role, is more words for a Claude agent's
+// output going to log as it runs. builder is false for a planner or reader, which stays at background priority.
+// role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual, reading
+// (a reader's) or skill; none, the CLI alone. A Codex agent keeps the CLI. system, with a role, is more words for a Claude agent's
 // system prompt, and deny the tools it launches without.
 // model is Claude's (opus | sonnet); resume a Claude session id to carry
 // on; site is the board's site folder. bin overrides the kind's binary. sessionWait is how many ms to wait for the session

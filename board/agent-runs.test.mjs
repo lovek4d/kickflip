@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { buildBoard, orchestratorWaits, threadOf, RUN_WAITS_FROM } from './domain.mjs';
 import { REVIEWER } from './agent-kinds.mjs';
-import { builderBrief, plannerBrief, researchBrief, reviewerBrief, visualBrief, helperBrief } from './agent-briefs.mjs';
+import { builderBrief, plannerBrief, readerBrief, visualBrief, helperBrief } from './agent-briefs.mjs';
 import { readRun } from './run-read.mjs';
 import { subagentCounts } from './snapshot.mjs';
 import { board, at as homeAt, home, site, write, read, wave } from './board-fixture.mjs';
@@ -48,12 +48,13 @@ test("a finished planner run waits on the orchestrator from its end until it ans
   assert.ok(waits({ items: [card()], agents, events: [said({ md: 'Earlier.', at: at(7) })] }).some((w) => w[1] === 'run'), 'a reply from before its end');
 });
 
-test("a finished reviewer's run wait says to fold its findings into the notes; a builder's run has its own calls and land waits instead", () => {
-  const [wait] = waits({ items: [card()], agents: { A1: { 'reviewer-1': reviewer() } } });
+test("a finished reader's run wait says to read its report and act on it; a builder's run has its own calls and land waits instead", () => {
+  const reader = { kind: 'reader', model: 'sonnet', started: at(4), done: at(8), beside: true, report: 'w__A1-1.report.md' };
+  const [wait] = waits({ items: [card()], agents: { A1: { 'reader-1': reader } } });
   assert.deepEqual(wait.slice(0, 3), ['w/A1', 'run', at(8)]);
-  assert.match(wait[3], /^A1's reviewer posted its findings: fold them into the notes, then reply w\/A1\./);
+  assert.match(wait[3], /^Read the Claude Sonnet reader's report, data\/run-notes\/w__A1-1\.report\.md: fold what matters into the notes/);
   assert.ok(!waits({ items: [card({ lane: 'progress' })], agents: { A1: { main: { kind: 'claude', model: 'opus', started: at(4), done: at(8) } } } }).some((w) => w[1] === 'run'));
-  assert.deepEqual(waits({ items: [card({ lane: 'done', closed_at: at(9) })], agents: { A1: { 'reviewer-1': reviewer() } } }), [], 'a Done card');
+  assert.deepEqual(waits({ items: [card({ lane: 'done', closed_at: at(9) })], agents: { A1: { 'reader-1': reader } } }), [], 'a Done card');
 });
 
 test("the thread marks a finished planner run waiting until the orchestrator answers it and folds a reviewer's findings into its run", () => {
@@ -366,11 +367,11 @@ test("a build's row reads the activity of the lander that lands it after its own
 });
 
 test('every agent brief but the lander and the rebase run keeps a notes log with builder notes', () => {
-  const card = { route: 'r', key: 'r/T-1', ref: 'T-1', title: 'feat: one', notes: '/n.md', thread: '/t.jsonl', repo: '/repo', worktree: '/wt', base: 'main', agent: 'a1', brief: { heading: 'Brief for round 1', text: 'Look at it' } };
+  const card = { route: 'r', key: 'r/T-1', ref: 'T-1', title: 'feat: one', notes: '/n.md', thread: '/t.jsonl', repo: '/repo', worktree: '/wt', base: 'main', agent: 'a1', brief: { heading: 'Brief for round 1', text: 'Look at it' }, text: '' };
   const briefs = {
-    builder: builderBrief(card), grill: plannerBrief({ ...card, kind: 'grill' }), research: researchBrief(card), visual: visualBrief(card),
-    reviewer: reviewerBrief({ ...card, target: 'diff' }), helper: helperBrief({ ...card, task: 'Measure', writes: false, cwd: '/repo' }),
+    builder: builderBrief(card), grill: plannerBrief({ ...card, kind: 'grill' }), visual: visualBrief(card),
+    reader: readerBrief(card), helper: helperBrief({ ...card, task: 'Measure', writes: false, cwd: '/repo' }),
   };
   for (const [kind, brief] of Object.entries(briefs)) assert.match(brief, /builder notes r\/T-1 (--agent a1 )?--file <notes\.md>/, kind);
-  assert.match(briefs.reviewer, /builder notes r\/T-1 --agent a1 --file/);
+  assert.match(briefs.reader,/builder notes r\/T-1 --agent a1 --file/);
 });

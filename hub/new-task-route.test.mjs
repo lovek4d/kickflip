@@ -25,12 +25,12 @@ test("the hub page's upload stores a file on the hub, and its route call queues 
   assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'plan it', request: 'grill' }))).status, 202);
   assert.deepEqual(queue()[1].fields, { request: 'grill' });
   // docs/adr/2026-12-22-1135-only-grill-prototype-and-visual-are-the-owners-buttons.md: the page's New task takes its
-  // buttons' requests alone, while a session's handoff may still name the orchestrator's two.
-  for (const request of ['reviewer', 'research']) {
+  // buttons' requests alone, while a session's handoff may still name the orchestrator's own.
+  for (const request of ['reader', 'reviewer', 'research']) {
     assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'check it', request }))).status, 400, request);
   }
-  assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'check it', request: 'reviewer', handoff: 'me' }))).status, 202);
-  assert.deepEqual(queue()[2].fields, { request: 'reviewer' });
+  assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'check it', request: 'reader', handoff: 'me' }))).status, 202);
+  assert.deepEqual(queue()[2].fields, { request: 'reader' });
   assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'x', request: 'nope' }))).status, 400);
   assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: '  ' }))).status, 400);
   assert.equal((await post(hub, '/_hub/route', '{}', { 'content-type': 'text/plain' })).status, 403);

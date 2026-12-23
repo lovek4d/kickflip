@@ -218,7 +218,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   let left = false;
   if (phase !== undefined) {
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
-    // planner's phase (grilling, prototyping, researching), or sorted into one from New, the card owes the orchestrator's
+    // planner's phase (grilling, prototyping, reading), or sorted into one from New, the card owes the orchestrator's
     // brief for its round, which the planner launches from.
     if (PLANNED.includes(phase) && item.phase !== phase) owe(item, plannerOfPhase(phase));
     left = leaveNew(item);

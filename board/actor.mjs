@@ -10,14 +10,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { BoardError } from './checks.mjs';
 
-export const ROLES = ['owner', 'orchestrator', 'builder', 'planner', 'visual', 'reviewer', 'skill', 'board', 'hub', 'external'];
+export const ROLES = ['owner', 'orchestrator', 'builder', 'planner', 'visual', 'reading', 'reviewer', 'skill', 'board', 'hub', 'external'];
 export const OWNER = { role: 'owner' };
 export const ORCHESTRATOR = { role: 'orchestrator' };
 export const BOARD = { role: 'board' };
 export const HUB = { role: 'hub' };
 export const EXTERNAL = { role: 'external' };
-// The roles a launched agent runs as: its MCP tools' role (mcp-tools.mjs ROLES) but the orchestrator's.
-const AGENT_ROLES = ['builder', 'planner', 'visual', 'reviewer', 'skill'];
+// The roles a launched agent runs as: its MCP tools' role (mcp-tools.mjs ROLES) but the orchestrator's, and
+// reviewer, a past kind's still running when its board updated.
+const AGENT_ROLES = ['builder', 'planner', 'visual', 'reading', 'reviewer', 'skill'];
 
 const scope = new AsyncLocalStorage();
 let processActor = BOARD;

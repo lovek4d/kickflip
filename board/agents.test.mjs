@@ -187,7 +187,7 @@ test("launchAgent with a run gives claude one --settings: the PermissionDenied h
     assert.deepEqual(builder.hooks, guardedHookSettings(site, 'w/A1', 'main', real).hooks);
     assert.equal(builder.env, undefined, "none of an orchestrator session's command limits");
     assert.deepEqual(builder.permissions, { allow: [`Edit(/${real}/**)`, `Read(/${real}/**)`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] });
-    for (const [role, agent] of [['builder', 'fix'], ['planner', 'main'], ['reviewer', 'main'], ['visual', 'main']]) {
+    for (const [role, agent] of [['builder', 'fix'], ['planner', 'main'], ['reading', 'main'], ['visual', 'main']]) {
       const settings = await settingsOf(role, agent);
       assert.deepEqual(settings, denialHookSettings(site, 'w/A1', agent), `a ${role} run as ${agent} is left to auto mode`);
     }

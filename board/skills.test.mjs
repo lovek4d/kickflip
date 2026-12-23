@@ -59,7 +59,7 @@ test('a skill run is a planner beside the work: it writes no code, starts no car
   const card = (key, more) => ({ key, kind: 'work', lane: 'progress', agents: [], briefs: [due], ...more });
   const running = (kind) => ({ kind, started: at(3), done: null });
   assert.deepEqual(briefsDue([
-    card('w/S1', { agents: [running('claude'), running('reviewer')] }),
+    card('w/S1', { agents: [running('claude'), running('reader')] }),
     card('w/S2', { lane: 'todo', storedPhase: 'staging' }),
     card('w/S3', { lane: 'todo', storedPhase: 'ready' }),
     card('w/S4', { agents: [running(SKILL)] }),

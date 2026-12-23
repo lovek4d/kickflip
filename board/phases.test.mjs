@@ -16,7 +16,7 @@ const moveLines = (id) => auditThread(id).filter((m) => m.kind === 'move').map((
 // builder's tests are part of building, and the land's run is part of landing.
 test("each lane's phases, in order: Todo's, the four build steps, In Review's and Done's", async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(PHASES)), {
-    todo: ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready'],
+    todo: ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'reading', 'staging', 'ready'],
     progress: ['reading', 'building', 'checking', 'landing'],
     review: ['draft', 'reviewers', 'merge'],
     done: ['merged', 'closed'],
@@ -215,7 +215,7 @@ test('each phase tone takes its colour from shared/colors.css', async () => {
 
 // docs/adr/2026-11-17-0400-a-card-outside-in-progress-never-keeps-a-build-step-phase.md
 test('a card outside In Progress draws no word for a build step phase, and every phase the server sends for one has a word, but a review waiting on reviewers or a merge', () => {
-  for (const lane of ['todo', 'review', 'done']) for (const phase of PHASES.progress) assert.deepEqual(phaseWord(card({ lane, phase })), [], `${lane} ${phase}`);
+  for (const lane of ['todo', 'review', 'done']) for (const phase of PHASES.progress.filter((step) => !PHASES[lane].includes(step))) assert.deepEqual(phaseWord(card({ lane, phase })), [], `${lane} ${phase}`);
   for (const lane of ['todo', 'review', 'done']) for (const phase of PHASES[lane]) assert.equal(phaseWord(card({ lane, phase })).length, ['reviewers', 'merge'].includes(phase) ? 0 : 1, `${lane} ${phase}`);
 });
 

@@ -58,7 +58,6 @@ const CARDS = {
   'a refusal': { refusal: SAYS, refusedAt: AT },
   'a stopped land': { landStopped: { words: SAYS, at: AT } },
   'the orchestrator at work': { working: true, workingWord: SAYS, workingSince: AT },
-  'a running reviewer': { reviewer: { target: SAYS, since: AT } },
   'a failed release': { release: { state: 'failed', version: '1.2.0', failure: SAYS, since: AT } },
 };
 for (const [place, over] of Object.entries(CARDS)) {
@@ -157,7 +156,8 @@ const THREAD = {
   'a denial': say({ kind: 'status', fault: true, detail: 'rm' }),
   'an agent line': say({ kind: 'agent' }),
   "a builder's judgment calls": say({ kind: 'calls', calls: [SAYS], verified: { at: AT, note: SAYS } }),
-  "a reviewer's findings": say({ kind: 'reviewer', findings: [{ severity: 'high', text: SAYS }] }),
+  "a reader's report": say({ kind: 'report', link: 'notes.html?run=r1&report=1' }),
+  "a past reviewer's findings": say({ kind: 'reviewer', findings: [{ severity: 'high', text: SAYS }] }),
   'who acted on a line': say({ kind: 'move', text: 'Moved to Todo', actedBy: 'T-1, w/T-3 and T-9 lander' }),
 };
 for (const [place, line] of Object.entries(THREAD)) {
