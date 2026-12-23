@@ -616,17 +616,17 @@ test('half a line written wakes nobody and moves no cursor, and the rest of it w
 test("only the watched logs' own files are heard: neither the watcher's record nor its cursor, and a folder that can't be watched is no error", async (t) => {
   const dir = tempDir('hear-logs-');
   const names = [];
-  let heard;
-  const both = new Promise((resolve) => { heard = resolve; });
-  const close = logChanges([path.join(dir, 'events.jsonl'), path.join(dir, 'waits-history.jsonl')], (name) => {
-    names.push(name);
-    if (names.includes('events-2026-12-22.jsonl') && names.includes('waits-history-2026-12-22.jsonl')) heard();
-  });
+  const logs = ['events-2026-12-22.jsonl', 'waits-history-2026-12-22.jsonl'];
+  const close = logChanges([path.join(dir, 'events.jsonl'), path.join(dir, 'waits-history.jsonl')], (name) => names.push(name));
   t.after(close);
   assert.deepEqual(names, [undefined], 'it starts with a look, for what is already written');
-  for (const name of ['watcher.json', '.watch-cursor-s1.json', 'events-2026-12-22.jsonl', 'waits-history-2026-12-22.jsonl']) write(path.join(dir, name), '{}\n');
-  await both;
-  assert.deepEqual([...new Set(names.slice(1))].sort(), ['events-2026-12-22.jsonl', 'waits-history-2026-12-22.jsonl']);
+  // macOS may never report a write made as listening starts, so it writes again until both logs are heard. Awaiting each
+  // write lets the reports in; the count of rounds ends a run that never hears one.
+  for (let round = 0; round < 10000 && !logs.every((name) => names.includes(name)); round++) {
+    for (const name of ['watcher.json', '.watch-cursor-s1.json', ...logs]) await fs.promises.writeFile(path.join(dir, name), '{}\n');
+  }
+  for (const name of logs) assert.ok(names.includes(name), `${name} is heard`);
+  assert.deepEqual([...new Set(names.slice(1))].sort(), logs);
   logChanges([path.join(dir, 'gone', 'events.jsonl')], () => {})();
 });
 
