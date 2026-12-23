@@ -404,6 +404,7 @@ import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
+import { boardSteps } from './board-steps.mjs';
 import { pastLimitWaits } from './test-limits.mjs';
 import { keepOwnerWaits } from './owner-waits.mjs';
 import { pageHeaders, touchIcon } from './page-headers.mjs';
@@ -1607,13 +1608,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-  // data/orchestrator-waits.json {waits: [{key, ref, title, kind, since, step, tone, picked, next, bumped, link?}], againAt, day}: the cards idle on
-  // the orchestrator (wait-order.mjs), in working order, then an unanswered triage, the events no task
-  // holds (domain.mjs eventWaits) and other boards' questions, which bin/wait-events.mjs prints on every wake. Each
-  // check appends at most one orchestrator-waits {opened: [{key, ref, title, kind, since, picked}], again: [{key, ref,
-  // kind, since, next}]} event once the file is written, waitsStep's waking and again (wait-step.mjs), and at most one
-  // record-only waits-history {opened, cleared}, its quiet and cleared, for board.mjs waits history. Each owner's-last-word wait that ends appends a line to
-  // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one per local day (shared/retention.mjs). Checked on every board change and each minute; one asked for while one runs follows it.
+  // data/orchestrator-waits.json {waits, againAt, day}: the cards idle on the orchestrator (wait-order.mjs) in working
+  // order, the launches the board is due to make (board-steps.mjs), an unanswered triage, the events no task holds
+  // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. A check appends at
+  // most one orchestrator-waits {opened, again} event once the file is written (waitsStep's waking and again), and one
+  // record-only waits-history {opened, cleared} for board.mjs waits history. Each ended owner's-last-word wait appends
+  // a line to data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds, shared/retention.mjs). Checked on every board
+  // change and each minute; one asked for while one runs follows it.
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
     const file = path.join(data, 'orchestrator-waits.json');
@@ -1629,8 +1630,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage; one with a from goes with the outside messages.
     const unhandled = eventWaits(log, { incoming:await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
-    const cardWaits = orchestratorWaits(built, { pastLimit: pastLimitWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const gate = readUsageGate({ dir: here });
+    const ordered = orchestratorWaits(built, { pastLimit: pastLimitWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
+    const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
     const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled.filter((w) => !w.from), ...questions];
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null);

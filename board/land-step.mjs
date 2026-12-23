@@ -55,7 +55,8 @@ export const LAND_HOLDS = {
 export function shownLand(land, from) {
   const { relaunched: _, fresh: __, ...step } = STEPS.includes(land.state) ? landStep({ ...from, land }) : { step: 'none' };
   const hold = Object.hasOwn(LAND_HOLDS, step.step) && !(land.check && step.step === 'running') ? step : null;
-  const shown = { ...land, hold };
+  // free: the board could take the step now (board-steps.mjs times it).
+  const shown = { ...land, hold, ...(step.step === 'launch' && { free: true }) };
   if (!from.rests && land.state !== 'failed') return { land: shown, landLine: null };
   const own = !hold || (land.state === 'unpushed' && hold.step !== 'running');
   const row = own ? LAND_STATES[land.state] : LAND_HOLDS[hold.step];

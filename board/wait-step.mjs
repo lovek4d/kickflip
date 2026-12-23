@@ -34,6 +34,19 @@ export function waitTone(wait, now) {
   const age = now - Date.parse(owed);
   return age >= RED_AFTER ? 'red' : age >= REWAKE_AFTER ? 'orange' : 'grey';
 }
+// [A step the board doesn't take in 15 minutes is the orchestrator's](../docs/adr/2026-12-23-1900-a-step-the-board-doesnt-take-in-15-minutes-is-the-orchestrators.md)
+// Wait w as this check times it. One on a step the board could take now (board-steps.mjs free, its Next once owed) keeps
+// since when in the stored list (freeSince, was's), and is owed REWAKE_AFTER after that, a pickup from before then being
+// none of this wait's.
+function timed(w, was, now) {
+  if (!w.free) return w;
+  const { free, ...wait } = w;
+  const freeSince = was?.freeSince ?? now.toISOString();
+  const due = Date.parse(freeSince) + REWAKE_AFTER;
+  if (now.getTime() < due) return { ...wait, owed: null, freeSince };
+  const owed = new Date(due).toISOString();
+  return { ...wait, owed, picked: wait.picked >= owed ? wait.picked : null, next: free, freeSince };
+}
 // One check of the cards idle on the orchestrator, for the stored list (data/orchestrator-waits.json) and the current
 // waits (orchestratorWaits) at now: each entry carries bumped, its last wake. A wait opens when
 // its key, kind and since are new, and one that joined in another's hands opens again as it becomes owed. It wakes the
@@ -60,9 +73,10 @@ export function waitsStep(previous, current, now, lastAgain = null) {
   const again = [];
   let sharedWoke = false;
   const clockOpen = !lastAgain || now - Date.parse(lastAgain) >= REWAKE_AFTER;
-  const waits = current.map((w) => {
+  const waits = current.map((seen) => {
+    const was = previous.find((p) => same(p, seen));
+    const w = timed(seen, was, now);
     const { step, wakes } = waitKind(w.kind);
-    const was = previous.find((p) => same(p, w));
     if (!was || (!isOwed(was) && isOwed(w))) {
       (isOwed(w) && !w.picked && wakes === 'at once' ? waking : quiet).push(entry(w));
       return { ...w, step, tone: waitTone(w, now), bumped: at };

@@ -32,6 +32,7 @@ export const WAIT_KINDS = {
   calls: { step: "verify the builder's calls", wakes: 'at once' },
   checking: { step: 'land the checked build', wakes: 'at once' },
   'land-fix': { step: "restart its land's fix", wakes: 'at once' },
+  launch: { step: "start what the board hasn't", wakes: 'at once' },
   'pr-comment': { step: 'answer the PR comment', wakes: 'at once' },
   'passed-over': { step: 'find out why the pull skips it', wakes: 'at once' },
   summary: { step: "write the bell's summary", wakes: 'at once' },
