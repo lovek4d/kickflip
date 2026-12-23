@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { board, site, read, lines } from './board-fixture.mjs';
-import { BRIEF_LINE_LIMIT } from './hub-lines.mjs';
 
 const audit = (...p) => site('audit', ...p);
 const auditEvents = (...events) => fs.appendFileSync(audit('data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
@@ -42,7 +41,7 @@ test("the owner's message stages the task, with a line carrying its words and a 
   const t = item(key);
   assert.deepEqual([t.phase, t.lane ?? 'todo', t.waits_on_owner], ['staging', 'todo', undefined]);
   const [words, staged] = threadLines(key).filter((m) => m.line === 'implement-words' || m.command === 'staged');
-  assert.equal(words.text, 'Start on your words: “Looks right. Go ahead and implement it.”');
+  assert.equal(words.text, 'Start on your words: “Looks right.\nGo ahead and  implement it.”');
   assert.equal(staged.ts, t.staged_at, 'Marked as staged stays the newest, at the moment it staged');
   const record = threadLines(key).find((m) => m.call === 'implement-override');
   assert.deepEqual([record.result, record.inputs], ['staged', { message: id, words: 'Looks right.\nGo ahead and  implement it.' }]);
@@ -91,7 +90,7 @@ test('the owner\'s own message from outside, with no sender named, counts', asyn
   assert.equal((await implement(key, said(key, 'ok, build it', { slack: { link: 'https://example.com/m' } }))).code, 0);
 });
 
-test('a blocked task stages and keeps its block, and a long message is cut in the line but kept whole in the record', async () => {
+test('a blocked task stages and keeps its block, and a long message is whole in the line and in the record', async () => {
   const { key } = await task();
   const words = `build it once the other one lands, ${'and keep the footer short '.repeat(6).trim()}`;
   const id = said(key, words);
@@ -99,7 +98,7 @@ test('a blocked task stages and keeps its block, and a long message is cut in th
   assert.equal((await implement(key, id)).code, 0);
   assert.deepEqual([item(key).phase, item(key).blocked_until], ['staging', 'the other one lands']);
   const line = threadLines(key).find((m) => m.line === 'implement-words');
-  assert.ok(line.text.length <= BRIEF_LINE_LIMIT, line.text);
+  assert.equal(line.text, `Start on your words: “${words}”`);
   assert.equal(threadLines(key).find((m) => m.call === 'implement-override').inputs.words, words);
 });
 

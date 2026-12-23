@@ -23,7 +23,7 @@ import vm from 'node:vm';
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
+import { HUB, WAIT_LINES, asDrawn, faultOf, hubLineOf, hubText, oneLineOf, timeWords, timedUntil, waitsOver } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
 import { actorWord } from './actor.mjs';
@@ -335,7 +335,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A hold is no refusal
   // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-  const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !newest.hold ? newest.text : null;
+  const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !newest.hold ? oneLineOf(newest) : null;
   const refusedAt = refusal ? newest.ts : null;
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
@@ -1275,7 +1275,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, VISUAL, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, VISUAL, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, for "by"; a line
       // older than the field has none.

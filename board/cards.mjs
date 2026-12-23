@@ -35,7 +35,7 @@ import { inProgress } from './land-records.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
-import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptInputs, saysSame, detailOf, timeWords } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
@@ -329,7 +329,7 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(hold ? { hold } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...keptDetail(kind, inputs), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(hold ? { hold } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
   return { line };
 }

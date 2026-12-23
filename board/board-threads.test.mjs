@@ -30,7 +30,7 @@ test("install posts only the route and key to the hub once it names the owner's 
     assert.deepEqual(seen, []);
     assert.deepEqual(await run(), { code: 0, out: 'started\n', err: '' });
     assert.deepEqual(seen, [['POST', '/_hub/build', { route: 'orch', key: 'w/A1' }]]);
-    assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ line, text }) => [line, text]), [['run-words', 'Running on your words: “Please build A1 so I can try it”']]);
+    assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ line, text }) => [line, text]), [['run-words', 'Running on your words: “Please build A1 so I can\n try it”']], 'the owner\'s words stay whole, line break and all');
     refuse = true;
     assert.deepEqual(await run(), { code: 1, out: '', err: 'An install build is already running for this task.\n' });
   } finally { await new Promise((resolve) => { hub.closeAllConnections(); hub.close(resolve); }); }

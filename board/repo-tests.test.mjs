@@ -52,6 +52,15 @@ test("a repo's executable .kickflip/test runs whole in the worktree, handed the 
   assert.equal(reported.at(-1).failed, 0);
 });
 
+// [A status line shows its full text](../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)
+test("a run's result line says the script's last line whole at any length", async (t) => {
+  const last = `12 tests passed ${'in one more suite '.repeat(170)}END`;
+  const repo = repoWith(home(t), 'app', { '.kickflip/test*': `#!/bin/sh\necho "${last}"\n` });
+  const { said: reported, report } = lines();
+  await passTests(repo, { say: () => {}, runTests: repoRun({ base: 'main', say: () => {} }), outcome: 'nothing landed', report });
+  assert.ok(reported.at(-1).text.endsWith(`: ${last}`), reported.at(-1).text);
+});
+
 test('a run with no base, the nightly suite, hands the test script no argument, so it runs everything', async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\necho "[$#]" > ran\n' });
@@ -160,13 +169,4 @@ test('the node run skips tests inside .repos and node_modules at every depth', a
   });
   const r = await repoRun({})(repo);
   assert.deepEqual([r.ok, r.pass], [true, 1]);
-});
-
-test("a long last line is clipped to fit the card's line", async (t) => {
-  const dir = home(t);
-  const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\necho "${'x'.repeat(200)}"\n` });
-  const { said: reported, report } = lines();
-  await repoRun({ base: 'main', say: () => {} })(repo, { report });
-  assert.ok(reported.at(-1).text.length <= 80, reported.at(-1).text);
-  assert.match(reported.at(-1).text, /x…$/);
 });

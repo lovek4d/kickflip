@@ -1,7 +1,9 @@
 // docs/adr/2026-11-30-1500-a-very-long-message-clamps-with-show-more.md
 // The real board scripts and stylesheet in headless Chrome, at phone and desktop widths: a New strip message clamps at 8
-// lines, a thread message at 16 and a long status line at 4, each with a Show more that shows the whole message, Show
-// less clamping it back; a message that fits shows none, and a thread drawn while hidden gets its Show more once shown.
+// lines and a thread message at 16, each with a Show more that shows the whole message, Show less clamping it back; a
+// message that fits shows none, and a thread drawn while hidden gets its Show more once shown. A status line never clamps
+// (docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md): a long one, a long path in it too, wraps in the page's
+// width, its line breaks kept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -34,7 +36,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
   BoardUI.setHTML(document.querySelector('#strip'), BoardUI.newStrip([ask('long', lines(20)), ask('short', lines(3))]));
   BoardUI.setHTML(document.querySelector('#thread'), BoardUI.threadMessages([msg(lines(30), 'long'), msg(lines(3), 'short'), msg(paras, 'paras')]));
   const status = (text) => ({ ts: new Date().toISOString(), who: 'claude', kind: 'hub', text });
-  BoardUI.setHTML(document.querySelector('#status'), BoardUI.threadMessages([status('Skipped a PR comment: ' + 'a long review summary that runs on and on '.repeat(30))]));
+  BoardUI.setHTML(document.querySelector('#status'), BoardUI.threadMessages([status('Held'), status('Held\\nby two\\nlines more'), status('Not merged: ' + '/a/long/path-'.repeat(40) + ' ' + 'a long error that runs on and on '.repeat(60) + 'END')]));
   BoardUI.setHTML(document.querySelector('#hidden'), BoardUI.threadMessages([msg(lines(30), 'late')]));
   await settle();
   const state = (c) => { const t = c.querySelector('.clamp-text'), b = c.querySelector('.clamp-toggle'); return { shown: getComputedStyle(b).display !== 'none', label: b.textContent, h: t.getBoundingClientRect().height, full: t.scrollHeight, line: parseFloat(getComputedStyle(t.firstElementChild || t).lineHeight) || 0, rows: [...t.querySelectorAll('p')].filter((p) => p.getBoundingClientRect().bottom <= t.getBoundingClientRect().bottom + 1).length }; };
@@ -47,7 +49,15 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
   out.stripLong = await cycle(stripLong); out.stripShort = state(stripShort);
   out.threadLong = await cycle(threadLong); out.threadShort = state(threadShort);
   out.threadParas = await cycle(threadParas);
-  out.status = await cycle(clamps('#status')[0]);
+  const [plain, broken, long] = [...document.querySelectorAll('#status .status-line')];
+  const lineOf = (el) => parseFloat(getComputedStyle(el).lineHeight) || plain.clientHeight;
+  // Where the line's last word is drawn, against the line's own box.
+  const end = document.createRange(), words = [...long.childNodes].findLast((n) => n.nodeType === 3 && n.data.includes('END'));
+  end.setStart(words, words.data.indexOf('END')); end.setEnd(words, words.data.indexOf('END') + 3);
+  const last = end.getBoundingClientRect(), box = long.getBoundingClientRect();
+  out.status = { clamps: clamps('#status').length, breaks: Math.round((broken.clientHeight - plain.clientHeight) / lineOf(plain)), high: box.height / plain.clientHeight,
+    endShown: last.height > 0 && last.bottom <= box.bottom + 1 && last.right <= box.right + 1, clipped: long.scrollHeight > long.clientHeight + 1,
+    sideways: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, long.scrollWidth - long.clientWidth) };
   const hidden = document.querySelector('#hidden .clamp');
   out.hiddenBefore = state(hidden).shown;
   document.querySelector('#hidden').style.display = 'block';
@@ -63,7 +73,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
 })()</script></body></html>`;
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px a long message clamps with Show more, a short one does not, and a thread drawn hidden gets it once shown`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px a long message clamps with Show more, a short one does not, a thread drawn hidden gets it once shown, and a long status line draws whole`, { skip: !chromeInstalled }, async () => {
     const file = path.join(tempDir('clamp-'), 'page.html');
     fs.writeFileSync(file, fixture());
     const r = await chrome.probe(`file://${file}`, width);
@@ -79,7 +89,10 @@ for (const width of [390, 1280]) {
     cut(r.stripLong, 8, 'New strip');
     cut(r.threadLong, 16, 'thread');
     cut(r.threadParas, 16, 'paragraphs');
-    cut(r.status, 4, 'status line');
+    assert.equal(r.status.clamps, 0, 'a status line has no clamp');
+    assert.equal(r.status.breaks, 2, "a status line keeps its words' line breaks");
+    assert.ok(r.status.high > 4 && r.status.endShown && !r.status.clipped, `a long status line draws to its end: ${JSON.stringify(r.status)}`);
+    assert.ok(r.status.sideways <= 0, `a long path wraps with no sideways scroll: ${JSON.stringify(r.status)}`);
     assert.equal(r.stripShort.shown, false, 'a 3-line New strip row has no Show more');
     assert.equal(r.threadShort.shown, false, 'a 3-line thread message has no Show more');
     assert.equal(r.hiddenBefore, false);

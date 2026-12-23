@@ -69,6 +69,8 @@ test("Haiku's answer is a ranking of known routes, best first, each with a one-l
   const routes = ['shop', 'hub', 'web'];
   assert.deepEqual(parseRanking({ ranking: [{ route: '/shop', reason: '  the shop owns checkout\nand more ' }, { route: 'paddock', reason: 'x' }, { route: 'hub', reason: 'maybe the hub' }, { route: 'shop', reason: 'again' }, { route: 'web', reason: '' }] }, routes),
     [{ route: 'shop', reason: 'the shop owns checkout and more' }, { route: 'hub', reason: 'maybe the hub' }]);
+  const long = 'the shop owns the checkout and every page it opens, '.repeat(6).trim();
+  assert.equal(parseRanking({ ranking: [{ route: 'shop', reason: long }] }, routes)[0].reason, long, 'a reason past the length asked for is kept whole');
   assert.throws(() => parseRanking({ ranking: [{ route: 'paddock', reason: 'x' }] }, routes), /paddock/);
   assert.throws(() => parseRanking({ ranking: [] }, routes), /no board/);
   assert.throws(() => parseRanking(null, routes), /answer/);

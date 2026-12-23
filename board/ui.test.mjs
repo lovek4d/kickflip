@@ -2416,18 +2416,22 @@ test('a thread counts as unread only the messages from others since this browser
   assert.equal(ui.unreadCount(at, '2026-10-23T11:00:00Z'), 0);
 });
 
-// Every status line's shell clamps a long line's words at STATUS_CLAMP_LINES with Show more (clamp.test.mjs taps it).
-test('a long status line draws clamped at 4 lines with its toggle, and a short one draws unchanged', () => {
-  const long = `Skipped Codex's PR comment: ${'a long review summary that runs on '.repeat(10)}`;
-  const skip = ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'hub', text: long }]);
-  assert.match(skip, /^<div class="msg status-line request hub"><div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:4">/);
-  assert.match(skip, /<button type="button" class="clamp-toggle" data-clamp-toggle><\/button><\/div><\/div>$/);
-  assert.match(text(skip), /^Skipped Codex's PR comment: a long review summary .* · \S/, 'its words and time draw inside the clamp');
-  const status = ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'status', text: long }]);
-  assert.match(status, /^<div class="msg status-line builder-status"><div class="clamp">/);
-  const short = ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'hub', text: 'Skipped Codex\'s PR comment: looks good' }]);
-  assert.doesNotMatch(short, /clamp/);
-  assert.match(short, /^<div class="msg status-line request hub"><span class="mark"/);
+// [A status line shows its full text](../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)
+test('a long status line draws its whole text, with no clamp, no toggle and no fold', () => {
+  const long = `Skipped Codex's PR comment: ${'a long review summary that runs on '.repeat(90)}END`;
+  for (const kind of ['hub', 'status']) {
+    const html = ui.threadMessages([{ ts: ago(1), who: 'claude', kind, text: long }]);
+    assert.match(html, /^<div class="msg status-line [^"]+"><span class="mark"/);
+    assert.doesNotMatch(html, /clamp|<details|<button/);
+    assert.ok(text(html).includes(long), 'its words draw whole');
+  }
+});
+
+test('a "Resumed" line stored cut, its whole text in its detail, draws whole with no fold', () => {
+  const said = `Its land failed: ${'three tests of the land '.repeat(100)}END`;
+  const html = ui.threadMessages(threadOf('w/A1', { lines: [{ ts: ago(1), who: 'claude', kind: 'hub', line: 'builder-rerun', text: 'Resumed: Its land failed: three…', detail: said }] }));
+  assert.ok(text(html).includes(`Resumed: ${said}`));
+  assert.doesNotMatch(html, /<details|…/);
 });
 
 test('a message edited before thread edits went says so beside its author, as a moved one does', () => {

@@ -18,7 +18,6 @@ import { readMachineState } from '../shared/machine-gate.mjs';
 import { holdingTestSlot } from './land-queue.mjs';
 import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
-import { DETAIL_CAP } from './hub-lines.mjs';
 import { withinLimit } from './test-watch.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { cloneNodeModulesAsync } from './node-modules-clone.mjs';
@@ -246,8 +245,7 @@ export async function commandTests(dir, { argv, shown, watch, report }) {
   const last = printed.at(-1) ?? '';
   const ok = status === 0 && !run.left;
   const head = `${shown} ${ok ? 'passed' : 'failed'} in ${minutes(Math.round((Date.now() - began) / 1000))}`;
-  const line = last ? `${head}: ${last}` : head;
-  await report?.end(line.length > DETAIL_CAP ? `${line.slice(0, DETAIL_CAP - 1)}…` : line, { failed: ok ? 0 : 1 });
+  await report?.end(last ? `${head}: ${last}` : head, { failed: ok ? 0 : 1 });
   if (ok) return { ok, pass: 0, fail: 0, passed: last ? `${shown} passed: ${last}` : `${shown} passed` };
   const exit = signal ? `${shown} was killed by ${signal}` : `${shown} exited ${status}`;
   return {

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 2026-12-22-1828-a-status-line-shows-its-full-text
 ---
 
 # A long status line clamps at four lines

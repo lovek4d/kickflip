@@ -649,8 +649,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     fs.mkdirSync(taken, { recursive: true });
     await ok200(post({ kind: 'card-build', key: 't/B4' }));
     const leftover = await card('B4');
-    // A status line holds 100 characters, so a long path reads by its last part (board/hub-lines.mjs fit).
-    assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', "Couldn't start: --worktree: …/B4 already exists; land or remove it first"]);
+    assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', `Couldn't start: --worktree: ${taken.replace(home, '~')} already exists; land or remove it first`]);
     assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['grill-more', 'card-bump'].includes(k)), []);
 
     // A leftover worktree holding no work is remade from the board's fetched main; one holding work still refuses.
@@ -670,7 +669,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.deepEqual(thread('B6').map((m) => [m.who, m.text]), [['claude', 'Moved to In Progress: a build started'], ['claude', 'Remade its leftover worktree: it held no commits or changes']]);
     await ok200(post({ kind: 'card-build', key: 't/B7' }));
     const kept = await card('B7');
-    assert.deepEqual([kept.lane, kept.storedLane, kept.refusal], ['todo', 'todo', "Couldn't start: --worktree: …/B7 holds 1 changed file; land or remove it first"]);
+    assert.deepEqual([kept.lane, kept.storedLane, kept.refusal], ['todo', 'todo', `Couldn't start: --worktree: ${leftover7.replace(home, '~')} holds 1 changed file; land or remove it first`]);
 
     // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md: with every slot taken by a card In
     // Progress, the tap starts nothing: the card stays in Todo, bumped to the top for the pull.

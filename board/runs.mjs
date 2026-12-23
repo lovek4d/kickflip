@@ -936,8 +936,7 @@ export async function testReport(site, key, { phase }) {
   // Each line keeps which part of the run it is (test) and the result how many failed, for the live line (domain.mjs
   // builderOf); an update saying the run waits for a busy host (test-runs.mjs untilHostEases) is no part of it yet.
   const say = (test) => async (words, { failed, busy = false } = {}) => {
-    const line = progressLine(site, phase, words, 'a test report');
-    await statusToThread(site, key, 'main', record, line, new Date().toISOString(), { live: test === 'update', test: busy ? undefined : test, failed });
+    await statusToThread(site, key, 'main', record, { phase, detail: words }, new Date().toISOString(), { live: test === 'update', test: busy ? undefined : test, failed });
   };
   return { start: say('start'), update: say('update'), end: say('end') };
 }

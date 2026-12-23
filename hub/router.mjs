@@ -47,7 +47,7 @@ export const ROUTED_DISMISSED = path.join(WEB, 'routed-dismissed.json');
 const KEEP_DISMISSED = 500;
 export const ROUTE_TRIES = 3;
 const RECENT = 15;
-// A routed status line holds at most 100 characters (board/hub-lines.mjs), "Routed here from Slack: " among them.
+// The length the router is asked to keep each reason to, as the routed status line says it; a longer one is kept whole.
 const REASON_LIMIT = 76;
 // Haiku's answer to an ask no board took: a short reply on the hub's New row and in a Slack thread.
 const ANSWER_LIMIT = 700;
@@ -136,7 +136,7 @@ export function parseRanking(answer, routes) {
     const route = String(r?.route || '').trim().replace(/^\/+|\/+$/g, '');
     const reason = String(r?.reason || '').replace(/\s+/g, ' ').trim();
     if (!routes.includes(route)) unknown.push(`/${route}`);
-    else if (reason && !ranking.some((x) => x.route === route)) ranking.push({ route, reason: cut(reason, REASON_LIMIT) });
+    else if (reason && !ranking.some((x) => x.route === route)) ranking.push({ route, reason });
   }
   if (!ranking.length) throw new Error(unknown.length ? `the router named ${unknown.join(', ')}, which isn't a board` : 'the router ranked no board');
   return ranking;
@@ -193,7 +193,7 @@ async function drain({ manifest, ask, readTitle, paused }) {
     } catch (e) {
       const tries = (req.tries || 0) + 1;
       if (tries < ROUTE_TRIES) { await changeQueue((q) => q.map((x) => (x.id === req.id ? { ...x, tries, error: e.message } : x))); continue; }
-      ranking = boards.map((b, i) => ({ route: b.route, reason: i ? 'the next board in the manifest' : `the router failed (${e.message}), so it went to the first board`.slice(0, REASON_LIMIT) }));
+      ranking = boards.map((b, i) => ({ route: b.route, reason: i ? 'the next board in the manifest' : `the router failed (${e.message}), so it went to the first board` }));
     }
     const [first, ...next] = ranking;
     try { routed.push(await file(req, boards.find((b) => b.route === first.route).board, first.reason, next)); }

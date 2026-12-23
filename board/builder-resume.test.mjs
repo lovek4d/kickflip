@@ -125,7 +125,7 @@ test('an owner message on a building card is no news; builder resume --quote rel
   assert.match(done.err, /owner message since your build started waits on the orchestrator/);
   const relay = await onOrch('builder', 'resume', 'w/A1', '--quote', 'm1', '--text', 'Drop the sheet work');
   assert.equal(relay.code, 0, relay.err);
-  assert.equal(threadOf().at(-1).text, 'Passed to the builder: Owner, verbatim: "Stop at the API" Drop the sheet work');
+  assert.equal(threadOf().at(-1).text, 'Passed to the builder: Owner, verbatim: "Stop at the API"\nDrop the sheet work', 'the relay keeps its line break');
   const next = await onOrch('builder', 'call', 'w/A1', 'Stopped at the API');
   assert.match(next.out, /New on w\/A1 while you build: the orchestrator wrote: Owner, verbatim: "Stop at the API"/);
   assert.doesNotMatch((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--risk', 'low', '--text', 'Checked')).err, /waits on the orchestrator/);

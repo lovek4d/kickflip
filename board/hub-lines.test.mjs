@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HUB_LINES, TONES, keptInputs, saysSame, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubLine, hubText, detailOf, fit, lineFault, lineOf, ranFor } from './hub-lines.mjs';
+import { HUB_LINES, TONES, asDrawn, keptDetail, keptInputs, oneLineOf, saysSame, hubLineOf, MESSAGE_LIMIT, hubLine, hubText, detailOf, lineFault, lineOf, ranFor } from './hub-lines.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { boardCss as css } from './board-css.mjs';
 
 // Every input a kind doesn't bound in its longest is as long as an error, a path or a title can be. unbounded, when
 // given, collects the inputs a kind read that its longest leaves unbounded.
-const UNBOUNDED = 'x'.repeat(5000);
+const UNBOUNDED = 'x'.repeat(3000);
 const longestInputs = (kind, unbounded = new Set()) => new Proxy(kind.longest || {}, { get: (t, k) => (k in t ? t[k] : (unbounded.add(k), UNBOUNDED)), has: () => true });
 // A kind's words at its longest inputs as the thread reads them, each ref written out in its long form.
 const longestWords = (kind, unbounded) => {
@@ -19,17 +19,46 @@ const longestWords = (kind, unbounded) => {
   return fillRefs(text, refs);
 };
 
-test('every status line kind fits BRIEF_LINE_LIMIT at its longest inputs, so a long outcome is caught here and never at a write', () => {
+// [A status line shows its full text](../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)
+test('every status line kind says its inputs whole at any length, with no ellipsis added', () => {
   for (const [name, kind] of Object.entries(HUB_LINES)) {
     const unbounded = new Set();
     const words = longestWords(kind, unbounded);
-    assert.equal(lineFault(words), null, `${name}: ${words}`);
     assert.ok(words.length > 0, name);
     assert.equal(typeof kind.mark, 'string', name);
-    // Worded to fit: a kind whose inputs are all bounded reads whole, and only an unbounded one (an error, a path) is shortened.
-    if (!unbounded.size) assert.ok(!words.includes('…'), `${name} cuts its own words: ${words}`);
+    assert.ok(!words.includes('…'), `${name} cuts its words`);
+    if (unbounded.size) assert.ok(words.includes(UNBOUNDED), `${name} says an unbounded input whole`);
   }
-  assert.equal(BRIEF_LINE_LIMIT, 100);
+});
+
+test('a stored line keeps its words whole, its line breaks too, and folds its detail only when that says more than the words', () => {
+  const why = `first line\n${'y'.repeat(3000)}\nEND`;
+  assert.equal(hubText('land-failed', { why }), `Not merged: ${why}`);
+  assert.deepEqual(keptDetail('land-failed', { why }), { detail: why, fold: false });
+  assert.equal(keptDetail('ticket-failed', { ticket: '#1', source: 'github', why }).fold, false);
+  assert.deepEqual(keptDetail('planner-unasked', { kind: 'grill' }), { detail: 'grill', fold: false });
+  assert.equal(keptDetail('run-failed', { kind: 'Serve', code: 1, why }).fold, true);
+  assert.equal(keptDetail('tool-denied', { tool: 'Bash', input: { command: 'ls' }, reason: 'no' }).fold, true);
+  assert.equal(keptDetail('build-refused', { why, brief: 'its title is wrong' }).fold, true);
+  assert.equal(keptDetail('build-refused', { why }).fold, false);
+  assert.deepEqual(keptDetail('host-busy'), {});
+});
+
+test('a line is drawn whole: its words alone where they hold its detail, and one stored cut from its kind\'s lead and its detail', () => {
+  const at = (line, more) => ({ kind: 'hub', line, ...more });
+  const drawn = (m) => { const { text, detail } = asDrawn(m); return { text, detail }; };
+  assert.deepEqual(drawn(at('land-failed', { text: 'Not merged: a\nb', detail: 'a\nb', fold: false })), { text: 'Not merged: a\nb', detail: undefined });
+  assert.deepEqual(drawn(at('run-failed', { text: 'Serve failed (exit 1)', detail: 'out', fold: true })), { text: 'Serve failed (exit 1)', detail: 'out' });
+  // Stored before fold was, when the words were cut to 100 characters.
+  const long = `${'z'.repeat(1500)}\n${os.homedir()}/END`;
+  assert.deepEqual(drawn(at('builder-rerun', { text: 'Resumed: zzz…', detail: long })), { text: `Resumed: ${'z'.repeat(1500)}\n~/END`, detail: undefined });
+  assert.equal(drawn(at('builder-told', { text: 'Passed to the builder: zzz…', detail: long })).detail, undefined);
+  assert.deepEqual(drawn(at('planner-unasked', { text: 'Its grill planner ended', detail: 'grill' })), { text: 'Its grill planner ended', detail: undefined });
+  assert.deepEqual(drawn(at('run-failed', { text: 'Serve failed (exit 1)', detail: 'out' })), { text: 'Serve failed (exit 1)', detail: 'out' });
+  // Its lead names a ticket, which only its cut words hold.
+  assert.deepEqual(drawn(at('ticket-failed', { text: "Couldn't close {ref1} on GitHub: bo…", detail: 'boom' })), { text: "Couldn't close {ref1} on GitHub: bo…", detail: 'boom' });
+  assert.equal(oneLineOf(at('build-refused', { text: "Couldn't start: a\n  b", detail: 'a\n  b', fold: false })), "Couldn't start: a b");
+  assert.deepEqual(asDrawn({ kind: 'status', fault: true, text: 'Auto mode denied action', detail: 'ls' }), { kind: 'status', fault: true, text: 'Auto mode denied action', detail: 'ls' });
 });
 
 // CONTEXT.md: a status line is never punctuated.
@@ -89,8 +118,9 @@ test("a line naming a PR, issue or ticket holds it as {refN} with the ref stored
   // A ref read twice is placed once; a line with none stores none.
   assert.deepEqual(hubLine('ticket-closed', { ticket: pr, source: 'github' }), { text: 'Closed {ref1} on GitHub', refs: [pr] });
   assert.deepEqual(hubLine('held-ended'), { text: 'Hold ended', refs: [] });
-  // The length rule reads the words with each ref in full.
-  assert.throws(() => hubLine('ci-passed', { pr: { type: 'pr', project: `o/${'r'.repeat(60)}`, id: 1 } }), /runs to 1\d\d characters, past 100/);
+  const long = { type: 'pr', project: `o/${'r'.repeat(60)}`, id: 1 };
+  assert.deepEqual(hubLine('ci-passed', { pr: long }), { text: 'CI passed, so PR {ref1} is marked ready for review', refs: [long] }, 'a long line is written');
+  assert.throws(() => hubLine('held', { words: ' ' }), /the "held" status line is empty/);
 });
 
 // [The page and the board compare stored fields, never drawn words](../docs/adr/2026-12-21-0125-the-page-and-the-board-compare-stored-fields-never-drawn-words.md)
@@ -111,7 +141,7 @@ test('a run that died reads "ended after", how long it ran, and a launch that ne
   assert.deepEqual([ranFor(40000), ranFor(180000), ranFor(3900000)], ['40 s', '3 m', '1 h 5 m']);
 });
 
-test('lineFault is the one length rule of a status line: words fit their room, BRIEF_LINE_LIMIT unless a lead takes part of it, else it names their length and the room', () => {
+test('lineFault is the one length rule of words an author writes: they fit their room, BRIEF_LINE_LIMIT unless a lead takes part of it, else it names their length and the room', () => {
   assert.equal(lineFault('x'.repeat(100)), null);
   assert.equal(lineFault('x'.repeat(101)), 'runs to 101 characters, past 100');
   assert.equal(lineFault('x'.repeat(80), 80), null);
@@ -143,7 +173,7 @@ test('a build refused for its title reads the reason first and whole at any titl
   const one = { why: startTitleFault('w/A1', { title: 'One' }), brief: startTitleBrief({ title: 'One' }) };
   assert.equal(hubText('build-refused', one), "Couldn't start: its title isn't <type>(<scope>): <summary>; retitle it");
   assert.equal(detailOf('build-refused', one), one.why);
-  // A refusal with no brief reads its reason, shortened only past the room.
+  // A refusal with no brief reads its reason.
   assert.equal(hubText('build-refused', { why: "it's held" }), "Couldn't start: it's held");
 });
 
@@ -155,18 +185,16 @@ test('every mark a status line kind names has an icon in ui.js MARK_ICONS', () =
   }
 });
 
-test('the host-busy hold reads in the owner\'s words, and fit cuts only the free part with an ellipsis', () => {
+test('the host-busy hold reads in the owner\'s words, and a path reads whole, from ~ in the home folder', () => {
   assert.equal(hubText('host-busy'), 'Host is busy, work will resume when the host recovers');
-  assert.equal(fit('Unblocked: ', '#12'), 'Unblocked: #12');
-  const cut = fit('Not merged: ', 'y'.repeat(300), ', try again');
-  assert.ok(cut.length <= BRIEF_LINE_LIMIT);
-  assert.match(cut, /^Not merged: y+…, try again$/);
-  assert.equal(fit('Failed: ', `${os.homedir()}/repo is gone`), 'Failed: ~/repo is gone');
-  assert.equal(fit('Failed: ', `spawn /var/folders/${'q'.repeat(80)}/no-such-claude ENOENT`), 'Failed: spawn …/no-such-claude ENOENT');
+  assert.equal(hubText('unblocked', { lifted: '#12' }), 'Unblocked: #12');
+  assert.equal(hubText('land-failed', { why: `${os.homedir()}/repo is gone` }), 'Not merged: ~/repo is gone');
+  const spawned = `spawn /var/folders/${'q'.repeat(80)}/no-such-claude ENOENT`;
+  assert.equal(hubText('land-failed', { why: spawned }), `Not merged: ${spawned}`);
   assert.throws(() => hubText('no-such-kind'), /no status line kind "no-such-kind"/);
 });
 
-test('a fault line with an error keeps the whole error as its detail, up to MESSAGE_LIMIT from its end', () => {
+test('a fault line with an error keeps the whole error as its detail, and one that folds a run\'s output up to MESSAGE_LIMIT from its end', () => {
   const warning = 'Warning: client version "1.104.5" != tailscaled server version "1.96.2"\n';
   const why = `${warning}Couldn't open try port 8504: access denied`;
   assert.equal(hubText('run-failed', { kind: 'Serve', code: 1, why }), 'Serve failed (exit 1)');
@@ -174,7 +202,8 @@ test('a fault line with an error keeps the whole error as its detail, up to MESS
   assert.equal(detailOf('run-failed', { kind: 'Serve', code: 1 }), '');
   assert.equal(detailOf('land-failed', { why: 'main moved' }), 'main moved');
   assert.equal(detailOf('host-busy'), '');
-  const long = detailOf('push-failed', { base: 'main', error: `${'a'.repeat(3000)}END` });
+  assert.equal(detailOf('push-failed', { base: 'main', error: `${'a'.repeat(3000)}END` }), `${'a'.repeat(3000)}END`);
+  const long = detailOf('run-failed', { kind: 'Serve', code: 1, why: `${'a'.repeat(3000)}END` });
   assert.equal(long.length, MESSAGE_LIMIT);
   assert.ok(long.startsWith('…') && long.endsWith('END'));
   for (const [name, kind] of Object.entries(HUB_LINES)) if (kind.fault && kind.detail) assert.ok(kind.detail(longestInputs(kind)), name);

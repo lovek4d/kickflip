@@ -67,6 +67,16 @@ test("a card's test report writes live lines that replace each other: only the s
   assert.deepEqual(last.map((m) => [m.test, m.failed, Boolean(m.live)]), [['start', undefined, false], ['update', undefined, true], [undefined, undefined, true], ['end', 1, false]]);
 });
 
+// [A status line shows its full text](../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)
+test("a test report's result reaches the thread whole at any length", async () => {
+  launched('audit', 'audit/A1');
+  assert.equal((await board('builder', 'start', 'audit/A1', '--site', 'audit', '--kind', 'claude')).code, 0);
+  const report = await store.testReport(site('audit'), 'audit/A1', { phase: 'landing' });
+  const last = `.kickflip/test passed in 0m 9s: ${'x'.repeat(3000)}END`;
+  await report.end(last, { failed: 0 });
+  assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, `Landing: ${last}`);
+});
+
 test('a test report on a worktree finds the card whose open build keeps it', async () => {
   launched('audit', 'audit/A1');
   assert.equal((await board('builder', 'start', 'audit/A1', '--site', 'audit', '--kind', 'claude')).code, 0);

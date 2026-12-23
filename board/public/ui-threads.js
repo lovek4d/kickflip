@@ -102,14 +102,10 @@
   // before the time and `after` behind it, so no kind can leave its time out
   // (docs/adr/2026-11-13-1959-every-status-line-shows-its-time-from-one-shell.md). A line with `rest` is a closed details
   // line whose summary is the shell's words and whose body is rest; `summary` is the summary's own attributes.
-  // A line's words longer than STATUS_CLAMP_CHARS, such as a skipped PR comment it quotes, clamp at STATUS_CLAMP_LINES
-  // with Show more (docs/adr/2026-12-10-1125-a-long-status-line-clamps-at-four-lines.md); a shorter one draws as it is.
-  const STATUS_CLAMP_LINES = 4;
-  const STATUS_CLAMP_CHARS = 160;
+  // The words draw whole at any length ([A status line shows its full text](../../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)).
   const statusLine = (cls, head, ts, { by, after, rest, summary = '', sendId } = {}) => {
     const words = `${head} <span class="muted">· ${by ? `${by} · ` : ''}${esc(time(ts))}${after ? ` · ${after}` : ''}</span>`;
-    const long = head.replace(/<[^>]*>/g, '').length > STATUS_CLAMP_CHARS;
-    return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${long ? globalThis.BoardUI.clamped(words, STATUS_CLAMP_LINES) : words}</div>`
+    return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
   };
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted on a line (domain.mjs threadOf's actedBy),
@@ -118,7 +114,8 @@
   // the row names its run. A line older than the actor field has none.
   const actedBy = (m) => (m.actedBy ? `by ${m.actedBy}` : '');
   const byOf = (m, links, folded) => linkText([m.by, !folded && actedBy(m)].filter(Boolean).join(' · '), links);
-  // A fault line's detail as its fold's body, or none, and the line draws unfolded.
+  // A line's detail as its fold's body, or none, and the line draws unfolded: threadOf gives one only where it says more
+  // than the words (hub-lines.mjs asDrawn).
   const faultFold = (m) => (m.detail ? `<pre class="fault-error">${esc(m.detail)}</pre>` : undefined);
   // A ticket line (hub-lines.mjs ticket-*) stored before refs, its ticket id in its words: that id links to its issue,
   // the rest reads as text. A ticket line with stored refs draws through linkText like any other line.
