@@ -33,7 +33,7 @@ const ruleOf = (f) => `${f.hub ? 'hub' : 'board'} rule`;
 export const BOARD_COMMANDS = {
   // docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md
   brief: {
-    says: "What a fresh orchestrator session reads after its join: the cards In Progress with their builder state, the cards waiting on the owner, the owner's messages, asks and answers of the last 24 h, and the memory index.",
+    says: "What a fresh orchestrator session reads after its join: In Progress cards with builder state, cards waiting on the owner, idle Todo cards, the owner's messages, asks and answers of the last 24 h, and the memory index.",
     more: "The index is of the board session's folder. The open waits print on the watcher's first wake.",
     read: true,
     needsSite: true,
@@ -69,13 +69,13 @@ export const BOARD_COMMANDS = {
   },
   asks: {
     says: 'Prints each question this board asked another, then its answer or why it waits. With wait, blocks until every one is answered.',
-    more: 'It waits on "/<route>\'s orchestrator", or reads "queued" while none listens there, or "no answer" for one asked of another hub before hubs stopped talking.',
+    more: 'It waits on "/<route>\'s orchestrator", or reads "queued" while none listens there.',
     flags: { wait: on('block until each is answered'), timeout: MINUTES },
     read: true,
     needsSite: true,
     run: (site, _, f) => store.listBoardAsks(site, f),
   },
-  // docs/adr/2026-11-18-2200-a-board-asks-a-board-on-another-of-your-hubs-while-its-online.md
+  // docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md
   boards: {
     says: "Lists this hub's boards as \"<route>: <title>\": the routes ask takes.",
     read: true,
@@ -83,7 +83,7 @@ export const BOARD_COMMANDS = {
   },
   answer: {
     says: 'Answers a question another board asked this one (its waits line names it), from what this board knows: ends the wait, posts the answer on the asking task and wakes that board.',
-    more: 'Its New strip entry ends too. One asked from another hub before hubs stopped talking is answered here alone.',
+    more: 'Its New strip entry ends too.',
     args: [{ ...value("the question's id"), name: 'ask', label: 'askId' }],
     flags: { text: words('the answer, links welcome', { required: true }) },
     needsSite: true,
@@ -99,13 +99,13 @@ export const BOARD_COMMANDS = {
     run: async (site, [pr]) => (await import('./review-overlap.mjs')).reviewOverlap(site, pr),
   },
   'review post': {
-    says: "Posts the session's words as one Comment review on an incoming PR, signed and marked, and records it posted. Refuses a PR reviewed by someone else after read-at, and words carrying the header or marker; prints the review's link.",
+    says: "Posts the session's words as one Comment review on an incoming PR, signed and marked, and records it posted. Refuses a PR others posted on after read-at, and words carrying the header or marker; prints the review's link.",
     more: 'Never an approval or a request for changes. It posts at the PR\'s listed head, as the board\'s github-login (else gh\'s account), under "Claude review from the <board title> board", ending with the signature and the <!-- claude-bridge --> marker. The PR must be one the hub listed in data/incoming.json or reviewed before, or any PR --task names.',
     args: [INCOMING],
     flags: {
       file: file('the review, markdown', { required: true, value: '<review.md>' }),
       'read-at': value('the time review overlap printed', { required: true, value: '<time>', more: 'It is when you read the PR, so a review that landed since is caught.' }),
-      task: value('the task that named the PR, <file>/<id>', { value: '<file>/<id>', more: "Such as a teammate's \"take a look at <link>\" from Slack: posted at the head GitHub reads now and recorded nowhere; reply to the task's message with the link it prints, which carries it to Slack." }),
+      task: value('the task that named the PR, <file>/<id>', { value: '<file>/<id>', more: "Such as a teammate's \"take a look at <link>\" from Slack: posted at the head GitHub reads now and recorded nowhere; reply to the task's message with the link it prints, which reaches Slack when that message names kickflip." }),
     },
     run: async (site, [pr], f) => {
       if (f.file === undefined) throw new UsageError('review post needs --file <review.md>');
@@ -116,8 +116,8 @@ export const BOARD_COMMANDS = {
     },
   },
   'review record': {
-    says: "Records the session's review of an incoming PR not posted through review post: posted for one it says nothing on, needs while it waits on the owner (which puts it in Needs you).",
-    more: 'Takes --text or --file. It is kept in data/reviews.json. Same PRs as review post.',
+    says: "Records the session's review of an incoming PR not posted through review post: posted for one it says nothing on, needs while it waits on the owner (it then reads action needed).",
+    more: 'Takes --text or --file. It is kept in data/reviews.json. Same PRs as review post without --task.',
     args: [INCOMING],
     flags: {
       state: value('posted or needs', { required: true, value: 'posted|needs' }),
@@ -221,21 +221,21 @@ export const BOARD_COMMANDS = {
   },
   settings: {
     says: "Prints the board's settings as JSON, the auto settings with the hub's Board default filled in.",
-    more: 'auto-merge, auto-review, auto-close, auto-start, pull-issues and linear-mirror are the board\'s override, else Hub settings\' Board default; other flags default off, and optional settings appear when set: {"auto_merge": false, "auto_review": false, "auto_close": false, "auto_start": false, "pull_issues": "off", "linear_mirror": false, "skip_draft": false, "prs": true, "github_login": "owner"}.',
+    more: 'auto-merge, auto-review, auto-close, auto-start, pull-issues and linear-mirror are the board\'s override, else Hub settings\' Board default; skip-draft and release-status default off, prs on (off on the hub board), and optional settings appear when set: {"auto_merge": false, "auto_review": false, "auto_close": false, "auto_start": false, "pull_issues": "off", "linear_mirror": false, "skip_draft": false, "prs": true, "github_login": "owner"}.',
     read: true,
     noStore: true,
     run: async (site) => ({ lines: [JSON.stringify(await readBoardSettings(site))] }),
   },
   'settings set': {
-    says: "Sets one board setting: auto-merge, auto-review, pull-issues or linear-mirror (on, off or default), or skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word, except release-status (on or off), which says whether the board's release script has a status step.",
+    says: "Sets one board setting: pull-issues (off, assigned, all or default), linear-mirror (on, off or default), skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word, except release-status (on or off): whether the release script reports status. Autonomous switches are the owner's.",
     helpHas: 'what each does',
     more: [
       "auto-merge, auto-review, auto-close and auto-start are Autonomous switches, which only the owner changes in Board or Hub settings: this refuses them. With auto-start on, a split of a staged task files into Todo as staging (item add --title … --parent --split --phase staging); off, it files in backlog (--phase discussing --text).",
       "pull-issues or linear-mirror default drops the board's override, so it takes Hub settings' Board default; any other value sets an override.",
-      "pull-issues off|assigned|all is Pull in issues, off by default: assigned or all, the hub's GitHub poll files each open issue (assigned to the owner, or any) on the board's repo, or in its Linear project, that no task names as a backlog task, with an issue-pulled event. Only a board whose tickets are GitHub issues or Linear pulls. pull-issues-since now skips the issues opened before now; all takes every open issue.",
-      "linear-mirror on|off is Mirror Linear issues, off by default, for a board whose tickets are in Linear: on, each open task's thread lines written from then on post to its Linear issue, one comment per task per comment read, and every comment on the issue reaches the task as the owner's message does, kickflip named or not; a reply to one posts with the other lines. off, only a comment naming kickflip wakes the orchestrator, and only its reply to that comment posts back.",
-      "skip-draft on: the hub's poll marks a task's draft PR ready for review once its CI passes. off (the default): the draft waits in In Review on the owner's review and Ready.",
-      "prs on (the default): a board on GitHub opens a PR for each task. off: no PR; the task lands on main and main is pushed. A local board never opens PRs. Without Auto merge, a task with no PR waits in In Review for the owner's Merge.",
+      "pull-issues off|assigned|all is Pull in issues, off by default: assigned or all, the hub's GitHub poll files each open issue (assigned to the owner, or any) on the board's repo, or in its Linear project, that no task names as a backlog task (a Linear issue in Todo, as discussing), with an issue-pulled event. Only a board whose tickets are GitHub issues or Linear pulls. pull-issues-since now skips the issues opened before now; all takes every open issue.",
+      "linear-mirror on|off is Mirror Linear issues, off by default, for a board whose tickets are in Linear: on, each open task's thread lines written from then on post to its Linear issue, one comment per task per poll, and the owner's comments on the issue count as their word, kickflip named or not; a reply to any comment posts with the other lines. off, every person's comment still wakes the orchestrator, the owner's counting as their word only when it names kickflip, and a reply posts back only to a comment that names it.",
+      "skip-draft on: the hub's poll marks a task's draft PR ready for review once its CI passes, unless the task is blocked. off (the default): the draft waits in In Review on the owner's review and Ready.",
+      "prs on (the default, except on the hub board, where it is off): a board on GitHub opens a PR for each task. off: no PR; the task lands on main and main is pushed. A local board, the hub board aside, never opens PRs. Without Auto merge, a task with no PR waits in In Review for the owner's Merge.",
       'github-login is the GitHub account Claude posts as on this board. Its comments carrying <!-- claude-bridge --> are Claude\'s own and dropped; its other comments are the owner\'s. Unset, the hub asks gh api user. Pass "" to clear it.',
       "build-target <target>|default is the script the hub runs for each task and main: build-<target>, or build with default (unset). Board Settings' Build target picks it.",
       "release-status on: the board's release script, the repo's or kickflip's, has a status step, which the hub runs on each check to read a landed release's state, in place of GitHub's tag runs and npm. off (the default): it is never run with status. Turn it on only once the script that has status is on main or saved with script set, and off when it loses it: a script without the step may take status for ship.",
@@ -264,7 +264,8 @@ export const BOARD_COMMANDS = {
     run: async (site, [text]) => ({ lines: [JSON.stringify(await store.saveBoardDescription(site, text, 'triage'))] }),
   },
   // docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md,
-  // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md: a save overrides the repo's.
+  // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md: a save overrides the repo's,
+  // docs/adr/2026-12-16-1432-board-settings-turns-kickflips-copy-of-a-script-off.md: unless Board Settings turned it off.
   'script show': {
     says: "Prints the board's kickflip-held script: build, build-<target>, release or test.",
     args: [{ ...value("the script's name"), name: 'name' }],
@@ -274,8 +275,8 @@ export const BOARD_COMMANDS = {
     run: (site, [name]) => ({ lines: [readScript(site, name).replace(/\n$/, '')] }),
   },
   'script set': {
-    says: "Replaces the board's kickflip-held script with a file, which from then on runs over the repo's .kickflip/<name> for every task and main. A saved build script rebuilds main.",
-    more: "It is saved with mode 0700, one copy, and runs in the run's worktree. No earlier save is kept.",
+    says: "Replaces the board's kickflip-held script with a file, which then runs over the repo's .kickflip/<name> unless Board Settings turned it off. Saving the build script in use rebuilds main.",
+    more: "It is saved with mode 0700, one copy for every task and main, and runs in the run's worktree. No earlier save is kept.",
     args: [{ ...value('build, build-<target>, release or test'), name: 'name' }],
     flags: { file: file('the script', { required: true, value: '<script>|-' }) },
     needsSite: true,
@@ -289,7 +290,7 @@ export const BOARD_COMMANDS = {
   },
   push: {
     says: "Pushes the owner a reminder they asked for in words; a belled task's changes push by themselves and anything else goes on the board, so any other kind is refused.",
-    more: 'Words such as "push me when it\'s all done". It runs kickflip push with these flags, and exits with its code. While notifications are off every push is dropped. KICKFLIP_PUSH_CMD=\'["<cmd>","<arg>"]\' replaces `node ../../bin/kickflip.mjs push`; the flags follow it.',
+    more: 'Words such as "push me when it\'s all done". It runs kickflip push with these flags, and exits with its code. While notifications are off every push is dropped. KICKFLIP_PUSH_CMD=\'["<cmd>","<arg>"]\' replaces `node <kickflip>/bin/kickflip.mjs push`; the flags follow it.',
     flags: {
       kind: value('reminder', { required: true, value: 'reminder' }),
       title: words("the push's title", { required: true, to: 'owner' }),
