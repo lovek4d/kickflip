@@ -32,10 +32,15 @@ const HELPERS = () => {
   w.seen = () => { kept.push(...w.Jank.take()); return kept; };
   w.sheet = document.querySelector('dialog');
   // Each opens or closes the shared sheet and resolves once its slide has begun. The close ends with its slide rather
-  // than on its timer, which on a busy host can run out before the slide's first frame.
-  const sliding = (move) => new Promise((resolve) => { w.sheet.addEventListener('animationstart', () => resolve(true), { once: true }); move(); });
-  w.slideIn = () => sliding(() => w.BoardUI.openSheet(w.sheet));
-  w.slideOut = () => sliding(() => w.BoardUI.closeSheet(w.sheet, (_ms, done) => w.sheet.addEventListener('animationend', done, { once: true })));
+  // than on its timer, which on a busy host can run out before the slide's first frame. Each listens for its own slide
+  // by name: the end of a slide in still on its way when the close starts would else close the sheet before it slides.
+  const on = (event, name, fn) => {
+    const heard = (e) => { if (e.animationName !== name) return; w.sheet.removeEventListener(event, heard); fn(); };
+    w.sheet.addEventListener(event, heard);
+  };
+  const sliding = (name, move) => new Promise((resolve) => { on('animationstart', name, () => resolve(true)); move(); });
+  w.slideIn = () => sliding('sheet-in', () => w.BoardUI.openSheet(w.sheet));
+  w.slideOut = () => sliding('sheet-out', () => w.BoardUI.closeSheet(w.sheet, (_ms, done) => on('animationend', 'sheet-out', done)));
 };
 const SLOW = 'function slowWork() { busy(400); }\ndocument.querySelector("#slow").addEventListener("click", slowWork);';
 // The slow script as the app loads its own: in the middle of one script, which lists where each of its files starts.

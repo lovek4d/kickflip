@@ -89,7 +89,12 @@ export async function startChrome(dir, flags = [], once = launchOnce) {
   }
 }
 
-// → {cdp(method, params), on(listener) → off, close()} for a new tab in the Chrome listening on port.
+// How long a DevTools call has to be answered, so one Chrome never answers fails by name instead of holding its caller.
+// Far past a slow answer, a call that awaits the page's own promise included
+// (docs/adr/2026-12-22-1444-a-devtools-call-chrome-never-answers-fails-by-name.md).
+const ANSWER_WAIT_MS = 60000;
+
+// → {cdp(method, params, limit), on(listener) → off, close()} for a new tab in the Chrome listening on port.
 export async function openTab(port) {
   const target = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then((r) => r.json(), () => null);
   if (!target?.webSocketDebuggerUrl) throw new ChromeStartError(COULD_NOT_START);
@@ -103,9 +108,16 @@ export async function openTab(port) {
     if (m.id) waiting.get(m.id)?.(m);
     else listeners.forEach((fn) => fn(m));
   };
-  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+  const cdp = (method, params = {}, limit = ANSWER_WAIT_MS) => new Promise((resolve, reject) => {
     const n = ++id;
-    waiting.set(n, (m) => (m.error ? reject(new Error(m.error.message)) : resolve(m.result)));
+    // Unref'd: a call still unanswered once the tab is closed keeps no process open.
+    const timer = setTimeout(() => { waiting.delete(n); reject(new Error(`Chrome did not answer ${method} within ${limit}ms: ${JSON.stringify(params)}`)); }, limit).unref();
+    waiting.set(n, (m) => {
+      clearTimeout(timer);
+      waiting.delete(n);
+      if (m.error) reject(new Error(m.error.message));
+      else resolve(m.result);
+    });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
   const close = async () => {

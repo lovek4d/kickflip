@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chromePath, startChrome, sweepOrphanChromes } from './chrome.mjs';
+import { chromePath, openTab, startChrome, sweepOrphanChromes } from './chrome.mjs';
 import { backgroundArgv } from '../board/background.mjs';
 import { tempDir } from './temp-dir.mjs';
 
@@ -62,6 +62,18 @@ test('a Chrome started by a process in background priority runs at normal priori
   // Chrome itself puts a spare or hidden renderer in background priority, so only the tab's has to be out of it.
   assert.ok(renderers.some((n) => n > 4), `the tab's renderer is out of background priority: ${renderers}`);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// A promise the page never settles is a call Chrome never answers. The limit passed in stands for openTab's own.
+test('a call Chrome never answers fails by its method and parameters once its limit passes, and the tab answers the next', { skip }, async () => {
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-silent-')));
+  try {
+    const tab = await openTab(chrome.port);
+    await assert.rejects(tab.cdp('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }, 50),
+      { message: 'Chrome did not answer Runtime.evaluate within 50ms: {"expression":"new Promise(() => {})","awaitPromise":true}' });
+    assert.equal((await tab.cdp('Runtime.evaluate', { expression: '1', returnByValue: true })).result.value, 1);
+    await tab.close();
+  } finally { await chrome.stop(); }
 });
 
 // docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md
