@@ -110,3 +110,17 @@ test('a board check stops at a failed read, logs why, runs one at a time and aga
   await Promise.all([check(), check(), check()]);
   assert.deepEqual(got, [1, 1], 'those asked for during the first share one more run');
 });
+
+test('a board check says a failed read stopped it until a run gets through, and no other failure does', async (t) => {
+  set({ n: 1 });
+  t.mock.method(console, 'error', () => {});
+  let fault = null;
+  const check = boardPass('Test check', async () => { if (fault) throw fault; await readJSON(file, {}); });
+  await unreadable(file, () => check());
+  assert.equal(check.stopped(), true);
+  await check();
+  assert.equal(check.stopped(), false);
+  fault = new Error('a bug');
+  await check();
+  assert.equal(check.stopped(), false);
+});

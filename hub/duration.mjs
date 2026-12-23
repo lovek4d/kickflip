@@ -29,5 +29,9 @@ export function endOf(stored, now) {
   return end && end > now ? end : null;
 }
 
+// The chips by length, as a board's page takes them: ms from the choice to its end, null for FOREVER. By length, so the
+// board's version doesn't change with the clock; the page words when each ends (ui-cards.js holdPicker).
+export const HOLD_CHOICES = CHOICES.map(([value, label]) => ({ value, label, ms: value === FOREVER ? null : Number(durationEnd(new Date(0), value)) }));
+
 // A durationEnd result as it is stored.
 export const storedEnd = (end) => (end === FOREVER ? FOREVER : end.toISOString());

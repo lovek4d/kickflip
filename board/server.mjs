@@ -397,7 +397,7 @@ import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf, wakeHeld } from '../hub/sessions.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { routeRecord } from '../hub/routes.mjs';
-import { CHOICES, FOREVER, durationEnd } from '../hub/duration.mjs';
+import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning, boardPausedUntil } from '../shared/usage-gate.mjs';
@@ -683,10 +683,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const log = await readEvents(here);
     for (const wait of overduePrototypes(await wholeBoard(), log, now().getTime())) await appendEvent('prototype-overdue', wait);
   });
-
-  // The Block sheet's chips by length, so the board's version doesn't change with the clock; the page words when each ends
-  // (ui-cards.js holdPicker).
-  const HOLD_CHOICES = CHOICES.map(([value, label]) => ({ value, label, ms: value === FOREVER ? null : Number(durationEnd(new Date(0), value)) }));
 
   // The shared build as the hub reads it now (with-hub.mjs).
   async function heardBoard() {
@@ -1790,10 +1786,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
     track(checkPickUps());
     track(checkSchedules());
+    // The checks only a change brings otherwise, stopped by a file they couldn't read.
+    for (const check of [settleLanes, checkArchive]) if (check.stopped()) track(check());
     // A pause standing, or a usage pause or Pause board or hub starting, runs the pause pass (checkPauses).
     const gate = readUsageGate({ dir: here });
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
-    if (launchDue || (heldByPause && !heldFor(gate, 'claude')) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
+    if (checkAuto.stopped() || launchDue || (heldByPause && !heldFor(gate, 'claude')) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
       || turnDue({ home, site: here, cap: tasksInProgressCap(gate, readTasksInProgress(home)) })) track(checkAuto());
     else track(sureRead("whether the triage went out isn't known", triageDue).then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
     track(checkActions());
