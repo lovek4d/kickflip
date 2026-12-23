@@ -1,6 +1,6 @@
 # The old way of saving is gone
 
-Status: accepted, 2026-12-22 (lovek4d/kickflip#1881). Completes [every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md). Supersedes [concurrent board writes merge instead of overwrite](2026-11-04-2030-concurrent-board-writes-merge-instead-of-overwrite.md), [store merges match records by key when they have no id](2026-11-15-1500-store-merges-match-records-by-key-when-they-have-no-id.md) and [lists of words merge by their entries](2026-12-22-1102-lists-of-words-merge-by-their-entries.md).
+Status: accepted, 2026-12-22 (lovek4d/kickflip#1881). Amended by [the save check counts every JSON writer](2026-12-23-1534-the-save-check-counts-every-json-writer.md). Completes [every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md). Supersedes [concurrent board writes merge instead of overwrite](2026-11-04-2030-concurrent-board-writes-merge-instead-of-overwrite.md), [store merges match records by key when they have no id](2026-11-15-1500-store-merges-match-records-by-key-when-they-have-no-id.md) and [lists of words merge by their entries](2026-12-22-1102-lists-of-words-merge-by-their-entries.md).
 
 ## Context
 
