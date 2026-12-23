@@ -41,7 +41,7 @@ const CEILINGS = {
   'bin/wait-events.test.mjs': 1,
   'board/affected.test.mjs': 5,
   'board/ask-cards.test.mjs': 9,
-  'board/asks.mjs': 12,
+  'board/asks.mjs': 11,
   'board/attach.test.mjs': 11,
   'board/audit-records.test.mjs': 1,
   'board/bin/board.mjs': 2,

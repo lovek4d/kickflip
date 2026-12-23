@@ -545,7 +545,7 @@ function installOf(install, pr) {
 // The phases a Todo card owes the owner's Start from; a staged or ready one has had it.
 export const OWES_IMPLEMENT = ['new', ...CONVERSATION];
 // The orchestrator's mark on raw item it (implement or close), or null: a mark holds the phase and lane it was set in
-// (questions.mjs ownerMark) and stands only while the card keeps both. An item with no phase or lane yet reads new in
+// (todo-phase.mjs ownerMark) and stands only while the card keeps both. An item with no phase or lane yet reads new in
 // Todo.
 export const markedState = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });
 function ownerWaitOf(it) {
@@ -1401,8 +1401,8 @@ export function buildBoard(snapshot) {
       // (docs/adr/2026-11-10-1200-an-ask-is-titled-in-place-and-wears-an-ask-badge.md).
       if (asks.has(it.from_ask)) card.created = asks.get(it.from_ask).ts;
       card.askMsg = msgs.find((m) => m.kind === 'ask' && m.eventId === it.from_ask) || null;
-      // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: when the orchestrator ingested the ask
-      // (asks.mjs leaveNew), and the person's message and files, for the New strip's line to the card.
+      // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: when the orchestrator sorted the ask
+      // (todo-phase.mjs), and the person's message and files, for the New strip's line to the card.
       card.ingested = it.sorted_at && card.askMsg && asks.has(it.from_ask) && fromPerson(asks.get(it.from_ask)) ? { at: it.sorted_at, text: card.askMsg.text, files: card.askMsg.files } : null;
       storedLinks.set(key, { parent: it.parent ? linkKey(slug, it.parent) : null, related: (it.related || []).map((r) => linkKey(slug, r)) });
       if (card.lane === 'done') closedWork.set(key, card.closedAt || String(card.updatedAt || ''));

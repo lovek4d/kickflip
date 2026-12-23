@@ -10,7 +10,7 @@ import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mj
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace } from './files.mjs';
 import { readReview, saveReview } from './review-records.mjs';
-import { CONVERSATION, conversation } from './lane-of.mjs';
+import { CONVERSATION } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
@@ -21,7 +21,8 @@ import { refuseOtherRefs, refuseSlackOff } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
-import { ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
+import { refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
+import { moveTodo, owe } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
 import { askedOriginal } from './lead-notes.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
@@ -134,15 +135,6 @@ export async function markNoReply(site, eventId) {
 
 // Whether the card an ask became is still New or Triaging: nothing has sorted or started it.
 const stillNew = (item) => !sortedPhase(item.phase) &&!leftTodo(item) && !hasPR(item) && !item.filed_held;
-// docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: the card an ask became, given the first
-// phase it is sorted into, records when the orchestrator ingested it, which the New strip's line to the card reads.
-// Call it before the phase is set. → whether the card left New or Triaging, so its caller posts its held links once it
-// is written (postHeldLinks).
-export function leaveNew(item) {
-  if (!item.from_ask || sortedPhase(item.phase) || item.sorted_at) return false;
-  item.sorted_at = new Date().toISOString();
-  return true;
-}
 // An ask's words: its latest edit's, else its own.
 export function askText(ask, events) {
   const edit = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === ask.id && typeof e.data?.text === 'string')
@@ -224,8 +216,8 @@ async function askItemOf(site, { source }, ask, title, events) {
     owe(item, request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
   }
   if (ask.data?.skill) item.briefs = [skillEntry(ask.data)];
-  if (request === READER) Object.assign(item, { phase: PLANNER_PHASE[READER], sorted_at: created });
-  else if (!fromPerson(ask)) item.phase = TRIAGING;
+  if (request === READER) moveTodo(item, PLANNER_PHASE[READER], { at: created });
+  else if (!fromPerson(ask)) moveTodo(item, TRIAGING);
   return item;
 }
 
@@ -323,12 +315,7 @@ async function markAnswered(site, { item, key }, title, waitsOn) {
   if (!answerable(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so it is work: write in its thread with thread ${key} --text`);
   await editItem(site, key, (it) => {
     if (title !== undefined) Object.assign(it, cardTitle(title));
-    leaveNew(it);
-    it.phase = conversation(it);
-    dropOwed(it, { keepAsked: true });
-    delete it.unfiled;
-    delete it.filed_held;
-    if (waitsOn) it.waits_on_owner = ownerMark(it, waitsOn);
+    moveTodo(it, 'discussing', { waitsOn });
   });
 }
 // Refuses filing ask eventId onto a card other than key when the board already filed it as its own.

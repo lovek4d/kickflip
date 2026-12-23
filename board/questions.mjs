@@ -22,7 +22,7 @@ import { checkOptions, checkSuggested } from './question-options.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
-import { leaveNew } from './asks.mjs';
+import { moveTodo, owe, ownerMark } from './todo-phase.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
@@ -488,11 +488,7 @@ async function stage(site, key, sendId) {
   const at = new Date().toISOString();
   const staged = await editItem(site, key, (item) => {
     if (item.phase === 'staging') return false;
-    leaveNew(item);
-    Object.assign(item, { phase: 'staging', staged_at: at });
-    delete item.unfiled;
-    delete item.filed_held;
-    delete item.ready_at;
+    moveTodo(item, 'staging', { at });
     return true;
   });
   if (staged) await appendCommand(site, key, { command: 'staged', sendId, ts: at });
@@ -502,9 +498,8 @@ async function stage(site, key, sendId) {
 export async function discuss(site, key, from) {
   const moved = await editItem(site, key, (item) => {
     if (item.phase === 'discussing' || item.phase !== from) return false;
-    leaveNew(item);
     talk(item);
-    item.phase = 'discussing';
+    moveTodo(item, 'discussing');
     return true;
   });
   if (moved) await appendCommand(site, key, { command: 'discussing' });
@@ -561,7 +556,6 @@ export async function markWaiting(site, key, on) {
     item.waits_on_owner = ownerMark(item, on);
   });
 }
-export const ownerMark = (item, on) => ({ on, at: new Date().toISOString(), ...markedState(item) });
 // The word for what raw item already had of Start (staged, ready or past Todo), or undefined while it owes one.
 const hadImplement = (item) => {
   const { phase, lane } = markedState(item);
@@ -587,30 +581,6 @@ export function readiedText(said) {
 export async function stageReply(site, key) {
   await stage(site, key);
 }
-// docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// A card's briefs, item.briefs [{kind, at, ask?, asks?, brief?: {heading, text, at}}], kind one of BRIEF_KINDS or SKILL.
-// An entry with no brief is owed: the orchestrator writes it (item brief, writeBrief). One with a brief waits for the
-// board server to launch its agent (domain.mjs briefsDue), which takes the entry off the card onto the agent's record
-// (startPlanner, startBeside). An owner's request it answers is {text?, files?, question?, note?, choice?}: a prototype
-// entry keeps each in asks, every one its own round; any other entry keeps the newest as ask. A kind owed again
-// keeps its first time.
-// (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md)
-// Each change to a stored card's briefs is an editItem, so two at once both stay.
-export function owe(item, kind, ask = {}, at = new Date().toISOString(), tap = false) {
-  const briefs = item.briefs || [];
-  const owed = briefs.find((b) => b.kind === kind && !b.brief);
-  const requested = !Object.keys(ask).length ? {} : kind === 'prototype' ? { asks: [...(owed?.asks || []), ask] } : { ask };
-  const asked = { ...requested, ...(tap ? { tap } : {}) };
-  item.briefs = owed ? briefs.map((b) => (b === owed ? { ...b, ...asked } : b)) : [...briefs, { kind, at, ...asked }];
-}
-// A card sent back to its conversation owes nothing: its unwritten briefs go, the written ones stay for their launch.
-// With keepAsked the owner's own requests (tap) stay too, as New's triage and reply leave them
-// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
-export function dropOwed(item, { keepAsked = false } = {}) {
-  if (!item.briefs) return;
-  item.briefs = item.briefs.filter((b) => b.brief || (keepAsked && b.tap));
-  if (!item.briefs.length) delete item.briefs;
-}
 // The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a Todo
 // card in conversation or ready moves to a planner's phase; a staged card is left as it is
 // (docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md). One that runs beside the card's
@@ -620,10 +590,7 @@ export async function planAgain(site, key, kind, ask = {}) {
   if (card.lane === 'done') return;
   await editItem(site, key, (item) => {
     if (item.phase === 'staging') return;
-    if (!runsBeside(kind, card) && [...CONVERSATION, 'ready'].includes(item.phase)) {
-      item.phase = PLANNER_PHASE[kind];
-      delete item.staged_at;
-    }
+    if (!runsBeside(kind, card) && [...CONVERSATION, 'ready'].includes(item.phase)) moveTodo(item, PLANNER_PHASE[kind]);
     owe(item, kind, ask, undefined, true);
   });
 }
@@ -661,11 +628,7 @@ export async function placeBrief(site, key, kind, body, runs = {}) {
     const owed = briefed.briefs?.find((b) => b.kind === kind && !b.brief);
     if (!owed) owe(briefed, kind, {}, at);
     briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, brief: { heading, text: body, at, ...runs } } : b));
-    if (!runsBeside(kind, card) && briefed.phase !== PLANNER_PHASE[kind]) {
-      leaveNew(briefed);
-      briefed.phase = PLANNER_PHASE[kind];
-      delete briefed.staged_at;
-    }
+    if (!runsBeside(kind, card) && briefed.phase !== PLANNER_PHASE[kind]) moveTodo(briefed, PLANNER_PHASE[kind]);
     return owed?.tap;
   });
   // The owner's tap wrote its own "<Kind> requested" line; an untapped brief, the orchestrator's own start, reads
@@ -695,9 +658,7 @@ export const noBrief = async (site, key, kind) => fail(`${await cardName(site, k
 async function grillAgain(site, key) {
   if (!(await loadItem(site, key).catch(() => null))) return;
   await editItem(site, key, (item) => {
-    if (item.phase !== 'ready' || leftTodo(item)) return;
-    item.phase = 'grilling';
-    delete item.staged_at;
+    if (item.phase === 'ready' && !leftTodo(item)) moveTodo(item, 'grilling');
   });
 }
 

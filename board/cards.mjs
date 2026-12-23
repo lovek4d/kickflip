@@ -11,7 +11,7 @@ import { gh } from '../shared/gh.mjs';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, refOf, keyRef, threadNames, implementAsk, liveTags, nextLeft } from './domain.mjs';
 import { entriesOf, filedFromOf } from './ask-from.mjs';
-import { plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
+import { builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { pushKindError } from '../hub/push.mjs';
@@ -24,11 +24,11 @@ import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, editJSON, itemSources, namesIn, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
-import { backInTodo, conversation, markRework } from './lane-of.mjs';
+import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
 export * from './task-ticket.mjs';
-import { applyChange, copyGates, PLANNED, setRelated } from './apply-change.mjs';
+import { applyChange, copyGates, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
@@ -48,7 +48,8 @@ import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady } from './blockers.mjs';
-import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, resolveAnswered } from './questions.mjs';
+import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
+import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { linksOf } from './task-links.mjs';
 export { linkedWith, linksOf } from './task-links.mjs';
@@ -1221,10 +1222,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
     const ts = new Date().toISOString();
     const phase = await editItem(site, key, (now) => {
       if (now.lane !== 'todo' || !['staging', 'ready'].includes(now.phase)) return null;
-      delete now.staged_at;
-      delete now.ready_at;
-      now.phase = conversation(now);
-      now.waits_on_owner = ownerMark(now, 'implement');
+      moveTodo(now, 'discussing', { waitsOn: 'implement' });
       return now.phase;
     });
     if (phase) await appendCommand(site, key, { who: 'love', command: 'cancelled', ts, sendId });
@@ -1809,10 +1807,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (upstreamMerge) item.upstream_merge = upstreamMerge;
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
   const opened = phase === undefined && !ask && Boolean(site);
-  if (phase === 'discussing' || opened) item.phase = 'backlog';
-  else if (phase !== undefined) item.phase = phase;
-  if (phase === 'staging') item.staged_at = created;
-  if (PLANNED.includes(phase)) owe(item, plannerOfPhase(phase));
+  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, owes: true });
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: an id in the source's own form names the ticket to link.
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);

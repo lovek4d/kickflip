@@ -85,6 +85,7 @@ import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
+import { moveTodo } from './todo-phase.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
@@ -1059,7 +1060,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
 // A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
 // hold lifts. → {key, waits: why}
 async function leaveReady(site, key, why) {
-  await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) Object.assign(item, { phase: 'ready', ready_at: new Date().toISOString() }); });
+  await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) moveTodo(item, 'ready'); });
   await clearRefusal(site, key);
   await appendHold(site, key, 'held', { words: `Start held: ${why}` });
   return { key, waits: why };

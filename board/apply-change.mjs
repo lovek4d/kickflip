@@ -3,25 +3,23 @@
 // ([Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md)).
 import { LANES, owesNext } from './domain.mjs';
 import { sortedPhase } from './ask-from.mjs';
-import { PLANNER_PHASE, plannerOfPhase, builds } from './agent-kinds.mjs';
+import { builds } from './agent-kinds.mjs';
 import { ticketTarget, ticketIn } from '../tickets/tickets.mjs';
 import { isRef } from '../shared/refs.mjs';
 import { hasPR, markedMerged, parsePRRef, prComments, prRefOf } from '../shared/card-prs.mjs';
 import { readJSON } from './files.mjs';
-import { CONVERSATION, conversation } from './lane-of.mjs';
+import { CONVERSATION } from './lane-of.mjs';
 import { addPRs, dropPR } from './card-pr.mjs';
 import { landAsWritten } from './land-state.mjs';
 import { checkStepLine } from './owner-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
-import { leaveNew } from './asks.mjs';
 import { changeDeps } from './blockers.mjs';
-import { owe, dropOwed, cardQuestions, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip } from './questions.mjs';
+import { moveTodo } from './todo-phase.mjs';
+import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { FROM_ASK_PHASE, NOT_STAGED, depCards, depKey, movedPhase, parseKey, placeIn, setBuildChoice, setHold, untilOf } from './cards.mjs';
 
-// The phases a planner works the card in.
-export const PLANNED = Object.values(PLANNER_PHASE);
 const STAGED = ['staging', 'ready'];
 // A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
 const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
@@ -83,7 +81,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   const lane = item.lane === read.lane ? shown.lane : item.lane;
   const wasFinished = item.lane === read.lane ? shown.finished : lane === 'done';
   const stepOff = ownerStep === '';
-  let { phase } = changes;
+  const { phase } = changes;
   refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeReady, next, done, stepOff });
   if (phase !== undefined && lane !== 'todo') fail(`--phase sets a Todo task's phase; ${key} is ${LANES[lane]}, where the board sets it`);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: every task goes ready from staging, a Quick build
@@ -220,17 +218,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
     // planner's phase (grilling, prototyping, reading), or sorted into one from New, the card owes the orchestrator's
     // brief for its round, which the planner launches from.
-    if (PLANNED.includes(phase) && item.phase !== phase) owe(item, plannerOfPhase(phase));
-    left = leaveNew(item);
-    if (phase === 'discussing') phase = conversation(item);
-    item.phase = phase;
-    if (CONVERSATION.includes(phase)) dropOwed(item, { keepAsked: triaged });
-    delete item.staged_at;
-    delete item.unfiled;
-    delete item.filed_held;
-    if (readied) item.ready_at = new Date().toISOString(); else if (phase !== 'ready') delete item.ready_at;
-    if (phase === 'staging') item.staged_at = new Date().toISOString();
-    if (triaged) item.triaged = { at: new Date().toISOString(), phase };
+    left = moveTodo(item, phase, { owes: true, dropAsked: !triaged });
+    if (triaged) item.triaged = { at: new Date().toISOString(), phase: item.phase };
   }
   // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a Next never asks for the phase the card is in.
   if (item.phase === 'ready' && ASKS_READY.test(item.next ?? '')) fail(`${key} would read ready with Next "${item.next}", which asks for the phase it is already in; pass --next with what happens next, or --clear-next`);

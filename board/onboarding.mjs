@@ -6,7 +6,8 @@ import { turnBackOn } from './script-homes.mjs';
 import { appendEvent, editJSON } from './files.mjs';
 import { titleType } from './commit-message.mjs';
 import { glossaryIn, lsTree } from './main-tree.mjs';
-import { freeNotesName, owe, writeNotesFile } from './questions.mjs';
+import { freeNotesName, writeNotesFile } from './questions.mjs';
+import { moveTodo } from './todo-phase.mjs';
 import { askedOriginal, ledNotes } from './lead-notes.mjs';
 
 // docs/adr/2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md,
@@ -194,8 +195,8 @@ export async function onboardingItems(cards, dir, at = new Date()) {
   const created = at.toISOString();
   const items = [];
   for (const [i, { onboarding, title, notes }] of cards.entries()) {
-    const item = { id: `T-${i + 1}`, title, type: titleType(title), onboarding, created, lane: 'todo', lane_at: created, phase: 'grilling' };
-    owe(item, 'grill', {}, created);
+    const item = { id: `T-${i + 1}`, title, type: titleType(title), onboarding, created, lane: 'todo', lane_at: created };
+    moveTodo(item, 'grilling', { at: created, owes: true });
     item.plan = freeNotesName(dir, item.id);
     await writeNotesFile(path.join(dir, item.plan), ledNotes(title, askedOriginal({ asked: 'Filed by the hub as it made this board; its title', words: title }), { body: notes }));
     items.push(item);
