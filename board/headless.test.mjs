@@ -1396,7 +1396,7 @@ for (const [what, begin, lift] of [
 test('a pull the board refused, cleared by builder pick before the next pass, is pulled on that pass', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: refused once', phase: 'ready', size: 'large' }]);
   const git = (...args) => execFileSync('git', ['-C', b.clone, ...args], { encoding: 'utf8' });
-  const branch = branchName(b.site, 'R1');
+  const branch = await branchName(b.site, 'R1');
   const newest = () => b.thread('R1').filter((m) => m.kind !== 'audit').at(-1).line;
   // A leftover branch holding a commit refuses the pull's start.
   git('branch', branch);

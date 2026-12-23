@@ -57,7 +57,7 @@ test("a split's slices each get their own ticket, filed as part of the Parent's,
   const [a, b] = [one, two].map((k) => w.read(k.split('/')[1]));
   assert.deepEqual([a.ticket, b.ticket], ['#11', '#12']);
   for (const create of w.gh.filter((g) => g[1] === 'create')) assert.match(create[create.indexOf('--body') + 1], /^Part of #10\.\n\n/);
-  assert.notEqual(w.branch(a.id), w.branch(b.id), 'each slice builds on a branch of its own');
+  assert.notEqual(await w.branch(a.id), await w.branch(b.id), 'each slice builds on a branch of its own');
   await setItem(w.site, one, { done: true, text: 'Landed.' }, { run: w.run });
   assert.deepEqual(w.closed(), [11],"the Parent's ticket waits for its other slice");
   await setItem(w.site, two, { done: true, text: 'Landed.' }, { run: w.run });

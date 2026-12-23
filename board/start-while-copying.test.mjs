@@ -1,7 +1,8 @@
 // [Making a worktree never holds the board](../docs/adr/2026-12-22-1835-making-a-worktree-never-holds-the-board.md)
 // What the board does while a start copies the project's packages into the task's worktree: it answers, a second start
 // takes the first's build, and a start whose task or server stops meanwhile leaves nothing behind. Each test holds the
-// copy midway (node-modules-clone.mjs copies) and lets it go on, so nothing is timed.
+// copy midway (node-modules-clone.mjs copies) and lets it go on, so nothing is timed. The same holds while a start asks
+// gh for your GitHub name, each such test holding gh's answer.
 import { home } from '../shared/scratch-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -155,6 +156,59 @@ test("two starts of one task at once make one worktree, which both name", async 
   assert.deepEqual(started.map((s) => 'worktree' in s && s.worktree), [b.tree, b.tree]);
   assert.ok(fs.existsSync(path.join(b.tree, 'node_modules', 'dep', 'index.js')));
   assert.equal(b.lines().filter((m) => m.line === 'worktree-remade').length, 0);
+});
+
+// Takes the board's github_login away and puts a gh first on PATH whose first call doesn't answer until release(); any
+// later one answers at once, so a board that asks twice fails its count. → release, asked (a promise of the first call's
+// pid) and calls (how many there were)
+function slowGh(t, b) {
+  write(path.join(b.site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 't' });
+  const bin = fs.mkdtempSync(path.join(home, 'gh-'));
+  const [calls, first, asks, answer] = ['calls', 'first', 'asks', 'answer'].map((name) => path.join(bin, name));
+  execFileSync('mkfifo', [asks, answer]);
+  write(path.join(bin, 'gh'), `#!/bin/sh\necho >> '${calls}'\nmkdir '${first}' 2>/dev/null || { echo Me; exit; }\necho $$ > '${asks}'\nread login < '${answer}'\necho "$login"\n`);
+  fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  // Open both ways, so writing it never waits for a reader.
+  const answering = fs.openSync(answer, 'r+');
+  const release = () => fs.writeSync(answering, 'Me\n');
+  t.after(() => { release(); fs.closeSync(answering); process.env.PATH = saved; });
+  const asked = fs.promises.readFile(asks, 'utf8').then(Number);
+  return { release, asked, calls: () => fs.readFileSync(calls, 'utf8').split('\n').length - 1 };
+}
+
+// The login, once found, is kept for the process, so the lookup that finds none runs first.
+test('a server stopped while your GitHub name is looked up, the lookup stopped with it, leaves the task ready and nothing behind', async (t) => {
+  const b = shop();
+  const gh = slowGh(t, b);
+  const board = await served(t, b);
+  const tap = board.send('card-build').catch(() => {});
+  const pid = await gh.asked;
+  const closed = board.close();
+  process.kill(pid, 'SIGTERM');
+  await closed;
+  await tap;
+  assert.deepEqual([b.item().lane, b.item().phase], ['todo', 'ready']);
+  assert.match(b.lines().at(-1).text, /the board server was restarting/);
+  assert.deepEqual([fs.existsSync(b.tree), git(b.repo, 'branch', '--format=%(refname:short)'), board.runs], [false, 'main', []]);
+});
+
+test('the board answers while a start looks up your GitHub name, and two starts at once ask once', async (t) => {
+  const b = shop();
+  write(path.join(b.site, 'data', 'items.json'), { items: ['B1', 'B2'].map((id) => ({ id, title: 'feat: big project', lane: 'todo', phase: 'staging' })) });
+  const gh = slowGh(t, b);
+  const board = await served(t, b);
+  const taps = [board.send('card-build'), board.send('card-build', { key: 't/B2' })];
+  await gh.asked;
+  const { items } = await fetch(`${board.base}/api/board`).then((r) => r.json());
+  assert.deepEqual(items.map((i) => i.storedLane), ['progress', 'progress']);
+  assert.equal(board.runs.length, 0, 'both starts wait on the lookup');
+  gh.release();
+  assert.deepEqual((await Promise.all(taps)).map((r) => r.status), [200, 200]);
+  await board.settled();
+  assert.equal(gh.calls(), 1);
+  assert.deepEqual(git(b.repo, 'branch', '--format=%(refname:short)').split('\n').sort(), ['main', 'me/shop/b1', 'me/shop/b2']);
 });
 
 // A launched agent's TMPDIR is its own run folder (shared/run-dir.mjs), so a start's turn can't be in the temp folder.

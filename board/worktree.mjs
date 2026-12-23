@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { gh } from '../shared/gh.mjs';
 import { BoardError } from './checks.mjs';
 import { opensPRs, settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from '../tickets/tickets.mjs';
@@ -279,37 +279,37 @@ export async function followOwnFolder({ base, remote, lands }) {
 export async function boardWorktree(site, id, { repo, busy, reattach } = {}) {
   const at = builderRepo(site, { repo, id });
   await followOwnFolder(at);
-  return makeWorktree(id, { ...at, site, busy, reattach, branch: branchName(site, id) });
+  return makeWorktree(id, { ...at, site, busy, reattach, branch: await branchName(site, id) });
 }
 
-// gh's signed-in user, read once per process: it can't change while a hub or board server runs. Null while gh has none,
-// which isn't kept, so a login made later is found.
+// gh's signed-in user, asked once per process, whoever asks meanwhile sharing the answer: it can't change while a hub or
+// board server runs. Null while gh has none, which isn't kept, so a login made later is found. A gh stopped by a signal
+// answered nothing, so it fails rather than naming a branch without the user.
 let ghLogin;
-const signedInLogin = () => {
-  if (ghLogin) return ghLogin;
-  const r = spawnSync('gh', ['api', 'user', '--jq', '.login'], { encoding: 'utf8' });
+const signedInLogin = () => (ghLogin ??= gh(['api', 'user', '--jq', '.login']).then((r) => {
   const login = r.status === 0 ? r.stdout.trim() : '';
-  if (login) ghLogin = login;
+  if (!login) ghLogin = undefined;
+  if (r.unanswered) fail('--worktree: gh was stopped while asked for your GitHub name');
   return login || null;
-};
+}));
 
 // The branch a card's build works on: <login>/<board name>/<ticket id>, lower case, the board's title with spaces as _.
 // The login is the board's github_login setting, else gh's signed-in user, and is left out with neither. The ticket id
 // follows the board's ticket setting: a GitHub issue's number, a Linear key, else the card id. A card reworked after it
 // landed (reworks, lane-of.mjs) ends it -<reworks>, so it never meets the landed branch or its PR. With no board at site
-// the card id is the branch.
+// the card id is the branch. → a promise of it
 // docs/adr/2026-11-18-1220-builder-branches-are-named-by-user-board-and-ticket.md
-export function branchName(site, id) {
+export async function branchName(site, id) {
   const board = site ? boardAt(site) : null;
   return board ? boardBranch(board, id) : id;
 }
 
 // branchName for a board already read (hub/boards.mjs boardOf).
-export function boardBranch(board, id) {
+export async function boardBranch(board, id) {
   const item = board.files.flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id);
   const tickets = storedTickets(board.tickets);
   const ticket = (item && ticketSlug(tickets, item.ticket)) || id;
-  const login = board.githubLogin ?? signedInLogin();
+  const login = board.githubLogin ?? await signedInLogin();
   const name = [login, board.title.trim().replace(/\s+/g, '_'), ticket].filter(Boolean).join('/').toLowerCase();
   return item?.reworks ? `${name}-${item.reworks}` : name;
 }

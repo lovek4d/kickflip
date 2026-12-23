@@ -288,7 +288,7 @@ async function linkHandPRs(board, open, failed) {
     if (!heads.size) continue;
     for (const item of itemFile.items) {
       if (item.lane === 'done' || cardPRs(item, repo).some((p) => p.repo === repo)) continue;
-      const branch = boardBranch(board, item.id);
+      const branch = await boardBranch(board, item.id);
       if (!heads.has(branch)) continue;
       const card = `${slug}/${item.id}`;
       const pr = heads.get(branch);
