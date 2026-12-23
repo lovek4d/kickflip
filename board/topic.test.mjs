@@ -241,7 +241,7 @@ test("the owner's handed message reads thinking in the thread only while its car
   assert.equal(state(built({ ...handed, topic: { key: 'w/A1', since: at(3) } })).state, 'waiting', 'another card is the topic');
   assert.equal(state(built({ ...handed, topic: { key: 'w/A2', since: at(0) }, working: {}, delivered: { since: at(5) } })).state, 'waiting', 'a message not yet handed over reads waiting on the topic too');
   const idle = state(withHub(built({ ...handed, topic: { key: 'w/A2', since: at(3) } }), { listen: 'listening', busy: false }));
-  assert.deepEqual([idle.state, idle.since], ['starting', undefined], 'an idle session thinks about nothing, so the message reads waking up');
+  assert.deepEqual([idle.state, idle.since], ['waiting', undefined], 'an idle session thinks about nothing, so the message reads waiting');
 });
 
 test('the topic reads thinking until its answer, whatever the watcher does, and nothing while the session is idle or not listening', () => {

@@ -4,7 +4,7 @@ import { buildBoard, withHub } from './domain.mjs';
 import { needsAnswer } from './needs.mjs';
 import { boardStatus, readNeeds } from '../hub/home.mjs';
 
-// docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
+// docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md
 const at = (minute) => `2026-10-23T08:${String(minute).padStart(2, '0')}:00Z`;
 const says = (id, card, minute) => ({ id, ts: at(minute), kind: 'item-message', data: { key: `w/${card}`, text: id }, reply: null });
 const asksUs = (id, minute) => ({ id, ts: at(minute), kind: 'board-ask', data: { text: 'Why?', from: { route: '/other', title: 'Other' } } });
@@ -12,9 +12,11 @@ const board = (events, more = {}) => buildBoard({ fromWaves: false, files: [{ sl
 const footer = (b, id) => b.items.flatMap((i) => b.threadViews[i.key]).find((m) => m.eventId === id).state;
 const row = (b) => boardStatus(readNeeds(needsAnswer(b)));
 const waking = (since) => ({ shape: 'pulse', colour: 'grey', word: 'waking up', since });
-const AWAKENING = [{ listen: 'asleep' }, { listen: 'starting' }, { listen: 'listening', busy: true }, { listen: 'listening', busy: false }];
+const waiting = (since) => ({ shape: 'pulse', colour: 'grey', word: 'waiting', since });
+const AWAKENING = [{ listen: 'asleep' }, { listen: 'starting' }];
+const LISTENING = [{ listen: 'listening', busy: true }, { listen: 'listening', busy: false }];
 
-test('one message to an asleep board reads waking up until it reads thinking, never waiting, and the row says the same', () => {
+test('one message to a board whose orchestrator is not running reads waking up until it reads thinking, never waiting, and the row says the same', () => {
   const events = [says('m1', 'T-1', 0)];
   for (const hub of AWAKENING) {
     const b = withHub(board(events), hub);
@@ -25,6 +27,15 @@ test('one message to an asleep board reads waking up until it reads thinking, ne
   const taken = withHub(board(events, { working: { m1: at(1) }, topic: { key: 'w/T-1', since: at(1) } }), { listen: 'listening', busy: true });
   assert.equal(footer(taken, 'm1'), 'working');
   assert.equal(row(taken).word, 'thinking');
+});
+
+test('one message a running orchestrator has not taken up reads waiting, on its card and in the row too, never idle', () => {
+  for (const hub of LISTENING) {
+    const b = withHub(board([says('m1', 'T-1', 0)]), hub);
+    assert.equal(footer(b, 'm1'), 'waiting', JSON.stringify(hub));
+    assert.equal(b.items.some((i) => i.waking), false);
+    assert.deepEqual(row(b), waiting(at(0)), JSON.stringify(hub));
+  }
 });
 
 test('of two messages to an asleep board the first wakes it and the second waits behind it, and no line goes back to waiting', () => {
@@ -52,18 +63,23 @@ test("the owner's message wakes the board ahead of an older question of another 
   const alone = withHub(board([ask]), { listen: 'asleep' });
   assert.equal(alone.boardAsks[0].state, 'starting');
   assert.deepEqual(row(alone), waking(at(0)));
+  const running = withHub(board([ask]), { listen: 'listening', busy: false });
+  assert.equal(running.boardAsks[0].state, 'waiting');
+  assert.deepEqual(row(running), waiting(at(0)));
 });
 
-test("a New task's ask reads waking up in the New strip and in its thread", () => {
+test("a New task's ask reads waking up in the New strip and in its thread, and waiting while the orchestrator runs", () => {
   const ask = { id: 'a1', ts: at(0), kind: 'ask', data: { text: 'Hi' }, reply: null };
   const built = buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Hi', from_ask: 'a1' }] } }], events: [ask] });
   const b = withHub(built, { listen: 'asleep' });
   assert.deepEqual([b.items[0].ask.state, footer(b, 'a1')], ['starting', 'starting']);
   assert.equal(built.items[0].ask.state, 'waiting', 'the shared build is not changed');
+  const running = withHub(built, { listen: 'listening', busy: false });
+  assert.deepEqual([running.items[0].ask.state, footer(running, 'a1')], ['waiting', 'waiting']);
 });
 
-test('nothing reads waking up while the start is held, Claude is logged out or the board stopped listening, and the row is idle', () => {
-  for (const hub of [{ listen: 'asleep', held: true }, { listen: 'starting', held: true }, { listen: 'deaf' }]) {
+test('nothing reads waking up or waiting while the start is held, Claude is logged out or the board stopped listening, and the row is idle', () => {
+  for (const hub of [{ listen: 'asleep', held: true }, { listen: 'starting', held: true }, { listen: 'listening', held: true }, { listen: 'deaf' }]) {
     const b = withHub(board([says('m1', 'T-1', 0)]), hub);
     assert.equal(footer(b, 'm1'), 'waiting', JSON.stringify(hub));
     assert.equal(b.items.some((i) => i.waking), false);
@@ -74,8 +90,7 @@ test('nothing reads waking up while the start is held, Claude is logged out or t
 test('a board nothing waits on reads idle, a ready task a pause holds and the backlog included', () => {
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'One', phase: 'ready' }] } }];
   assert.equal(row(withHub(buildBoard({ fromWaves: false, files, events: [] }), { listen: 'asleep', held: true })).word, 'idle');
-  const backlog = withHub(board([]), { listen: 'asleep' });
-  assert.equal(row(backlog).word, 'idle');
+  for (const listen of ['asleep', 'listening']) assert.equal(row(withHub(board([]), { listen })).word, 'idle', listen);
 });
 
 test('a message thought about before the orchestrator went down reads waking up while it boots again', () => {

@@ -13,25 +13,26 @@ import { orchestratorWaits } from './wait-order.mjs';
 const notListening = (listen, busy) => (Boolean(listen) && listen !== 'listening') || busy === false;
 export const ASK_WAITS =({ since, ...ask }) => ({ ...ask, state: ask.state === 'working' ? 'waiting' : ask.state });
 const NOT_WORKING = ({ workingWord, ...it }) => ({ ...it, working: false, workingSince: null, ...(it.ask ? { ask: ASK_WAITS(it.ask) } : {}) });
-// docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
+// docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md
 // The first wait the orchestrator takes up, {key, kind, since}, while it thinks about nothing: a card's in its own order
 // (wait-order.mjs orchestratorWaits), then another board's question. null while it thinks, while nothing waits on it, or
 // while nothing wakes it: its board stopped listening, or its start is held (hub/sessions.mjs wakeHeld).
-function wakingWait(items, boardAsks, listen, held) {
+function firstWait(items, boardAsks, listen, held) {
   if (held || !['asleep', 'starting', 'listening'].includes(listen)) return null;
   if (items.some((it) => it.working) || boardAsks.some((a) => a.state === 'working')) return null;
   const asked = boardAsks.map((a) => ({ key: a.id, kind: 'board-ask', since: a.sent }));
   return [...orchestratorWaits({ items }).filter(needsOrchestrator), ...asked][0] || null;
 }
-// That wait's own lines read state starting, and its card carries waking, all of which the page words "waking up";
-// everything behind it keeps waiting….
+// While the orchestrator isn't running, that wait's own lines read state starting, and its card carries waking, all of
+// which the page words "waking up"; everything behind it, and every wait of a running orchestrator, keeps waiting….
 const STARTS = (x) => (x.state === 'waiting' ? { ...x, state: 'starting' } : x);
 const startsLine = (wait) => (m) => (String(m.ts) === wait.since || (wait.kind === 'calls' && m.kind === 'calls') ? STARTS(m) : m);
 const wakingCard = (it, wait) => ({ ...it, waking: true, ...(it.ask && wait.kind === 'intake' ? { ask: STARTS(it.ask) } : {}) });
 
 /**
  * listen (hub/boards.mjs listenState) names the watcher's state, and held says whether something keeps the orchestrator
- * from waking (hub/sessions.mjs wakeHeld). wakingSince is when the wait that reads waking up began, null with none.
+ * from waking (hub/sessions.mjs wakeHeld). wakingSince is when the wait that reads waking up began, and waitingSince
+ * when the first wait a running orchestrator hasn't taken up did, each null with none.
  * @param {any} built
  * @param {{ listen?: string, busy?: boolean, held?: boolean, now?: number }} [hub]
  */
@@ -41,11 +42,12 @@ export function withHub(built, { listen, busy, held = false, now = Date.now() } 
   let boardAsks = quiet ? built.boardAsks.map(ASK_WAITS) : built.boardAsks;
   const topic = quiet && built.items.find((it) => it.working)?.key;
   let threadViews = topic ? { ...built.threadViews, [topic]: built.threadViews[topic].map((m) => (m.state === 'working' ? ASK_WAITS(m) : m)) } : built.threadViews;
-  const waking = wakingWait(items, boardAsks, listen, held);
+  const wait = firstWait(items, boardAsks, listen, held);
+  const waking = listen === 'listening' ? null : wait;
   if (waking?.kind === 'board-ask') boardAsks = boardAsks.map((a) => (a.id === waking.key ? STARTS(a) : a));
   else if (waking) {
     items = items.map((it) => (it.key === waking.key ? wakingCard(it, waking) : it));
     threadViews = { ...threadViews, [waking.key]: threadViews[waking.key].map(startsLine(waking)) };
   }
-  return { ...built, items, boardAsks, threadViews, wakingSince: waking?.since ?? null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
+  return { ...built, items, boardAsks, threadViews, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items, built.reviews), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
 }
