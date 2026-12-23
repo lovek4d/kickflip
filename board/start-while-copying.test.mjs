@@ -187,6 +187,18 @@ function slowGh(t, b) {
   return { release, asked, calls: () => fs.readFileSync(calls, 'utf8').split('\n').length - 1 };
 }
 
+// Reads the board, and again at each of its change signals, until every task reads in progress. The signals are
+// subscribed to before the first read, so no move falls between a read and the wait for the next.
+async function inProgress(base) {
+  const signals = (await fetch(`${base}/api/stream`)).body.getReader();
+  for (;;) {
+    const { items } = await fetch(`${base}/api/board`).then((r) => r.json());
+    if (items.every((i) => i.storedLane === 'progress')) break;
+    await signals.read();
+  }
+  await signals.cancel();
+}
+
 // The login, once found, is kept for the process, so the lookup that finds none runs first.
 test('a server stopped while your GitHub name is looked up, the lookup stopped with it, leaves the task ready and nothing behind', async (t) => {
   const b = shop();
@@ -210,8 +222,8 @@ test('the board answers while a start looks up your GitHub name, and two starts 
   const board = await served(t, b);
   const taps = [board.send('card-build'), board.send('card-build', { key: 't/B2' })];
   await gh.asked;
-  const { items } = await fetch(`${board.base}/api/board`).then((r) => r.json());
-  assert.deepEqual(items.map((i) => i.storedLane), ['progress', 'progress']);
+  // The board answers with the lookup still held, and the second start may move its task after the first reaches gh.
+  await inProgress(board.base);
   assert.equal(board.runs.length, 0, 'both starts wait on the lookup');
   gh.release();
   assert.deepEqual((await Promise.all(taps)).map((r) => r.status), [200, 200]);
