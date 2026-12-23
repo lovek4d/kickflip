@@ -68,6 +68,9 @@ async function buildTests(site, key, { dir, branch, on, tests = repoRun({ site, 
 // The card's place in the host's test line and land queue (land-queue.mjs): whether it is bumped, and blocked.
 const askOf = async (site, key) => ({ site, key, first: await isBumped(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
 
+// The file that holds the card, which the test gate watches for a card that no longer wants its build.
+const itemFileOf = async (site, key) => (await loadItem(site, key)).source.file;
+
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
 // The tests between a build and the orchestrator, which the board runs on a build its builder handed off (build-check.mjs
 // checkBuild), and a rebase or CI fix run with calls in its own command (builder-done.mjs testPushRun): the
@@ -75,8 +78,8 @@ const askOf = async (site, key) => ({ site, key, first: await isBumped(site, key
 // before the orchestrator reads the build, so its builder fixes it. They take no test turn and mark nothing tested: the
 // land runs the full set. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's
 // fix (failsOnBase), and one the base shares, don't refuse it. check is the hand-off tested (land-moves.mjs
-// buildCheck), kept told of the commit a rebase leaves; one the card no longer waits on writes no more lines, and is
-// refused once its turn comes, before it touches the branch.
+// buildCheck), kept told of the commit a rebase leaves; one the card no longer waits on writes no more lines, and the gate
+// ends it. A rebase or CI fix run's has none, and is ended once its card closes (pushLost).
 // Two builds run the whole set instead, as a land does: in a repo with its own test script, which can't be split, and a
 // rebase run (the card's rebase_run), whose failures the orchestrator needs in full. That run takes a check's test turn
 // and, on a board that lands here, is rebased onto the base as it is once its turn starts and the host has eased
@@ -85,13 +88,14 @@ const askOf = async (site, key) => ({ site, key, first: await isBumped(site, key
 // record keeping the refusal (failing), which builder calls prints
 // ([A rebase run hands back with its tests still failing](../docs/adr/2026-12-21-2320-a-rebase-run-hands-back-with-its-tests-still-failing.md)).
 /** @param {string} site @param {string} key @param {{holds: () => Promise<boolean>, testing: (commit: string) => Promise<void>}} [check] */
-export async function testHandBack(site, key, check = { holds: async () => true, testing: async () => {} }) {
+export async function testHandBack(site, key, check) {
   const work = await workToCheck(site, key);
   if (!work) return;
   const { file, tree, on, at: { base, remote } } = work;
   const { started, done } = await readRecord(file);
   const say = await testReport(site, key, { phase: 'checking' });
-  const whileHeld = (write) => async (...line) => { if (await check.holds()) await write(...line); };
+  const lost = check ? async () => (await check.holds() ? null : 'changed') : await pushLost(site, key);
+  const whileHeld = (write) => async (...line) => { if (!await lost()) await write(...line); };
   const report = { start: whileHeld(say.start), update: whileHeld(say.update), end: whileHeld(say.end) };
   const rebasing = Boolean((await loadItem(site, key)).item.rebase_run);
   const whole = rebasing || fs.existsSync(scriptFileOf(site, 'test', tree.path));
@@ -102,15 +106,13 @@ export async function testHandBack(site, key, check = { holds: async () => true,
   // [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
   let ended;
   const times = { start: async () => { ended = await startHandBackTests(site, key, asked); }, end: (result) => ended(result) };
-  const lost = async () => (await check.holds() ? null : 'changed');
   let failing;
-  await throughTestGate(rebasing ? 'rebase check' : whole ? 'whole check' : 'check', { dir: tree.path, repo: tree.repo, branch: tree.branch, base, name, whose: { site, key, name } }, { ask, report, lost, times }, {
+  await throughTestGate(rebasing ? 'rebase check' : whole ? 'whole check' : 'check', { dir: tree.path, repo: tree.repo, branch: tree.branch, base, name, whose: { site, key, name } }, { ask, report, lost, file: await itemFileOf(site, key), times }, {
     runTests,
-    prepare: async (stillWanted) => {
-      await stillWanted();
+    prepare: async () => {
       if (whole && !remote) {
         rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again' });
-        await check.testing(git(tree.path, 'rev-parse', 'HEAD').out);
+        await check?.testing(git(tree.path, 'rev-parse', 'HEAD').out);
       }
       return under(tree.path, on);
     },
@@ -377,7 +379,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bumped card's land goes ahead in the queue.
   const testWaits = waitLines(site, key, 'test-waiting');
   const tries = landTries(site, key);
-  const task = { ask: await askOf(site, key), report: await testReport(site, key, { phase: 'landing' }), lost, times: tries, testWait: { onWait: testWaits.onWait, onTurn: testWaits.over } };
+  const task = { ask: await askOf(site, key), report: await testReport(site, key, { phase: 'landing' }), lost, file: await itemFileOf(site, key), times: tries, testWait: { onWait: testWaits.onWait, onTurn: testWaits.over } };
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
   const permissions = go ? await readPermissions(tree.lands.dir, site) : null;
   const pushes = await hasOrigin(tree.lands.dir);
@@ -541,7 +543,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   const on = `refs/remotes/origin/${base}`;
   const nothingToTest = () => testedAsIs(repo, branch, branch, on);
   const name = await cardName(site, key);
-  await throughTestGate('push', { dir, repo, branch, base, name, whose: { site, key, name } }, { ask: await askOf(site, key), report, lost }, {
+  await throughTestGate('push', { dir, repo, branch, base, name, whose: { site, key, name } }, { ask: await askOf(site, key), report, lost, file: await itemFileOf(site, key) }, {
     nothingToTest,
     prepare: () => {
       const tested = nothingToTest();

@@ -63,7 +63,8 @@ export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_
 // (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md). watch, when given, holds the
 // whole run to its repo's time limit (test-watch.mjs). A run it stops has its process group killed, so a hung file's
 // child dies with it, and → {hung: {after, why, files}} naming the files still running, with the partial output and
-// those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md).
+// those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md). One
+// watch's signal stops throws the signal's reason instead, with no result reported and no log.
 // Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
 // left behind are swept at its end, and those of runs that were killed at its start (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
@@ -104,8 +105,9 @@ export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileL
     const result = { ok: status === 0, pass: count('pass'), fail: count('fail') + count('cancelled') };
     const failed = result.ok ? [] : tapFailures(stdout, dir);
     const seconds = Math.round((Date.now() - began) / 1000);
-    said.push(report?.end(`${result.pass} passed, ${result.fail} failed in ${minutes(seconds)}`, { failed: result.fail }));
+    if (!watch?.signal?.aborted) said.push(report?.end(`${result.pass} passed, ${result.fail} failed in ${minutes(seconds)}`, { failed: result.fail }));
     await Promise.all(said);
+    watch?.signal?.throwIfAborted();
     if (result.ok) return result;
     Object.assign(result, saveLog(stdout + stderr, left, 'tap'));
     // The runner's own args name every file, so only its children's name the files still running.
@@ -241,6 +243,7 @@ export async function commandTests(dir, { argv, shown, watch, report }) {
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
   const run = inGroup(argv, { cwd: dir, env: hostTmpEnv(env), watch, running: () => [shown] });
   const { status, signal } = await run.closed;
+  watch?.signal?.throwIfAborted();
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
   const last = printed.at(-1) ?? '';
   const ok = status === 0 && !run.left;
@@ -348,15 +351,17 @@ export async function onCheckout(repo, ref, why, fn) {
 // Resolves once the host doesn't read busy by the rule that holds new work (shared/machine-gate.mjs readMachineState:
 // the sidebar's busy dot and a launch's hold), saying HOST_BUSY once, to say and to report's live line, when it has to
 // wait, and at once for a bumped card's run (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). wait(ms) is
-// the pause between reads.
+// the pause between reads, which ends as signal aborts: the wait then throws the signal's reason.
 export const HOST_BUSY = 'waiting: the host is busy';
 const HOST_RECHECK_MS = 30_000;
-/** @param {{say?: any, report?: any, wait?: any, bumped?: boolean}} [opts] */
-export async function untilHostEases({ say = console.log, report, wait = sleep, bumped = false } = {}) {
+/** @param {{say?: any, report?: any, wait?: any, bumped?: boolean, signal?: AbortSignal}} [opts] */
+export async function untilHostEases({ say = console.log, report, wait = sleep, bumped = false, signal } = {}) {
   if (bumped || readMachineState().state !== 'busy') return;
   say(HOST_BUSY);
   await report?.update(HOST_BUSY, { busy: true });
-  do await wait(HOST_RECHECK_MS); while (readMachineState().state === 'busy');
+  do {
+    try { await wait(HOST_RECHECK_MS, undefined, { signal }); } finally { signal?.throwIfAborted(); }
+  } while (readMachineState().state === 'busy');
 }
 
 // [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
@@ -367,7 +372,7 @@ export async function untilHostEases({ say = console.log, report, wait = sleep, 
 // asks for a second turn, which would wait on itself.
 export const TEST_TURN = 'waiting: another land is running its tests';
 /** @param {string} card @param {() => any} fn
- *  @param {{say?: any, report?: any, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean}} [opts] */
+ *  @param {{say?: any, report?: any, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, signal?: AbortSignal}} [opts] */
 export function testTurn(card, fn, { say = console.log, report, onWait, ...ask } = {}) {
   let told;
   const tell = () => (told ??= Promise.all([say(TEST_TURN), report?.update(TEST_TURN, { busy: true })]));
@@ -393,10 +398,12 @@ export const stoppedTests = ({ after, why, files }) => `tests stopped past their
 // on main can't say the change kept it, so the run refuses as the change's own failure
 // (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
 // whose, when given, is whose run it is, held to its repo's time limit from here to the verdict (test-watch.mjs
-// withinLimit).
-/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, whose?: import('./test-watch.mjs').Whose}} opts */
-export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, whose }) {
+// withinLimit). signal, when it aborts, stops that run and its rerun on base; passTests then throws its reason, whatever
+// the tests came to.
+/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, whose?: import('./test-watch.mjs').Whose, signal?: AbortSignal}} opts */
+export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, whose, signal }) {
   await cloneNodeModules(dir);
+  signal?.throwIfAborted();
   // What a run's failure comes to once its failing files are rerun on the base.
   const judge = async (tests, watch) => {
     if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
@@ -418,7 +425,8 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
     if (!others.tests.ok && !others.excused) return others;
     return { tests: others.tests, excused: [...first.excused, ...(others.excused ?? [])] };
   };
-  const { tests, failsOnBase, excused, unchecked = [] } = await withinLimit(dir, whose, verdict, (v) => v.tests.ok && !v.excused);
+  const { tests, failsOnBase, excused, unchecked = [] } = await withinLimit(dir, whose, verdict, (v) => v.tests.ok && !v.excused, signal);
+  signal?.throwIfAborted();
   if (excused) {
     say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);
     return { failingOnBase: excused };

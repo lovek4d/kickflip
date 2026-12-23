@@ -67,7 +67,7 @@ test('a check that fails resumes the builder once with the failing tests, and wa
   assert.deepEqual(await owed(b), []);
 });
 
-test("a resume during the check drops its result: the builder keeps the build and the check's end writes nothing", async (t) => {
+test("a resume during the check ends its tests: the builder keeps the build and the check's end writes nothing", async (t) => {
   const b = await servedBuild(t, { hold: true, open: true });
   ok(await done());
   await b.testing;
@@ -76,7 +76,7 @@ test("a resume during the check drops its result: the builder keeps the build an
   await b.board.settled();
   const [before, lines] = [b.item().land, b.thread().length];
   assert.deepEqual([before.state, before.from], ['fixing', 'orchestrator']);
-  b.release();
+  // Nothing lets the held tests go: the check stops them itself.
   assert.deepEqual(await b.lands[0].ended, { code: 0, signal: null });
   assert.deepEqual([b.item().land, b.record().done, b.thread().length], [before, undefined, lines]);
   assert.equal(b.launches.length, 1);

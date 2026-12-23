@@ -23,15 +23,17 @@ function lastActiveAt(site) {
 
 /** @typedef {{stop: () => void, output: () => string, running: () => string[], times: () => Record<string, number>}} Part
  *  a process of the run: what kills it, its output so far, what of it still runs, and its test files' seconds */
-/** @typedef {{attach: (part: Part) => void, covers: (files: string[] | null, of: number) => void, stopped: () => {after: string, why: string} | null}} Watch */
+/** @typedef {{attach: (part: Part) => void, covers: (files: string[] | null, of: number) => void, stopped: () => {after: string, why: string} | null, signal?: AbortSignal}} Watch
+ *  signal is withinLimit's: a run it stopped throws its reason, and has no result */
 /** @typedef {{site: string, key?: string | null, name: string, suite?: 'land' | 'nightly', clock?: any, lastActive?: () => number | null}} Whose */
 
 // fn(watch) run under the limit of whose suite, in dir; passed(its answer) says whether it passed. whose: the board, the
 // task's key when it is a task's, and the name its waits and refusals give it; none runs fn with no limit, as nobody
 // could answer for it. clock and lastActive are a test's own.
 // fn attaches each process it starts, and says which test files it covers: null for a script, which is the whole suite.
-/** @template T @param {string} dir @param {Whose | undefined} whose @param {(watch?: Watch) => Promise<T>} fn @param {(answer: T) => boolean} passed @returns {Promise<T>} */
-export async function withinLimit(dir, whose, fn, passed) {
+// signal, when it aborts, stops the run as the limit does, whatever the run's time, with no line in the task's thread.
+/** @template T @param {string} dir @param {Whose | undefined} whose @param {(watch?: Watch) => Promise<T>} fn @param {(answer: T) => boolean} passed @param {AbortSignal} [signal] @returns {Promise<T>} */
+export async function withinLimit(dir, whose, fn, passed, signal) {
   if (!whose) return fn();
   const { site, key = null, name, suite = 'land', clock = REAL_CLOCK, lastActive = () => lastActiveAt(site) } = whose;
   const repo = repoOf(site, dir);
@@ -81,10 +83,16 @@ export async function withinLimit(dir, whose, fn, passed) {
     }, ms);
   };
   after(minutes * 60_000);
+  const cancel = () => {
+    clock.clearTimeout(timer);
+    stop(signal.reason.message);
+  };
+  signal?.addEventListener('abort', cancel);
 
   let ok = false;
   try {
     const answer = await fn({
+      signal,
       attach: (part) => { parts.push(part); if (stopped) part.stop(); },
       covers: (files, of) => {
         for (const f of files ?? []) ran.add(f);
@@ -96,6 +104,7 @@ export async function withinLimit(dir, whose, fn, passed) {
     return answer;
   } finally {
     ended = true;
+    signal?.removeEventListener('abort', cancel);
     clock.clearTimeout(timer);
     await step;
     // Keeping the run's length never decides what became of its tests.

@@ -3,7 +3,10 @@
 // that work runs and checks what the files hold after it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { atOnce, unreadable } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeAccounts } from '../shared/fake-gh.mjs';
@@ -13,6 +16,7 @@ import { applyReviewAnswer } from './asks.mjs';
 import { buildBoard } from './domain.mjs';
 import { editItem } from './edit-item.mjs';
 import { testHandBack } from './finish.mjs';
+import { testTurn } from './test-runs.mjs';
 import { placeIn } from './cards.mjs';
 import { endLand, landTo } from './land-moves.mjs';
 import { dropLand } from './land-state.mjs';
@@ -184,6 +188,34 @@ for (const [end, tests] of Object.entries(ENDS)) {
   }
 }
 
+// [A build nobody wants any more leaves the test gate at once](../docs/adr/2026-12-23-1830-a-build-nobody-wants-any-more-leaves-the-test-gate-at-once.md)
+for (const [how, { cancel, says }] of Object.entries(CANCELS)) {
+  test(`a build ${how} while its land waits for a test turn leaves the line untested, with its branch as it was and no fault on its thread`, async (t) => {
+    onHome(t);
+    const repo = scratchRepo();
+    await built(repo);
+    const tip = git(repo, 'rev-parse', 'me/orch/a1');
+    let left, tested = false;
+    const r = await testTurn('#9', async () => {
+      const landing = finishWith(passing(() => { tested = true; }));
+      const waits = Promise.withResolvers();
+      const { renameSync } = fs;
+      const mocked = t.mock.method(fs, 'renameSync', (from, to) => {
+        renameSync(from, to);
+        if (String(to).includes('landtest.queue')) waits.resolve(null);
+      });
+      await waits.promise;
+      mocked.mock.restore();
+      await cancel();
+      left = itemOf();
+      return landing;
+    }, { say: () => {} });
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual([tested, git(repo, 'rev-parse', 'me/orch/a1'), itemOf(), record().rerun], [false, tip, left, undefined]);
+    assert.deepEqual(threadOf().filter((m) => ['land-cancelled', 'land-failed', 'tests-stopped'].includes(m.line)).map((m) => m.text), [says]);
+  });
+}
+
 test("two lands failing at once on the same red main file main's fix once, and both wait on it", async (t) => {
   onHome(t);
   const repo = scratchRepo();
@@ -217,6 +249,28 @@ for (const closes of [false, true]) {
     assert.deepEqual([after.done, /nothing was pushed/.test(after.failing)], closes ? [TS, false] : [undefined, true]);
   });
 }
+
+test("a rebase run's tests end once its task closes, and its record keeps no failure", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  await built(repo);
+  const tree = at('kickflip', 'worktrees', 'orch', 'A1');
+  await editItem(orch(), 'w/A1', (item) => { item.rebase_run = { pr: 5, base: 'main', conflict: 'a@main', at: TS }; });
+  const fifo = path.join(home, 'tests.fifo');
+  execFileSync('mkfifo', [fifo]);
+  // The script says it runs, then waits on a process of its own that never ends.
+  write(path.join(tree, '.kickflip', 'test'), `#!/bin/sh\nexec 3>'${fifo}'\necho up >&3\n'${process.execPath}' -e 'setInterval(() => {}, 1000)'\n`);
+  git(tree, 'commit', '--quiet', '-am', 'test: it hangs\n\nRefs: A1');
+  git(repo, 'update-ref', 'refs/remotes/origin/me/orch/a1', 'main');
+  const script = fs.createReadStream(fifo);
+  const [up, gone] = [once(script, 'data'), once(script, 'end')];
+  t.mock.method(console, 'log', () => {});
+  const ended = assert.rejects(testHandBack(orch(), 'w/A1'), { message: /^not pushed: .* was closed, sent back or stopped while its build was tested$/, cancelled: 'closed' });
+  await up;
+  await editItem(orch(), 'w/A1', (item) => { placeIn(item, 'done'); });
+  await Promise.all([ended, gone]);
+  assert.equal((await readRecord(agent('A1'))).failing, undefined);
+});
 
 const held = { number: 5, title: 'T', author: 'ann', url: 'u', touches: [], asked: true, head: 'aaa', state: 'needs', text: 'One.', at: TS };
 

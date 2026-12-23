@@ -1,6 +1,6 @@
 # One test gate decides whether a build may move on
 
-Status: accepted (lovek4d/kickflip#1911)
+Status: accepted (lovek4d/kickflip#1911). Amended by [a build nobody wants any more leaves the test gate at once](2026-12-23-1830-a-build-nobody-wants-any-more-leaves-the-test-gate-at-once.md): the task is watched throughout, not only asked after the tests.
 
 Amends [A launch pass saves each launch as it makes it](2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md):
 a pull request's push, too, asks its task again after its tests.

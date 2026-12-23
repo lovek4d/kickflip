@@ -20,20 +20,25 @@ import { withFileLock } from '../hub/locks.mjs';
 export const kickflipDir = () => path.join(os.homedir(), '.claude', 'kickflip');
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const RECHECK_MS = 5000;
-// Resolves once any of files is removed or replaced, or after RECHECK_MS; at once if one is already gone. On macOS a
+// Resolves once any of files is changed, removed or replaced, once signal aborts, or after recheck ms; at once if one is
+// already gone. On macOS a
 // file's watch is a kqueue note the event loop registers on its next poll, so the files are checked again once a poll
 // has run (two immediates on, since one can fall in the check phase right after the poll that ran this): a file removed
 // before the note was live is caught there (docs/adr/2026-11-05-2159-a-land-waits-on-one-file-and-a-hub-event-is-written-once.md).
-export async function untilGone(files) {
+/** @param {string[]} files @param {{signal?: AbortSignal, recheck?: number}} [opts] */
+export async function untilGone(files, { signal, recheck = RECHECK_MS } = {}) {
   const watched = [];
-  let timer;
+  let timer, aborted;
   try {
     for (const file of files) {
       try { watched.push({ file, ino: fs.statSync(file).ino, watcher: fs.watch(file) }); } catch { return; }
     }
-    await new Promise((resolve) => {
+    await /** @type {Promise<void>} */ (new Promise((resolve) => {
       for (const { watcher } of watched) watcher.on('change', resolve).on('error', resolve);
-      timer = setTimeout(resolve, RECHECK_MS);
+      timer = setTimeout(resolve, recheck);
+      aborted = resolve;
+      signal?.addEventListener('abort', aborted);
+      if (signal?.aborted) resolve();
       setImmediate(() => setImmediate(() => {
         for (const { file, ino } of watched) {
           let now = null;
@@ -41,8 +46,8 @@ export async function untilGone(files) {
           if (now !== ino) resolve();
         }
       }));
-    });
-  } finally { clearTimeout(timer); for (const { watcher } of watched) watcher.close(); }
+    }));
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', aborted); for (const { watcher } of watched) watcher.close(); }
 }
 const queueDir = (name) => path.join(kickflipDir(), `${name}.queue`);
 const ticketPid = (ticket) => Number(ticket.split('-')[2]);
@@ -127,9 +132,10 @@ export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', car
 // landtest.queue, which queuedAsks orders: check marks a run that isn't a land's (a hand-back's, the nightly suite's),
 // blocked one whose task is blocked. The ask at the head of the queue starts once no run is live; onWait(card) names
 // the run it waits for. A run whose process is gone is not counted. An ask reads the queue and takes the slot under one
-// lock (landtest.lock), so two that each find themselves at the head can't both take it.
-/** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: boolean, check?: boolean, blocked?: boolean}} [ask] */
-export async function holdingTestSlot(card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false, check = false, blocked = false } = {}) {
+// lock (landtest.lock), so two that each find themselves at the head can't both take it. An ask whose signal aborts
+// leaves the line, throwing the signal's reason; one that has the slot already keeps it until fn ends.
+/** @param {string} card @param {() => any} fn @param {{onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: boolean, check?: boolean, blocked?: boolean, signal?: AbortSignal}} [ask] */
+export async function holdingTestSlot(card, fn, { onWait, onTurn, asked = Date.now(), site = null, key = null, first = false, check = false, blocked = false, signal } = {}) {
   const queue = queueDir('landtest');
   const running = path.join(kickflipDir(), 'landtest.running');
   fs.mkdirSync(queue, { recursive: true });
@@ -155,11 +161,12 @@ export async function holdingTestSlot(card, fn, { onWait, onTurn, asked = Date.n
   let waitingFor = null;
   try {
     for (;;) {
+      signal?.throwIfAborted();
       const behind = await withFileLock(path.join(kickflipDir(), 'landtest'), claim, { timeout: Infinity });
       if (!behind) break;
       // The line may have moved while onWait ran, before any file of it was watched, so it is read again.
       if (behind.who && behind.who !== waitingFor) { waitingFor = behind.who; await onWait?.(waitingFor); continue; }
-      await untilGone([behind.file, path.join(queue, ticket), turnOf('landtest')]);
+      await untilGone([behind.file, path.join(queue, ticket), turnOf('landtest')], { signal });
     }
   } finally {
     fs.rmSync(path.join(queue, ticket), { force: true });

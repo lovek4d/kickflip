@@ -476,7 +476,7 @@ The host's one place to run a test suite: one runs at a time, with no setting ([
 _Avoid_: Maximum parallel test suites
 
 **Test gate**:
-The one set of rules a build is tested by before it moves on, at each moment it is tested: a hand-back, a land and a PR push ([one test gate decides whether a build may move on](docs/adr/2026-12-23-0152-one-test-gate-decides-whether-a-build-may-move-on.md)). It waits for the **Test suite turn** and a host that isn't busy, runs the tests, excuses a failure the base branch has the same way, and asks the task once more whether it still wants the build: one closed, sent back or stopped meanwhile neither lands nor pushes, and its thread says so.
+The one set of rules a build is tested by before it moves on, at each moment it is tested: a hand-back, a land and a PR push ([one test gate decides whether a build may move on](docs/adr/2026-12-23-0152-one-test-gate-decides-whether-a-build-may-move-on.md)). It waits for the **Test suite turn** and a host that isn't busy, runs the tests, and excuses a failure the base branch has the same way. It watches the task throughout: a build whose task is closed, sent back or stopped leaves the line, or has its tests stopped, at once, so the next build gets the turn ([a build nobody wants any more leaves the test gate at once](docs/adr/2026-12-23-1830-a-build-nobody-wants-any-more-leaves-the-test-gate-at-once.md)). It neither lands nor pushes, and its thread says so.
 _Avoid_: test pipeline, CI
 
 **Test time limit**:
