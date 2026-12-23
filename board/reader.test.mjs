@@ -195,7 +195,7 @@ test("the reader's brief opens with the orchestrator's job, names its skills, gi
 test("the migration moves each task in Researching to Reading with its briefs and queued launches, and an agent running then still ends its task's read", async () => {
   useHome();
   const owed = { kind: 'research', at: at(1) };
-  put({ lane: 'todo', phase: 'researching', briefs: [owed, { kind: 'reviewer', at: at(2) }], waits_on_owner: { on: 'close', at: at(1), phase: 'researching', lane: 'todo' }, triaged: { at: at(1), phase: 'researching' } });
+  put({ lane: 'todo', phase: 'researching', briefs: [owed, { kind: 'reviewer', at: at(2) }], triaged: { at: at(1), phase: 'researching' } });
   const file = read(itemsFile());
   write(itemsFile(), { ...file, items: [...file.items, { id: 'P9', title: 'feat: two', lane: 'progress', phase: 'reading', todo_phase: 'researching' }] });
   write(audit('data', 'queued-planners.json'), { 'audit/A1#research': { kind: 'research', kept: owed }, 'audit/A1#grill': { kind: 'grill' } });
@@ -203,7 +203,7 @@ test("the migration moves each task in Researching to Reading with its briefs an
   write(audit('data', 'agents', 'A1.json'), running);
   const migrate = () => MIGRATIONS.find((m) => m.id === 'reader').run({ site: audit() });
   assert.deepEqual(await migrate(), ['items.json: A1, P9 to the reader', 'queued-planners.json: 1 launch to the reader']);
-  assert.deepEqual([a1().phase, a1().waits_on_owner.phase, a1().triaged.phase, a1().briefs.map((b) => b.kind)], ['reading', 'reading', 'reading', ['reader', 'reader']]);
+  assert.deepEqual([a1().phase, a1().triaged.phase, a1().briefs.map((b) => b.kind)], ['reading', 'reading',['reader', 'reader']]);
   const p9 = read(itemsFile()).items.find((i) => i.id === 'P9');
   assert.deepEqual([p9.phase, p9.todo_phase], ['reading', 'reading']);
   assert.deepEqual(read(audit('data', 'queued-planners.json')), { 'audit/A1#reader': { kind: 'reader', kept: { ...owed, kind: 'reader' } }, 'audit/A1#grill': { kind: 'grill' } });

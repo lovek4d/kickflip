@@ -4,6 +4,7 @@
 // the board server's MCP endpoint (mcp.mjs) maps a tool's input onto one. Both print or return the lines it gives.
 // [The board CLI loads only what its command runs](../docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md).
 import { routeRecord } from '../hub/routes.mjs';
+import { actorNow } from './actor.mjs';
 import { BOARD_COMMANDS } from './board-commands.mjs';
 import { BUILDER_COMMANDS } from './builder-commands.mjs';
 import { UsageError, checkInputs, flagsOf } from './command-flags.mjs';
@@ -69,10 +70,14 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   if (began && writes) await store.refuseInIntake(site, await writes(site, args, opts));
   if (began) await store.refuseLeaving(site, name, args, opts, acts);
   if (began) await store.refuseUnread(site, name, args, opts);
-  const result = await run(site, args, opts, options);
+  /** @type {{key: string, on: string}[]} */
+  const ended = [];
+  const result = began ? await store.gatherEnded(ended, () => run(site, args, opts, options)) : await run(site, args, opts, options);
   const actedOn = site && acts ? await acts(site, args, opts, result) : [];
   if (actedOn.length) await store.markActedOn(site, actedOn);
   if (began) await store.topicAfter(site, name, args, opts, actedOn, began);
   const line = said && await said(site, args, opts, result);
-  return [line, ...((typeof result === 'object' && result?.lines) || [])].filter(Boolean);
+  // The ask was the orchestrator's, so it alone hears that its command ended one.
+  const asks = actorNow().role === 'orchestrator' ? await Promise.all(ended.map(async ({ key, on }) => store.endedWords(await store.cardName(site, key), on))) : [];
+  return [line, ...((typeof result === 'object' && result?.lines) || []), ...asks].filter(Boolean);
 }

@@ -9,7 +9,8 @@ import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
 import { gh } from '../shared/gh.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, refOf, keyRef, threadNames, implementAsk, liveTags, nextLeft } from './domain.mjs';
+import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, refOf, keyRef, threadNames, implementAsk, liveTags, nextLeft, stateOf } from './domain.mjs';
+import { endsAsk } from './owner-ask.mjs';
 import { entriesOf, filedFromOf } from './ask-from.mjs';
 import { builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
@@ -48,7 +49,7 @@ import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
-import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
+import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { linksOf } from './task-links.mjs';
@@ -305,10 +306,14 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 // orchestrator writes in its own words, as do the reviewers it names and GitHub's and Slack's comments brought in.
 // Nothing else writes a plain line to a thread; board-threads.test.mjs holds the code to it.
 // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: every line is written through appendThreadLine, which
-// stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself. options are
-// files.mjs appendLine's.
-/** @type {(file: string, line: ThreadLine, options?: {told?: boolean}) => Promise<void>} */
-export const appendThreadLine = (file, line, options) => appendLine(file, { ...line, actor: actorNow() }, options);
+// stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself, and ends the
+// task's ask for the owner's tap on a line that does (owner-ask.mjs), but for one marked, which makes the ask.
+/** @type {(site: string, key: string, line: ThreadLine, options?: {told?: boolean, marked?: boolean}) => Promise<void>} */
+export async function appendThreadLine(site, key, line, { marked, ...options } = {}) {
+  if (!marked && endsAsk(line)) await clearOwnerWait(site, key);
+  const file = threadFile(site, key);
+  await appendLine(file, { ...line, actor: actorNow() }, options);
+}
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs.
 // A ticket line's inputs carry its issue's url, kept as ticket {id, url} for the thread to link.
@@ -333,7 +338,7 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
   const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...keptInputs(kind, inputs), ...(refs.length ? { refs } : {}), ...keptDetail(kind, inputs), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(rereview ? { rereview } : {}), ...(hold ? { hold } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
-  await appendThreadLine(threadFile(site, key), line);
+  await appendThreadLine(site, key, line);
   return { line };
 }
 // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md
@@ -354,7 +359,7 @@ export async function appendHoldEnd(site, key) {
 export async function appendWaitOver(site, key, of) {
   needSite(site);
   await checkThreadKey(site, key);
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: WAIT_OVER, of });
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: WAIT_OVER, of });
 }
 // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md
 // A call the code made on its own that names card key ({call, result, reason, inputs}, as the audit log took it), as a
@@ -363,10 +368,9 @@ export async function appendWaitOver(site, key, of) {
 // the same result and reason, a repeat writes nothing. once: false writes every call however alike, as a denial's.
 // Nothing draws a record, so the page isn't told.
 export async function appendRecord(site, key, { call, result, reason, inputs }, { now = new Date(), once = true } = {}) {
-  const file = threadFile(site, key);
-  const last = once && (await readLog(file)).findLast((m) => m.kind === AUDIT && m.call === call);
+  const last = once && (await readLog(threadFile(site, key))).findLast((m) => m.kind === AUDIT && m.call === call);
   if (last && last.result === result && last.reason === reason) return;
-  await appendThreadLine(file, { ts: now.toISOString(), kind: AUDIT, call, result, reason, inputs }, { told: false });
+  await appendThreadLine(site, key, { ts: now.toISOString(), kind: AUDIT, call, result, reason, inputs }, { told: false });
 }
 export const readRecords = async (site, key) => (await readLog(threadFile(site, key))).filter((m) => m.kind === AUDIT);
 // The one reader of a thread file for everything that reads it as speech, status and state: its lines without the
@@ -389,9 +393,10 @@ export async function readThreadLog(file) {
 /**
  * @param {string} site
  * @param {string} key
- * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, close?: boolean, implement?: boolean, script?: string, triaged?: boolean}} message
+ * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, bot?: boolean, close?: boolean, implement?: boolean, marked?: boolean, script?: string, triaged?: boolean}} message
+ * bot: a bot wrote the comment brought in. marked: its caller marked the ask it makes.
  */
-export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, close, implement, script: scriptFile, triaged }) {
+export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, bot, close, implement, marked, script: scriptFile, triaged }) {
   needSite(site);
   if (close && implement) fail('thread takes --implement or --close, not both');
   if ((close || implement) && (who !== 'claude' || via !== undefined)) fail(`thread --${close ? 'close' : 'implement'} is the orchestrator marking a task: it takes no --who or --via`);
@@ -412,21 +417,11 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
     const shown = page.replace(/[?#].*$/, '');
     if ((await readThreadLog(file)).some((m) => m.link?.replace(/[?#].*$/, '') === shown)) fail(`--link names ${shown}, which is already in ${key}'s thread as a line: put it in the questions' url only`);
   }
-  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, script, triaged };
+  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, bot, script, triaged };
   if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
-  await appendThreadLine(file, line);
+  await appendThreadLine(site, key, line, { marked: marked || close || implement });
   return { file };
-}
-// docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the words and the flag
-// agree. The orchestrator's reply or thread line asking the owner to tap Start is refused without --implement, and
-// one asking them to tap Done without --close: the flag marks the card, so the board owes the tap and pushes it.
-const TAP_WORDS = /\btap\s+(start|implement|done)\b/i;
-export function refuseUnflaggedTap(words, { implement, close }) {
-  const asked = TAP_WORDS.exec(String(words ?? ''))?.[1];
-  if (!asked) return;
-  const flag = asked.toLowerCase() === 'done' ? 'close' : 'implement';
-  if (!(flag === 'implement' ? implement : close)) fail(`the text asks the owner to tap ${asked}: pass --${flag}, which marks the task so its card owes that tap, or reword it`);
 }
 function scriptOf(file) {
   const body = readFileSync(String(file), 'utf8');
@@ -475,7 +470,7 @@ export function messageText(body) {
  */
 export async function appendCommand(site, key, { command, text: words = COMMANDS[command], who = 'claude', card, sendId, ts = new Date().toISOString() }) {
   const line = { ts, who, command, text: words, ...(sendId ? { sendId } : {}), ...(card ? { card } : {}) };
-  await appendThreadLine(threadFile(site, key), line);
+  await appendThreadLine(site, key, line);
 }
 
 // An ask folded into an existing work item: data/ask-links.json ({links: {<ask event id>: <file>/<id>}}) names the item,
@@ -638,13 +633,16 @@ export function movedPhase(item, to, landed = false) {
   return null;
 }
 // A card's phase in lane `to`, one of that lane's PHASES; null takes it off, which a person's new Todo card reads as new.
+// A move to another phase or lane ends the ask for the owner's tap (owner-ask.mjs).
 function setPhase(item, to, phase) {
   if (phase !== null && !PHASES[to].includes(phase)) throw new Error(`no ${LANES[to]} phase "${phase}"`);
+  const was = stateOf(item);
+  if (was.lane !== to || was.phase !== (phase ?? 'new')) delete item.waits_on_owner;
   if (phase === null) delete item.phase; else item.phase = phase;
 }
 // Moves the card at key to lane `to`, with why as a move line in its thread, and phase as its phase there, unless it is
 // there already. A card's first placement writes no line, and nor does a phase change within its lane. → the line, or
-// null. snapshot, the lane and phase the move was made from ({lane, phase}), skips the move when the file
+// null. snapshot, the lane and phase the move was made from (domain.mjs movesOf's from), skips the move when the file
 // reads another: a tap made since the board was built stands, and the next settle builds from it
 // (docs/adr/2026-11-09-2100-a-settle-move-never-undoes-a-tap-made-after-its-snapshot.md). The file is read, checked and
 // written under its lock, so a tap written while the move waited for the lock is the one it checks
@@ -655,14 +653,16 @@ export async function moveCard(site, key, to, why, phase, snapshot) {
     if (snapshot && ((item.lane ?? null) !== snapshot.lane || (item.phase ?? null) !== snapshot.phase)) return false;
     if (item.lane === to && (phase === undefined || (item.phase ?? null) === phase)) return false;
     let from;
+    const ask = snapshot?.asked && item.waits_on_owner;
     if (item.lane === to) setPhase(item, to, phase);
     else from = placeIn(item, to, now, phase);
+    if (ask) item.waits_on_owner = ask;
     // A phase change within the lane and a first placement write no line.
     return from !== undefined;
   });
   if (!moved) return null;
   const line = { ts: now, who: 'claude', kind: MOVE, text: `Moved to ${LANES[to]}: ${text(why, 'why')}` };
-  await appendThreadLine(threadFile(site, key), line);
+  await appendThreadLine(site, key, line);
   return line.text;
 }
 // docs/adr/2026-11-17-2200-card-state-comes-from-one-snapshot-reader.md: the card at key as the board draws it
@@ -877,7 +877,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   await writeReply();
   await announceBlockers(site, key, changed, { by });
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(tickets, item.ticket, repo));
-  if (moveLine) await appendThreadLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine, ...(moveRefs.length ? { refs: moveRefs } : {}) });
+  if (moveLine) await appendThreadLine(site, key, { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine, ...(moveRefs.length ? { refs: moveRefs } : {}) });
   if (pulledMoved) await appendStatus(site, key, 'pulled');
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });

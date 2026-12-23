@@ -44,10 +44,10 @@ test("the owner's words on a New ask, written before it is sorted, sort it into 
   assert.equal(item(id).phase, 'discussing');
 });
 
-test("the owner's first message moves Backlog to Discussing and carries every wait that holds the phase", async () => {
-  put({ id: 'B1', phase: 'backlog', waits_on_owner: { on: 'close', at: AT, phase: 'backlog', lane: 'todo' }, triaged: { at: AT, phase: 'backlog' } }, { id: 'B2', phase: 'backlog' });
+test("the owner's first message moves Backlog to Discussing and carries the wait that holds the phase", async () => {
+  put({ id: 'B1', phase: 'backlog', triaged: { at: AT, phase: 'backlog' } }, { id: 'B2', phase: 'backlog' });
   await say('audit/B1');
-  assert.deepEqual([item('B1').phase, item('B1').talked_at, item('B1').waits_on_owner.phase, item('B1').triaged.phase], ['discussing', AT, 'discussing', 'discussing']);
+  assert.deepEqual([item('B1').phase, item('B1').talked_at, item('B1').triaged.phase], ['discussing', AT, 'discussing']);
   assert.equal(item('B2').phase, 'backlog');
 });
 
@@ -74,7 +74,7 @@ test('a cancelled Start goes back to the phase it came from, its Start owed agai
   process.env.HOME = home;
   for (const [id, phase] of [['B1', 'backlog'], ['B2', 'discussing']]) {
     await recordOwnerTap(dir(), 'card-cancel', { key: `audit/${id}` });
-    assert.deepEqual([item(id).phase, item(id).waits_on_owner.phase], [phase, phase]);
+    assert.deepEqual([item(id).phase, item(id).waits_on_owner.on], [phase, 'implement']);
   }
 });
 
@@ -95,15 +95,14 @@ test('item set --phase discussing never puts a task the owner has said nothing o
 
 test("a Backlog task offers its Start, and a tap drawn before the owner's words moved it still counts", () => {
   const build = (phase) => buildBoard({ now: Date.parse(AT), events: [], working: {}, files: [{ slug: 'w', agents: {}, itemFile: { items: [
-    { id: 'B1', title: 'feat: one', lane: 'todo', phase, waits_on_owner: { on: 'implement', at: AT, phase, lane: 'todo' } }] } }] }).items[0];
+    { id: 'B1', title: 'feat: one', lane: 'todo', phase, waits_on_owner: { on: 'implement', at: AT } }] } }] }).items[0];
   const [before, after] = [build('backlog'), build('discussing')];
   assert.deepEqual([before.phase, before.action?.kind], ['backlog', 'implement']);
   assert.ok(Array.isArray(tapPlan(after, 'card-done', { key: 'w/B1', version: before.version })));
 });
 
 test('the migration moves each task the owner has said nothing on to Backlog, once', async () => {
-  const mark = { on: 'implement', at: AT, phase: 'discussing', lane: 'todo' };
-  put({ id: 'M1', phase: 'discussing', from_ask: 'a1', waits_on_owner: mark, triaged: { at: AT, phase: 'discussing' } }, { id: 'M2', phase: 'discussing' }, { id: 'M3', phase: 'discussing' },
+  put({ id: 'M1', phase: 'discussing', from_ask: 'a1', triaged: { at: AT, phase: 'discussing' } }, { id: 'M2', phase: 'discussing' }, { id: 'M3', phase: 'discussing' },
     { id: 'M4', phase: 'discussing' }, { id: 'M5', phase: 'staging' }, { id: 'M6', lane: 'progress', phase: 'building', todo_phase: 'discussing' }, { id: 'M7', phase: 'discussing' });
   const event = (id, kind, data) => ({ id, ts: AT, kind, data });
   addEvents(ask('a1'), event('e2', 'item-message', { key: 'audit/M2', text: 'And phones?' }), event('e3', 'owner-answer', { id: 'q3', choice: 'A' }), event('e5', 'item-message', { key: 'audit/M5', text: 'Yes' }),
@@ -116,6 +115,6 @@ test('the migration moves each task the owner has said nothing on to Backlog, on
   assert.deepEqual(await migrate(), ['items.json: M1, M6, M7 to Backlog']);
   assert.deepEqual(read(file()).items.map((it) => [it.id, it.phase, Boolean(it.talked_at)]), [
     ['M1', 'backlog', false], ['M2', 'discussing', true], ['M3', 'discussing', true], ['M4', 'discussing', true], ['M5', 'staging', true], ['M6', 'building', false], ['M7', 'backlog', false]]);
-  assert.deepEqual([item('M1').waits_on_owner.phase, item('M1').triaged.phase, item('M6').todo_phase], ['backlog', 'backlog', 'backlog']);
+  assert.deepEqual([item('M1').triaged.phase, item('M6').todo_phase], ['backlog', 'backlog']);
   assert.deepEqual(await migrate(), []);
 });

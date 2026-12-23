@@ -801,7 +801,7 @@ test("a Prototype, Grill or Visual tap ends the orchestrator's Start or Close ma
   const marked = (id) => JSON.parse(fs.readFileSync(itemsFile, 'utf8')).items.find((i) => i.id === id).waits_on_owner;
   const mark = (id, on) => {
     const f = JSON.parse(fs.readFileSync(itemsFile, 'utf8'));
-    f.items.find((i) => i.id === id).waits_on_owner = { on, at: '2026-11-12T20:00:00Z', phase: 'new', lane: 'todo' };
+    f.items.find((i) => i.id === id).waits_on_owner = { on, at: '2026-11-12T20:00:00Z' };
     fs.writeFileSync(itemsFile, JSON.stringify(f));
   };
   for (const [id, kind, on] of [['OW1', 'prototype-request', 'implement'], ['OW2', 'grill-more', 'close'], ['OW3', 'visual-request', 'implement']]) {
@@ -1188,7 +1188,6 @@ test("a Cancel on a staged or ready Todo card moves it back to backlog, or to di
     assert.ok(thread.some((m) => m.text === 'Cancelled Start'));
     assert.ok(cancelled().some((e) => e.data.key === `t/${id}`));
     assert.equal(stored.waits_on_owner.on, 'implement');
-    assert.deepEqual([stored.waits_on_owner.phase, stored.waits_on_owner.lane], [phase, 'todo']);
   }
   await board.settled();
   const before = cancelled().length;

@@ -16,7 +16,7 @@ import { holderOf } from './shared-ticket.mjs';
 import { ticketPlace } from './lane-of.mjs';
 import { allowed } from './autonomous.mjs';
 import { LANES, MOVE } from './domain.mjs';
-import { appendStatus, appendThreadLine, boardSource, boardTasks, loadItem, placeIn, threadFile } from './cards.mjs';
+import { appendStatus, appendThreadLine, boardSource, boardTasks, loadItem, placeIn } from './cards.mjs';
 
 const NO_SOURCE = 'this board has no ticket source, so its tasks get no tickets; pick GitHub issues or Linear in Board settings first';
 
@@ -174,7 +174,7 @@ async function bringBack(site, key) {
     item.parts_done = now;
     return true;
   });
-  if (moved) await appendThreadLine(threadFile(site, key), { ts: now, who: 'claude', kind: MOVE, text: `Moved to ${LANES.review}: every task it split into is done, and your Done closes its ticket` });
+  if (moved) await appendThreadLine(site, key, { ts: now, who: 'claude', kind: MOVE, text: `Moved to ${LANES.review}: every task it split into is done, and your Done closes its ticket` });
   return moved;
 }
 

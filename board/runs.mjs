@@ -85,7 +85,7 @@ import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
-import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
+import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
@@ -805,9 +805,8 @@ async function statusToThread(site, key, agent = 'main', builder, { phase, detai
   const head = planner ? plannerWord(builder.kind) : [who, phase].filter(Boolean).join(' ');
   const repeat = new RegExp(`^(?:${head}|${phase ?? head})\\s*:?\\s+`, 'i');
   const body = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${detail.replace(repeat, '')}` : detail;
-  const file = threadFile(site, key);
-  if ((await readThreadLog(file)).filter((m) => m.kind === 'status').pop()?.text === body) return;
-  await appendThreadLine(file, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), text: body });
+  if ((await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.text === body) return;
+  await appendThreadLine(site, key, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), text: body });
 }
 
 // The thread's status line for a card whose open run ended on Claude's login error: LOGGED_OUT_WORDS, once until another
@@ -993,10 +992,12 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   await keepPastRun(file, before);
   const newsReply = await writeStart(file, key, { ...record, ...(wt && { worktree: wt }) }, { dispatch, resumed });
   if (boardBuild && label !== LANDER) await endLand(site, key);
+  // An agent's own check-in is no new start.
+  if (site && !dir && (dispatch || !takeUp)) await clearOwnerWait(site, key);
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: any other main build, not the
   // rebase run nor the lander of its hand-back, ends the card's rebase run, so its push isn't counted as one.
   if (was?.rebase_run && agent === 'main' && ![REBASE_LABEL, LANDER].includes(record.label)) await endRebaseRun(site, key);
-  // A fix run ends the same way: any other main build than the fix run or its lander briefs as a plain build.
+  // A fix run ends the same way.
   if (was?.fix_run && agent === 'main' && ![FIX_LABEL, LANDER].includes(record.label)) await endFixRun(site, key);
   // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: the pick a build started on, with
   // what it read, as a record on the card; a start taking up a dispatched record reuses the pick its dispatch recorded.
@@ -1421,10 +1422,9 @@ export async function builderProgress(site, key, progress, { phase, dir, agent =
   return { file, lines: await builderReply(site, key, { dir, agent }) };
 }
 
-// A land's own line on the build's run, at its start and each retest, which lights the card's fifth bar. resume makes it
-// a resume point (resumed-rows.mjs).
+// A land's own line on the build's run, at its start and each retest. resume makes it a resume point (resumed-rows.mjs).
 export async function landingLine(site, key, words = 'rebasing onto main and landing', resume = { from: 'landing', notes_from: null }) {
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: `Landing: ${words}`, run: (await newestBuild(site, key)).started, resume });
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: `Landing: ${words}`, run: (await newestBuild(site, key)).started, resume });
 }
 
 // Whether `builder verified` has stamped any of the card's records, a lander's carrying the mark of the build it lands.

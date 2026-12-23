@@ -33,7 +33,7 @@ export async function askOrchestrator(site, key, question, { agent = 'main' }) {
   if (!record?.started || record.done) fail(`builder ask needs an open builder record on ${key}; run builder start first`);
   const id = `ask${(await builderAsks(site, key)).length + 1}`;
   const at = new Date().toISOString();
-  await appendThreadLine(threadFile(site, key), { ts: at, who: `${modelName(/** @type {any} */ (record)) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
+  await appendThreadLine(site, key, { ts: at, who: `${modelName(/** @type {any} */ (record)) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
   await appendEvent(boardTarget(site), 'builder-ask', { key, ask: id, agent, text: words, at });
   return { id, lines: await builderReply(site, key, { agent }) };
 }
@@ -45,7 +45,7 @@ export async function answerBuilder(site, key, id, reply, { deferred = false } =
   const ask = (await builderAsks(site, key)).find((a) => a.id === id) || fail(`no ask "${id}" on ${key}; builder asks ${key} lists them`);
   if (ask.answer) fail(`${id} on ${key} is already ${ask.deferred ? 'deferred' : 'answered'}`);
   const now = new Date().toISOString();
-  await appendThreadLine(threadFile(site, key), { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
+  await appendThreadLine(site, key, { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
   if (deferred) {
     const file = await builderFile(site, key, undefined, ask.agent);
     if (await readRecord(file)) await addCall(file, { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` });

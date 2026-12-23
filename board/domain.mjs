@@ -302,7 +302,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const redReady = lane === 'progress' && !waitsOn && pr?.state === 'OPEN' && (!pr.isDraft || skipDraft);
   // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a Done offered (by its state or a close mark)
   // before the owner's newest message, question, script or merge refusal on the card waits for a newer close mark.
-  const closeMarked = ownerWaitOf(it) === 'close';
+  const closeMarked = it.waits_on_owner?.on === 'close';
   const offeredAt = [closeMarked && it.waits_on_owner.at, stepWaits ? [closed, leftNext && it.next_at] : release ? it.release.since : reopenAt].flat().filter(Boolean).map(String).sort().pop() || '';
   const doneTaken = [...said.map((m) => m.ts), ...askedAt, ...thread.filter((m) => m.script || m.line === 'merge-refused').map((m) => m.ts)].some((t) => String(t) > offeredAt);
   // A reopened card Claude has answered waits on the owner's Done.
@@ -410,7 +410,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // stopped reads so until the next tap.
     // Stale is the board's own reading of no updates: a run silent or gone. Stalled is the
     // orchestrator's flag (item stall), its reason, until a message on the card.
-    stale: lane !== 'done' && Boolean(builder?.stale), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : ownerWaitOf(it),
+    stale: lane !== 'done' && Boolean(builder?.stale), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : it.waits_on_owner?.on ?? null,
     landStopped: lane === 'review' && mergeReady && it.merge_ready.stopped && String(it.merge_ready.stopped) > String(it.merge_ready.tapped || '')
       ? { words: stoppedWords('land'), at: it.merge_ready.stopped } : null,
     ticket: ticketOf(tickets, it.ticket, { repo }),
@@ -547,17 +547,8 @@ function installOf(install, pr) {
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
 // The phases a Todo card owes the owner's Start from; a staged or ready one has had it.
 export const OWES_IMPLEMENT = ['new', ...CONVERSATION];
-// The orchestrator's mark on raw item it (implement or close), or null: a mark holds the phase and lane it was set in
-// (todo-phase.mjs ownerMark) and stands only while the card keeps both. An item with no phase or lane yet reads new in
-// Todo.
-export const markedState = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });
-function ownerWaitOf(it) {
-  const mark = it.waits_on_owner;
-  if (!mark) return null;
-  const now = markedState(it);
-  if (mark.phase !== now.phase || mark.lane !== now.lane) return null;
-  return mark.on;
-}
+// The phase and lane raw item is in: one with none yet reads new in Todo.
+export const stateOf = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });
 
 // What the owner acts on next, or null: {kind, url, label}, url relative to the site root. kind is pick (a prototype
 // question), questions, ready (a draft's review, then Ready on GitHub), close (the owner's Done, closeOf), steps (manual
@@ -2066,7 +2057,7 @@ function phaseOf(it) {
 // a card (a land, a merge, the owner's Done, item split's close of its parent), which records why itself, and a stored Done shown
 // elsewhere stays there: an owner step shows a landed card in In Review while it stays Done, and only a
 // reopen moves it (cards.mjs recordOwnerTap). → [{key, to, phase, why, from: {lane, phase}}], from the card's stored lane and phase the move was made
-// from, which moveCard checks against the file.
+// from, which moveCard checks against the file. asked: the ask for the owner's Done makes the move, which keeps it.
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md: each move carries the card's phase there, and a card staying in
 // In Progress or In Review whose phase changed moves within its lane, which writes no line. Todo's and Done's phases
 // are their writers' (item set --phase, the board's staging, a close).
@@ -2075,7 +2066,7 @@ export function movesOf(built) {
     const to = i.lane;
     if (to === 'done' || i.storedLane === 'done') return [];
     if (to === i.storedLane && (to === 'todo' || i.phase === i.storedPhase)) return [];
-    return [{ key: i.key, to, phase: i.phase, why: moveWhy(i, to), from: { lane: i.storedLane, phase: i.storedPhase } }];
+    return [{ key: i.key, to, phase: i.phase, why: moveWhy(i, to), from: { lane: i.storedLane, phase: i.storedPhase, ...(to === 'review' && i.ownerWait === 'close' && i.action?.kind === ACTION_KIND.close && { asked: true }) } }];
   });
 }
 function moveWhy(i, to) {

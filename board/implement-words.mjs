@@ -3,7 +3,7 @@
 // docs/adr/2026-12-12-0219-the-owners-build-words-stage-a-task.md), or with no --quote, while the owner has Auto start
 // on, any task it judges ready
 // (docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md).
-import { HAD_IMPLEMENT, markedState } from './domain.mjs';
+import { HAD_IMPLEMENT, stateOf } from './domain.mjs';
 import { appendRecord, appendStatus, cardName, loadItem, readAskLinks, readOwner } from './cards.mjs';
 import { hasOpenQuestion, stageImplement } from './questions.mjs';
 import { ownerMessage, ownerMessages } from './owner-words.mjs';
@@ -52,7 +52,7 @@ async function onSwitch(site, key, item, name) {
 export async function implementItem(site, key, quote) {
   const { item } = await loadItem(site, key);
   const name = await cardName(site, key);
-  const { phase, lane } = markedState(item);
+  const { phase, lane } = stateOf(item);
   const had = HAD_IMPLEMENT[lane === 'todo' ? phase : lane];
   if (had) throw new BoardError(`${name} is already ${had}, so it owes no Start`);
   const { line, words, reason, inputs } = quote === undefined ? await onSwitch(site, key, item, name) : await onWords(site, key, item, name, quote);

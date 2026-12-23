@@ -69,8 +69,10 @@ test("with owes, a task that newly enters a planner's phase owes that planner's 
   assert.equal(moved({ id: 'T1' }, 'staging', { owes: true }).briefs, undefined);
 });
 
-test("the owner's mark is made in the phase the task moved to", () => {
-  assert.deepEqual(moved(full('ready'), 'discussing', { waitsOn: 'implement' }).waits_on_owner, { on: 'implement', at: AT, phase: 'backlog', lane: 'todo' });
+test("a move ends the ask for the owner's tap, and makes the one it is given", () => {
+  const ask = { waits_on_owner: { on: 'close', at: WAS } };
+  assert.equal(moved(full('ready', ask), 'discussing').waits_on_owner, undefined);
+  assert.deepEqual(moved(full('ready', ask), 'discussing', { waitsOn: 'implement' }).waits_on_owner, { on: 'implement', at: AT });
 });
 
 test('an ask leaves New once, as it is first sorted, and the move says so', () => {

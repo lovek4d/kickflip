@@ -8,7 +8,7 @@ import { actorNow } from './actor.mjs';
 import { ANSWER, ANSWERS, READER, REPORT, VISUAL } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { fail, needSite, pageUrl, text } from './checks.mjs';
-import { appendThreadLine, cardName, loadItem, parseKey, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
+import { appendThreadLine, cardName, loadItem, parseKey, refuseLocalPaths, refuseQuestionIds, refuseUnborn } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
 import { runNotesDir } from './run-read.mjs';
 import { builderFile, readRecord } from './runs.mjs';
@@ -34,7 +34,7 @@ export async function addVisual(site, key, { file, title }, readsCheck = async (
   for (let n = 2; existsSync(path.join(dir, page)); n++) page = `${slug}-${n}.html`;
   await fs.writeFile(path.join(dir, page), html, { flag: 'wx' });
   const link = `visuals/${id}/${page}`;
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
   return { lines: [link] };
 }
 
@@ -50,7 +50,7 @@ export async function postAnswer(site, key, { words, refs }) {
   refuseLocalPaths([answer], key);
   await refuseQuestionIds(site, [answer]);
   await refuseUnborn(site, answer);
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: run.label, kind: ANSWER, text: answer, ...(refs.length ? { refs } : {}) });
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: run.label, kind: ANSWER, text: answer, ...(refs.length ? { refs } : {}) });
   return { lines: [`${await cardName(site, key)}: the answer is in its thread`] };
 }
 
@@ -69,7 +69,7 @@ export async function postReport(site, key, words) {
   await fs.writeFile(path.join(runNotesDir(site), name), words);
   if (!record.report) {
     await editRecord(file, (r) => { r.report = name; });
-    await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'Reader', kind: REPORT, run: record.started, text: `${agentName(record)}'s report`, link: `notes.html?run=${encodeURIComponent(record.started)}&report=1` });
+    await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'Reader', kind: REPORT, run: record.started, text: `${agentName(record)}'s report`, link: `notes.html?run=${encodeURIComponent(record.started)}&report=1` });
   }
   return { lines: [`${await cardName(site, key)}: the report is linked in its thread`] };
 }

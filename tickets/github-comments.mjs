@@ -42,7 +42,7 @@ async function boardHearing(board, now) {
       if (!task || e.ours) return;
       const me = board.githubLogin || login;
       const mine = Boolean(e.login) && e.login === me;
-      if (!e.login || /\[bot\]$/.test(e.login)) { await appendMessage(board.dir, task.key, { text: e.body, who: 'GitHub', via: 'github', link: e.url }); return; }
+      if (!e.login || /\[bot\]$/.test(e.login)) { await appendMessage(board.dir, task.key, { text: e.body, who: 'GitHub', via: 'github', bot: true, link: e.url }); return; }
       const theirs = mine && namesKickflip(e.body) ? null : e.login;
       await appendEvent(board, 'item-message', { key: task.key, text: e.body, sendId: `github:${e.id}`, github: { ...(theirs ? { by: theirs } : {}), link: e.url, issue: e.ref } });
       if (mine) await clearRecommends(board.dir, task.key, { source: 'github', at: e.at, repo: e.ref.split('#')[0], pr: e.number, thread: null });

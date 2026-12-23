@@ -66,7 +66,7 @@ export async function recommendReply(site, key, messageId, words) {
     }
     item.recommends = [...(item.recommends || []).filter((r) => r.message !== id), rec];
   });
-  await appendThreadLine(threadFile(site, key), { ts: at, who: 'claude', text: reply, recommend: { id: rec.id, source: rec.source, url: rec.url } });
+  await appendThreadLine(site, key, { ts: at, who: 'claude', text: reply, recommend: { id: rec.id, source: rec.source, url: rec.url } });
   return { lines: [`recommended a reply to message ${id} on ${key}: it reads Action needed, ${respondLabel(rec)}`] };
 }
 

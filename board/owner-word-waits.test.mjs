@@ -15,7 +15,6 @@ const line = (minute, rest = {}) => ({ ts: at(minute), who: 'claude', text: 'On 
 test('a sorted Todo card that owes nobody anything opens no wait', () => {
   assert.deepEqual(waits({ items: [card()] }), []);
   assert.deepEqual(waits({ items: [card()], threads: { 'w/A1': [line(9)] } }), [], 'one written on');
-  assert.deepEqual(waits({ items: [card({ waits_on_owner: { on: 'implement', at: at(5), phase: 'new', lane: 'todo' } })] }), [], "a mark the card's state left behind");
   assert.deepEqual(waits({ items: [card()], agents: { A1: { grill: { kind: 'grill', started: at(4), done: at(8) } } } }), [], 'a planner answered');
   assert.deepEqual(waits({ items: [card({ briefs: [{ kind: 'grill', at: at(4) }] })] }).map((w) => w[1]), ['brief'], 'a brief owed is its own wait');
 });

@@ -21,7 +21,7 @@ import { refuseOtherRefs, refuseSlackOff } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
-import { refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
+import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes, placeBrief } from './questions.mjs';
 import { moveTodo, owe } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
 import { askedOriginal } from './lead-notes.mjs';
@@ -46,6 +46,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const events = await readEvents(site);
   let event = events.find((e) => e.id === eventId);
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
+  let answersOn;
   if (event.kind === 'owner-answer') {
     // Its submission is the answers sent with it to the same task's questions, as the task's thread folds them.
     const questions = new Map(((await readOwner(site, { items: [] })).items || []).map((q) => [q.id, q]));
@@ -54,6 +55,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
     // One from the cutoff on is answered as a whole, under its first answer; an older answer keeps its own reply.
     if (String(event.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM) [event] = submission;
     eventId = event.id;
+    answersOn = cardOfTopic(topicOf(event));
     const noted = submission.filter((e) => e.data?.note);
     const quoted = notes.map(({ question, answer }) => {
       const answered = noted.find((e) => e.data.id === question);
@@ -102,6 +104,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const earlier = await replyFilesOf(dir, eventId);
   const file = path.join(dir, earlier.length ? `${eventId}~${earlier.at(-1).n + 1}.md` : `${eventId}.md`);
   await replace(file, text(md, 'the reply'));
+  if (taskKey ?? answersOn) await clearOwnerWait(site, taskKey ?? answersOn);
   // queued is the reply for the caller to queue to post where its message came from, {source, key, name, thread? |
   // issue?} (commands.mjs replyToEvent), else null. With Mirror Linear issues on, the mirror posts a Linear comment's
   // reply as it does every line, so none queues
@@ -309,13 +312,12 @@ export const dropAskCard = (site, eventId) => ticketWrite(site, async () => {
 // (reply <file>/<id>, or reply <ask event id>): md is a message in its thread unless the reply file holds it, and the
 // card is in conversation in Todo (lane-of.mjs), where it answers again.
 const answerable = (item) => [undefined, TRIAGING, ...CONVERSATION].includes(item.phase) && !leftTodo(item) && !hasPR(item);
-// waitsOn (implement | close) marks it waiting on the owner.
-async function markAnswered(site, { item, key }, title, waitsOn) {
+async function markAnswered(site, { item, key }, title) {
   if (!item.from_ask) fail(`${key} is not a task an ask became; write in its thread with thread ${key} --text`);
   if (!answerable(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so it is work: write in its thread with thread ${key} --text`);
   await editItem(site, key, (it) => {
     if (title !== undefined) Object.assign(it, cardTitle(title));
-    moveTodo(it, 'discussing', { waitsOn });
+    moveTodo(it, 'discussing');
   });
 }
 // Refuses filing ask eventId onto a card other than key when the board already filed it as its own.
@@ -341,21 +343,20 @@ export async function unansweredOn(site, key, item) {
   }
   return open;
 }
-// Whether the board's Mirror Linear issues is on (settings.mjs settingsOf linear_mirror).
 const mirrorsLinear = async (site) => settingsOf(await boardConfig(site)).linear_mirror;
-export async function answerCard(site, key, md, title, { waitsOn, refs } = {}) {
+export async function answerCard(site, key, md, title, { implement, close, refs } = /** @type {any} */ ({})) {
   needSite(site);
   const { source, itemFile, item } = await loadItem(site, key);
   // A reply by task key names no message, so it can't know whether to post to Slack: refused while a Slack message waits,
-  // with every unanswered message listed. A task with only board messages waiting has one route, the board.
+  // with every unanswered message listed.
   const open = await unansweredOn(site, key, item);
   if (open.some((m) => m.from !== 'board')) fail(`${key} has ${open.length === 1 ? 'a message' : 'messages'} nobody has answered, and a reply goes where the message it answers came from: name the one you answer with reply <id>: ${open.map((m) => `${m.id} (${m.from})`).join(', ')}`);
   const card = { source, itemFile, item, key };
   messageText(md);
   if (title !== undefined) cardTitle(title);
-  if (waitsOn === 'close') await refuseCloseWhileAsking(site, key);
-  await markAnswered(site, card, title, waitsOn);
-  return appendMessage(site, key, { text: md, refs });
+  if (close) await refuseCloseWhileAsking(site, key);
+  await markAnswered(site, card, title);
+  return appendMessage(site, key, { text: md, refs, implement, close });
 }
 
 export async function relateAsk(site, eventId, key, summary, refs, triaged) {
@@ -377,7 +378,7 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
     const askThread = threadFile(site, `ask:${eventId}`);
     for (const line of moved) await appendLine(askThread, line);
     // The New strip shows the merged card's title (domain.mjs merges).
-    await appendThreadLine(askThread, { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: 'card-merged', text: hubText('card-merged', { card: await cardName(site, key) }),
+    await appendThreadLine(site, `ask:${eventId}`, { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: 'card-merged', text: hubText('card-merged', { card: await cardName(site, key) }),
       into: key, title: card.item.title, link: `#selectedCard=${encodeURIComponent(key)}` });
   }
   await editAskLinks(site, (links) => { links[eventId] = key; });

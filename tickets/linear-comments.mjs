@@ -104,7 +104,7 @@ async function boardHearing(board, linear, now) {
       const mine = c.author?.id === me;
       const theirs = mine && (board.linearMirror || namesKickflip(c.body)) ? null : c.author?.name || 'Linear';
       if (board.linearMirror || c.author) await appendEvent(board, 'item-message', { key: task.key, text: c.body, sendId: `linear:${c.id}`, linear: { ...(theirs ? { by: theirs } : {}), link: c.url, issue: c.issue } });
-      else await appendMessage(board.dir, task.key, { text: c.body, who: 'Linear', via: 'linear', link: c.url });
+      else await appendMessage(board.dir, task.key, { text: c.body, who: 'Linear', via: 'linear', bot: true, link: c.url });
       if (mine) await clearRecommends(board.dir, task.key, { source: 'linear', at: c.createdAt, issue: c.issue });
     },
   };

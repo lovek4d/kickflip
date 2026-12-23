@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, stateOf } from './domain.mjs';
 import { PICK_URL, picksTake, roundOf, roundSettledBy } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { plans, SKILL, VISUAL, READER, BRIEF_KINDS, PLANNER_PHASE, beside, kindNow, runsBeside } from './agent-kinds.mjs';
@@ -22,11 +22,12 @@ import { checkOptions, checkSuggested } from './question-options.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
-import { moveTodo, owe, ownerMark } from './todo-phase.mjs';
+import { moveTodo, owe } from './todo-phase.mjs';
+import { askEnded } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
-import { ownerFile, readOwner, parseKey, loadItem,loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
+import { ownerFile, readOwner, parseKey, loadItem,loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 import { checkPageLinked, checkPrototype, pageTopic, readPrototypes, takeFile } from './prototypes.mjs';
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
@@ -542,23 +543,28 @@ export async function stageImplement(site, key, message) {
   return stopped;
 }
 // docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md
-// An owner's Start, Done, Prototype, Grill or Visual tap, or message, on a card ends the orchestrator's waits_on_owner mark (implement or close).
+// Ends the ask for the owner's Start or Done on the task at key, or on the one ask:<event id> became, when it has one
+// (owner-ask.mjs says what does).
 export async function clearOwnerWait(site, key) {
-  await editItem(site, key, (item) => { delete item.waits_on_owner; });
+  const task = key.startsWith('ask:') ? (await askTaskOf(site, key.slice(4)))?.key : key;
+  if (!task || !(await loadItem(site, task)).item.waits_on_owner) return;
+  const on = await editItem(site, task, (item) => {
+    const mark = item.waits_on_owner;
+    delete item.waits_on_owner;
+    return mark?.on;
+  });
+  if (on) askEnded(task, on);
 }
-// thread <card> --implement or --close: marks a card waiting on the owner's Start, or (a work card) only on their Done (docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md).
-// docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the mark holds the phase
-// and lane it was set in, and the board reads it only while the card keeps both (domain.mjs ownerWaitOf). Start is
-// refused on a card already staged, ready or past Todo, which has had it.
+// Asks for the owner's Start or Done (on: implement | close). Start is refused on a card staged, ready or past Todo, which has had it.
 export async function markWaiting(site, key, on) {
   await editItem(site, key, (item) => {
     if (on === 'implement') refuseImplementOwed(key, item);
-    item.waits_on_owner = ownerMark(item, on);
+    item.waits_on_owner = { on, at: new Date().toISOString() };
   });
 }
 // The word for what raw item already had of Start (staged, ready or past Todo), or undefined while it owes one.
 const hadImplement = (item) => {
-  const { phase, lane } = markedState(item);
+  const { phase, lane } = stateOf(item);
   return HAD_IMPLEMENT[lane === 'todo' ? phase : lane];
 };
 export const owesImplement = (item) => !hadImplement(item);
@@ -624,6 +630,7 @@ export async function placeBrief(site, key, kind, body, runs = {}) {
   await appendNotes(site, key, heading, body);
   const card = await shownCard(site, key);
   const at = new Date().toISOString();
+  await clearOwnerWait(site, key);
   const tapped = await editItem(site, key, (briefed) => {
     const owed = briefed.briefs?.find((b) => b.kind === kind && !b.brief);
     if (!owed) owe(briefed, kind, {}, at);
@@ -725,14 +732,14 @@ export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnsw
     return { moot };
   });
   if (!closed) return ownerFile(site);
-  if (waitsOn) await appendMessage(site, key, { text: said });
+  if (waitsOn) await appendMessage(site, key, { text: said, marked: true });
   else if (key && !shown) await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   await clearWaitedNext(site, q.topic);
   // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question closed here counts as
   // answered: a grilling card with none left open moves on, as does a prototyping one whose round is moot.
   const phase = key && (await loadItem(site, key).catch(() => null))?.item.phase;
   const moved = phase === 'grilling' || (closed.moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
-  // The mark holds the phase it was set in, so a card that moved on is marked again: a Start only where it is owed.
+  // The move ended the ask, so a card that moved on is marked again: a Start only where it is owed.
   if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
   return ownerFile(site);
 }

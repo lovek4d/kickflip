@@ -40,11 +40,12 @@ export const CONVERSATION = ['backlog', 'discussing'];
 /** @param {{talked_at?: string}} item */
 export const conversation = (item) => (item.talked_at ? 'discussing' : 'backlog');
 // Moves item from its other conversation phase to the one it reads, in every field that holds a phase: its own, the
-// one it returns to Todo in, and those its owner mark and its triage were made in, so neither lapses. → whether any moved
+// one it returns to Todo in, and the one its triage was made in, so that doesn't lapse. The two are one conversation, so
+// the ask for the owner's tap stays (owner-ask.mjs). → whether any moved
 /** @param {any} item */
 export function settleConversation(item) {
   const to = conversation(item);
-  const held = [[item, 'phase'], [item, 'todo_phase'], [item.waits_on_owner, 'phase'], [item.triaged, 'phase']]
+  const held = [[item, 'phase'], [item, 'todo_phase'], [item.triaged, 'phase']]
     .filter(([holder, field]) => holder && holder[field] !== to && CONVERSATION.includes(holder[field]));
   for (const [holder, field] of held) holder[field] = to;
   return held.length > 0;

@@ -4,7 +4,6 @@
 // between lanes is cards.mjs placeIn's, and the owner's words move backlog to discussing in lane-of.mjs talk.
 import { plannerOfPhase } from './agent-kinds.mjs';
 import { sortedPhase } from './ask-from.mjs';
-import { markedState } from './domain.mjs';
 import { conversation } from './lane-of.mjs';
 
 // Each stored phase, New being none: time, the field that holds since when the task is in it; owes, whose briefs with no
@@ -22,9 +21,10 @@ export const TODO_PHASES = {
 };
 
 // Moves item, a Todo task, to phase `to`, and takes off it what `to` doesn't carry. discussing is the conversation,
-// which reads backlog until the owner wrote on the task. A task already in `to` keeps the time it entered it. owes: a
-// task that newly enters a planner's phase owes that planner's brief. dropAsked: one back in its conversation owes not
-// even the owner's own requests. waitsOn (implement | close): it waits there on that tap of the owner's.
+// which reads backlog until the owner wrote on the task. A task already in `to` keeps the time it entered it and its
+// ask for the owner's tap, which any other phase ends (owner-ask.mjs). owes: a task that newly enters a planner's phase
+// owes that planner's brief. dropAsked: one back in its conversation owes not even the owner's own requests. waitsOn
+// (implement | close): it waits there on that tap of the owner's.
 // → whether an ask left New or Triaging, so its caller posts its held links once it is written (postHeldLinks).
 /** @param {any} item @param {string} to @param {{at?: string, owes?: boolean, dropAsked?: boolean, waitsOn?: string}} [how] */
 export function moveTodo(item, to, { at = new Date().toISOString(), owes = false, dropAsked = false, waitsOn } = {}) {
@@ -41,7 +41,8 @@ export function moveTodo(item, to, { at = new Date().toISOString(), owes = false
   if (row.owes === 'owner') dropOwed(item, { keepAsked: !dropAsked });
   const planner = plannerOfPhase(phase);
   if (owes && entered && planner) owe(item, planner, {}, at);
-  if (waitsOn) item.waits_on_owner = ownerMark(item, waitsOn, at);
+  if (entered) delete item.waits_on_owner;
+  if (waitsOn) item.waits_on_owner = { on: waitsOn, at };
   return left;
 }
 
@@ -52,10 +53,6 @@ function leaveNew(item, at) {
   item.sorted_at = at;
   return true;
 }
-
-// The orchestrator's mark that item waits on the owner's tap `on`: it holds the phase and lane it is made in
-// (domain.mjs markedState).
-export const ownerMark = (item, on, at = new Date().toISOString()) => ({ on, at, ...markedState(item) });
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
 // A card's briefs, item.briefs [{kind, at, ask?, asks?, brief?: {heading, text, at}}], kind one of BRIEF_KINDS or SKILL.

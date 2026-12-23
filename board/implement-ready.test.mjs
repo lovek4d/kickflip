@@ -174,20 +174,15 @@ test('there is no final visual: item brief takes no --final and visual add no --
 });
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
-// Rule A: what the owner owes comes only from the card's state. The mark holds the phase and lane it was set in and
-// stands only while both do; Start is owed only from new or discussing.
-test('a mark stands only while the card keeps the phase and lane it was set in, and Start is owed only from new or discussing', () => {
-  const mark = (on, phase, lane = 'todo') => ({ on, at: '2026-11-09T11:00:00Z', phase, lane });
-  assert.equal(card(built({ waits_on_owner: mark('implement', 'discussing') })).action.kind, 'implement');
-  assert.equal(card(built({ phase: undefined, waits_on_owner: mark('implement', 'new') })).action.kind, 'implement');
+// Rule A: what the owner owes comes only from the card's state. What ends the mark is owner-ask-ends.test.mjs's.
+test('Start is owed only from new or discussing', () => {
+  const mark = (on) => ({ on, at: '2026-11-09T11:00:00Z' });
+  assert.equal(card(built({ waits_on_owner: mark('implement') })).action.kind, 'implement');
+  assert.equal(card(built({ phase: undefined, waits_on_owner: mark('implement') })).action.kind, 'implement');
   for (const phase of ['staging', 'ready']) {
-    const moved = card(built({ phase, waits_on_owner: mark('implement', 'discussing') }));
-    assert.deepEqual([moved.ownerWait, moved.action], [null, null], `a ${phase} card owes nothing from a discussing mark`);
-    const markedThere = card(built({ phase, waits_on_owner: mark('implement', phase) }));
-    assert.deepEqual([markedThere.ownerWait, markedThere.action], ['implement', null], `Start is never owed on a ${phase} card`);
+    assert.equal(card(built({ phase, waits_on_owner: mark('implement') })).action, null, `Start is never owed on a ${phase} card`);
   }
-  assert.equal(card(built({ phase: 'staging', waits_on_owner: mark('close', 'staging') })).action.kind, 'close');
-  assert.equal(card(built({ lane: 'review', phase: undefined, waits_on_owner: mark('close', 'new', 'todo') })).ownerWait, null, 'a lane change ends it too');
+  assert.equal(card(built({ phase: 'staging', waits_on_owner: mark('close') })).action.kind, 'close');
 });
 
 const setT1 = (fields) => {
@@ -197,13 +192,13 @@ const setT1 = (fields) => {
   fs.writeFileSync(file, JSON.stringify(f));
 };
 
-test('reply and thread --implement mark the phase and lane they were set in; thread --implement on a staged, ready or started card is refused and marks nothing', async () => {
+test('reply --implement marks the card; thread --implement on a staged, ready or started card is refused and marks nothing', async () => {
   fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
   await board('reply', 'audit/T-1', '--text', 'Tap Start.', '--implement', '--site', 'audit');
-  assert.deepEqual([t1().waits_on_owner.phase, t1().waits_on_owner.lane], ['backlog',t1().lane]);
+  assert.equal(t1().waits_on_owner.on, 'implement');
   await s.clearOwnerWait(audit(), 'audit/T-1');
   for (const [phase, words] of [['staging', 'already staged'], ['ready', 'already ready']]) {
     setT1({ phase });
@@ -217,7 +212,7 @@ test('reply and thread --implement mark the phase and lane they were set in; thr
   assert.notEqual(started.code, 0);
   assert.match(started.err, /already in progress/);
   const close = await board('thread', 'audit/T-1', '--text', 'Only Done is left.', '--close', '--site', 'audit');
-  assert.deepEqual([close.code, t1().waits_on_owner.on, t1().waits_on_owner.lane], [0, 'close', 'progress']);
+  assert.deepEqual([close.code, t1().waits_on_owner.on], [0, 'close']);
 });
 
 // Rule D: the words and the flag agree. A reply or thread line that asks the owner to tap Start needs --implement,

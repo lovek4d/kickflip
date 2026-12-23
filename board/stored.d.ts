@@ -217,7 +217,7 @@ export interface Item {
   next_on_questions?: boolean;
   owner_step?: string;
   owner_check?: { check: string; since: string; broken?: unknown };
-  /** the orchestrator's mark that it waits on the owner's Start or Done, until the tap */
+  /** the orchestrator's ask for the owner's Start or Done, until the next thing said or done on the task (owner-ask.mjs) */
   waits_on_owner?: { on: string; at: string };
   /** every stretch it waited on the owner, oldest first, kept for good */
   owner_waits?: OwnerWait[];
@@ -339,6 +339,8 @@ export interface ThreadLine {
   text?: string;
   kind?: string;
   command?: string;
+  /** a comment brought in that a bot wrote */
+  bot?: boolean;
   card?: string;
   sendId?: string;
   phase?: string;

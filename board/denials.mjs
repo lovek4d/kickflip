@@ -7,7 +7,7 @@
 import path from 'node:path';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { itemSources, readJSON } from './files.mjs';
-import { appendRecord, appendStatus, appendThreadLine, threadFile } from './cards.mjs';
+import { appendRecord, appendStatus, appendThreadLine } from './cards.mjs';
 import { readActedOn } from './marks.mjs';
 import { turnOf } from './domain.mjs';
 import { detailOf, hubText } from './hub-lines.mjs';
@@ -26,7 +26,7 @@ async function auditDenial(site, key, input, more = {}) {
 export async function recordDenial(site, key, agent, input) {
   const record = await readJSON(await builderFile(site, key, undefined, agent), null);
   const words = wordsOf(input);
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', run: record.started, fault: true, text: hubText('tool-denied', words), detail: detailOf('tool-denied', words) });
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: 'status', run: record.started, fault: true, text: hubText('tool-denied', words), detail: detailOf('tool-denied', words) });
   await auditDenial(site, key, input, { agent });
 }
 

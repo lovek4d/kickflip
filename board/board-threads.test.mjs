@@ -281,11 +281,11 @@ test('the board writes a thread only through appendThreadLine, which stamps its 
     if (!data.includes(name)) continue;
     // Every write to a thread is a line of a kind or a command, or one of the line a writer built: appendStatus's,
     // appendMessage's, appendCommand's and a move's.
-    const writes = [...code.matchAll(/appendThreadLine\((?:threadFile\([^)]*\)|file|askThread), ([^\n]*)\);\n/g)];
+    const writes = [...code.matchAll(/appendThreadLine\(site, (?:key|`ask:[^`]*`), ([^\n]*)\);\n/g)];
     raw += writes.length;
     for (const w of writes) {
       const writer = [...code.slice(0, w.index).matchAll(/function (\w+)\(/g)].at(-1)[1];
-      if (w[1] === 'line') assert.ok(['appendStatus', 'appendMessage', 'appendCommand', 'moveCard'].includes(writer), `${writer} writes a line it built`);
+      if (/^line\b/.test(w[1])) assert.ok(['appendStatus', 'appendMessage', 'appendCommand', 'moveCard'].includes(writer), `${writer} writes a line it built`);
       else assert.match(w[1], /\b(kind|command)\b/, `${writer} writes a plain thread line: ${w[1]}`);
     }
   }

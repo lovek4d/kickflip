@@ -60,7 +60,7 @@ test("a grill's card goes back to discussing once every question is answered, ow
   assert.equal(w.read().phase, 'discussing');
   assert.equal(w.read().waits_on_owner, undefined);
   await appendMessage(w.site, 't/A1', { text: ASK, implement: true });
-  assert.deepEqual([w.read().waits_on_owner.on, w.read().waits_on_owner.phase], ['implement', 'discussing']);
+  assert.deepEqual([w.read().waits_on_owner.on, w.read().phase], ['implement', 'discussing']);
   await stageImplement(w.site, 't/A1', { text: '' });
   assert.equal(w.read().phase, 'staging');
   assert.equal(w.read().waits_on_owner, undefined);

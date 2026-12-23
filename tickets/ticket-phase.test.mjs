@@ -72,16 +72,16 @@ test("the owner's first words move the task's ticket to Todo once, and the board
 });
 
 test('a ticket moved in Linear moves its task, both ways, and the owner writing again moves it on', async (t) => {
-  const b = await ticketBoard(t, 'in', [{ id: 'T-1', phase: 'backlog', ticket: 'ENG-1', waits_on_owner: { on: 'close', at: AT, phase: 'backlog', lane: 'todo' } }]);
+  const b = await ticketBoard(t, 'in', [{ id: 'T-1', phase: 'backlog', ticket: 'ENG-1', waits_on_owner: { on: 'close', at: AT } }]);
   b.ticket('ENG-1', 's-back');
   await b.poll();
   b.world.issues['ENG-1'].state = 's-next';
   await b.poll();
-  assert.deepEqual([b.item('T-1').phase, Boolean(b.item('T-1').talked_at), b.item('T-1').waits_on_owner.phase], ['discussing', true, 'discussing']);
+  assert.deepEqual([b.item('T-1').phase, Boolean(b.item('T-1').talked_at), b.item('T-1').waits_on_owner.on], ['discussing', true, 'close']);
   b.world.issues['ENG-1'].state = 's-back';
   await b.poll();
   await b.poll();
-  assert.deepEqual([b.item('T-1').phase, b.item('T-1').talked_at, b.item('T-1').waits_on_owner.phase], ['backlog', undefined, 'backlog']);
+  assert.deepEqual([b.item('T-1').phase, b.item('T-1').talked_at, b.item('T-1').waits_on_owner.on], ['backlog', undefined, 'close']);
   assert.equal(b.moves(), 0, 'the board moved nothing in Linear');
   await b.say('T-1');
   await b.poll();

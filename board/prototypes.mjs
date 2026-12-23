@@ -136,7 +136,7 @@ export async function showPrototype(site, key, { topic, follows }, renderCheck =
   await refuseMissingTakes(site, topic, record.takes, '--topic');
   await renderCheck(site, topic);
   const link = `prototype-${topic}.html`;
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: PROTOTYPE_LINE, text: record.title, link, topic, ...(follows === undefined ? {} : { follows }) });
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: PROTOTYPE_LINE, text: record.title, link, topic, ...(follows === undefined ? {} : { follows }) });
   await appendNotes(site, key, `Shown prototype (${noteStamp()})`, `Claude showed prototype ${topic}, "${record.title}": ${takeFile(site, topic, record.takes[0].key)}. It is the design the build follows${follows === undefined ? '' : `, in place of prototype ${follows}`}.`);
   return { lines: [link] };
 }

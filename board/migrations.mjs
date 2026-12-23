@@ -15,6 +15,7 @@ import { PAST_READERS, PLANNER_PHASE, READER, queuedPlannerCard, queuedPlannerKe
 import { BoardError } from './checks.mjs';
 import { archiveFile, archiveWrite, cardName, readThreadLog, threadFile } from './cards.mjs';
 import { clearReady } from './blockers.mjs';
+import { stateOf } from './domain.mjs';
 import { settleConversation, talk } from './lane-of.mjs';
 import { shownEvents } from './snapshot.mjs';
 import { ownerTalk } from './talked.mjs';
@@ -47,6 +48,8 @@ export const MIGRATIONS = [
   { id: 'land-state', scope: 'board', run: ({ site }) => storeLands(site) },
   { id: 'main-fix-bases', scope: 'board', run: ({ site }) => baseMainFixes(site) },
   { id: 'run-figures', scope: 'board', run: ({ site }) => fillInRuns(site) },
+  // Ahead of those that change a card's phase, which it compares with the one the card's ask was made in.
+  { id: 'owner-asks', scope: 'board', run: ({ site }) => dropMovedAsks(site) },
   { id: 'triaging', scope: 'board', run: ({ site }) => triageAsks(site) },
   { id: 'stored-state', scope: 'board', run: ({ site }) => storeState(site) },
   { id: 'rereview-asks', scope: 'board', run: ({ site }) => storeRereviews(site) },
@@ -67,6 +70,26 @@ export const MIGRATIONS = [
   { id: 'drop-arch-reviews', scope: 'board', run: ({ site }) => dropArchReviews(site) },
 ];
 
+// [An ask for the owner's Start or Done ends at the task's next move](../docs/adr/2026-12-23-1830-an-ask-for-the-owners-start-or-done-ends-at-the-tasks-next-move.md)
+// An ask held the phase and lane it was made in, and showed only while the card was in both: one whose card had moved
+// goes, and the rest lose the two fields. → a line per file an ask went from
+async function dropMovedAsks(site) {
+  const lines = [];
+  const due = (item) => Boolean(item.waits_on_owner && ('phase' in item.waits_on_owner || 'lane' in item.waits_on_owner));
+  for (const { file } of await itemSources(site)) {
+    const now = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+    if (!now.items?.some(due)) continue;
+    const dropped = await editJSON(file, (itemFile) => itemFile.items.filter(due).filter((item) => {
+      const { phase, lane, ...ask } = item.waits_on_owner;
+      const at = stateOf(item);
+      if (phase === at.phase && lane === at.lane) item.waits_on_owner = ask; else delete item.waits_on_owner;
+      return !item.waits_on_owner;
+    }).map((item) => item.id), { told: false });
+    if (dropped.length) lines.push(`${path.basename(file)}: dropped the old asks of ${dropped.join(', ')}`);
+  }
+  return lines;
+}
+
 // [A review is a skill you run in a task](../docs/adr/2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md)
 // The records of Repo review, data/arch-reviews.json, go; its tasks stay as they are. → one line when it was there
 async function dropArchReviews(site) {
@@ -80,7 +103,7 @@ async function dropArchReviews(site) {
 // agent's own record keeps its kind, so one running then still ends as what it is. → a line per file changed
 async function toReader(site) {
   const lines = [];
-  const phases = (item) => [[item, 'phase'], [item, 'todo_phase'], [item.waits_on_owner, 'phase'], [item.triaged, 'phase']].filter(([holder, field]) => holder?.[field] === 'researching');
+  const phases = (item) => [[item, 'phase'], [item, 'todo_phase'], [item.triaged, 'phase']].filter(([holder, field]) => holder?.[field] === 'researching');
   const briefs = (item) => (item.briefs ?? []).filter((b) => PAST_READERS.includes(b.kind));
   const due = (item) => phases(item).length + briefs(item).length > 0;
   const moveFile = async (file, cardsOf) => {

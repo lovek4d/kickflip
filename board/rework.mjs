@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { editItem } from './edit-item.mjs';
 import { blockWordsOf, LANES, MOVE } from './domain.mjs';
 import { fail } from './checks.mjs';
-import { appendStatus, appendThreadLine, loadItem, parseKey, placeIn, shownCard, threadFile } from './cards.mjs';
+import { appendStatus, appendThreadLine, loadItem, parseKey, placeIn, shownCard } from './cards.mjs';
 import { countRework, hasLanded } from './lane-of.mjs';
 import { trackLaunch } from './run-files.mjs';
 import { recordedWorktree, startBuilder } from './runs.mjs';
@@ -53,7 +53,7 @@ export async function restartReopened(site, key, name, words, ctx) {
     delete it.merge_ready;
     delete it.nothing_landed_at;
   });
-  await appendThreadLine(threadFile(site, key), { ts: at, who: 'claude', kind: MOVE, text: `Moved to ${LANES.progress}: reopened, its builder starts${landed ? ' on a new branch' : ''}` });
+  await appendThreadLine(site, key, { ts: at, who: 'claude', kind: MOVE, text: `Moved to ${LANES.progress}: reopened, its builder starts${landed ? ' on a new branch' : ''}` });
   await appendStatus(site, key, 'builder-told', { text: words });
   await trackLaunch(site, key, { kind: started.kind, ...(started.model ? { model: started.model } : {}), pid: null, relaunched: false });
   await reopenCardTicket(site, key, ctx, 'restart');

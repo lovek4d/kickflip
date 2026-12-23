@@ -36,10 +36,10 @@ export const THREAD_COMMANDS = {
       file: path('the reply, markdown, in place of text'),
       title: words('retitles the discussing task the ask became'),
       implement: on('the reply ends at "tap Start": marks the task waiting on the owner\'s Start', {
-        more: 'Its Start goes orange and it reads Action needed until the owner taps Start or writes in its thread. The mark lasts while the task keeps its phase and lane.',
+        more: 'Its Start goes orange and it reads Action needed until the next thing anyone says or does on the task: the owner, you, an agent, or a move to another phase or lane. Pass it again on your next line if the ask still stands.',
       }),
       close: on("the reply leaves only the owner's Done: marks the task waiting on it", {
-        more: 'Its Done goes orange and it reads Action needed until the owner taps Done or writes in its thread (thread <task> --close does the same).',
+        more: 'Its Done goes orange and it reads Action needed until the next thing anyone says or does on the task, as with --implement (thread <task> --close does the same).',
       }),
       questions: path("questions to ask after the message, a JSON file in question add's shape; refused beside implement or close", QUESTIONS),
       'no-reply': on('a Slack message handled with no words back (a thanks, or one naming no kickflip): ends its wait and posts nothing', {
@@ -88,7 +88,7 @@ export const THREAD_COMMANDS = {
       // A reply to an event is a markdown file, which may post to Slack or Linear, where its message came from: its
       // placeholders are written as links.
       const event = async () => (await import('./reply-to-event.mjs')).replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
-      return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined, refs }) : event()), id.includes('/') ? id : undefined);
+      return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { implement: f.implement, close: f.close, refs }) : event()), id.includes('/') ? id : undefined);
     },
   },
   thread: {
