@@ -59,7 +59,8 @@ test('a build held for a known reason never wakes', () => {
     'a running lander': { landers: { 'w/A1': { verified: iso(-60), alive: true, pid: 1 } } },
     'a block': { item: { blocked_until: 'the release ships' } },
     'a land already running': { landSkips: { 'w/A1': { step: 'running' } } },
-    'GitHub\'s limit': { land: { state: 'verified', since: iso(-60), limited: iso(600) } },
+    // The limit is read by the clock, not the test's.
+    'GitHub\'s limit': { land: { state: 'verified', since: iso(-60), limited: '2999-01-01T00:00:00.000Z' } },
     'a running land': { land: { state: 'landing', since: iso(-60), run: { pid: 1 } } },
   };
   for (const [name, more] of Object.entries(held)) {

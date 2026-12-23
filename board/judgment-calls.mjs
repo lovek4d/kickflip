@@ -25,6 +25,7 @@ export async function recordCall(site, key, call, { dir, agent = 'main', kind, c
   if ((kind === CALL.notCaused) !== checks.length > 0) fail(`builder call --kind ${CALL.notCaused} and --check "<failing check>" go together`);
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
+  if (record?.done && (record.handed_back || record.finished)) fail(`${key}'s build has handed back, so builder call records nothing more on it: put the call in your last message`);
   if (!record?.started || record.done) fail(`builder call needs an open builder record on ${key}; run builder start first`);
   if (checks.length) {
     const failing = dir ? [] : (await loadItem(site, key)).item.fix_run?.failing ?? [];

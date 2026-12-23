@@ -90,6 +90,14 @@ export function openLand(item) {
   return land?.state === 'landed' ? null : land;
 }
 
+// Whether item's build is on its way to land, with nobody to act on it: being checked, waiting for its land or landing.
+// One whose land was refused, or that waits for the owner's Merge, is not.
+/** @param {any} item */
+export function headingToLand(item) {
+  const land = readLand(item);
+  return ['checking', 'landing'].includes(land?.state ?? '') || (land?.state === 'verified' && !land.refused && !item.merge_ready);
+}
+
 // Moves item's land to state `to` with its fields, in place of the fields it had but its test tries and times, which go
 // with the land until a landed card lands anew. Each move to landing starts new times, and any move ends the times that
 // run, as stopped when their land didn't say how it ended. A move the table lacks throws: some step of the board's is

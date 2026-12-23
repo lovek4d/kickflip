@@ -12,7 +12,7 @@ import { glossaryOf } from './main-tree.mjs';
 import { DESIGN_RULES } from './design-rules.mjs';
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
-// What the summary a build's done owes says (runs.mjs recordSummary).
+// What the summary a build's done owes says (hand-back-calls.mjs recordSummary).
 export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 const cli = boardCli;
 // docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md: said in each brief
@@ -109,7 +109,8 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     EDITS,
     `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}. Land refuses any other shape.`,
     '',
-    `To finish, run \`${b} builder done ${key} --risk low|medium|high --summary "${SUMMARY_HINT}" --text "<what you checked>"${fix ? '' : ' --body-file <path>'}\`, picking one risk word.`,
+    `To finish, run \`${b} builder done ${key} --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text "<what you checked>"${fix ? '' : ' --body-file <path>'}\`, picking one risk word. Run it by itself, once every builder call has answered.`,
+    "- --calls is how many judgment calls you recorded, 0 for none; done refuses a count that isn't what the record holds (builder calls lists them).",
     "- --summary is the owner's plain account of the build: it posts as the Builder's message in the thread, above your judgment calls, and done refuses without it.",
     bodyLine(worktree, fix),
     `- The PR's title and body, like a commit message, leave the board: cite earlier work by its ticket, PR or commit, never by a task key such as ${key.split('/')[1]}, and work that never left the board not at all. builder done refuses a task key in them.`,

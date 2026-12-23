@@ -12,7 +12,7 @@ import { LANDER } from './domain.mjs';
 import { beside, ownsBuild } from './agent-kinds.mjs';
 import { parseKey } from './cards.mjs';
 import { pageFiles } from './affected.mjs';
-import { handOff, pushesToPR } from './hand-back-calls.mjs';
+import { handOff, pushesToPR, recordSummary } from './hand-back-calls.mjs';
 import { handingBack } from './land-marker.mjs';
 import { unverifiedCalls } from './land-records.mjs';
 import { builderRepo, startRef } from './worktree.mjs';
@@ -39,7 +39,7 @@ export async function builderDone(site, key, flags) {
   return handingBack(await store.cardName(site, key), run);
 }
 
-async function done(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, 'body-file': bodyFile, ...f }) {
+async function done(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, calls, 'body-file': bodyFile, ...f }) {
   if (risk !== undefined && (!site || f.dir)) throw new UsageError('--risk goes on a board task: pass --site, not --dir');
   if (risk !== undefined) await store.setItem(site, key, { risk });
   if (ownerStep !== undefined && (!site || f.dir)) throw new UsageError('--owner-step goes on a board task: pass --site, not --dir');
@@ -49,8 +49,8 @@ async function done(site, key, { 'owner-step': ownerStep, check, text, title, ri
   const onBoard = site && !f.dir;
   if (onBoard && ownsBuild(f.agent ?? 'main')) await store.refuseNews(site, key);
   if (onBoard) await store.refuseDetached(site, key, f, (await import('./detached.mjs')).detachedIn);
-  if (summary !== undefined && !onBoard) throw new UsageError('--summary goes on a board task: pass --site, not --dir');
-  if (onBoard) await store.recordSummary(site, key, summary, f);
+  if ((summary !== undefined || calls !== undefined) && !onBoard) throw new UsageError(`${summary !== undefined ? '--summary' : '--calls'} goes on a board task: pass --site, not --dir`);
+  if (onBoard) await recordSummary(site, key, { summary, calls }, f);
   if (bodyFile !== undefined) await keepBody(site, key, bodyFile, f);
   if (onBoard && f.next === undefined) await testPushRun(site, key, f.agent);
   const handed = onBoard && await store.handBackCalls(site, key, f);

@@ -88,7 +88,7 @@ export async function finishTask(route, worktree) {
   console.log = console.error = (...parts) => out.push(parts.join(' '));
   const key = `${slug}/T1`;
   try {
-    const code = await main(['--site', route, 'builder', 'done', key, '--summary', 'Built it.', '--text', 'Checked it.']) || await main(['--site', route, 'land', 'run', key]);
+    const code = await main(['--site', route, 'builder', 'done', key, '--summary', 'Built it.', '--calls', '0', '--text', 'Checked it.']) || await main(['--site', route, 'land', 'run', key]);
     return { code, out: out.join('\n') };
   } finally { Object.assign(console, { log, error }); }
 }

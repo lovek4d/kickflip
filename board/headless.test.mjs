@@ -101,7 +101,7 @@ test("a headless builder's brief names its card, notes, worktree and rules, and 
   for (const want of [
     'ENG-1', 'Make it go', '/s/waves/w/a1.md', 'Work only in /wt/A1', 'Use Node 22+',
     `${b} builder start w/A1 --kind build`, `${b} builder progress w/A1 --phase`, `${b} builder call w/A1`, `${b} builder ask w/A1`,
-    `${b} builder asks w/A1`, `${b} builder done w/A1 --risk low|medium|high --summary "${SUMMARY_HINT}" --text`, 'posts as the Builder\'s message in the thread, above your judgment calls', 'New on w/A1 while you build: …": take it in before you hand back.', 'If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator\'s check', "git -c core.commentChar=';' rebase main", 'Never push',
+    `${b} builder asks w/A1`, `${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text`, 'posts as the Builder\'s message in the thread, above your judgment calls', 'New on w/A1 while you build: …": take it in before you hand back.', 'If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator\'s check', "git -c core.commentChar=';' rebase main", 'Never push',
   ]) assert.ok(brief.includes(want), `the brief has ${want}`);
   assert.ok(!brief.includes('node --test'), 'the brief runs the affected tests, not the full suite');
   for (const phase of ['reading', 'building', 'checking', 'landing']) assert.ok(brief.includes(`- ${phase}:`), `the brief says what ${phase} means`);
@@ -115,7 +115,7 @@ test("a builder's brief has it write the PR's body to a file by the repo's PR gu
   const wt = tempDir('pr-guide-');
   const bodyLine = (brief) => brief.split('\n').find((l) => l.startsWith('- --body-file'));
   const fallback = bodyLine(builderBrief({ ...card, worktree: wt }));
-  assert.ok(builderBrief(card).includes(`${b} builder done w/A1 --risk low|medium|high --summary "${SUMMARY_HINT}" --text "<what you checked>" --body-file <path>`));
+  assert.ok(builderBrief(card).includes(`${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text "<what you checked>" --body-file <path>`));
   assert.equal(fallback, "- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by the repo's own guidance, and the session's CLAUDE.md where the repo has none.");
   for (const section of ['Summary', 'Verification', 'Known limits', 'Merge risk', '##']) assert.ok(!fallback.includes(section), `the body line names no PR section: ${section}`);
   for (const words of ['Merge risk', 'Summary section', "kickflip's default PR guide"]) assert.ok(!builderBrief({ ...card, worktree: wt }).includes(words), `the brief names no PR format: ${words}`);

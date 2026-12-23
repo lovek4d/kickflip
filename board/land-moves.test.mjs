@@ -106,7 +106,7 @@ test("builder verified while a question holds the card leaves its land verified,
   await ok('builder', 'verified', 'w/A1');
   assert.deepEqual(land(), { state: 'verified' });
   assert.equal((await builtCards(site('orch'))).get('w/A1').land.state, 'verified');
-  launched('orch', 'w/A1');
+  await ok('builder', 'start', 'w/A1', '--dispatch', '--kind', 'claude');
   await ok('builder', 'start', 'w/A1', '--kind', 'build');
   assert.equal(land(), null);
 });

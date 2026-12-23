@@ -599,7 +599,7 @@ A decision a builder makes that its brief didn't settle, recorded on its builder
 _Avoid_: guess, assumption, decision log
 
 **Build summary**:
-A build's plain account of what it built, in a few sentences: what changed for the owner and what it left out. The done that ends a build (`builder done --summary`, handing back its judgment calls or finishing its worktree) refuses without it; a lander's, rebase run's, helper's or planner's done takes none. The thread shows it as a message headed Builder at the build's finish, directly above its judgment calls; Builder messages are grey, the tint of every voice neither the owner's nor the orchestrator's ([a builder hands back with a summary message](docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md)).
+A build's plain account of what it built, in a few sentences: what changed for the owner and what it left out. The done that ends a build (`builder done --summary`, handing back its judgment calls or finishing its worktree) refuses without it, and without `--calls`, the count of judgment calls it recorded, which must be the record's ([builder done takes the count of the judgment calls](docs/adr/2026-12-23-1537-builder-done-takes-the-count-of-the-judgment-calls.md)); a lander's, rebase run's, helper's or planner's done takes neither. The thread shows it as a message headed Builder at the build's finish, directly above its judgment calls; Builder messages are grey, the tint of every voice neither the owner's nor the orchestrator's ([a builder hands back with a summary message](docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md)).
 _Avoid_: report, recap, done note
 
 **Builder ask**:

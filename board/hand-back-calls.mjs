@@ -1,15 +1,45 @@
 // The judgment calls nobody verified yet on a card's builder records: a land's refusal over them, and the hand-back they
 // ask for ([A builder records its judgment calls and the session verifies them before land](../docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md)).
 import path from 'node:path';
-import { ownsBuild } from './agent-kinds.mjs';
+import { SUMMARY_HINT } from './agent-briefs.mjs';
+import { ownsBuild, plans } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { cardName, parseKey, setItem } from './cards.mjs';
+import { LANDER } from './domain.mjs';
+import { editRecord } from './edit-item.mjs';
 import { git } from './git.mjs';
 import { refuseLanding } from './land-marker.mjs';
 import { endLand, startCheck } from './land-moves.mjs';
 import { CALL, unverifiedCalls } from './land-records.mjs';
 import { builderFile, builderFiles, FIX_LABEL, readRecord, REBASE_LABEL } from './runs.mjs';
 import { builderRepo, startRef } from './worktree.mjs';
+
+// `builder done --summary --calls`: the done that ends a build, the main record of a build (no lander, rebase run,
+// planner or install) handing back its judgment calls or finishing the worktree it keeps, owes a summary of what it
+// built, which its record keeps and the thread shows as the Builder's message above its judgment calls (domain.mjs
+// threadOf), and the count of the calls it recorded, which must be the record's
+// ([Builder done takes the count of the judgment calls](../docs/adr/2026-12-23-1537-builder-done-takes-the-count-of-the-judgment-calls.md)).
+// Any other done refuses both.
+/** @param {any} site @param {string} key @param {{summary?: string, calls?: string}} owes @param {{agent?: string, next?: string}} f */
+export async function recordSummary(site, key, { summary, calls }, { agent = 'main', next }) {
+  const file = await builderFile(site, key, undefined, agent);
+  const record = await readRecord(file);
+  const held = unverifiedCalls(record).length;
+  const owed = agent === 'main' && next === undefined && record?.started && !record.done && ![LANDER, REBASE_LABEL].includes(record.label) && !plans(record) && record.kind !== 'install'
+    && (held > 0 || Boolean(record.worktree?.path));
+  if (!owed) {
+    if (summary !== undefined || calls !== undefined) fail(`${summary !== undefined ? '--summary' : '--calls'} goes on the build's own done, the one that hands back its calls or finishes its worktree`);
+    return;
+  }
+  const words = typeof summary === 'string' ? summary.trim() : '';
+  if (!words) fail(`builder done ends ${key}'s build: pass --summary "${SUMMARY_HINT}"`);
+  if (calls === undefined) fail(`builder done ends ${key}'s build: pass --calls <n>, how many judgment calls you recorded on it, 0 for none`);
+  if (!/^\d+$/.test(calls)) fail(`--calls takes a whole number, 0 for none, not "${calls}"`);
+  if (Number(calls) !== held) {
+    fail(`builder done --calls ${Number(calls)}, but ${await cardName(site, key)} holds ${held} unverified judgment call${held === 1 ? '' : 's'}: record each missing one with builder call ${key} "<call>" (builder calls ${key} lists what it holds), then run builder done again`);
+  }
+  await editRecord(file, (now) => { now.summary = words; });
+}
 
 // Whether record is a rebase or CI fix run's, which tests and pushes to the card's open PR in its own command.
 export const pushesToPR = (record) => [REBASE_LABEL, FIX_LABEL].includes(record?.label);

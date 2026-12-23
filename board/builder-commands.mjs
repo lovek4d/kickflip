@@ -20,7 +20,7 @@ const HELPER = value("the helper's name", { required: true, value: '<name>' });
 export const BUILDER_COMMANDS = {
   'builder start': {
     says: "Checks the agent in on its task: run it first. It takes up the record the board opened at launch and refuses when there is none to take up, so stop if it refuses. A build's start prints the task's ref, its kind and its worktree.",
-    more: 'There is one record per agent on the task. On a board a build takes up a record the pull, a tap or --dispatch opened, a launch the board made, or a handed-back build; it refuses one a live headless builder holds. The pull launches a ready task\'s builder, and the board restarts an In Progress task with nothing building in place. On a Todo task, every start but a planner\'s or a read-only helper\'s refuses until the task reads ready, which follows the owner\'s Start or Reply, saying what to run instead. A build on a task not done and not In Progress moves it to In Progress first, refusing while the owner has blocked it, a task it waits on isn\'t done, or the newest answer on its prototype picks no take. A build\'s start clears the task\'s Next, and prints "ref: <ref>", which commits name in a "Refs: <ref>" trailer. It resolves the task\'s answered questions, noting "Acted on: builder started". A start on a record with unverified calls resumes that build, keeping its calls and worktree.',
+    more: 'There is one record per agent on the task. On a board a build takes up a record the pull, a tap or --dispatch opened, a launch the board made, or a handed-back build; it refuses one a live headless builder holds, and a handed-back build that is being checked, waits to land or is landing. The pull launches a ready task\'s builder, and the board restarts an In Progress task with nothing building in place. On a Todo task, every start but a planner\'s or a read-only helper\'s refuses until the task reads ready, which follows the owner\'s Start or Reply, saying what to run instead. A build on a task not done and not In Progress moves it to In Progress first, refusing while the owner has blocked it, a task it waits on isn\'t done, or the newest answer on its prototype picks no take. A build\'s start clears the task\'s Next, and prints "ref: <ref>", which commits name in a "Refs: <ref>" trailer. It resolves the task\'s answered questions, noting "Acted on: builder started". A start on a record with unverified calls resumes that build, keeping its calls and worktree.',
     args: [KEY],
     flags: {
       agent: AGENT,
@@ -75,7 +75,7 @@ export const BUILDER_COMMANDS = {
   },
   'builder call': {
     says: "Records one judgment call on the agent's open record, as it makes it, for the orchestrator to verify after the build: \"Found: …\" for a problem outside the task, \"Design: …\" for a broader design problem, \"Missing: …\" for a deliverable it could not produce. A question left open takes kind question, and a fix run's failure the change didn't cause takes kind not-caused with each check: the board writes the words those start with.",
-    more: 'Refused with no open record. The thread shows the calls, collapsed.',
+    more: 'Refused with no open record; on a build that has handed back, put the call in your last message. The thread shows the calls, collapsed.',
     args: [KEY, { ...value('the call, one line'), name: 'text', rest: true }],
     flags: {
       kind: oneOf(Object.values(CALL), 'question: the text is a question left open, for the orchestrator to answer; not-caused: the text is why the checks fail without the change', { more: 'Once a not-caused call is verified, its checks start no fix run on that head again.' }),
@@ -147,6 +147,10 @@ export const BUILDER_COMMANDS = {
       text: words("what you checked: the thread's closing line; a helper's hand-back", { more: "It is what agent wait prints of a helper's." }),
       summary: words("what the build built, in a few plain sentences: what changed for the owner and what was left out. The build's done refuses without it", {
         more: "That is the done that ends a build: the main record, not a lander's, rebase run's, planner's or install's, handing back its calls or finishing its worktree, with no --next. The thread shows it as the Builder's message above its judgment calls. Any other done refuses it.",
+      }),
+      calls: value("how many judgment calls the build recorded, 0 for none. The build's done refuses without it", {
+        value: '<n>',
+        more: "It goes where --summary does. A count that isn't the number of unverified calls the record holds is refused, saying both, and the record stays open: record the missing ones and run done again. Run done by itself, after each builder call has answered.",
       }),
       risk: oneOf(['low', 'medium', 'high'], 'how likely the change is to break something', {
         more: "Kept on the task: its PR's Slack link takes a green, orange or red bar and the word, and its card a chip; none reads grey. Any other word is refused before anything else happens.",

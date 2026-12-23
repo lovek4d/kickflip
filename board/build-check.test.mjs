@@ -9,7 +9,7 @@ import path from 'node:path';
 import { cardName, shownCard } from './cards.mjs';
 import { runningHandBack } from './land-marker.mjs';
 
-const done = () => command('builder', 'done', 's/L1', '--summary', 'Built it.');
+const done = () => command('builder', 'done', 's/L1', '--summary', 'Built it.', '--calls', '1');
 const card = (b) => shownCard(b.site, 's/L1');
 // The waits the card has on the orchestrator that it owes, by kind.
 const owed = async (b) => (await card(b)).waits.filter((w) => w.owed !== null).map((w) => w.kind);

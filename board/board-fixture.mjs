@@ -18,6 +18,8 @@ import { shownCard } from './cards.mjs';
 import { landSkipOf } from './domain.mjs';
 import { finishCard } from './finish.mjs';
 import { readyLand } from './ready-land.mjs';
+import { builderFile, readRecord } from './runs.mjs';
+import { unverifiedCalls } from './land-records.mjs';
 
 // A board command acts as the agent its process is stamped as (actor.mjs actorFromEnv): a test run by a launched
 // builder drops the builder's own stamp, so its commands act as the orchestrator unless a test stamps them.
@@ -68,6 +70,15 @@ export async function boardWith(args, env = {}) {
   return boardAs(withNotes(args), env);
 }
 export const boardTurn = (args, env = {}) => boardAs(withNotes(args), env);
+// A build's builder done refuses without the count of its judgment calls, so the done of a test of another purpose gets
+// the one its record holds; the count's own tests spawn the CLI with run.
+export async function withCalls(args) {
+  const done = args.findIndex((a, n) => a === 'builder' && args[n + 1] === 'done');
+  const site = args.indexOf('--site');
+  if (done < 0 || site < 0 || !args.includes('--summary') || args.includes('--calls') || args.includes('--next')) return args;
+  const record = await readRecord(await builderFile(await store.siteDir(args[site + 1]), args[done + 2], undefined, 'main'));
+  return [...args, '--calls', String(unverifiedCalls(record).length)];
+}
 // item add refuses a task with no notes, and item triage one with no summary, so the tests that file or sort cards for
 // another purpose get a stub; the refusals' own tests spawn the CLI with run, which adds nothing.
 export const withNotes = (args) => {
@@ -115,7 +126,7 @@ const printed = (env, command) => inCliEnv(env, async () => {
     return { code, out: out.join(''), err: err.join('') };
   } finally { Object.assign(console, { log, error }); }
 });
-const boardAs = (args, env) => printed(env, async () => await main(args) || landPass(args));
+const boardAs = (args, env) => printed(env, async () => await main(await withCalls(args)) || landPass(args));
 export const board = (...args) => boardWith(args);
 
 // Card id's build on the orch board made ready, as its builder's done makes it (ready-land.mjs readyLand), then finished

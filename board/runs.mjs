@@ -46,7 +46,6 @@ import { editJSON, itemSources, namesIn, readEvents, readJSON } from './files.mj
 import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
-import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
@@ -59,7 +58,7 @@ import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, 
 import { launchLanders } from './land-pass.mjs';
 import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves.mjs';
 import { handedBackAt, unverifiedCalls } from './land-records.mjs';
-import { LAND_STATES } from './land-state.mjs';
+import { headingToLand, LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, prWorktree, removeClosedWorktree } from './worktree.mjs';
 import { inStartTurn, unlessEnded } from './start-turn.mjs';
@@ -933,6 +932,8 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   // it takes up a launch: a record the pull, a tap or a session's dispatch opened, a launch the board made (one that lives,
   // or whose session it recorded since the record last started or closed), or a handed-back build. With none, nothing
   // was launched, and a start would show a build that isn't running.
+  // [Builder done takes the count of the judgment calls](../docs/adr/2026-12-23-1537-builder-done-takes-the-count-of-the-judgment-calls.md)
+  if (boardBuild && !dispatch && !takeUp && label !== LANDER && headingToLand(was)) fail(`${key}'s build has handed back and is landing, and builder start would cancel that: put what is left in your last message`);
   if (boardBuild && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key, agent))) fail(NO_LAUNCH(key));
   if (site && !dir && dispatch !== 'tap') await refuseUnready(site, key, { agent, kind: given, writes: before?.writes });
   const pick = takeUp && asked === 'build' ? { kind: providerOf(takeUp.kind), model: takeUp.model, reason: { tap: "The owner's Build tap picked it.", hub: "The board's pull picked it." }[takeUp.dispatched] ?? "The session's dispatch picked it." } : build ? builderPick({ card: was ?? {} }) : null;
@@ -1544,25 +1545,6 @@ export async function refuseDetached(site, key, { agent = 'main' }, find) {
   if (!left.length) return;
   fail(`builder done refuses while ${key}'s build leaves processes running detached: ${left.map((p) => `${p.pid} ${p.command}`).join('; ')}. `
     + `Stop them (kill ${left.map((p) => p.pid).join(' ')}) and run builder done again.`);
-}
-
-// `builder done --summary`: the done that ends a build, the main record of a build (no lander, rebase run, planner or
-// install) handing back its judgment calls or finishing the worktree it keeps, owes a summary of what
-// it built, which its record keeps and the thread shows as the Builder's message above its judgment calls (domain.mjs
-// threadOf). Any other done refuses one.
-/** @param {any} site @param {string} key @param {string} summary @param {{agent?: string, next?: string}} f */
-export async function recordSummary(site, key, summary, { agent = 'main', next }) {
-  const file = await builderFile(site, key, undefined, agent);
-  const record = await readRecord(file);
-  const owed = agent === 'main' && next === undefined && record?.started && !record.done && ![LANDER, REBASE_LABEL].includes(record.label) && !plans(record) && record.kind !== 'install'
-    && (unverifiedCalls(record).length > 0 || Boolean(record.worktree?.path));
-  if (!owed) {
-    if (summary !== undefined) fail("--summary goes on the build's own done, the one that hands back its calls or finishes its worktree");
-    return;
-  }
-  const words = typeof summary === 'string' ? summary.trim() : '';
-  if (!words) fail(`builder done ends ${key}'s build: pass --summary "${SUMMARY_HINT}"`);
-  await editRecord(file, (now) => { now.summary = words; });
 }
 
 // What `builder verified` does next: null when the card is closed; {held: why} when it isn't a handed-back build whose

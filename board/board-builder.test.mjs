@@ -125,7 +125,7 @@ test('builder call appends a one-line call to the open record, calls prints them
   // A hand-back closes the record; a restart of the same agent is that build resumed, its calls and worktree kept.
   write(main, { ...read(main), worktree: { path: '/wt/A1', branch: 'A1', repo: '/repo' } });
   assert.match((await board('builder', 'done', 'w/A1', '--summary', 'Built it.', '--site', 'orch')).out, /^handed back: Next "Answer the builder's questions"$/m);
-  assert.match((await board('builder', 'call', 'w/A1', 'Late')).err, /needs an open builder record/);
+  assert.match((await board('builder', 'call', 'w/A1', 'Late')).err, /has handed back, so builder call records nothing more on it/);
   assert.equal((await board('builder', 'start', 'w/A1')).code, 0);
   assert.deepEqual([read(main).calls.length, read(main).worktree.path], [2, '/wt/A1']);
   assert.equal((await board('builder', 'call', 'w/A1', 'Dropped the cap')).code, 0);

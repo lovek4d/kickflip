@@ -18,7 +18,8 @@ import { restoreHeldBeside } from './planner-runs.mjs';
 import { addPrototype } from './prototypes.mjs';
 import { addQuestions, moveQuestions, resolveAnswered, resolveNoteAnswers, resolveQuestion, resolveSentAnswers, settleQuestion, settleRequested, stageImplement } from './questions.mjs';
 import { restampReady } from './ready-land.mjs';
-import { abandonPlanner, builderProgress, closeBuilders, closeRecord, markPaused, markStopped, recordSummary, requestPause, takeHoldStopped, verifyCalls } from './runs.mjs';
+import { abandonPlanner, builderProgress, closeBuilders, closeRecord, markPaused, markStopped, requestPause, takeHoldStopped, verifyCalls } from './runs.mjs';
+import { recordSummary } from './hand-back-calls.mjs';
 
 process.env.KICKFLIP_LOCK_RETRY_MS = '0';
 
@@ -181,7 +182,7 @@ test('each change to a build record keeps a judgment call recorded meanwhile', a
   assert.equal((await withCall(recorded({ pause: { ...pause, paused: TS } }), () => resumePaused(orch(), 'w/A1'))).pause, undefined);
   assert.equal((await withCall(recorded(), () => builderProgress(orch(), 'w/A1', 'Writing it', { phase: 'building', eta: LATER }))).eta, LATER);
   assert.equal((await withCall(recorded(), () => markStopped(orch(), 'w/A1', 'build'))).stopped.run, 'build');
-  assert.equal((await withCall(recorded({ calls: [{ at: TS, text: 'One' }] }), () => recordSummary(orch(), 'w/A1', 'Built it.', {}))).summary, 'Built it.');
+  assert.equal((await withCall(recorded({ calls: [{ at: TS, text: 'One' }] }), () => recordSummary(orch(), 'w/A1', { summary: 'Built it.', calls: '1' }, {}))).summary, 'Built it.');
   assert.ok((await withCall(recorded({ eta: LATER }), () => closeRecord(orch(), 'w/A1', {}))).done);
   assert.equal((await withCall(recorded(), () => closeBuilders(agents, 'A1', false, { handedBack: LATER }))).handed_back, LATER);
   assert.equal((await withCall(recorded({ done: TS, handed_back: TS }), () => closeBuilders(agents, 'A1', false, { endHandBack: true }))).handed_back, undefined);

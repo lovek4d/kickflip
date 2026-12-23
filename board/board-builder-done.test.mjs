@@ -411,7 +411,7 @@ test("builder verified leaves a card handed back while one of its questions is o
   assert.deepEqual([itemOf().lane, typeof record().handed_back, typeof record().verified.at], [undefined, 'string', 'string']);
 
   write(site('orch', 'data', 'owner.json'), { topics: [], items: [] });
-  launched('orch', 'w/A1');
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--dispatch', '--kind', 'claude')).code, 0);
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the old colour')).code, 0);
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.')).code, 0);
