@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 // boards.mjs and router.mjs read HOME as they load, so it is set before they are imported.
 const home = tempDir('slack-intake-');
 process.env.HOME = home;
-const { fileSlackAsks } = await import('./slack-intake.mjs');
+const { askReads, fileSlackAsks } = await import('./slack-intake.mjs');
 
 const kf = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
@@ -55,6 +56,35 @@ test("a message whose thread or permalink a board's ask already filed is not fil
   assert.deepEqual(skipped, [`${link('201.000000')}: a thread already filed`, `${link('203.000000')}: a thread already filed`]);
   assert.deepEqual(read(kf('route-queue.json')).queue.map((q) => q.from.link), [link('204.000000')]);
   assert.equal(read(kf('slack-intake.json')).since, '204');
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("no DM is filed while a file that says which are filed can't be read, and the next call files it once", async () => {
+  write(kf('slack.json'), { owner_slack_user: 'U0', slack_domain: 'acme' });
+  write(kf('slack-intake.json'), { since: '300.000000', threads: {} });
+  fs.rmSync(kf('route-queue.json'), { force: true });
+  const link = (ts) => `https://acme.slack.com/archives/D5/p${ts}`;
+  const dir = path.join(home, 'unread-board');
+  const log = path.join(dir, 'data', 'events.jsonl');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.writeFileSync(log, `${JSON.stringify({ id: 'e1', ts: '2026-12-03T10:00:00Z', kind: 'ask', data: { text: 'Sam: hey', routed: { via: 'slack', by: 'Sam', link: link('301.000000'), slack: { channel: 'D5', ts: '301.000000', thread_ts: '301.000000' } } } })}\n`);
+  const dm = (ts) => ({ channel: 'D5', ts, thread_ts: ts, user: 'U3', name: 'Sam', text: 'hey kickflip', permalink: link(ts) });
+  const file = () => fileSlackAsks({ asks: [dm('301.000000'), dm('302.000000')], boards: /** @type {any} */ ([{ route: 'orch', dir }]) });
+  await unreadable(log, async () => {
+    const { filed, failed } = await file();
+    assert.deepEqual(filed, []);
+    assert.match(failed.join('\n'), /^orch: events\.jsonl can't be read, so its part of this check waits for the next: EACCES/);
+  });
+  assert.equal(read(kf('slack-intake.json')).since, '300.000000', 'the mark waits too');
+  await unreadable(kf('slack-intake.json'), async () => {
+    const failed = [];
+    assert.deepEqual(askReads(new Date(), failed), { asks_since: null });
+    assert.equal(failed.length, 1);
+    await assert.rejects(file(), /slack-intake\.json can't be read/);
+  });
+  assert.equal(read(kf('slack-intake.json')).since, '300.000000');
+  assert.equal(fs.existsSync(kf('route-queue.json')), false);
+  assert.deepEqual((await file()).filed, [`Sam in D5: ${link('302.000000')}`]);
 });
 
 test('a reply in a thread a task owns is not routed, however long ago intake filed it', async () => {

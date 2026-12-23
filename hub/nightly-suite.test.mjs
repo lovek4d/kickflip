@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('nightly-suite-');
 process.env.HOME = home;
@@ -85,6 +85,20 @@ test("every board's main runs one at a time, on a clean checkout of main; a fail
   assert.deepEqual(row.last, { at: t(3, 1).toISOString(), failed: "failed on beta; couldn't run on nofolder", href: `/beta/#selectedCard=${encodeURIComponent(`ask:${filed.id}`)}` });
 
   assert.equal(await runNightlySuite({ now: t(4), settings: DEFAULTS, manifest, runTests, eases }), null, 'once a night');
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("while the suite's record can't be read no suite runs and no second task is filed; the next check runs the night's", async () => {
+  fs.rmSync(suiteStateFile(), { force: true });
+  const sites = Object.fromEntries([board('unread')]);
+  let runs = 0;
+  const suite = (now) => runNightlySuite({ now, settings: DEFAULTS, manifest: { sites }, runTests: async () => { runs++; return failing; }, eases });
+  await suite(t(3));
+  await unreadable(suiteStateFile(), () => assert.rejects(suite(t(4)), /can't be read, so this check waits for its next try: EACCES/));
+  assert.deepEqual([runs, asks(sites.unread.dir).length], [1, 1]);
+  assert.equal(await suite(t(4)), null, 'the night already ran');
+  await suite(t(3, 0, 15));
+  assert.equal(runs, 2);
 });
 
 test('boards on one repo and branch run it once, each hears it passed, and a clean night reads ok', async () => {

@@ -19,6 +19,7 @@ import os from 'node:os';
 import { validate, settingsOf, flushAt, notifications } from './schedule.mjs';
 import { withFileLock } from './locks.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
+import { failedRead, sureRead } from '../shared/sure-read.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 
 const pushFile = (home, name) => path.join(home, '.claude', 'kickflip', 'push', name);
@@ -37,7 +38,8 @@ const writePrivate = (file, value) => {
 };
 
 function vapidKey(home) {
-  try { return JSON.parse(fs.readFileSync(vapidFile(home), 'utf8')); } catch {}
+  // A new key ends every device's subscription, so one is made only where there is none to read.
+  try { return JSON.parse(fs.readFileSync(vapidFile(home), 'utf8')); } catch (e) { if (e.code && e.code !== 'ENOENT') throw e; }
   const jwk = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
   writePrivate(vapidFile(home), jwk);
   return jwk;
@@ -49,14 +51,16 @@ export function publicKey(home = os.homedir()) {
 }
 
 function readSubs(home) {
-  try { return JSON.parse(fs.readFileSync(subsFile(home), 'utf8')); } catch { return []; }
+  try { return JSON.parse(fs.readFileSync(subsFile(home), 'utf8')); } catch (e) { failedRead(subsFile(home), e); return []; }
 }
+// The subscriptions, for a save over them.
+const subsToSave = (home) => sureRead('the devices that get notifications were left as they were', () => readSubs(home));
 
 // origin: the https origin of the hub page that subscribed. It becomes the VAPID
 // `sub` claim, which Apple's push service requires to be a mailto: or https: URL.
 export function addSubscription(sub, origin, agent = '', home = os.homedir()) {
   if (!/^https:\/\//.test(sub?.endpoint || '') || !sub.keys?.p256dh || !sub.keys?.auth) throw Object.assign(new Error('bad subscription'), { status: 400 });
-  const subs = readSubs(home).filter((s) => s.endpoint !== sub.endpoint);
+  const subs = subsToSave(home).filter((s) => s.endpoint !== sub.endpoint);
   subs.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, origin, agent: String(agent).slice(0, 200), added: new Date().toISOString() });
   writePrivate(subsFile(home), subs);
   return { count: subs.length, id: deviceId(sub.endpoint) };
@@ -200,7 +204,7 @@ async function sendTo(allSubs, message, needs, { home, fetch }) {
     } catch (e) { return { sub, status: 0, error: String(e.message || e) }; }
   }));
   const gone = new Set(results.filter((r) => r.status === 404 || r.status === 410).map((r) => r.sub.endpoint));
-  if (gone.size) writePrivate(subsFile(home), readSubs(home).filter((s) => !gone.has(s.endpoint)));
+  if (gone.size) writePrivate(subsFile(home), subsToSave(home).filter((s) => !gone.has(s.endpoint)));
   const ts = new Date().toISOString();
   appendLog(home, results.map((r) => ({
     ts, id, tag: message.tag || message.close, title: message.title, close: message.close ? true : undefined,

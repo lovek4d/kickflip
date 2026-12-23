@@ -5,7 +5,7 @@
 // passes appends suite-passed {sha, night} to its board, for a board rule that acts on a passing night. Boards on one
 // repo and ref run it once, filing a failure on the first and telling each of them a pass. The night and the last run, {at, runs: [{route, ok, href?, error?}]},
 // are kept in ~/.claude/kickflip/suite-state.json, the night written as the run starts, so a restart never runs it twice.
-import { appendEvent, listBoards, readJSON, saveJSON, suiteStateFile } from './boards.mjs';
+import { appendEvent, listBoards, readState, saveJSON, suiteStateFile } from './boards.mjs';
 import { boardRepo, mainRefOf } from './board-repo.mjs';
 import { localDay, nightAt } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
@@ -47,7 +47,7 @@ const cardHref = (route, eventId) => `/${route}/#selectedCard=${encodeURICompone
 // KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases() waits out a busy host. → {night, runs}, or null when nothing was due
 export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, eases = () => untilHostEases({ say: () => {} }) }) {
   if (!overnightOn('suite')) return null;
-  const state = readJSON(suiteStateFile(), {});
+  const state = readState(suiteStateFile(), {});
   const night = suiteDue(now, settings, state);
   if (!night) return null;
   saveJSON(suiteStateFile(), { ...state, night });

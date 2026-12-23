@@ -8,7 +8,7 @@
 // the orchestrator's reply to one naming kickflip posts back on the issue
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // A PR's comments are not here: the issues connection holds none, and they stay with the PR flow.
-import { appendEvent } from '../hub/boards.mjs';
+import { appendEvent, eachBoard } from '../hub/boards.mjs';
 import { postToPR, signed } from '../hub/pr-report.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { appendMessage } from '../board/cards.mjs';
@@ -51,13 +51,13 @@ async function boardHearing(board, now) {
 }
 
 // The check's listeners: each board's and each subscribed session's. → [{repos: [owner/repo, lower case], since,
-// heard(e, login), mark(at), failed}]
-export async function githubHearings(boards, now = new Date().toISOString()) {
+// heard(e, login), mark(at), failed}], failed taking each board whose mark can't be read, which hears nothing this check
+export async function githubHearings(boards, failed, now = new Date().toISOString()) {
   const hearings = [];
-  for (const board of boards) {
+  await eachBoard(boards, failed, async (board) => {
     const hearing = await boardHearing(board, now);
     if (hearing) hearings.push(hearing);
-  }
+  });
   return [...hearings, ...subscriberGithubHearings()];
 }
 

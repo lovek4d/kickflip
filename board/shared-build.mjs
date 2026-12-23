@@ -1,6 +1,9 @@
 // docs/adr/2026-12-09-2230-a-heartbeat-stops-rebuilding-the-board-and-close-rebuilds-coalesce.md
 // The board's shared build (server.mjs sharedBoard) and what keys it.
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fail } from './checks.mjs';
+import { notingReads } from '../shared/sure-read.mjs';
 
 // What the board reads of data/watcher.json: the turn's marks (domain.mjs turnOf, and the since its activity reads), not
 // the pid and the `checks` count each held pass of bin/wait-events.mjs rewrites, which show nowhere on the board.
@@ -9,6 +12,25 @@ export async function watcherStamp(file) {
     const { since, exited_at, woke_at } = JSON.parse(await fs.readFile(file, 'utf8'));
     return JSON.stringify([since, exited_at, woke_at]);
   } catch { return ''; }
+}
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+// A page draws a build made without a file that couldn't be read; a check that writes from it takes wholeBuild's, which
+// refuses it. The next build, a minute on at most, reads the file again.
+const missing = new WeakMap();
+/** @template {object} T @param {() => Promise<T>} build @returns {Promise<T>} */
+export async function notedBuild(build) {
+  /** @type {{file: string, error: Error}[]} */
+  const unread = [];
+  const built = await notingReads(unread, build);
+  if (unread.length) missing.set(built, unread[0]);
+  return built;
+}
+/** @template {object} T @param {T} built @returns {T} */
+export function wholeBuild(built) {
+  const unread = missing.get(built);
+  if (unread) fail(`${path.basename(unread.file)} can't be read, so the board isn't whole and this check waits for its next try: ${unread.error.message}`);
+  return built;
 }
 
 // One build per key. A key that moves while a build runs does not start a second at once: callers wait for one build

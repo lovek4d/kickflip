@@ -9,6 +9,7 @@ import { addItem } from './cards.mjs';
 import { nextTaskId } from './next-task-id.mjs';
 import { wavesDir } from './files.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 // A board whose item file holds T-2, and, with archived, a Done archive holding T-7.
@@ -19,11 +20,6 @@ function siteOf({ archived = true } = {}) {
   write(data('items.json'), { items: [{ id: 'T-2', title: 'feat: two', lane: 'todo' }] });
   if (archived) write(data('done-archive.json'), { cards: [{ key: 't/T-7', file: 't', item: { id: 'T-7', title: 'feat: seven', lane: 'done' } }] });
   return { site, data };
-}
-async function unreadable(file, fn) {
-  const { mode } = fs.statSync(file);
-  fs.chmodSync(file, 0o000);
-  try { await fn(); } finally { fs.chmodSync(file, mode); }
 }
 const add = (site) => addItem(site, 't', { title: 'feat: new', phase: 'discussing', notes: 'Words.' });
 const refused = (name) => new RegExp(`${name.replace('.', '\\.')} can't be read, so the next task number isn't known and nothing was changed: EACCES`);

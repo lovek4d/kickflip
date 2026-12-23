@@ -8,6 +8,7 @@ import * as push from './push.mjs';
 import { lockWaits } from './locks.mjs';
 import { fakeDevice } from './fake-device.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 let home, device, devices, looking, down;
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
@@ -47,6 +48,20 @@ beforeEach(() => {
   down = false;
   device = addDevice('phone');
   write(pushFile('subs.json'), [device.subscription]);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a push key or a device list that can't be read is left as it is: no new key is made and no device is dropped", async () => {
+  const key = push.publicKey(home);
+  const [vapid, subs] = [pushFile('vapid.json'), pushFile('subs.json')];
+  const before = [vapid, subs].map((f) => fs.readFileSync(f, 'utf8'));
+  await unreadable(vapid, () => assert.throws(() => push.publicKey(home), { code: 'EACCES' }));
+  const tablet = addDevice('tablet').subscription;
+  await unreadable(subs, () => assert.throws(() => push.addSubscription(tablet, 'https://hub.test', '', home), /subs\.json can't be read, so the devices that get notifications were left as they were: EACCES/));
+  assert.deepEqual([vapid, subs].map((f) => fs.readFileSync(f, 'utf8')), before);
+  assert.equal(push.publicKey(home), key);
+  push.addSubscription(tablet, 'https://hub.test', '', home);
+  assert.equal(read(subs).length, 2);
 });
 
 test('deliver refuses a push with no kind or one of another kind, sending and queueing nothing', async () => {

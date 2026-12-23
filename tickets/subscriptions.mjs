@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readJSON, saveJSON } from '../hub/boards.mjs';
+import { readJSON, readState, saveJSON } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
@@ -290,7 +290,7 @@ export async function showTicket(session, ticket, { linear, github = githubIssue
   ].join('\n');
 }
 
-const lineOf = (file) => readJSON(file, { line: 0 }).line;
+const lineOf = (file) => readState(file, { line: 0 }).line;
 // The entries of session's feed it hasn't read, and marks them read. → [entry]
 export function readNews(session) {
   const feed = feedOf(session);

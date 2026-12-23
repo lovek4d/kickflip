@@ -4,6 +4,7 @@
 // which arrives as a new ask, is followed again. The file's other fields are slack-store.mjs's.
 import path from 'node:path';
 import { editJSON, readEvents, readJSON } from './files.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 
 export const slackThreadsFile = (site) => path.join(site, 'data', 'slack-threads.json');
 export const slackThreadId = (t) => `${t.channel}:${t.thread_ts}`;
@@ -31,7 +32,7 @@ export async function handedSlackThreads(site) {
 export async function handSlackThread(site, ask, to, { messages, owed }) {
   const { channel, ts } = ask.data.routed.slack;
   const id = slackThreadId(ask.data.routed.slack);
-  const { threads = {}, reactions = {} } = await readJSON(slackThreadsFile(site), {});
+  const { threads = {}, reactions = {} } = await sureRead("what was heard of the Slack thread isn't known and it wasn't handed over", () => readJSON(slackThreadsFile(site), {}));
   const [oldest] = owed.map(Number).sort((a, b) => a - b);
   const heard = oldest === undefined ? threads[id] || ts : (oldest - 0.000001).toFixed(6);
   const had = Object.fromEntries(messages.map((m) => `${channel}:${m}`).filter((m) => reactions[m]).map((m) => [m, reactions[m]]));

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { listBoards, readJSON, readManifest, saveJSON, samePath } from './boards.mjs';
+import { listBoards, readState, readManifest, saveJSON, samePath } from './boards.mjs';
 import { copyOf } from './base-worktree.mjs';
 import { githubFromOrigin } from './repos.mjs';
 import { UPSTREAM } from '../bin/fork.mjs';
@@ -46,12 +46,12 @@ export function upstreamMerger({ root, manifest = readManifest, ready }) {
     const board = listBoards(now).find((b) => { const at = copyOf(now.sites[b.route]); return at && samePath(at, root); });
     if (!board) throw new Error(`no board works in ${root}; run kickflip init --fork`);
     const record = path.join(board.dir, 'data', 'upstream-merges.json');
-    const filed = readJSON(record, {})[version];
+    const filed = readState(record, {})[version];
     if (filed) return { version, key: filed.key, href: cardHref(board.route, filed.key) };
     const tag = `v${version}`;
     await fetchTag(root, tag);
     const key = await fileUpstreamMerge(board.dir, board.files[0].slug, { version, ready: ready() });
-    saveJSON(record, { ...readJSON(record, {}), [version]: { key, at: new Date().toISOString() } });
+    saveJSON(record, { ...readState(record, {}), [version]: { key, at: new Date().toISOString() } });
     return { version, key, href: cardHref(board.route, key) };
   }
   return (version) => {

@@ -30,10 +30,9 @@ import { dropCard } from './drop-card.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { boardSource,appendThreadLine, readThreadLog, threadFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { copyUpload } from './uploads.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { skillEntry } from './skills.mjs';
 import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
-
-const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the
 // owner's answers from ANSWERS_WAIT_FOR_REPLY_FROM on goes under their submission, the first of the answers sent
@@ -475,7 +474,7 @@ export async function refuseMoved(site, eventId) {
 
 // Why an ask is no longer New on this board, or null. An ask that became work items is New to moveAsk while none of
 // them has started; it returns them as `items`.
-export async function askNotNew(site, eventId, events) {
+export const askNotNew = (site, eventId, events) => sureRead(`what became of ask "${eventId}" isn't known`, async () => {
   const named = `ask "${eventId}"`;
   if (events.some((e) => e.kind === 'ask-withdrawn' && e.data?.id === eventId)) return { why: `${named} was deleted by the owner` };
   const moved = await movedLine(site, eventId);
@@ -490,7 +489,7 @@ export async function askNotNew(site, eventId, events) {
   const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || CONVERSATION.includes(it.phase));
   if (started) return { why: `${named} became ${started.key}, which has started or been answered` };
   return items.length ? { items: items.map((i) => i.key) } : null;
-}
+});
 
 // What an ask asks for beside its words, which goes with it to another board: its request and its quick.
 const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => ask.data[k] !== undefined).map((k) => [k, ask.data[k]]));
@@ -505,7 +504,7 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   needSite(site);
   domId(eventId, 'the event id');
   const target = targetBoard(site, route, command);
-  const events = await readEvents(site);
+  const events = await sureRead('it stays here', () => readEvents(site));
   const ask = events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   const state = await askNotNew(site, eventId, events);
   if (state?.why) fail(state.why);
@@ -647,7 +646,7 @@ export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2
   if (!(minutes > 0)) fail('--timeout takes minutes, a number above 0');
   const deadline = now() + minutes * 60_000;
   for (;;) {
-    const asks = await readLines(boardAsksFile(site));
+    const asks = await readLog(boardAsksFile(site));
     if (!asks.length) return { lines: ['no asks yet'] };
     const answers = new Map((await readEvents(site)).filter((e) => e.kind === 'board-answer').map((e) => [e.data?.id, e.data?.text]));
     const boards = listBoards();

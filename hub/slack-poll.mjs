@@ -84,11 +84,12 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     const all = boards();
     const owed = await slackOwed({ boards: all, now, listening });
     result.failed.push(...owed.failed);
-    const follow = await followReads(all).catch((e) => { result.failed.push(`reading Slack-filed tasks: ${e.message}`); return { reads: [], follows: [] }; });
-    const hear = await hearReads({ boards: all, now }).catch((e) => { result.failed.push(`reading day threads: ${e.message}`); return { reads: [], hears: [] }; });
-    const reads = { ...askReads(now), threads: [...follow.reads, ...hear.reads] };
+    const follow = await followReads(all, result.failed);
+    const hear = await hearReads({ boards: all, now, failed: result.failed });
+    const reads = { ...askReads(now, result.failed), threads: [...follow.reads, ...hear.reads] };
     const since = (now.getTime() / 1000).toFixed(6);
-    handed = new Map(owed.sends.map((s) => [s.id, handed.get(s.id) || since]));
+    // A board that couldn't be read still owes what it did, so what was handed before is kept until every board is read.
+    handed = new Map([...(owed.failed.length ? handed : []), ...owed.sends.map((s) => /** @type {[string, string]} */ ([s.id, handed.get(s.id) || since]))]);
     const shaped = owed.sends.map((s) => (s.react || handed.get(s.id) === since ? sendShape(s) : { ...sendShape(s), since: handed.get(s.id) }));
     // A failed call records why.
     function down(error, { unreachable = false } = {}) {
@@ -111,7 +112,10 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     result.dropped = sent.dropped;
     if (answer.unreachable) return down(answer.unreachable, { unreachable: true });
     recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
-    const { asks, threads } = taggedReads(answer);
+    // Untagged, nothing is filed, copied or heard, and no mark moves, so the next call reads the same messages again.
+    let tagged;
+    try { tagged = taggedReads(answer); } catch (e) { result.failed.push(e.message); return result; }
+    const { asks, threads } = tagged;
     for (const [part, run] of [
       ['filed', () => fileSlackAsks({ asks, boards: all, now })],
       ['copied', () => followSlackAsks({ follows: follow.follows, threads })],

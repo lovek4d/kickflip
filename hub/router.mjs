@@ -22,6 +22,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { appendEvent, listBoards, readJSON, readManifest, saveJSON } from './boards.mjs';
 import { withFileLock } from './locks.mjs';
+import { failedRead } from '../shared/sure-read.mjs';
 import { claudeBin } from './sessions.mjs';
 import { claudeEnv } from './claude-login.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
@@ -317,7 +318,7 @@ const parseLines = (text) => text.split('\n').filter(Boolean).flatMap((l) => { t
 const eventTails = new Map();
 const eventReads = new Map();
 async function tailEvents(file) {
-  const fh = await fs.promises.open(file).catch(() => null);
+  const fh = await fs.promises.open(file).catch((e) => failedRead(file, e));
   if (!fh) { eventTails.delete(file); return []; }
   try {
     const st = await fh.stat({ bigint: true });

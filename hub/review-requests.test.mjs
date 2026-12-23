@@ -6,6 +6,7 @@ import path from 'node:path';
 import { calls, fakeGh, prView, writePR, writeReviewRequestFail, writeUser } from '../shared/fake-gh.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 const prior = { HOME: process.env.HOME, PATH: process.env.PATH };
 after(() => { Object.assign(process.env, prior); });
@@ -53,6 +54,23 @@ function hub(boards) {
 // Every request tried, as <pr>:<login>.
 const requested = () => calls(home).filter((a) => a[0] === 'api' && a[1].endsWith('/requested_reviewers'))
   .map((a) => `${a[1].split('/')[4]}:${a[3].replace('reviewers[]=', '')}`);
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("while the record of requests can't be read nobody is asked, and the next check asks those still owed", async () => {
+  reviewers(ANN);
+  const b = hub({ b: { picks: ['rann'], items: [{ id: 'A1', prs: [{ number: 7 }] }] } });
+  pr(7, { isDraft: true });
+  await b.poll();
+  pr(7);
+  const file = path.join(home, '.claude', 'kickflip', 'review-requests.json');
+  const failed = await unreadable(file, () => b.poll());
+  assert.match(failed.join('\n'), /review-requests\.json can't be read, so this check waits for its next try: EACCES/);
+  assert.deepEqual(requested(), []);
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(requested(), ['7:ann']);
+  await b.poll();
+  assert.deepEqual(requested(), ['7:ann']);
+});
 
 test("a PR leaving draft requests the board's picks and the card's extras once, and never again after they review or it goes back to draft", async () => {
   reviewers(ANN, BOB, ZOE);

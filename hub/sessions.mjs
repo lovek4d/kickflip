@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
 import { cursorPast, unseen } from '../shared/retention.mjs';
-import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
@@ -567,7 +567,7 @@ export async function checkSessions({
   // A move changes what runs, so the rest waits for the next check.
   const moved = await moveHubBoard(manifest, running, move);
   if (moved) return { ...out, ...moved };
-  const state = readJSON(resumeStateFile(), {});
+  const state = readState(resumeStateFile(), {});
   const next = Object.create(null);
   for (const board of listBoards(manifest)) {
     const rec = sessionOf(manifest, board.route);

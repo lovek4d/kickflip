@@ -32,6 +32,7 @@ import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
+import { failedRead, sureRead } from '../shared/sure-read.mjs';
 import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -60,9 +61,19 @@ const DEAF_AFTER = 15 * 60_000;
 
 export const readJSON = (f, fallback) => {
   let text;
-  try { text = fs.readFileSync(f, 'utf8'); } catch { return fallback; }
+  try { text = fs.readFileSync(f, 'utf8'); } catch (e) { failedRead(f, e); return fallback; }
   try { return JSON.parse(text); } catch { keepBadBytes(f, text); return fallback; }
 };
+// readJSON for a pass's own record, which the pass acts on and then saves over with no lock: a failed read stops the pass.
+export const readState = (f, fallback) => sureRead('this check waits for its next try', () => readJSON(f, fallback));
+// Runs fn(board) for each board as work that writes or sends from what it reads, one after another. A board whose files
+// can't be read, or whose run fails any other way, is named in failed, and the rest go on.
+/** @param {any[]} boards @param {string[]} failed @param {(board: any) => any} fn */
+export async function eachBoard(boards, failed, fn) {
+  for (const board of boards) {
+    try { await sureRead('its part of this check waits for the next', () => fn(board)); } catch (e) { failed.push(`${board.route}: ${e.message}`); }
+  }
+}
 export function saveJSON(file, value) {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -138,7 +149,7 @@ function filesOf(dir, cfg, kind) {
     return isItemFile(itemFile) ? [{ slug: cfg.slug || path.basename(cfg.items, '.json'), itemFile }] : [];
   }
   let slugs = [];
-  try { slugs = fs.readdirSync(wavesDir(), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch {}
+  try { slugs = fs.readdirSync(wavesDir(), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch (e) { failedRead(wavesDir(), e); }
   return slugs.map((slug) => ({ slug, itemFile: readJSON(path.join(wavesDir(), slug, 'wave.json'), null) })).filter((w) => isItemFile(w.itemFile));
 }
 
@@ -424,7 +435,7 @@ export function oldestUnheard(board) {
 export function checkListening({ manifest, now = new Date(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}) } = {}) {
   // With ps giving no answer, no board's listen state is known, so the check waits for the next.
   if (!running) return [];
-  const state = Object.assign(Object.create(null), readJSON(deafStateFile(), {}));
+  const state = Object.assign(Object.create(null), readState(deafStateFile(), {}));
   const deaf = [];
   let dirty = false;
   for (const board of listBoards(manifest)) {
@@ -599,9 +610,11 @@ function settle(route, links, { now, faults }) {
     return { ...l, state: now - Date.parse(since) >= grace ? 'broken' : 'settling', since };
   });
   if (stored && JSON.stringify(open) !== JSON.stringify(known)) {
-    const all = Object.assign(Object.create(null), readJSON(linkFaultsFile(), {}));
-    if (Object.keys(open).length) all[route] = open; else delete all[route];
-    try { saveJSON(linkFaultsFile(), all); } catch {}
+    try {
+      const all = Object.assign(Object.create(null), readState(linkFaultsFile(), {}));
+      if (Object.keys(open).length) all[route] = open; else delete all[route];
+      saveJSON(linkFaultsFile(), all);
+    } catch {}
   }
   return out;
 }

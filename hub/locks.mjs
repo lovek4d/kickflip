@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sureRead } from '../shared/sure-read.mjs';
 
 // What takers of a lock in this process do, each with the lock's file, so a test makes two meet without timing them. A
 // listener runs before the step it names, so one of withFileLockSync's, which blocks the thread, can still act.
@@ -69,6 +70,10 @@ const heldCheck = (file, holder) => () => {
   if (!fs.existsSync(path.join(`${file}.lock`, holder))) throw Object.assign(new Error(`${path.basename(file)}'s lock was taken over by another kickflip; try again`), { code: 'ELOCKLOST' });
 };
 
+// What is read under a lock is read to be changed, so a lock's work runs in sureRead (shared/sure-read.mjs): a read that
+// fails in it stops it, with these words unless the work gives its own.
+const STOPPED = 'this change stopped there';
+
 // A lock shared by hub and CLI writers; staleAfter must outlast the holder's work, which heartbeat renews.
 // fn is given checkHeld, which throws ELOCKLOST once another process has taken the lock over, as one can from a holder
 // that stood still past staleAfter: a save calls it just before it writes.
@@ -90,7 +95,7 @@ export async function withFileLock(file, fn, {
   }
   // poll: lock-heartbeat
   const timer = heartbeat ? setInterval(() => { try { const at = new Date(); fs.utimesSync(path.join(`${file}.lock`, holder), at, at); } catch {} }, 5000) : null;
-  try { return await fn(heldCheck(file, holder)); } finally { clearInterval(timer); letGo(file, holder); }
+  try { return await sureRead(STOPPED, () => fn(heldCheck(file, holder))); } finally { clearInterval(timer); letGo(file, holder); }
 }
 
 // withFileLock for a caller that can't await: the same lock and stale rules, so it excludes the async one, but it waits
@@ -107,5 +112,5 @@ export function withFileLockSync(file, fn, {
     lockWaits.emit('wait', file);
     Atomics.wait(nap, 0, 0, retryMs());
   }
-  try { return fn(heldCheck(file, holder)); } finally { letGo(file, holder); }
+  try { return sureRead(STOPPED, () => fn(heldCheck(file, holder))); } finally { letGo(file, holder); }
 }

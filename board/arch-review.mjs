@@ -18,6 +18,7 @@ import { addItem, appendStatus, cardName, loadItem, parseKey, setItem } from './
 import { markWaiting, resolveQuestion, topicQuestions } from './questions.mjs';
 import { closeBuilders, startBuilder } from './runs.mjs';
 import { allowed } from './autonomous.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { boardConfig, editJSON, itemSources, readJSON, replaceJSON, wavesDir } from './files.mjs';
 
 const recordsFile = (site) => path.join(site, 'data', 'arch-reviews.json');
@@ -78,7 +79,7 @@ export async function startReview(site, board, { now = new Date(), home = os.hom
   // made: {file} for the review's own item file on a board over ~/.claude/waves, where a card needs a file to live in.
   let made = {}, key;
   const audit = { title: `Architecture review of ${name}`, source: { kind: 'board', why: 'Made by the architecture review' } };
-  if ((await boardConfig(site)).items === 'waves') {
+  if ((await sureRead("where the review's task goes isn't known", () => boardConfig(site))).items === 'waves') {
     const fileSlug = await freeSlug(`arch-${stampOf(now)}`, (slug) => exists(path.join(wavesDir(), slug)));
     const file = path.join(wavesDir(), fileSlug, 'wave.json');
     await replaceJSON(file, { title, ...(target.github ? { repo: target.github } : {}), items: [] });
@@ -106,7 +107,7 @@ export async function startReview(site, board, { now = new Date(), home = os.hom
 // by it, and its question resolved; a Skip pick resolves its question alone. A question with no answer yet stays.
 // Once none is left, the audit card closes as done with the Close switch on (autonomous.mjs allowed), and otherwise waits
 // for the owner's Done, its run ended. → {lines}
-export async function fileFindings(site, key) {
+export const fileFindings = (site, key) => sureRead("the review's findings aren't all filed", async () => {
   if (!(await readReviews(site)).some((r) => r.key === key)) fail(`${key} is not an architecture review's audit task`);
   const { file, id } = parseKey(key);
   const { asked } = await topicQuestions(site, `item:${key}`);
@@ -144,4 +145,4 @@ export async function fileFindings(site, key) {
     await markWaiting(site, key, 'close');
   }
   return { lines: [...lines, `${ref} waits for the owner's Done: Close is off in the board's Autonomous settings, so leave it to their tap`] };
-}
+});

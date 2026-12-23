@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('upstream-merge-');
 process.env.HOME = home;
@@ -76,6 +77,17 @@ test('with auto update on, a new release fetches its tag and files one ready Mer
   assert.deepEqual(read(path.join(dir, 'data/upstream-merges.json')), { '0.5.0': { key, at: read(path.join(dir, 'data/upstream-merges.json'))['0.5.0'].at } });
   const again2 = upstreamMerger({ root, manifest: () => manifest, ready: () => true });
   assert.deepEqual(await again2('0.5.0'), first, 'a restarted hub files nothing new for the version');
+  assert.equal(items().length, 1);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("while the record of filed merges can't be read no second task is filed, and the next check finds the first", async () => {
+  const { root, dir, manifest, items } = fork();
+  const merge = upstreamMerger({ root, manifest: () => manifest, ready: () => true });
+  const first = await merge('0.5.0');
+  await unreadable(path.join(dir, 'data/upstream-merges.json'), () => assert.rejects(merge('0.5.0'), /upstream-merges\.json can't be read, so this check waits for its next try: EACCES/));
+  assert.equal(items().length, 1);
+  assert.deepEqual(await merge('0.5.0'), first);
   assert.equal(items().length, 1);
 });
 

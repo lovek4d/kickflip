@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { eventLog, unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('overnight-');
 process.env.HOME = home;
@@ -100,6 +101,21 @@ test("migrating the boards' auto_triage: on at the hub if any board had it on, e
   assert.equal(overnightOn('triage'), false);
   assert.equal(await migrateTriage([d]), null);
   await setOvernight('triage', true);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("while the record of sent wakes can't be read no board is woken again; the next check wakes only what is due", async () => {
+  const dir = path.join(home, 'unread');
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ items: 'data/items.json' }));
+  fs.writeFileSync(path.join(dir, 'data/items.json'), JSON.stringify({ items: [] }));
+  const manifest = { sites: { unread: { dir, port: 1, cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } };
+  wakeState({ sent: {} });
+  const wake = () => sendWakes({ now: t(2, 1), settings: DEFAULTS, manifest });
+  assert.equal((await wake()).events.length, 1);
+  await unreadable(path.join(web, 'wake-state.json'), () => assert.rejects(wake(), /wake-state\.json can't be read, so this check waits for its next try: EACCES/));
+  assert.equal(eventLog(dir).filter((e) => e.kind === 'check-github').length, 1);
+  assert.deepEqual((await wake()).due, []);
 });
 
 test('with Daily wake off, the nightly time wakes no board', async () => {

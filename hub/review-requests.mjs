@@ -8,7 +8,7 @@
 // asked or refused. GitHub takes a reviewer off a PR's requested list once they review, so asked here is the one record
 // that they were. With no file yet, the check only notes each PR, so nobody is asked about one already out of draft.
 import { requestReview } from './pr-report.mjs';
-import { prKey, readJSON, reviewRequestsFile, saveJSON } from './boards.mjs';
+import { prKey, readState, reviewRequestsFile, saveJSON } from './boards.mjs';
 import { appendRecord, appendStatus, shownCard } from '../board/cards.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { reviewersOn } from '../board/review.mjs';
@@ -20,7 +20,8 @@ const loginOf = (r) => r.github.toLowerCase();
 // boards: boards.mjs listBoards; raw: Map of repo#pr → what GitHub answered for it (pr-report.mjs fetchPRs);
 // last: github-state.json's prs, the hub's read of each PR before this check; failed: the check's messages.
 export async function requestReviews(boards, raw, last, failed) {
-  const stored = readJSON(reviewRequestsFile(), null);
+  let stored;
+  try { stored = readState(reviewRequestsFile(), null); } catch (e) { failed.push(e.message); return; }
   const record = stored || { prs: {} };
   const list = readReviewerList();
   const held = Map.groupBy(boards.flatMap((board) => board.prs.map((p) => {

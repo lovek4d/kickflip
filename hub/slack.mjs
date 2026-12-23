@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { withFileLock } from './locks.mjs';
+import { failedRead, sureRead } from '../shared/sure-read.mjs';
 import { readSettings } from './push.mjs';
 import { readOrchestratorModel } from '../shared/hub-settings.mjs';
 import { SLACK_EVERY } from './schedule.mjs';
@@ -9,7 +10,7 @@ import '../board/public/standard-emoji.js';
 
 const fields = ['self_dm', 'owner_slack_user', 'slack_domain', 'timezone'];
 const fileOf = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'slack.json');
-const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { failedRead(file, e); return {}; } };
 const identityOf = (value) => Object.fromEntries(fields.map((key) => [key, typeof value?.[key] === 'string' ? value[key] : '']));
 function save(value) {
   const file = fileOf();
@@ -37,7 +38,7 @@ export function readSlack() {
   const saved = identityOf(read(fileOf()));
   if (fields.some((key) => saved[key])) return saved;
   const bridge = identityOf(read(path.join(os.homedir(), '.claude', 'slack-bridge', 'state.json')).config);
-  return fields.some((key) => bridge[key]) ? identityOf(save({ ...read(fileOf()), ...bridge })) : saved;
+  return fields.some((key) => bridge[key]) ? identityOf(save({ ...sureRead('it was left as it was', () => read(fileOf())), ...bridge })) : saved;
 }
 
 export async function setSlack(changes) {

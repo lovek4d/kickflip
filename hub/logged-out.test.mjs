@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 const home = fs.realpathSync(tempDir('logged-out-'));
 process.env.HOME = home;
@@ -164,6 +165,16 @@ test("a transcript's last assistant entry carrying authentication_failed is when
   assert.equal(loginFailedAt(home, 'sx', { home }), null, 'a later turn that worked');
   write({ type: 'assistant', timestamp: '2026-12-08T06:00:00Z', message: { content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } });
   assert.equal(loginFailedAt(home, 'sx', { home }), null, 'the text alone is not read');
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("while the logged-out record can't be read no second push goes out for the same logout", async () => {
+  fs.rmSync(stateFile, { force: true });
+  assert.equal((await run(NOW.getTime())).sent.length, 1);
+  await unreadable(stateFile, () => assert.rejects(run(NOW.getTime()), /logged-out-state\.json can't be read, so this check waits for its next try: EACCES/));
+  assert.deepEqual([...loggedOutRoutes(stateFile)], ['orch']);
+  assert.equal((await run(NOW.getTime())).sent.length, 0);
+  fs.rmSync(stateFile);
 });
 
 test("the saved login's expiry is its refresh token's, from the Keychain on macOS, else the credentials file, and no token is kept", async () => {

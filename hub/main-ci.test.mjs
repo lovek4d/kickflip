@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('main-ci-');
 process.env.HOME = home;
@@ -84,6 +85,20 @@ test("a failed run on a board repo's main opens one fault naming the run and its
   w.runs['o/r'].push(run(14, 'test', 'success', '2026-12-17T04:00:00Z'));
   await w.check();
   assert.deepEqual(faults(), {}, 'a green run clears it');
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a faults file that can't be read is left as it is, and the next check updates it", async () => {
+  const w = world();
+  w.runs['o/r'] = [run(30, 'test', 'failure', '2026-12-17T03:10:00Z')];
+  await w.check();
+  const before = faults();
+  w.runs['o/r'] = [run(31, 'test', 'success', '2026-12-17T03:15:00Z')];
+  const failed = await unreadable(mainCIFile(), () => w.check());
+  assert.match(failed.join('\n'), /^main-ci\.json can't be read, so this check waits for its next try: EACCES/);
+  assert.deepEqual(faults(), before);
+  assert.deepEqual(await w.check(), []);
+  assert.deepEqual(faults(), {});
 });
 
 test("a gh that can't read the runs says so and leaves the fault as it stood", async () => {

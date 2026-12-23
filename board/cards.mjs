@@ -22,7 +22,7 @@ import { citeFault, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
+import { appendLine, boardConfig, editJSON, itemSources, namesIn, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { backInTodo, conversation, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
@@ -50,6 +50,9 @@ import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.
 import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, resolveAnswered } from './questions.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
+import { linksOf } from './task-links.mjs';
+export { linkedWith, linksOf } from './task-links.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { nextTaskId } from './next-task-id.mjs';
 import { namedTickets } from './named-tickets.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
@@ -101,7 +104,7 @@ export const REPLY_EXTS = ['md', 'html', 'json'];
 // (n 1 for the first reply).
 export async function readReplyIndex(dir) {
   const index = new Map();
-  for (const name of await fs.readdir(dir).catch(() => [])) {
+  for (const name of await namesIn(dir)) {
     const m = /^(.+?)(?:~(\d+))?\.(md|html|json)$/.exec(name);
     if (!m) continue;
     if (!index.has(m[1])) index.set(m[1], []);
@@ -122,9 +125,8 @@ export async function replyFilesOf(dir, eventId) {
 // ids, a Set.
 /** @returns {Promise<Record<string, Record<string, RunRecord>>>} */
 export async function readAgents(dir, ids) {
-  let files = [];
-  try { files = (await fs.readdir(dir)).filter((f) => f.endsWith('.json') && ids.has(path.basename(f, '.json').split('@')[0])); } catch {}
-  const records = await Promise.all(files.map(async (f) => { try { return JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); } catch { return null; } }));
+  const files = (await namesIn(dir)).filter((f) => f.endsWith('.json') && ids.has(path.basename(f, '.json').split('@')[0]));
+  const records = await Promise.all(files.map((f) => readJSON(path.join(dir, f), null)));
   const out = Object.create(null);
   files.forEach((f, i) => {
     if (!records[i]) return;
@@ -1585,20 +1587,6 @@ export async function refuseUnplaced(site, what, words, { links, ticket, repo, c
   const topic = canTicket ? `if ${one ? 'it is' : 'one is'} the ask's direct topic, add --ticket ${one ? unplaced[0] : '<issue>'} so the owner's Done closes it; otherwise ` : '';
   fail(`${what} names issue ${listed(unplaced.map((n) => `#${n}`))} without placing ${one ? 'it' : 'them'}: ${topic}link the task that holds ${one ? 'it' : 'each'} as --relate, --parent or --blocked-by (an issue no task holds yet: item add <file>/GH-<n> imports it first)`);
 }
-// The cards card key is linked with, whichever card stores the link: its Parent and children, its Related to, and the
-// tasks it waits on or blocks.
-export async function linkedWith(site, key) {
-  const linked = new Set();
-  for (const entry of await itemSources(site)) {
-    for (const it of (await readJSON(entry.file, null))?.items || []) {
-      const own = `${entry.slug}/${it.id}`;
-      const out = [...[it.parent, ...it.related || []].filter(Boolean).map((r) => depKey(entry.slug, r)), ...depCards(entry.slug, it.deps)];
-      if (own === key) out.forEach((k) => linked.add(k));
-      else if (out.includes(key)) linked.add(own);
-    }
-  }
-  return linked;
-}
 
 // A link shows on both cards whichever stores it, so taking one off means taking it off the other card too: → the
 // write that drops key from the Related to of each other card that drop(<its key>) picks, run once key's own item file
@@ -1616,25 +1604,9 @@ const dropLinksTo = (site, key, drop) => async () => {
   }
 };
 
-// docs/adr/2026-11-06-1130-linking-two-cards-posts-a-keyed-line-in-both-threads.md
-// The links card key has, whichever card stores them: the cards it is Related to and its Parent (keys).
-export async function linksOf(site, key) {
-  const related = new Set();
-  let parent = null;
-  for (const entry of await itemSources(site)) {
-    for (const it of (await readJSON(entry.file, null))?.items || []) {
-      const own = `${entry.slug}/${it.id}`;
-      const stored = (it.related || []).map((r) => depKey(entry.slug, r));
-      if (own === key) { stored.forEach((r) => related.add(r)); if (it.parent) parent = depKey(entry.slug, it.parent); }
-      else if (stored.includes(key)) related.add(own);
-    }
-  }
-  return { related, parent };
-}
-
 // A keyed line in each thread (domain.mjs COMMANDS) for every link key gained or lost between before and after
-// (linksOf): Related to or Unrelated from, and Follow-up in the Parent's thread with Follow-up of in the child's. A card
-// filed with its Parent (item add --parent) reads Created ticket in its Parent's thread and Created from in its own.
+// (task-links.mjs linksOf): Related to or Unrelated from, and Follow-up in the Parent's thread with Follow-up of in the
+// child's. A card filed with its Parent (item add --parent) reads Created ticket in its Parent's thread and Created from in its own.
 // held: key is a New card, whose Related to line in the other card's thread waits until it leaves New (postHeldLinks).
 // who and sendId: the owner's link or unlink (relateItem), whose lines are theirs, key's with the tap's sendId. ts: the
 // lines' moment, else now.
@@ -1727,7 +1699,7 @@ export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite
 export async function issueClosedUpstream(site, key, ticket) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (item.lane === 'done' || item.ticket !== ticket) return null;
-  const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
+  const records = await sureRead("whether its build has started isn't known", async () => Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null))));
   const started = item.lane !== 'todo' || records.some((r) => r && builds(r)) || item.branch || hasPR(item) || item.pushed || item.merge_ready;
   const named = { ticket: ticketRef(ticket, boardRepoOf(site, itemFile)) ?? ticket };
   if (!started) {
@@ -1887,7 +1859,7 @@ const archiveCountFile = (site) => path.join(site, 'data', 'done-archive-count.j
 export async function archiveCount(site) {
   const kept = (await readJSON(archiveCountFile(site), null))?.count;
   if (Number.isInteger(kept)) return kept;
-  const count = (await readArchive(site)).length;
+  const count = (await sureRead("its tasks aren't counted", () => readArchive(site))).length;
   // Counted from the archive as it stands, so no server is told of it.
   await replaceJSON(archiveCountFile(site), { count }, { told: false });
   return count;

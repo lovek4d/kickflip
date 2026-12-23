@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { isBoardSite, readManifest } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
+import { failedRead, plainRead } from '../shared/sure-read.mjs';
 import { dayFile, dayFiles } from '../shared/retention.mjs';
 import { currentRoute } from '../hub/routes.mjs';
 import { fail } from './checks.mjs';
@@ -26,29 +27,32 @@ export async function siteDir(route) {
   return dir;
 }
 
-// f's value, for reading: a change to it is saved only by an edit (Saving a shared file, below). failed(f, error) is told of
-// a read that failed for any reason but there being no such file, for a caller that must not take the fallback then: it
-// throws.
-export const readJSON = async (f, fallback, failed) => {
+// f's value, for reading: a change to it is saved only by an edit (Saving a shared file, below). Every reader here gives its
+// fallback for a file it can't read, unless it runs in sureRead (shared/sure-read.mjs), as work that writes from what it
+// read does.
+export const readJSON = async (f, fallback) => {
   let text;
-  try { text = await fs.readFile(f, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') failed?.(f, e); return fallback; }
+  try { text = await fs.readFile(f, 'utf8'); } catch (e) { failedRead(f, e); return fallback; }
   try { return JSON.parse(text); } catch { keepBadBytes(f, text); return fallback; }
 };
 
-export const boardConfig = async (site, failed) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}, failed) : {}) });
+export const boardConfig = async (site) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}) : {}) });
 
-// Each item file the board shows: {slug, dir, file}. Builder records sit in <dir>/agents. failed: readJSON's.
-export async function itemSources(site, failed) {
-  const cfg = await boardConfig(site, failed);
+// Each item file the board shows: {slug, dir, file}. Builder records sit in <dir>/agents.
+export async function itemSources(site) {
+  const cfg = await boardConfig(site);
   if (cfg.items === 'waves') {
     try {
       return (await fs.readdir(wavesDir(), { withFileTypes: true })).filter((d) => d.isDirectory())
         .map((d) => ({ slug: d.name, dir: path.join(wavesDir(), d.name), file: path.join(wavesDir(), d.name, 'wave.json') }));
-    } catch (e) { if (e.code !== 'ENOENT') failed?.(wavesDir(), e); return []; }
+    } catch (e) { failedRead(wavesDir(), e); return []; }
   }
   const file = path.resolve(site, cfg.items);
   return [{ slug: cfg.slug || path.basename(cfg.items, '.json'), dir: path.dirname(file), file }];
 }
+
+// The names in dir, [] when there is no such folder.
+export const namesIn = (dir) => fs.readdir(dir).catch((e) => { failedRead(dir, e); return []; });
 
 // docs/adr/2026-11-16-0205-the-event-log-and-threads-are-parsed-once-and-archived-cards-agent-files-go-unread.md
 // The lines of an append-only JSON-lines file (a day of the event log, a thread), each parsed once in this process: a read
@@ -65,7 +69,7 @@ const frozen = (v) => {
 const parseLines = (text) => text.split('\n').filter(Boolean).map((l) => frozen(JSON.parse(l)));
 export async function readLog(file) {
   let st;
-  try { st = await fs.stat(file); } catch { logs.delete(file); return []; }
+  try { st = await fs.stat(file); } catch (e) { logs.delete(file); failedRead(file, e); return []; }
   let kept = logs.get(file);
   if (kept && (kept.ino !== st.ino || st.size <= kept.size)) {
     if (st.size === kept.size && st.mtimeMs === kept.mtimeMs) return [...kept.lines, ...kept.open];
@@ -73,8 +77,8 @@ export async function readLog(file) {
   }
   for (;;) {
     const from = kept ? kept.end - kept.tail.length : 0;
-    const fh = await fs.open(file).catch(() => null);
-    if (!fh) { logs.delete(file); return []; }
+    let fh;
+    try { fh = await fs.open(file); } catch (e) { logs.delete(file); failedRead(file, e); return []; }
     let buf;
     try {
       buf = Buffer.alloc(Math.max(0, st.size - from));
@@ -112,8 +116,8 @@ const inside = (dir, file) => file === dir || file.startsWith(dir + path.sep);
 // A board server in this process is told of a write to its data/ before the write returns, so a read the writer makes
 // next builds the board with it. A board whose server isn't up reads the write as it starts, or its minute pass signals
 // it (signalMissedWrites).
-function wrote(file) {
-  file = path.resolve(file);
+const wrote = (file) => plainRead(() => tellBoards(path.resolve(file)));
+function tellBoards(file) {
   const ports = new Map(Object.values(readManifest().sites || {}).filter(isBoardSite).map((s) => [path.resolve(s.dir), s.port]));
   for (const site of new Set([...servers.keys(), ...ports.keys()])) {
     const tell = () => {
@@ -240,7 +244,7 @@ export const WAITS_KINDS = ['orchestrator-waits', 'waits-history'];
 export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Array.from(crypto.randomBytes(5), (b) => (b % 36).toString(36)).join('');
 // The lines of a log kept by day, each file through readLog: the single file base, the log as it was before it kept
 // days, then base's day files, oldest first.
-const readDays = async (base) => (await Promise.all([base, ...dayFiles(base, await fs.readdir(path.dirname(base)).catch(() => [])).map((f) => f.file)].map(readLog))).flat();
+const readDays = async (base) => (await Promise.all([base, ...dayFiles(base, await namesIn(path.dirname(base))).map((f) => f.file)].map(readLog))).flat();
 // The board's events, every day kept, oldest first.
 export const readEvents = (site) => readDays(eventsLog(site));
 // The board's orchestrator-waits and waits-history records, every day kept, oldest first.

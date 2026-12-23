@@ -18,6 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { withFileLock } from './locks.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
+import { failedRead, sureRead } from '../shared/sure-read.mjs';
 
 // The hidden marker that ends every GitHub post Claude writes.
 export const CLAUDE_MARK = '<!-- claude-bridge -->';
@@ -26,7 +27,7 @@ const PLACES = ['linear', 'slack', 'github'];
 const fileOf = () => path.join(os.homedir(), '.claude', 'kickflip', 'our-posts.json');
 function readJSON(file, fallback) {
   let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { return fallback; }
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { failedRead(file, e); return fallback; }
   try { return JSON.parse(text); } catch { keepBadBytes(file, text); return fallback; }
 }
 function saveJSON(file, value) {
@@ -55,5 +56,6 @@ export function noteOurs(place, id, now = new Date()) {
 export function isOurs({ place, id = undefined, text = '', mine = false }) {
   if (place === 'github' && mine && String(text).includes(CLAUDE_MARK)) return true;
   if (!PLACES.includes(place)) throw new Error(`no record of our posts on ${place}`);
-  return id !== undefined && Object.hasOwn(readJSON(fileOf(), {})[place] || {}, id);
+  // Taken for another's, a post of ours would come back as a message to answer, so an unread record stops the reader.
+  return id !== undefined && Object.hasOwn(sureRead("which posts are ours isn't known", () => readJSON(fileOf(), {}))[place] || {}, id);
 }

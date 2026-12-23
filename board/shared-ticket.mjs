@@ -4,9 +4,11 @@ import { ticketBadge } from '../tickets/tickets.mjs';
 import { boardConfig, itemSources, readJSON } from './files.mjs';
 import { boardRepoOf, storedTickets } from './settings.mjs';
 import { builtCards } from './snapshot.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 
 // The open cards on the board at dir that carry a ticket: {file, id, key, ticket, url}, url its issue's (ticketBadge).
-async function openTicketCards(dir) {
+// Refused while a file of that board can't be read: its open cards would read as none, and the ticket as nobody else's.
+const openTicketCards = (dir) => sureRead("which open tasks share the ticket isn't known", async () => {
   const source = storedTickets((await boardConfig(dir)).tickets);
   const built = await builtCards(dir);
   const out = [];
@@ -19,7 +21,7 @@ async function openTicketCards(dir) {
     }
   }
   return out;
-}
+});
 
 // The key of another open card on site than card {file, id} that carries ticket, else undefined.
 export async function holderOf(site, card, ticket) {

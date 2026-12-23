@@ -13,6 +13,7 @@
 // (docs/adr/2026-12-14-0130-a-failing-slack-send-is-given-up.md).
 import { listBoards } from './boards.mjs';
 import { signedOff } from './slack.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { queuedSlack, dropQueued } from './slack-queue.mjs';
 import { countFailure, forgetFailures, givenUp, giveUp } from './slack-failures.mjs';
 import { replySends, statusSends } from './slack-intake.mjs';
@@ -38,8 +39,8 @@ const tracked = (send) => ({
 // → {sends, failed: [why a board's sends couldn't be read]}
 export async function slackOwed({ boards = listBoards(), now = new Date(), listening } = {}) {
   const failed = [];
-  const gone = await givenUp();
-  const queued = (await queuedSlack()).map((q) => ({
+  const [gone, waiting] = await sureRead("what is owed to Slack isn't known", () => Promise.all([givenUp(), queuedSlack()]));
+  const queued = waiting.map((q) => ({
     ...q,
     // A queued slack link records the PR's link once posted (slack-store.mjs recordQueuedLink), and a recommended
     // reply the owner sent reads sent (board/recommend.mjs recommendPosted).
@@ -58,10 +59,7 @@ export async function slackOwed({ boards = listBoards(), now = new Date(), liste
       if (q.post) await slackPostDropped(q.post, why);
     },
   }));
-  const tasks = [];
-  for (const [what, read] of [['replies', () => replySends(boards, gone)], ['reactions', () => statusSends(boards, listening)]]) {
-    try { tasks.push(...await read()); } catch (e) { failed.push(`Slack-filed tasks' ${what}: ${e.message}`); }
-  }
+  const tasks = [...await replySends(boards, gone, failed), ...await statusSends(boards, listening, failed)];
   const review = await reviewSends({ boards, now });
   failed.push(...review.failed);
   const sends = [...queued, ...tasks, ...review.sends]

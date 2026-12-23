@@ -5,7 +5,7 @@
 // logged-out-state.json {<route, 'headless' or 'login'>: {since}} holds each open episode; it clears when its finding is gone.
 import fs from 'node:fs';
 import path from 'node:path';
-import { listBoards, readJSON, saveJSON } from './boards.mjs';
+import { listBoards, readState, saveJSON } from './boards.mjs';
 import { clearOutage } from './sessions.mjs';
 import { deliver } from './push.mjs';
 import { openRunLogs, runLoggedOut } from './login-error.mjs';
@@ -45,13 +45,13 @@ export async function checkLoggedOut({
   login = readLogin, loginFile = loginRecordFile(), failedAt = (board) => loginFailedAt(board.owner?.repo, board.owner?.session),
   endOutage = clearOutage,
 } = {}) {
-  const state = readJSON(stateFile, {});
+  const state = readState(stateFile, {});
   const stored = JSON.stringify(state);
   const next = {};
   const out = { loggedOut: [], pushed: [], resumed: [], failed: [] };
   const found = [];
   const boards = listBoards(manifest);
-  const saved = readJSON(loginFile, {});
+  const saved = readState(loginFile, {});
   const current = login();
   let record = saved;
   if (current && current.expires_at !== saved.expires_at) {

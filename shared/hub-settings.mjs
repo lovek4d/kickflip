@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { withFileLock, withFileLockSync } from '../hub/locks.mjs';
 import { CODEX_SHARE_VALUES, codexStatus, effectiveCodexShare } from './codex.mjs';
+import { failedRead } from './sure-read.mjs';
 
 export const settingsFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'settings.json');
 
@@ -15,7 +16,7 @@ export function read(home = os.homedir()) {
   try {
     const value = JSON.parse(fs.readFileSync(settingsFile(home), 'utf8'));
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
+  } catch (e) { failedRead(settingsFile(home), e); return {}; }
 }
 
 const write = (change, home) => {

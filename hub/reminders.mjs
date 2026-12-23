@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { deliver } from './push.mjs';
 import { durationEnd } from './duration.mjs';
 import { withFileLock } from './locks.mjs';
+import { failedRead } from '../shared/sure-read.mjs';
 import { bellItem } from '../board/cards.mjs';
 import { refOf } from '../board/domain.mjs';
 
@@ -20,7 +21,7 @@ export function readReminders(home = os.homedir()) {
   try {
     const list = JSON.parse(fs.readFileSync(remindersFile(home), 'utf8'));
     return Array.isArray(list) ? list : [];
-  } catch { return []; }
+  } catch (e) { failedRead(remindersFile(home), e); return []; }
 }
 
 const change = (home, fn) => withFileLock(remindersFile(home), () => {

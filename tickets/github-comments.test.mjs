@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, issueEditRun, writeUser, writeIssues, writeIssueFeed, writePostFail, calls } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('github-comments-');
 process.env.HOME = home;
@@ -65,6 +65,24 @@ function world() {
   });
 }
 const feedQueries = (from) => calls(home).slice(from).filter((a) => a[1] === 'graphql' && a[3].includes(': repository(') && /feed\d+: /.test(a[3]));
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a comment is heard once though the board's mark, its tasks or the hub's GitHub state can't be read at first", async () => {
+  const b = world();
+  await b.poll();
+  const state = path.join(home, '.claude', 'kickflip', 'github-state.json');
+  b.say('o/r', 3, 'kickflip, any news?');
+  const before = fs.readFileSync(state, 'utf8');
+  await unreadable(state, () => assert.rejects(b.poll(), /github-state\.json can't be read, so this check waits for its next try: EACCES/));
+  await unreadable(path.join(b.dir, 'data/items.json'), () => assert.rejects(b.poll(), /items\.json can't be read, so the GitHub check waits for its next try: EACCES/));
+  assert.equal(fs.readFileSync(state, 'utf8'), before);
+  const failed = await unreadable(path.join(b.dir, 'data/github-issues.json'), () => b.poll());
+  assert.match(failed.join('\n'), /github-issues\.json can't be read, so its part of this check waits for the next: EACCES/);
+  assert.deepEqual(b.woken(), []);
+  assert.deepEqual(await b.poll(), []);
+  await b.poll();
+  assert.equal(b.woken().length, 1);
+});
 
 test("a comment on a board task's GitHub issue wakes the orchestrator; a bot's is a line, the hub's own and a Done task's are passed over", async () => {
   const b = world();

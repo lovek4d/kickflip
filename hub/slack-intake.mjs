@@ -18,7 +18,7 @@
 // and keeps a thread for KEEP_DAYS.
 import os from 'node:os';
 import path from 'node:path';
-import { appendEvent, isListening, listBoards, readJSON, saveJSON } from './boards.mjs';
+import { appendEvent, eachBoard, isListening, listBoards, readState, saveJSON } from './boards.mjs';
 import { readSlack, statusEmojis, slackMarkdown } from './slack.mjs';
 import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
@@ -33,9 +33,10 @@ const KEEP_DAYS = 30;
 const SLACKBOT = 'USLACKBOT';
 
 // What the call reads for intake: {asks_since}, intake's mark, or null before intake's first call, which reads none
-// and sets the mark at now.
-export function askReads(now = new Date()) {
-  const saved = readJSON(INTAKE_FILE, null);
+// and sets the mark at now. An intake file that can't be read reads none and keeps its mark, failed saying so.
+export function askReads(now = new Date(), failed = []) {
+  let saved;
+  try { saved = readState(INTAKE_FILE, null); } catch (e) { failed.push(e.message); return { asks_since: null }; }
   if (saved) return { asks_since: saved.since };
   saveJSON(INTAKE_FILE, { since: String(now.getTime() / 1000), threads: {} });
   return { asks_since: null };
@@ -47,7 +48,7 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   const filed = [];
   const skipped = [];
   const failed = [];
-  const saved = readJSON(INTAKE_FILE, null);
+  const saved = readState(INTAKE_FILE, null);
   if (!saved) return { filed, skipped, failed };
   const horizon = Math.max(Number(saved.since), now.getTime() / 1000 - KEEP_DAYS * 86400);
   const state = { since: saved.since, threads: Object.fromEntries(Object.entries(saved.threads).filter(([, ts]) => Number(ts) > horizon)) };
@@ -56,9 +57,9 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   const filedBefore = new Set();
   if (fresh.length) {
-    for (const board of boards) {
-      try { for (const id of await filedSlackAsks(board.dir)) filedBefore.add(id); } catch (e) { failed.push(`${board.route}: reading its Slack asks: ${e.message}`); }
-    }
+    await eachBoard(boards, failed, async (board) => { for (const id of await filedSlackAsks(board.dir)) filedBefore.add(id); });
+    // Any of these may be filed on the board that couldn't be read, so none is, and the mark stays for the next call.
+    if (failed.length) return { filed, skipped, failed };
   }
   const received = statusEmojis().received;
   for (const m of fresh) {
@@ -82,16 +83,16 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
 
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md
 // The threads the call reads for the boards' Slack-filed tasks that aren't Done: [{channel, thread_ts, after}], after
-// the newest reply read. → {reads, follows: [{board, thread}]}
-export async function followReads(boards = listBoards()) {
+// the newest reply read. → {reads, follows: [{board, thread}]}, failed taking each board whose threads can't be read
+export async function followReads(boards = listBoards(), failed = []) {
   const reads = [];
   const follows = [];
-  for (const board of boards) {
+  await eachBoard(boards, failed, async (board) => {
     for (const thread of await followedSlackThreads(board.dir)) {
       follows.push({ board, thread });
       if (!reads.some((r) => r.channel === thread.channel && r.thread_ts === thread.thread_ts)) reads.push({ channel: thread.channel, thread_ts: thread.thread_ts, after: thread.heard });
     }
-  }
+  });
   return { reads, follows };
 }
 
@@ -137,11 +138,12 @@ export async function followSlackAsks({ follows, threads }) {
 // Slack tool reads (slack.mjs slackMarkdown). A thread's replies go one per call, in order, so a failed one holds back the thread's later
 // ones until it is given up (slack-out.mjs).Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost): a posted reply is
 // stamped with the time Slack gave it and its permalink, and a failure writes one fault line on the card until it goes.
-// gone: the ids given up, which the thread's next reply passes. → the sends, as slack-out.mjs takes them
-export async function replySends(boards = listBoards(), gone = new Set()) {
+// gone: the ids given up, which the thread's next reply passes. failed takes each board whose replies can't be read.
+// → the sends, as slack-out.mjs takes them
+export async function replySends(boards = listBoards(), gone = new Set(), failed = []) {
   const sends = [];
   const domain = readSlack().slack_domain;
-  for (const board of boards) {
+  await eachBoard(boards, failed, async (board) => {
     for (const thread of await slackOutbox(board.dir)) {
       const idOf = (r) => `reply:${board.route}:${thread.key}:${r.name}`;
       const reply = thread.replies.find((r) => !gone.has(idOf(r)));
@@ -159,22 +161,23 @@ export async function replySends(boards = listBoards(), gone = new Set()) {
         drop: (error) => recordDropped(board.dir, { ...post, error }),
       });
     }
-  }
+  });
   return sends;
 }
 
 // docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md
 // Each Slack message on a Slack-filed task shows where it stands with its status's reaction, added as it moves on
 // (slack-store.mjs slackStatusDue): 👀 received, 🤔 thinking, ✋ waiting on the owner, ✅ done, or Hub › Slack's picks.
-// listening(board) says whether the board's session hears its events. → the sends, as slack-out.mjs takes them
-export async function statusSends(boards = listBoards(), listening = (board) => isListening(board)) {
+// listening(board) says whether the board's session hears its events. failed takes each board whose messages can't be
+// read. → the sends, as slack-out.mjs takes them
+export async function statusSends(boards = listBoards(), listening = (board) => isListening(board), failed = []) {
   const emojis = statusEmojis();
   const sends = [];
-  for (const board of boards) {
+  await eachBoard(boards, failed, async (board) => {
     for (const r of await slackStatusDue(board.dir, { emojis, listening: () => listening(board) })) {
       sends.push({ id: `status:${board.route}:${r.channel}:${r.ts}:${r.emoji}`, what: `${board.route} ${r.key}: :${r.emoji}:`, react: { channel: r.channel, ts: r.ts, name: r.emoji }, record: () => recordSlackStatus(board.dir, r),
         drop: (error) => recordDropped(board.dir, { key: r.key, source: 'slack', what: `a :${r.emoji}: reaction`, error }) });
     }
-  }
+  });
   return sends;
 }

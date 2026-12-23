@@ -295,6 +295,13 @@ export function stallingPs(dir, standIn = null) {
   };
 }
 
+// Runs fn while file, or a folder, can't be read, and gives it back as it was. → fn's answer
+export async function unreadable(file, fn) {
+  const { mode } = fs.statSync(file);
+  fs.chmodSync(file, 0o000);
+  try { return await fn(); } finally { fs.chmodSync(file, mode); }
+}
+
 // Resolves the next time a withFileLock in this process finds file's lock held and waits for it (hub/locks.mjs
 // lockWaits). Call it before the step that makes the writer wait.
 export const lockWaited = (file) => new Promise((resolve) => {

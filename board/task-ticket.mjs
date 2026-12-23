@@ -10,6 +10,7 @@ import { planPath } from './questions.mjs';
 import { editItem } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { holderOf } from './shared-ticket.mjs';
 import { ticketPlace } from './lane-of.mjs';
 import { appendStatus, boardSource, boardTasks, loadItem } from './cards.mjs';
@@ -97,13 +98,17 @@ export async function retryTicketMove(site, key, ctx = {}) {
 // next. ctx is moveTicket's.
 export async function closeSplitTicket(site, item, ctx) {
   if (!item.split || !item.parent) return;
-  const built = await builtCards(site);
-  if (!built.get(item.parent)?.finished) return;
-  for (const s of await itemSources(site)) {
-    for (const it of (await readJSON(s.file, null))?.items || []) {
-      if (it.split && it.parent === item.parent && !built.get(`${s.slug}/${it.id}`)?.finished) return;
+  const over = await sureRead(`whether ${item.parent}'s slices are all closed isn't known, and its ticket was left open`, async () => {
+    const built = await builtCards(site);
+    if (!built.get(item.parent)?.finished) return false;
+    for (const s of await itemSources(site)) {
+      for (const it of (await readJSON(s.file, null))?.items || []) {
+        if (it.split && it.parent === item.parent && !built.get(`${s.slug}/${it.id}`)?.finished) return false;
+      }
     }
-  }
+    return true;
+  });
+  if (!over) return;
   const { item: parent } = await loadItem(site, item.parent);
   const moved = await moveTicket(await boardSource(site), parent, 'done', ctx);
   if (moved) await appendStatus(site, item.parent, moved.kind, moved.inputs);

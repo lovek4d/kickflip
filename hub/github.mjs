@@ -31,7 +31,8 @@ import { namesKickflip } from './codeword.mjs';
 import { saidIn } from './review-words.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
-import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON } from './boards.mjs';
+import { githubStateFile, wakeStateFile, wavesDir, listBoards, eachBoard, appendEvent, prKey, readState, saveJSON } from './boards.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { appendMessage, appendRecord, appendStatus, setItem, shownCard, endOutsideDep, prsInputs } from '../board/cards.mjs';
 import { queuePRComment } from '../board/pr-comments.mjs';
 import { mergeCard } from '../board/merge-card.mjs';
@@ -121,16 +122,17 @@ function writeChecked(dir, every) {
 // GitHub didn't answer with its reason (unanswered: {repo#pr: reason}), for boards.mjs linksOf.
 export async function checkGitHub({ every, manifest }) {
   const at = new Date().toISOString();
-  const state = readJSON(githubStateFile(), { prs: {} });
+  const state = readState(githubStateFile(), { prs: {} });
   state.prs ||= {};
   state.acknowledged ||= {};
   state.threaded ||= {};
-  const boards = listBoards(manifest);
+  // A board read without its tasks has no PRs, and the check forgets what it wrote on the tasks of a PR no board has.
+  const boards = sureRead('the GitHub check waits for its next try', () => listBoards(manifest));
   const failed = [];
   const distinct = [...new Map([...boards.flatMap((b) => b.prs), ...boards.flatMap((b) => b.depPRs)].map((p) => [prKey(p), { repo: p.repo, pr: p.pr }])).values()];
   const repos = [...new Set(boards.flatMap(repoList))];
   const issueRepos = [...new Set(boards.map(listedRepo).filter(Boolean))];
-  const hearings = await githubHearings(boards);
+  const hearings = await githubHearings(boards, failed);
   const feeds = issueFeeds(hearings);
   let query = null;
   // The reason GitHub gave for a check that failed as a whole, for every PR.
@@ -139,7 +141,7 @@ export async function checkGitHub({ every, manifest }) {
     try { query = await fetchPRs(distinct, repos, issueRepos, feeds, boards.map((b) => b.githubLogin)); } catch (e) { failed.push(e.message); unanswered = e.reason ?? e.message; }
   }
   if (query) await hearIssueFeeds(hearings, query, failed);
-  for (const board of boards) await sendIssueReplies(board);
+  await eachBoard(boards, failed, (board) => sendIssueReplies(board));
   const linked = new Map(boards.map((board) => [board.route, []]));
   if (query) for (const board of boards) linked.set(board.route, await linkHandPRs(board, query.open, failed));
   for (const board of boards) {
@@ -458,7 +460,7 @@ function ticketCards(boards, fetched, fetchKey) {
 // stays due. With Daily wake off in Overnight work, none is due. settings: push.mjs readSettings.
 // → {due: [hhmm], events: [{route, id}], failed: [message]}
 export async function sendWakes({ now = new Date(), settings, manifest }) {
-  const state = readJSON(wakeStateFile(), {});
+  const state = readState(wakeStateFile(), {});
   state.sent ||= {};
   const due = overnightOn('wake') ? wakesDue(now, settings, state.sent) : [];
   const events = [];

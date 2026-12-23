@@ -16,6 +16,7 @@ import { readSlack, SLACK_OFF, slackDay, slackMarkdown, slackOn } from '../hub/s
 import { queueSlack } from '../hub/slack-queue.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { handedSlackThreads, isSlackAsk, slackThreadId, slackThreadsFile } from './slack-handed.mjs';
 import { addItem, appendMessage, askTaskOf } from './cards.mjs';
 import { builtBoard, builtCards } from './snapshot.mjs';
@@ -531,7 +532,8 @@ export async function slackSay(site, name, words, { now = new Date() } = {}) {
 // ts once posted (recordQueuedLink), so the PR's reactions follow it. pr: owner/repo#n, a PR URL or a number in the
 // board's repo. The size is the hub's last read of the PR, else from GitHub (readPR); the risk and ticket are the card's
 // holding the PR, none without one.
-export async function slackLink(site, pr, to, { now = new Date(), readPR = prSize } = {}) {
+/** @param {string} site @param {string} pr @param {string} to @param {{now?: Date, readPR?: any}} [options] */
+export const slackLink = (site, pr, to, { now = new Date(), readPR = prSize } = {}) => sureRead('nothing was queued', async () => {
   needSite(site);
   const ref = parsePRRef(String(pr).replace(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/, '$1#$2')) || fail(`"${pr}" is no PR: give owner/repo#n, a PR URL or a number in the board's repo`);
   const repo = ref.repo || boardRepoOf(site, {}) || fail(`"${pr}" names no repo and this board has none: give owner/repo#n`);
@@ -558,7 +560,7 @@ export async function slackLink(site, pr, to, { now = new Date(), readPR = prSiz
   });
   await queueSlack({ what: `${key}'s link to ${reviewer.name}`, ...place, ...prLink(key, gh, card, { ticket }), signed: false, link: { site, pr: key, reviewer: reviewer.name } });
   return { lines: [`queued ${key} for ${reviewer.name}; the hub posts it within a minute`] };
-}
+});
 // Records slack link's queued message as posted at channel and ts.
 export const recordQueuedLink = ({ site, pr, reviewer }, { channel, ts }) => editJSON(prSlackFile(site), (all) => {
   const link = all[pr].links[reviewer];

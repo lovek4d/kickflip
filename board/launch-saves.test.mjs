@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { atOnce } from '../shared/test-helpers.mjs';
+import { atOnce, unreadable } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeAccounts } from '../shared/fake-gh.mjs';
 import { home } from '../shared/scratch-home.mjs';
 import { at, boardWith, commit, failing, failingOnMain, finishWith, git, heldBoard, itemOf, onHome, onOrch, passing, read, record, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
@@ -74,6 +75,26 @@ test('a build stopped while the minute relaunches another stays stopped, and eac
   assert.deepEqual([saved.pid, saved.relaunched], [process.pid, true], 'the first is on file as the next starts');
   const { 'w/A2': stopped, 'w/A3': last } = read(data(TRACKED));
   assert.deepEqual([stopped.pid, stopped.handedBack, last.pid], [GONE, true, process.pid]);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a minute's check that can't read a build's record or the list of builds relaunches nothing and keeps both; the next relaunches it once", async (t) => {
+  onHome(t);
+  t.mock.method(console, 'error', () => {});
+  boardOf({ A1: {} }, { A1: running });
+  write(data(TRACKED), { 'w/A1': dead });
+  const { launched, launch } = launches(() => {});
+  const b = await startBoard(t, { site: orch(), launch });
+  await b.settled();
+  const check = async () => { b.minute(); await b.settled(); };
+  const kept = () => [read(agent('A1')), read(data(TRACKED))];
+  const before = kept();
+  for (const file of [agent('A1'), data(TRACKED), at('waves', 'w', 'wave.json')]) {
+    await unreadable(file, check);
+    assert.deepEqual([launched, kept()], [[], before], file);
+  }
+  await check();
+  assert.deepEqual(launched, ['w/A1']);
 });
 
 test('a build that closes while the minute relaunches another is dropped, not relaunched', async (t) => {

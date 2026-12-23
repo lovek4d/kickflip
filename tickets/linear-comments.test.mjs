@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, writeUser } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
+import { eventLog, fakeLinear, linearWorld, unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('linear-comments-');
 process.env.HOME = home;
@@ -58,6 +58,25 @@ async function linearBoard(t, route, items, { mirror } = {}) {
   const b = await linearBoards(t, [{ route, items, mirror }]);
   return { ...b, dir: path.join(home, route), woken: () => b.woken(route) };
 }
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a board whose own file can't be read hears nothing and keeps its mark while another board hears; its next poll hears it once", async (t) => {
+  const b = await linearBoards(t, [
+    { route: 'lin-shut', items: [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }] },
+    { route: 'lin-open', items: [{ id: 'T-1', title: 'feat: two', ticket: 'ENG-2', lane: 'todo' }] },
+  ]);
+  for (const id of ['ENG-1', 'ENG-2']) b.open(id);
+  await b.poll();
+  const marks = path.join(home, 'lin-shut', 'data', 'linear-comments.json');
+  assert.ok(fs.existsSync(marks));
+  b.say('ENG-1', 'kickflip, any news?');
+  b.say('ENG-2', 'kickflip, and here?');
+  const { failed } = await unreadable(marks, () => b.poll());
+  assert.match(failed.join('\n'), /^lin-shut: linear-comments\.json can't be read, so its part of this check waits for the next: EACCES/);
+  assert.deepEqual([b.woken('lin-shut').length, b.woken('lin-open').length], [0, 1]);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual([b.woken('lin-shut').length, b.woken('lin-open').length], [1, 1]);
+});
 
 // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
 test("a person's comment on a board's own Linear issue wakes the orchestrator on its task, kickflip or not; the owner's without it under their name", async (t) => {

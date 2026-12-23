@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLeftovers } from './leftovers.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 import { at, boardsManifest, git, commit, scratchRepo, branches, onOrch, onHome, read, site, write } from '../board/board-fixture.mjs';
 
 const DAY = 86400_000;
@@ -37,6 +38,21 @@ test("the sweep removes a closed task's clean worktree, and one holding unlanded
   assert.equal(fs.existsSync(tree('ENG-1')), false);
   assert.deepEqual(branches(repo).filter((b) => b.startsWith('me/')), []);
   assert.equal(git(repo, 'worktree', 'list', '--porcelain').split('\n\n').length, 1, 'git lists only the repo itself');
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("the sweep removes nothing while a file that says whose a worktree is can't be read, and the next one does", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  closeOn('A1', new Date().toISOString());
+  write(path.join(tree('GH-5-home'), 'left.txt'), 'x');
+  age(tree('GH-5-home'), 2);
+  for (const file of [at('waves', 'w', 'agents'), at('waves', 'w', 'agents', 'A1.json'), at('waves', 'w', 'wave.json')]) {
+    await unreadable(file, () => assert.rejects(sweepLeftovers(), /can't be read, so the sweep waits for its next run: EACCES/));
+    assert.ok(fs.existsSync(tree('A1')) && fs.existsSync(tree('GH-5-home')), file);
+  }
+  assert.deepEqual((await sweepLeftovers()).worktrees.sort(), [tree('A1'), tree('GH-5-home')]);
 });
 
 test("the sweep removes an archived task's worktree, a folder git no longer lists once it is a day old, and leaves a worktree no task's record names", async (t) => {

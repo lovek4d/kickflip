@@ -11,7 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
 import { liveLogs } from '../board/runs.mjs';
-import { eventsLog, itemSources, readJSON, waitsLog } from '../board/files.mjs';
+import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/files.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { readArchive } from '../board/cards.mjs';
 import { launchLives } from '../board/headless.mjs';
 import { AGENT_LOG, logsDir } from '../shared/run-log.mjs';
@@ -33,15 +34,16 @@ const list = (dir) => fs.readdir(dir).catch(() => []);
 // item the card as its item file or Done archive holds it, else null; base the branch its build came from, the card's
 // own PR base else the board's branch else main, and lands the board's base worktree's record (base-worktree.mjs), if
 // any, as board/worktree.mjs builderRepo reads them; live while a run the board
-// launched for that record's agent lives.
-async function recordedTrees(manifest) {
+// launched for that record's agent lives. A file that can't be read stops the sweep: a tree a record in it names would
+// read as nobody's.
+const recordedTrees = (manifest) => sureRead('the sweep waits for its next run', async () => {
   const found = new Map();
   for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
     const archived = new Map((await readArchive(site.dir)).map((c) => [c.key, c.item]));
     for (const source of await itemSources(site.dir)) {
       const items = (await readJSON(source.file, null))?.items ?? [];
       const agents = path.join(source.dir, 'agents');
-      for (const name of (await list(agents)).filter((n) => n.endsWith('.json'))) {
+      for (const name of (await namesIn(agents)).filter((n) => n.endsWith('.json'))) {
         const record = await readJSON(path.join(agents, name), null);
         if (!record?.worktree?.path) continue;
         const [id, agent = 'main'] = name.slice(0, -'.json'.length).split('@');
@@ -54,7 +56,7 @@ async function recordedTrees(manifest) {
     }
   }
   return found;
-}
+});
 
 // Whether git still lists the worktree at dir: its .git file names a worktree folder of its repo that is there.
 async function listed(dir) {

@@ -42,7 +42,7 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { editJSON, itemSources, readEvents, readJSON } from './files.mjs';
+import { editJSON, itemSources, namesIn, readEvents, readJSON } from './files.mjs';
 import { buildNow, dropQueued, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
@@ -1756,7 +1756,7 @@ export async function verifiedFinish(site, key) {
 // A card's live records: its past runs' (past-run.mjs) are read by the thread alone.
 export async function builderFiles(fileDir, id) {
   const dir = path.join(fileDir, 'agents');
-  return (await fs.readdir(dir).catch(() => []))
+  return (await namesIn(dir))
     .filter((n) => n === `${id}.json` || (n.startsWith(`${id}@`) && !n.startsWith(`${id}@past-`) && n.endsWith('.json')))
     .map((n) => path.join(dir, n));
 }
@@ -1873,7 +1873,7 @@ export async function openBoardBuilders(site) {
     const ids = new Set(((await readJSON(source.file, null))?.items || []).map((item) => item.id));
     const dir = path.join(source.dir, 'agents');
     // The folder is read once and its records together: it holds every run the board kept.
-    const runs = (await fs.readdir(dir).catch(() => [])).filter((n) => n.endsWith('.json')).map((n) => [n, ...n.slice(0, -5).split('@')])
+    const runs = (await namesIn(dir)).filter((n) => n.endsWith('.json')).map((n) => [n, ...n.slice(0, -5).split('@')])
       .filter(([, id, agent]) => ids.has(id) && !agent?.startsWith('past-'));
     const records = await Promise.all(runs.map(([n]) => readRecord(path.join(dir, n))));
     for (const [i, [, id, agent = 'main']] of runs.entries()) {

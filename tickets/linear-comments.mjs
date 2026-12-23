@@ -18,7 +18,7 @@
 // own writes, and the beat then reads the subscribed projects' new tickets and the subscribed tickets' and projects'
 // changes (subscriptions.mjs hearTicketNews).
 import { createHash } from 'node:crypto';
-import { appendEvent } from '../hub/boards.mjs';
+import { appendEvent, eachBoard } from '../hub/boards.mjs';
 import { passed, readAfter, unread } from './overlap-cursor.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
@@ -46,22 +46,22 @@ function linearTasks(board) {
 // replies and, with Mirror Linear issues on, its tasks' new thread lines. failed takes what couldn't be read or written.
 export async function pollLinearComments(boards, failed, now = new Date().toISOString()) {
   if (!linearWorks()) {
-    for (const board of boards) await sendLinearReplies(board, failed, now);
+    await eachBoard(boards, failed, (board) => sendLinearReplies(board, failed, now));
     return;
   }
   const linear = savedClient();
   const boardHearings = [];
-  for (const board of boards) {
+  await eachBoard(boards, failed, async (board) => {
     const hearing = await boardHearing(board, linear, now);
     if (hearing) boardHearings.push(hearing);
-  }
+  });
   await hearComments(linear, [...boardHearings, ...subscriberHearings()], failed);
   await hearTicketNews(linear, failed);
   await followTickets(linear, boards.map((board) => ({ board, tasks: linearTasks(board) })), failed);
-  for (const board of boards) {
+  await eachBoard(boards, failed, async (board) => {
     await sendLinearReplies(board, failed, now);
     await mirrorThreads(board, failed, now);
-  }
+  });
 }
 
 // The hearing, in one read for every listener: each {projects, tickets, cursor, heard(comment), mark(cursor), failed:

@@ -7,7 +7,7 @@
 // main-ci.json {<repo>@<branch>: {repo, branch, workflow, url, failure, since}} holds each open fault.
 import os from 'node:os';
 import path from 'node:path';
-import { readJSON, saveJSON } from './boards.mjs';
+import { readState, saveJSON } from './boards.mjs';
 import { execArgv } from '../shared/owner-check.mjs';
 import { RUN_FIELDS, firstFailingTest, runsVerdict } from '../shared/ci-runs.mjs';
 
@@ -19,7 +19,8 @@ export const mainCIFile = () => path.join(os.homedir(), '.claude', 'kickflip', '
  * @param {{exec?: (cmd: string, args: string[]) => Promise<string>, now?: Date, file?: string}} [options]
  */
 export async function runMainCI(boards, failed, { exec = execArgv, now = new Date(), file = mainCIFile() } = {}) {
-  const stored = readJSON(file, {});
+  let stored;
+  try { stored = readState(file, {}); } catch (e) { failed.push(e.message); return; }
   const watched = new Map();
   for (const board of boards) {
     if (!board.github) continue;

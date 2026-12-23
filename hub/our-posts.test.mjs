@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 const home = tempDir('our-posts-');
 process.env.HOME = home;
@@ -52,6 +53,19 @@ test('a note drops each entry older than the kept days, so the record stays smal
   assert.ok(isOurs({ place: 'linear', id: 'old' }));
   await noteOurs('linear', 'new', new Date(now));
   assert.deepEqual([isOurs({ place: 'linear', id: 'old' }), isOurs({ place: 'slack', id: 'kept' }), isOurs({ place: 'linear', id: 'new' })], [false, true, true]);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("while the record can't be read no post is taken for another's, and a new note leaves it as it was", async () => {
+  await noteOurs('slack', '9.0');
+  const before = fs.readFileSync(file, 'utf8');
+  const why = /our-posts\.json can't be read, so .*: EACCES/;
+  await unreadable(file, async () => {
+    assert.throws(() => isOurs({ place: 'slack', id: '9.0' }), why);
+    await assert.rejects(async () => noteOurs('slack', '9.1'), why);
+  });
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.ok(isOurs({ place: 'slack', id: '9.0' }));
 });
 
 test('notes from several writers at once all land', async () => {

@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { startBoard } from '../shared/start-board.mjs';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, unreadable } from '../shared/test-helpers.mjs';
 import { REVIEW_SKILLS } from '../shared/skills.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 
@@ -174,6 +174,24 @@ test('arch file files findings whose answers Send already resolved, and a second
   assert.equal(readJSON(path.join(b.site, 'data', 'items.json')).items.filter((it) => it.parent === 'app/T-1').length, 1);
   assert.deepEqual((await archFile(b)).filter((l) => /^(filed|skipped):/.test(l)), []);
   assert.equal(readJSON(path.join(b.site, 'data', 'items.json')).items.filter((it) => it.parent === 'app/T-1').length, 1);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("arch file leaves the audit open while its questions or their answers can't be read, and files them once they can", async (t) => {
+  const b = await boardServer(t);
+  const boardFile = path.join(b.site, 'board.json');
+  fs.writeFileSync(boardFile, JSON.stringify({ ...readJSON(boardFile), auto_close: true }));
+  assert.equal((await b.run()).status, 200);
+  const at = (name) => path.join(b.site, 'data', name);
+  fs.writeFileSync(at('owner.json'), JSON.stringify({ items: [{ id: 'f1', topic: 'item:app/T-1', question: 'Split the store?', options: [{ id: 'A', label: 'Split the store' }, { id: 'skip', label: 'Skip' }] }] }));
+  fs.appendFileSync(at('events.jsonl'), JSON.stringify({ id: 'answer-f1', ts: new Date().toISOString(), kind: 'owner-answer', data: { id: 'f1', choice: 'A', note: '' } }) + '\n');
+  const items = () => readJSON(at('items.json')).items.map((it) => [it.id, it.lane === 'done']);
+  const before = items();
+  for (const name of ['owner.json', 'events.jsonl']) {
+    await unreadable(at(name), () => assert.rejects(archFile(b), new RegExp(`${name} can't be read, so the review's findings aren't all filed: EACCES`)));
+    assert.deepEqual(items(), before, name);
+  }
+  assert.deepEqual((await archFile(b)).slice(0, 2), ['findings of T-1 filed', 'filed: T-2 from f1']);
 });
 
 test('arch file waits out an items.json write this process has in hand as it starts, as a board server pass can', async (t) => {

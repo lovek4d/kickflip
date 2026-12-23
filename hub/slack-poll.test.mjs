@@ -3,7 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { eventLog, fakeConnector } from '../shared/test-helpers.mjs';
+import { eventLog, fakeConnector, unreadable } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // push.mjs, boards.mjs and store.mjs read HOME as they load, so it is set before they are imported.
@@ -87,6 +87,43 @@ test("a reviewer's day thread opens with the digest, its PR's link as its reply,
   await p.tick();
   assert.deepEqual(p.world.reactions.map((r) => [r.ts, r.name]), [[reply.ts, 'white_check_mark'], [reply.ts, 'large_purple_circle']]);
   assert.deepEqual(p.connector.calls.at(-1).sends, []);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a call that can't read what was posted posts nothing twice, and one that can't tell our posts from others hears nothing and moves no mark", async () => {
+  const p = poller();
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }] }] });
+  setPRs({ 'o/r#1': pr() });
+  await p.poll.run();
+  await p.tick();
+  assert.equal(p.world.messages.length, 2);
+  await unreadable(path.join(site, 'data', 'pr-slack.json'), async () => {
+    const { failed } = await p.tick();
+    assert.match(failed.join('\n'), /orch: pr-slack\.json can't be read/);
+    assert.deepEqual(p.connector.calls.at(-1).sends, []);
+  });
+  await p.tick();
+  assert.equal(p.world.messages.length, 2, 'the digest and its link went once');
+
+  p.connector.say({ channel: 'D1', user: 'U1', name: 'Ann', text: '@kickflip is the limit per key?', thread_ts: p.world.messages[0].ts });
+  const questions = () => eventLog(site).filter((e) => e.kind === 'slack-question').length;
+  const since = read(kf('slack-intake.json')).since;
+  await unreadable(kf('our-posts.json'), async () => {
+    assert.match((await p.tick()).failed.join('\n'), /our-posts\.json can't be read, so which posts are ours isn't known/);
+  });
+  assert.deepEqual([questions(), read(kf('slack-intake.json')).since], [0, since]);
+  await p.tick();
+  assert.equal(questions(), 1);
+});
+
+test("slack link queues nothing while a file that may hold the PR's card can't be read", async () => {
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }], risk: 'high' }] });
+  setPRs({ 'o/r#1': pr() });
+  const link = () => slackLink(site, 'o/r#1', 'Ann', { now: new Date(START) });
+  await unreadable(waveFile, () => assert.rejects(link(), /wave\.json can't be read, so nothing was queued: EACCES/));
+  assert.deepEqual(await queuedSlack(), []);
+  await link();
+  assert.equal((await queuedSlack()).length, 1);
 });
 
 test("a reviewer's message in the day thread wakes the board with its words; slack thread shows them and slack answer queues the reply the hub posts", async () => {

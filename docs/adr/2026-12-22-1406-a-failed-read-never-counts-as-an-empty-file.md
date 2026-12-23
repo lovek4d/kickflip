@@ -18,6 +18,24 @@ An edit started from an empty object whenever its read failed, whatever the reas
 
 The start-up passes no longer share one read of the archive. One pass was left that used it, and a copy read before the lock is what this decision rules out.
 
+## Which read to use
+
+Added 2026-12-23 (lovek4d/kickflip#1896). Edits were safe, but other work still read a file leniently and then wrote somewhere else from the empty answer: an ask filed twice, a second launch, a lost read mark, comments passed over. Giving each such reader a strict twin would have needed one for every reader beneath it. Instead the caller says what it is doing, and every reader beneath it follows (`shared/sure-read.mjs`).
+
+- **To draw, read as ever.** `readJSON`, `readLog`, `namesIn` and the hub's readers give their fallback, so a page still draws with one file unreadable.
+- **To write, send, launch or close from what was read, run the work in `sureRead(so, fn)`.** Any read in it that fails, however deep, throws "\<file> can't be read, so \<so>". `so` is what then isn't known or done. The work stops, says why, and its next pass tries again.
+- **Under a lock nothing is needed.** `withFileLock` runs its work in `sureRead`, since what is read under a lock is read to be changed.
+- **What a board's tasks hold comes from `heldTasks`** (`board/held-tasks.mjs`): every item file and the Done archive, whole or refused. A new task's number and the tickets that tasks name both read it.
+- **A check of the board server is a `boardPass`** (`board/board-pass.mjs`), and reads the built board from `wholeBoard`. The pages' shared build keeps note of a file it couldn't read, and `wholeBoard` refuses that build.
+- **A hub pass reads its own record with `readState`** and goes through the boards with `eachBoard`, so one board's unreadable file is reported and the other boards go on.
+- **A reader with a fallback calls `failedRead` before it gives it.** One that doesn't is lenient everywhere, whatever its caller asked for.
+
+"No such file" stays an answer, and a file that was read but doesn't parse is still started over with its bytes kept.
+
+What a write sets going (the server's checks after a change) runs outside the `sureRead` of the work that wrote.
+
+The cost is that work stops more widely than it must: an unreadable file on any board holds the whole GitHub check, since a board read without its tasks looks like one whose PRs are gone, and holds each close of a ticket that board might share.
+
 ## Left open
 
 `replaceJSON` can't tell that its value came from a read that failed and then worked a moment later. The hidden asks, read marks and archived tags were still saved that way; they are edits since [an edit that changes nothing saves nothing](2026-12-22-1416-an-edit-that-changes-nothing-saves-nothing.md).

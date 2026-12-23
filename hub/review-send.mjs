@@ -10,7 +10,7 @@
 // digest's reply for a PR is its link to a reviewer it hasn't gone to. Each posted link and reply is reacted to with its
 // PR's state once; the connector can't remove a reaction or edit a message, so neither is ever sent. A failed send stays
 // owed and goes again next call. The same call hears the day threads (hearReviews).
-import { appendEvent, listBoards } from './boards.mjs';
+import { appendEvent, eachBoard, listBoards } from './boards.mjs';
 import { prEmojis, readSlack } from './slack.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { reviewDue, postLink, recordReaction, digestSends, recordDigestPost, dayThread, heardThreads, markHeard } from '../board/slack-store.mjs';
@@ -57,24 +57,22 @@ async function boardSends(board, now) {
 export async function reviewSends({ boards = listBoards(), now = new Date() } = {}) {
   const sends = [];
   const failed = [];
-  for (const board of boards) {
-    try { sends.push(...await boardSends(board, now)); } catch (e) { failed.push(`${board.route}: ${e.message}`); }
-  }
+  await eachBoard(boards, failed, async (board) => { sends.push(...await boardSends(board, now)); });
   return { sends, failed };
 }
 
 // docs/adr/2026-11-12-0000-reviewers-ask-the-board-in-the-day-thread.md
 // The day threads the call reads: [{channel, thread_ts, after}], after the newest message heard. → {reads, hears:
-// [{board, thread}]}
-export async function hearReads({ boards = listBoards(), now = new Date() } = {}) {
+// [{board, thread}]}, failed taking each board whose threads can't be read
+export async function hearReads({ boards = listBoards(), now = new Date(), failed = [] } = {}) {
   const reads = [];
   const hears = [];
-  for (const board of boards) {
+  await eachBoard(boards, failed, async (board) => {
     for (const thread of await heardThreads(board.dir, now)) {
       hears.push({ board, thread });
       reads.push({ channel: thread.channel, thread_ts: thread.ts, after: thread.heard || thread.ts });
     }
-  }
+  });
   return { reads, hears };
 }
 

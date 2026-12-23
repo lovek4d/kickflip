@@ -344,7 +344,9 @@ import { fromHost } from './on-host.mjs';
 import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
 import { refuse } from '../hub/front-door.mjs';
 import { readSync, writeSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
-import { createSharedBuild, watcherStamp } from './shared-build.mjs';
+import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
+import { boardPass } from './board-pass.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { archOf, readReviews, repoName, startReview } from './arch-review.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -519,12 +521,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Whether the board holds a send under its sendId, of any kind: an event carrying it (each answer of a questions
   // sheet's set carries the set's), or a line in key's thread (a bare tap's staged or command line carries it).
   // → {id}, the recorded event's id or null for a thread line, or null when it holds nothing under it.
-  async function recordedSend(sendId, key) {
+  const UNSURE = "whether this was already sent isn't known and nothing was recorded";
+  const recordedSend = (sendId, key) => sureRead(UNSURE, async () => {
     if (!sendId) return null;
     const event = (await readEvents(here)).find((e) => e.data?.sendId === sendId);
     if (event) return { id: event.id };
     return key && (await readThreadLog(threadFile(key))).some((m) => m.sendId === sendId) ? { id: null } : null;
-  }
+  });
   // Hidden events leave every list a page reads (snapshot.mjs shownEvents).
   const shownEvents = () => readShownEvents(here);
 
@@ -656,7 +659,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   let dataVersion = 0;
   const rebuilds = createRebuildStats();
   const buildShared = createSharedBuild({
-    build: async (parts) => { const s = await snapshot(parts[1]); return { ...buildBoard(s), cardNotes: await cardNotesOf(s.files) }; },
+    build: (parts) => notedBuild(async () => { const s = await snapshot(parts[1]); return { ...buildBoard(s), cardNotes: await cardNotesOf(s.files) }; }),
     started: (before, parts, built) => rebuilds.time(built, before, parts),
   });
   // The build carries cardNotes, each card's notes by key (null for none), which the board's sync carries beside it
@@ -673,25 +676,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'topic'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
     return buildShared(JSON.stringify(parts), parts);
   }
+  // sharedBoard for a check that writes, sends or launches from it: refused while a file of it can't be read.
+  const wholeBoard = async () => wholeBuild(await sharedBoard());
 
   // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
   // Raises each prototype request left waiting PROTOTYPE_WAIT with no prototype agent running to the session, once per
   // request: the event log says which went out.
-  let checkingPrototypes = false;
-  async function checkPrototypeWaits() {
-    if (checkingPrototypes) return;
-    checkingPrototypes = true;
-    try {
-      const log = await readEvents(here);
-      for (const wait of overduePrototypes(await sharedBoard(), log, now().getTime())) {
-        await appendEvent('prototype-overdue', wait);
-      }
-    } catch (err) {
-      console.error('Prototype check failed:', err.message);
-    } finally {
-      checkingPrototypes = false;
-    }
-  }
+  const checkPrototypeWaits = boardPass('Prototype check', async () => {
+    const log = await readEvents(here);
+    for (const wait of overduePrototypes(await wholeBoard(), log, now().getTime())) await appendEvent('prototype-overdue', wait);
+  });
 
   // The Block sheet's chips by length, so the board's version doesn't change with the clock; the page words when each ends
   // (ui-cards.js holdPicker).
@@ -1162,7 +1156,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           // distinct send of the page's, which its sendId already guards, so it is not compared.
           if (kind === 'item-message' || kind === 'ask') {
             const text = String(body.text || '');
-            const repeat = text.trim() && !body.sendId && (await readEvents(here)).reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
+            const repeat = text.trim() && !body.sendId && (await sureRead(UNSURE, () => readEvents(here))).reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
               && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || ''));
             if (repeat) return json(res, 200, { id: repeat.id, board: await answerBoard(req, since) });
           }
@@ -1382,7 +1376,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const { marks } = await readBody(req);
         const valid = marks && typeof marks === 'object' && !Array.isArray(marks) && Object.values(marks).every((t) => typeof t === 'string' && !Number.isNaN(Date.parse(t)));
         if (!valid) return json(res, 400, { error: 'Send {marks: {card key: ISO time}}.' });
-        await markRead(here, (await sharedBoard()).items.map((i) => i.key), marks);
+        await markRead(here, (await wholeBoard()).items.map((i) => i.key), marks);
         return json(res, 200, { ok: true });
       }
       if (p === '/api/drafts' && req.method === 'POST') {
@@ -1433,39 +1427,26 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: each minute the board's schedules that are
   // due fire (schedules.mjs fireSchedules), none while the board is paused (a usage pause, Pause board or Pause hub), so
   // the fires a pause held come as one when it lifts.
-  let checkingSchedules = false;
-  async function checkSchedules() {
-    if (checkingSchedules || readUsageGate({ dir: here }).state === 'paused') return;
-    checkingSchedules = true;
-    try {
-      const { lines } = await fireSchedules(here, (await sharedBoard()).items, now());
-      for (const line of lines) logCall({ call: 'schedule', result: line });
-    } finally { checkingSchedules = false; }
-  }
+  const checkSchedules = boardPass('Schedule check', async () => {
+    if (readUsageGate({ dir: here }).state === 'paused') return;
+    const { lines } = await fireSchedules(here, (await wholeBoard()).items, now());
+    for (const line of lines) logCall({ call: 'schedule', result: line });
+  });
 
   // docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
-  let checkingPickUps = false;
-  async function checkPickUps() {
-    if (checkingPickUps) return;
-    checkingPickUps = true;
-    try {
-      const at = now().getTime();
-      const due = (await sharedBoard()).items.flatMap((it) => (it.lane === 'done' ? [] : [it.ownerBlock?.until, it.blockedUntilAt])
-        .filter((until) => until && Date.parse(until) <= at).map((until) => ({ key: it.key, until })));
-      // The resumed item file stops a second pick-up; the event log covers a restart between the event and that write.
-      const sent = due.length ? await readEvents(here) : [];
-      for (const { key, until } of due) {
-        await pickUp(here, key, until, { announce: !sent.some((e) => e.kind === 'card-unblocked' && e.data?.key === key && e.data?.until === until) });
-        if (await copy()) continue;
-        heldIf(await runs.resume(here, key, runIo));
-        logCall({ call: 'pick-up', key, result: 'resumed', reason: 'Its block ended.', inputs: { until } });
-      }
-    } catch (err) {
-      console.error('Pick-up check failed:', err.message);
-    } finally {
-      checkingPickUps = false;
+  const checkPickUps = boardPass('Pick-up check', async () => {
+    const at = now().getTime();
+    const due = (await wholeBoard()).items.flatMap((it) => (it.lane === 'done' ? [] : [it.ownerBlock?.until, it.blockedUntilAt])
+      .filter((until) => until && Date.parse(until) <= at).map((until) => ({ key: it.key, until })));
+    // The resumed item file stops a second pick-up; the event log covers a restart between the event and that write.
+    const sent = due.length ? await readEvents(here) : [];
+    for (const { key, until } of due) {
+      await pickUp(here, key, until, { announce: !sent.some((e) => e.kind === 'card-unblocked' && e.data?.key === key && e.data?.until === until) });
+      if (await copy()) continue;
+      heldIf(await runs.resume(here, key, runIo));
+      logCall({ call: 'pick-up', key, result: 'resumed', reason: 'Its block ended.', inputs: { until } });
     }
-  }
+  });
 
   // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
   // The Auto jobs, run on every board change and once at start: the lands, rebase runs and resumes on cards already
@@ -1479,9 +1460,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
   const cap = (gate) => boardCap({ home, site: here, gate });
-  let checkingAuto = null;
   let stopping = false;
-  let autoAgain = false;
   let heldByPause = false;
   // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
   // board's data signals: the minute's check runs it.
@@ -1491,23 +1470,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md). Setting a pause marks it at once, so a
   // lift that follows before any check ran still wakes the session.
   let boardPaused = false;
-  function checkAuto() {
-    if (checkingAuto) { autoAgain = true; return checkingAuto; }
-    checkingAuto = (async () => {
-      do {
-        autoAgain = false;
-        try { await runAuto(); } catch (err) { console.error('Auto check failed:', err.message); }
-      } while (autoAgain);
-    })().finally(() => { checkingAuto = null; });
-    return checkingAuto;
-  }
+  const checkAuto = boardPass('Auto check', runAuto);
   async function runAuto() {
     if (stopping || await copy()) return;
     // Before the board is read, so a gone planner's line lands now and the card's next brief launches in this pass.
     await runs.closeGone(here, runIo);
     for (const key of Object.keys(await loggedOutCards(await liveFiles(here), home))) await noteLoggedOut(here, key);
     const log = await readEvents(here);
-    const { items, reviews } = await sharedBoard();
+    const { items, reviews } = await wholeBoard();
     const hold = await triageHold(log);
     const gate = readUsageGate({ dir: here });
     const hubCap = tasksInProgressCap(gate, readTasksInProgress(home));
@@ -1561,6 +1531,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md: the server's context for runs.mjs, whose
   // launches go through launch, log to the board's audit log, and drop the cached board when they write a card's files.
   const runIo = { launch, startLand, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping: () => stopping };
+  // The relaunches (runs.mjs revive), each step stopped by a file it can't read, since a run that file holds may be going.
+  const relaunch = (items, options) => sureRead('nothing was relaunched', () => runs.revive(here, items, runIo, options));
   // A pass that found the board's launches held marks the board held, so the minute check brings in the next pass once
   // it lifts.
   const heldIf = (pass) => { if (pass.held) heldByPause = true; };
@@ -1576,7 +1548,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const opts = { usageHeld: (kind) => pausesRunning(gate, kind) };
     const work = pauseWork(items, opts);
     // docs/adr/2026-11-10-1400-the-auto-pass-re-reads-a-pause-before-dropping-it.md
-    if (work.drop.length) { dataVersion++; work.drop = confirmedDrops(work.drop, (await sharedBoard()).items, opts); }
+    if (work.drop.length) { dataVersion++; work.drop = confirmedDrops(work.drop, (await wholeBoard()).items, opts); }
     for (const key of work.ask) {
       if (await requestPause(here, key, { cause: 'usage', words: pausedWords(gate) })) logCall({ call: 'pause', key, result: 'asked', reason: pauseReasonFor(gate, 'claude'), inputs: { gate } });
     }
@@ -1648,18 +1620,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
   // Each check keeps the tasks' owner waits, then pushes their bells and reminders. One asked for during another
   // runs after it.
-  let checkingActions = null;
-  let actionsAgain = false;
-  function checkActions() {
-    if (checkingActions) { actionsAgain = true; return checkingActions; }
-    checkingActions = (async () => {
-      do {
-        actionsAgain = false;
-        try { await pushActions(); } catch (err) { console.error('Action push check failed:', err.message); }
-      } while (actionsAgain);
-    })().finally(() => { checkingActions = null; });
-    return checkingActions;
-  }
+  const checkActions = boardPass('Action push check', async () => {
+    const built = await wholeBoard();
+    await keepOwnerWaits(here, built.items, now());
+    await pushReminders(built.items, ownerActions(built));
+  });
   // Each reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and actions:
   // done in Done, needs-you when an action is its own. Each is cleared first (cards.mjs endReminder), so
   // it fires once, then pushed under its task's tag, needs-you as its action reads, done unseen, unless its bell just
@@ -1699,11 +1664,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await replaceJSON(file, step.seen, { told: false });
     return new Set(step.pushes.filter((p) => ['done', 'question', 'action'].includes(p.stage)).map((p) => p.key));
   }
-  async function pushActions() {
-    const built = await sharedBoard();
-    await keepOwnerWaits(here, built.items, now());
-    await pushReminders(built.items, ownerActions(built));
-  }
 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
@@ -1717,18 +1677,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // too: the waits that joined picked up, and each that left, with when it was picked up and cleared, for
   // board.mjs waits history. Each owner's-last-word wait that ends appends a line to
   // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one per local day (shared/retention.mjs). Checked on every board change and each minute; one asked for while one runs follows it.
-  let checkingWaits = null;
-  let waitsAgain = false;
-  function checkWaits() {
-    if (checkingWaits) { waitsAgain = true; return checkingWaits; }
-    checkingWaits = (async () => {
-      do {
-        waitsAgain = false;
-        try { await stepWaits(); } catch (err) { console.error('Orchestrator wait check failed:', err.message); }
-      } while (waitsAgain);
-    })().finally(() => { checkingWaits = null; });
-    return checkingWaits;
-  }
+  const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
     const file = path.join(data, 'orchestrator-waits.json');
     const stored = await readJSON(file, null);
@@ -1739,7 +1688,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: each question another board
     // asked, last.
     const questions = boardAskWaits(log, working);
-    const built = await sharedBoard();
+    const built = await wholeBoard();
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage; one with a from goes with the outside messages.
     const unhandled = eventWaits(log, { items: built.items, incoming: await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
@@ -1775,39 +1724,22 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Each card the build places in a lane other than its stored one moves there (domain.mjs movesOf, cards.mjs moveCard),
   // with a thread line saying why, and each whose phase in its lane changed takes it quietly, as the server starts and after each board change. A settle asked for while one runs
   // runs again after it.
-  let settling = null;
-  let settleAgain = false;
-  function settleLanes() {
-    if (settling) { settleAgain = true; return settling; }
-    settling = (async () => {
-      do {
-        settleAgain = false;
-        try {
-          const moves = movesOf(await sharedBoard());
-          for (const m of moves) await moveCard(here, m.key, m.to, m.why, m.phase, m.from);
-          if (moves.length) dataVersion++;
-        } catch (err) { console.error('Lane settle failed:', err.message); }
-      } while (settleAgain);
-    })().finally(() => { settling = null; });
-    return settling;
-  }
+  const settleLanes = boardPass('Lane settle', async () => {
+    const moves = movesOf(await wholeBoard());
+    for (const m of moves) await moveCard(here, m.key, m.to, m.why, m.phase, m.from);
+    if (moves.length) dataVersion++;
+  });
 
   // docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md
   // The Done cards past the newest DONE_KEPT move to the archive with their resolved questions (domain.mjs archivedOf,
   // cards.mjs archiveCards), as the server starts and after each board change, each with when it closed and its PRs as last read. A check asked
   // for while one runs runs again after it.
-  let archiving = null;
-  let archiveAgain = false;
-  function checkArchive() {
-    if (archiving) { archiveAgain = true; return archiving; }
-    archiving = (async () => {
-      do {
-        archiveAgain = false;
-        try { await archiveDone(); } catch (err) { console.error('Done archive failed:', err.message); }
-      } while (archiveAgain);
-    })().finally(() => { archiving = null; });
-    return archiving;
-  }
+  const checkArchive = boardPass('Done archive', async () => {
+    if (!archivedOf(await wholeBoard()).length) return;
+    const picks = archivedOf(await board());
+    const moved = picks.length ? await archiveCards(here, picks.map((c) => ({ key: c.key, closed_at: c.sortAt, prs: c.prs }))) : [];
+    if (moved.length) console.log(`Done archive: ${moved.length} card${moved.length === 1 ? '' : 's'} moved`);
+  });
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md,
   // docs/adr/2026-11-09-2000-old-asks-migrate-into-cards-and-the-ask-only-records-retire.md
   // Each ask with no card, one another board or the hub wrote, or one from before every ask was a card, is filed as its
@@ -1822,23 +1754,17 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Each card new to the board is read up to now, and a card gone from it loses its mark (cards.mjs markRead), as the
   // server starts and after each board change.
   async function markNewCards() {
-    try { await markRead(here, (await sharedBoard()).items.map((i) => i.key)); } catch (err) { console.error('Read marks failed:', err.message); }
+    try { await markRead(here, (await wholeBoard()).items.map((i) => i.key)); } catch (err) { console.error('Read marks failed:', err.message); }
   }
   // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a reply's draft goes with its card and a question's with
   // its question once resolved, after each board change.
   async function dropGoneDrafts() {
     try {
-      const board = await sharedBoard();
+      const board = await wholeBoard();
       const cards = new Set(board.items.map((i) => i.key));
       const open = new Set(board.owner.filter((q) => q.state !== 'resolved').map((q) => q.id));
       await pruneDrafts(here, (id) => (id.startsWith('item:') ? cards.has(id.slice('item:'.length)) : !id.startsWith('q:') || open.has(id.slice('q:'.length))));
     } catch (err) { console.error('Drafts failed:', err.message); }
-  }
-  async function archiveDone() {
-    if (!archivedOf(await sharedBoard()).length) return;
-    const picks = archivedOf(await board());
-    const moved = picks.length ? await archiveCards(here, picks.map((c) => ({ key: c.key, closed_at: c.sortAt, prs: c.prs }))) : [];
-    if (moved.length) console.log(`Done archive: ${moved.length} card${moved.length === 1 ? '' : 's'} moved`);
   }
 
   // The server holds its port before any startup side effect: a process that loses the port to another one on the
@@ -1857,7 +1783,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
   await runMigrations('board', { site: here });
-  if (!(await copy())) await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true });
+  if (!(await copy())) await relaunch(async () => (await wholeBoard()).items, { boot: true });
   await fileNewAsks({ starting: true });
   await settleLanes();
   await checkArchive();
@@ -1884,17 +1810,17 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     dataVersion++;
     track(signalMissedWrites());
     track(checkPrototypeWaits());
-    track(copy().then((copied) => copied || runs.revive(here, async () => buildBoard(await readSnapshot(here, await outsideData(), { items: true })).items, runIo)));
+    track(copy().then((copied) => copied || relaunch(async () => buildBoard(await readSnapshot(here, await outsideData(), { items: true })).items)));
     track(checkMerges());
     track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
     track(checkPickUps());
-    track(checkSchedules().catch((err) => console.error('Schedule check failed:', err.message)));
+    track(checkSchedules());
     // A pause standing, or a usage pause or Pause board or hub starting, runs the pause pass (checkPauses).
     const gate = readUsageGate({ dir: here });
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
     if (launchDue || (heldByPause && !heldFor(gate, 'claude')) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
       || turnDue({ home, site: here, cap: tasksInProgressCap(gate, readTasksInProgress(home)) })) track(checkAuto());
-    else track(triageDue().then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
+    else track(sureRead("whether the triage went out isn't known", triageDue).then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
     track(checkActions());
     track(checkWaits());
   }
