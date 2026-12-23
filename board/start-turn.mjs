@@ -36,7 +36,7 @@ export async function unlessEnded(site, key, marked, make) {
   const { undo, ...tree } = await make();
   const now = await shownCard(site, key);
   const { item } = await loadItem(site, key);
-  const closed = now.finished && !before.finished;
+  const closed = now.lane === 'done' && before.lane !== 'done';
   const blocked = !closed && !blockWordsOf(before) && blockWordsOf(now);
   const moved = closed || (marked && item.lane === 'todo' && was.lane !== 'todo');
   const ended = closed ? 'closed' : blocked ? `blocked ${blocked}` : moved ? 'moved back to Todo' : null;

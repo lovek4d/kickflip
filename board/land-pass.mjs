@@ -69,7 +69,8 @@ export async function launchLanders(site, items, stopped, io, pass) {
   for (const key of gone) if (status[key] !== 'landing' && !waiting.some((c) => c.key === key)) await saveRun(site, LANDERS, key, storedOf(sent[key]), null);
   const gate = readUsageGate({ dir: site });
   const cards = new Map(items.map((i) => [i.key, i]));
-  const due = waiting.filter((c) => cards.has(c.key) && !cards.get(c.key).finished);
+  // The owner's Done closes a task as drawn before it is stored; a reopened one is open.
+  const due = waiting.filter((c) => cards.has(c.key) && cards.get(c.key).lane !== 'done');
   const bump = bumpIn(items);
   if (items.some((i) => ['checking', 'landing'].includes(i.land?.state))) pass.refused = true;
   for (const { key } of bumpedFirst(due, (d) => bump(d.key))) {

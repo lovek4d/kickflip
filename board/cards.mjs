@@ -47,7 +47,7 @@ import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, 
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
-import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady } from './blockers.mjs';
+import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
@@ -671,8 +671,8 @@ export async function shownCard(site, key) {
   await loadItem(site, key);
   return (await builtCards(site)).get(key);
 }
-// The keys of the open cards the board draws: unfinished (domain.mjs workItem's finished).
-export const openKeys = async (site) => new Set([...(await builtCards(site)).values()].filter((c) => !c.finished).map((c) => c.key));
+// The keys of the open cards the board draws: those not in Done, a reopened one included.
+export const openKeys = async (site) => new Set([...(await builtCards(site)).values()].filter((c) => c.lane !== 'done').map((c) => c.key));
 // Whether the card has left Todo: it is stored in another lane. A command writing the card's stored lane reads it; a
 // guard on the lane reads shownCard.
 export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
@@ -697,7 +697,7 @@ export const blockerNames = (card) => [...card.blockedBy.map((d) => d.ref), ...(
 // → the keys of the open cards waiting on key that nothing blocks now: no dep they wait on, no condition and no owner's block.
 async function unblockedBy(site, key) {
   return [...(await builtCards(site)).values()]
-    .filter((c) => !c.finished && !c.blocked && c.blockers.some((d) => d.key === key)).map((c) => c.key);
+    .filter((c) => c.lane !== 'done' && !c.blocked && c.blockers.some((d) => d.key === key)).map((c) => c.key);
 }
 
 // docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md: splitInto for card key, closing as a split: a comma
@@ -739,21 +739,6 @@ export async function blockEnded(site, key, ts, { closedBy = null, until } = {})
     if (until) item.unblock_timed = true; else delete item.unblock_timed;
   });
   await appendEvent({ dir: site }, 'card-unblocked', { key, ...(until ? { until } : {}) });
-}
-
-export async function checkNextDeps(site, key, item, next) {
-  const mentions = new Set(next.match(/#?[\w-]+(?:\.[\w-]+)*(?:\/[\w-]+(?:\.[\w-]+)*)*/g) || []);
-  const deps = new Set(depCards(parseKey(key).file, item.deps));
-  const open = await openKeys(site);
-  for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
-    for (const other of itemFile?.items || []) {
-      const otherKey = `${source.slug}/${other.id}`;
-      if (otherKey === key || deps.has(otherKey) || !open.has(otherKey)) continue;
-      const names = [other.id, refOf(itemFile, other), other.ticket].filter(Boolean).flatMap((id) => [id, `${source.slug}/${id}`]);
-      if (names.some((name) => mentions.has(name))) fail(`--next names unfinished task ${otherKey}; add it with --blocked-by`);
-    }
-  }
 }
 
 // A status line's inputs naming prs, a card's stored PRs: each its ref (prRefOf), and many when there are several.
@@ -888,7 +873,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const blocking = (deps !== undefined || blockedUntil) && !done;
   // The card as drawn after this write, for what a block or its end does.
   const after = touchesBlock ? await shownCard(site, key) : null;
-  const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';
+  const blocked = blocking && inProgress(item, records, after.lane === 'done') ? blockWordsOf(after) : '';
   await writeReply();
   await announceBlockers(site, key, changed, { by });
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(tickets, item.ticket, repo));
@@ -1398,7 +1383,7 @@ export async function endOutsideDep(site, key, name, how) {
   });
   if (!recorded) return false;
   const now = await shownCard(site, key);
-  if (was.blocked && !now.blocked && !now.finished) {
+  if (was.blocked && !now.blocked && now.lane !== 'done') {
     const dep = parseDep(name, parseKey(key).file);
     // A PR it waited on is named by its ref; another board's task by its route and key.
     const card = dep.kind === 'pr' && dep.repo ? prRefOf(dep, null) : name;
@@ -1637,7 +1622,7 @@ export async function tapMerge(site, key) {
   const card = await shownCard(site, key);
   const blocked = blockWordsOf(card);
   return editItem(site, key, (item) => {
-    if (!item.merge_ready || card.finished) fail(`${key} isn't waiting for its Merge`);
+    if (!item.merge_ready || card.lane === 'done') fail(`${key} isn't waiting for its Merge`);
     if (blocked) fail(`${key} is blocked ${blocked}, so its Merge waits until nothing blocks it`);
     item.merge_ready.tapped = new Date().toISOString();
     return item.merge_ready;

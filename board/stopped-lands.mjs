@@ -16,7 +16,7 @@ import { hasOpenRecord, openRuns, relaunchLander, stopHeldMerge } from './runs.m
 export async function closeStoppedLands(site, items, io) {
   let stopped = 0;
   for (const item of items) {
-    if (item.finished) continue;
+    if (item.lane === 'done') continue;
     if (item.land?.state === 'landing') await settledLand(site, item.key);
     if (item.builder?.phase !== 'landing') continue;
     const marker = takeStoppedLand(await cardName(site, item.key));

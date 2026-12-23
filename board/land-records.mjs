@@ -46,8 +46,8 @@ function landLeftAt(item, agents) {
 
 // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: a card In Progress is one started with
 // none of a PR, a pushed branch or a held Merge, which keep it In Review: a build runs on it, or its build handed back.
-// finished is the built card's.
-export const inProgress = (item, records, finished) => !hasPR(item) && !item.pushed && !item.merge_ready && !finished
+// done is whether the built card is in Done.
+export const inProgress = (item, records, done) => !hasPR(item) && !item.pushed && !item.merge_ready && !done
   && (Boolean(handedBackAt(records)) || records.some((r) => r?.started && !r.done && builds(r)));
 
 // [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)

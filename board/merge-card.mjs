@@ -2,7 +2,7 @@
 // owner's Merge tap tapPRMerge, whose merge the board server (server.mjs) runs after it answers.
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, subjectFault, withTicket } from './commit-message.mjs';
-import { blockWordsOf } from './domain.mjs';
+import { blockWordsOf, PR_STATE } from './domain.mjs';
 import { mergeAnywayOf, mergeBlockers } from './merge-wait.mjs';
 import { fetchPR, reportOf } from '../hub/pr-report.mjs';
 import { allLanded, cardPRs, hasPR, prNames } from '../shared/card-prs.mjs';
@@ -37,7 +37,9 @@ async function checkMergeable(site, key, tapped) {
   const { itemFile, item } = await loadItem(site, key);
   if (!hasPR(item)) fail(`${key} has no PR`);
   const card = await shownCard(site, key);
-  if (card.finished) fail(`${key} is done`);
+  if (card.lane === 'done') fail(`${key} is done`);
+  // A reopened task's merged PRs are an earlier round's, and a merge of them alone would close it.
+  if (card.reopened && card.prs.every((p) => p.status === PR_STATE.merged)) fail(`${key} has no open PR`);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: auto-merge's refusal too.
   const blocked = blockWordsOf(card);
   if (blocked) {

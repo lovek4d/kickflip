@@ -66,6 +66,7 @@ import { inStartTurn, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
+import { checkNextDeps } from './blockers.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
@@ -83,7 +84,7 @@ import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
-import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { refuseUnready } from './ready-gate.mjs';
@@ -1268,7 +1269,7 @@ export async function isBumped(site, key) {
 }
 // The orchestrator's bump of a card, the event the owner's Bump sends.
 export async function bumpCard(site, key) {
-  if ((await shownCard(site, key)).finished) fail(`${await cardName(site, key)} is done; there is nothing to bump`);
+  if ((await shownCard(site, key)).lane === 'done') fail(`${await cardName(site, key)} is done; there is nothing to bump`);
   await appendEvent({ dir: site }, 'card-bump', { key });
 }
 
@@ -1564,14 +1565,12 @@ export async function recordSummary(site, key, summary, { agent = 'main', next }
   await editRecord(file, (now) => { now.summary = words; });
 }
 
-// Whether builder done finishes the card is builder-done.mjs finishesCard's.
-
 // What `builder verified` does next: null when the card is closed; {held: why} when it isn't a handed-back build whose
 // every call is now verified (handed back and not done, no builder open, its main build's worktree still there); else
 // {waits: [question id]} while the card's questions are open, or {} when verifying finishes it.
 export async function verifiedFinish(site, key) {
   const { source, item } = await loadItem(site, key);
-  if ((await shownCard(site, key)).finished) return null;
+  if ((await shownCard(site, key)).lane === 'done') return null;
   const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).filter(Boolean);
   if (!handedBackAt(records)) return { held: "the build hasn't handed back; run builder done first" };
   if (records.some((r) => unverifiedCalls(r).length)) return { held: 'a builder record still has unverified judgment calls' };

@@ -2,13 +2,13 @@
 // The one writer of a card's deps, its Blocked by (setDeps), and the one writer of the lines a change of them leaves
 // (announceBlockers): item set --blocked-by, the owner's pick, item add, a split's close and a New card dropped
 // (rewireWaiters) all come through here, and board/blocker-lines.test.mjs fails any other write to item.deps.
-import { COMMANDS } from './domain.mjs';
+import { COMMANDS, refOf } from './domain.mjs';
 import { outside } from './deps.mjs';
-import { BoardError } from './checks.mjs';
+import { BoardError, fail } from './checks.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { editItem } from './edit-item.mjs';
 import { builtCards } from './snapshot.mjs';
-import { appendCommand, appendStatus, blockEnded, cardName, depKey, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
+import { appendCommand, appendStatus, blockEnded, cardName, depCards, depKey, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
 
 // docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
 // → a "related ready: <key>" line for each open Todo task, ready or staged, that key relates to, blocks or was blocked
@@ -108,10 +108,27 @@ export async function rewireWaiters(site, gone, into) {
       });
       await announceBlockers(site, key, change, { except: [gone] });
       const now = await shownCard(site, key);
-      if (was && !now.blocked && !now.finished) {
+      if (was && !now.blocked && now.lane !== 'done') {
         const { line } = await appendStatus(site, key, 'unblocked', { lifted: 'no task blocks it now' });
         await blockEnded(site, key, line.ts);
       }
+    }
+  }
+}
+
+// Refuses a Next that names an unfinished task the card doesn't wait on. A reopened task holds no waiter (domain.mjs
+// finished), so a Next may name it.
+export async function checkNextDeps(site, key, item, next) {
+  const mentions = new Set(next.match(/#?[\w-]+(?:\.[\w-]+)*(?:\/[\w-]+(?:\.[\w-]+)*)*/g) || []);
+  const deps = new Set(depCards(parseKey(key).file, item.deps));
+  const open = new Set([...(await builtCards(site)).values()].filter((c) => !c.finished).map((c) => c.key));
+  for (const source of await itemSources(site)) {
+    const itemFile = await readJSON(source.file, null);
+    for (const other of itemFile?.items || []) {
+      const otherKey = `${source.slug}/${other.id}`;
+      if (otherKey === key || deps.has(otherKey) || !open.has(otherKey)) continue;
+      const names = [other.id, refOf(itemFile, other), other.ticket].filter(Boolean).flatMap((id) => [id, `${source.slug}/${id}`]);
+      if (names.some((name) => mentions.has(name))) fail(`--next names unfinished task ${otherKey}; add it with --blocked-by`);
     }
   }
 }
