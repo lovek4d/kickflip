@@ -447,22 +447,29 @@ test('question add refuses an option labelled only by codes with no detail, and 
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'codes.json'))).code, 0);
 });
 
-test("question add refuses a question whose context names the card's visual or prototype with no url, and takes one that links it", async () => {
-  await recordPrototype('look', ['A:Keep'], true);
+test("on a task with a visual or prototype, question add takes a question only with a url or no_page, whatever its words", async () => {
   const add = async (q) => { write(path.join(home, 'v.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'v.json')); };
   const on = (id, extra = {}) => question(id, { topic: 'item:w/A1', ...extra });
-  assert.equal((await add(on('v0', { context: 'The visual shows four fixes.' }))).code, 0);
-  const visual = { ts: new Date().toISOString(), who: 'claude', kind: 'visual', text: 'Four fixes', link: 'visuals/A1/four-fixes.html' };
+  const words = 'The visual and the prototype show four fixes.';
+  // A task with no page needs neither.
+  assert.equal((await add(on('v0', { context: words }))).code, 0);
+  // Placed before the prototype recorded below, which is then the newer page.
+  const visual = { ts: '2026-10-23T10:00:00Z', who: 'claude', kind: 'visual', text: 'Four fixes', link: 'visuals/A1/four-fixes.html' };
   fs.mkdirSync(path.dirname(site('orch', 'data', 'threads', 'w__A1.jsonl')), { recursive: true });
   fs.appendFileSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), JSON.stringify(visual) + '\n');
-  const refused = await add(on('v1', { context: 'The visual shows four fixes.' }));
+  const refused = await add(on('v1', { context: 'Four fixes are left.' }));
   assert.equal(refused.code, 1);
-  assert.match(refused.err, /question v1 names the card's visual in its context but has no url; set url to visuals\/A1\/four-fixes\.html/);
-  assert.equal((await add(on('v2', { context: 'See four-fixes.html.' }))).code, 1);
+  assert.match(refused.err, /question v1 has no url and its task has a page: set url to visuals\/A1\/four-fixes\.html so the sheet links it, or, if it isn't about that page, add "no_page": true/);
+  assert.equal((await add(on('v2'))).code, 1);
+  assert.equal((await add(on('v3', { no_page: false }))).code, 1);
+  assert.match((await add(on('v4', { no_page: 'yes' }))).err, /question v4\.no_page must be true or false/);
+  assert.equal((await add(on('v5', { context: words, no_page: true }))).code, 0);
   fs.mkdirSync(site('orch', 'public', 'visuals', 'A1'), { recursive: true });
   fs.writeFileSync(site('orch', 'public', 'visuals', 'A1', 'four-fixes.html'), '<p>Four fixes</p>');
-  assert.equal((await add(on('v3', { context: 'The visual shows four fixes.', url: 'visuals/A1/four-fixes.html' }))).code, 0);
-  assert.equal((await add(on('v4', { context: 'Four fixes are left: the badge, the header, the footer and the toast.' }))).code, 0);
+  assert.equal((await add(on('v6', { context: words, url: 'visuals/A1/four-fixes.html' }))).code, 0);
+  // The refusal names the newest page, a prototype recorded after the visual included.
+  assert.equal((await board('prototype', 'add', 'look', '--site', 'orch', '--title', 'Look', '--card', 'w/A1', '--take', 'A:Keep')).code, 0);
+  assert.match((await add(on('v7'))).err, /set url to prototype-look\.html\?q=v7 so/);
 });
 
 test('question add refuses a visuals url whose page the board does not serve', async () => {

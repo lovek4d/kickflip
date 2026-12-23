@@ -314,6 +314,8 @@ export interface Question {
   // card: the name task had before, which migrations.mjs stripDeadFields renames.
   suggested?: { task?: string; card?: string; [field: string]: unknown };
   url?: string;
+  /** the asker says a question with no url is about none of its task's pages (prototypes.mjs checkPageLinked) */
+  no_page?: boolean;
   urgent?: boolean;
   ask?: string;
   prototype_gate?: boolean;

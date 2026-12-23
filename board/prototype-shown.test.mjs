@@ -106,8 +106,8 @@ test('an ordinary question may link a shown page without ?q=, and it is no round
   const card = built();
   assert.deepEqual(card.prototypes.rounds.map((r) => r.url), ['prototype-menu.html']);
   assert.equal(card.action?.kind, 'questions');
-  // A question naming the prototype in its context with no url is pointed at the shown page.
-  assert.match((await add(question('q2', { context: 'About the prototype.' }))).err, /set url to prototype-menu\.html so the sheet links it/);
+  // A question with no url is pointed at the shown page.
+  assert.match((await add(question('q2'))).err, /set url to prototype-menu\.html so the sheet links it/);
 });
 
 test('several takes still ask and gate as before: a question on ?q= is a round, and an unpicked one holds the task', async () => {

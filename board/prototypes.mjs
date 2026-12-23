@@ -102,6 +102,24 @@ export async function checkPrototype(site, q, name) {
   await refuseMissingTakes(site, topic, recorded.takes, field);
 }
 
+// A question on a task with a page, a visual or a recorded prototype, either has one as its url or says with
+// no_page: true that it is about none; the refusal names the newest.
+export async function checkPageLinked(site, q, name) {
+  if (q.url || q.no_page) return;
+  const key = q.topic.slice(5);
+  const visuals = (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'visual' && m.link);
+  const prototypes = (await readPrototypes(site)).filter((p) => p.card === key);
+  const pages = [
+    ...visuals.map((m) => ({ at: m.ts, link: m.link, topic: undefined })),
+    ...prototypes.map((p) => ({ at: p.at, link: `prototype-${p.topic}.html`, topic: p.topic })),
+  ];
+  if (!pages.length) return;
+  const { link, topic } = pages.reduce((newest, page) => (page.at > newest.at ? page : newest));
+  // A prototype not yet shown is linked only by a question that picks from it.
+  const picks = topic !== undefined && !(await shownOn(site, key)).some((m) => m.topic === topic);
+  fail(`${name} has no url and its task has a page: set url to ${link}${picks ? `?q=${q.id}` : ''} so the sheet links it, or, if it isn't about that page, add "no_page": true`);
+}
+
 // `prototype show <file/id> --topic <topic> [--follows <topic>]`: card key's recorded prototype of one take, which
 // renderCheck (render-check.mjs checkTakesRender) refuses unless it renders, as a prototype line on its thread linking
 // its page, and a notes section naming its take's file as the design the build follows. follows is the earlier prototype

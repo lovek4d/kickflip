@@ -107,10 +107,12 @@ answer enough. With --keep the line answers and you still hold the topic, and co
       commits nothing; its task goes back to discussing for the owner's Done, another round, or Start
   question add --file <json>   one question or an array of them:
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],
-    source?, context?, url?, urgent?, round_of?, reask_of?, ask?, suggested?, prototype_gate?}; topic is a task's, item:<file>/<id> (an ask's
+    source?, context?, url?, no_page?, urgent?, round_of?, reask_of?, ask?, suggested?, prototype_gate?}; topic is a task's, item:<file>/<id> (an ask's
     questions go on its task's). A question on a done task reopens it.
     A question posts as it is added, whoever adds it and whatever runs on its task.
     url is http(s), or a site page such as prototype-<topic>.html?q=<id>, stored as given.
+    On a task with a visual or a recorded prototype, a question has a url or no_page: true, which says it is about
+    none of the task's pages; with neither it is refused, naming the newest page.
     Prototype options keep take order, ids matching take keys; recommended: true tags the recommendation.
     existing: true badges, in grey, the option that keeps today's behaviour unchanged; one per question at most.
     A question about changing behaviour that exists today includes one existing: true option, worded as what happens now.

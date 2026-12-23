@@ -25,8 +25,8 @@ import { leaveNew } from './asks.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
-import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItem, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
-import { checkPrototype, pageTopic, readPrototypes, shownOn, takeFile } from './prototypes.mjs';
+import { ownerFile, readOwner, parseKey, loadItem,loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
+import { checkPageLinked, checkPrototype, pageTopic, readPrototypes, takeFile } from './prototypes.mjs';
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
 // Refuses a thread --link or question url naming a visuals or prototype page the board server would 404: a visual's
@@ -55,25 +55,6 @@ export async function addQuestions(site, input, renderCheck = async () => {}) {
   return publishQuestions(site, questions.map((q) => ({ ...q, asked_by: actorNow() })));
 }
 
-// A question about something the card's visual or prototype shows links that page, so its context names no page the
-// question leaves out of url: a visual's file name, "visual" while the card has a visual, "prototype" while the card has
-// a recorded prototype.
-async function checkPageLinked(site, q, name) {
-  if (!q.context || !q.topic.startsWith('item:')) return;
-  const key = q.topic.slice(5);
-  const visuals = (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'visual' && m.link).map((m) => m.link);
-  const prototypes = (await readPrototypes(site)).filter((p) => p.card === key);
-  const visual = visuals.at(-1);
-  if (visual && (/\bvisual\b/i.test(q.context) || visuals.some((v) => q.context.includes(path.posix.basename(v))))) {
-    fail(`${name} names the card's visual in its context but has no url; set url to ${visual} so the sheet links it`);
-  }
-  if (prototypes.length && /\bprototype\b/i.test(q.context)) {
-    const { topic } = prototypes.at(-1);
-    const shown = (await shownOn(site, key)).some((m) => m.topic === topic);
-    fail(`${name} names the card's prototype in its context but has no url; set url to prototype-${topic}.html${shown ? '' : `?q=${q.id}`} so the sheet links it`);
-  }
-}
-
 // Refuses a question file addQuestions would refuse, and writes nothing. → its questions
 export async function checkQuestions(site, input, renderCheck = async () => {}) {
   needSite(site);
@@ -83,7 +64,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
   const taken = new Set(items.map((q) => q.id));
   for (const [i, q] of questions.entries()) {
     const name = `question ${q?.id ?? i + 1}`;
-    onlyKeys(q, ['id', 'topic', 'source', 'question', 'context', 'url', 'urgent', 'options', 'round_of', 'reask_of', 'ask', 'suggested', 'prototype_gate'], name);
+    onlyKeys(q, ['id', 'topic', 'source', 'question', 'context', 'url', 'urgent', 'options', 'round_of', 'reask_of', 'ask', 'suggested', 'prototype_gate', 'no_page'], name);
     if (taken.has(domId(q.id, `${name}.id`))) fail(`question id "${q.id}" is already used`);
     taken.add(q.id);
     text(q.topic, `${name}.topic`);
@@ -104,14 +85,14 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     optional(q.url, (v) => pageUrl(v, `${name}.url`));
     // A prototype url is checked against the recorded prototypes below.
     if (VISUAL_PAGE.test(q.url ?? '')) await pageServed(site, q.url, `${name}.url`);
-    optional(q.urgent, (v) => bool(v, `${name}.urgent`));
+    for (const k of ['urgent', 'no_page']) optional(q[k], (v) => bool(v, `${name}.${k}`));
     checkOptions(q.options, name);
     // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: Start alone, since "Start over" is a real answer.
     if (q.options.some((o) => o.id === 'implement' || /^(implement\b|start$)/i.test(o.label.trim()))) fail(`${name} has a Start option; Start is only the card's Start tap: end the round with thread ${q.topic.startsWith('item:') ? q.topic.slice(5) : '<task>'} --implement --text "<what to answer, then tap Start>"`);
     for (const flag of Object.keys(GATES)) if (q[flag] !== undefined && checkGate(flag, q, `${name}.${flag}`)) await checkGateFact(site, q, flag, name);
     optional(q.suggested, (v) => checkSuggested(v, q.options, `${name}.suggested`));
     await checkPrototype(site, q, name);
-    if (!q.url) await checkPageLinked(site, q, name);
+    await checkPageLinked(site, q, name);
     if (q.ask !== undefined) await checkAskQuestion(site, q, name);
     checkFollows(items, q, name);
   }

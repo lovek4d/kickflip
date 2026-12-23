@@ -111,7 +111,7 @@ export const AGENT_TOOLS = {
     read: true,
   }),
   boards: tool('boards', "Lists this hub's boards as \"<route>: <title>\": the routes ask takes.", { read: true }),
-  question_add: tool('question add', "Asks the owner one question or several, from a JSON file: {id, topic, question, options: [{id, label, recommended?, existing?, detail?}], context?, url?, …}, topic item:<file>/<id> for a task's. A question stands alone, and one about changing today's behaviour has one option with existing: true. kickflip board --site <route> question add --help has every field and refusal.", {
+  question_add: tool('question add', "Asks the owner one question or several, from a JSON file: {id, topic, question, options: [{id, label, recommended?, existing?, detail?}], context?, url?, no_page?, …}, topic item:<file>/<id> for a task's. A question stands alone, and one about changing today's behaviour has one option with existing: true. On a task with a visual or prototype, a question has a url or no_page: true. kickflip board --site <route> question add --help has every field and refusal.", {
     properties: { file: PATH('the JSON file: one question or an array of them'), ref: REF },
     required: ['file'],
   }),
