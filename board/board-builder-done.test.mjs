@@ -7,7 +7,8 @@ import { once } from 'node:events';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { calls } from '../shared/fake-gh.mjs';
-import { boardWith, bin, home, at, site, write, read, run, board, wave, question, git, commit, failing, finishWith, scratchRepo, stubTests, heldBoard, boardWorktree as worktree, land, onOrch, launched, record, itemOf, threadOf, tapMerge, onHome } from './board-fixture.mjs';
+import { boardWith, bin, home, at, site, write, read, run, board, wave, question, git, commit, failing, finishWith, scratchRepo, stubTests, heldBoard, boardWorktree as worktree, land, onOrch, launched, record, itemOf, threadOf, tapMerge, onHome, lines } from './board-fixture.mjs';
+import { holdingLandLock } from './land-queue.mjs';
 
 // A local board of three cards whose repo has an origin of its own. finish(id) builds the card in its worktree and
 // finishes it; again(id) lands it again.
@@ -322,6 +323,31 @@ test("a tapped Merge whose push fails says so once and waits for its Merge again
   assert.equal((await onOrch('merge', 'w/A1')).code, 1);
   assert.deepEqual(threadOf().filter((l) => ['push-failed', 'land-failed'].includes(l.line)).map((l) => l.line), ['push-failed']);
   assert.deepEqual([itemOf().lane, fs.existsSync(treeOf('A1'))], ['review', true]);
+});
+
+// docs/adr/2026-11-18-1400-a-wait-line-goes-quiet-when-its-wait-is-over.md
+test('a Merge that waits behind another land ends its waiting line as it gets its turn, before its own commit', async (t) => {
+  onHome(t);
+  const { repo, finish } = pushBoard();
+  heldBoard();
+  assert.equal((await finish('A1')).code, 0);
+  // The thread as it read when the land moved main.
+  const atCommit = path.join(home, 'thread-at-commit.jsonl');
+  const thread = site('orch', 'data', 'threads', 'w__A1.jsonl');
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'post-merge'), `#!/bin/sh\ncp '${thread}' '${atCommit}'\n`, { mode: 0o755 });
+  tapMerge();
+  let release;
+  const other = holdingLandLock('#210', () => new Promise((r) => { release = r; }));
+  let over = false;
+  const merging = onOrch('merge', 'w/A1').finally(() => { over = true; });
+  // Until the Merge says it waits for the other land.
+  while (!over && !threadOf().some((l) => l.line === 'land-waiting')) await new Promise(setImmediate);
+  release();
+  const [, merged] = await Promise.all([other, merging]);
+  assert.equal(merged.code, 0, merged.err);
+  const seen = lines(atCommit);
+  const waiting = seen.find((l) => l.line === 'land-waiting');
+  assert.deepEqual(seen.filter((l) => l.kind === 'wait-over').map((l) => l.of), [waiting.ts]);
 });
 
 test("builder verified on a handed-back build says the board lands it, and that land closes the card with its note", async () => {

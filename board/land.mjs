@@ -191,10 +191,10 @@ function onBase(repo, base) {
 // worktree for the owner's Merge (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md).
 // task is the board's task as the gate takes it, its times (land-moves.mjs landTries) told the landed commit too, and
 // found, runTests, runOnBase, say and wait are the gate's. sync runs under the lock before the fast-forward, and
-// onLockWait(card) names the land it waits for.
+// lockWait {onWait, onTurn} is told of its wait for that lock: onWait(card) names the land it waits for.
 // → landPrepared's {release, commit} once it landed, or {held: true}
-/** @param {any} tree @param {{hold?: boolean, task?: any, onLockWait?: any, sync?: any, push?: any, found?: any, runTests?: any, runOnBase?: any, say?: any, wait?: any}} [opts] */
-export async function landInTurn(tree, { hold = false, task = {}, onLockWait, sync = () => {}, push, found, runTests, runOnBase, say = console.log, wait } = {}) {
+/** @param {any} tree @param {{hold?: boolean, task?: any, lockWait?: {onWait: any, onTurn: any}, sync?: any, push?: any, found?: any, runTests?: any, runOnBase?: any, say?: any, wait?: any}} [opts] */
+export async function landInTurn(tree, { hold = false, task = {}, lockWait, sync = () => {}, push, found, runTests, runOnBase, say = console.log, wait } = {}) {
   const { path: dir, branch, base, site, key, ref } = tree;
   const { repo, onto } = landsIn(tree);
   const name = ref ?? branch;
@@ -216,7 +216,7 @@ export async function landInTurn(tree, { hold = false, task = {}, onLockWait, sy
     wait,
     next: async ({ head }, stillWanted) => {
       if (hold) return { held: true };
-      const landed = await holdingLandLock(name, async () => { await stillWanted(); return fastForward(head); }, { onWait: onLockWait, asked, ...task.ask });
+      const landed = await holdingLandLock(name, async () => { await stillWanted(); return fastForward(head); }, { ...lockWait, asked, ...task.ask });
       if (!landed) say(`${base} moved while ${branch} was tested; testing it on ${base} again`);
       return landed;
     },

@@ -173,8 +173,8 @@ export async function checkReady(site, key, { title, text }) {
 // (test-runs.mjs repoRun), and runOnBase, the rerun of its failing files on the base, by default a real one
 // ([Each land behaviour is tested at one seam](../docs/adr/2026-12-22-0620-each-land-behaviour-is-tested-at-one-seam.md)).
 // → {said: what became of the card, lines}
-/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, dir?: string, onLockWait?: any, merge?: boolean, title?: string, resume?: boolean, news?: boolean, tests?: {runTests?: any, runOnBase?: any}}} opts */
-export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onLockWait, merge = false, title, resume = false, news = false, tests = {} }) {
+/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, dir?: string, lockWait?: {onWait: any, onTurn: any}, merge?: boolean, title?: string, resume?: boolean, news?: boolean, tests?: {runTests?: any, runOnBase?: any}}} opts */
+export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, lockWait, merge = false, title, resume = false, news = false, tests = {} }) {
   const callsVerified = () => checkCallsVerified(site, key, { dir });
   // [A land checks for judgment calls again before main moves](../docs/adr/2026-12-20-1750-a-land-checks-for-judgment-calls-again-before-main-moves.md)
   // The finish's last check before main moves, the branch is pushed or the build waits for the owner's Merge: unread
@@ -218,12 +218,12 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, onLockWait, callsVerified, lastCheck, tests })
+  const landing = () => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, text, closing, ownerStep, check, lockWait, callsVerified, lastCheck, tests })
     .catch(async (e) => { await landTries(site, key).over(landEndOf(e)); throw e; });
   const ran = await landingAlone(ref, () => refusable(landing), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
-  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, onLockWait, merge, title, resume, news, tests });
+  return finishCard(site, key, { text, closing, ownerStep, check, repo: given, dir, lockWait, merge, title, resume, news, tests });
 }
 
 // How a land that threw e ended (land-state.mjs LAND_ENDS), by the marks its refusal carries.
@@ -358,7 +358,7 @@ function syncBase({ dir: repo, branch }, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-async function landCard(site, key, { tree, ref, base, remote, text, closing, ownerStep, check, onLockWait, callsVerified, lastCheck, tests }) {
+async function landCard(site, key, { tree, ref, base, remote, text, closing, ownerStep, check, lockWait, callsVerified, lastCheck, tests }) {
   const go = await allowed(site, 'merge') || Boolean((await heldMerge(site, key))?.tapped);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
   const blocked = go && blockWordsOf(await shownCard(site, key));
@@ -385,7 +385,7 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   const push = (commit) => { if (pushes) unpushed = pushBase(tree.lands.dir, base, commit); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, task, onLockWait, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
+    landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, task, lockWait, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
   } catch (e) {
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
     if (!e.failsOnBase) throw e;
@@ -432,7 +432,7 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
     const { base } = builderRepo(site, { repo: (await recordedWorktree(site, key))?.repo, id: key.split('/')[1] });
     const waits = waitLines(site, key, 'land-waiting');
     try {
-      return await finishCard(site, key, { text: `Landed on ${base} on your Merge.`, closing: ['landed-on-merge', { base }], onLockWait: waits.onWait, merge: true });
+      return await finishCard(site, key, { text: `Landed on ${base} on your Merge.`, closing: ['landed-on-merge', { base }], lockWait: { onWait: waits.onWait, onTurn: waits.over }, merge: true });
     } finally {
       await waits.over();
     }
