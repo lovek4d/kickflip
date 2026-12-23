@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
+import { lockWaits } from '../hub/locks.mjs';
 import { copies } from './node-modules-clone.mjs';
 import { startBuilder, startTappedBuild } from './runs.mjs';
 import { inStartTurn } from './start-turn.mjs';
@@ -51,7 +52,7 @@ const NOTHING = { tree: false, staging: [], branches: ['main'], listed: 1, recor
 function holdCopy(t) {
   return new Promise((resolve) => {
     const hold = (cp) => { cp.kill('SIGSTOP'); t.after(() => cp.kill('SIGKILL')); resolve(cp); };
-    copies.on('copy', hold);
+    copies.once('copy', hold);
     t.after(() => copies.off('copy', hold));
   });
 }
@@ -151,7 +152,15 @@ test("two starts of one task at once make one worktree, which both name", async 
   copies.on('copy', count);
   t.after(() => copies.off('copy', count));
   const start = () => startTappedBuild(b.site, 't/B1', (opts) => boardWorktree(b.site, 'B1', opts));
-  const started = await Promise.all([start(), start()]);
+  // The second is asked for once the first is copying, so after the first's turn began.
+  const copying = holdCopy(t);
+  const first = start();
+  const cp = await copying;
+  const waiting = once(lockWaits, 'wait');
+  const second = start();
+  await waiting;
+  cp.kill('SIGCONT');
+  const started = await Promise.all([first, second]);
   assert.equal(made, 1);
   assert.deepEqual(started.map((s) => 'worktree' in s && s.worktree), [b.tree, b.tree]);
   assert.ok(fs.existsSync(path.join(b.tree, 'node_modules', 'dep', 'index.js')));

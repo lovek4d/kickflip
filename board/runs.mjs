@@ -80,6 +80,7 @@ import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, restoreBrief, setNext, stageImplement } from './questions.mjs';
@@ -985,12 +986,12 @@ export async function startBuilder(site, key, flags) {
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
   const asLine = optional(progress, (v) => progressLine(site, phase, v, '--progress'));
   const file = await builderFile(site, key, dir, agent);
-  const asked = new Date().toISOString();
-  return inStartTurn(file, () => startInTurn(site, key, { ...flags, agent, asLine, file, since: asked }));
+  const seen = (await sureRead('no start is made', () => readRecord(file)))?.started;
+  return inStartTurn(file, () => startInTurn(site, key, { ...flags, agent, asLine, file, seen }));
 }
-// startBuilder's start, in its turn on the record at file (start-turn.mjs), asked for at since.
+// In its turn (start-turn.mjs); seen: the record's started when asked.
 /** @param {any} site @param {string} key @param {any} flags */
-async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, ownRecord = false, review = false, asLine, file, since }) {
+async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, ownRecord = false, review = false, asLine, file, seen }) {
   const now = new Date().toISOString();
   const given = optional(kind, (v) => (/^[\w.-]{1,30}$/.test(v) ? v : fail('--kind takes a short word such as claude or codex')));
   // A legacy --kind opus or sonnet is kind claude with that model.
@@ -1002,8 +1003,8 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const before = await readRecord(file);
   const tapOpen = (record) => ['tap', 'hub'].includes(record?.dispatched) && !record.done;
   if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
-  // The board's own start that waited its turn behind another of the task's takes that one's build as it stands.
-  if (build && ['hub', 'tap'].includes(dispatch) && before && !before.done && before.started >= since) return { file, kind: before.kind, model: before.model ?? null, reason: null, worktree: before.worktree?.path ?? null, lines: [] };
+  // A board start takes a build another wrote while it waited.
+  if (build && ['hub', 'tap'].includes(dispatch) && before && !before.done && before.started !== seen) return{ file, kind: before.kind, model: before.model ?? null, reason: null, worktree: before.worktree?.path ?? null, lines: [] };
   const boardBuild = build && ownsBuild(agent) && site && !dir;
   if (boardBuild && !['hub', 'tap'].includes(dispatch) && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
   // ownRecord marks a grill, prototype or research beside the card's work (startBeside), whose own start keeps the mark.
@@ -1081,7 +1082,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     if (make) {
       const others = await builderFiles(path.dirname(path.dirname(file)), parseKey(key).id);
       const busy = (await Promise.all(others.filter((f) => f !== file).map((f) => readRecord(f)))).filter((r) => r?.worktree?.path && !r.done).map((r) => r.worktree.path);
-      // A main build on a task one of whose builds already started re-attaches the worktree still holding its work.
+      // A main build on a task one of whose builds already started re-attaches the worktree holding its work.
       const making = () => make({ busy, reattach: agent === 'main' && Boolean(before?.started) });
       ({ remade, reattached, ...wt } = await (site && !dir ? unlessEnded(site, key, marking, making) : making()));
     } else wt = kept;
@@ -1369,7 +1370,7 @@ export async function bumpCard(site, key) {
   await appendEvent({ dir: site }, 'card-bump', { key });
 }
 
-// Whether the card's latest status line is the finish step's landing line.
+// Whether the newest status line is the finish step's landing line.
 export async function isLanding(site, key) {
   return (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.phase === 'landing';
 }
