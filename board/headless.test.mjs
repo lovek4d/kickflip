@@ -264,9 +264,10 @@ test("a prototype planner draws each prototype the brief names and each of the o
     '- question a1-head, noting "On a phone", leaning to option B: draw that question\'s next round, its question naming round_of a1-head.',
     '- writing "Try a dark mode too", attaching /up/shot.png.',
   ]) assert.ok(proto.includes(want), want);
-  // With no request, the brief's named prototypes are the rounds, or the planner finds the questions worth seeing.
+  // With no request, the brief's named prototypes are the rounds, or the planner draws the design the notes describe
+  // ([A prototype shows the product, and picking is a layer on top](../docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md)).
   const none = plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop' });
-  assert.ok(!none.includes("The owner's requests") && none.includes('When the brief names none and no request names a question, find the design questions worth seeing yourself, one round each.'));
+  assert.ok(!none.includes("The owner's requests") && none.includes('When the brief names none and no request names a question, draw the design the notes describe.'));
   // A grill draws no rounds.
   assert.ok(!plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' }).includes('Agent tool'));
 });

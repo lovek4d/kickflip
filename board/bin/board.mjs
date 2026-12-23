@@ -166,6 +166,9 @@ answer enough. With --keep the line answers and you still hold the topic, and co
       letter, in take order; a label never starts with "A. ", since the pill shows it alone. Prints each take file to
       write, public/prototypes/<topic>/<K>.js, which exports render(stage, kit) (board/public/prototype-kit.js lists
       kit). --card starts that task: it leaves Todo
+  prototype show <file>/<id> --topic <t> [--follows <t>]   shows the task's recorded prototype of one take, once
+      its take renders: a thread line linking prototype-<t>.html, and a notes section naming its take as the design
+      the build follows, in place of --follows, the task's earlier prototype. Several takes go to a question instead
   prototype list   one line per recorded prototype
   prototype rm <topic>   drops the record, keeping its take files; refuses while an open question links it
 ${PR_USAGE}

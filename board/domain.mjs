@@ -35,6 +35,9 @@ import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { PICK_URL, PROTOTYPE_LINE, picksNoTake, prototypesOf, roundState } from './prototype-rounds.mjs';
+// The server's, which reads the round helpers here with the rest of the board's.
+export { picksNoTake };
 import { briefsDue, STAGED_PHASES } from './briefs-due.mjs';
 import { checkingSince, handedBackAt, landRests, landRound, landUnderWay, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
@@ -191,7 +194,6 @@ function waitsOnOf(lane, pr, builder, checking, pushed, skipDraft, { held, needs
 // A done card has no next step, whatever its item file's `next` still says.
 // A card whose PR is ready for review reads its next step from GitHub, never from the item file's `next`, and a card
 // waiting on the owner reads its action. While its PR is changing, the builder line takes the place of a next step.
-const PROTOTYPE_URL = /(^|\/)prototype-[\w-]+\.html/;
 const REVIEW_NEXT = { reviewers: 'Waiting for PR reviewers', merge: 'Approved, merges once CI and the merge state allow', ci: 'Marked ready for review once CI passes' };
 // docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
 const OWNER_MERGE_NEXT = { waiting: 'Approved, Merge shows once CI and the merge state allow', ready: 'Approved and green: tap Merge', merging: 'Merging' };
@@ -590,7 +592,7 @@ function respondOf(it) {
 function openItemsOf(it, questionById) {
   if (!asking(it)) return null;
   const q = questionById.get(it.questions.first);
-  if (PROTOTYPE_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: pick a take' };
+  if (PICK_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: pick a take' };
   return { kind: ACTION_KIND.questions, url: `questions.html#${it.questions.first}`, label: `Answer ${plural(it.questions.open, 'question')}` };
 }
 
@@ -630,12 +632,6 @@ const holdsSlot = (it) => it.lane === 'progress' && !it.blocked && !asking(it);
 // On a card an unfinished dep blocks, the tap bumps it (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
 const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.action;
 
-// docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
-// Whether an answer choosing choice on question q (an owner.json item) is a card's prototype answer that picks none of
-// its takes, the owner having cleared the pick to leave only a note.
-export const picksNoTake = (q, choice) => /^item:/.test(q.topic || '') && PROTOTYPE_URL.test(q.url || '') && !(q.options || []).some((o) => o.id === choice);
-// Whether an answer choosing choice on question q is a card's prototype answer that picks one of its takes.
-export const picksTake = (q, choice) => /^item:/.test(q.topic || '') && PROTOTYPE_URL.test(q.url || '') && (q.options || []).some((o) => o.id === choice);
 // A resolved question's resolved_as: by the owner's Send (questions.mjs resolveSentAnswers) or their Start tap.
 export const RESOLVED_AS = { sent: 'sent', implement: 'implement' };
 // Card key's answers to its prototype questions and prototype requests on any of its questions (ownerQuestion views)
@@ -656,7 +652,7 @@ export function noTakePicked(questions, key) {
     if (ended) skippedAt.set(chainOf(q), String(ended));
   }
   const again = (q, ts, picksNone) => picksNone && !(String(ts) < (skippedAt.get(chainOf(q)) ?? ''));
-  const inputs = [...mine.filter((q) => PROTOTYPE_URL.test(q.url || '')).flatMap((q) => q.answers.map((a) => ({ q, a, again: again(q, a.ts, picksNoTake(q, a.choice)) }))),
+  const inputs = [...mine.filter((q) => PICK_URL.test(q.url || '')).flatMap((q) => q.answers.map((a) => ({ q, a, again: again(q, a.ts, picksNoTake(q, a.choice)) }))),
     ...mine.filter((q) => q.request?.kind === 'prototype-request').map((q) => ({ q, a: q.request, again: again(q, q.request.ts, true) }))].sort((x, y) => String(x.a.ts).localeCompare(String(y.a.ts)));
   const newest = new Map(inputs.map((input) => [chainOf(input.q), input]));
   const last = inputs.filter((input) => input.again && newest.get(chainOf(input.q)) === input).at(-1);
@@ -972,42 +968,6 @@ export function ownerQuestion(q, answerEvents, requestEvents = [], reaskEvents =
     answers: answers.map((e) => ({ ts: e.ts, choice: e.data.choice || null, note: e.data.note || '', files: e.data.files || [], reply: e.reply, replies: e.replies, acted: resolvedSince(q, e.ts) })) };
 }
 
-// docs/adr/2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md
-// The prototype round a question belongs to: owner.json's `round`, set by `question add` with `round_of` and on a
-// confirm an earlier board opened, else 1 for a question on a prototype page and 0 for any other.
-export const roundOf = (q) => q.round ?? (PROTOTYPE_URL.test(q.url || '') ? 1 : 0);
-// docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
-// The answer that settles round n among a topic's questions (ownerQuestion views): the newest of any answer to a
-// confirm an earlier board opened and a question's last answer when it picks one of its takes, its note being the
-// build's guidance; undefined while none has.
-export function roundSettledBy(qs, n) {
-  const settles = (q, a) => q.confirm_of || (q.options || []).some((o) => o.id === a.choice);
-  return qs.filter((q) => roundOf(q) === n && q.answers.length).map((q) => [q, q.answers.at(-1)])
-    .filter(([q, a]) => settles(q, a)).map(([, a]) => a)
-    .sort((x, y) => String(x.ts).localeCompare(String(y.ts))).at(-1);
-}
-// A topic's latest round: making while a question in it has a request and no later round has arrived, closed once an
-// answer settles it, back while one of its questions is unresolved, else none.
-function roundState(qs) {
-  const req = qs.find((q) => q.request?.kind === 'prototype-request' && !qs.some((x) => roundOf(x) > roundOf(q)));
-  if (req) return { n: roundOf(req) + 1, state: 'making' };
-  const n = Math.max(0, ...qs.map(roundOf));
-  if (!n) return null;
-  const settled = roundSettledBy(qs, n);
-  if (settled) return { n, state: 'closed', take: settled.choice };
-  return qs.some((q) => roundOf(q) === n && q.state !== 'resolved') ? { n, state: 'back' } : null;
-}
-
-// docs/adr/2026-11-07-0300-prototypes-have-their-own-button-and-viewer.md
-// A card's prototypes, for the viewer's rounds (prototype-switcher.js): each of
-// its questions (ownerQuestion views) on a prototype page, oldest round first, and open while one of them waits on the
-// owner's pick. null when it has none.
-function prototypesOf(qs) {
-  const rounds = qs.filter((q) => PROTOTYPE_URL.test(q.url || '')).map((q) => ({ n: roundOf(q), q: q.id, url: q.url, confirm: Boolean(q.confirm_of), state: q.state }))
-    .sort((a, b) => a.n - b.n);
-  return rounds.length ? { open: rounds.some((r) => r.state === 'open'), rounds } : null;
-}
-
 const add = (map, key, value) => { const list = map.get(key); if (list) list.push(value); else map.set(key, [value]); };
 // list grouped by keyOf, each group in the list's order. → Map
 const groupBy = (list, keyOf) => { const map = new Map(); for (const x of list) add(map, keyOf(x), x); return map; };
@@ -1275,7 +1235,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, VISUAL, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, for "by"; a line
       // older than the field has none.
@@ -1532,7 +1492,8 @@ export function buildBoard(snapshot) {
   const itemTopics = new Map(topicsOf().map((t) => [t.id, t]));
   for (const it of items) {
     const t = itemTopics.get(`item:${it.key}`);
-    if (!t) { it.questions = null; it.prototypes = null; continue; }
+    it.prototypes = prototypesOf(t ? t.questions.map((id) => questionById.get(id)) : [], routeRecord(threads, it.key) || []);
+    if (!t) { it.questions = null; continue; }
     const pending = t.questions.filter((id) => questionById.get(id)?.state !== 'resolved');
     const first = t.questions.find((id) => questionById.get(id)?.state === 'open') || pending[0] || t.questions[0];
     // askedAt: when each open question was asked, which the card counts as new questions; fromAsks: every open one is a
@@ -1540,7 +1501,6 @@ export function buildBoard(snapshot) {
     const open = t.questions.map((id) => questionById.get(id)).filter((q) => q?.state === 'open');
     it.questions = { topic: t.id, state: t.state, open: t.open, answered: t.answered, replied: t.replied, resolved: t.resolved, first,
       askedAt: open.map((q) => q.asked_at).filter(Boolean).sort(), fromAsks: open.length > 0 && open.every((q) => q.ask) };
-    it.prototypes = prototypesOf(t.questions.map((id) => questionById.get(id)));
   }
   // A card waits on each dep until it reaches Done, which a reopened dep still counts as, and a Done card waits on nothing (docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md).
   // It also waits on its blocked-until condition until an agent clears it, and a block, by either, carries its reason
@@ -2289,7 +2249,7 @@ const UNBLOCKED_RESTART = (key) => `Its block ended and its builder isn't runnin
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
 const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
-const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own';
+const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
 const UNPLANNED_NEXT = (it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
 // carries: no planner asked for or running, and no question open or being written.

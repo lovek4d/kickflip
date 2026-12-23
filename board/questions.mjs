@@ -5,12 +5,13 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, RESOLVED_AS, ownerQuestion, refOf, roundOf, roundSettledBy, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { PICK_URL, picksTake, roundOf, roundSettledBy } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { plans, SKILL, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside, runsBeside } from './agent-kinds.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { boardConfig, editJSON, itemSources, readEvents, readJSON, replace } from './files.mjs';
+import { boardConfig, itemSources, readEvents, readJSON, replace } from './files.mjs';
 import { CONVERSATION, talk } from './lane-of.mjs';
 import { builtCards } from './snapshot.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
@@ -25,16 +26,9 @@ import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
 import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItem, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
-
-// A prototype is a topic recorded here, served as prototype-<topic>.html from one template (board/public/prototype.html,
-// board/server.mjs), whose takes are the site's public/prototypes/<topic>/<KEY>.js (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md).
-// Each record's id is its topic (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md).
-const prototypesFile = (site) => path.join(site, 'data', 'prototypes.json');
-export const takeFile = (site, topic, key) => path.join(site, 'public', 'prototypes', topic, `${key}.js`);
-export async function readPrototypes(site) {
-  const list = site ? (await readJSON(prototypesFile(site), {})).prototypes : null;
-  return Array.isArray(list) ? list : [];
-}
+import { checkPrototype, pageTopic, readPrototypes, shownOn, takeFile } from './prototypes.mjs';
+// The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
+const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
 // Refuses a thread --link or question url naming a visuals or prototype page the board server would 404: a visual's
 // file must be in the site's public folder, a prototype's page a recorded prototype's or a hand-written file there.
 // An http(s) link is not the board's to check.
@@ -48,76 +42,6 @@ export async function pageServed(site, link, name) {
     const topic = page.slice('prototype-'.length, -'.html'.length);
     if ((await readPrototypes(site)).some((p) => p.topic === topic) || (await fs.stat(file).then((st) => st.isFile(), () => false))) return;
     fail(`${name} names ${page}, which the board does not serve: no recorded prototype ${topic} and no file at ${file}`);
-  }
-}
-// One edit of the records: change(list) → the new list. The sub-agents of one prototype round record their topics at once.
-const changePrototypes = (site, change) => editJSON(prototypesFile(site), async (file) => { file.prototypes = await change(file.prototypes ?? []); });
-const prototypeTopic = (v) => (typeof v === 'string' && /^[a-z0-9-]+$/.test(v) ? v : fail(`a prototype topic uses only a-z, 0-9 and "-", not "${v}"`));
-function prototypeTake(spec) {
-  const m = /^([^:]*):(.*)$/s.exec(spec);
-  if (!m || !/^[A-Z]$/.test(m[1])) fail(`--take takes KEY:"Label" with KEY one capital letter, not "${spec}"`);
-  const label = text(m[2], `--take ${m[1]}'s label`);
-  if (/^[A-Z]\.\s/.test(label)) fail(`--take ${m[1]}'s label starts with "${label.slice(0, 3)}"; the take pill shows the label alone, so drop the letter`);
-  return { key: m[1], label };
-}
-const pageTopic = (url) => /^prototype-(.+)\.html$/.exec(path.posix.basename(String(url || '').split(/[?#]/)[0]))?.[1];
-
-/** @param {any} site @param {{topic: string, title: string, card?: string, takes?: string[]}} record */
-export async function addPrototype(site, { topic, title, card, takes = [] }) {
-  needSite(site);
-  prototypeTopic(topic);
-  text(title, '--title');
-  if (!takes.length) fail('prototype add needs a --take KEY:"Label" for each take');
-  const parsed = takes.map(prototypeTake);
-  const twice = parsed.find((t, i) => parsed.findIndex((u) => u.key === t.key) !== i);
-  if (twice) fail(`--take ${twice.key} is given twice`);
-  if (card !== undefined) await loadItem(site, card);
-  if (await fs.stat(path.join(site, 'public', `prototype-${topic}.html`)).then(() => true, () => false)) {
-    fail(`public/prototype-${topic}.html is a hand-written page that questions may link; pick another topic`);
-  }
-  const record = { id: topic, topic, title: title.trim(), ...(card === undefined ? {} : { card }), takes: parsed, at: new Date().toISOString() };
-  await changePrototypes(site, (list) => {
-    if (list.some((p) => p.topic === topic)) fail(`prototype ${topic} is already recorded; run prototype rm ${topic} first, or pick another topic`);
-    return [...list, record];
-  });
-  return { file: prototypesFile(site), lines: [`page prototype-${topic}.html`, ...parsed.map((t) => `take ${t.key} ${takeFile(site, topic, t.key)}`)] };
-}
-
-export async function listPrototypes(site) {
-  needSite(site);
-  const list = await readPrototypes(site);
-  return { lines: list.length ? list.map((p) => [p.topic, p.title, p.takes.map((t) => `${t.key}: ${t.label}`).join(', '), p.card].filter(Boolean).join(' · ')) : ['no prototypes recorded'] };
-}
-
-// The take files stay, so a topic recorded again keeps them.
-export async function removePrototype(site, topic) {
-  needSite(site);
-  await changePrototypes(site, async (list) => {
-    if (!list.some((p) => p.topic === topic)) fail(`no prototype "${topic}" is recorded`);
-    const { items = [] } = await readOwner(site, { items: [] });
-    const open = items.filter((q) => !q.resolved && pageTopic(q.url) === topic).map((q) => q.id);
-    if (open.length) fail(`prototype ${topic} backs open question ${open.join(', ')}; resolve ${open.length === 1 ? 'it' : 'them'} first`);
-    return list.filter((p) => p.topic !== topic);
-  });
-  return prototypesFile(site);
-}
-
-async function checkPrototype(site, q, name) {
-  const page = q.url?.split(/[?#]/)[0];
-  if (!page || !path.posix.basename(page).startsWith('prototype-')) return;
-  const file = path.posix.basename(page);
-  const query = q.url.split('#')[0].split('?').slice(1).join('?');
-  const field = `${name}.url`;
-  if (new URLSearchParams(query).get('q') !== q.id) fail(`${field} must be ${file}?q=${q.id} so the pill can pick`);
-  const topic = pageTopic(page);
-  const recorded = (await readPrototypes(site)).find((p) => p.topic === topic);
-  if (!recorded) fail(`${field} names ${file}, which is not a recorded prototype; record it with board.mjs prototype add ${topic} --title "…" --take A:"…", then write its take files`);
-  const keys = recorded.takes.map((t) => t.key);
-  const ids = q.options.map((o) => o.id);
-  const order = ids.map((id) => keys.indexOf(id));
-  if (order.some((i, n) => i < 0 || (n > 0 && i < order[n - 1]))) fail(`${name}.options ids ${ids.join(', ')} must be a non-empty subset of ${file}'s takes, in take order: ${keys.join(', ')}`);
-  for (const key of keys) {
-    if (!(await fs.stat(takeFile(site, topic, key)).then((s) => s.isFile(), () => false))) fail(`${field} take ${key} has no file yet; write ${takeFile(site, topic, key)}`);
   }
 }
 
@@ -144,7 +68,9 @@ async function checkPageLinked(site, q, name) {
     fail(`${name} names the card's visual in its context but has no url; set url to ${visual} so the sheet links it`);
   }
   if (prototypes.length && /\bprototype\b/i.test(q.context)) {
-    fail(`${name} names the card's prototype in its context but has no url; set url to prototype-${prototypes.at(-1).topic}.html?q=${q.id} so the sheet links it`);
+    const { topic } = prototypes.at(-1);
+    const shown = (await shownOn(site, key)).some((m) => m.topic === topic);
+    fail(`${name} names the card's prototype in its context but has no url; set url to prototype-${topic}.html${shown ? '' : `?q=${q.id}`} so the sheet links it`);
   }
 }
 
@@ -189,7 +115,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     if (q.ask !== undefined) await checkAskQuestion(site, q, name);
     checkFollows(items, q, name);
   }
-  for (const topic of new Set(questions.map((q) => pageTopic(q.url)).filter(Boolean))) await renderCheck(site, topic);
+  for (const topic of new Set(questions.map((q) => pickTopic(q.url)).filter(Boolean))) await renderCheck(site, topic);
   return questions;
 }
 // Refuses a question whose id one of items, the board's questions, already has.
@@ -204,7 +130,7 @@ function checkFollows(items, q, name) {
   };
   optional(q.round_of, (id) => {
     followed('round_of', id, 'round');
-    if (!pageTopic(q.url)) fail(`${name}.round_of needs a url on a recorded prototype, prototype-<topic>.html?q=${q.id}`);
+    if (!pickTopic(q.url)) fail(`${name}.round_of needs a url on a recorded prototype, prototype-<topic>.html?q=${q.id}`);
   });
   optional(q.reask_of, (id) => {
     if (!followed('reask_of', id, 're-ask').resolved) fail(`${name}.reask_of names ${id}, which is not resolved; only a resolved question is asked again`);
@@ -262,7 +188,7 @@ export async function publishQuestions(site, questions) {
       resolved.push(q.reask_of);
     }
     for (const q of questions) {
-      const topic = pageTopic(q.url);
+      const topic = pickTopic(q.url);
       // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
       const views = (await askedOf(site, owner)).filter((old) => old.topic === q.topic);
       const followed = q.topic.startsWith('item:') ? answeredOnClaude(views) : [];
@@ -270,7 +196,7 @@ export async function publishQuestions(site, questions) {
         if (followed.includes(old.id)) {
           setResolved(owner, [old.id], `Followed by ${q.id}`, at);
           resolved.push(old.id);
-        } else if (!old.resolved && topic && pageTopic(old.url) === topic) {
+        } else if (!old.resolved && topic && pickTopic(old.url) === topic) {
           setResolved(owner, [old.id], `Replaced by ${q.id}`, at);
           replaced.push(old.id);
         }
@@ -850,7 +776,7 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, s
     if (!now || (skipAnswered && now.answers.length > q.answers.length)) return null;
     if (!overAnswered) refuseAnswered(now, q);
     // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
-    const moot = Boolean(pageTopic(now.url)) && !roundSettled(asked, now);
+    const moot = Boolean(pickTopic(now.url)) && !roundSettled(asked, now);
     if (waitsOn) await markWaiting(site, key, waitsOn);
     setResolved(owner, [id], said, at, { filed, ...(moot ? { moot_at: at } : {}) });
     return { moot };

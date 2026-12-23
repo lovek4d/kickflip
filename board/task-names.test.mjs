@@ -152,6 +152,7 @@ const THREAD = {
   'a request': say({ request: true }),
   'a request naming a card': say({ request: true, card: 'w/T-1', ref: '#101', words: SAYS }),
   'a visual': say({ kind: 'visual', link: 'visuals/T-2/flow.html' }),
+  'a shown prototype': say({ kind: 'prototype', link: 'prototype-menu.html' }),
   'a status line': say({ kind: 'status' }),
   'a denial': say({ kind: 'status', fault: true, detail: 'rm' }),
   'an agent line': say({ kind: 'agent' }),
@@ -236,7 +237,8 @@ const PLAIN = {
   'ui-cards.js': ['esc(c.label)', 'esc(ask.from.words)', 'esc(q.from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
   'ui-header.js': ['esc(show.words)'],
   'ui-hub.js': null,
-  'ui-questions.js': ['esc(sending.request.said)'],
+  // And a shown prototype's title in the viewer's rounds sheet, which names the design, not a task.
+  'ui-questions.js': ['esc(sending.request.said)', 'esc(r.title)'],
   'ui-sidebar.js': null,
   // A fault's output and the words a recommended reply would send, each as written.
   'ui-threads.js': ['esc(m.detail)', 'esc(m.text)'],

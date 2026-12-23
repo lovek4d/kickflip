@@ -381,7 +381,8 @@ import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, 
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
-import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
@@ -869,8 +870,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return null;
   }
 
-  // A recorded prototype's page is the template with its record filled in, and its stage the stage template with it: → {proto, stage}. A topic not recorded falls through to the site's own files, so questions on
-  // hand-written pages keep opening them.
+  // A recorded prototype's page is the template with its record filled in, and its stage the stage template: → {proto,
+  // stage}. An unrecorded topic falls to the site's own files, so hand-written pages still open.
   async function recordedPrototype(p) {
     const [, topic, stage] = /^\/prototype-([a-z0-9-]+)(\.stage)?\.html$/.exec(p) || [];
     const proto = topic ? (await readPrototypes(here)).find((r) => r.topic === topic) : null;

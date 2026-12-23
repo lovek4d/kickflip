@@ -12,6 +12,7 @@ import { editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { stopRuns } from './headless.mjs';
 import { ranFor } from './hub-lines.mjs';
+import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, pidLines, readRecord, startBuilder } from './runs.mjs';
 
@@ -110,7 +111,9 @@ export async function stopSkill(site, key, { ps, grace, stop = stopRuns } = {}) 
 // prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A research
 // planner asks nothing: once its report is on the thread (its written answer or a page, since it started) its card goes back to
 // discussing, and with none it is the fault
-// (docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md). A planner beside the card's work reads
+// (docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md). So does a prototype planner that showed
+// a prototype since it started and left no question open
+// (docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md). A planner beside the card's work reads
 // and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs runWaits). A skill's waits on
 // nobody, as its answer is the owner's, and one that gave none says so in the thread.
 // → {file, lines}
@@ -129,11 +132,15 @@ export async function stopPlanner(site, key, flags) {
   if (record && beside(record)) return { file, lines: [] };
   const { item } = await loadItem(site, key);
   const { phase, gates } = item;
-  if (kind === RESEARCH && phase === PLANNER_PHASE[RESEARCH] && record?.started && !record.done && await postedSince(site, key, record.started, [ANSWER, VISUAL])) {
+  if (phase !== PLANNER_PHASE[kind]) return { file, lines: [] };
+  const open = await hasOpenQuestion(site, key);
+  const report = { [RESEARCH]: [ANSWER, VISUAL], prototype: [PROTOTYPE_LINE] }[kind];
+  // A prototype planner that asked a pick as well as showing one leaves the card waiting on the pick.
+  if (report && !(open && kind === 'prototype') && record?.started && !record.done && await postedSince(site, key, record.started, report)) {
     await discuss(site, key, phase);
     return { file, lines: [] };
   }
-  if (phase !== PLANNER_PHASE[kind] || await hasOpenQuestion(site, key)) return { file, lines: [] };
+  if (open) return { file, lines: [] };
   if (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key)) return { file, lines: [] };
   const { line } = await appendStatus(site, key, 'planner-unasked', { kind });
   return { file, lines: [line.text] };

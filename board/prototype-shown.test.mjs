@@ -1,0 +1,132 @@
+// docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md
+// A prototype with one take is shown: a thread line links it, the notes name it as the design, it asks nothing and
+// never holds the task from going ready. Several takes keep their question, pick and rounds.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildBoard } from './domain.mjs';
+import { plannerBrief, visualBrief } from './agent-briefs.mjs';
+import { unpickedPrototype } from './questions.mjs';
+import { showPrototype } from './prototypes.mjs';
+import { home, at, site, write, read, lines, board, wave, question, takePath, recordPrototype, itemOf } from './board-fixture.mjs';
+
+const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')) : []);
+const shownLines = () => thread().filter((l) => l.kind === 'prototype');
+const notes = () => fs.readFileSync(path.join(at('waves', 'w'), itemOf().plan), 'utf8');
+const prototyping = () => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'prototyping' }, wave().items[1]] });
+async function recordFor(topic, takes = ['A:The menu'], card = 'w/A1') {
+  const r = await board('prototype', 'add', topic, '--site', 'orch', '--title', `Menu ${topic}`, '--card', card, ...takes.flatMap((t) => ['--take', t]));
+  assert.equal(r.code, 0, r.err);
+  for (const t of takes) write(takePath(topic, t[0]), 'export function render(stage) {}');
+}
+const show = (...args) => board('prototype', 'show', 'w/A1', '--site', 'orch', ...args);
+const built = () => buildBoard({
+  now: Date.now(), threads: { 'w/A1': thread() }, working: {}, prs: {}, owner: read(site('orch', 'data', 'owner.json')), events: [],
+  files: [{ slug: 'w', agents: {}, itemFile: read(at('waves', 'w', 'wave.json')) }],
+}).items.find((i) => i.key === 'w/A1');
+
+test('prototype show links a one-take prototype in the thread and names its take in the notes as the design', async () => {
+  prototyping();
+  await recordFor('menu');
+  const r = await show('--topic', 'menu');
+  assert.deepEqual([r.code, r.err], [0, '']);
+  assert.match(r.out, /prototype-menu\.html/);
+  const [line] = shownLines();
+  assert.deepEqual([line.who, line.text, line.link, line.topic], ['claude', 'Menu menu', 'prototype-menu.html', 'menu']);
+  assert.match(notes(), new RegExp(`## Shown prototype \\(.+\\)\\nClaude showed prototype menu, "Menu menu": ${takePath('menu', 'A').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\. It is the design the build follows\\.`));
+  // A shown one asks nothing, so it never holds the task from going ready.
+  assert.equal(await unpickedPrototype(site('orch'), 'w/A1'), null);
+  assert.equal(built().unpicked, false);
+});
+
+test('prototype show refuses several takes, a take with no file, another task\'s prototype and an unrecorded topic', async () => {
+  prototyping();
+  await recordFor('two', ['A:One', 'B:Two']);
+  assert.match((await show('--topic', 'two')).err, /prototype two has 2 takes; several takes go to the owner as a question to pick from/);
+  await recordFor('bare');
+  fs.rmSync(takePath('bare', 'A'));
+  assert.match((await show('--topic', 'bare')).err, /take A has no file yet; write .*bare\/A\.js/);
+  await recordFor('other', ['A:One'], 'w/ENG-1');
+  assert.match((await show('--topic', 'other')).err, /prototype other is recorded for w\/ENG-1, not w\/A1/);
+  assert.match((await show('--topic', 'nowhere')).err, /no prototype "nowhere" is recorded/);
+  assert.deepEqual(shownLines(), []);
+});
+
+test('the render check runs on the take before it is shown, and its refusal shows nothing', async () => {
+  prototyping();
+  await recordFor('menu');
+  const checked = [];
+  process.env.HOME = home;
+  await assert.rejects(showPrototype(site('orch'), 'w/A1', { topic: 'menu' }, async (_, topic) => { checked.push(topic); throw new Error('take A throws'); }), /take A throws/);
+  assert.deepEqual([checked, shownLines()], [['menu'], []]);
+});
+
+test('a second version adds its own line and names the one it follows, and the first line is left as it was', async () => {
+  prototyping();
+  await recordFor('menu');
+  await recordFor('menu-2');
+  assert.equal((await show('--topic', 'menu')).code, 0);
+  const first = shownLines()[0];
+  assert.match((await show('--topic', 'menu-2', '--follows', 'nowhere')).err, /--follows names nowhere, which is no other prototype of w\/A1's/);
+  const again = await show('--topic', 'menu-2', '--follows', 'menu');
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(shownLines(), [first, { ...shownLines()[1], text: 'Menu menu-2', link: 'prototype-menu-2.html', topic: 'menu-2', follows: 'menu' }]);
+  assert.match(notes(), /Claude showed prototype menu-2, "Menu menu-2": .*menu-2\/A\.js\. It is the design the build follows, in place of prototype menu\./);
+  // The viewer's list holds both, oldest first, and the task's own page gains nothing for them.
+  const card = built();
+  assert.deepEqual(card.prototypes.rounds.map((r) => [r.url, r.shown, r.title]), [['prototype-menu.html', true, 'Menu menu'], ['prototype-menu-2.html', true, 'Menu menu-2']]);
+  assert.equal(card.prototypes.open, false);
+  assert.equal(card.action?.kind === 'pick', false);
+});
+
+test("a prototype planner that showed one, with no question open, sends the task back to discussing with no fault line", async () => {
+  prototyping();
+  await recordFor('menu');
+  assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'prototype')).code, 0);
+  assert.equal((await show('--topic', 'menu')).code, 0);
+  const done = await board('builder', 'done', 'w/A1', '--site', 'orch');
+  assert.equal(done.code, 0, done.err);
+  assert.deepEqual([itemOf().phase, thread().some((l) => l.line === 'planner-unasked')], ['discussing', false]);
+  // One shown before the planner started is not its own: that planner ends with the fault, as it did.
+  prototyping();
+  assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'prototype')).code, 0);
+  assert.equal((await board('builder', 'done', 'w/A1', '--site', 'orch')).code, 0);
+  assert.deepEqual([itemOf().phase, thread().some((l) => l.line === 'planner-unasked')], ['prototyping', true]);
+});
+
+test('an ordinary question may link a shown page without ?q=, and it is no round and no pick', async () => {
+  prototyping();
+  await recordFor('menu');
+  const add = (q) => { write(path.join(home, 'q.json'), q); return board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
+  assert.match((await add(question('q1', { url: 'prototype-menu.html' }))).err, /question q1.url must be prototype-menu.html\?q=q1 so the pill can pick/);
+  assert.equal((await show('--topic', 'menu')).code, 0);
+  const asked = await add(question('q1', { url: 'prototype-menu.html', context: 'About the prototype.' }));
+  assert.deepEqual([asked.code, asked.err], [0, '']);
+  const card = built();
+  assert.deepEqual(card.prototypes.rounds.map((r) => r.url), ['prototype-menu.html']);
+  assert.equal(card.action?.kind, 'questions');
+  // A question naming the prototype in its context with no url is pointed at the shown page.
+  assert.match((await add(question('q2', { context: 'About the prototype.' }))).err, /set url to prototype-menu\.html so the sheet links it/);
+});
+
+test('several takes still ask and gate as before: a question on ?q= is a round, and an unpicked one holds the task', async () => {
+  await recordPrototype();
+  write(path.join(home, 'q.json'), question('q1', { url: 'prototype-site.html?q=q1' }));
+  assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
+  const card = built();
+  assert.deepEqual(card.prototypes.rounds.map((r) => [r.n, r.q, r.url]), [[1, 'q1', 'prototype-site.html?q=q1']]);
+  assert.equal(card.action?.kind, 'pick');
+});
+
+test("the planner draws one version by default and shows it, several only for a real choice; a visual draws no product screens", () => {
+  const card = { route: 'orch', key: 'w/A1', ref: '#1', title: 'feat: one', notes: 'n.md', repo: '/r', base: 'main', text: '', thread: '', brief: { heading: 'Brief for prototype round 1', text: 'Draw the menu.' } };
+  const prototype = plannerBrief({ ...card, kind: 'prototype' });
+  assert.match(prototype, /prototype show w\/A1 --topic <topic>/);
+  assert.match(prototype, /one version by default/);
+  assert.match(prototype, /several only where/);
+  assert.match(prototype, /the whole design with only the open part differing/);
+  const visual = visualBrief({ ...card, agent: 'visual-1' });
+  assert.doesNotMatch(visual, /screens of a design/);
+  assert.match(visual, /never the product's own screens/);
+});

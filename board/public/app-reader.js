@@ -339,14 +339,18 @@ BoardView.part((B) => {
   }
 
   // A card page: the board's route, whose card pages open here (router.js isCardPage); the card a page belongs to, a
-  // prototype's by its question's round or topic, a visual's by the card id in its path (board/store.mjs addVisual).
+  // prototype's by its question's round or topic, or as a shown one by its page, a visual's by the card id in its path
+  // (thread-posts.mjs addVisual).
   const here = new Set([decodeURIComponent(new URL(B.site.url(''), location.href).pathname.split('/')[1])]);
   const isCardPage = (href) => AppRouter.isCardPage(AppRouter.viewOf(href, { boards: here }), here);
+  // The page in its card's list of prototypes (ui-questions.js roundPill): its question's id, else its file name.
+  const pageHere = (url) => url.searchParams.get('q') || url.pathname.split('/').pop();
   function cardOfPage(url) {
     const items = state.board?.items || [];
     const visual = /\/visuals\/([\w-]+)\/[\w-]+\.html$/.exec(url.pathname)?.[1];
     if (visual) return items.find((i) => i.key.split('/').pop() === visual) || null;
     const q = url.searchParams.get('q');
+    if (!q) return items.find((i) => i.prototypes?.rounds?.some((r) => r.shown && r.url === pageHere(url))) || null;
     const topic = state.board?.owner.find((x) => x.id === q)?.topic;
     return items.find((i) => i.prototypes?.rounds?.some((r) => r.q === q) || `item:${i.key}` === topic) || null;
   }
@@ -357,9 +361,9 @@ BoardView.part((B) => {
     const rounds = card?.prototypes?.rounds;
     sheet.querySelector('#readerTitle').textContent = /\/visuals\//.test(url.pathname) ? 'visual' : 'prototype';
     sheet.querySelector('.reader-ref').textContent = [card?.ref, refWords(title, B.links(card?.key))].filter(Boolean).join(' · ');
-    tools.innerHTML = BoardUI.roundPill(rounds, page.q);
+    tools.innerHTML = BoardUI.roundPill(rounds, pageHere(url));
     sheet.querySelector('.ps-sheet')?.remove();
-    if (page.rounds && rounds) body.insertAdjacentHTML('beforebegin', BoardUI.roundSheet({ ref: card.ref, rounds, qid: page.q }));
+    if (page.rounds && rounds) body.insertAdjacentHTML('beforebegin', BoardUI.roundSheet({ ref: card.ref, rounds, here: pageHere(url) }));
   }
   // href: the page's URL. A page already open stays put. → true, the shell's sign that the board took it (shell.js go).
   function openPage(href) {

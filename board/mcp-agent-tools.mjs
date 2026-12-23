@@ -136,6 +136,11 @@ export const AGENT_TOOLS = {
     },
     required: ['topic', 'title', 'take'],
   }),
+  prototype_show: tool('prototype show', "Shows the task's recorded prototype of one take, once its take renders in headless Chrome: a thread line linking prototype-<topic>.html, and a notes section naming its take as the design the build follows. Each show is a new line; follows names the task's earlier prototype it replaces as the design. Several takes go to the owner as a question instead.", {
+    args: ['key'],
+    properties: { key: KEY, topic: TEXT('the recorded prototype, of one take'), follows: TEXT("the task's earlier prototype this one replaces as the design") },
+    required: ['key', 'topic'],
+  }),
   prototype_list: tool('prototype list', 'One line per recorded prototype.', { read: true }),
   visual_add: tool('visual add', "Posts an .html page that draws its answer on the task's thread and prints its link; a written answer is a thread message, not a page. The page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.", {
     args: ['key'],

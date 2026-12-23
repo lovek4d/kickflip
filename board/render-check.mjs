@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromePath, ChromeStartError, openTab, startChrome } from '../shared/chrome.mjs';
 import { runDir } from '../shared/run-dir.mjs';
 import { BoardError } from './checks.mjs';
-import { readPrototypes } from './questions.mjs';
+import { readPrototypes } from './prototypes.mjs';
 import { SANDBOX, SANDBOX_MODULE, prototypeStage, stagePath } from './prototype-page.mjs';
 
 const board = path.dirname(fileURLToPath(import.meta.url));

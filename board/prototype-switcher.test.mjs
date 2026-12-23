@@ -92,8 +92,9 @@ test("the bar shows the take's name between ‹ and ›, and below it, on its ow
 
 // resolved: the questions of its topic /api/board leaves out, which /api/questions answers. drafts: the board's
 // unsent {choice, note} by question id, which /api/board carries as q:<id> drafts; draft(id) is the last the page saved. inSheet: framed in the board's reader sheet
-// (app-reader.js openPage), which takes each reader-leave it is sent as a move.
-function prototypePage(url, { framed = false, inSheet = false, owner, resolved = [], drafts = {}, rounds = null }) {
+// (app-reader.js openPage), which takes each reader-leave it is sent as a move. takes: the page's takes, by key.
+/** @param {string} url @param {{framed?: boolean, inSheet?: boolean, owner: any[], resolved?: any[], drafts?: any, rounds?: any, takes?: Record<string, string>, [more: string]: any}} page */
+function prototypePage(url, { framed = false, inSheet = false, owner, resolved = [], drafts = {}, rounds = null, takes = { A: 'Named chips', B: 'One stepper' } }) {
   const listeners = [];
   const el = () => {
     const e = { hidden: false, value: '', textContent: '', innerHTML: '', parts: {}, classList: { add() {}, remove() {} },
@@ -147,7 +148,7 @@ function prototypePage(url, { framed = false, inSheet = false, owner, resolved =
   const loaded = [];
   win.document.head.append = (script) => { loaded.push(script.src); script.onload?.(); };
   vm.runInContext(fs.readFileSync(new URL('./public/prototype-switcher.js', import.meta.url), 'utf8'), win);
-  const mounted = win.PrototypeSwitcher.mount({ takes: { A: 'Named chips', B: 'One stepper' }, initial: 'A', render: (take) => rendered.push(take) });
+  const mounted = win.PrototypeSwitcher.mount({ takes, initial: 'A', render: (take) => rendered.push(take) });
   // The switcher's first click listener; ui.js's own is on the document (where a tap lands, for the sheet stack).
   const pill = listeners.find((l) => l.type === 'click' && l.target !== 'document')?.target;
   const part = (sel) => controls[0]?.parts[sel];
@@ -308,7 +309,7 @@ test("the viewer's round pill names the round it shows of the card's rounds, and
 });
 
 test("the rounds sheet lists the card's rounds newest first, the one showing marked, each saying whether it is open or answered", () => {
-  const sheet = ui.roundSheet({ ref: '#287', rounds, qid: 'q0' });
+  const sheet = ui.roundSheet({ ref: '#287', rounds, here: 'q0' });
   assert.match(sheet, /<h3>Rounds on #287<\/h3>/);
   const rows = [...sheet.matchAll(/<button type="button" data-ps-round="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body)]);
   assert.deepEqual(rows, [
@@ -316,6 +317,31 @@ test("the rounds sheet lists the card's rounds newest first, the one showing mar
     ['prototype-snooze.html?q=q0c', 'Round 1 confirm answered'],
     ['prototype-snooze.html?q=q0', 'Round 1 · showing answered'],
   ]);
+});
+
+// docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md
+test("shown versions join the list in time order, each reached from the newest, and the one open is found by its page", () => {
+  const shown = [
+    { url: 'prototype-menu.html', shown: true, title: 'The menu', at: '2026-12-22T10:00:00Z' },
+    { n: 1, q: 'q1', url: 'prototype-menu-b.html?q=q1', confirm: false, state: 'resolved', at: '2026-12-22T11:00:00Z' },
+    { url: 'prototype-menu-3.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z' },
+  ];
+  assert.equal(text(ui.roundPill(shown, 'prototype-menu-3.html')), 'Shown version · earlier');
+  assert.equal(text(ui.roundPill(shown, 'q1')), 'Round 1 of 1 · earlier');
+  assert.equal(ui.roundPill([shown[0]], 'prototype-menu.html'), '');
+  const rows = [...ui.roundSheet({ ref: '#287', rounds: shown, here: 'prototype-menu-3.html' }).matchAll(/data-ps-round="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body)]);
+  assert.deepEqual(rows, [
+    ['prototype-menu-3.html', 'The menu, wider · showing shown'],
+    ['prototype-menu-b.html?q=q1', 'Round 1 answered'],
+    ['prototype-menu.html', 'The menu shown'],
+  ]);
+});
+
+test('a prototype of one take has no pager: the bar shows its name alone', () => {
+  const one = sw.pillHtml({ name: 'The menu', single: true });
+  assert.doesNotMatch(one, /data-ps="(prev|next)"/);
+  assert.equal(text(one), 'The menu');
+  assert.match(sw.pillHtml({ name: 'Named chips' }), /data-ps="prev".*data-ps="next"/);
 });
 
 test('a mostly sideways swipe of 50px or more switches takes, a swipe left to the next one, and one from the left edge or mostly down is left alone', () => {
@@ -340,4 +366,22 @@ test("the viewer is full bleed: its header hides, ✕ goes back the way the head
   assert.match(top.innerHTML, /Rounds on INT-1/);
   click({ '[data-ps-round]': { dataset: { psRound: 'prototype-snooze.html?q=q0' } } });
   assert.deepEqual(plain(page.moves), [['app', 'https://mac.ts.net/orch/prototype-snooze.html?q=q0', { replace: true }]]);
+});
+
+// docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md
+test("a shown version's page, with no question, finds its card by its page for the Round pill, and its one take has no pager, arrow keys or swipe", async () => {
+  const versions = [
+    { url: 'prototype-menu.html', shown: true, title: 'The menu', at: '2026-12-22T10:00:00Z' },
+    { url: 'prototype-menu-2.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z' },
+  ];
+  const page = prototypePage('https://mac.ts.net/orch/prototype-menu-2.html', { owner: [], rounds: versions, takes: { A: 'The menu, wider' } });
+  await page.settle();
+  assert.match(page.controls[1].innerHTML, /Shown version · earlier/);
+  assert.doesNotMatch(page.pill(), /data-ps="(prev|next)"|Choose this/);
+  assert.equal(page.pillName(), 'The menu, wider');
+  const before = page.rendered.length;
+  for (const l of page.listeners.filter((x) => x.target === 'document' && x.type === 'keydown')) l.fn({ key: 'ArrowRight', target: {} });
+  for (const l of page.listeners.filter((x) => x.target === 'document' && x.type === 'touchstart')) l.fn({ touches: [{ clientX: 300, clientY: 400 }], target: { closest: () => null, scrollWidth: 0, clientWidth: 0 } });
+  for (const l of page.listeners.filter((x) => x.target === 'document' && x.type === 'touchend')) l.fn({ changedTouches: [{ clientX: 100, clientY: 400 }] });
+  assert.equal(page.rendered.length, before);
 });

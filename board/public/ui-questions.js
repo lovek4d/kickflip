@@ -275,17 +275,20 @@
     </section>`;
   }
   // A prototype viewer's Round pill and its sheet, on the full page (prototype-switcher.js) and in the board's right pane
-  // (app-pane.js). rounds: the card's prototype questions, oldest round first, as /api/board's card prototypes.rounds
-  // lists them ({n, q, url, confirm, state}). The pill names the round qid is in, out of the newest round's number; a
-  // card with a single round gets none.
-  function roundPill(rounds, qid) {
-    const at = (rounds || []).find((r) => r.q === qid);
+  // (app-pane.js). rounds: the card's prototypes, oldest first, as /api/board's card prototypes.rounds lists them: its
+  // questions' rounds ({n, q, url, confirm, state}) and the prototypes shown on its thread ({url, shown, title}). here is
+  // the page open: a round's question id, or a shown one's page, prototype-<topic>.html. The pill names it, a round out
+  // of the newest round's number; a card with a single prototype gets none.
+  const isHere = (r, here) => (r.shown ? r.url === here : r.q === here);
+  function roundPill(rounds, here) {
+    const at = (rounds || []).find((r) => isHere(r, here));
     if (!at || rounds.length < 2) return '';
-    return `<button type="button" class="ps-chip" data-ps-top="rounds">Round ${at.n} of ${Math.max(...rounds.map((r) => r.n))} · earlier</button>`;
+    const name = at.shown ? 'Shown version' : `Round ${at.n} of ${Math.max(...rounds.filter((r) => !r.shown).map((r) => r.n))}`;
+    return `<button type="button" class="ps-chip" data-ps-top="rounds">${name} · earlier</button>`;
   }
   const ROUND_WORD = { open: 'open', requested: 'prototype requested' };
-  function roundSheet({ ref, rounds, qid }) {
-    const rows = [...rounds].reverse().map((r) => `<button type="button" data-ps-round="${esc(r.url)}"><span>Round ${r.n}${r.confirm ? ' confirm' : ''}${r.q === qid ? ' · showing' : ''}</span><span>${ROUND_WORD[r.state] || 'answered'}</span></button>`);
+  function roundSheet({ ref, rounds, here }) {
+    const rows = [...rounds].reverse().map((r) => `<button type="button" data-ps-round="${esc(r.url)}"><span>${r.shown ? esc(r.title) : `Round ${r.n}${r.confirm ? ' confirm' : ''}`}${isHere(r, here) ? ' · showing' : ''}</span><span>${r.shown ? 'shown' : ROUND_WORD[r.state] || 'answered'}</span></button>`);
     return `<div class="ps-sheet" role="dialog" aria-label="Rounds"><h3>Rounds on ${esc(ref)}</h3>${rows.join('')}</div>`;
   }
 

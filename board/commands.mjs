@@ -151,6 +151,7 @@ export const COMMANDS = {
   'question settle': [['id'], ['answered-by', 'note'], (site, [id], f) => store.settleQuestion(site, id, f.note, f['answered-by'])],
   'question move': [['ids'], ['to', 'block'], (site, [ids], f) => store.moveQuestions(site, ids.split(',').filter(Boolean), f.to, (f.block || '').split(',').filter(Boolean))],
   'prototype add': [['topic'], ['title', '...take', 'card'], (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, takes: f.take })],
+  'prototype show': [['file/id'], ['topic', 'follows'], (site, [key], f) => store.showPrototype(site, key, { topic: f.topic, follows: f.follows }, renderCheck())],
   'prototype list': [[], [], (site) => store.listPrototypes(site)],
   'prototype rm': [['topic'], [], (site, [topic]) => store.removePrototype(site, topic)],
   'item set': [['file/id'], ITEM_SET_FLAGS, async (site, [key], f, options) => {

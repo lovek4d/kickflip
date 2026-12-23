@@ -381,6 +381,9 @@ export interface ThreadLine {
   triaged?: boolean;
   /** pr rereview's ask of an approver to look again (pr-comments.mjs askRereview), head the commit asked at */
   rereview?: { repo: string; pr: number; who: string; head: string };
+  /** a shown prototype's (prototypes.mjs showPrototype): its recorded topic, and the task's earlier prototype it replaces as the design */
+  topic?: string;
+  follows?: string;
 }
 
 // A judgment call a builder recorded on its run.

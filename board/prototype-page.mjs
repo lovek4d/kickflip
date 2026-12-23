@@ -6,7 +6,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { takeFile } from './questions.mjs';
+import { takeFile } from './prototypes.mjs';
 
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 export const PROTOTYPE_TEMPLATE = path.join(pub, 'prototype.html');

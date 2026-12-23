@@ -193,7 +193,7 @@
     : m.folded ? runRow(m, links)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
-    : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
+    : m.kind === 'visual' || m.kind === 'prototype' ? statusLine(`link ${m.kind}`, statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
     // A request line's mark is its words' icon, or m.mark's for a line whose words vary; a Full person's names them.
     : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
@@ -331,7 +331,7 @@
   const STEP = 3;
   const UNREAD_CAP = 10;
   // Every kind of system line; each leads with a mark, and a test renders each, so a new kind needs an entry in ui.js MARK_ICONS.
-  const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'command', 'move', 'hub'];
+  const SYSTEM_KINDS = ['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'command', 'move', 'hub'];
   const { isMessage } = globalThis.BoardUI;
   // Only Claude's messages, an agent's answer, GitHub's messages and the board's fault lines are unread, as on the badge
   // (domain.mjs othersAt, ui-cards.js unreadCount); the orchestrator's answer to a builder's ask never is.

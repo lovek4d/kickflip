@@ -15,7 +15,8 @@ import { editOwner } from './edit-item.mjs';
 import { requestHelper, waitHelper } from './helpers.mjs';
 import { addCall } from './judgment-calls.mjs';
 import { restoreHeldBeside } from './planner-runs.mjs';
-import { addPrototype, addQuestions, moveQuestions, resolveAnswered, resolveNoteAnswers, resolveQuestion, resolveSentAnswers, settleQuestion, settleRequested, stageImplement } from './questions.mjs';
+import { addPrototype } from './prototypes.mjs';
+import { addQuestions, moveQuestions, resolveAnswered, resolveNoteAnswers, resolveQuestion, resolveSentAnswers, settleQuestion, settleRequested, stageImplement } from './questions.mjs';
 import { restampReady } from './ready-land.mjs';
 import { abandonPlanner, builderProgress, closeBuilders, closeRecord, markPaused, markStopped, recordSummary, requestPause, takeHoldStopped, verifyCalls } from './runs.mjs';
 

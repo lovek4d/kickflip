@@ -158,6 +158,7 @@
     // Request lines written while the visual was named artifact keep their words.
     'Artifact requested': shape('image'), 'Artifact started': shape('image'),
     visual: shape('image'),
+    prototype: shape('eye'),
     'ask-link': shape('arrow'),
     move: shape('move'),
     'Marked as discussing': shape('chat'), 'Cancelled Start': shape('chat'),

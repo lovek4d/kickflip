@@ -1,0 +1,124 @@
+// The prototype records: a topic recorded in data/prototypes.json, served as prototype-<topic>.html from one template
+// (board/public/prototype.html, board/server.mjs), whose takes are the site's public/prototypes/<topic>/<KEY>.js
+// (docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md). Each record's id is its topic
+// (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md). One with a single
+// take is shown on its task's thread (showPrototype); several go to the owner as a question to pick from
+// (docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { editJSON, readJSON } from './files.mjs';
+import { fail, needSite, text } from './checks.mjs';
+import { appendThreadLine, loadItem, readOwner, readThreadLog, threadFile } from './cards.mjs';
+import { appendNotes, noteStamp } from './questions.mjs';
+import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
+
+const prototypesFile = (site) => path.join(site, 'data', 'prototypes.json');
+export const takeFile = (site, topic, key) => path.join(site, 'public', 'prototypes', topic, `${key}.js`);
+export async function readPrototypes(site) {
+  const list = site ? (await readJSON(prototypesFile(site), {})).prototypes : null;
+  return Array.isArray(list) ? list : [];
+}
+// One edit of the records: change(list) → the new list. The sub-agents of one prototype round record their topics at once.
+const changePrototypes = (site, change) => editJSON(prototypesFile(site), async (file) => { file.prototypes = await change(file.prototypes ?? []); });
+const prototypeTopic = (v) => (typeof v === 'string' && /^[a-z0-9-]+$/.test(v) ? v : fail(`a prototype topic uses only a-z, 0-9 and "-", not "${v}"`));
+function prototypeTake(spec) {
+  const m = /^([^:]*):(.*)$/s.exec(spec);
+  if (!m || !/^[A-Z]$/.test(m[1])) fail(`--take takes KEY:"Label" with KEY one capital letter, not "${spec}"`);
+  const label = text(m[2], `--take ${m[1]}'s label`);
+  if (/^[A-Z]\.\s/.test(label)) fail(`--take ${m[1]}'s label starts with "${label.slice(0, 3)}"; the take pill shows the label alone, so drop the letter`);
+  return { key: m[1], label };
+}
+// The topic of a url on a prototype page, whatever its query.
+export const pageTopic = (url) => /^prototype-(.+)\.html$/.exec(path.posix.basename(String(url || '').split(/[?#]/)[0]))?.[1];
+
+/** @param {any} site @param {{topic: string, title: string, card?: string, takes?: string[]}} record */
+export async function addPrototype(site, { topic, title, card, takes = [] }) {
+  needSite(site);
+  prototypeTopic(topic);
+  text(title, '--title');
+  if (!takes.length) fail('prototype add needs a --take KEY:"Label" for each take');
+  const parsed = takes.map(prototypeTake);
+  const twice = parsed.find((t, i) => parsed.findIndex((u) => u.key === t.key) !== i);
+  if (twice) fail(`--take ${twice.key} is given twice`);
+  if (card !== undefined) await loadItem(site, card);
+  if (await fs.stat(path.join(site, 'public', `prototype-${topic}.html`)).then(() => true, () => false)) {
+    fail(`public/prototype-${topic}.html is a hand-written page that questions may link; pick another topic`);
+  }
+  const record = { id: topic, topic, title: title.trim(), ...(card === undefined ? {} : { card }), takes: parsed, at: new Date().toISOString() };
+  await changePrototypes(site, (list) => {
+    if (list.some((p) => p.topic === topic)) fail(`prototype ${topic} is already recorded; run prototype rm ${topic} first, or pick another topic`);
+    return [...list, record];
+  });
+  return { file: prototypesFile(site), lines: [`page prototype-${topic}.html`, ...parsed.map((t) => `take ${t.key} ${takeFile(site, topic, t.key)}`)] };
+}
+
+export async function listPrototypes(site) {
+  needSite(site);
+  const list = await readPrototypes(site);
+  return { lines: list.length ? list.map((p) => [p.topic, p.title, p.takes.map((t) => `${t.key}: ${t.label}`).join(', '), p.card].filter(Boolean).join(' · ')) : ['no prototypes recorded'] };
+}
+
+// The take files stay, so a topic recorded again keeps them.
+export async function removePrototype(site, topic) {
+  needSite(site);
+  await changePrototypes(site, async (list) => {
+    if (!list.some((p) => p.topic === topic)) fail(`no prototype "${topic}" is recorded`);
+    const { items = [] } = await readOwner(site, { items: [] });
+    const open = items.filter((q) => !q.resolved && pageTopic(q.url) === topic).map((q) => q.id);
+    if (open.length) fail(`prototype ${topic} backs open question ${open.join(', ')}; resolve ${open.length === 1 ? 'it' : 'them'} first`);
+    return list.filter((p) => p.topic !== topic);
+  });
+  return prototypesFile(site);
+}
+
+// Refuses a take of topic's that has no file yet; field names what pointed at it.
+async function refuseMissingTakes(site, topic, takes, field) {
+  for (const { key } of takes) {
+    if (!(await fs.stat(takeFile(site, topic, key)).then((s) => s.isFile(), () => false))) fail(`${field} take ${key} has no file yet; write ${takeFile(site, topic, key)}`);
+  }
+}
+
+// The prototypes shown on card key's thread, oldest first: its prototype lines.
+export const shownOn = async (site, key) => (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === PROTOTYPE_LINE);
+
+// A question's url on a prototype page: ?q=<its id> on a recorded prototype whose takes its options are, so the page
+// offers them as its pick, or the bare page of a prototype shown on its card, which it only links.
+export async function checkPrototype(site, q, name) {
+  const page = q.url?.split(/[?#]/)[0];
+  if (!page || !path.posix.basename(page).startsWith('prototype-')) return;
+  const file = path.posix.basename(page);
+  const query = q.url.split('#')[0].split('?').slice(1).join('?');
+  const field = `${name}.url`;
+  const topic = pageTopic(page);
+  const picks = new URLSearchParams(query).get('q');
+  if (!picks && q.topic.startsWith('item:') && (await shownOn(site, q.topic.slice(5))).some((m) => m.topic === topic)) return;
+  if (picks !== q.id) fail(`${field} must be ${file}?q=${q.id} so the pill can pick`);
+  const recorded = (await readPrototypes(site)).find((p) => p.topic === topic);
+  if (!recorded) fail(`${field} names ${file}, which is not a recorded prototype; record it with board.mjs prototype add ${topic} --title "…" --take A:"…", then write its take files`);
+  const keys = recorded.takes.map((t) => t.key);
+  const ids = q.options.map((o) => o.id);
+  const order = ids.map((id) => keys.indexOf(id));
+  if (order.some((i, n) => i < 0 || (n > 0 && i < order[n - 1]))) fail(`${name}.options ids ${ids.join(', ')} must be a non-empty subset of ${file}'s takes, in take order: ${keys.join(', ')}`);
+  await refuseMissingTakes(site, topic, recorded.takes, field);
+}
+
+// `prototype show <file/id> --topic <topic> [--follows <topic>]`: card key's recorded prototype of one take, which
+// renderCheck (render-check.mjs checkTakesRender) refuses unless it renders, as a prototype line on its thread linking
+// its page, and a notes section naming its take's file as the design the build follows. follows is the earlier prototype
+// of the card's it replaces as the design. Each show is its own line; an earlier one stays as it was. → {lines: [its page]}
+/** @param {string} site @param {string} key @param {{topic: string, follows?: string}} shown @param {(site: string, topic: string) => Promise<void>} [renderCheck] */
+export async function showPrototype(site, key, { topic, follows }, renderCheck = async () => {}) {
+  needSite(site);
+  await loadItem(site, key);
+  const list = await readPrototypes(site);
+  const record = list.find((p) => p.topic === topic) || fail(`no prototype "${topic}" is recorded`);
+  if (record.card !== key) fail(`prototype ${topic} is recorded for ${record.card ?? 'no task'}, not ${key}; record it with prototype add ${topic} --card ${key}`);
+  if (record.takes.length > 1) fail(`prototype ${topic} has ${record.takes.length} takes; several takes go to the owner as a question to pick from, its url prototype-${topic}.html?q=<id>`);
+  if (follows !== undefined && (follows === topic || !list.some((p) => p.card === key && p.topic === follows))) fail(`--follows names ${follows}, which is no other prototype of ${key}'s`);
+  await refuseMissingTakes(site, topic, record.takes, '--topic');
+  await renderCheck(site, topic);
+  const link = `prototype-${topic}.html`;
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: PROTOTYPE_LINE, text: record.title, link, topic, ...(follows === undefined ? {} : { follows }) });
+  await appendNotes(site, key, `Shown prototype (${noteStamp()})`, `Claude showed prototype ${topic}, "${record.title}": ${takeFile(site, topic, record.takes[0].key)}. It is the design the build follows${follows === undefined ? '' : `, in place of prototype ${follows}`}.`);
+  return { lines: [link] };
+}

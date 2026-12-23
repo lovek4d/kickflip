@@ -6,12 +6,13 @@
 //   const sw = PrototypeSwitcher.mount({ takes: { A: 'A. Name', … }, initial: 'A', render(take) {…}, above: el? })
 // render runs at mount and on each switch; sw.take is the current key. The page's header is hidden: a ✕ at the top
 // right goes back as its back arrow does, and the footer, full width on the bottom edge at every width, holds the
-// ‹ take › pager. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the Round pill's place. ←/→
+// ‹ take › pager, or a single take's name alone, a shown prototype's, which nothing switches. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the Round pill's place. ←/→
 // and a sideways swipe switch unless a field has focus, and the take stays in ?variant=. With ?q=<owner question id>, the bar's second row offers
 // the take as that question's pick: a take is pickable when an option's id equals its key. Choose this drafts it, with
 // the note typed above the bar, in the {choice, note} questions.html keeps for that question, and goes back to the
-// question, whose Send sends it; so does Picked, on the take already picked, unless the question is locked. A card with more than one prototype round gets a Round pill at the top left, which
-// opens a sheet of its rounds (/api/board's card prototypes.rounds, board/domain.mjs).
+// question, whose Send sends it; so does Picked, on the take already picked, unless the question is locked. A card with more than one prototype, rounds and shown ones, gets a Round pill at the
+// top left, which opens a sheet of them (/api/board's card prototypes.rounds, board/prototype-rounds.mjs); a shown page,
+// with no ?q=, finds its card there by its page.
 (function () {
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -56,13 +57,15 @@
     if (!app?.open?.(String(url), { replace: true })) location.replace(url);
   }
 
-  // The bar: the ‹ name › pager, and below it on its own row the pick control, when there is one.
-  function pillHtml({ name, pick = { kind: 'none' } }) {
+  // The bar: the ‹ name › pager, the name alone for a single take, and below it on its own row the pick control, when
+  // there is one.
+  function pillHtml({ name, pick = { kind: 'none' }, single = false }) {
     const control = pick.kind === 'picked' ? (pick.locked ? '<span class="ps-picked">Picked</span>' : '<button type="button" class="ps-picked" data-ps="pick">Picked</button>')
       : pick.kind === 'closed' ? '<span class="ps-closed">Round answered</span>'
       : pick.kind === 'pick' || pick.kind === 'change' ? '<button type="button" class="ps-pick" data-ps="pick">Choose this</button>'
       : '';
-    return `<div class="ps-row"><button type="button" data-ps="prev" aria-label="Previous take">‹</button><span class="ps-name" title="${esc(name)}">${esc(name)}</span><button type="button" data-ps="next" aria-label="Next take">›</button></div>${control ? `<div class="ps-row ps-act">${control}</div>` : ''}`;
+    const label = `<span class="ps-name" title="${esc(name)}">${esc(name)}</span>`;
+    return `<div class="ps-row">${single ? label : `<button type="button" data-ps="prev" aria-label="Previous take">‹</button>${label}<button type="button" data-ps="next" aria-label="Next take">›</button>`}</div>${control ? `<div class="ps-row ps-act">${control}</div>` : ''}`;
   }
 
   // A touch from start to end: 1 for a swipe left (the next take), -1 for a swipe right, 0 for anything else: under
@@ -127,8 +130,12 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 
   function mount({ takes, initial, render, above = null }) {
     const keys = Object.keys(takes);
+    // A single take, a shown prototype's, has nothing to switch to.
+    const single = keys.length < 2;
     const params = new URLSearchParams(location.search);
     const qid = params.get('q');
+    // The page in the card's list of prototypes: its question's round, else the shown prototype-<topic>.html.
+    const here = qid || new URL(location.href).pathname.split('/').pop();
     const site = globalThis.ClaudeSite;
     if (site) globalThis.BoardUI.questionDrafts.use(site);
     if (!document.getElementById('ps-style')) document.head.insertAdjacentHTML('beforeend', `<style id="ps-style">${CSS}</style>`);
@@ -162,7 +169,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     const paintTop = () => {
       const rounds = boardCard?.prototypes?.rounds;
       const { roundPill, roundSheet } = globalThis.BoardUI;
-      top.innerHTML = `${roundPill(rounds, qid)}<button type="button" class="ps-close" data-ps-top="close" aria-label="Close">✕</button>${sheet && rounds ? roundSheet({ ref: boardCard.ref, rounds, qid }) : ''}`;
+      top.innerHTML = `${roundPill(rounds, here)}<button type="button" class="ps-close" data-ps-top="close" aria-label="Close">✕</button>${sheet && rounds ? roundSheet({ ref: boardCard.ref, rounds, here }) : ''}`;
     };
     paintTop();
 
@@ -170,7 +177,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     const state = () => pickState(question, take, qid ? readDraft(qid).choice : null);
     function paint() {
       const now = state();
-      pill.innerHTML = pillHtml({ name: takes[take], pick: now });
+      pill.innerHTML = pillHtml({ name: takes[take], pick: now, single });
       text.hidden = !(now.kind === 'pick' || now.kind === 'change' || now.kind === 'picked');
     }
     function go(next) {
@@ -195,7 +202,16 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       try { await fetchQuestion(); } finally { reveal(); }
     }
     async function fetchQuestion() {
-      if (!qid || !site) return;
+      if (!site) return;
+      if (!qid) {
+        // A shown prototype asks nothing: only its card, for the Round pill.
+        try {
+          const board = await (await fetch(site.url('api/board'), { cache: 'no-store' })).json();
+          boardCard = board.items.find((i) => i.prototypes?.rounds?.some((r) => r.shown && r.url === here)) || null;
+          paintTop();
+        } catch { /* keep the pill as it was */ }
+        return;
+      }
       try {
         const board = await (await fetch(site.url('api/board'), { cache: 'no-store' })).json();
         globalThis.BoardUI.questionDrafts.take(board.drafts);
@@ -255,8 +271,8 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     });
     document.addEventListener('keydown', (e) => {
       if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'ArrowLeft') go(takeAt(keys, take, -1));
-      else if (e.key === 'ArrowRight') go(takeAt(keys, take, 1));
+      if (e.key === 'ArrowLeft' && !single) go(takeAt(keys, take, -1));
+      else if (e.key === 'ArrowRight' && !single) go(takeAt(keys, take, 1));
       else if (e.key === 'Escape' && sheet) { sheet = false; paintTop(); }
     });
     let touch = null;
@@ -265,7 +281,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       const t = e.changedTouches[0];
       const step = touch && t ? swipeStep(touch, { x: t.clientX, y: t.clientY }) : 0;
       touch = null;
-      if (step) go(takeAt(keys, take, step));
+      if (step && !single) go(takeAt(keys, take, step));
     }, { passive: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 

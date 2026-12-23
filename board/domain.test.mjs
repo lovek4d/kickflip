@@ -717,7 +717,7 @@ test("a card's prototypes are its questions on prototype pages, oldest round fir
   assert.equal(card([plain]), null);
   assert.equal(board({}).items.find((i) => i.key === 'w/A1').prototypes, null);
   assert.deepEqual(card([resolved(plain, '2026-10-23T11:00:00Z'), takes]),
-    { open: true, rounds: [{ n: 1, q: 'takes', url: 'prototype-search.html?q=takes', confirm: false, state: 'open' }] });
+    { open: true, rounds: [{ n: 1, q: 'takes', url: 'prototype-search.html?q=takes', confirm: false, state: 'open', at: undefined }] });
   assert.deepEqual(card([resolved(plain, '2026-10-23T11:00:00Z'), takes], [answer('takes', 'B', '2026-10-23T12:00:00Z')]).open, false);
   const later = card([again, resolved(plain, '2026-10-23T11:00:00Z'), resolved(takes, '2026-10-23T12:00:01Z'), resolved(confirm, '2026-10-23T13:00:01Z')]);
   assert.deepEqual(later.rounds.map((r) => [r.n, r.q, r.confirm, r.state]), [[1, 'takes', false, 'resolved'], [1, 'takes-confirm', true, 'resolved'], [2, 'takes-2', false, 'open']]);
@@ -2180,7 +2180,7 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'takes', 'prototype'], ['visual', 'planning visual', 'page', 'visual']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
-    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
+    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
