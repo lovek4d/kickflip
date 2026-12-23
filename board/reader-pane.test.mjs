@@ -22,7 +22,7 @@ test('the board stays visible beside it and it slides in from the right', () => 
 });
 
 test('the phone sheet rules stay outside the desktop media query', () => {
-  assert.match(phone, /\.sheet\.reader-sheet, \.sheet\.arch-sheet, \.settings-modal \{\s*--standard-height/);
+  assert.match(phone, /\.sheet\.reader-sheet, \.settings-modal \{\s*--standard-height/);
 });
 
 test('one seam, --sheet-w, gives every desktop sheet its width: no other rule sets width or max-width on one', () => {
@@ -32,9 +32,9 @@ test('one seam, --sheet-w, gives every desktop sheet its width: no other rule se
   assert.deepEqual(setters, ['.sheet.reader-sheet', 'html.pane-collapsed .sheet.reader-sheet'], 'only the reader sheet rule sets a width, from --sheet-w, and the phone style while the pane is collapsed');
 });
 
-// Below 900px every standard sheet (the reader family, the architecture review, settings) is one height: the screen
-// less the status bar, above the app bar and the keyboard. Replies, New task and the small sheets keep their own.
-const standard = phone.match(/@media \(max-width: 899px\) \{\s*\.sheet\.reader-sheet, \.sheet\.arch-sheet, \.settings-modal \{[^}]*\}/)?.[0] ?? '';
+// Below 900px every standard sheet (the reader family, settings) is one height: the screen less the status bar, above
+// the app bar and the keyboard. Replies, New task and the small sheets keep their own.
+const standard = phone.match(/@media \(max-width: 899px\) \{\s*\.sheet\.reader-sheet, \.settings-modal \{[^}]*\}/)?.[0] ?? '';
 
 test('on a phone every standard sheet is full height: one formula, above the app bar, below the status bar', () => {
   const formula = standard.match(/--standard-height: ([^;]*);/)?.[1] ?? '';
@@ -55,8 +55,8 @@ test('every sheet height comes from 100dvh, which follows rotation and ignores t
 
 test('no other rule gives a standard sheet its own height', () => {
   const rules = [...css.replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, sel, body]) => [sel.trim(), body]);
-  const own = rules.filter(([sel, body]) => /reader-sheet|reader-page|arch-sheet|settings-modal/.test(sel) && /(^|[\s;])(max-)?height\s*:\s*(?!auto|none|fit-content)/.test(body)).map(([sel]) => sel.replace(/\s+/g, ' '));
-  assert.deepEqual(own.map((sel) => sel.replace(/^@media[^{]*$/, '').replace(/^.*\) /, '')), ['.sheet.reader-sheet', '.settings-modal, .sheet.arch-sheet', 'html.pane-collapsed .sheet.reader-sheet', 'html.pane-collapsed .sheet.reader-sheet[data-over]']);
+  const own = rules.filter(([sel, body]) => /reader-sheet|reader-page|settings-modal/.test(sel) && /(^|[\s;])(max-)?height\s*:\s*(?!auto|none|fit-content)/.test(body)).map(([sel]) => sel.replace(/\s+/g, ' '));
+  assert.deepEqual(own.map((sel) => sel.replace(/^@media[^{]*$/, '').replace(/^.*\) /, '')), ['.sheet.reader-sheet', '.settings-modal', 'html.pane-collapsed .sheet.reader-sheet', 'html.pane-collapsed .sheet.reader-sheet[data-over]']);
   assert.doesNotMatch(css, /\.reader-page \{[^}]*height:/);
 });
 
@@ -64,14 +64,14 @@ test('the sheets kept small are not standard', () => {
   for (const kind of ['keyboard-sheet', 'waits-sheet', 'join-sheet', 'links-sheet', 'pause-sheet']) assert.doesNotMatch(standard, new RegExp(kind));
 });
 
-test('from 900px the reader is stacked by --layer, and settings and the architecture review leave the pane for a centred modal', () => {
+test('from 900px the reader is stacked by --layer, and settings leaves the pane for a centred modal', () => {
   assert.match(panel, /z-index: calc\(30 \+ var\(--layer, 0\)\)/);
-  assert.doesNotMatch(wide, /reader-in[^}]*\.settings-modal|\.sheet\.arch-sheet\[open\], \.settings-modal\[open\] \{ animation: reader-in/);
-  const centred = wide.match(/\n\s*\.settings-modal, \.sheet\.arch-sheet \{[^}]*\}/)?.[0] ?? '';
+  assert.doesNotMatch(wide, /reader-in[^}]*\.settings-modal/);
+  const centred = wide.match(/\n\s*\.settings-modal \{[^}]*\}/)?.[0] ?? '';
   assert.match(centred, /inset: 0; margin: auto/);
   assert.match(centred, /width: min\(680px, calc\(100% - 48px\)\)/);
   assert.match(centred, /border-radius: 18px/);
-  assert.match(wide, /\.settings-modal\[open\], \.sheet\.arch-sheet\[open\][^{]*\{ animation: none/);
+  assert.match(wide, /\.settings-modal\[open\][^{]*\{ animation: none/);
 });
 
 test('--sheet-w is declared on body, where --sidebar-w resolves, not on :root', () => {

@@ -64,7 +64,15 @@ export const MIGRATIONS = [
   { id: 'drop-served-prototypes', scope: 'board', run: ({ site }) => dropServedPrototypes(site) },
   { id: 'drop-prototype-worktrees', scope: 'hub', run: ({ manifest }) => dropPrototypeWorktrees(manifest) },
   { id: 'reader', scope: 'board', run: ({ site }) => toReader(site) },
+  { id: 'drop-arch-reviews', scope: 'board', run: ({ site }) => dropArchReviews(site) },
 ];
+
+// [A review is a skill you run in a task](../docs/adr/2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md)
+// The records of Repo review, data/arch-reviews.json, go; its tasks stay as they are. → one line when it was there
+async function dropArchReviews(site) {
+  try { await fs.unlink(path.join(site, 'data', 'arch-reviews.json')); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  return ['arch-reviews.json: removed'];
+}
 
 // [Research and review are one reader agent](../docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md)
 // Each card in or back from Researching is in Reading, in every field that holds a phase, and each brief and queued

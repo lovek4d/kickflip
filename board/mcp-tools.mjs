@@ -541,9 +541,6 @@ export const TOOLS = {
       confirmed: TEXT('for a task with manual steps, the event id of the owner\'s message saying they are done, as item_thread prints it'),
     },
   }),
-  arch_file: tool('arch file', "Turns an architecture review audit task's answered findings into child tasks, resolving each question; once none waits, closes the audit task with the Close switch on, else leaves it for the owner's Done. Prints a filed, skipped or waiting line each.", {
-    args: ['key'], properties: { key: KEY },
-  }),
   remind: tool('remind', "A one-shot reminder the owner asked for in words: the board pushes once when the task is Done (done) or needs the owner (needs-you). cancel takes it off.", {
     args: ['key'],
     properties: { key: KEY, when: TEXT('done or needs-you'), cancel: FLAG('take the reminder off') },

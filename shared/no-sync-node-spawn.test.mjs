@@ -1,7 +1,7 @@
 // A test file that runs a board server in its own process never runs node in a child it waits for synchronously: a
 // spawnSync, execFileSync or execSync stops this process's event loop until the child exits, so a server pass holding
 // items.json's lock then outlasts a CLI child's lock timeout (ELOCKED). It runs node with execFile or spawn instead, as
-// board/arch-review.test.mjs's archFile does. A sync git or ps stays: neither waits on the board.
+// board/headless.test.mjs does for its CLI child. A sync git or ps stays: neither waits on the board.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

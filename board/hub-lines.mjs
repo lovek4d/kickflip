@@ -247,6 +247,7 @@ export const HUB_LINES = {
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md, linking the run.
   'release-published': { tone: 'green', mark: DONE, text: ({ version, target }) => `Published ${version}${target ? ` to ${target}` : ''}`, longest: { version: VERSION, target: 'npm' } },
   'release-publishing': { tone: 'orange', mark: MOVE, text: ({ version, words }) => say(`Release ${version} publishing: `, words), longest: { version: VERSION } },
+  // Nothing writes findings-settled or arch-review now: both give the lines of past architecture reviews their mark.
   'findings-settled': { tone: 'green', mark: DONE, text: ({ filed }) => say('Every finding is settled: ', filed ? `filed ${filed}` : 'none filed') },
   'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => say('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done') },
   'branch-gone': { tone: 'green', mark: DONE, text: ({ branch, host }) => say('', `${branch} is gone from ${host}`, ', so this task is Done') },

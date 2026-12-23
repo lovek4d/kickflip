@@ -1,6 +1,5 @@
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: pr-review, review-answer,
-// arch-review and slack-question are orchestrator waits, as an overnight triage is, each until the command that acts
-// on it runs.
+// and slack-question are orchestrator waits, as an overnight triage is, each until the command that acts on it runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { eventWaits } from './domain.mjs';
@@ -36,22 +35,6 @@ test('a review-failed waits until the held review is recorded again; the owner\'
     assert.deepEqual(eventWaits(events, { incoming, reviews: { 12: { ...held[12], state: 'posted', at: '2026-11-15T10:30:00.000Z' } } }), []);
     assert.deepEqual(eventWaits([{ id: 'e3', ts: LATER, kind: 'review-answer', data: { pr: 12, answer } }], { incoming, reviews: held }), []);
   }
-});
-
-test("an arch-review waits until its audit task asks its findings or closes, and links that task", () => {
-  const events = [{ id: 'e3', ts: AT, kind: 'arch-review', data: { key: 'w/T-9', repo: '/code/kickflip', branch: 'main' } }];
-  const audit = { key: 'w/T-9', ref: 'T-9', lane: 'progress' };
-  const waits = eventWaits(events, { items: [audit] });
-  assert.deepEqual(brief(waits), [{ key: 'e3', ref: 'T-9', kind: 'arch-review', since: AT, picked: null, link: '#selectedCard=w%2FT-9' }]);
-  assert.match(waits[0].next, /^Review \/code\/kickflip on main by improve-codebase-architecture's SKILL\.md \(read it under ~\/\.claude\/skills\/\): /);
-  assert.match(waits[0].next, /question add/);
-  assert.match(waits[0].next, /; as the owner answers, arch file w\/T-9 files each pick$/);
-  assert.doesNotMatch(waits[0].next, /scope/);
-  const scoped = eventWaits([{ ...events[0], data: { ...events[0].data, scope: { paths: ['hub/', 'board/'], data: ['~/x.json'] } } }], { items: [audit] });
-  assert.match(scoped[0].next, /staying inside hub\/, board\/ and reading ~\/x\.json for its shapes only/);
-  assert.deepEqual(eventWaits(events, { items: [{ ...audit, questions: { open: 2, first: 'q1' } }] }), []);
-  assert.deepEqual(eventWaits(events, { items: [{ ...audit, lane: 'done' }] }), []);
-  assert.deepEqual(eventWaits(events, { items: [] }), [], 'an audit task gone from the board has nothing to wait on');
 });
 
 test('a slack-question waits until a slack command records it handled: slack-handled names its event', () => {

@@ -302,7 +302,7 @@ export interface Question {
   resolved?: unknown;
   /** how it was resolved, where the board acts on it: the owner's Send or Start tap (domain.mjs RESOLVED_AS) */
   resolved_as?: string;
-  /** the task arch file filed from its answer, by key */
+  /** on a past architecture review's question, the task filed from its answer, by key */
   filed?: string;
   resolved_at?: string;
   resolved_by?: unknown;

@@ -2405,24 +2405,17 @@ export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: eve
 //   pr-review, until review post or review record records the PR again (auto-review.mjs pendingReviewAsks, from
 //   incoming, data/incoming.json, and reviews, data/reviews.json), and review-failed, the server's failed Post it or
 //   Skip on a held review, until the PR is recorded again (failedReviewAnswers);
-//   arch-review, until its audit task in items (the built board's) asks a question or closes;
 //   slack-question, until slack thread (a message that expects no reply), slack answer, slack task or slack skip
 //   appends slack-handled {id, by} for it (slack-store.mjs).
 // → [{key, ref, title, kind, since, picked, next, link, from?}]
-export function eventWaits(events, { items = [], incoming = null, reviews = {} } = {}) {
+export function eventWaits(events, { incoming = null, reviews = {} } = {}) {
   const reviewing = new Set([...pendingReviewAsks({ incoming, records: reviews, events }), ...failedReviewAnswers({ incoming, records: reviews, events })].map((e) => e.id));
   const handled = new Set(events.filter((e) => e.kind === 'slack-handled').map((e) => e.data?.id));
-  const byKey = new Map(items.map((i) => [i.key, i]));
   const waitOf = {
     'pr-review': (e) => reviewing.has(e.id) && { ref: `PR #${e.data.pr}`, title: `Review asked on PR #${e.data.pr}${e.data.title ? ` ${e.data.title}` : ''}`, link: `#review=${e.data.pr}`,
       next: `Review PR #${e.data.pr} at its head: review overlap ${e.data.pr} first and follow the steps it prints, then review post ${e.data.pr} --file <review.md> --read-at <time>, or review record ${e.data.pr} --state posted|needs` },
     'review-failed': (e) => reviewing.has(e.id) && { ref: `PR #${e.data.pr}`, title: `${e.data.answer === 'skip' ? 'Skip' : 'Post'} failed on the held review of PR #${e.data.pr}: ${e.data.error}`, link: `#review=${e.data.pr}`,
       next: e.data.answer === 'skip' ? `Record it posted, posting nothing: review record ${e.data.pr} --state posted --text <why>` : `Fix the cause and post the held review: review post ${e.data.pr} --file <review.md> --read-at <time>` },
-    'arch-review': (e) => {
-      const audit = byKey.get(e.data?.key);
-      return audit && audit.lane !== 'done' && !audit.questions && { ref: audit.ref, title: `Architecture review of ${e.data.repo}`, link: `#selectedCard=${encodeURIComponent(audit.key)}`,
-        next: `Review ${e.data.repo} on ${e.data.branch} by improve-codebase-architecture's SKILL.md (read it under ~/.claude/skills/)${e.data.scope ? `, staying inside ${e.data.scope.paths.join(', ')} and reading ${e.data.scope.data.join(', ')} for its shapes only` : ''}: the report as ${audit.ref}'s notes, each finding a question on topic item:${audit.key} in one question add, its Skip option's id skip, then builder done ${audit.key}; with no findings, close it; as the owner answers, arch file ${audit.key} files each pick` };
-    },
     // One that expects an answer is from outside (wait-order.mjs); any other keeps its place at the end.
     'slack-question': (e) => !handled.has(e.id) && { ...(e.data?.answer ? { from: 'outside' } : {}), ref: `Slack · ${e.data?.reviewer}`, title: `${e.data?.from === 'owner' ? 'You' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread`, link: '',
       next: e.data?.answer ? `Read slack thread ${e.id}, then slack answer ${e.id} --text <answer>, slack task ${e.id} <file>, or slack skip ${e.id} for a thanks`

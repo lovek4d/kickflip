@@ -708,7 +708,7 @@ test('doctor names a missing or out-of-date review skill as optional with the sk
   fs.rmSync(path.join(skills, 'prototype'), { recursive: true });
   fs.rmSync(path.join(skills, 'codebase-design'), { recursive: true });
   report = await runDoctor({ ...options, write: () => {} });
-  assert.deepEqual(pick(report.items, 'mattpocock skills'), { group: 'prereqs', item: 'mattpocock skills', state: 'optional', detail: 'codebase-design, prototype not installed; architecture reviews need them',
+  assert.deepEqual(pick(report.items, 'mattpocock skills'), { group: 'prereqs', item: 'mattpocock skills', state: 'optional', detail: 'codebase-design, prototype not installed; grills, prototypes and a skill typed in a task use them',
     fix: 'npx skills add mattpocock/skills -g -y -a claude-code --skill codebase-design prototype' });
   assert.equal(report.exitCode, 0);
 });

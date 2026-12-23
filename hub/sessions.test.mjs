@@ -8,7 +8,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installLinks, installClaudeSettings, nodeBin, BOARD_CLI_RULE } from '../bin/install.mjs';
 import { hubService } from '../shared/service.mjs';
-import { REVIEW_SKILLS } from '../shared/skills.mjs';
+import { MATTPOCOCK_SKILLS } from '../shared/skills.mjs';
 import { fakePs, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
@@ -127,7 +127,7 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
     write(path.join(scratch, '.codex', 'auth.json'), '{}');
     write(path.join(scratch, 'doctor-bin', 'codex'), '#!/bin/sh\nexit 1\n');
     fs.chmodSync(path.join(scratch, 'doctor-bin', 'codex'), 0o755);
-    for (const name of REVIEW_SKILLS) write(path.join(scratch, '.claude', 'skills', name, 'SKILL.md'), `# ${name}\n`);
+    for (const name of MATTPOCOCK_SKILLS) write(path.join(scratch, '.claude', 'skills', name, 'SKILL.md'), `# ${name}\n`);
     // A healthy hub here has the tailnet on, so doctor checks Tailscale and --fix maps / (../shared/tailnet.mjs).
     write(path.join(scratch, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tailnet: true }));
     // ...and a Claude Code settings.json that allows the board CLI, which doctor's rule item reads.

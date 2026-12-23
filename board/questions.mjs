@@ -731,14 +731,14 @@ function refuseAnswered(q, before) {
 // waitsOn (close | implement) also puts the note in the card's thread and marks the card waiting on that tap, marked first
 // (docs/adr/2026-11-13-2030-question-resolve-takes-close-so-implement-never-flashes.md). shown: the thread has its line.
 // An answer that comes meanwhile is kept: the close is refused, or with skipAnswered left undone.
-/** @param {any} site @param {string} id @param {any} note @param {{waitsOn?: any, overAnswered?: boolean, shown?: boolean, filed?: string, skipAnswered?: boolean}} [f] */
-export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, shown, filed, skipAnswered } = {}) {
+/** @param {any} site @param {string} id @param {any} note @param {{waitsOn?: any, shown?: boolean, skipAnswered?: boolean}} [f] */
+export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnswered } = {}) {
   needSite(site);
   // The question while it is still to close, or null once it is resolved.
   const toClose = (asked) => {
     const q = asked.find((x) => x.id === id) || fail(`no question "${id}" in owner.json`);
-    // A question Send already resolved still takes --close, --implement and arch file's filing.
-    if (q.state === 'resolved' && !((waitsOn || overAnswered) && q.resolved_as === RESOLVED_AS.sent)) return null;
+    // A question Send already resolved still takes --close and --implement.
+    if (q.state === 'resolved' && !(waitsOn && q.resolved_as === RESOLVED_AS.sent)) return null;
     // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
     if (q.state === 'requested' && q.request.kind === 'grill-more') fail(`${id} waits on the grill the owner sent it to; the grill's next question add resolves it`);
     if (q.state === 'requested') fail(`${id} waits on the prototype the owner asked for; question add with round_of ${id} resolves it`);
@@ -756,11 +756,11 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, s
     const asked = await askedOf(site, owner);
     const now = toClose(asked);
     if (!now || (skipAnswered && now.answers.length > q.answers.length)) return null;
-    if (!overAnswered) refuseAnswered(now, q);
+    refuseAnswered(now, q);
     // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
     const moot = Boolean(pickTopic(now.url)) && !roundSettled(asked, now);
     if (waitsOn) await markWaiting(site, key, waitsOn);
-    setResolved(owner, [id], said, at, { filed, ...(moot ? { moot_at: at } : {}) });
+    setResolved(owner, [id], said, at, moot ? { moot_at: at } : {});
     return { moot };
   });
   if (!closed) return ownerFile(site);

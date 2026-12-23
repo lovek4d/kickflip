@@ -97,12 +97,12 @@ test("a header with a title menu draws the title as the menu's button, its text 
 });
 
 // docs/adr/2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md
-test("the board menu lists Active waits, Show, Join in terminal, Repo review, Pause and Settings in that order, with no divider, Settings the link the shell opens as Board Settings", () => {
-  const menu = ui.boardMenu('awake', { settings: true, arch: { running: false, at: '2026-11-12T10:00:00.000Z' }, pause: { paused: false }, restart: { busy: false } });
-  assert.deepEqual(plain([...menu.matchAll(/<\/svg><span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Show', 'Join in terminal', 'Repo review', 'Pause', 'Restart', 'Settings']);
+// docs/adr/2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md
+test("the board menu lists Active waits, Show, Join in terminal, Pause and Settings in that order, with no divider, Settings the link the shell opens as Board Settings", () => {
+  const menu = ui.boardMenu('awake', { settings: true, pause: { paused: false }, restart: { busy: false } });
+  assert.deepEqual(plain([...menu.matchAll(/<\/svg><span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Show', 'Join in terminal', 'Pause', 'Restart', 'Settings']);
   assert.match(menu, /data-restart-board[^>]*>/);
   assert.match(menu, /<a role="menuitem" class="board-menu-item" href="settings\.html" id="settingsLink" aria-haspopup="dialog">/);
-  assert.match(menu, /data-arch-sheet[\s\S]*it-grey[\s\S]*Last review Nov 12/);
   assert.match(menu, /data-pause-open[\s\S]*it-green[\s\S]*Running/);
   assert.doesNotMatch(menu, /<hr|separator/);
   assert.equal(menu.match(/›/g).length, 1, 'only the Show row, which opens a second level, has a chevron');
@@ -127,11 +127,9 @@ test("the Show row's second level is a back row, then one choice per row with it
   assert.match(level, /<button type="button" role="menuitemradio" class="board-menu-item show-opt" data-show-pick="ready" aria-checked="true"><span class="show-radio"><\/span>/);
 });
 
-test("the menu's Settings is greyed until the header's controls are on, Repo review is absent without a repo and reads Running in orange while a review runs", () => {
+test("the menu's Settings is greyed until the header's controls are on", () => {
   assert.match(ui.boardMenu('awake', { settings: false }), /id="settingsLink"[^>]*aria-disabled="true" tabindex="-1"/);
-  assert.doesNotMatch(ui.boardMenu('awake', { settings: true, waits: { count: 1, tone: 'grey' } }), /aria-disabled|Repo review/);
-  assert.match(ui.boardMenu('awake', { arch: { running: true, at: '2026-11-12T10:00:00.000Z' } }), /Repo review[\s\S]*it-orange[\s\S]*Running/);
-  assert.match(ui.boardMenu('awake', { arch: { running: false } }), /No review yet/);
+  assert.doesNotMatch(ui.boardMenu('awake', { settings: true, waits: { count: 1, tone: 'grey' } }), /aria-disabled/);
 });
 
 test("the menu's Restart row is absent for a board the hub doesn't run, and reads Restarting… disabled while its request is out", () => {

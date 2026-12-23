@@ -85,12 +85,6 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 /* A row's step takes its age colour, with no dot (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md). */
 .waits-step { font-weight: 600; }
 .waits-step.it-red { color: var(--color-danger); } .waits-step.it-orange { color: var(--color-notice); } .waits-step.it-grey { color: var(--color-quiet); }
-.arch-body { display: grid; gap: 12px; padding-bottom: 6px; }
-.arch-body p { margin: 0; font-size: 13.5px; line-height: 1.45; }
-.arch-last { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13.5px; }
-.arch-last .muted { font-size: 12.5px; }
-.arch-body .arch-waits { color: var(--color-notice); }
-.arch-body .arch-run { width: 100%; min-height: 44px; font-size: 15px; }
 .join-sheet .join-state { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
 .join-sheet p { margin: 8px 0 0; line-height: 1.4; }
 .join-cmd { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
@@ -173,11 +167,11 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .settings-modal { padding: 0; border: 1px solid var(--line); background: var(--panel); color: var(--text); overflow: hidden; }
 .settings-modal[open] { display: flex; flex-direction: column; }
 .settings-modal::backdrop { background: rgba(0,0,0,calc(.4 * (1 - var(--swipe, 0)))); touch-action: none; }
-/* The standard sheet (questions, prototypes, logs, transcripts, visuals, notes, a card page, the architecture review
-   and settings): below 900px it is full height, the screen less the status bar, on the bottom edge or above the bar;
+/* The standard sheet (questions, prototypes, logs, transcripts, visuals, notes, a card page and
+   settings): below 900px it is full height, the screen less the status bar, on the bottom edge or above the bar;
    from 900px it is the right pane (the desktop block below). Its body scrolls inside. */
 @media (max-width: 899px) {
-  .sheet.reader-sheet, .sheet.arch-sheet, .settings-modal {
+  .sheet.reader-sheet, .settings-modal {
     --standard-height: calc(100dvh - max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) - max(12px, env(safe-area-inset-top)));
     position: fixed; inset: auto 0 max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px))) 0; margin: 0 auto; width: 100%; max-width: none;
     height: var(--standard-height); max-height: var(--standard-height); padding-bottom: 0;
@@ -194,7 +188,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 :is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) button { visibility: hidden; }
 .sheet[data-under] > .sheet-body { padding-top: 0; }
 @media (max-width: 899px) {
-  .sheet.reader-sheet[data-over], .sheet.arch-sheet[data-over], .settings-modal[data-over] {
+  .sheet.reader-sheet[data-over], .settings-modal[data-over] {
     height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -287,9 +281,9 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
     height: auto; max-height: none; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
   .sheet.reader-sheet[open] { animation: reader-in .22s ease-out; }
   .sheet.reader-sheet.closing { animation: reader-out .18s ease-in forwards; }
-  /* Settings and the architecture review are not board items: centred modals over the board and any card in the pane (docs/adr/2026-11-25-0100-board-settings-and-repo-review-open-centred.md). */
-  .settings-modal, .sheet.arch-sheet { inset: 0; margin: auto; width: min(680px, calc(100% - 48px)); height: fit-content; max-height: calc(100dvh - 48px); border-width: 1px; border-radius: 18px; box-shadow: 0 20px 70px #0004; }
-  .settings-modal[open], .sheet.arch-sheet[open], .settings-modal.closing, .sheet.arch-sheet.closing { animation: none; }
+  /* Settings is not a board item: a centred modal over the board and any card in the pane (docs/adr/2026-11-25-0100-board-settings-and-repo-review-open-centred.md). */
+  .settings-modal { inset: 0; margin: auto; width: min(680px, calc(100% - 48px)); height: fit-content; max-height: calc(100dvh - 48px); border-width: 1px; border-radius: 18px; box-shadow: 0 20px 70px #0004; }
+  .settings-modal[open], .settings-modal.closing { animation: none; }
   .reader-sheet::backdrop { background: transparent; }
   .sheet.reader-sheet[data-over] { top: calc(56px + var(--below, 0) * var(--peek)); }
   .sheet.reader-sheet:is([data-over], [data-under]) { border-top-width: 1px; border-top-left-radius: 12px; }

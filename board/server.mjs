@@ -52,7 +52,6 @@
 //                                board, state reading broken only past the link's grace period
 //                                (../hub/boards.mjs linksOf), null when the manifest has no board here; setup:
 //                                {events, github} while the join handshake's checklist shows, else null
-//                                arch: the header bulb's {repo, waits, last} (arch-review.mjs archOf), null off the manifest
 //                                orchestratorWaits: data/orchestrator-waits.json's waits in its order, each {key, ref,
 //                                title, kind, since}, for the header's waiting-on-orchestrator chip (waitsShown)
 //                                onHost: whether this request's browser runs on the hub's machine (on-host.mjs fromHost),
@@ -270,9 +269,6 @@
 //                                upload {name, url, path, type, size}: url is relative to the site
 //                                (uploads/<file>) and path is absolute. Over 20 MB → 413
 //   GET  /uploads/<file>         a stored upload with its type; nothing else under data/ is served
-//   POST /api/arch-review        {} starts an architecture review of the board's repo (arch-review.mjs startReview) and appends
-//                                arch-review {key, repo, github, branch, file?, scope?} → {key, id, existing: false};
-//                                while a review is open → {key, ref, existing: true}; a review that must wait → 409 {error}
 //   POST /api/read               {marks: {card key: time}} → data/read.json (cards.mjs markRead), each mark only moving
 //                                forward, without waking Claude; every board answer carries each card's mark as its
 //                                readAt, and a card new to the board gets one as the server first sees it. A bad body → 400 {error}
@@ -347,7 +343,6 @@ import { readSync, writeSync, stamp, patchSince, firstBoard, syncAnswer } from '
 import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
 import { boardPass } from './board-pass.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
-import { archOf, readReviews, repoName, startReview } from './arch-review.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -411,7 +406,6 @@ import { keepOwnerWaits } from './owner-waits.mjs';
 import { pageHeaders, touchIcon } from './page-headers.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { dayFile } from '../shared/retention.mjs';
-import { reviewWaits } from '../shared/skills.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { compareAToZ } from '../shared/a-to-z.mjs';
 import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
@@ -709,7 +703,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // The board menu's Join in terminal (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
     const join = self ? joinOf(self) : null;
     return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(here, links),
-      holdChoices: HOLD_CHOICES, orchestratorWaits: await waitsShown(), arch: self ? archOf(await readReviews(here), built.items, built.owner, { repo: repoName(boardRepo(self.route)), waits: reviewWaits() }) : null };
+      holdChoices: HOLD_CHOICES, orchestratorWaits: await waitsShown() };
   }
   // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
   // What waits on the orchestrator as the board menu's Active waits counts and lists it: data/orchestrator-waits.json's waits in its
@@ -783,23 +777,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     req.boardRead = true;
     const patch = /^\d+$/.test(since) ? patchSince(at, b, Number(since), threads, notes) : null;
     return { ...(patch || (asked.has('first') ? firstBoard(b) : b)), onHost };
-  }
-
-  // docs/adr/2026-11-02-1813-the-bulb-runs-an-architecture-review-of-the-boards-repo.md: one review at a time, so a second Run while
-  // one is open answers with that one's card. Runs one at a time, so two taps make one review.
-  let reviewing = Promise.resolve();
-  function runReview() {
-    const run = reviewing.then(async () => {
-      const self = boardAt(here);
-      if (!self) throw Object.assign(new BoardError('This board isn’t in the hub’s manifest.'), { status: 404 });
-      const { arch } = await board();
-      if (arch.last?.open) return { key: arch.last.key, ref: arch.last.ref, existing: true };
-      const { key, data } = await startReview(here, self, { now: now(), home });
-      const id = await appendEvent('arch-review', data);
-      return { key, id, existing: false };
-    });
-    reviewing = run.catch(() => {});
-    return run;
   }
 
   // A card's item file entry and builder records, else its archive entry's (cards.mjs readArchive), whose questions its
@@ -1368,10 +1345,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         if (saved.changed.includes('auto_merge') && saved.settings.auto_merge) await appendEvent('check-github', { reason: 'auto-merge' });
         return json(res, 200, { settings: saved.settings, ...(await autoOverrides()), id });
       }
-      if (p === '/api/arch-review' && req.method === 'POST') {
-        await readBody(req);
-        try { return json(res, 200, await runReview()); } catch (e) { if (e instanceof BoardError) return json(res, e.status || 400, { error: e.message }); throw e; }
-      }
       if (p === '/api/read' && req.method === 'POST') {
         const { marks } = await readBody(req);
         const valid = marks && typeof marks === 'object' && !Array.isArray(marks) && Object.values(marks).every((t) => typeof t === 'string' && !Number.isNaN(Date.parse(t)));
@@ -1691,7 +1664,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const built = await wholeBoard();
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage; one with a from goes with the outside messages.
-    const unhandled = eventWaits(log, { items: built.items, incoming: await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
+    const unhandled = eventWaits(log, { incoming:await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
     const cardWaits = orchestratorWaits(built, { pastLimit: pastLimitWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const gate = readUsageGate({ dir: here });
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });

@@ -122,23 +122,18 @@
   const SLIDERS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h12"/><circle cx="18" cy="18" r="2"/></svg>';
   // The board menu's rows, in order: Active waits, its count on its right in the strongest tone (ui-waits.js waitsTone), at 0
   // a plain 0 that opens nothing; Show, with show {words, on}: what the board filter shows (ui-cards.js filterWords) on
-  // its right, orange while on, opening the second level (boardShowMenu; docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md); Join in terminal with the session's state on its right; Repo review (the bulb), absent
-  // while the board has no repo, with arch {running, at} saying whether a review runs or when the last one was; Pause or
+  // its right, orange while on, opening the second level (boardShowMenu; docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md); Join in terminal with the session's state on its right; Pause or
   // Resume, with pause {paused, mine, words}: paused is the board's gate holding, mine that the owner's Pause board holds it,
   // words when it ends. A pause that isn't the board's own is shown but can't be tapped, as Resume wouldn't end it.
   // Restart, with restart {busy}, follows it for a board whose server the hub runs: busy while its request is out.
   // Settings is last: the link the shell opens as Board Settings (aria-disabled until `settings`, the header's controls, is on).
-  const boardMenu = (state, { waits = { count: 0 }, show = { words: 'All', on: false }, settings = true, arch = null, pause = null, restart = null } = {}) => {
-    const { iconText, GEAR, BULB } = globalThis.BoardUI;
+  const boardMenu = (state, { waits = { count: 0 }, show = { words: 'All', on: false }, settings = true, pause = null, restart = null } = {}) => {
+    const { iconText, GEAR } = globalThis.BoardUI;
     const s = JOIN_STATES[state];
     const row = (attrs, icon, name, right, tag = 'button') => `<${tag} role="menuitem" class="board-menu-item" ${attrs}>${icon}<span>${name}</span>${right}</${tag}>`;
     const rows = [row(`type="button" data-waits aria-haspopup="dialog"${waits.count ? '' : ' aria-disabled="true" disabled'}`, HOURGLASS, 'Active waits', `<span class="menu-count${waits.count ? ` tone-${waits.tone}` : ''}">${waits.count}</span>`),
       row('type="button" data-show-open aria-haspopup="menu"', SLIDERS, 'Show', `<span class="show-val${show.on ? ' on' : ''}"><span>${esc(show.words)}</span><span class="show-chev" aria-hidden="true">›</span></span>`),
       row('type="button" data-join-open', TERMINAL, 'Join in terminal', iconText('dot', s.colour, s.row || s.word))];
-    if (arch) {
-      const day = new Date(arch.at).toLocaleDateString([], { month: 'short', day: 'numeric' });
-      rows.push(row('type="button" data-arch-sheet aria-haspopup="dialog"', BULB, 'Repo review', arch.running ? iconText('dot', 'orange', 'Running') : iconText('dot', 'grey', arch.at ? `Last review ${day}` : 'No review yet')));
-    }
     if (pause) {
       rows.push(!pause.paused ? row('type="button" data-pause-open aria-haspopup="dialog"', PAUSE, 'Pause', iconText('dot', 'green', 'Running'))
         : pause.mine ? row('type="button" data-pause-resume', PLAY, 'Resume', iconText('dot', 'grey', `Paused ${pause.words}`))

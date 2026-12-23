@@ -1,7 +1,7 @@
 // The board view's header and GitHub status: the time since the last change signal or refresh, refresh, the In Review
 // header's GitHub line (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md);
 // the GitHub mark's Hub links sheet and a new board's setup checklist (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md);
-// and the board menu the board's name opens, with Active waits, Join in terminal, Settings, Repo review and Pause. Needs app-core.js.
+// and the board menu the board's name opens, with Active waits, Join in terminal, Settings and Pause. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, toast } = B;
   const { statusLine, quiet, githubLine, remoteLine, linksList, setupCard, pendingCheck, githubRefresh, headerControls } = BoardUI;
@@ -105,13 +105,11 @@ BoardView.part((B) => {
   let restarting = false;
   const menuOptions = () => {
     const pause = B.pause?.();
-    const a = state.board?.arch;
-    const waits = BoardUI.waitsRows(state.board?.orchestratorWaits || []);
+    const waits= BoardUI.waitsRows(state.board?.orchestratorWaits || []);
     return {
       waits: { count: waits.length, tone: BoardUI.waitsTone(waits) },
       show: { words: BoardUI.filterWords(state.boardFilter), on: state.boardFilter.length > 0 },
       settings: headerControls(controls).settings,
-      arch: a ? { running: Boolean(a.last?.running), at: a.last?.at } : null,
       pause: { paused: Boolean(pause?.paused), mine: pause?.manual === 'board', words: BoardUI.pauseUntilWords(pause?.resets_at) },
       restart: B.restart?.() ? { busy: restarting } : null,
     };
@@ -213,7 +211,7 @@ BoardView.part((B) => {
       if (pick.dataset.showPick === 'all') B.clearFilter(); else B.showOnly([pick.dataset.showPick]);
       return;
     }
-    if (!hit('[data-waits], [data-join-open], #settingsLink, [data-arch-sheet], [data-pause-open], [data-pause-resume], [data-restart-board]')) return;
+    if (!hit('[data-waits], [data-join-open], #settingsLink, [data-pause-open], [data-pause-resume], [data-restart-board]')) return;
     showMenu(false);
     if (hit('[data-restart-board]')) restartBoard();
     if (hit('[data-join-open]')) openJoin();

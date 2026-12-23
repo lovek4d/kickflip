@@ -9,7 +9,7 @@ import { tokenFile } from '../hub/claude-login.mjs';
 import { newer } from '../hub/upgrade.mjs';
 import { cloneRoot as runningClone, reposDir } from '../shared/repos.mjs';
 import { codexStatus } from '../shared/codex.mjs';
-import { REVIEW_SKILLS, SKILLS_SOURCE, addCommand, skillsState, updateCommand } from '../shared/skills.mjs';
+import { MATTPOCOCK_SKILLS,SKILLS_SOURCE, addCommand, skillsState, updateCommand } from '../shared/skills.mjs';
 import { readInstall } from '../shared/hub-settings.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
 import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
@@ -123,9 +123,9 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   const codex = codexStatus({ home, env, platform });
   add('Codex', codex.usable ? 'ok' : 'optional', codex.usable ? 'installed and logged in' : `${codex.reason}; Codex builds and reviews need it`, codex.fix);
   const skills = skillsState({ home, run: execute, gh: ghAuth });
-  if (skills.missing.length) add('mattpocock skills', 'optional', `${skills.missing.join(', ')} not installed; architecture reviews need ${skills.missing.length === 1 ? 'it' : 'them'}`, addCommand(skills.missing));
+  if (skills.missing.length) add('mattpocock skills', 'optional', `${skills.missing.join(', ')} not installed; grills, prototypes and a skill typed in a task use ${skills.missing.length === 1 ? 'it' : 'them'}`, addCommand(skills.missing));
   else if (skills.stale.length) add('mattpocock skills', 'optional', `${skills.stale.join(', ')} out of date with ${SKILLS_SOURCE}`, updateCommand(skills.stale));
-  else add('mattpocock skills', 'ok', `${REVIEW_SKILLS.join(', ')} installed${skills.checked ? ' and current' : ''}`);
+  else add('mattpocock skills', 'ok', `${MATTPOCOCK_SKILLS.join(', ')} installed${skills.checked ? ' and current' : ''}`);
 
   group = 'setup';
   const linkItems = ['kickflip skill link', 'kickflip-hooks link', '~/.claude/statusline.sh'];

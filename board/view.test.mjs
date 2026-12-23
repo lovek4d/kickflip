@@ -28,7 +28,7 @@ const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [
   new Map(board.items.map((i) => [i.key, threads[i.key] || []])), new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), cards);
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-markdown.js', 'ui-hub.js', 'rules-editor.js',
-  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
+  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'ui-repo-facts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
@@ -8156,7 +8156,7 @@ test("Back to a board whose address names a card returns to its scroll and sheet
 
 test('each sheet open as the board is left is open again on the return, over the same card, and one whose subject is gone stays shut', async () => {
   const main = { kind: 'web', state: 'failed', log: ['stopped'], slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' };
-  const shop = { ...boardOf([workCard('A1', { holdable: true })]), main, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }], links: [], arch: { repo: 'org/shop', last: null, waits: null },
+  const shop = { ...boardOf([workCard('A1', { holdable: true })]), main, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }], links: [],
     orchestratorWaits: [{ key: 'w/A1', ref: 'A1', what: 'reply', kind: 'reply', since: new Date(NOW - 60_000).toISOString(), at: new Date(NOW - 60_000).toISOString() }] };
   const s = await twoBoards({ shop });
   await s.toggle(s.$('details.item[data-key="w/A1"]'), true);
@@ -8171,7 +8171,6 @@ test('each sheet open as the board is left is open again on the return, over the
     '#joinSheet': () => press(menu(), { 'data-join-open': '' }),
     '#mainLogSheet': () => press(s.$('#tryMain'), { 'data-main-log': '' }, s.root()),
     '#linksSheet': () => press(s.$('#lanes'), { 'data-hub-links': '' }, s.root()),
-    '#archSheet': () => press(menu(), { 'data-arch-sheet': '' }),
     '#waitsSheet': () => press(menu(), { 'data-waits': '' }),
   };
   for (const [id, open] of Object.entries(cases)) {
@@ -10227,18 +10226,17 @@ test("a card page's sheet stands near full height on a phone, and from 900px tak
 });
 
 // docs/adr/2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md
-test("the board has no foot: the bulb and the gear are rows of the board menu", async () => {
+test("the board has no foot: the gear is a row of the board menu", async () => {
   const b = boardOnDom({ board: boardOf([workCard('T1')]), threads: {} });
   await b.settle();
   assert.equal(b.root.querySelector('.board-foot'), null);
-  assert.equal(b.root.querySelector('#archBulb'), null);
   assert.equal(b.root.querySelector('#settingsLink'), null, 'the menu draws Settings only while open');
   b.view.unmount();
 });
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
 // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
-test("at every width the board header ends in search and the pane toggle, which a phone hides, in that order, with no filter, no ? and no waits chip; the bulb and gear are never in the header", async () => {
+test("at every width the board header ends in search and the pane toggle, which a phone hides, in that order, with no filter, no ? and no waits chip; the gear is never in the header", async () => {
   for (const width of [390, 1280]) {
     const b = boardOnDom({ board: questionsBoard([openQuestion('q1', 't1')]), threads: {}, width });
     await b.settle();
@@ -10247,7 +10245,7 @@ test("at every width the board header ends in search and the pane toggle, which 
     assert.deepEqual([b.root.querySelector('#boardFilter'), b.root.querySelector('.board-filter')], [null, null], 'the filter is the board menu\'s Show row');
     assert.equal(nav.children.at(-1).id, 'paneToggle', 'the pane toggle is rightmost');
     assert.deepEqual([b.root.querySelector('#waitsChip'), nav.querySelector('[data-waits]')], [null, null]);
-    assert.deepEqual([b.root.querySelector('#questionsLink'), b.root.querySelector('.q-count'), b.root.querySelector('.top #archBulb'), b.root.querySelector('.top #settingsLink'), b.root.querySelector('.board-foot')], [null, null, null, null, null]);
+    assert.deepEqual([b.root.querySelector('#questionsLink'), b.root.querySelector('.q-count'), b.root.querySelector('.top #settingsLink'), b.root.querySelector('.board-foot')], [null, null, null, null]);
     b.view.unmount();
   }
 });
@@ -10346,18 +10344,14 @@ test("the board's name opens the board menu, whose Join in terminal opens the sh
   b.view.unmount();
 });
 
-test("the board menu's Repo review opens the review sheet, Pause opens the duration sheet and posts the chosen length, and Resume ends the owner's pause in one tap", async () => {
+test("the board menu's Pause opens the duration sheet and posts the chosen length, and Resume ends the owner's pause in one tap", async () => {
   const pause = { now: { paused: false } };
-  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), arch: { repo: 'org/shop', last: null, waits: null } }, threads: {}, pause });
+  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, pause });
   await b.settle();
   const $ = (s) => b.root.querySelector(s);
   const openMenu = () => { if ($('#boardMenu').hidden) b.page.fire($('#boardMenuOpen'), 'click', { target: $('#boardMenuOpen') }); };
   openMenu();
-  assert.match($('#boardMenu').textContent, /Join in terminal[\s\S]*Repo review[\s\S]*No review yet[\s\S]*Pause[\s\S]*Running[\s\S]*Settings/);
-  b.page.fire($('#boardMenu'), 'click', { target: $('[data-arch-sheet]') });
-  assert.deepEqual([$('#boardMenu').hidden, $('#archSheet').open], [true, true]);
-  $('#archSheet').close();
-  openMenu();
+  assert.match($('#boardMenu').textContent, /Join in terminal[\s\S]*Pause[\s\S]*Running[\s\S]*Settings/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-pause-open]') });
   await b.settle();
   assert.equal($('#pauseSheet').open, true);

@@ -86,7 +86,7 @@ export const PLAIN = {
   hello: (e) => `ping ${e.id} from the hub answered`,
   'overnight-triage': (e) => `Overnight triage ${e.data?.date} asks Claude to reply: ${[e.data?.cards?.length && `${e.data.cards.length} tasks wait on open questions`, e.data?.description && 'the board\'s description is due a check (board.mjs description)'].filter(Boolean).join('; ')}; run the triage on ${e.data?.task}, then board.mjs reply ${e.id}`,
   // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: pr-review, review-failed,
-  // arch-review and slack-question each wait on the orchestrator until the command its line names runs.
+  // and slack-question each wait on the orchestrator until the command its line names runs.
   // docs/adr/2026-11-25-0000-an-incoming-review-leads-with-the-boards-overlap.md: review overlap prints the review's steps.
   'pr-review': (e) => `review asked on PR #${e.data?.pr}: the board was idle; run review overlap ${e.data?.pr} and follow the steps it prints, then review post it, or review record it`,
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
@@ -98,7 +98,6 @@ export const PLAIN = {
   'check-github': (e, { autoMerge = false } = {}) => (e.data?.reason === 'morning' ? `the daily wake: run ${githubTick(autoMerge)}; then walk every lane top-down once: clear each blocked-until condition that holds, and act on any task stuck with no wait; a thread line on each task you act on, nothing else` : `GitHub check asked: run ${githubTick(autoMerge)}`),
   'github-change': (e, { autoMerge = false } = {}) => `${e.data?.prs?.length ?? 0} PRs changed on GitHub: run ${githubTick(autoMerge)}`,
   'review-failed': (e) => `${e.data?.answer === 'skip' ? 'skip' : 'post'} answered on the held review of PR #${e.data?.pr}, but the board could not apply it (${e.data?.error}): ${e.data?.answer === 'skip' ? `review record ${e.data?.pr} --state posted --text <why>` : `fix the cause and review post ${e.data?.pr} --file <review.md> --read-at <time>`}`,
-  'arch-review': (e) => `architecture review asked on ${e.data?.key}: review ${e.data?.repo} on ${e.data?.branch} and file the findings`,
   // docs/adr/2026-12-11-1700-the-nightly-suite-tells-a-board-its-main-passed.md
   'suite-passed': (e) => `the nightly suite passed on main at ${e.data?.sha} for the night of ${e.data?.night}: act on it only where a board rule names a passing night; with none, nothing to do`,
   rules: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: the rule lines below are the new ones; follow them from now`,
@@ -210,7 +209,7 @@ export async function byTopic(dir, events) {
 // builder's ask's at the time its thread line and event share (data.at). A kind a pause holds back
 // (../shared/usage-gate.mjs heldUsageEvent) isn't here: its wait's record is what wakes then.
 const TOLD_BY = { reply: ['item-message'], slack: ['item-message'], answer: ['owner-answer'], intake: ['ask', 'issue-pulled', 'card-added'], ask: ['builder-ask', 'board-ask'],
-  'slack-question': ['slack-question'], 'review-failed': ['review-failed'], 'arch-review': ['arch-review'] };
+  'slack-question': ['slack-question'], 'review-failed': ['review-failed'] };
 // → whether a line holds no news of its own: a waits-history record, whose open waits the wake's waits lines list, or
 // the record of waits that events in the log each opened, reminding of none. An event tells of a wait owed from the
 // event's own time alone, so one owed later, as a paused build's is, is news. logLines() gives the log's raw lines, read

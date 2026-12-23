@@ -1773,7 +1773,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   const { source, itemFile } = await loadItemFile(site, slug);
   if (id !== undefined && itemFile.items.some((it) => it.id === id)) fail(`item file "${slug}" already has an item "${id}"`);
   const created = new Date().toISOString();
-  // An agent's card is titled Conventionally; an architecture review's needs a retitle to build.
+  // An agent's card is titled Conventionally.
   const item = { id, title: text(titled, '--title'), created, lane: 'todo', lane_at: created };
   if (intake) Object.assign(item, cardTitle(titled));
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');

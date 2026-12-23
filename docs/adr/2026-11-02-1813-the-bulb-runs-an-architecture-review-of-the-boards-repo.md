@@ -1,5 +1,7 @@
 # The bulb runs an architecture review of the board's repo
 
+Replaced by [a review is a skill you run in a task](2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md).
+
 The owner asked on hub/INT-59 for "the lightbulb on a given session [to] run /improve-codebase-architecture on the target session's repository, with the hub referencing the hub, data, model, and template itself", and on hub/INT-65 settled "bring back the bulb and use that". This supersedes in part [hub changes come as asks, not Improvements rounds](2026-10-29-1639-hub-changes-come-as-asks-not-improvement-rounds.md): a bulb is back in the board header, for a review, while Improvements rounds stay gone and hub changes still come as asks.
 
 - **Where and what a tap does** (prototype `arch-bulb`, take A). The bulb sits between ↻ and the gear on a board's header, not the hub page's (`BoardUI.header` `bulb`). A tap opens a sheet: the last review, its wave, date, how many findings and how many of them were built, linking its audit card, then "Run a review of <repo>", which confirms. While a review runs, the bulb glows in the notice colour and the sheet links the running audit card.

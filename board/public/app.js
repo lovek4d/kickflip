@@ -247,7 +247,6 @@ window.BoardView = (function () {
       state.laneOf = new Map(items.map((i) => [i.key, i.lane]));
       steady(() => {
         B.renderHeader(d);
-        B.renderArch(d);
         B.renderWaits(d);
         B.paintMain();
         B.renderMainLog(d.main, load);
@@ -740,12 +739,6 @@ ${BoardNewTask.markup()}
   <div class="sheet-body">
     ${globalThis.BoardUI.sheetHead({ id: 'waitsTitle', title: '', close: 'id="waitsClose"' })}
     <div id="waitsBody"></div>
-  </div>
-</dialog>
-<dialog id="archSheet" class="sheet arch-sheet" aria-labelledby="archTitle">
-  <div class="sheet-body">
-    ${globalThis.BoardUI.sheetHead({ id: 'archTitle', title: 'Architecture review', close: 'id="archClose"' })}
-    <div id="archBody" class="arch-body"></div>
   </div>
 </dialog>
 <dialog id="readerSheet" class="sheet reader-sheet" aria-labelledby="readerTitle">

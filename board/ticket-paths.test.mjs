@@ -9,10 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
-import { startBoard } from '../shared/start-board.mjs';
-import { fakeGh } from '../shared/fake-gh.mjs';
 import { withNotes } from './board-fixture.mjs';
-import { REVIEW_SKILLS } from '../shared/skills.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('ticket-paths-'));
@@ -171,29 +168,6 @@ test('item set --from-ask leaves a task without a ticket, and a ticketed card wi
   b.ask('e-old');
   assert.equal(await cli('asked', 'item', 'set', 'asked/INT-1', '--from-ask', 'e-old', '--phase', 'grilling', '--text', 'On it.'), 0);
   assert.equal(b.item('INT-1').ticket, 'INT-1');
-});
-
-test("the board server's Run review route and arch file file their cards as tasks", async (t) => {
-  quiet(t);
-  const b = board('app');
-  for (const name of REVIEW_SKILLS) write(path.join(home, '.claude', 'skills', name, 'SKILL.md'), `# ${name}\n`);
-  const searchPath = process.env.PATH;
-  process.env.PATH = `${fakeGh(path.join(home, 'gh'))}:${searchPath}`;
-  t.after(() => { process.env.PATH = searchPath; });
-  const { base } = await startBoard(t, { site: b.site });
-  const post = async (p, body) => { const r = await fetch(`${base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-
-  assert.equal((await post('/api/settings', { tickets: { source: 'github' } })).status, 200);
-  const review = await post('/api/arch-review', {});
-  assert.equal(review.status, 200, JSON.stringify(review.body));
-  assert.equal(review.body.key, 'app/T-1');
-  assert.equal(b.item('T-1').ticket, undefined);
-  write(path.join(b.site, 'data', 'owner.json'), { items: [{ id: 'f1', topic: 'item:app/T-1', question: 'Split it?', options: [{ id: 'A', label: 'Split the store' }, { id: 'skip', label: 'Skip' }] }] });
-  fs.appendFileSync(path.join(b.site, 'data', 'events.jsonl'), JSON.stringify({ id: 'answer-f1', ts: new Date().toISOString(), kind: 'owner-answer', data: { id: 'f1', choice: 'A', note: '' } }) + '\n');
-  assert.equal(await cli('app', 'arch', 'file', 'app/T-1'), 0);
-  const finding = b.items().find((it) => it.title === 'Split the store');
-  assert.deepEqual([finding.id, finding.ticket], ['T-2', undefined]);
-  assert.deepEqual(b.item('INT-1'), OLD, 'the server leaves a card it did not file as it was');
 });
 
 // Hub's key moved aside for one test: gone, or refused by Linear.

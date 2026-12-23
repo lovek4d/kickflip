@@ -11,7 +11,7 @@
     stale: 'find out why it stalled', calls: "verify the builder's calls", checking: 'land the checked build', 'land-fix': "restart its land's fix", grill: 'start the grill',
     prototype: 'draw the prototype', unasked: "post the planner's question", run: "answer the agent's output", visual: "place the visual's page",
     refused: 'sort out the refused build', resuming: 'find out why the resume never started', unowned: 'set what happens next', unblocked: 'act on the ended block', script: 'read the script result', triage: 'run the overnight triage',
-    'pr-review': 'review the pull request', 'review-failed': "sort out the held review's failed answer", 'arch-review': 'run the architecture review',
+    'pr-review': 'review the pull request', 'review-failed': "sort out the held review's failed answer",
     'passed-over': 'find out why the pull skips it', tests: 'look into the slow tests',
     'slack-question': 'answer the Slack message', 'pr-comment': 'answer the PR comment', limbo: 'ask for Start, ask questions or close it',
   });

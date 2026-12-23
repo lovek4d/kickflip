@@ -95,7 +95,6 @@ const CEILINGS = {
   'board/prototype-kit.test.mjs': 1,
   'board/prototype-phone.test.mjs': 2,
   'board/prototype-sandbox.test.mjs': 4,
-  'board/public/app-arch.js': 8,
   'board/public/app-asks.js': 8,
   'board/public/app-banner.js': 11,
   'board/public/app-cards.js': 38,

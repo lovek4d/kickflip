@@ -999,7 +999,7 @@ export async function startBuilder(site, key, flags) {
 }
 // In its turn (start-turn.mjs); seen: the record's started when asked.
 /** @param {any} site @param {string} key @param {any} flags */
-async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, ownRecord = false, review = false, asLine, file, seen }) {
+async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, ownRecord = false, asLine, file, seen }) {
   const now = new Date().toISOString();
   const given = optional(kind, (v) => (/^[\w.-]{1,30}$/.test(v) ? v : fail('--kind takes a short word such as claude or codex')));
   // A legacy --kind opus or sonnet is kind claude with that model.
@@ -1041,16 +1041,15 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   // or whose session it recorded since the record last started or closed), or a handed-back build. With none, nothing
   // was launched, and a start would show a build that isn't running.
   if (boardBuild && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key, agent))) fail(NO_LAUNCH(key));
-  if (site && !dir && dispatch !== 'tap' && !review) await refuseUnready(site, key, { agent, kind: given, writes: before?.writes });
+  if (site && !dir && dispatch !== 'tap') await refuseUnready(site, key, { agent, kind: given, writes: before?.writes });
   const pick = takeUp && asked === 'build' ? { kind: providerOf(takeUp.kind), model: takeUp.model, reason: { tap: "The owner's Build tap picked it.", hub: "The board's pull picked it." }[takeUp.dispatched] ?? "The session's dispatch picked it." } : build ? builderPick({ card: was ?? {} }) : null;
   if (pick && asked !== 'build' && asked !== pick.kind) fail(`--kind ${asked}: ${pick.kind} builds now. ${pick.reason} Pass --kind ${pick.kind}, or --kind build.`);
   const k = pick ? pick.kind : asked;
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: each kind is held by its own usage.
   const gate = readUsageGate({ dir: site });
   // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: a start that takes up a dispatched record isn't held, the dispatch was the gate.
-  // A busy host holds no bumped card's start (heldOn), planner's or architecture review's (review); a --dir record has no
-  // card to be bumped.
-  const planner = review || plans({ kind: k });
+  // A busy host holds no bumped card's start (heldOn) or planner's; a --dir record has no card to be bumped.
+  const planner = plans({ kind: k });
   if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) await refuseHeld(site, gate, k);
   const line = asLine && forAgent(asLine, plans({ kind: k }), '--progress');
   if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');

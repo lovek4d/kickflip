@@ -417,10 +417,6 @@ export const COMMANDS = {
     return { lines: [`${await store.cardName(site, key)} is handed back again; the board lands it within a minute`] };
   }],
   merge: [['file/id'], ['after-approval', 'confirmed'], async (site, [key], f) => (await import('./hand-merge.mjs')).handMerge(site, key, { afterApproval: f['after-approval'], confirmed: f.confirmed })],
-  'arch file': [['file/id'], [], async (site, [key]) => {
-    if (!site) throw new BoardError('arch file needs --site <route>');
-    return (await import('./arch-review.mjs')).fileFindings(site, key);
-  }],
   remind: [['file/id'], ['when', 'cancel'], (site, [key], f) => store.remindItem(needSite(site, 'remind'), key, { when: f.when, cancel: f.cancel })],
   push: [[], ['kind', 'title', 'body', 'url', 'tag'], (_site, _, f) => {
     if (f.kind !== 'reminder') throw new UsageError(`a session pushes only --kind reminder${f.kind === undefined || f.kind === true ? '' : `, not "${f.kind}"`}: the board server pushes a belled task's changes, and anything else goes on the board`);
@@ -493,7 +489,6 @@ const SAID = {
     : `${await card(site, key)}: landed; waits on the owner step "${f['owner-step'].trim()}"`),
   'land run': async (site, [key], f, result) => `${await card(site, key)}: ${result.said}`,
   merge: async (site, [key], f, result) => `${await card(site, key)}: ${result?.said ?? 'merged'}`,
-  'arch file': async (site, [key]) => `findings of ${await card(site, key)} filed`,
 };
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md

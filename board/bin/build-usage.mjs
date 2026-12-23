@@ -1,5 +1,5 @@
 // The build commands' lines of board.mjs's USAGE, which takes them in place: the builder, land, test, agent and
-// merge commands that run a task's build to its land, with item stall, recommend and bump, then audit, arch,
+// merge commands that run a task's build to its land, with item stall, recommend and bump, then audit,
 // remind and push.
 export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind <claude|codex|prototype|grill|install|…>] [--label <who>]
     [--model <opus|sonnet>]   the Claude model running the builder, recorded and printed as "model: Claude Sonnet"
@@ -220,11 +220,6 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       waits. On a task with no PR waiting for the owner's Merge, which the board server runs on the tap: rebases onto
       the base as it is now, reruns the tests, fast-forwards, pushes and closes the task; a conflict or
       failing tests launch a headless lander that lands it
-  arch file <file>/<id>   turns the architecture review audit task's answered findings into tasks: titled with the
-      picked option's label, its detail, practice and the owner's note as notes, each a Child of the audit task and
-      after it, its question resolved "Filed as <ref>."; a Skip pick resolves its question alone. Prints "filed: <ref>
-      from <id>", "skipped: <id>", and "waiting: <ids>" while any are unanswered; once none is, it closes the audit
-      task as done with the board's Close switch on, and otherwise leaves it waiting for the owner's Done
   remind <file>/<id> --when done|needs-you   a one-shot reminder the owner asked for in words ("let me know when it
       lands", "tell me when it needs me"): stored on the task as remind_when, with a Reminder line in its thread,
       replacing one it has; refused on a task already done. The board server pushes it once, when the task

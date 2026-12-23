@@ -346,7 +346,7 @@ test('every page header has a logo, a back arrow where needed, the title and dis
   assert.match(logo, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="kickflip\.png" alt=""><\/a><h1>iOS &lt;Orchestrator&gt;<\/h1><\/div>/);
   assert.match(logo, /<button class="ghost spinning" id="refresh" type="button" disabled/);
   assert.match(logo, /<span class="muted" id="status">…<\/span>/);
-  assert.doesNotMatch(logo, /settingsLink|archBulb/, 'the gear and bulb are rows of the board menu');
+  assert.doesNotMatch(logo, /settingsLink/, 'the gear is a row of the board menu');
   assert.equal(text(logo), 'iOS <Orchestrator> …');
 
   // navAfter's slot is right of the refresh and its time and ends the nav: the board's search and pane toggle
