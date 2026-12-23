@@ -58,6 +58,7 @@ import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
 import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
+import { answersOwner, claudeAtOf, picksUp } from './orchestrator-words.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -445,12 +446,6 @@ const CLOSE_KEEPS_WAITS_FROM = '2026-11-29T00:00:00.000Z';
 // an earlier close answers every message before it.
 export const closeBound = (closedAt, reopenedAt) => (!closedAt ? '' : String(closedAt) >= CLOSE_KEEPS_WAITS_FROM ? String(reopenedAt || '') : String(closedAt));
 
-// docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md
-// Whether thread line m is the orchestrator's word on its card: any line written as claude, its status lines (moves,
-// staged, readied, pulled) included, since an action that answers the owner always leaves one; never a builder's
-// progress line, agent line or ask.
-// A command line (Related to, Marked as …) is the board's own and answers nobody.
-const answersOwner = (m) => m.who === 'claude' && !m.command && !['status', 'agent', BUILDER_ASK.ask].includes(m.kind);
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
 // A card's Slack messages (threadOf's, via slack) the orchestrator hasn't handled: waiting or working, since only a
 // reply, a no-reply mark or the card's close ends one (SLACK_NEXT), and kickflip when it names the codeword.
@@ -483,14 +478,14 @@ const unverifiedOf = (it, agents) => !it.land?.check && agents.some((a) => unver
 // What a card's wait on the orchestrator is read from (orchestratorWaitOf), kept on the item only until buildBoard places
 // it: when its build started waiting on the orchestrator's check (checkingAt) and its stored Next, its oldest builder ask with no answer, its newest grill and
 // prototype requests, when the pull refused it, the owner's word it waits on (ownerWord), when the card last changed state
-// (settledAt), when the orchestrator wrote on it last (left-idle.mjs wroteLast), whether its records hold unverified calls, and the session's writes on it: a thread line of Claude's
-// other than a status, agent, move, refusal or board command line (staged, related, followup: the board writes those,
-// not the session), a verify and a builder start. wroteAt is the orchestrator's own last word. closed is when the card last closed.
+// (settledAt), when the orchestrator wrote on it last (left-idle.mjs wroteLast), whether its records hold unverified calls, and the session's writes on it: a thread line of the
+// orchestrator's own (orchestrator-words.mjs picksUp) other than a status, agent, move, refusal or board command line,
+// a verify and a builder start. wroteAt is the orchestrator's own last word. closed is when the card last closed.
 function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed, now }) {
   const answered = new Set(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => m.ask));
   const ask = thread.filter((m) => m.kind === BUILDER_ASK.ask && !answered.has(m.ask)).sort((a, b) => String(a.ts).localeCompare(String(b.ts)))[0];
   const requestAt = (kind) => events.filter((e) => isRequest(e, kind)).pop()?.ts || null;
-  const lines = thread.filter((m) => m.who === 'claude' && !m.command && !['status', 'agent', MOVE].includes(m.kind) && m.line !== BUILD_REFUSED).map((m) => m.ts);
+  const lines = thread.filter((m) => m.who === 'claude' && picksUp(m) && !m.command && !['status', 'agent', MOVE].includes(m.kind) && m.line !== BUILD_REFUSED).map((m) => m.ts);
   return {
     checkingAt, next: it.next || null, ask: ask ? { at: ask.ts, id: ask.ask, text: ask.text } : null,
     unasked: thread.filter((m) => m.line === 'planner-unasked').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => ({ at: m.ts, kind: m.detail })).pop() || null,
@@ -1109,11 +1104,6 @@ const requestOf = (e, asked) => {
   if (!REQUEST_EVENTS.includes(e.kind)) return e.kind === 'reask-request' ? command : {};
   return (e.data.question ? asked.has(e.data.question) : String(e.data.text || '').trim() || e.data.files?.length) ? { status: ACTION_LABELS[e.kind] } : command;
 };
-// A Claude line answers the owner's messages before it; an agent's lines, the orchestrator's answer to a builder and its
-// visual request don't.
-// → the newest time of those lines and of an ask's reply, else ''.
-const claudeAtOf = (msgs) => [...msgs.filter((m) => m.who === 'claude' && !['status', 'agent', 'command', MOVE, BUILDER_ASK.answer, 'visual-request'].includes(m.kind)).map((m) => m.ts),
-  ...msgs.filter((m) => m.kind === 'ask').map((m) => m.reply?.at)].filter(Boolean).map(String).sort().pop() || '';
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
 // The event log and owner questions grouped once per build, so each card's thread picks its own instead of scanning
 // them all: byKey the item events by card key, answers the owner-answer events by their question's topic, asks the

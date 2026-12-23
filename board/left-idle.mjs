@@ -4,14 +4,14 @@
 // each one for a fresh session. standingOf says whose any task is, which a bell's push waits on.
 import { beside } from './agent-kinds.mjs';
 import { OWES_IMPLEMENT, needsOrchestrator } from './domain.mjs';
-import { HUB } from './hub-lines.mjs';
+import { ownLine } from './orchestrator-words.mjs';
 
 // When the orchestrator wrote on a card last, or null when the newest to write there was someone else: lines the card's
 // stored thread lines, replies the times it replied to the card's events. The board's and hub's lines are nobody's
 // writing, nor is a status line the board wrote as a command ran or one naming another card, which a command on that
 // card leaves here.
 export function wroteLast(lines, replies) {
-  const written = lines.filter((m) => m.actor && !['board', 'hub'].includes(m.actor.role) && m.kind !== HUB && !m.card)
+  const written = lines.filter((m) => m.actor && !['board', 'hub'].includes(m.actor.role) && ownLine(m))
     .map((m) => ({ at: String(m.ts), role: m.actor.role }));
   const newest = [...written, ...replies.map((at) => ({ at, role: 'orchestrator' }))].sort((a, b) => a.at.localeCompare(b.at)).pop();
   return newest?.role === 'orchestrator' ? newest.at : null;
