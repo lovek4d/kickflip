@@ -106,7 +106,7 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/tasks-in-progress POST value=1..99, Maximum tasks in progress (hub-settings.mjs setTasksInProgress)
 //                     → /_hub/api/hub's JSON, or 400 {error}
-//   /_hub/settings/serves POST value=1..99, Maximum parallel serves (hub-settings.mjs setServes) → /_hub/api/hub's
+//   /_hub/settings/serves POST value=1..99, Maximum parallel builds (hub-settings.mjs setServes) → /_hub/api/hub's
 //                     JSON, or 400 {error}
 //   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's Builders and
 //                     Test Suites (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's
@@ -147,14 +147,13 @@
 //                     host, every board's reads and filing through the router (mcp-hub.mjs); 405 for any other method
 //   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result as JSON;
 //                     {"flush": false} skips sending the queue (`kickflip poll-now`)
-//   /_hub/build       POST {route, key, anyway?}, key <file>/<id> or main (retry failed tip), loopback only:
+//   /_hub/build       POST {route, key}, key <file>/<id> or main (retry failed tip), loopback only:
 //                     runs the board's build[-<build target>] script, <worktree>/.kickflip/ or its site's scripts/
 //                     in kickflip, as <script> <key> <worktree>
-//                     asynchronously; data/try.json and data/try/<id>.log carry its state (try.mjs). A card's new
-//                     serve at the hub's Maximum parallel serves (hub-settings.mjs readServes) → 409 {error, ask: 'cap'}; on a busy host without anyway: true
-//                     → 409 {error, ask: 'busy'}
-//   /_hub/kill        POST {route, key}, loopback only: a card's Kill, stopping its serve → {status: 'stopped'}, or
-//                     409 when none runs (try.mjs kill)
+//                     asynchronously; data/try.json and data/try/<file>__<id>.log carry its state (try.mjs). A card's new
+//                     build at the hub's Maximum parallel builds (hub-settings.mjs readServes) → 409 {error, ask: 'cap'}
+//   /_hub/kill        POST {route, key}, loopback only: a card's Kill, stopping its build → {status: 'stopped'}, or
+//                     409 when it has none (try.mjs kill)
 //   /_hub/pull        POST {route}, loopback only: Main's refresh icon on a local board. Fast-forwards the board's
 //                     branch from origin now and rebuilds Main when that brought commits → {commits, error?} (try.mjs)
 //   /_hub/permission-denied  POST a PermissionDenied hook's input (permission-denied-hook.mjs) → {noted, card}: noted
@@ -343,8 +342,8 @@ function browserOf(ua = '') {
 // docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md
 // The hub's paths a browser reads with no cookie (startHub needOf 'open'), beside /_hub/icon-*.png and /_hub/app/.
 const OPEN_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/favicon.ico', '/_hub/kickflip.png', '/_hub/hub.css', '/_hub/colors.css']);
-// The hub's paths a process on this host calls with no cookie (needOf 'agent'), [method, path]: builds, serves and pulls
-// (board.mjs build, a board server's Serve and Main refresh), the PermissionDenied hook's denials, the CLI's poll, status
+// The hub's paths a process on this host calls with no cookie (needOf 'agent'), [method, path]: builds, kills and pulls
+// (board.mjs build, a board server's Build, Kill and Main refresh), the PermissionDenied hook's denials, the CLI's poll, status
 // and board rename and restart, and push.mjs's needs.
 const AGENT_PATHS = [
   ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|permission-denied|mcp)$/],
@@ -1489,7 +1488,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if ((p === '/_hub/build' || p === '/_hub/pull' || p === '/_hub/kill') && req.method === 'POST') {
       if (shuttingDown) return sendJSON(503, { error: 'The hub is stopping. Try again after it restarts.' });
       if (!fromLoopback(req)) {
-        return sendJSON(403, { error: `${p === '/_hub/pull' ? 'Pulls' : p === '/_hub/kill' ? 'Serves' : 'Builds'} can only be ${p === '/_hub/kill' ? 'killed' : 'started'} from the host over loopback.` });
+        return sendJSON(403, { error: `${p === '/_hub/pull' ? 'Pulls' : 'Builds'} can only be ${p === '/_hub/kill' ? 'killed' : 'started'} from the host over loopback.` });
       }
       let input;
       try { input = await readJSONBody(req); } catch (e) { return sendJSON(e.status || 400, { error: p === '/_hub/pull' ? 'Send the board route as JSON.' : 'Send the board route and task key as JSON.' }); }

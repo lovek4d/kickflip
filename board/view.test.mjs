@@ -28,7 +28,7 @@ const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [
   new Map(board.items.map((i) => [i.key, threads[i.key] || []])), new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), cards);
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-markdown.js', 'ui-hub.js', 'rules-editor.js',
-  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
+  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-try.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'ui-repo-facts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
@@ -4327,7 +4327,7 @@ test('a tap anywhere on an asleep board, refresh included, asks the hub for noth
   b.view.unmount();
 });
 
-test("an open card shows its workflow buttons below a final details line of Notes, Install and GitHub links, and colours orange the control that clears the card's action: Questions links to its first question, a grill whose brief the orchestrator owes reads preheating in blue", async () => {
+test("an open card shows its workflow buttons below a final details line of GitHub links, and colours orange the control that clears the card's action: Questions links to its first question, a grill whose brief the orchestrator owes reads preheating in blue", async () => {
   const draft = { state: 'OPEN', isDraft: true, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const ready = { ...draft, isDraft: false };
   const install = { url: 'itms-services://?action=download-manifest&url=https://m/x/manifest.plist', label: null, older: false };
@@ -4363,20 +4363,20 @@ test("an open card shows its workflow buttons below a final details line of Note
     'w/A4': [[], [], []],
     'w/A5': [['Unblock', 'Open Items'], [], ['Open Items']],
     'w/P1': [['Open Items'], [], ['Open Items']],
-    'w/D1': [['Notes'], ['Install', 'Review draft on GitHub'], ['Review draft on GitHub']],
-    'w/R1': [[], ['Install', 'Review on GitHub'], []],
+    'w/D1': [['Notes'], ['Review draft on GitHub'], ['Review draft on GitHub']],
+    'w/R1': [[], ['Review on GitHub'], []],
     'w/S1': [[], ['Review on GitHub'], ['Review on GitHub']],
     'w/M1': [['Merge'], ['Review on GitHub'], ['Merge']],
   });
   assert.equal(row('w/A1').querySelector('button.button').dataset.questions, 'q7');
   const external = row('w/D1').querySelector('.grid .external-links');
-  assert.deepEqual(external.querySelectorAll('a').map((a) => a.getAttribute('href')), [install.url, draft.url]);
-  assert.equal(external.textContent, 'Install  · Review draft on GitHub ');
+  assert.deepEqual(external.querySelectorAll('a').map((a) => a.getAttribute('href')), [draft.url]);
+  assert.equal(external.textContent, 'Review draft on GitHub ');
   const notes = row('w/D1').querySelector('.action-row.workflow a');
   assert.deepEqual([notes.textContent, notes.getAttribute('href'), notes.getAttribute('class')], ['Notes', 'notes.html?item=w%2FD1', 'button']);
   assert.equal(external.parentNode.children.at(-1), external);
   assert.equal(b.root.querySelector('.action-row.external'), null);
-  assert.equal(row('w/D1').querySelector('.actions .install, .actions a[target="_blank"]'), null);
+  assert.equal(row('w/D1').querySelector('.actions a[target="_blank"]'), null);
   assert.equal(row('w/R1').querySelector('.external-links .resolves'), null);
   assert.match(b.root.querySelector('details.item[data-key="w/A3"] summary .line3.sub.agent.planner').textContent, /^preheating$/);
   assert.equal(b.root.querySelector('details.item[data-key="w/A2"] summary .line3.planner'), null);
@@ -5466,81 +5466,89 @@ test("a Block, Unblock, Done, Reopen or Cancel under the thread box sends the bo
   b.view.unmount();
 });
 
-test('a running badge replaces its install link without confirmation and becomes current after completion', async () => {
-  const install = { url: 'https://m/app.apk', sha: 'abcdef1', older: true };
-  const b = boardOnDom({ open: ['w/R1'], board: boardOf([workCard('R1', { lane: 'progress', install, builder: { kind: 'install' } })]), threads: {} });
-  await b.settle();
-  assert.equal(b.root.querySelector('.external-links .install').textContent, 'serving…');
-  assert.equal(b.root.querySelector('.external-links .install').getAttribute('href'), null);
-  assert.equal(b.root.querySelector('[data-install-confirm]'), null);
-  assert.deepEqual(b.confirms, []);
-  await b.change({ board: boardOf([workCard('R1', { install: { ...install, older: false } })]) });
-  const moved = b.root.querySelector('details.item[data-key="w/R1"]');
-  moved.open = true;
-  b.page.fire(b.root, 'toggle', { target: moved });
-  assert.equal(b.root.querySelector('.external-links .install').textContent, 'Install ');
-});
-
-test('a card try button confirms, posts through the site URL and reloads; disabled buttons only toast', async () => {
-  const card = workCard('R1', { ref: 'INT-41', lane: 'progress', holdable: true, try: { kind: 'web', script: true, changes: true } });
+// docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md
+// A board whose card's builds post to posts, answered by answer.of, with its output read from answer.log.
+async function buildBoardOn(kind, change = {}) {
+  const card = workCard('R1', { ref: 'INT-41', lane: 'progress', holdable: true, try: { kind, script: true, changes: true, ...change } });
   const b = boardOnDom({ open: ['w/R1'], board: boardOf([card]), threads: {}, confirm: true });
-  await b.settle();
   const original = b.page.win.fetch;
   const posts = [];
+  const answer = { of: { status: 'started' }, log: 'npm ci\n' };
   b.page.win.fetch = async (url, opts = {}) => {
-    if (url.endsWith('/api/try')) { posts.push([url, JSON.parse(opts.body)]); return { ok: false, json: async () => ({ error: 'Already running' }) }; }
+    if (/\/api\/try(\/kill)?$/.test(url)) { posts.push([url.replace('https://mac.ts.net/board-a', ''), JSON.parse(opts.body)]); return { ok: !answer.of.error, json: async () => answer.of }; }
+    if (url.includes('/api/try/log')) { posts.push([url.replace('https://mac.ts.net/board-a', '')]); return { ok: true, status: 200, json: async () => ({ text: answer.log, truncated: false }) }; }
     return original(url, opts);
   };
-  const workflow = b.root.querySelector('.workflow');
-  assert.equal(workflow.children.at(-1).textContent, 'Serve');
-  b.page.fire(b.root, 'click', { target: workflow.querySelector('[data-try]') });
   await b.settle();
-  assert.deepEqual(b.confirms, ['Serve INT-41? The hub runs its build script.']);
-  assert.deepEqual(posts, [['https://mac.ts.net/board-a/api/try', { key: 'w/R1' }]]);
-  assert.match(b.root.textContent, /Already running/);
-  await b.change({ board: boardOf([{ ...card, try: { ...card.try, kind: 'app', state: 'ready' } }]) });
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-try]') });
-  await b.settle();
-  assert.match(b.root.textContent, /Nothing new to serve: Install already has this task’s latest push./);
-  assert.equal(posts.length, 1);
+  const sheet = b.root.querySelector('#buildSheet');
+  return { ...b, sheet, posts, answer, card, shows: (next) => b.change({ board: boardOf([{ ...card, try: { ...card.try, ...next } }]) }),
+    tap: async (host, selector) => { b.page.fire(host, 'click', { target: b.root.querySelector(selector) }); await b.settle(); } };
+}
+
+test('Build starts at once with no question, a refusal toasts it, and the limit shows its own words as a dialog', async () => {
+  for (const kind of ['web', 'app']) {
+    const b = await buildBoardOn(kind);
+    assert.equal(b.root.querySelector('.workflow').children.at(-1).textContent, 'Build');
+    b.answer.of = { error: 'Already running' };
+    await b.tap(b.root, '[data-build]');
+    assert.deepEqual([b.confirms, b.posts, b.sheet.open], [[], [['/api/try', { key: 'w/R1' }]], false]);
+    assert.match(b.root.textContent, /Already running/);
+    const cap = 'The hub is at its cap of 2 parallel builds. Kill another build, or raise Maximum parallel builds in Hub settings.';
+    b.answer.of = { error: cap, ask: 'cap' };
+    await b.tap(b.root, '[data-build]');
+    assert.deepEqual([b.notices, b.confirms, b.posts.length], [[cap], [], 2]);
+    assert.doesNotMatch(b.root.querySelector('[data-thread="w/R1"]')?.textContent || '', /Build started/, 'a build that never started leaves no line');
+    b.view.unmount();
+  }
 });
 
-// docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md
-test('a web card’s Serve asks the busy host’s question and sends anyway, a cap refusal is a dialog, and Kill confirms and posts the kill', async () => {
-  const card = workCard('R1', { ref: 'INT-41', lane: 'progress', holdable: true, try: { kind: 'web', script: true, changes: true, hostBusy: true } });
-  const b = boardOnDom({ open: ['w/R1'], board: boardOf([card]), threads: {}, confirm: true });
-  await b.settle();
-  const original = b.page.win.fetch;
-  const posts = [];
-  let answer = { ok: false, json: async () => ({ error: 'The hub is at its cap of 2 parallel serves. Kill another serve, or raise Maximum parallel serves in Hub settings.', ask: 'cap' }) };
-  b.page.win.fetch = async (url, opts = {}) => {
-    if (/\/api\/try(\/kill)?$/.test(url)) { posts.push([url, JSON.parse(opts.body)]); return answer; }
-    return original(url, opts);
-  };
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-try]') });
-  await b.settle();
-  assert.deepEqual(b.confirms, ['The host is busy, start this serve anyway?']);
-  assert.deepEqual(posts, [['https://mac.ts.net/board-a/api/try', { key: 'w/R1', anyway: true }]]);
-  assert.deepEqual(b.notices, ['The hub is at its cap of 2 parallel serves. Kill another serve, or raise Maximum parallel serves in Hub settings.']);
-  // A busy host the board didn't show yet: the hub's refusal asks the same question, and the tap sends again with anyway.
-  await b.change({ board: boardOf([{ ...card, try: { ...card.try, hostBusy: false } }]) });
-  let refusals = 1;
-  answer = { ok: false, json: async () => (refusals-- > 0 ? { error: 'The host is busy, start this serve anyway?', ask: 'busy' } : { status: 'started' }) };
-  b.page.win.fetch = async (url, opts = {}) => {
-    if (/\/api\/try(\/kill)?$/.test(url)) { posts.push([url, JSON.parse(opts.body)]); const out = await answer.json(); return { ok: !out.ask, json: async () => out }; }
-    return original(url, opts);
-  };
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-try]') });
-  await b.settle();
-  assert.deepEqual(b.confirms.slice(1), ['Serve INT-41? The hub runs its build script.', 'The host is busy, start this serve anyway?']);
-  assert.deepEqual(posts.slice(1), [['https://mac.ts.net/board-a/api/try', { key: 'w/R1' }], ['https://mac.ts.net/board-a/api/try', { key: 'w/R1', anyway: true }]]);
-  await b.change({ board: boardOf([{ ...card, try: { ...card.try, state: 'ready', port: 8500 } }]) });
-  const kill = b.root.querySelector('[data-try-kill]');
-  assert.equal(kill.textContent, 'Kill');
-  b.page.fire(b.root, 'click', { target: kill });
-  await b.settle();
-  assert.equal(b.confirms.at(-1), 'Kill INT-41’s serve? Its server stops until you tap Serve.');
-  assert.deepEqual(posts.at(-1), ['https://mac.ts.net/board-a/api/try/kill', { key: 'w/R1' }]);
+test('the build sheet follows its build from its output to Visit or Install, and only Kill asks', async () => {
+  for (const [kind, word, up, ask] of [['web', 'Visit', { port: 8500 }, 'Its server stops'], ['app', 'Install', { url: 'https://m/app.apk' }, 'Its install link stops working']]) {
+    const b = await buildBoardOn(kind, { state: 'running', since: 's1', sha: 'abcdef1234' });
+    const foot = () => b.sheet.querySelector('.build-foot').textContent;
+    await b.tap(b.root, '[data-build-open]');
+    assert.equal(b.sheet.open, true);
+    assert.deepEqual(b.posts, [['/api/try/log?key=w%2FR1']]);
+    assert.equal(b.sheet.querySelector('.reader-ref').textContent, 'INT-41 · abcdef1');
+    assert.equal(b.sheet.querySelector('.build-log').textContent, 'npm ci\n');
+    assert.equal(foot(), `Kill${word}`);
+    b.answer.log = 'npm ci\n<b>done</b>\n';
+    b.page.runTimers(2000);
+    await b.settle();
+    assert.equal(b.sheet.querySelector('.build-log').textContent, 'npm ci\n<b>done</b>\n', 'its output is read again while it builds');
+
+    // It fails: the output is read once more, Rebuild takes Kill's place, and starts with no question.
+    b.answer.log = 'npm ci\nboom\n';
+    await b.shows({ state: 'failed', failedAt: 'f1' });
+    assert.equal(b.sheet.querySelector('.build-log').textContent, 'npm ci\nboom\n');
+    assert.equal(foot(), `Rebuild${word}`);
+    const reads = b.posts.length;
+    b.page.runTimers(10_000);
+    await b.settle();
+    assert.equal(b.posts.length, reads, 'an ended build is not read again');
+    await b.tap(b.sheet, '[data-build-rebuild]');
+    assert.deepEqual([b.posts.at(-1), b.confirms], [['/api/try', { key: 'w/R1' }], []]);
+    assert.equal(b.sheet.querySelector('[data-build-rebuild]').getAttribute('aria-busy'), 'true', 'it spins until the board shows the new build');
+    await b.shows({ state: 'running', since: 's2' });
+    assert.equal(b.sheet.querySelector('[data-build-kill]').disabled, false);
+
+    await b.shows({ state: 'ready', since: 's2', ...up });
+    assert.equal(b.sheet.querySelector('a.primary').textContent, word);
+    b.answers.confirm = false;
+    await b.tap(b.sheet, '[data-build-kill]');
+    assert.equal(b.confirms.at(-1), `Kill INT-41’s build? ${ask} until you tap Build.`);
+    assert.notEqual(b.posts.at(-1)[0], '/api/try/kill', 'a No kills nothing');
+    b.answers.confirm = true;
+    b.answer.of = { status: 'stopped' };
+    await b.tap(b.sheet, '[data-build-kill]');
+    assert.deepEqual(b.posts.at(-1), ['/api/try/kill', { key: 'w/R1' }]);
+    assert.equal(b.sheet.open, true);
+    await b.shows({ state: null });
+    b.page.runTimers(200);
+    assert.equal(b.sheet.open, false, 'killed, the sheet closes');
+    assert.equal(b.root.querySelector('[data-build]').textContent, 'Build');
+    b.view.unmount();
+  }
 });
 
 test("on the host's own page, served over http while the tailnet is off, Visit opens the try port at 127.0.0.1", async () => {
@@ -5551,7 +5559,7 @@ test("on the host's own page, served over http while the tailnet is off, Visit o
   assert.equal(b.root.querySelector('#tryMain a.tone-ready').getAttribute('href'), 'http://127.0.0.1:8500/');
 });
 
-test('main paints above the lanes, card failures scroll to their thread and main failures open a log and retry sheet', async () => {
+test('main paints above the lanes, and main failures open a log and retry sheet', async () => {
   const data = { ...boardOf([workCard('R1', { try: { kind: 'web', state: 'failed', script: true, changes: true } })]), main: { kind: 'web', state: 'ready', slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' } };
   const b = boardOnDom({ open: ['w/R1'], board: data, threads: {} });
   await b.settle();
@@ -5566,13 +5574,6 @@ test('main paints above the lanes, card failures scroll to their thread and main
   }
   assert.ok(b.root.innerHTML.indexOf('id="tryMain"') < b.root.innerHTML.indexOf('id="lanes"'));
   assert.equal(b.root.querySelector('#tryMain button'), null);
-  const scrolled = [];
-  b.root.querySelector('details.item').scrollIntoView = () => scrolled.push('card');
-  b.root.querySelector('.thread').scrollIntoView = () => scrolled.push('thread');
-  b.page.win.location.hash = '#selectedCard=w%2FR1';
-  const event = b.page.fire(b.root, 'click', { target: b.root.querySelector('.external-links [data-try-log]') });
-  assert.equal(event.defaultPrevented, true);
-  assert.deepEqual(scrolled, ['thread']);
 
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a failing main's log lines ride the board, so the sheet
   // paints them at once and asks for nothing.
@@ -5606,7 +5607,7 @@ test('main paints above the lanes, card failures scroll to their thread and main
   assert.equal(sheet.open, true);
   assert.match(b.root.querySelector('#mainLogLines').innerHTML, /&lt;script&gt;bad &amp; worse&lt;\/script&gt;/, 'drawn in the same tick as the tap');
   await b.settle();
-  assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s serve failed');
+  assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s build failed');
   assert.match(b.root.querySelector('#mainLogSource').textContent, /^\.kickflip\/build-web stopped at main@abcdef1/);
   assert.match(b.root.querySelector('#mainLogLines').innerHTML, /&lt;script&gt;bad &amp; worse&lt;\/script&gt;/);
   b.page.fire(retry, 'click');
@@ -5649,7 +5650,7 @@ test('main paints above the lanes, card failures scroll to their thread and main
   await b.change({ board: { ...failed, main: { ...failed.main, kind: 'app', log: [] } } });
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-main-log]') });
   await b.settle();
-  assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s serve failed');
+  assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s build failed');
   assert.equal(b.root.querySelector('#mainLogLines').textContent, 'No log was written.');
   const cancel = b.page.fire(sheet, 'cancel');
   assert.equal(cancel.defaultPrevented, true);
@@ -6713,7 +6714,7 @@ test('Stop on tests past their limit confirms first, then sends once, waiting un
 // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: a card tap that doesn't go
 // through the outbox (a script's Run or Decline, a Serve or Kill) shows its line in the card's thread, sending… with the
 // one spinner, while its request is out, and its button is disabled with no spinner of its own.
-test("a script's Run and Decline and a card's Serve and Kill each show their sending… line in the thread while their button is disabled, not spinning", async () => {
+test("a script's Run and Decline and a card's Build each show their sending… line in the thread while their button is disabled, not spinning", async () => {
   const offer = { ts: '2026-11-13T10:00:00Z', who: 'claude', text: 'Kills the stuck builder.', script: { id: 's1', body: 'kill 1', sha: 'abc', host: 'mac', user: 'love', state: 'waiting' } };
   const sends = heldSends();
   const card = workCard('Z', { lane: 'progress', holdable: true, try: { kind: 'web', script: true, changes: true } });
@@ -6738,20 +6739,14 @@ test("a script's Run and Decline and a card's Serve and Kill each show their sen
 
   const original = b.page.win.fetch;
   let answer;
-  b.page.win.fetch = (url, opts = {}) => (/\/api\/try(\/kill)?$/.test(url) ? new Promise((resolve) => { answer = () => resolve({ ok: true, json: async () => ({ status: 'started' }) }); }) : original(url, opts));
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-try]') });
+  b.page.win.fetch = (url, opts = {}) => (/\/api\/try$/.test(url) ? new Promise((resolve) => { answer = () => resolve({ ok: true, json: async () => ({ status: 'started' }) }); }) : original(url, opts));
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-build]') });
   await b.settle();
-  assert.deepEqual(sending(), [['Serve started', 1]]);
-  assert.deepEqual(quiet(b.root.querySelector('[data-try]')), [true, null, false]);
+  assert.deepEqual(sending(), [['Build started', 1]]);
+  assert.deepEqual(quiet(b.root.querySelector('[data-build]')), [true, null, false]);
   answer();
   await b.change({ board: boardOf([{ ...card, try: { ...card.try, state: 'ready', port: 8500 } }]) });
   assert.deepEqual(sending(), []);
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-try-kill]') });
-  await b.settle();
-  assert.deepEqual(sending(), [['Serve killed', 1]]);
-  assert.deepEqual(quiet(b.root.querySelector('[data-try-kill]')), [true, null, false]);
-  answer();
-  await b.settle();
   b.view.unmount();
 });
 
@@ -8156,7 +8151,7 @@ test("Back to a board whose address names a card returns to its scroll and sheet
 
 test('each sheet open as the board is left is open again on the return, over the same card, and one whose subject is gone stays shut', async () => {
   const main = { kind: 'web', state: 'failed', log: ['stopped'], slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, script: '.kickflip/build-web' };
-  const shop = { ...boardOf([workCard('A1', { holdable: true })]), main, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }], links: [],
+  const shop = { ...boardOf([workCard('A1', { holdable: true, try: { kind: 'web', state: 'failed', since: new Date(NOW).toISOString() } })]), main, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }], links: [],
     orchestratorWaits: [{ key: 'w/A1', ref: 'A1', what: 'reply', kind: 'reply', since: new Date(NOW - 60_000).toISOString(), at: new Date(NOW - 60_000).toISOString() }] };
   const s = await twoBoards({ shop });
   await s.toggle(s.$('details.item[data-key="w/A1"]'), true);
@@ -8171,6 +8166,7 @@ test('each sheet open as the board is left is open again on the return, over the
     '#joinSheet': () => press(menu(), { 'data-join-open': '' }),
     '#mainLogSheet': () => press(s.$('#tryMain'), { 'data-main-log': '' }, s.root()),
     '#linksSheet': () => press(s.$('#lanes'), { 'data-hub-links': '' }, s.root()),
+    '#buildSheet': () => press(s.$('#tryMain'), { 'data-build-open': 'w/A1' }, s.root()),
     '#waitsSheet': () => press(menu(), { 'data-waits': '' }),
   };
   for (const [id, open] of Object.entries(cases)) {
@@ -10432,7 +10428,7 @@ test("the + is on the board's left pane on desktop and gone from the Open questi
   assert.match(css, /@media \(min-width: 900px\) \{[^@]*\.view-board \.fab \{ right: calc\(var\(--pane-w, calc\(50% /);
 });
 
-test("a card's workflow buttons run quiet first: Block, Notes, Serve, then Questions, then Merge", async () => {
+test("a card's workflow buttons run quiet first: Block, Notes, Build, then Questions, then Merge", async () => {
   const ready = { state: 'OPEN', isDraft: false, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const full = {
     lane: 'review', holdable: true, hasNotes: true, pr: ready, try: { kind: 'web', script: true, changes: true },
@@ -10446,9 +10442,9 @@ test("a card's workflow buttons run quiet first: Block, Notes, Serve, then Quest
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const order = (key) => b.root.querySelector(`details.item[data-key="${key}"] .action-row.workflow`).querySelectorAll('a, button').map((el) => el.textContent.trim());
-  assert.deepEqual(order('w/F1'), ['Block', 'Notes', 'Serve', 'Open Items', 'Merge']);
-  assert.deepEqual(order('w/F2'), ['Block', 'Notes', 'Serve', 'Merge']);
-  assert.deepEqual(order('w/F3'), ['Block', 'Notes', 'Serve', 'Open Items', 'Merge']);
+  assert.deepEqual(order('w/F1'), ['Block', 'Notes', 'Build', 'Open Items', 'Merge']);
+  assert.deepEqual(order('w/F2'), ['Block', 'Notes', 'Build', 'Merge']);
+  assert.deepEqual(order('w/F3'), ['Block', 'Notes', 'Build', 'Open Items', 'Merge']);
 });
 
 // docs/adr/2026-12-15-1655-the-open-items-button-is-orange-while-anything-is-open.md

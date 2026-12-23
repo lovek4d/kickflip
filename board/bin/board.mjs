@@ -326,9 +326,9 @@ ${ITEM_USAGE}
       on main and main is pushed. A local board never opens PRs. Without Auto merge, a task with no PR
       waits in In Review for the owner's Merge
   build <file>/<id> --site <route> --asked <event id>   asks the hub to run this task's build script; prints started
-      and exits. install is an alias. Only the owner's Serve / Build starts a task run, so --asked names
+      and exits. install is an alias. Only the owner's Build starts a task run, so --asked names
       the owner's ask, task message or answer note on this board that asked for it, by the id item thread prints after
-      "love"; its words go in a thread line on the task. The hub records data/try/<id>.log and writes failures to the thread. Web Visit opens
+      "love"; its words go in a thread line on the task. The hub records data/try/<file>__<id>.log and writes failures to the thread. Web Visit opens
       https://<host>:<try port>/ at its root
   main set --install <url> [--install-sha <sha>]   publishes main's app install to data/main.json
   settings set github-login <login>   the GitHub account Claude posts as on this board. Its comments carrying <!--

@@ -2,6 +2,8 @@
 
 Superseded in part by [a task serves only on its button](2026-12-21-1655-a-task-serves-only-on-its-button.md): Auto serve is gone, and with it the `killed` mark. A killed serve stays down until the owner taps Serve.
 
+Superseded in part by [one Build button carries a task's build](2026-12-23-0345-one-build-button-carries-a-tasks-build.md): Kill is in the build sheet, the setting reads Maximum parallel builds, and a busy host asks nothing.
+
 An In Review card's Visit went missing with no word (hub/T-95). `tick` in `hub/try.mjs` stopped a ready card serve after 30 minutes with no traffic through its relay and deleted its `data/try.json` entry. Auto serve brought it back only once the head moved, and with Auto serve on the card drew no Serve either, so the card had no link and no way to start one. The owner's direction: "the serve should always be present as long as a worktree is present. visit should only be available when serve has run successfully." This replaces the idle limit in [a try build serves on its own Tailscale port](2026-11-01-2254-a-try-build-serves-on-its-own-tailscale-port.md) and, for a ready card, the shutdown clearing in [a build the hub stops starts again after it restarts](2026-11-02-1731-a-build-the-hub-stops-starts-again-after-it-restarts.md).
 
 - **No idle stop.** A card's serve runs while its card is open and its worktree is there. The relay no longer tracks visits.

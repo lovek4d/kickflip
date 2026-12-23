@@ -20,7 +20,7 @@ test('an app run uses only the fixed script and arguments, worktree cwd and buil
   assert.deepEqual(read(path.join(worktree, 'called.json')), { args: ['w/A1', worktree], cwd: worktree, board: 'orch', host: '127.0.0.1' });
   assert.equal(fs.readFileSync(path.join(site, 'data/agents/A1.json'), 'utf8'), record);
   assert.deepEqual(thread(), []);
-  const log = path.join(site, 'data/try/A1.log');
+  const log = path.join(site, 'data/try/w__A1.log');
   assert.match(fs.readFileSync(log, 'utf8'), /stdout\nstderr\n/);
   assert.equal(fs.statSync(log).mode & 0o777, 0o600);
   setScript("console.log('replacement');");
@@ -220,7 +220,7 @@ test('a card serve stops and drops its entry once its card is Done, its PR merge
   await stopped();
 });
 
-test('a serve that exits after it was up starts again up to 3 times in 10 minutes on its port, then reads Serve failed', async (t) => {
+test('a serve that exits after it was up starts again up to 3 times in 10 minutes on its port, then reads Build failed', async (t) => {
   const relays = fakeRelays(t);
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
   const runsFile = path.join(home, 'runs');
@@ -248,7 +248,7 @@ if (runs <= Number(fs.readFileSync(${JSON.stringify(exits)}, 'utf8'))) setInterv
   for (const n of [1, 2]) await exitThen(n, 'ready');
   assert.deepEqual([launches(), relays.length, state().cards['w/A1'].state], [3, 3, 'ready']);
   assert.equal(state().cards['w/A1'].https, 8500);
-  assert.match(fs.readFileSync(path.join(site, 'data/try/A1.log'), 'utf8'), /^The serve exited on its own; serving it again \(2 of 3 in 10 minutes\)\./);
+  assert.match(fs.readFileSync(path.join(site, 'data/try/w__A1.log'), 'utf8'), /^The server exited on its own; building again \(2 of 3 in 10 minutes\)\./);
   assert.deepEqual(thread(), []);
   // Ten minutes on, the earlier restarts no longer count: three more exits restart it, and a fourth reads failed.
   advance(11 * 60_000);
@@ -263,14 +263,17 @@ if (runs <= Number(fs.readFileSync(${JSON.stringify(exits)}, 'utf8'))) setInterv
   assert.equal(relays.length, 7);
   assert.equal(launches(), 4);
   assert.equal(state().cards['w/A1'].state, 'failed');
-  assert.match(thread()[0].detail, /The serve exited on its own 4 times within 10 minutes/);
+  assert.equal(thread()[0].text, 'Build failed (exit 0)');
+  assert.match(thread()[0].detail, /The server exited on its own 4 times within 10 minutes/);
 });
 
-test('a serve past the hub’s Maximum parallel serves is refused, and a busy host asks first', async (t) => {
+test('a build past the hub’s Maximum parallel builds is refused with its number, and a busy host refuses none', async (t) => {
   fakeRelays(t);
   t.after(() => setServes(MAX_SERVES));
-  let busy = false;
-  setManager(tryManager({ now: () => clock, answers: async () => true, busy: () => busy, log() {} }));
+  const machine = path.join(home, '.claude/kickflip/machine-state.json');
+  write(machine, { state: 'busy', reason: 'load high' });
+  t.after(() => fs.rmSync(machine));
+  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
   write(path.join(site, 'data/items.json'), { items: [{ id: 'A1' }, { id: 'A2' }, { id: 'A3' }] });
   for (const id of ['A2', 'A3']) write(path.join(site, `data/agents/${id}.json`), { worktree: { path: worktree, repo } });
   await setServes(2);
@@ -280,15 +283,15 @@ test('a serve past the hub’s Maximum parallel serves is refused, and a busy ho
   await start({ key: 'w/A2' });
   await manager.settled();
   assert.deepEqual([state().cards['w/A1'].state, state().cards['w/A2'].state], ['ready', 'ready']);
-  await assert.rejects(start({ key: 'w/A3' }), (e) => e.status === 409 && e.ask === 'cap' && /cap of 2 parallel serves/.test(e.message));
-  // Serving a card again takes no new slot.
+  await assert.rejects(start({ key: 'w/A3' }), (e) => e.status === 409 && e.ask === 'cap'
+    && e.message === 'The hub is at its cap of 2 parallel builds. Kill another build, or raise Maximum parallel builds in Hub settings.');
+  // Building a card again takes no new slot.
   assert.deepEqual(await start(), { status: 'started' });
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
   await kill('w/A2');
-  busy = true;
-  await assert.rejects(start({ key: 'w/A3' }), (e) => e.status === 409 && e.ask === 'busy' && e.message === 'The host is busy, start this serve anyway?');
-  assert.deepEqual(await start({ key: 'w/A3', anyway: true }), { status: 'started' });
+  await assert.rejects(start({ key: 'w/A3', anyway: true }), { status: 400 });
+  assert.deepEqual(await start({ key: 'w/A3' }), { status: 'started' });
   await manager.settled();
   assert.equal(state().cards['w/A3'].state, 'ready');
 });
@@ -347,6 +350,32 @@ test('Kill stops a running or ready serve, frees its port, and it stays down thr
   await tick();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, undefined);
+});
+
+test('Kill on a finished app build clears the build and its install link, so the task can build again', async () => {
+  const item = () => read(path.join(site, 'data/items.json')).items[0];
+  write(path.join(site, 'data/items.json'), { items: [{ id: 'A1', title: 'feat: one', install: { url: 'https://example.com/app.apk', sha: 'abcdef1' } }] });
+  setScript('process.exit(0);');
+  await start();
+  await manager.settled();
+  assert.deepEqual([state().kind, state().cards['w/A1'].state], ['app', 'ready']);
+  assert.deepEqual(await kill(), { status: 'stopped' });
+  assert.deepEqual([state().cards['w/A1'].state, state().cards['w/A1'].sha, item().install], [undefined, undefined, undefined]);
+  await assert.rejects(kill(), { status: 409, message: 'This task has no build to kill.' });
+  await start();
+  await manager.settled();
+  assert.equal(state().cards['w/A1'].state, 'ready');
+});
+
+test('Kill on a running app build clears the older build’s install link too, so the button reads Build', async () => {
+  write(path.join(site, 'data/try.json'), { kind: 'app', cards: {}, main: null });
+  write(path.join(site, 'data/items.json'), { items: [{ id: 'A1', title: 'feat: one', install: { url: 'https://example.com/app.apk', sha: 'abcdef1' } }] });
+  setScript('setInterval(() => {}, 1000);');
+  await start();
+  await kill();
+  assert.equal(state().cards['w/A1'].state, undefined);
+  assert.equal(read(path.join(site, 'data/items.json')).items[0].install, undefined);
+  assert.deepEqual(thread().filter((m) => m.line === 'run-failed'), []);
 });
 
 test('a hub restart serves each card that was up again', async (t) => {

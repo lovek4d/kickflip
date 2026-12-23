@@ -10,6 +10,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
+import { buildLogFile } from '../board/build-script.mjs';
 import { liveLogs } from '../board/runs.mjs';
 import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/files.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
@@ -119,7 +120,7 @@ async function expireTryLogs(now, manifest) {
     const saved = await readJSON(path.join(site.dir, 'data', 'try.json'), {});
     const up = new Set();
     for (const [key, entry] of [['main', saved.main], ...Object.entries(saved.cards || {})]) {
-      if (['running', 'ready'].includes(entry?.state)) up.add(`${key.split('/').at(-1)}.log`);
+      if (['running', 'ready'].includes(entry?.state)) up.add(path.basename(buildLogFile(site.dir, key)));
     }
     for (const name of (await list(dir)).filter((n) => n.endsWith('.log') && !up.has(n))) {
       const file = path.join(dir, name);

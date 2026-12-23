@@ -15,6 +15,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh } from '../shared/fake-gh.mjs';
 import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from './store.mjs';
 import { appendEvents } from './files.mjs';
+import { buildLogFile } from './build-script.mjs';
 
 import { watch as watchEvents } from '../bin/wait-events.mjs';
 import { readInbox } from '../bin/event-lines.mjs';
@@ -1904,19 +1905,20 @@ test('try forwards only the board route and key over loopback, returning hub sta
   });
   await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', resolve));
   // A second board server on the site, under its own route, that reaches the hub at KICKFLIP_HUB_PORT.
-  process.env.KICKFLIP_HUB_PORT = String(hub.address().port);
+  const portOf = (server) => /** @type {import('node:net').AddressInfo} */ (server.address()).port;
+  process.env.KICKFLIP_HUB_PORT = String(portOf(hub));
   t.after(() => { delete process.env.KICKFLIP_HUB_PORT; });
-  const boardPort = (await startBoard(t, { site, prefix: '/own-route' })).server.address().port;
+  const boardPort = portOf((await startBoard(t, { site, prefix: '/own-route' })).server);
   try {
     const post = (body) => fetch(`http://127.0.0.1:${boardPort}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-host': 'mac.example' }, body: JSON.stringify(body) });
-    // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: a card's Serve or Kill the
+    // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: a card's Build or Kill the
     // hub took leaves the owner's line on the card; a refusal and main's leave none.
     const threadFile = path.join(site, 'data', 'threads', 't__A1.jsonl');
     const tapLines = () => (fs.existsSync(threadFile) ? fs.readFileSync(threadFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
       .filter((m) => ['served', 'killed'].includes(m.command)).map((m) => [m.text, m.who]);
     const linesBefore = tapLines().length;
     assert.equal((await post({ key: 't/A1' })).status, 202);
-    assert.deepEqual(tapLines().slice(linesBefore), [['Serve started', 'love']]);
+    assert.deepEqual(tapLines().slice(linesBefore), [['Build started', 'love']]);
     assert.deepEqual(seen[0].slice(0, 2), ['/_hub/build', { route: 'own-route', key: 't/A1' }]);
     assert.equal(seen[0][2]['x-forwarded-host'], undefined);
     assert.equal((await post({ key: 'main' })).status, 202);
@@ -1933,17 +1935,30 @@ test('try forwards only the board route and key over loopback, returning hub sta
     assert.deepEqual(seen.at(-1).slice(0, 2), ['/_hub/pull', { route: 'own-route' }]);
     assert.equal((await pull({ route: 'other' })).status, 400);
     refuse = false;
-    assert.equal((await post({ key: 't/A1', anyway: true })).status, 202);
-    assert.deepEqual(seen.at(-1).slice(0, 2), ['/_hub/build', { route: 'own-route', key: 't/A1', anyway: true }]);
-    assert.equal((await post({ key: 't/A1', anyway: 'yes' })).status, 400);
+    assert.equal((await post({ key: 't/A1', anyway: true })).status, 400);
     const kill = (body) => fetch(`http://127.0.0.1:${boardPort}/api/try/kill`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal((await kill({ key: 't/A1' })).status, 202);
     assert.deepEqual(seen.at(-1).slice(0, 2), ['/_hub/kill', { route: 'own-route', key: 't/A1' }]);
     for (const body of [{ key: 't/A1', anyway: true }, {}, { key: 'main' }]) assert.equal((await kill(body)).status, 400);
-    assert.deepEqual(tapLines().slice(linesBefore), [['Serve started', 'love'], ['Serve started', 'love'], ['Serve killed', 'love']]);
+    assert.deepEqual(tapLines().slice(linesBefore), [['Build started', 'love'], ['Build killed', 'love']]);
   } finally {
     await new Promise((resolve) => { hub.closeAllConnections(); hub.close(resolve); });
   }
+});
+
+// docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md
+test("a task's build output is read by its key alone: another task's, main's and any path answer 404", async () => {
+  const log = (key) => fetch(`${base}/api/try/log?key=${encodeURIComponent(key)}`);
+  const files = [buildLogFile(site, 't/A1'), buildLogFile(site, 'u/A1'), buildLogFile(site, 'main')];
+  assert.equal(new Set(files).size, 3, 'tasks of two item files with one id each have a file of their own');
+  await putWave(JSON.stringify({ items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'Two' }] }));
+  fs.mkdirSync(path.dirname(files[0]), { recursive: true });
+  try {
+    for (const [i, file] of files.entries()) fs.writeFileSync(file, `output ${i}\n`);
+    const answer = await log('t/A1');
+    assert.deepEqual([answer.status, await answer.json()], [200, { text: 'output 0\n', truncated: false, size: 9 }]);
+    for (const key of ['t/A2', 'u/A1', 'main', '', 't/../main', '../board.json', files[0]]) assert.equal((await log(key)).status, 404, key);
+  } finally { for (const file of files) fs.rmSync(file, { force: true }); }
 });
 
 // The try and main mapping is domain.test.mjs's; this checks the server feeds it board.json, try.json and main.json.
@@ -1958,7 +1973,7 @@ test('the board snapshot reads try.json and main.json', async () => {
     await heard(config, path.join(site, 'data/try.json'), path.join(site, 'data/main.json'));
     const served = await (await fetch(`${base}/api/board`)).json();
     assert.deepEqual([served.main.url, served.main.sha], ['https://example.com/main.apk', 'abcdef1']);
-    assert.deepEqual(served.items.find((i) => i.key === 't/A1').try, { kind: 'app', state: 'running', since: '2026-11-01T00:00:00Z', stale: false, url: null, port: null, sha: null, changes: true, script: true, hostBusy: false });
+    assert.deepEqual(served.items.find((i) => i.key === 't/A1').try, { kind: 'app', state: 'running', since: '2026-11-01T00:00:00Z', failedAt: null, stale: false, url: null, port: null, sha: null, changes: true, script: true });
   } finally {
     fs.writeFileSync(config, previous);
     fs.rmSync(path.join(site, 'data/try.json'), { force: true });

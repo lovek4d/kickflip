@@ -148,7 +148,7 @@ test('a main serve that is refused beside the old one stops the old serve and se
   assert.ok(relays[0].closed);
   assert.equal(relayOf(8500), `http://127.0.0.1:${relays.at(-1).address().port}`);
   assert.ok(logs.includes(`try /orch main: the new serve refused to run beside the old one; stopped the old serve and serving again in ${mainDir('b')}`));
-  assert.match(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8'), /^The new serve exited before answering while the old one served; stopped the old serve and serving again\.\n/);
+  assert.match(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8'), /^The new build exited before answering while the old one was up; stopped the old one and building again\.\n/);
   // A commit that fails on its own, naming no worktree, fails beside the serve that keeps answering.
   setScript('console.log("broken"); process.exit(3);', repo);
   const broken = mainCommit('broken');

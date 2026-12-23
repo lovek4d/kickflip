@@ -41,14 +41,13 @@ const page = vm.createContext({ location: { hostname: 'mac.ts.net' } });
 for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js']) vm.runInContext(fs.readFileSync(path.join(pub, file), 'utf8'), page);
 const ui = page.BoardUI;
 const since = new Date(Date.now() - 360000).toISOString();
-const serving = { key: 'w/T-1', lane: 'review', kind: 'work', try: { kind: 'web', state: 'running', since } };
+const building = { key: 'w/T-1', lane: 'review', kind: 'work', try: { kind: 'web', state: 'running', since } };
 const spinner = (colour = 'current') => iconText('spinner', colour, '');
 // [name, markup, the px from the spinner to the first letter]
 const SPINNERS = [
   ['a spinner alone, then a word', `${spinner()}word`, 5],
   ["Main's Updating badge", ui.mainBar({ kind: 'web', slug: 'o/r', branch: 'main', sha: 'abc1234', at: since, state: 'running', since }), 5],
-  ['a Serving badge', ui.installChip(serving), 5],
-  ['a Serving button', ui.installButton(serving), 5],
+  ['the Building… button', ui.buildButton(building), 5],
   // The mark is an 18px box with the spinner centred in it, and its own 5px after.
   ["a thread line's sending mark", `<span class="mark">${spinner()}</span>sending`, 9],
   ['the Linear key check', `<span>${spinner()}Checking</span>`, 5],

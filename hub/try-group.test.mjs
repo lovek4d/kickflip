@@ -40,5 +40,6 @@ test('a stopped leftover whose port still answers posts a red fault on its card'
     { pid: leftover.pid, pgid: leftover.pid, command: `${process.execPath} -e setInterval(() => {}, 1000)`, cwd: worktree }]) }));
   write(path.join(site, 'data/try.json'), { kind: 'app', cards: {}, main: null, groups: [{ pgid: leftover.pid, key: 'w/A1', worktree, port: 4321 }] });
   await manager.initialize(manifest);
-  assert.match(JSON.stringify(thread()), /Port 4321 still answers after the run was stopped/);
+  assert.deepEqual(thread().map((m) => [m.line, m.text]), [['port-left', 'Port 4321 still answers after its build was stopped']]);
+  assert.notEqual(state().cards['w/A1']?.state, 'failed', 'a port left answering is no failed build');
 });

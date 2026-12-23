@@ -37,7 +37,7 @@ test('a stored line keeps its words whole, its line breaks too, and folds its de
   assert.deepEqual(keptDetail('land-failed', { why }), { detail: why, fold: false });
   assert.equal(keptDetail('ticket-failed', { ticket: '#1', source: 'github', why }).fold, false);
   assert.deepEqual(keptDetail('planner-unasked', { kind: 'grill' }), { detail: 'grill', fold: false });
-  assert.equal(keptDetail('run-failed', { kind: 'Serve', code: 1, why }).fold, true);
+  assert.equal(keptDetail('run-failed', { code: 1, why }).fold, true);
   assert.equal(keptDetail('tool-denied', { tool: 'Bash', input: { command: 'ls' }, reason: 'no' }).fold, true);
   assert.equal(keptDetail('build-refused', { why, brief: 'its title is wrong' }).fold, true);
   assert.equal(keptDetail('build-refused', { why }).fold, false);
@@ -197,13 +197,13 @@ test('the host-busy hold reads in the owner\'s words, and a path reads whole, fr
 test('a fault line with an error keeps the whole error as its detail, and one that folds a run\'s output up to MESSAGE_LIMIT from its end', () => {
   const warning = 'Warning: client version "1.104.5" != tailscaled server version "1.96.2"\n';
   const why = `${warning}Couldn't open try port 8504: access denied`;
-  assert.equal(hubText('run-failed', { kind: 'Serve', code: 1, why }), 'Serve failed (exit 1)');
-  assert.equal(detailOf('run-failed', { kind: 'Serve', code: 1, why }), why);
-  assert.equal(detailOf('run-failed', { kind: 'Serve', code: 1 }), '');
+  assert.equal(hubText('run-failed', { code: 1, why }), 'Build failed (exit 1)');
+  assert.equal(detailOf('run-failed', { code: 1, why }), why);
+  assert.equal(detailOf('run-failed', { code: 1 }), '');
   assert.equal(detailOf('land-failed', { why: 'main moved' }), 'main moved');
   assert.equal(detailOf('host-busy'), '');
   assert.equal(detailOf('push-failed', { base: 'main', error: `${'a'.repeat(3000)}END` }), `${'a'.repeat(3000)}END`);
-  const long = detailOf('run-failed', { kind: 'Serve', code: 1, why: `${'a'.repeat(3000)}END` });
+  const long = detailOf('run-failed', { code: 1, why:`${'a'.repeat(3000)}END` });
   assert.equal(long.length, MESSAGE_LIMIT);
   assert.ok(long.startsWith('…') && long.endsWith('END'));
   for (const [name, kind] of Object.entries(HUB_LINES)) if (kind.fault && kind.detail) assert.ok(kind.detail(longestInputs(kind)), name);

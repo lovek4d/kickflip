@@ -42,6 +42,6 @@ export async function ownerWords(site, id, flag) {
 // The owner's words a session's run of the task's build script goes on.
 export async function askedGate(site, key, asked) {
   needSite(site);
-  if (asked === undefined) fail(`only the owner's Serve / Build starts a task run; pass --asked <event id>, the owner's message that asked for ${key}'s run`);
+  if (asked === undefined) fail(`only the owner's Build starts a task run; pass --asked <event id>, the owner's message that asked for ${key}'s run`);
   return ownerWords(site, asked, '--asked');
 }

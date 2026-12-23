@@ -64,7 +64,7 @@ What this task does:
 // the board's site in kickflip, gets a chore(kickflip) task writing kickflip's copy; nothing is asked first.
 const SCRIPTS = [
   { name: 'test', part: TEST_PART, without: "lands run the repo's node test files, and a repo with none refuses to land" },
-  { name: 'build', part: BUILD_PART, without: "the board serves and builds no task's version of the repo" },
+  { name: 'build', part: BUILD_PART, without: "the board builds no task's version of the repo" },
   { name: 'release', part: RELEASE_PART, without: 'the board runs no release check or ship, and refuses a release task' },
 ];
 

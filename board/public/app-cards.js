@@ -3,7 +3,7 @@
 // app-core.js and app-threads.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, installButton, tryButton, tryWords, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -31,8 +31,7 @@ BoardView.part((B) => {
   }
   function renderMainLog(main, load = null) {
     if (!mainSheet.open || mainSheet.classList.contains('closing') || !main) return;
-    const words = tryWords(main.kind);
-    $('#mainLogTitle').textContent = `Main’s ${words.failed.toLowerCase()}`;
+    $('#mainLogTitle').textContent = 'Main’s build failed';
     $('#mainLogSource').innerHTML = `<code>${esc(main.script)}</code> stopped at main@<code>${esc(main.sha)}</code> · last lines of <code>data/try/main.log</code>`;
     if (main.log) paintMainLog(main.log);
     // Only a load begun after the POST resolved can settle this retry.
@@ -244,7 +243,6 @@ BoardView.part((B) => {
       // A vscode: link opens a folder on the machine whose browser follows it, so only the host's browser gets a live one; elsewhere it is muted, with a tooltip and a tap toast.
       it.worktree && !state.board.onHost ? `<a aria-disabled="true" title="not on kickflip host" data-tip="not on kickflip host">Open in VS Code</a>` : '',
       it.worktree && state.board.onHost ? `<a href="vscode://file${esc(encodeURI(it.worktree))}" title="Open the worktree in VS Code">Open in VS Code ${LINK_ARROW}</a>` : '',
-      installButton(it),
       pr?.state === 'OPEN' ? `<a${classes(it, BUTTON.github)} href="${esc(pr.url)}" target="_blank" rel="noopener">${pr.isDraft ? 'Review draft on GitHub' : 'Review on GitHub'} ${LINK_ARROW}</a>` : '',
       it.pushed ? pushedLink(it) : '',
       // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: the message a recommended reply answers, while it is the card's action.
@@ -312,7 +310,7 @@ BoardView.part((B) => {
     // also among its thread actions (app-threads.js; docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md).
     const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', BoardUI.doneTone(it) ? 'resolves' : '') : '';
     // A Todo card's Start is in its thread box (app-threads.js; docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md).
-    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${tryButton(it)}${questionsButton(it)}${mergeButton(it, links(it.key))}`)}</div>`;
+    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${buildButton(it)}${questionsButton(it)}${mergeButton(it, links(it.key))}`)}</div>`;
   }
 
   // A card with questions, or a Todo work card, has this button (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md),
@@ -432,64 +430,9 @@ BoardView.part((B) => {
     }
   }, true);
 
-  B.on(B.root, 'click', async (ev) => {
-    const log = ev.target.closest('[data-try-log]');
-    if (log && state.openItems.has(log.dataset.tryLog)) {
-      ev.preventDefault();
-      const card = log.closest('details.item');
-      const thread = card?.querySelector('.thread');
-      if (thread) B.scrollInto(thread, { block: 'start' });
-      return;
-    }
+  B.on(B.root, 'click', (ev) => {
     const off = ev.target.closest('a[data-tip]');
-    if (off) { ev.preventDefault(); toast(off.dataset.tip); return; }
-    const kill = ev.target.closest('button[data-try-kill]');
-    const button = kill || ev.target.closest('button[data-try]');
-    if (!button) return;
-    ev.preventDefault();
-    if (button.dataset.tip) { toast(button.dataset.tip); return; }
-    const key = kill ? kill.dataset.tryKill : button.dataset.try;
-    const it = state.board.items.find((i) => i.key === key);
-    if (!it) return;
-    // A web card's Serve asks the busy host's question in place of its usual confirm, and the hub's own refusal for a
-    // busy host or the board's serve cap is a dialog too
-    // (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
-    const busyAsk = 'The host is busy, start this serve anyway?';
-    const web = it.try?.kind === 'web';
-    let anyway = !kill && web && it.try?.hostBusy === true;
-    const asked = kill ? `Kill ${it.ref}’s serve? Its server stops until you tap Serve.` : anyway ? busyAsk : `${tryWords(it.try?.kind).go} ${it.ref}? The hub runs its build script.`;
-    if (!(await B.confirm(asked)) || !B.alive()) return;
-    // Serve / Build and Kill stay disabled until a board shows the card's build changed: running, done or stopped
-    // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md), while the tap's line in the thread reads
-    // sending… until the hub answers (B.postTap). A busy host's question declined, or the serve cap's refusal, ends the
-    // tap with nothing for a board to show and no line.
-    const tryFace = () => JSON.stringify(cardOf(key)?.try);
-    const before = tryFace();
-    const post = async () => {
-      const r = await fetch(B.site.url(kill ? 'api/try/kill' : 'api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, ...(anyway ? { anyway } : {}) }) });
-      return { ok: r.ok, out: await r.json() };
-    };
-    let ended = null;
-    const send = async () => {
-      let { ok, out } = await post();
-      if (!ok && out.ask === 'busy' && !anyway) {
-        if (!(await B.confirm(busyAsk)) || !B.alive()) { ended = { declined: true }; return; }
-        anyway = true;
-        ({ ok, out } = await post());
-      }
-      if (!ok && out.ask === 'cap') { ended = { cap: out.error }; return; }
-      if (!ok) throw new Error(out.error || (kill ? 'The hub refused the Kill.' : 'The hub refused the build.'));
-    };
-    try {
-      const sent = B.spinUntil(button, { send, shows: () => ended !== null || tryFace() !== before, quiet: true });
-      B.postTap(key, kill ? 'Serve killed' : 'Serve started', sent.then(() => { if (ended) throw new Error('nothing sent'); }));
-      await sent;
-      if (ended?.declined) return;
-      if (ended?.cap) { await B.notice(ended.cap); return; }
-    } catch (error) {
-      toast(error.message || (kill ? 'Could not kill it. Is the host awake?' : 'Could not start. Is the host awake?'));
-    }
-    B.reload();
+    if (off) { ev.preventDefault(); toast(off.dataset.tip); }
   });
 
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md

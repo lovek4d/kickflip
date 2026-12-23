@@ -119,8 +119,8 @@ export async function setTasksInProgress(value, home = os.homedir()) {
 }
 
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-// Maximum parallel serves: the card serves up at once across every board on the host (hub/try.mjs), 1 to 99,
-// MAX_SERVES unless settings.json says otherwise. A Serve past it is refused.
+// Maximum parallel builds: the web card builds up at once across every board on the host (hub/try.mjs), 1 to 99,
+// MAX_SERVES unless settings.json says otherwise, under its key serves. A Build past it is refused.
 export const MAX_SERVES = 10;
 export const readServes = (home = os.homedir()) => {
   const stored = read(home).serves;

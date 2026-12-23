@@ -76,6 +76,12 @@ export function writeScript(site, name, text) {
   return file;
 }
 
+// The output of the latest run of a task's build script, key <file>/<id>, or of main's, key main, which the hub writes
+// (hub/try.mjs) and the task's build sheet shows. It is named by the whole key, as a thread's file is, so no two tasks
+// share one.
+/** @param {string} site @param {string} key */
+export const buildLogFile = (site, key) => path.join(site, 'data', 'try', `${key.replace('/', '__')}.log`);
+
 // What settings set build-target and script set print when the change rebuilds main, so a builder doesn't run the same
 // script by hand beside the hub's build.
 export const MAIN_BUILD_STARTED = "main's build started; log data/try/main.log";

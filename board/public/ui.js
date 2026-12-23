@@ -178,6 +178,8 @@
     Reopened: shape('reopen'),
     // The record of a tap that writes no line of its own otherwise (domain.mjs COMMANDS).
     'Bumped to top of lane': shape('move'), Unbumped: shape('move'), 'Merge requested': shape('move'),
+    'Build started': shape('play'), 'Build killed': shape('pause'),
+    // The words of the lines stored before a task's run was called its build.
     'Serve started': shape('play'), 'Serve killed': shape('pause'),
     'Ran the script': shape('play'), 'Declined the script': shape('x'),
     'Recommended reply cleared': shape('check'), 'Dismissed the recommended reply': shape('x'),
@@ -452,7 +454,7 @@
   // state the page draws from says the work is done.
   const BUSY = ' disabled aria-busy="true"';
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: a card button whose tap is
-  // sending, or whose work runs on (a Merge, a Serve), is only disabled, dimmed as any disabled button (base.css), with
+  // sending, or whose work runs on (a Merge, a Build), is only disabled, dimmed as any disabled button (base.css), with
   // no spinner: the tap's thread line carries its sending… and the one spinner. waitOn's quiet does the same for a tap
   // that waits on its own request. Controls with no thread (the header, Settings, the hub) keep BUSY.
   const SENDING = ' disabled';

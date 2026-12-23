@@ -135,7 +135,7 @@
   // hubView's capacity.
   const capacityCard = (capacity) => `<section class="capacity"><h2 class="label">Capacity</h2><div class="group">`
     + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it lands. Boards take turns, one card each.')
-    + countControl('Maximum parallel serves', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each task you serve keeps one serve up. Installs aren’t counted. A busy host asks before it starts another.')
+    + countControl('Maximum parallel builds', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each task you build keeps one build up. Installs aren’t counted.')
     + '</div></section>';
 
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -503,7 +503,7 @@
   function workLines(it, { unread = 0, words = [], links = {} } = {}) {
     const ids = it.ticket ? ticketChip(it) : taskChip(it);
     // A card shows its ticket, or Task when it has none.
-    const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}${installChip(it)}`;
+    const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}`;
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating, planning prototype
     // or planning visual while the orchestrator writes the brief, generating visual while a visual agent draws, in blue.
     const status = it.busyHold ? busyStatus(it.busyHold, links)

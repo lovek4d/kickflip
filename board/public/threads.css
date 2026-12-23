@@ -146,8 +146,8 @@ form[data-reply] .row > .send-actions, .note-tools + .send-actions { margin-top:
 /* A composer's send buttons (ui.js sendButton), each with its key as a small gray hint where there is a keyboard and
    room. A pair takes a row of two halves; a Todo card's reply box wraps its pair under the row. */
 .send-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-.send-actions button, [data-sends] button, .qs-foot button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.send-actions button { min-height: 44px; }
+.send-actions :is(button, a.button), [data-sends] button, .qs-foot button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.send-actions :is(button, a.button) { min-height: 44px; box-sizing: border-box; }
 form[data-reply] .row { flex-wrap: wrap; }
 form[data-reply] .row > .send-actions { flex: 0 0 100%; }
 .key-hint { display: none; font-size: 11px; font-weight: 400; color: inherit; white-space: nowrap; }

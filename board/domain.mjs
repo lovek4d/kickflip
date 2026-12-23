@@ -47,6 +47,7 @@ import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-waits.mjs';
+import { buildFailedWait, orchestratorWroteAt, taskBuild } from './task-build.mjs';
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { recommendStates } from './recommend-state.mjs';
@@ -482,7 +483,7 @@ const unverifiedOf = (it, agents) => !it.land?.check && agents.some((a) => unver
 // prototype requests, when the pull refused it, the owner's word it waits on (ownerWord), when the card last changed state
 // (limboFrom), whether its records hold unverified calls, and the session's writes on it: a thread line of Claude's
 // other than a status, agent, move, refusal or board command line (staged, related, followup: the board writes those,
-// not the session), a verify and a builder start. closed is when the card last closed.
+// not the session), a verify and a builder start. wroteAt is the orchestrator's own last word. closed is when the card last closed.
 function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed, now }) {
   const answered = new Set(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => m.ask));
   const ask = thread.filter((m) => m.kind === BUILDER_ASK.ask && !answered.has(m.ask)).sort((a, b) => String(a.ts).localeCompare(String(b.ts)))[0];
@@ -525,6 +526,7 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     triagedAt: it.triaged && !it.triaged.investigated_at && it.triaged.phase === it.phase && it.phase !== 'staging'
       && !thread.some((m) => String(m.ts) > it.triaged.at && m.who === 'claude' && !m.kind && !m.command && !m.line && !m.triaged)
       ? it.triaged.at : null,
+    wroteAt: orchestratorWroteAt(thread, repliedAt(events)),
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
   };
 }
@@ -1018,8 +1020,8 @@ export const COMMANDS = {
   related: 'Related to', unrelated: 'Unrelated from', followup: 'Follow-up', 'followup-of': 'Follow-up of', filed: 'Filed',
   created: 'Created ticket', 'created-from': 'Created from', 'blocked-by': 'Blocked by', unblocks: 'Unblocks',
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: the owner's taps that record no
-  // line of their own otherwise: a Bump or Unbump, a held card's Merge, a Serve or Kill the hub took, a script's Run or Decline.
-  bumped: 'Bumped to top of lane', unbumped: 'Unbumped', merge: 'Merge requested', served: 'Serve started', killed: 'Serve killed',
+  // line of their own otherwise: a Bump or Unbump, a held card's Merge, a Build or Kill the hub took, a script's Run or Decline.
+  bumped: 'Bumped to top of lane', unbumped: 'Unbumped', merge: 'Merge requested', served: 'Build started', killed: 'Build killed',
   'script-ran': 'Ran the script', 'script-declined': 'Declined the script',
   // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag put on or taken off, its line naming the tag.
   tagged: 'Tagged', untagged: 'Untagged',
@@ -1425,13 +1427,7 @@ export function buildBoard(snapshot) {
   const web = kind === 'web';
   for (const it of items) {
     if (it.kind !== 'work' || it.lane === 'done') continue;
-    const run = routeRecord(tries.cards, it.key) || {};
-    const head = run.head || it.pr?.headRefOid;
-    const sha = web ? run.sha : it.install?.sha;
-    const state = it.builder?.kind === BUILDER_KIND.install ? 'running' : run.state || (kind === 'app' && it.install ? 'ready' : null);
-    it.try = { kind, state, since: run.since || null, stale: Boolean(sha && head && !String(head).toLowerCase().startsWith(String(sha).toLowerCase())),
-      url: web ? null : it.install?.url || null, port: web && state === 'ready' ? run.https || null : null,
-      sha: sha || null, changes: run.ahead > 0, script: run.script === true, hostBusy: Boolean(snapshot.hostBusy) };
+    it.try = taskBuild(it, routeRecord(tries.cards, it.key) || {}, { kind, installing: it.builder?.kind === BUILDER_KIND.install });
   }
   const run = tries.main;
   const main = run?.script && run.sha ? { slug: run.slug, branch: run.branch || 'main', sha: run.sha.slice(0, 7), at: run.at,
@@ -1628,6 +1624,8 @@ export function buildBoard(snapshot) {
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
     // card's: its status line keeps saying what the PR is doing, and its PR badge counts them (queuedComments).
     it.waits = [...waits.filter((w) => w.kind !== PR_COMMENT), ...waits.filter((w) => w.kind === PR_COMMENT)];
+    const failed = buildFailedWait(it, it.waitFacts.wroteAt, pickupSince.get(it.key));
+    if (failed) waitFirst(it, failed);
     delete it.waitFacts;
   }
   intakeWaits(items, events, working, moved, snapshot.archivedTags);

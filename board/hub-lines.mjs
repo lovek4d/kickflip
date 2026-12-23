@@ -333,7 +333,9 @@ export const HUB_LINES = {
   'notes-shared': { mark: FAULT, fault: true, text: ({ card }) => say('It shared its notes file with ', card, ', so the board gave it its own copy') },
   'release-failed': { mark: FAULT, fault: true, detail: ({ failure }) => failure, text: ({ version, failure }) => (failure ? say(`Release ${version} failed: `, failure) : `Release ${version} failed: its run failed`), longest: { version: VERSION } },
   'check-broken': { mark: FAULT, fault: true, ...led("The owner step's check can't run, so it stopped: ", 'error') },
-  'run-failed': { mark: FAULT, fault: true, more: true, detail: ({ why }) => why, text: ({ kind, code }) => `${kind} failed (exit ${code})`, longest: { kind: 'Serve', code: 255 } },
+  'run-failed': { mark: FAULT, fault: true, more: true, detail: ({ why }) => why, text: ({ code }) => `Build failed (exit ${code})`, longest: { code: 255 } },
+  // A task's killed build whose port something still answers (hub/try.mjs checkQuiet).
+  'port-left': { mark: FAULT, fault: true, text: ({ port }) => `Port ${port} still answers after its build was stopped`, longest: { port: 65535 } },
 };
 // How long a run lasted: "40 s", "3 m" or "1 h 5 m".
 export function ranFor(ms) {

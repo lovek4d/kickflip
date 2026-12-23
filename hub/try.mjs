@@ -12,13 +12,12 @@ import { ORIGIN_TIMEOUT_MS, originGitBy, pullSource } from './pull-main.mjs';
 import { keychainLocked, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
-import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
+import { buildLogFile, buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
 import { appendStatus, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
 import { backgroundArgv } from '../board/background.mjs';
 import { recordedWorktree } from '../board/runs.mjs';
-import { readMachineState } from '../shared/machine-gate.mjs';
 import { cardPRs, hasPR, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
@@ -26,7 +25,7 @@ import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-s
 import { endGroup, groupMembers, groupUp, inWorktree } from './try-group.mjs';
 import { probe } from './try-probe.mjs';
 
-// ask: 'busy' or 'cap' when the refusal is a serve the board holds back, which the card's Serve tap words as a dialog.
+// ask: 'cap' when Maximum parallel builds refuses the build, which the card's Build tap shows as a dialog.
 export class BuildError extends Error {
   constructor(message, status = 400, ask) { super(message); this.status = status; if (ask) this.ask = ask; }
 }
@@ -39,10 +38,9 @@ const gitBy = (run) => async (dir, ...args) => (await run('git', ['-C', dir, ...
 const TRY_PORTS = { first: 8500, last: 8599 };
 export const isTryPort = (port) => /^\d+$/.test(String(port)) && Number(port) >= TRY_PORTS.first && Number(port) <= TRY_PORTS.last;
 // A card's serve that exits on its own after it was up starts again, up to RESTARTS times in RESTART_WINDOW_MS, and then
-// reads Serve failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
+// reads Build failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
 const RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
-const BUSY_ASK = 'The host is busy, start this serve anyway?';
 // How long a relay waits for its try port while another process holds it: the hub a restart replaces closes its relays
 // as it stops.
 const PORT_HELD_MS = 15_000;
@@ -71,9 +69,8 @@ const savedOf = (board) => {
   try { return fs.statSync(scriptAt(board, null)).mtimeMs; } catch { return undefined; }
 };
 const exists = (file) => fs.existsSync(file);
-const logFileOf = (board, key) => path.join(board.dir, 'data', 'try', `${key.split('/').at(-1)}.log`);
 function failureLog(board, key, error) {
-  const file = logFileOf(board, key);
+  const file = buildLogFile(board.dir, key);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, error.message + '\n', { mode: 0o600 });
   fs.chmodSync(file, 0o600);
@@ -136,7 +133,7 @@ export async function installWorktree(board, key, manifest, { run = execFileAsyn
 // SIGKILL. tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off the adapter
 // serves no try port. relayPort(port): the port a run's relay listens on for its try port, that port itself. signedIn(req):
 // whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn).
-export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, busy = () => readMachineState().state === 'busy', run: exec = execFileAsync, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => { try { return hubUrl(''); } catch { return localUrl(''); } } } = {}) {
+export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => { try { return hubUrl(''); } catch { return localUrl(''); } } } = {}) {
   const git = gitBy(exec);
   const boards = new Map();
   const runs = new Map();
@@ -257,9 +254,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   // After a stop, a port that still answers is a server outside the stopped group: a red fault on the card, else the log.
   async function checkQuiet(board, key, port) {
     if (!port || !await lingers(port)) return;
-    const message = `Port ${port} still answers after the run was stopped.`;
-    if (isCard(key)) await appendStatus(board.dir, key, 'run-failed', { kind: 'Serve', code: 1, why: message }).catch((e) => log(`build /${board.route} ${key}: ${e.message}`));
-    log(`build /${board.route} ${key}: ${message}`);
+    if (isCard(key)) await appendStatus(board.dir, key, 'port-left', { port }).catch((e) => log(`build /${board.route} ${key}: ${e.message}`));
+    log(`build /${board.route} ${key}: port ${port} still answers after its build was stopped`);
   }
   const runKey = (board, key) => `${board.dir}\0${key}`;
   const entryOf = (state, key) => isCard(key) ? state.cards[key] : state.main;
@@ -289,7 +285,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const used = new Set([...mainPorts.values(), ...cardPorts.values()]);
     let port = TRY_PORTS.first;
     while (used.has(port) && port <= TRY_PORTS.last) port++;
-    if (port > TRY_PORTS.last) throw new Error(`No try ports available (${TRY_PORTS.first}–${TRY_PORTS.last}). Stop a served task and retry.`);
+    if (port > TRY_PORTS.last) throw new Error(`No try ports available (${TRY_PORTS.first}–${TRY_PORTS.last}). Kill another task’s build, then build again.`);
     if (key === 'main') {
       mainPorts.set(board.dir, port);
       stateOf(board).state.main_port = port;
@@ -419,9 +415,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     update(board, key, { state: 'failed', port: undefined, https: undefined, error: reason });
     if (!isCard(key)) return;
     // The thread's status line names one reason: the keychain, the error, the signal, else the log's last line.
-    const kind = run.port || kindOf(board) === 'web' ? 'Serve' : 'Build';
     const why = keychain ? 'unlock the login keychain on the host' : error?.message || (signal && `stopped by ${signal}`) || last;
-    await appendStatus(board.dir, key, 'run-failed', { kind, code: code ?? 1, why });
+    await appendStatus(board.dir, key, 'run-failed', { code: code ?? 1, why });
   }
   function terminate(run) {
     if (run.ending) return run.ending;
@@ -441,15 +436,13 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     restarts.set(id, recent);
     return recent.length < RESTARTS;
   }
-  // Why a new serve of a card can't start now: {ask: 'cap', cap} once the card serves up on every board reach the hub's
-  // Maximum parallel serves (hub-settings.mjs readServes), {ask: 'busy'} while the host is busy, else null. A card
-  // already serving takes no new slot, and an app board's builds, which keep no server up, none at all.
-  function servesHeld(board, id) {
-    if (runs.has(id) || stateOf(board).state.kind === 'app') return null;
+  // Throws once the card builds on every board reach the hub's cap (hub-settings.mjs readServes).
+  // A card whose build is up takes no new slot, and an app board's builds, which keep no server up, none at all.
+  function refusePastCap(board, id) {
+    if (runs.has(id) || stateOf(board).state.kind === 'app') return;
     const cap = readServes();
     const up = [...runs.values()].filter((run) => isCard(run.key) && !run.stopped && !run.finished).length;
-    if (up >= cap) return { ask: 'cap', cap };
-    return busy() ? { ask: 'busy' } : null;
+    if (up >= cap) throw new BuildError(`The hub is at its cap of ${cap} parallel builds. Kill another build, or raise Maximum parallel builds in Hub settings.`, 409, 'cap');
   }
   // Starts the interrupted serve or build of the card key again: a refusal leaves it for a later tick, and a failure says
   // so on the card.
@@ -481,7 +474,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     delete entry.port;
     delete entry.https;
     delete entry.error;
-    const logFile = logFileOf(board, key);
+    const logFile = buildLogFile(board.dir, key);
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     const fd = fs.openSync(logFile, 'w', 0o600);
     fs.fchmodSync(fd, 0o600);
@@ -571,14 +564,14 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           if (!exists(worktree)) { dropEntry(state, key); persist(board); return; }
           const times = [...restarts.get(id) || [], now()];
           restarts.set(id, times);
-          log(`build /${board.route} ${key}: the serve exited on its own (${signal || `code ${code}`}); serving it again (${times.length} of ${RESTARTS})`);
-          await launch(board, key, worktree, {}, `The serve exited on its own; serving it again (${times.length} of ${RESTARTS} in ${RESTART_WINDOW_MS / 60_000} minutes).\n`)
+          log(`build /${board.route} ${key}: its server exited on its own (${signal || `code ${code}`}); building again (${times.length} of ${RESTARTS})`);
+          await launch(board, key, worktree, {}, `The server exited on its own; building again (${times.length} of ${RESTARTS} in ${RESTART_WINDOW_MS / 60_000} minutes).\n`)
             .catch((e) => failure({ board, key, logFile: failureLog(board, key, e) }, 1));
           return;
         }
         if (isCard(key) && run.ready && !run.stopped && !stopping) {
           restarts.delete(id);
-          await failure(run, code ?? 1, signal, new Error(`The serve exited on its own ${RESTARTS + 1} times within ${RESTART_WINDOW_MS / 60_000} minutes.`));
+          await failure(run, code ?? 1, signal, new Error(`The server exited on its own ${RESTARTS + 1} times within ${RESTART_WINDOW_MS / 60_000} minutes.`));
           return;
         }
         if (failed || spawnError || code !== 0 || (run.port && !run.ready)) await failure(run, code ?? 1, signal, failed || spawnError || (run.port && !run.ready ? new Error('Build script exited before its port answered.') : null));
@@ -620,7 +613,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     await retire(board);
     log(`try /${board.route} main: the new serve refused to run beside the old one; stopped the old serve and serving again in ${worktree}`);
     const { serving: _old, ...metadata } = run.metadata;
-    try { await launch(board, 'main', worktree, metadata, 'The new serve exited before answering while the old one served; stopped the old serve and serving again.\n'); }
+    try { await launch(board, 'main', worktree, metadata, 'The new build exited before answering while the old one was up; stopped the old one and building again.\n'); }
     catch (e) { mainFailed(board, metadata, e); }
   }
   function mainFailed(board, metadata, error) {
@@ -661,8 +654,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     await initialize(manifest);
     reserveMains(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
-    if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => !['route', 'key', 'anyway'].includes(k))
-      || typeof input.route !== 'string' || typeof input.key !== 'string' || !['undefined', 'boolean'].includes(typeof input.anyway)) throw new BuildError('Send only the board route, task key and anyway.');
+    if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => !['route', 'key'].includes(k))
+      || typeof input.route !== 'string' || typeof input.key !== 'string') throw new BuildError('Send only the board route and task key.');
     const { route, key } = input;
     if (isCard(key) && (!/^[\w.-]+\/[\w.-]+$/.test(key) || key.split('/').some((s) => s === '.' || s === '..'))) throw new BuildError('Task key must be <file>/<id>.');
     const board = listBoards(manifest).find((b) => b.route === route);
@@ -680,10 +673,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const { sha, branch, slug, at, script } = entry;
       return launchMain(board, boardRepo(route, manifest).repo, { sha, branch, slug, at, script, ...(board.build_target ? { target: board.build_target } : {}), ...(savedOf(board) ? { saved: savedOf(board) } : {}) });
     }
-    // A Serve past the cap is refused, and one on a busy host unless anyway; an interrupted one takes back its slot.
-    const held = !interrupted.has(id) ?servesHeld(board, id) : null;
-    if (held?.ask === 'cap') throw new BuildError(`The hub is at its cap of ${held.cap} parallel serves. Kill another serve, or raise Maximum parallel serves in Hub settings.`, 409, 'cap');
-    if (held?.ask === 'busy' && !input.anyway) throw new BuildError(BUSY_ASK, 409, 'busy');
+    // An interrupted build takes back its slot.
+    if (!interrupted.has(id)) refusePastCap(board, id);
     starting.add(id);
     const resuming = interrupted.delete(id);
     try {
@@ -696,7 +687,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     }
     finally { starting.delete(id); }
   }
-  // A card's Kill: stops its serve, running or up, and frees its port and slot.
+  // A card's Kill: stops its build, running or up, and frees its port and slot. A finished app build has no process
+  // left, so its entry and the install link its script put on the card are what go
+  // ([One Build button carries a task's build](../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)).
   async function kill(input, { manifest = readManifest() } = {}) {
     await initialize(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
@@ -706,8 +699,16 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (!board) throw new BuildError(`/${input.route} is not a board.`, 404);
     const id = runKey(board, input.key);
     const run = runs.get(id);
-    if (!run || run.stopped || run.finished) throw new BuildError('This task has no serve running.', 409);
-    await stopRun(run);
+    const live = Boolean(run && !run.stopped && !run.finished);
+    const app = kindOf(board) === 'app';
+    const at = stateOf(board).state.cards[input.key]?.state;
+    const linked = () => board.files.some(({ slug, itemFile }) => itemFile.items.some((it) => `${slug}/${it.id}` === input.key && it.install));
+    if (!live && !(app && (at === 'ready' || (!at && linked())))) throw new BuildError('This task has no build to kill.', 409);
+    // The link goes once the script can set no other, and before the entry, so no board drawn between shows it as up.
+    if (live) await halt(run);
+    if (app) await setItem(board.dir, input.key, { clearInstall: true });
+    if (live) await stopRun(run);
+    else update(board, input.key, { state: undefined, sha: undefined });
     restarts.delete(id);
     log(`build /${board.route} ${input.key}: killed`);
     return { status: 'stopped' };

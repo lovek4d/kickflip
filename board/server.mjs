@@ -304,10 +304,10 @@
 //                                says why a switch can't be turned on; 404 off the manifest
 //   POST /api/permissions        {id, on} → that rule written or removed, and the same answer; 400 {error} for a bad
 //                                body or settings file, or a switch turned on while it is unavailable
-//   POST /api/try                {key, anyway?}: forwards a card build or main retry to the hub's loopback /_hub/build;
-//                                anyway: true starts a card's serve on a busy host
-//   POST /api/try/kill           {key}: a card's Kill, forwarded to the hub's loopback /_hub/kill. A card's Serve or Kill
-//                                the hub took writes the owner's line, "Serve started" or "Serve killed".
+//   POST /api/try                {key}: forwards a card build or main retry to the hub's loopback /_hub/build
+//   POST /api/try/kill           {key}: a card's Kill, forwarded to the hub's loopback /_hub/kill. A card's Build or Kill
+//                                the hub took writes the owner's line, "Build started" or "Build killed".
+//   GET  /api/try/log?key=<card> {text, truncated, size}: its latest build's output; 404 for none
 //   POST /api/try/main/pull      {}: Main's refresh icon, forwarded to the hub's loopback /_hub/pull → {commits, error?}
 //   GET  /api/run?key=<card>&run=<its start> {notes, activity, activityGone}: an agent run's notes log and its log's
 //                                latest steps (run-read.mjs readRun); 404 for no such card or run. The reader sheet shows
@@ -408,7 +408,7 @@ import { audit, boardAudit } from '../shared/audit.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { compareAToZ } from '../shared/a-to-z.mjs';
-import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
+import { buildLogFile, listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
 import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha, startScriptRunner } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
@@ -636,7 +636,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const route = prefix.slice(1) || path.basename(here);
   // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: a board copied under another HOME
   // (settings.mjs copyLine, read on each check, as board.json can be edited) pulls, launches planners and builders,
-  // resumes, rebases, lands and calls the hub never, and its Build, Merge and Run taps and its Serve, Kill and main pull refuse with the line.
+  // resumes, rebases, lands and calls the hub never, and its Build, Kill, Merge and Run taps and its main pull refuse with the line.
   const copy = () => copyLine(here, home);
 
   // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
@@ -1291,6 +1291,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const tail = await readTail(path.join(logsDir(home), name));
         return tail ? json(res, 200, tail) : json(res, 404, { error: 'No such log.' });
       }
+      if (p === '/api/try/log' && req.method === 'GET') {
+        const it = (await sharedBoard()).items.find((i) => i.key === url.searchParams.get('key'));
+        const tail = it && await readTail(buildLogFile(here, it.key));
+        return json(res, tail ? 200 : 404, tail || { error: 'No build output.' });
+      }
       // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
       // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
       if (p === '/api/run' && req.method === 'GET') {
@@ -1310,7 +1315,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         try {
           const response = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/pull`, {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ route: prefix.slice(1) || path.basename(here) }), signal: AbortSignal.timeout(30_000),
+            body: JSON.stringify({ route }), signal: AbortSignal.timeout(30_000),
           });
           return json(res, response.status, await response.json());
         } catch (e) { return json(res, 502, { error: `Could not pull: ${e.message}` }); }
@@ -1320,18 +1325,17 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const kill = p === '/api/try/kill';
         const copied = await copy();
         if (copied) return json(res, 409, { error: copied });
-        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => k !== 'key' && (kill || k !== 'anyway')) || typeof body.key !== 'string'
-          || (kill && body.key === 'main') || !['undefined', 'boolean'].includes(typeof body.anyway)) return json(res, 400, { error: kill ? 'Send only the task key.' : 'Send only the task key and anyway.' });
+        if (Object.keys(body ?? {}).join() !== 'key' || typeof body.key !== 'string' || (kill && body.key === 'main')) return json(res, 400, { error: 'Send only the task key.' });
         try {
           const response = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/${kill ? 'kill' : 'build'}`, {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ route: prefix.slice(1) || path.basename(here), key: body.key, ...(body.anyway ? { anyway: true } : {}) }), signal: AbortSignal.timeout(10_000),
+            body: JSON.stringify({ route, key: body.key }), signal: AbortSignal.timeout(10_000),
           });
           const out = await response.json();
-          // A card's Serve or Kill the hub took leaves the owner's line on the card; main has no card.
+          // A card's Build or Kill the hub took leaves the owner's line on the card; main has no card.
           if (response.ok && body.key !== 'main') await appendCommand(here, body.key, { who: 'love', command: kill ? 'killed' : 'served' });
           return json(res, response.status, out);
-        } catch (e) { return json(res, 502, { error: `Could not ${kill ? 'kill the serve' : 'start the build'}: ${e.message}` }); }
+        } catch (e) { return json(res, 502, { error: `Could not ${kill ? 'kill' : 'start'} the build: ${e.message}` }); }
       }
       if (p === '/api/settings' && req.method === 'POST') {
         const body = await readBody(req);

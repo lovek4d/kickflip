@@ -189,7 +189,7 @@ BoardView.part((B) => {
   const landed = new Map();
   const landedFor = (key, have) => [...landed.values()].filter((l) => l.m.key === key && !have.has(l.m.sendId)).map((l) => l.line || unsent(l.m, true));
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
-  // A card tap that goes around the outbox, a script's Run or Decline or a Serve or Kill, which never send again on a
+  // A card tap that goes around the outbox, a script's Run or Decline or a Build or Kill, which never send again on a
   // reload: postTap(key, words, request) draws its line in its card's thread, in the board's words (domain.mjs
   // COMMANDS), sending… while request is out. Answered, the line stands as landed until the thread loads the board's
   // own; refused, it goes, and the tap's toast says why. → request

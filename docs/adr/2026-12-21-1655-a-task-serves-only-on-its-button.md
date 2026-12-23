@@ -1,5 +1,7 @@
 # A task serves only on its button
 
+Superseded in part by [one Build button carries a task's build](2026-12-23-0345-one-build-button-carries-a-tasks-build.md): the button reads Build, asks nothing on a busy host and opens the build sheet, and the badge is gone.
+
 The owner, 12/21: "throw out auto serve, serve on button only" (lovek4d/kickflip#1814).
 
 Auto serve, the `auto_build` setting, built or served every task with changes after each new head. It is gone. This

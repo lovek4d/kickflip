@@ -1188,7 +1188,7 @@ test('with a keyboard Enter presses the first send button and Shift+Enter none; 
 });
 
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
-test("the open card's details list ends with Notes, Install and GitHub links in order, omitting links that do not apply; Notes has no summary or button, and a ready card's Start is filled orange", () => {
+test("the open card's details list ends with its GitHub link while its PR is open; Notes has no summary or button, and a ready card's Start is filled orange", () => {
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const clicks = [], later = [];
@@ -1221,9 +1221,8 @@ test("the open card's details list ends with Notes, Install and GitHub links in 
     for (const build of [null, install]) {
       for (const state of ['OPEN', 'MERGED', 'CLOSED']) {
         const it = { ...open, hasNotes, install: build, pr: { ...pr, state }, prs: [{ ...pr, state }] };
-        const expected = [build && 'Install', state === 'OPEN' && 'Review on GitHub'].filter(Boolean);
-        assert.deepEqual(rows(it).filter(([label]) => label === 'Links'), expected.length ? [['Links', expected.join(' · ')]] : []);
-        assert.match(B.detail(it), expected.length ? /<dd class="external-links">[^]*<\/dd><\/dl>/ : /<dd>Waiting for PR reviewers<\/dd><\/dl>/);
+        assert.deepEqual(rows(it).filter(([label]) => label === 'Links'), state === 'OPEN' ? [['Links', 'Review on GitHub']] : [], 'a build has no link here: its button opens it');
+        assert.match(B.detail(it), state === 'OPEN' ? /<dd class="external-links">[^]*<\/dd><\/dl>/ : /<dd>Waiting for PR reviewers<\/dd><\/dl>/);
         assert.doesNotMatch(B.detail(it), /action-row external/);
       }
     }
@@ -1507,7 +1506,6 @@ test("the Merge button keeps its colour from idle through the tap and the merge"
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
 test("an open card's action row has no Start, which lives in a Todo card's thread box, nor Grill or Prototype; a card the owner blocked shows Unblock", () => {
-  assert.equal(ui.buildButton, undefined);
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext([], key) };
@@ -1518,9 +1516,9 @@ test("an open card's action row has no Start, which lives in a Todo card's threa
   const row = (it) => [...B.detail(it).match(/<div class="action-row workflow">(.*?)<\/div>/)[1].matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, label]) => label);
   assert.deepEqual(row(todo), ['Block', 'Open Items']);
   const changed = { ...todo, try: { ...todo.try, changes: true } };
-  assert.deepEqual(row(changed), ['Block', 'Serve', 'Open Items']);
-  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Serve', 'Open Items']);
-  assert.deepEqual(row({ ...changed, lane: 'progress' }), ['Block', 'Serve']);
+  assert.deepEqual(row(changed), ['Block', 'Build', 'Open Items']);
+  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Build', 'Open Items']);
+  assert.deepEqual(row({ ...changed, lane: 'progress' }), ['Block', 'Build']);
   const blocked = { ...todo, ownerBlock: { until: null }, blocked: true };
   assert.deepEqual(row(blocked), ['Unblock', 'Open Items']);
   assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock', 'Open Items']);
@@ -2277,70 +2275,47 @@ test("a card's time reads the time only today, adds the day before today, and ad
   assert.match(ui.cardTime(new Date(2025, 9, 31, 14, 49).toISOString(), now), /^10\/31\/2025, 2:49\sPM$/);
 });
 
-test('an app install badge opens in place and uses the agreed current and stale words', () => {
-  const url = 'itms-services://?action=download-manifest&url=https://m/x/manifest.plist';
-  const install = { url, sha: 'abc1234', older: false };
-  const html = workLines({ ...workCard, install });
-  assert.equal(lines(html)[2], 'repo#7 ● Jamie ● Install');
-  assert.match(html, /href="itms-services:/);
-  assert.doesNotMatch(ui.installButton({ ...workCard, install }), /target=/);
-  assert.equal(text(ui.installChip({ ...workCard, install: { ...install, older: true } })), 'Install (stale)');
-  assert.doesNotMatch(workLines(workCard), /Install/);
-});
-
-test('try badges share ready, stale, running, failed and absent states for both kinds, including legacy builders', () => {
-  for (const kind of ['web', 'app']) for (const render of [ui.installChip, ui.installButton]) {
-    const { done, going, failed } = ui.tryWords(kind);
-    const card = { ...workCard, try: { kind, state: 'ready', url: kind === 'web' ? null : 'https://m/app.apk', port: kind === 'web' ? 8501 : null, sha: 'abcdef1' } };
-    assert.equal(text(render(card)), done);
-    assert.match(render(card), /tone-ready/);
-    assert.ok(render(card).includes(`href="${kind === 'web' ? 'https://mac.ts.net:8501/' : 'https://m/app.apk'}"`));
-    assert.equal(/target="_blank"/.test(render(card)), kind === 'web');
-    assert.ok(text(render({ ...card, try: { ...card.try, stale: true } })).startsWith(`${done} `));
-    assert.match(render({ ...card, try: { ...card.try, stale: true } }), /tone-quiet.*Built from abcdef1/);
-    for (const busy of [{ ...card, try: { ...card.try, state: 'running' } }, { ...card, builder: { kind: 'install' } }]) {
-      assert.equal(text(render(busy)), going);
-      assert.match(render(busy), /role="status"/);
-      assert.match(render(busy), /it-spinner/);
-      assert.doesNotMatch(render(busy), /href=/);
-    }
-    const error = render({ ...card, try: { kind, state: 'failed' } });
-    assert.equal(text(error), failed);
-    assert.match(error, /tone-danger.*href="#selectedCard=w%2FB5"/);
-    assert.equal(render({ ...card, try: { kind } }), '');
-    assert.equal(render({ ...card, lane: 'done' }), '');
-  }
-});
-
-// docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md
-test('try buttons show on every branch with changes, explain an app’s running and current runs, and offer Retry after failure only on scripted work cards', () => {
+// docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md
+test('one Build button carries a build, web and app: Build starts it, then orange Building…, green Built or red Build opens its sheet, and the task shows no badge or link', () => {
   for (const kind of ['web', 'app']) {
     const card = { ...workCard, kind: 'work', try: { kind, script: true, changes: true } };
-    assert.equal(text(ui.tryButton(card)), 'Serve');
-    assert.equal(ui.tryButton({ ...card, try: { ...card.try, changes: false } }), '');
-    assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, sha: 'abc1234', stale: true } })), 'Serve', 'a new head after a serve that ended');
-    for (const [change, reason] of kind === 'app' ? [[{ state: 'running' }, 'Serving now.'], [{ state: 'ready' }, 'Nothing new to']] : []) {
-      const html = ui.tryButton({ ...card, try: { ...card.try, ...change } });
-      assert.match(html, /aria-disabled="true"/);
-      assert.ok(html.includes(reason));
+    const button = (change, more = {}) => ui.buildButton({ ...card, ...more, try: { ...card.try, ...change } });
+    assert.equal(button({}), `<button type="button" data-build="${card.key}">Build</button>`);
+    /** @type {[any, string, string][]} */
+    const out = [[{ state: 'running' }, 'Building…', 'notice'], [{ state: 'ready' }, 'Built', 'ready'], [{ state: 'ready', stale: true }, 'Built', 'ready'], [{ state: 'failed' }, 'Build', 'danger']];
+    for (const [change, word, tone] of out) {
+      const html = button(change);
+      assert.equal(text(html), word);
+      assert.match(html, new RegExp(`class="build-button tone-${tone}" data-build-open="${card.key}" aria-haspopup="dialog"`));
+      assert.equal(/it-spinner/.test(html), change.state === 'running');
+      assert.equal(button({ ...change, changes: false, script: false }), html, 'a build that is out keeps its button whatever its branch says');
+      assert.doesNotMatch(workLines({ ...card, install: { url: 'https://m/app.apk' }, try: { ...card.try, ...change } }), /Install|Visit|Buil/);
     }
-    assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, state: 'failed' } })), 'Retry');
-    assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, state: 'ready', stale: true } })), kind === 'app' ? 'Serve' : 'Kill');
-    assert.equal(ui.tryButton({ ...card, kind: 'ask' }), '');
-    assert.equal(ui.tryButton({ ...card, try: { ...card.try, script: false } }), '');
+    assert.equal(button({ changes: false }), '');
+    assert.equal(button({ script: false }), '');
+    assert.equal(button({}, { kind: 'ask' }), '');
+    assert.equal(button({ state: 'ready' }, { lane: 'done' }), '');
   }
 });
 
-test('a web card whose serve is running or up shows Kill in place of Serve, whatever its changes say', () => {
-  const card = { ...workCard, kind: 'work', try: { kind: 'web', script: true, changes: true } };
-  for (const change of [{ state: 'running' }, { state: 'ready' }, { state: 'ready', stale: true }, { state: 'ready', changes: false }]) {
-    const html = ui.tryButton({ ...card, try: { ...card.try, ...change } });
-    assert.equal(text(html), 'Kill');
-    assert.match(html, new RegExp(`data-try-kill="${card.key}"`));
-    assert.doesNotMatch(html, /aria-disabled/);
+test("the build sheet's foot pairs Kill, or Rebuild after a failure, with Visit or Install, disabled until the build is up", () => {
+  const foot = (kind, change) => ui.buildFoot(ui.buildOf({ ...workCard, kind: 'work', try: { kind, script: true, changes: true, sha: 'abcdef1', ...change } }));
+  /** @type {[string, string, any, string][]} */
+  const kinds = [['web', 'Visit', { port: 8501 }, 'https://mac.ts.net:8501/'], ['app', 'Install', { url: 'itms-services://?a=b&url=https://m/x.plist' }, 'itms-services://?a=b&amp;url=https://m/x.plist']];
+  for (const [kind, word, up, href] of kinds) {
+    for (const [state, left] of [['running', 'Kill'], ['failed', 'Rebuild']]) {
+      const html = foot(kind, { state, ...up });
+      assert.equal(text(html), `${left} ${word}`);
+      assert.match(html, new RegExp(`<button type="button" data-build-${left.toLowerCase()}>`));
+      assert.match(html, new RegExp(`<button type="button" class="primary" disabled>${word}</button>`));
+    }
+    const ready = foot(kind, { state: 'ready', ...up });
+    assert.ok(ready.includes(`<a class="button primary" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word}</a>`), ready);
+    assert.equal(text(ready), `Kill ${word}`);
+    assert.equal(text(foot(kind, { state: 'ready', stale: true, ...up })), `Newer commits on the branch: Kill, then Build to rebuild. Kill ${word}`);
+    assert.match(foot(kind, { state: 'ready' }), /class="primary" disabled/, 'an up build with nothing to open');
   }
-  assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, state: 'failed' } })), 'Retry');
-  assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, kind: 'app', state: 'ready', stale: true } })), 'Serve');
+  assert.match(foot('app', { state: 'ready' }), /The build finished without an install link\./);
 });
 
 test('main\'s repo and commit link to GitHub when the repo is known, plain text when not', () => {
@@ -3084,10 +3059,10 @@ test('the sidebar shows Claude’s week as a second bar once it is within the ne
 
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-test('Capacity, its own section, draws Maximum tasks in progress then Maximum parallel serves, steppers posting one fewer or one more, from 1 to 99', () => {
+test('Capacity, its own section, draws Maximum tasks in progress then Maximum parallel builds, steppers posting one fewer or one more, from 1 to 99', () => {
   const card = (tasksInProgress, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves });
   const both = card(4, 6);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel serves − 6 \+ Hub-wide\. Each task you serve keeps one serve up\. Installs aren’t counted\. A busy host asks before it starts another\.$/);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel builds − 6 \+ Hub-wide\. Each task you build keeps one build up\. Installs aren’t counted\.$/);
   assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);
