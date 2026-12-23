@@ -16,3 +16,5 @@ The watcher tests in board/server.test.mjs and hub/close-board.test.mjs spawn th
 server and stay as they are.
 
 hub/close-board.test.mjs and hub/boards.test.mjs now run `watch` in process too (docs/adr/2026-12-01-1837-hub-and-watcher-tests-drive-their-timers.md).
+
+Amended 2026-12-22: the 2 s batching window is gone, and `hear` starts a look as a log is written ([the orchestrator hears a message at once, the current task's first](2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md)).

@@ -13,3 +13,5 @@ A board's session hears the board through its watcher (`bin/wait-events.mjs`), w
 **Not done.** Typing a notice into the hub board's tmux pane reaches only that board and queues as a prompt rather than landing mid-turn. Keeping an unread message pinned at the bottom of its thread was set aside by the owner.
 
 **Amended 2026-11-18: the hook signals, and inbox read shows the words.** The hook now prints one signal line per new request and marks nothing; `board.mjs inbox read` prints the words, with their sent time and age, and marks them thinking…. The watcher's `already shown:` tag became `already read:` ([requests arrive as a signal, and inbox read hands over the words](2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md)).
+
+**Amended 2026-12-22: the current task's words come first.** The hook no longer says every new message comes before the work in hand: words on the task being worked on are read at once and answered with it, and words on another task wait for its answer ([the orchestrator hears a message at once, the current task's first](2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md)).

@@ -6,13 +6,17 @@
 // (data/waits-history.jsonl), each the file of that name or its day files (../shared/retention.mjs logParts), counting lines
 // that match `filter` (a regex; every line when unset). Its cursor names, for each log, the day file and line it has
 // read to (../shared/retention.mjs unseen), so it reads a day's file to its end before the next day's.
+// It looks as one of those logs is written, and every 2 s for what no log's change tells, and exits at the first line
+// that wakes, whoever wrote it, taking every line written by then
+// (docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md).
 // Prints and exits on:
-//   event <file> <line>       new matching lines (several, batched for 2 s), each followed by one plain line saying
+//   event <file> <line>       each new matching line, followed by one plain line saying
 //                             what came in, on which card and what to do (plainLine, from ./event-lines.mjs); on a board
 //                             it marks each WORKING_KINDS one working in data/working.json, stamps each event it woke for
 //                             delivered in data/delivered.json (board/marks.mjs markDelivered), and answers a ping for the
 //                             session (board/settings.mjs ackPing). The owner's own words (./event-lines.mjs ownerWords)
-//                             print instead as one signal line each, never the words and with no stamp:
+//                             print instead as one signal line each, those on the orchestrator's topic first
+//                             (board/topic.mjs), then `read first: …`, never the words and with no stamp:
 //   new reply on <task>: inbox read <key>   (or new ask, ask edited, Start asked), prefixed `already read: ` for
 //                             one board.mjs inbox read already handed over; that read prints the words and stamps them
 //                             (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
@@ -42,7 +46,8 @@
 //                             (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md)
 //   handed-over <owner json>: …  another session took the route over: stop, don't relaunch
 //   Record-only events never wake the session (docs/adr/2026-11-05-1000-record-only-events-do-not-wake-the-session.md):
-//   ./event-lines.mjs RECORD_ONLY, the board server's own taps and usage-resumed among them. The cursor moves past them
+//   ./event-lines.mjs RECORD_ONLY, the board server's own taps and usage-resumed among them; nor does the record of a
+//   wait whose own event already woke it (./event-lines.mjs toldAlready), which never prints. The cursor moves past them
 //   at once, a ping is answered then, and their lines print, in order, ahead of the new events on the next wake.
 //   site-removed: …           the route left the manifest: stop, don't relaunch
 // On start it writes <site dir>/data/watcher.json {pid, since}, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
@@ -67,7 +72,7 @@ import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
 import { codeStamp } from '../shared/code-stamp.mjs';
-import { ownerWords, plainLine, recordOnly, signalLine, waitLine, waitsOf, wasRead } from './event-lines.mjs';
+import { byTopic, ownerWords, plainLine, recordOnly, signalLine, toldAlready, waitLine, waitsOf, wasRead } from './event-lines.mjs';
 
 function siteOf(route) {
   try { return routeRecord(JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'kickflip', 'manifest.json'), 'utf8')).sites, route) || null; } catch { return undefined; }
@@ -158,11 +163,29 @@ export function confirmed(check) {
   };
 }
 
+// Calls heard(name) as each of files, or a day file of it (../shared/retention.mjs dayFile), is written, and heard()
+// as it starts, for what they already hold; a folder that can't be watched is never heard. → a function that stops it
+export function logChanges(files, heard) {
+  const watchers = [...new Set(files.map((f) => path.dirname(f)))].flatMap((dir) => {
+    const logs = files.filter((f) => path.dirname(f) === dir).map((f) => path.basename(f));
+    const isLog = (name) => logs.some((base) => name === base || (name.startsWith(`${path.basename(base, '.jsonl')}-`) && name.endsWith('.jsonl')));
+    try {
+      const watcher = fs.watch(dir, (_, name) => { if (name === null || isLog(name)) heard(name); });
+      watcher.on('error', () => watcher.close());
+      return [watcher];
+    } catch { return []; }
+  });
+  heard();
+  return () => { for (const watcher of watchers) watcher.close(); };
+}
+
 // Watches one site for the session until an event wakes it, printing through log, and returns the exit code.
-// sleep(ms) paces the 2 s polls and the 2 s batching window, sessionGone() says whether the session that launched
-// the watcher has died, and pid is the watcher's own pid in watcher.json; links(dir) gives the link lines. A test
-// drives each of them.
-export async function watch({ route, session, entry = fileURLToPath(import.meta.url), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sessionGone, log = console.log, pid = process.pid, links = linkLines }) {
+// hear(files, heard) calls heard as a watched log is written and returns a function that stops it (the command passes
+// logChanges; none leaves the 2 s look alone), sleep(ms) paces that look, sessionGone() says whether the session that
+// launched the watcher has died, and pid is the watcher's own pid in watcher.json; links(dir) gives the link lines. A
+// test drives each of them.
+/** @param {{ route: string, session: string, entry?: string, hear?: (files: string[], heard: () => void) => (() => void), sleep?: (ms: number) => Promise<any>, sessionGone: () => any, log?: (line: string) => void, pid?: number, links?: (dir: string) => string[] }} options */
+export async function watch({ route, session, entry = fileURLToPath(import.meta.url), hear = () => () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sessionGone, log = console.log, pid = process.pid, links = linkLines }) {
   const s0 = siteOf(route);
   if (!s0) { log(REMOVED); return 0; }
   // The cursor carries the counts across relaunches, so a line written while no watcher
@@ -173,6 +196,10 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
   const code = codeStamp(entry);
   // A newer watcher may already own the file, so only this watcher's record gets its exit time.
   let goneBy;
+  // news: a watched log changed since the last look began; look ends the wait for it.
+  let news = false;
+  let look;
+  let stopHearing;
   const markExited = () => {
     try {
       const w = JSON.parse(fs.readFileSync(watcherFile, 'utf8'));
@@ -210,11 +237,15 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
     // (docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md).
     const shownFile = path.resolve(s0.dir, 'data', `.waits-shown-${session}.json`);
     const unseenWaits = Boolean(boardOf(s0)) && !fs.existsSync(shownFile) && waitsOf(s0.dir).some(needsOrchestrator);
+    stopHearing = hear((boardOf(s0) ? boardWatch(s0) : s0.watch || ['data/events.jsonl']).map((f) => path.resolve(s0.dir, f)), () => { news = true; look?.(); });
     // Each pass that finds nothing to wake for counts in watcher.json, which a test waits on instead of a timer.
     let checks = 0;
     for (;;) {
+      // A line written looks at once, one written during the last look included; the 2 s look is for what no log's
+      // change tells (the owner, this code, the session, a lifted pause) and for a folder that can't be watched.
       // poll: watcher-pass
-      await sleep(2000);
+      if (!news) await Promise.race([sleep(2000), new Promise((resolve) => { look = resolve; })]);
+      news = false;
       const s = siteOf(route);
       if (s === undefined) continue;
       if (s === null) { log(REMOVED); return 0; }
@@ -226,16 +257,20 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       if (code.changed()) { log(UPDATED); return 0; }
       // Each pass reads the cursor the file holds.
       try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
-      const pending = (seen) => Object.fromEntries(Object.entries(seen).map(([f, parts]) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...unseen(parts, routeRecord(base, f))]]));
-      const eligible = (line, gate) => gate.state !== 'paused' || !heldUsageEvent(line);
-      const wakes = (waiting, gate) => Object.values(waiting).some((lines) => lines.some((line) => eligible(line, gate) && !recordOnly(line)));
-      const currentGate = readUsageGate({ dir: s.dir });
+      const gate = readUsageGate({ dir: s.dir });
+      const eligible = (line) => gate.state !== 'paused' || !heldUsageEvent(line);
       const now = matching(s, base);
-      if (!unseenWaits && !wakes(pending(now), currentGate)) {
+      // The board records the wait a message opens about half a second after the message. The message's own wake told of
+      // it, so the record is read past, waking nobody and never printed.
+      const told = toldAlready(() => Object.values(matching(s)).flatMap((parts) => parts.flatMap((p) => p.lines)));
+      const unread = Object.entries(now).map(([f, parts]) => ({ f, lines: unseen(parts, routeRecord(base, f)) }));
+      const added = Object.fromEntries(unread.map(({ f, lines }) => [f, lines.filter((line) => !told(line))]));
+      const waiting = Object.fromEntries(Object.keys(now).map((f) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...added[f]]]));
+      if (!unseenWaits && !Object.values(waiting).some((lines) => lines.some((line) => eligible(line) && !recordOnly(line)))) {
         // Nothing to wake for: record-only lines are kept for the next wake, so the cursor can move past them.
-        const fresh = Object.fromEntries(Object.entries(now).map(([f, parts]) => [f, unseen(parts, routeRecord(base, f)).filter(recordOnly)]));
-        const rest = Object.fromEntries(Object.entries(now).map(([f, parts]) => [f, unseen(parts, routeRecord(base, f)).filter((l) => !recordOnly(l))]));
-        if (Object.values(fresh).some((l) => l.length)) {
+        const fresh = Object.fromEntries(Object.entries(added).map(([f, lines]) => [f, lines.filter(recordOnly)]));
+        const rest = Object.fromEntries(Object.entries(added).map(([f, lines]) => [f, lines.filter((l) => !recordOnly(l))]));
+        if (unread.some(({ f, lines }) => fresh[f].length || lines.length > added[f].length)) {
           if (boardOf(s)) await ackPings(s.dir, Object.values(fresh).flat(), log);
           const append = (kept, add) => Object.fromEntries(Object.keys(now).map((f) => [f, [...(routeRecord(kept, f) || []), ...add[f]]]));
           base = { ...cursorsAt(now), $quietHeld: append(base.$quietHeld, fresh), $usageHeld: append(base.$usageHeld, rest) };
@@ -246,12 +281,8 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
         try { writeAtomic(watcherFile, JSON.stringify({ pid, since: JSON.parse(fs.readFileSync(watcherFile, 'utf8')).since, checks })); } catch {}
         continue;
       }
-      await sleep(2000);
+      // A second reading before anything prints: a session that died just now leaves its events for the next watcher.
       if ((goneBy = sessionGone())) return 0;
-      const seen = matching(s, base);
-      const gate = readUsageGate({ dir: s.dir });
-      const waiting = pending(seen);
-      if (!unseenWaits && !wakes(waiting, gate)) continue;
       const held = Object.create(null);
       const started = [];
       const delivered = [];
@@ -260,14 +291,22 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       const board = boardOf(s);
       const read = board ? await readDelivered(s.dir) : {};
       for (const [f, lines] of Object.entries(waiting)) {
-        held[f] = lines.filter((line) => !eligible(line, gate));
-        for (const line of lines.filter((line) => eligible(line, gate))) {
+        held[f] = lines.filter((line) => !eligible(line));
+        const handed = lines.filter(eligible);
+        // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md: the owner's
+        // words on a board are only signalled, together where the first of them is, the current task's first; inbox read
+        // prints and stamps them.
+        const words = board ? handed.map(parsed).filter((e) => ownerWords(e) && typeof e.id === 'string') : [];
+        let signalled = false;
+        for (const line of handed) {
           if (!heard.has(line)) pings.push(line);
           const e = parsed(line);
-          // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md: the owner's
-          // words on a board are only signalled; inbox read prints and stamps them.
-          if (board && ownerWords(e) && typeof e.id === 'string') {
-            log(`${wasRead(read, e) ? 'already read: ' : ''}${await signalLine(s.dir, e)}`);
+          if (words.some((w) => w.id === e?.id)) {
+            if (signalled) continue;
+            signalled = true;
+            const { here, elsewhere } = await byTopic(s.dir, words);
+            for (const w of [...here, ...elsewhere]) log(`${wasRead(read, w) ? 'already read: ' : ''}${await signalLine(s.dir, w)}`);
+            if (words.some((w) => !wasRead(read, w))) log(`read first: run board.mjs --site ${route} inbox read now, with reading this output and before anything else`);
             continue;
           }
           log(`event ${f} ${line}`);
@@ -302,12 +341,13 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       if (board) {
         try { for (const line of links(s.dir)) log(`${line}: ${LINK_FIX}`); } catch (e) { log(`link registry could not check the links (${e.message})`); }
       }
-      const next = cursorsAt(seen);
+      const next = cursorsAt(now);
       if (Object.values(held).some((lines) => lines.length)) next.$usageHeld = held;
       writeAtomic(cursorFile, JSON.stringify(next));
       return 0;
     }
   } finally {
+    stopHearing?.();
     for (const signal of ['SIGTERM', 'SIGINT']) process.removeListener(signal, onSignal);
     markExited();
   }
@@ -321,5 +361,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     parents[1] ??= parentOf(parents[0]);
     return sessionGoneWhy(session, parents);
   });
-  process.exit(await watch({ route, session, sessionGone }));
+  process.exit(await watch({ route, session, hear: logChanges, sessionGone }));
 }

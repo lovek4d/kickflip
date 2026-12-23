@@ -195,6 +195,39 @@ async function requestKey(dir, e) {
   if (e.kind === 'item-message') return typeof e.data?.key === 'string' ? e.data.key : null;
   return (await (await cards()).askCardOf(dir, e.kind === 'ask' ? e.id : e.data?.id))?.key ?? null;
 }
+// docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
+// The owner-words events split by the card the orchestrator is working on (board/topic.mjs heldTopic).
+// → {topic: its {key, kept?} or null, here: the events on it, elsewhere: the others}, each in the order given.
+export async function byTopic(dir, events) {
+  const topic = await (await import('../board/topic.mjs')).heldTopic(dir);
+  const here = [];
+  const elsewhere = [];
+  for (const e of events) (topic && await requestKey(dir, e) === topic.key ? here : elsewhere).push(e);
+  return { topic, here, elsewhere };
+}
+
+// The event kinds whose own wake tells of a wait of each kind (board/domain.mjs), which begins at the event's ts, or a
+// builder's ask's at the time its thread line and event share (data.at). A kind a pause holds back
+// (../shared/usage-gate.mjs heldUsageEvent) isn't here: its wait's record is what wakes then.
+const TOLD_BY = { reply: ['item-message'], slack: ['item-message'], answer: ['owner-answer'], intake: ['ask', 'issue-pulled', 'card-added'], ask: ['builder-ask', 'board-ask'],
+  'slack-question': ['slack-question'], 'review-failed': ['review-failed'], 'arch-review': ['arch-review'] };
+// → whether a line is the record of waits that events in the log each opened, reminding of none, so it holds no news of
+// its own. logLines() gives the log's raw lines, read once and only when a waits record asks.
+export function toldAlready(logLines) {
+  let told;
+  const opening = () => new Set(logLines().flatMap((line) => {
+    let e;
+    try { e = JSON.parse(line); } catch { return []; }
+    return Object.keys(TOLD_BY).filter((kind) => TOLD_BY[kind].includes(e.kind)).map((kind) => `${kind} ${e.kind === 'builder-ask' ? e.data?.at : e.ts}`);
+  }));
+  return (line) => {
+    if (kindOf(line) !== 'orchestrator-waits') return false;
+    const { opened, again } = JSON.parse(line).data;
+    if (again?.length) return false;
+    told ??= opening();
+    return opened.every((w) => told.has(`${w.kind} ${w.since}`));
+  };
+}
 // The line that signals owner-words event e: what came in, on which card, and the read that hands it over.
 export async function signalLine(dir, e) {
   const key = await requestKey(dir, e);
@@ -214,11 +247,8 @@ function age(ts, now) {
   if (!(min >= 1)) return 'just now';
   return min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ${min % 60} min ago`;
 }
-// board.mjs inbox read [<key>]: the owner's unread words, on card key or on every card, each as its sent time, age and
-// plain line, then its event line; each is stamped picked up before they print, as working (the New strip, the waits)
-// and delivered (handed over, which reads thinking… on the orchestrator's topic: board/topic.mjs), and an edit moves its
-// ask's mark to now.
-export async function readInbox(dir, key = null, now = Date.now()) {
+// The owner's unread words on card key, or on every card: [{line, e}], each event with its raw line, oldest first.
+export async function unreadWords(dir, key = null) {
   const raw = logParts(path.join(dir, 'data', 'events.jsonl')).flatMap((p) => p.lines);
   const delivered = await readDelivered(dir);
   const unread = [];
@@ -229,6 +259,14 @@ export async function readInbox(dir, key = null, now = Date.now()) {
     if (key && await requestKey(dir, e) !== key) continue;
     unread.push({ line, e });
   }
+  return unread;
+}
+// board.mjs inbox read [<key>]: the owner's unread words, on card key or on every card, each as its sent time, age and
+// plain line, then its event line; each is stamped picked up before they print, as working (the New strip, the waits)
+// and delivered (handed over, which reads thinking… on the orchestrator's topic: board/topic.mjs), and an edit moves its
+// ask's mark to now.
+export async function readInbox(dir, key = null, now = Date.now()) {
+  const unread = await unreadWords(dir, key);
   if (!unread.length) return { lines: [`nothing unread${key ? ` on ${await cardName(dir, key)}` : ''}`] };
   const events = unread.map(({ e }) => e);
   await markWorking(dir, events.filter((e) => WORKING_KINDS.includes(e.kind)).map((e) => e.id));

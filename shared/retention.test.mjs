@@ -58,6 +58,19 @@ test('a log read as its parts is the single file, then each day file oldest firs
   assert.deepEqual(logParts(base, /"n":\d/).map((p) => [p.day, p.lines]), [[null, ['{"n":0}']], ['2026-12-06', ['{"n":1}']], ['2026-12-07', ['{"n":2}']]]);
 });
 
+test('a last line still being written is left out of the parts and the cursor until it is whole, newline or not', () => {
+  const base = path.join(tempDir('retention-'), 'events.jsonl');
+  for (const [file, cursor] of /** @type {[string, (line: number) => any][]} */ ([[base, (line) => line], [dayFile(base, now), (line) => ({ day: '2026-12-07', line })]])) {
+    const read = () => { const parts = logParts(base); return [parts.at(-1).lines, cursorAt(parts)]; };
+    fs.writeFileSync(file, '{"n":1}\n{"n":');
+    assert.deepEqual(read(), [['{"n":1}'], cursor(1)]);
+    fs.appendFileSync(file, '2}');
+    assert.deepEqual(read(), [['{"n":1}', '{"n":2}'], cursor(2)]);
+    fs.appendFileSync(file, '\n');
+    assert.deepEqual(read(), [['{"n":1}', '{"n":2}'], cursor(2)]);
+  }
+});
+
 test('the trim of hub.log drops the lines older than its days in place, an untimed line going with the timed line before it', () => {
   const file = path.join(tempDir('retention-'), 'hub.log');
   const at = (days) => ago(days).toISOString();

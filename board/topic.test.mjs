@@ -189,6 +189,23 @@ test("a card's messages are taken up when the orchestrator takes it, not when a 
   assert.equal(marks().taken.m3, marks().events.m3);
 });
 
+// docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
+test("the orchestrator's line or reply on a card with words it hasn't read is refused, naming the read, and goes through after it", async () => {
+  write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: { m0: '2026-10-23T10:00:00.000Z' } });
+  sent('m0', 'item-message', { key: 'w/A1', text: 'Which blue?' });
+  sent('m1', 'item-message', { key: 'w/A1', text: 'The dark one, and bigger' });
+  const why = /^A1 has a message you haven't read: run inbox read w\/A1, then answer it together with this$/m;
+  assert.match(await refused('thread', 'w/A1', '--text', 'Dark or light?'), why);
+  assert.match(await refused('reply', 'm0', '--text', 'Dark or light?'), why);
+  assert.equal(fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')), false, 'nothing posted');
+  await ok('thread', 'w/ENG-1', '--text', 'Another card is free to answer.');
+  await ok('thread', 'w/A1', '--who', 'pete', '--via', 'slack', '--text', 'Any news?');
+  assert.equal((await boardTurn(['thread', 'w/A1', '--site', 'orch', '--text', 'Asked two questions.'], PLANNER)).code, 0, "nor is a planner's line held");
+  await ok('inbox', 'read', 'w/A1');
+  await ok('reply', 'm0', '--text', 'Dark and bigger it is.');
+  await ok('thread', 'w/A1', '--text', 'Done.');
+});
+
 test('a line that answers a card never taken takes its messages up before the line, and so does a planner’s', async () => {
   write(deliveredFile(), { since: '2026-10-23T09:00:00.000Z', events: {} });
   for (const [id, env] of Object.entries({ p1: {}, p2: PLANNER })) {

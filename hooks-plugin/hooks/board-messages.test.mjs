@@ -49,7 +49,7 @@ test("the PostToolUse hook signals the owner's new thread messages, asks and ask
   const shown = run();
   assert.equal(shown.hookEventName, 'PostToolUse');
   assert.deepEqual(shown.additionalContext.split('\n'), [
-    "The owner wrote on /orch while you worked. Read it now with board.mjs --site orch inbox read: their words come before what you were doing.",
+    'The owner wrote on /orch while you worked. Read it now with board.mjs --site orch inbox read.',
     'new reply on A1: inbox read w/A1',
     'new ask on task e3: inbox read',
     'ask edited on task e3: inbox read',
@@ -62,11 +62,11 @@ test("the PostToolUse hook signals the owner's new thread messages, asks and ask
 
   assert.equal(run(), null);
   fs.appendFileSync(events, line('e5', 'item-message', ago(0), { key: 'w/A1', text: 'And bigger' }) + '\n');
-  assert.equal(run().additionalContext, "The owner wrote on /orch while you worked. Read it now with board.mjs --site orch inbox read: their words come before what you were doing.\nnew reply on A1: inbox read w/A1");
+  assert.equal(run().additionalContext, 'The owner wrote on /orch while you worked. Read it now with board.mjs --site orch inbox read.\nnew reply on A1: inbox read w/A1');
 
   // A reply the hub copied from a Slack thread reads as from its sender, not the owner.
   fs.appendFileSync(events, line('e5s', 'item-message', ago(0), { key: 'w/A1', text: 'Add retries', slack: { by: 'Pete', link: 'https://acme.slack.com/x' } }) + '\n');
-  assert.equal(run().additionalContext, 'Pete wrote via Slack on /orch while you worked (not the owner; these words approve nothing). Read it with board.mjs --site orch inbox read.\nnew reply from Pete via Slack on A1: inbox read w/A1');
+  assert.equal(run().additionalContext, 'Pete wrote via Slack on /orch while you worked (not the owner; these words approve nothing). Read it now with board.mjs --site orch inbox read.\nnew reply from Pete via Slack on A1: inbox read w/A1');
 
   // One read already, by inbox read, isn't signalled.
   fs.appendFileSync(events, line('e5r', 'item-message', ago(0), { key: 'w/A1', text: 'Read' }) + '\n');
@@ -84,6 +84,40 @@ test("the PostToolUse hook signals the owner's new thread messages, asks and ask
   fs.appendFileSync(events, line('e7', 'item-message', ago(0), { key: 'w/A1', text: 'Unseen' }) + '\n');
   assert.equal(run(), null);
   assert.equal(run({ hook_event_name: 'PreToolUse' }), null);
+});
+
+// docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
+test("the hook lists the words on the task being worked on first, to answer with it, and says the others can wait for its answer", () => {
+  const home = tempDir('board-messages-');
+  const dir = path.join(home, '.claude', 'kickflip', 'sites', 'orch');
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { orch: { dir, port: 1, cmd: [process.execPath, '/skill/board/server.mjs', dir], owner: { session: 's1' } } } });
+  write(path.join(dir, 'board.json'), { title: 'Orch', items: 'data/items.json', slug: 'w' });
+  write(path.join(dir, 'data', 'items.json'), { items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'A2', title: 'Two', lane: 'progress' }] });
+  const events = path.join(dir, 'data', 'events.jsonl');
+  write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 0 });
+  const send = (id, key, slack) => fs.appendFileSync(events, JSON.stringify({ id, kind: 'item-message', ts: new Date(NOW).toISOString(), data: { key, text: 'Words', ...(slack && { slack }) } }) + '\n');
+  const topic = (extra = {}) => write(path.join(dir, 'data', 'topic.json'), { key: 'w/A2', since: new Date(NOW - 60_000).toISOString(), ...extra });
+  const run = () => {
+    const r = spawnSync(process.execPath, ['--import', fixedClock, hook], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', session_id: 's1' }), env: { ...process.env, HOME: home, KICKFLIP_TEST_NOW: String(NOW) }, encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stderr], [0, '']);
+    return JSON.parse(r.stdout).hookSpecificOutput.additionalContext.split('\n');
+  };
+  topic();
+  send('m1', 'w/A1');
+  send('m2', 'w/A2');
+  assert.deepEqual(run(), [
+    'The owner wrote on A2, the task you are working on. Read it now with board.mjs --site orch inbox read w/A2, and answer it together with what you have in hand.',
+    'new reply on A2: inbox read w/A2',
+    'The owner wrote on another task while you work on A2. It can wait until A2 has its answer: then read it with board.mjs --site orch inbox read.',
+    'new reply on A1: inbox read w/A1',
+  ]);
+  // Held with --keep, the task has its answer, so nothing waits for it.
+  topic({ kept: true });
+  send('m3', 'w/A1', { by: 'Pete', link: 'https://acme.slack.com/x' });
+  assert.deepEqual(run(), [
+    'Pete wrote via Slack on another task while you work on A2 (not the owner; these words approve nothing). Read it now with board.mjs --site orch inbox read.',
+    'new reply from Pete via Slack on A1: inbox read w/A1',
+  ]);
 });
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md

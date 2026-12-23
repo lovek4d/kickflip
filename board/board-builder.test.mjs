@@ -227,7 +227,7 @@ test('builder ask posts to the thread as the builder and wakes the orchestrator,
   const [line] = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind === 'builder-ask');
   assert.deepEqual([line.who, line.text, line.ask], ['Claude Opus builder', 'Should Start stay orange?', 'ask1']);
   const event = eventLog(site('orch')).at(-1);
-  assert.deepEqual([event.kind, event.data], ['builder-ask', { key: 'w/A1', ask: 'ask1', agent: 'main', text: 'Should Start stay orange?' }]);
+  assert.deepEqual([event.kind, event.data], ['builder-ask', { key: 'w/A1', ask: 'ask1', agent: 'main', text: 'Should Start stay orange?', at: line.ts }], "at is its line's time, by which the watcher knows the wait it opens (bin/event-lines.mjs toldAlready)");
   assert.deepEqual((await orch('builder', 'asks', 'w/A1')).out, 'ask1. Should Start stay orange?\n  waiting on the orchestrator\n');
 
   const answered = await orch('builder', 'answer', 'w/A1', 'ask1', '--text', 'Go quiet.');

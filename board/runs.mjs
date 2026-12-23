@@ -1553,10 +1553,10 @@ export async function builderNotes(site, key, notes, { agent = 'main' }) {
 
 // docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md
 // A builder asks the orchestrator mid-build and carries on: the ask is a thread line {kind: builder-ask, ask: ask<n>,
-// agent} written as "<model> builder", and a builder-ask {key, ask, agent, text} event wakes the board's session. The
-// session's answer or deferral is a line {kind: builder-answer, ask, deferred?} written as claude, which the thread names
+// agent} written as "<model> builder", and a builder-ask {key, ask, agent, text, at: its ts} event wakes the session. Its
+// answer or deferral is a line {kind: builder-answer, ask, deferred?} written as claude, which the thread names
 // Orchestrator; neither line is unread, pushed or answers the owner, so the card stays quiet. A deferral is also a
-// "Question: …" call on the asking agent's record, so the build hands back for it, and the session's review puts it to
+// "Question: …" call on the asking agent's record, so the build hands back and the review puts it to
 // the owner as a question naming the ask ("ask": "ask<n>") before `builder verified`.
 // → [{id, agent, text, at, answer: {text, at} | null, deferred}], oldest first.
 async function builderAsks(site, key) {
@@ -1575,8 +1575,9 @@ export async function askOrchestrator(site, key, question, { agent = 'main' }) {
   const record = await readRecord(await builderFile(site, key, undefined, agent));
   if (!record?.started || record.done) fail(`builder ask needs an open builder record on ${key}; run builder start first`);
   const id = `ask${(await builderAsks(site, key)).length + 1}`;
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: `${modelName(record) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
-  await appendEvent(boardTarget(site), 'builder-ask', { key, ask: id, agent, text: words });
+  const at = new Date().toISOString();
+  await appendThreadLine(threadFile(site, key), { ts: at, who: `${modelName(record) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
+  await appendEvent(boardTarget(site), 'builder-ask', { key, ask: id, agent, text: words, at });
   return { id, lines: await builderReply(site, key, { agent }) };
 }
 

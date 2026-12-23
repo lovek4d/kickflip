@@ -556,6 +556,7 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   const acts = routeRecord(ACTS, name);
   const began = site && !NO_STORE.has(name) && new Date().toISOString();
   if (began) await store.refuseLeaving(site, name, args, opts, acts);
+  if (began) await store.refuseUnread(site, name, args, opts);
   const result = await run(site, args, opts, options);
   const actedOn = site && acts ? await acts(site, args, opts, result) : [];
   if (actedOn.length) await store.markActedOn(site, actedOn);

@@ -37,7 +37,8 @@ const WRITES_JSON = /(?<![.\w])saveJSON\(|(?<![.\w])(replace|writeAtomic)\([^\n]
 const NAMES_A_BOARDS_FOLDER = /path\.(join|resolve)\([^;\n]*'(data|board\.json)['/]/;
 const refused = (file, text) => WRITES_JSON.test(text) && (file.startsWith('board/') || NAMES_A_BOARDS_FOLDER.test(text));
 
-const FOR_TESTS = /\.test\.m?js$|fixture\.mjs$|^board\/served-build\.mjs$|^shared\/(fake-|test-helpers)/;
+// The tests and npm run bench's timing checks, which write scratch boards of their own.
+const FOR_TESTS = /\.(test|bench)\.m?js$|fixture\.mjs$|^board\/served-build\.mjs$|^shared\/(fake-|test-helpers)/;
 const writers = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.mjs', '*.js'], { cwd: ROOT, encoding: 'utf8' })
   .split('\0')
   .filter((f) => f && f !== 'board/files.mjs' && !FOR_TESTS.test(f) && fs.existsSync(path.join(ROOT, f)))

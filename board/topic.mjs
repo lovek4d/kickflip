@@ -11,6 +11,7 @@ import { actorNow } from './actor.mjs';
 import { cardName, parseKey, readAskLinks, readOwner } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { markTaken, readDelivered } from './marks.mjs';
+import { unreadWords } from '../bin/event-lines.mjs';
 
 const topicFile = (site) => path.join(site, 'data', 'topic.json');
 export const readTopic = async (site) => {
@@ -20,7 +21,7 @@ export const readTopic = async (site) => {
 
 // The topic while its card can still take an answer: null once the card left the board, or closed after it was taken
 // (a land or a merge). A card already Done when it was taken, on the owner's message there, still holds it.
-async function heldTopic(site) {
+export async function heldTopic(site) {
   const topic = await readTopic(site);
   if (!topic?.key.includes('/') || topic.key.startsWith('ask:')) return null;
   const { file, id } = parseKey(topic.key);
@@ -105,6 +106,18 @@ export async function refuseLeaving(site, name, args, f, acts) {
   if (!keys.length || keys.includes(topic.key)) return;
   if (topic.kept) fail(`${await cardName(site, topic.key)} is held with --keep, so --working can't take another task: post thread ${topic.key} --text "<your answer>" first`);
   fail(`${await cardName(site, topic.key)} has no answer yet: you took it up, so answer it before another task. Run thread ${topic.key} --text "<your answer, or: checking ${await cardName(site, keys.at(-1))} first, back after>", or a reply or item brief on it, then run this again; --keep on that line holds it as your topic meanwhile`);
+}
+
+// docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
+// Refuses, before it runs, the orchestrator's thread line or reply on a card with words it hasn't read, so its answer
+// never crosses a message. On a board with no delivery stamp yet, every message counts as handed over when sent
+// (domain.mjs handedAt).
+export async function refuseUnread(site, name, args, f) {
+  if (actorNow().role !== 'orchestrator' || !(name === 'reply' || (name === 'thread' && (f.who ?? 'claude') === 'claude'))) return;
+  if (!(await readDelivered(site)).since) return;
+  for (const key of await cardsOf(site, name, args, [args[0]])) {
+    if ((await unreadWords(site, key)).length) fail(`${await cardName(site, key)} has a message you haven't read: run inbox read ${key}, then answer it together with this`);
+  }
 }
 
 // After command name, started at began, ran with args and flags f, acting on the cards actedOn: their messages are taken

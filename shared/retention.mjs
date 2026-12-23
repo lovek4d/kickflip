@@ -71,9 +71,18 @@ export const dayFilesOf = (base) => {
 };
 
 // A line log as its parts, [{day, file, lines}] with the raw lines re matches (every line when null): the single file
-// base, day null, when it is there, then base's day files oldest first, from day from on when given.
+// base, day null, when it is there, then base's day files oldest first, from day from on when given. A last line with no
+// newline counts once it parses, and is left out while it is still being written (as in board/files.mjs readLog), so a
+// cursor (cursorAt) never moves past half a line.
 export function logParts(base, re = null, { from = '' } = {}) {
-  const read = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean); } catch { return null; } };
+  const read = (file) => {
+    let lines;
+    try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return null; }
+    // What follows the last newline: empty, or a line with none yet.
+    const open = lines.pop();
+    try { JSON.parse(open); lines.push(open); } catch {}
+    return lines.filter(Boolean);
+  };
   const single = read(base);
   return [...(single ? [{ day: null, file: base, lines: single }] : []), ...dayFilesOf(base).filter(({ day }) => day >= from).map(({ day, file }) => ({ day, file, lines: read(file) || [] }))]
     .map((p) => ({ ...p, lines: re ? p.lines.filter((l) => re.test(l)) : p.lines }));

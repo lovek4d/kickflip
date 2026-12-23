@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { until, ownSession, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
-import { watch as watchInProcess, confirmed } from './wait-events.mjs';
+import { watch as watchInProcess, confirmed, logChanges } from './wait-events.mjs';
 import { sessionGone as sessionGoneFor } from '../hub/live.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { tellOnWrite } from '../board/files.mjs';
@@ -15,9 +15,10 @@ const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 
 // A watcher in this process on a clock the test turns: each step ends one of its sleeps and returns once it reaches the
 // next, or exits. It reads the home from HOME, so the test points that at its own for its length, and its session
-// never dies unless the test says so.
-/** @param {import('node:test').TestContext} t @param {string} home @param {{ pid?: number, session?: string, gone?: () => boolean, links?: () => any[], entry?: string }} [options] */
-function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [], entry } = {}) {
+// never dies unless the test says so. It hears no file change unless the test passes hear, so only its sleeps' ends
+// make it look, as in a folder that can't be watched.
+/** @param {import('node:test').TestContext} t @param {string} home @param {{ pid?: number, session?: string, gone?: () => boolean, links?: () => any[], entry?: string, hear?: (files: string[], heard: () => void) => (() => void) }} [options] */
+function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [], entry, hear } = {}) {
   const savedHome = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = savedHome; });
@@ -26,7 +27,7 @@ function inProcess(t, home, { pid, session = 's1', gone = () => false, links = (
   let reached = null;
   let finished = false;
   const sleep = () => new Promise((resolve) => { release = resolve; reached?.(); });
-  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), ...(entry && { entry }), log: (line) => lines.push(line), pid, links }).then((code) => { finished = true; reached?.(); return code; });
+  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), ...(entry && { entry }), ...(hear && { hear }), log: (line) => lines.push(line), pid, links }).then((code) => { finished = true; reached?.(); return code; });
   const arrival = () => (release || finished ? Promise.resolve() : new Promise((resolve) => { reached = resolve; }));
   const step = async () => {
     await arrival();
@@ -62,6 +63,8 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
     { key: 'w/A2', ref: 'A2', title: 'Two', kind: 'answer', since: '2026-11-04T10:05:00.000Z', picked: '2026-11-04T10:06:00.000Z', next: "Act on the owner's answer", bumpedAt: '2026-11-04T09:00:00.000Z' },
   ] });
   write(cursor, { 'data/events.jsonl': 0 });
+  // Not the session's first watcher, which would wake at once on the open waits.
+  write(path.join(dir, 'data', '.waits-shown-s1.json'), {});
   write(events, '');
   const add = (kind, data) => fs.appendFileSync(events, JSON.stringify({ id: kind, kind, ts: new Date().toISOString(), data }) + '\n');
   for (const kind of ['github-change', 'check-github', 'card-unblocked']) add(kind);
@@ -552,6 +555,129 @@ test("a board's watcher reads a day's file to its end, then the next day's, and 
   assert.deepEqual(events, [['data/events.jsonl', 'e1'], ['data/events.jsonl', 'e2'], ['data/waits-history.jsonl', 'w1']]);
   assert.match(w.out(), /waiting on you now: w\/A1/);
   assert.deepEqual(JSON.parse(fs.readFileSync(cursor, 'utf8')), { 'data/events.jsonl': { day: '2026-12-07', line: 1 }, 'data/waits-history.jsonl': { day: '2026-12-07', line: 1 } });
+});
+
+// docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
+test('a line written wakes the watcher at once, whoever wrote it, with no sleep ending', async (t) => {
+  for (const kind of ['item-message', 'owner-answer', 'github-change']) {
+    const { home, add } = shop(t);
+    let fire;
+    let closed = false;
+    const w = inProcess(t, home, { pid: 900001, hear: (_, heard) => { fire = heard; return () => { closed = true; }; } });
+    await w.pass();
+    assert.equal(w.finished(), false);
+    add(kind);
+    fire();
+    assert.equal(await w.done, 0);
+    assert.match(w.out(), new RegExp(`"kind":"${kind}"`));
+    assert.equal(closed, true, 'it stops listening as it exits');
+  }
+});
+
+test('a line written during a look starts another look, so none is missed', async (t) => {
+  const { home, add } = shop(t);
+  let fire;
+  let looks = 0;
+  const w = inProcess(t, home, { pid: 900001, hear: (_, heard) => { fire = heard; return () => {}; }, gone: () => { looks += 1; if (looks === 1) fire(); return false; } });
+  await w.pass();
+  assert.equal(looks, 2, 'the second look needed no sleep to end');
+  add('ask');
+  assert.equal(await w.run(), 0);
+});
+
+test('half a line written wakes nobody and moves no cursor, and the rest of it wakes the watcher once with the whole line', async (t) => {
+  for (const [log, e] of /** @type {[string, any][]} */ ([
+    ['events.jsonl', { id: 'g1', kind: 'github-change', ts: '2026-12-22T10:00:00.000Z', data: { prs: [] } }],
+    ['waits-history.jsonl', { id: 'w1', kind: 'orchestrator-waits', ts: '2026-12-22T10:00:00.000Z', data: { opened: [{ key: 'w/A1', kind: 'calls', since: '2026-12-22T10:00:00.000Z' }], again: [] } }],
+  ])) {
+    const { home, dir } = shop(t);
+    write(path.join(dir, 'board.json'), { title: 'Shop' });
+    write(path.join(dir, 'data', 'waits-history.jsonl'), '');
+    const cursor = path.join(dir, 'data', '.watch-cursor-s1.json');
+    const start = { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 };
+    write(cursor, start);
+    const file = path.join(dir, 'data', log);
+    const line = JSON.stringify(e);
+    // Cut inside the data, where the kind can already be read.
+    const half = line.length - 10;
+    fs.appendFileSync(file, line.slice(0, half));
+    const w = inProcess(t, home, { pid: 900001 });
+    await w.pass(2);
+    assert.deepEqual([w.finished(), w.out(), JSON.parse(fs.readFileSync(cursor, 'utf8'))], [false, '', start], log);
+    fs.appendFileSync(file, `${line.slice(half)}\n`);
+    assert.equal(await w.run(), 0);
+    assert.deepEqual(w.out().split('\n').filter((l) => l.startsWith('event ')), [`event data/${log} ${line}`]);
+    const next = inProcess(t, home, { pid: 900002 });
+    await next.pass(2);
+    assert.equal(next.finished(), false, 'the line wakes once');
+  }
+});
+
+test("only the watched logs' own files are heard: neither the watcher's record nor its cursor, and a folder that can't be watched is no error", async (t) => {
+  const dir = tempDir('hear-logs-');
+  const names = [];
+  let heard;
+  const both = new Promise((resolve) => { heard = resolve; });
+  const close = logChanges([path.join(dir, 'events.jsonl'), path.join(dir, 'waits-history.jsonl')], (name) => {
+    names.push(name);
+    if (names.includes('events-2026-12-22.jsonl') && names.includes('waits-history-2026-12-22.jsonl')) heard();
+  });
+  t.after(close);
+  assert.deepEqual(names, [undefined], 'it starts with a look, for what is already written');
+  for (const name of ['watcher.json', '.watch-cursor-s1.json', 'events-2026-12-22.jsonl', 'waits-history-2026-12-22.jsonl']) write(path.join(dir, name), '{}\n');
+  await both;
+  assert.deepEqual([...new Set(names.slice(1))].sort(), ['events-2026-12-22.jsonl', 'waits-history-2026-12-22.jsonl']);
+  logChanges([path.join(dir, 'gone', 'events.jsonl')], () => {})();
+});
+
+test("one send makes one wake: its wait's own record wakes nobody, before or after a relaunch, and any other wait does", async (t) => {
+  const { home, dir } = shop(t);
+  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  const cursor = path.join(dir, 'data', '.watch-cursor-s1.json');
+  write(cursor, { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
+  const line = (log, e) => fs.appendFileSync(path.join(dir, 'data', log), JSON.stringify(e) + '\n');
+  const wait = (/** @type {string} */ kind, /** @type {string} */ since, /** @type {any[]} */ again = []) => line('waits-history.jsonl', { id: `w-${since}-${kind}`, kind: 'orchestrator-waits', ts: since, data: { opened: [{ key: 'w/A1', ref: 'A1', title: 'One', kind, since, picked: null }], again } });
+  const sends = [
+    { kind: 'item-message', waitKind: 'reply', data: { key: 'w/A1', text: 'Blue' } },
+    { kind: 'owner-answer', waitKind: 'answer', data: { id: 'q1', choice: 'a' } },
+    { kind: 'ask', waitKind: 'intake', data: { text: 'New' } },
+    { kind: 'builder-ask', waitKind: 'ask', data: { key: 'w/A1', ask: 'ask1', text: 'Which?' } },
+  ];
+  let n = 0;
+  for (const { kind, waitKind, data } of sends) {
+    const ts = `2026-12-22T10:00:0${n++}.000Z`;
+    // The server stamps a builder's ask a moment after the thread line its wait begins at, which it carries.
+    line('events.jsonl', kind === 'builder-ask' ? { id: `e${n}`, kind, ts: ts.replace('.000', '.040'), data: { ...data, at: ts } } : { id: `e${n}`, kind, ts, data });
+    const woken = inProcess(t, home, { pid: 900000 + n });
+    assert.equal(await woken.run(), 0, kind);
+    wait(waitKind, ts);
+    const next = inProcess(t, home, { pid: 900100 + n });
+    await next.pass(2);
+    assert.equal(next.finished(), false, `${kind}'s wait wakes nobody again`);
+    assert.equal(JSON.parse(fs.readFileSync(cursor, 'utf8'))['data/waits-history.jsonl'], n, 'and is read');
+  }
+  // The same moment on another kind of wait, one no event told of, and a reminder each wake.
+  const reminder = { key: 'w/A1', ref: 'A1', kind: 'reply', since: '2026-12-22T10:00:00.000Z', next: 'Reply' };
+  for (const { kind, since, again } of [{ kind: 'limbo', since: '2026-12-22T10:00:01.000Z' }, { kind: 'calls', since: '2026-12-22T10:01:00.000Z' }, { kind: 'reply', since: reminder.since, again: [reminder] }]) {
+    wait(kind, since, again);
+    const w = inProcess(t, home, { pid: 900200 });
+    await w.pass();
+    assert.equal(w.finished(), true, kind);
+    assert.match(w.out(), /"kind":"orchestrator-waits"/);
+  }
+});
+
+test("a wake lists the messages on the orchestrator's topic first and says to read them before anything else", async (t) => {
+  const { home, dir } = shop(t);
+  write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 'w' });
+  write(path.join(dir, 'data', 'items.json'), { items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'A2', title: 'Two', lane: 'progress' }] });
+  write(path.join(dir, 'data', 'topic.json'), { key: 'w/A2', since: '2026-12-22T09:00:00.000Z', kept: true });
+  write(path.join(dir, 'data', 'delivered.json'), { since: '2026-11-01T00:00:00.000Z', events: {} });
+  for (const [id, key] of [['m1', 'w/A1'], ['m2', 'w/A2']]) fs.appendFileSync(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id, kind: 'item-message', ts: new Date().toISOString(), data: { key, text: 'Blue' } }) + '\n');
+  const w = inProcess(t, home, { pid: 900001 });
+  assert.equal(await w.run(), 0);
+  assert.deepEqual(w.out().split('\n').slice(0, 3), ['new reply on A2: inbox read w/A2', 'new reply on A1: inbox read w/A1',
+    'read first: run board.mjs --site shop inbox read now, with reading this output and before anything else']);
 });
 
 test("a watcher's start tells its board server, so the turn's end reaches the page at once", async (t) => {
