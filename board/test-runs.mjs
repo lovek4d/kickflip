@@ -21,9 +21,9 @@ import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs
 import { DETAIL_CAP } from './hub-lines.mjs';
 import { withinLimit } from './test-watch.mjs';
 import { logsDir } from '../shared/run-log.mjs';
-import { linkNodeModules } from './node-modules-link.mjs';
+import { cloneNodeModulesAsync } from './node-modules-clone.mjs';
 import { tapFailures } from './tap-failures.mjs';
-import { git } from './git.mjs';
+import { git, gitAsync } from './git.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
 
@@ -336,11 +336,12 @@ export async function onCheckout(repo, ref, why, fn) {
   const dir = makeRunDir();
   const added = git(repo, 'worktree', 'add', '--quiet', '--detach', dir, ref);
   if (!added.ok) { fs.rmSync(dir, { recursive: true, force: true }); fail(`could not check out ${ref} ${why}: ${added.err}`); }
-  linkNodeModules(dir);
   try {
+    await cloneNodeModulesAsync(dir);
     return await fn(dir);
   } finally {
-    git(repo, 'worktree', 'remove', '--force', dir);
+    // Not holding the event loop: removing a copy of node_modules takes seconds when it is large.
+    await gitAsync(repo, 'worktree', 'remove', '--force', dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -397,7 +398,7 @@ export const stoppedTests = ({ after, why, files }) => `tests stopped past their
 // withinLimit).
 /** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, whose?: import('./test-watch.mjs').Whose}} opts */
 export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, whose }) {
-  linkNodeModules(dir);
+  await cloneNodeModulesAsync(dir);
   // What a run's failure comes to once its failing files are rerun on the base.
   const judge = async (tests, watch) => {
     if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gitAsync } from '../board/git.mjs';
-import { linkNodeModules } from '../board/node-modules-link.mjs';
+import { cloneNodeModulesAsync } from '../board/node-modules-clone.mjs';
 import { withFileLock } from './locks.mjs';
 
 // The base record of a board's first base worktree, named for its route then. A rename keeps the record, so a board that
@@ -48,7 +48,7 @@ export async function makeBase(base, { ref, settings = null }) {
   fs.mkdirSync(path.dirname(base.path), { recursive: true });
   await must(copy, 'worktree', 'add', '--quiet', '--no-track', '-b', base.branch, base.path, at);
   if (base.folder) await must(copy, 'update-ref', followedRef(base), at);
-  linkNodeModules(base.path);
+  await cloneNodeModulesAsync(base.path);
   if (settings !== null) {
     fs.mkdirSync(path.dirname(settingsIn(base.path)), { recursive: true });
     fs.writeFileSync(settingsIn(base.path), settings);
@@ -100,6 +100,7 @@ export const followFolder = (base, branch, { origin = false } = {}) => withFolde
   }
   // --keep leaves uncommitted edits as they are, and refuses when one is in the way.
   if (from !== to) await must(base.path, 'reset', '--quiet', '--keep', to);
+  await cloneNodeModulesAsync(base.path);
   return { from, to, commits: from === to ? 0 : Number(await must(copy, 'rev-list', '--count', `${from}..${to}`)), behind: await moveFolder(base, branch, to) };
 });
 

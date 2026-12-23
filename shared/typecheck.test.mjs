@@ -13,7 +13,7 @@ import { tempDir } from './temp-dir.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 
-// TypeScript from this checkout's node_modules, else the main checkout's: a builder's worktree has no node_modules of its own.
+// TypeScript from this checkout's node_modules, else the main checkout's, for a worktree the board has copied none into.
 const mainCheckout = path.dirname(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8' }).trim());
 function tscBin() {
   for (const dir of [ROOT, mainCheckout]) {

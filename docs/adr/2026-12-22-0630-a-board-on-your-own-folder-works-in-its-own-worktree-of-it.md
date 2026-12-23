@@ -18,7 +18,7 @@ The hub moves them as it does those on its own copies (`hub/move-boards.mjs`), o
 
 ## Consequences
 
-- A file git ignores, such as a `.env`, isn't in the base worktree. The folder's `.claude/settings.local.json` is copied into it, and `node_modules` linked.
+- A file git ignores, such as a `.env`, isn't in the base worktree. The folder's `.claude/settings.local.json` is copied into it, and `node_modules` cloned ([A worktree clones its checkout's node_modules](2026-12-22-1740-a-worktree-clones-its-checkouts-node-modules.md)).
 - The board's session starts in the base worktree, so a session from before the move isn't resumed there.
 - A local board's builds are measured against its own branch, `kickflip/base/<route>`, since the folder's can be behind.
 

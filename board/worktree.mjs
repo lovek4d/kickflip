@@ -15,7 +15,7 @@ import { boardRepo } from '../hub/board-repo.mjs';
 import { followFolder } from '../hub/base-worktree.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { storedPath } from '../bin/install.mjs';
-import { linkNodeModules } from './node-modules-link.mjs';
+import { cloneNodeModules } from './node-modules-clone.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 // A worktree's git runs in its own process group (git.mjs gitApart).
 import { gitApart as git, gitAsync } from './git.mjs';
@@ -45,7 +45,7 @@ export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remo
   const dir = worktreePath(site, id);
   clearCutOffBuilds();
   const left = fs.existsSync(dir) ? removeLeftover(root, dir, [id, branch], { ref, base, busy, reattach }) : null;
-  if (left?.reattached) { linkNodeModules(dir); return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached }; }
+  if (left?.reattached) { cloneNodeModules(dir); return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached }; }
   const remade = left?.remade ?? null;
   remakeLeftoverBranch(root, branch, ref);
   refuseNesting(root, branch);
@@ -98,7 +98,7 @@ function buildAside(card) {
     clearBuild(aside);
     fail(`--worktree: git ${step} failed: ${r.err}`);
   }
-  linkNodeModules(tree);
+  try { cloneNodeModules(tree); } catch (e) { clearBuild(aside); fail(`--worktree: ${e.message}`); }
   registerMergeDrivers(tree);
   return aside;
 }
@@ -334,6 +334,6 @@ export function prWorktree(site, id, branch) {
   const exists = git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok;
   const r = exists ? git(root, 'worktree', 'add', '--quiet', dir, branch) : git(root, 'worktree', 'add', '--quiet', '--track', '-b', branch, dir, ref);
   if (!r.ok) fail(`git worktree add failed: ${r.err}`);
-  linkNodeModules(dir);
+  try { cloneNodeModules(dir); } catch (e) { git(root, 'worktree', 'remove', '--force', dir); fail(e.message); }
   return { path: storedPath(dir), branch, repo: storedPath(root), remade: null };
 }

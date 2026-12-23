@@ -1,5 +1,7 @@
 # A worktree links node_modules to its checkout's
 
+Amended by [A worktree clones its checkout's node_modules](2026-12-22-1740-a-worktree-clones-its-checkouts-node-modules.md): the worktree gets a copy-on-write copy, not a link.
+
 A builder's worktree had no node_modules. The type-check test ran tsc from the main checkout's node_modules. But tsconfig.json's `"types": ["node"]` and every import of a package (`esbuild` in scripts/build.mjs) resolved from the worktree. So tsc stopped at TS2688 ("Cannot find type definition file for 'node'") before it reported a file error, and every ceiling read as "no errors". The land's base checkout had the same gap, so the base failed too, and the land let the failure through. Passing `--typeRoots` fixed node's types only. Any other package import still failed.
 
 - **Linked when made.** `board/node-modules-link.mjs` `linkNodeModules` links `<worktree>/node_modules` to the node_modules of the checkout whose `.git` the worktree shares. `board/worktree.mjs` calls it where a worktree is made: `makeWorktree` (through `buildAside`, before the move, for builders and helpers), `prWorktree`, and `onCheckout` (the land's and the nightly suite's base checkout). The worktree then sees the packages main installed: the type check, and any test that imports a devDependency.
