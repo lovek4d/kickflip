@@ -101,7 +101,7 @@ export const MOVE = 'move';
 const BUILDER_STALE_AFTER = 15 * 60000;
 // The status line kind (hub-lines.mjs) for a Build tap the board server refused (runs.mjs startTappedBuild).
 export const BUILD_REFUSED = 'build-refused';
-// The thread line kinds of a builder's ask and the orchestrator's answer or deferral of it (runs.mjs askOrchestrator).
+// The thread line kinds of a builder's ask and the orchestrator's answer or deferral of it (builder-asks.mjs).
 export const BUILDER_ASK = Object.freeze({ ask: 'builder-ask', answer: 'builder-answer' });
 // Done holds closed work cards and answered asks (docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md).
 const closedLane = (i) => i.lane === 'done';

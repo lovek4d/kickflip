@@ -1,10 +1,13 @@
+import '../shared/scratch-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import path from 'node:path';
-import { diedRuns, logTail, RUNNER_START_GRACE } from './scripts.mjs';
+import { diedRuns, logTail, readRunnerPid, RUNNER_START_GRACE, scriptPidName } from './scripts.mjs';
 import { scriptStateOf } from './domain.mjs';
+import { logsDir } from '../shared/run-log.mjs';
+import { unreadable } from '../shared/test-helpers.mjs';
 
 // A script run whose runner died reads failed, keeping its output so far.
 const at = Date.parse('2026-11-15T12:00:00Z');
@@ -20,6 +23,15 @@ test('a run with no pid file waits out the runner start grace, then reads dead',
   const none = () => null;
   assert.deepEqual(diedRuns([run('a', RUNNER_START_GRACE - 1)], { pidOf: none, alive: () => true, now: at }), []);
   assert.equal(diedRuns([run('a', RUNNER_START_GRACE + 1)], { pidOf: none, alive: () => true, now: at }).length, 1);
+});
+
+test("a run whose pid file can't be read is left as it was until the next check", async () => {
+  const file = path.join(logsDir(), scriptPidName('a'));
+  fs.mkdirSync(logsDir(), { recursive: true });
+  fs.writeFileSync(file, '999999999');
+  const died = () => diedRuns([run('a', RUNNER_START_GRACE + 1)], { pidOf: readRunnerPid, alive: () => false, now: at }).length;
+  await unreadable(file, async () => assert.equal(died(), 0));
+  assert.equal(died(), 1);
 });
 
 test('the output so far is the log tail, empty for a missing log, and a dead run reads failed with it', () => {

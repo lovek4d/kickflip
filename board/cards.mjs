@@ -27,7 +27,7 @@ import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { backInTodo, conversation, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
-export { retryTicketMove } from './task-ticket.mjs';
+export * from './task-ticket.mjs';
 import { applyChange, copyGates, PLANNED, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';

@@ -48,16 +48,16 @@ import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
-import { blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
+import { builderAsks } from './builder-asks.mjs';
+import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
 import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plannerWord, plans, READER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
-import { addCall } from './judgment-calls.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun } from './build-resume.mjs';
 import { launchLanders } from './land-pass.mjs';
 import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves.mjs';
-import { CALL, handedBackAt, unverifiedCalls } from './land-records.mjs';
+import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
@@ -80,7 +80,7 @@ import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
-import { sureRead } from '../shared/sure-read.mjs';
+import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, restoreBrief, setNext, stageImplement } from './questions.mjs';
@@ -89,7 +89,6 @@ import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
 import { settleRuns, trackRun } from './run-figures.mjs';
 import { readUsage } from './orchestrator-usage.mjs';
-import { boardTarget } from './settings.mjs';
 
 const quiet = { log: () => {}, stale: () => {}, event: async () => {} };
 const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
@@ -211,7 +210,9 @@ async function handOff(site, started, io) {
       await trackLaunch(site, started.key, { ...entry, pid, log });
     }
   } catch (e) {
-    await abandonLaunch(site, started.key, `the launch failed: ${e.message}`);
+    // A failed read leaves the launch due, for the minute's check.
+    if (isFailedRead(e)) await trackLaunch(site, started.key, { ...entry, pid: null });
+    else await abandonLaunch(site, started.key, `the launch failed: ${e.message}`);
   }
 }
 
@@ -467,7 +468,7 @@ async function launchBriefed(site, due, io, pass) {
 // Each conflict (the PR's head @ the base, rebases.json) gets one rebase run. Each card whose open PR conflicts (due,
 // launchesDue's rebase entries from domain.mjs rebasesDue) gets it headless in its worktree, or one made from the PR's
 // branch (startRebase). A start or launch that fails leaves a thread line and keeps its conflict, so it isn't retried
-// until the PR's head or base moves; one refused its launch claim stays due. A run takes no task slot
+// until the PR's head or base moves; one refused its launch claim, or stopped by a failed read, stays due. A run takes no task slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a run gone with its record open, its card
 // not finishing, takes landStep's step for its conflict: relaunched once when no hold stands, then, exiting again, the
@@ -505,6 +506,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
         io.log({ call: 'rebase-run', key, result: 'relaunched', reason: 'Its rebase run exited with its record open, the first time.', inputs });
       } catch (e) {
         io.log({ call: 'rebase-run', key, result: 'failed', reason: `Its rebase run exited with its record open. The launch failed: ${e.message}`, inputs });
+        if (isFailedRead(e)) { pass.refused = true; continue; }
         await appendStatus(site, key, 'rebase-launch-failed', { error: e.message });
         await save({ conflict: run.conflict, at, pid: null, relaunched: step.relaunched });
       }
@@ -519,16 +521,18 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     await underClaim(site, d.key, 'main', async (claim) => {
       won = true;
       const run = { conflict: d.conflict, at: new Date().toISOString(), pid: null };
-      let started;
+      let started, unread;
       try {
         started = await startRebase(site, d.key, { pr: d.pr, conflict: d.conflict, base: d.base }, () => prWorktree(site, id, d.branch));
       } catch (e) {
-        if (!(e instanceof BoardError)) throw e;
+        unread = isFailedRead(e);
+        if (!unread && !(e instanceof BoardError)) throw e;
         io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
-        await appendStatus(site, d.key, 'rebase-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
+        if (unread) pass.refused = true;
+        else await appendStatus(site, d.key, 'rebase-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
         return null;
       } finally {
-        await saveRun(site, REBASES, d.key, before, run);
+        if (!unread) await saveRun(site, REBASES, d.key, before, run);
         io.stale();
       }
       try {
@@ -538,7 +542,8 @@ async function launchRebases(site, items, due, stopped, io, pass) {
         return launched;
       } catch (e) {
         io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-        await appendStatus(site, d.key, 'rebase-launch-failed', { error: e.message });
+        if (isFailedRead(e)) await trackLaunch(site, d.key, { kind: started.kind, model: started.model, pid: null, relaunched: false });
+        else await appendStatus(site, d.key, 'rebase-launch-failed', { error: e.message });
         return null;
       }
     });
@@ -551,23 +556,25 @@ async function launchRebases(site, items, due, stopped, io, pass) {
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 // Each card due a fix run (ci-fix.mjs fixesDue) gets one (startFix), once per red head and failing set, recorded in
 // fixes.json. A start that fails leaves a thread line and keeps its entry, so it isn't retried until the PR's head or
-// its failing checks change. The run is then tracked as any build is.
+// its failing checks change; one a failed read stopped stays due. The run is then tracked as any build is.
 async function launchFixes(site, due, io, pass) {
   for (const d of due) {
     if (await heldNow(site, pass, d)) break;
     const id = d.key.split('/')[1];
     const before = (await readJSON(fileOf(site, FIXES), {}))[d.key];
     const entry = { call: 'fix-run', key: d.key, reason: `Its PR #${d.pr} has red CI.`, inputs: { pr: d.pr, fix: d.fix, before: before ?? null } };
-    let started;
+    let started, unread;
     try {
       started = await startFix(site, d.key, d, () => prWorktree(site, id, d.branch));
     } catch (e) {
-      if (!(e instanceof BoardError)) throw e;
+      unread = isFailedRead(e);
+      if (!unread && !(e instanceof BoardError)) throw e;
       io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
-      await appendStatus(site, d.key, 'fix-run-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
+      if (unread) pass.refused = true;
+      else await appendStatus(site, d.key, 'fix-run-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
       continue;
     } finally {
-      await saveRun(site, FIXES, d.key, before, d.fix);
+      if (!unread) await saveRun(site, FIXES, d.key, before, d.fix);
       io.stale();
     }
     io.log({ ...entry, result: 'started', inputs: { ...entry.inputs, kind: started.kind, model: started.model, worktree: started.worktree } });
@@ -782,7 +789,7 @@ async function reviveHeadless(site, built, io) {
         return launched ? { pid: launched.pid, log: launched.log } : await liveSpawn(site, card.key);
       } catch (e) {
         io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-        await appendStatus(site, card.key, 'relaunch-failed', { error: e.message });
+        if (!isFailedRead(e)) await appendStatus(site, card.key, 'relaunch-failed', { error: e.message });
         return { pid: null };
       }
     };
@@ -1262,6 +1269,7 @@ async function bumpBlocked(site, key, blockers) {
 // What the board says to the card's own builder or lander after its own command (progress, call, ask, asks --wait): the news
 // waiting for it (takeNews), then, at a stopping point it reached while a pause was asked, the reply that stops it, its
 // record marked paused (markPaused). → its lines, none while neither waits
+/** @param {any} site @param {string} key @param {{dir?: string, agent?: string}} f */
 export async function builderReply(site, key, { dir, agent = 'main' }) {
   if (!site || dir || !ownsBuild(agent)) return [];
   const news = await takeNews(site, key);
@@ -1270,6 +1278,9 @@ export async function builderReply(site, key, { dir, agent = 'main' }) {
 }
 
 // News for the card's running build is builder-news.mjs's.
+
+// A builder's asks of the orchestrator are builder-asks.mjs's.
+export { answerBuilder, askOrchestrator, checkAskQuestion, listAsks } from './builder-asks.mjs';
 
 // The orchestrator's builder resume is resume.mjs builderResume; a build's pause and the causes it resumes for are
 // build-resume.mjs's.
@@ -1547,81 +1558,6 @@ export async function builderNotes(site, key, notes, { agent = 'main' }) {
   await fs.writeFile(path.join(runNotesDir(site), name), notes);
   if (record.notes !== name) await editJSON(file, (r) => { r.notes = name; });
   return { file, lines: [] };
-}
-
-// docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md
-// A builder asks the orchestrator mid-build and carries on: the ask is a thread line {kind: builder-ask, ask: ask<n>,
-// agent} written as "<model> builder", and a builder-ask {key, ask, agent, text, at: its ts} event wakes the session. Its
-// answer or deferral is a line {kind: builder-answer, ask, deferred?} written as claude, which the thread names
-// Orchestrator; neither line is unread, pushed or answers the owner, so the card stays quiet. A deferral is also a
-// "Question: …" call on the asking agent's record, so the build hands back and the review puts it to
-// the owner as a question naming the ask ("ask": "ask<n>") before `builder verified`.
-// → [{id, agent, text, at, answer: {text, at} | null, deferred}], oldest first.
-async function builderAsks(site, key) {
-  const thread = await readThreadLog(threadFile(site, key));
-  const replies = new Map(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => [m.ask, m]));
-  return thread.filter((m) => m.kind === BUILDER_ASK.ask).map((m) => {
-    const reply = replies.get(m.ask);
-    return { id: m.ask, agent: m.agent || 'main', text: m.text, at: m.ts, answer: reply ? { text: reply.text, at: reply.ts } : null, deferred: Boolean(reply?.deferred) };
-  });
-}
-
-export async function askOrchestrator(site, key, question, { agent = 'main' }) {
-  needSite(site);
-  const words = text(question, 'builder ask');
-  if (/\n/.test(words)) fail('builder ask takes one line; ask each question on its own');
-  const record = await readRecord(await builderFile(site, key, undefined, agent));
-  if (!record?.started || record.done) fail(`builder ask needs an open builder record on ${key}; run builder start first`);
-  const id = `ask${(await builderAsks(site, key)).length + 1}`;
-  const at = new Date().toISOString();
-  await appendThreadLine(threadFile(site, key), { ts: at, who: `${modelName(record) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
-  await appendEvent(boardTarget(site), 'builder-ask', { key, ask: id, agent, text: words, at });
-  return { id, lines: await builderReply(site, key, { agent }) };
-}
-
-// The session's reply to a builder's ask: an answer, or with deferred its deferral to the owner.
-export async function answerBuilder(site, key, id, reply, { deferred = false } = {}) {
-  needSite(site);
-  const said = text(reply, '--text');
-  const ask = (await builderAsks(site, key)).find((a) => a.id === id) || fail(`no ask "${id}" on ${key}; builder asks ${key} lists them`);
-  if (ask.answer) fail(`${id} on ${key} is already ${ask.deferred ? 'deferred' : 'answered'}`);
-  const now = new Date().toISOString();
-  await appendThreadLine(threadFile(site, key), { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
-  if (deferred) {
-    const file = await builderFile(site, key, undefined, ask.agent);
-    if (await readRecord(file)) await addCall(file, { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` });
-  }
-  return { lines: [] };
-}
-
-// → {lines}: each ask, then its answer, deferral or "waiting on the orchestrator". With wait it blocks until no ask is
-// waiting on the orchestrator, giving up after timeout minutes (9, under a Bash tool call's 10) so the builder runs it again.
-// It polls every ms, its deadline read off now(). A builder waiting is at a stopping point, so news for it or a pause
-// asked meanwhile ends the wait with its reply (builderReply).
-export async function listAsks(site, key, { wait = false, timeout = 9, every = 2000, now = Date.now } = {}) {
-  needSite(site);
-  const minutes = Number(timeout);
-  if (!(minutes > 0)) fail('--timeout takes minutes, a number above 0');
-  const deadline = now() + minutes * 60_000;
-  for (;;) {
-    const asks = await builderAsks(site, key);
-    if (!asks.length) return { lines: ['no asks yet'] };
-    const waiting = asks.filter((a) => !a.answer);
-    const lines = asks.flatMap((a) => [`${a.id}. ${a.text}`, `  ${!a.answer ? 'waiting on the orchestrator' : `${a.deferred ? 'deferred' : 'answered'}: ${a.answer.text}`}`]);
-    if (!wait || !waiting.length) return { lines };
-    const reply = await builderReply(site, key, {});
-    if (reply.length) return { lines: [...lines, ...reply] };
-    if (now() >= deadline) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on the orchestrator after ${minutes} minutes; run builder asks ${key} --wait again`);
-    // poll: builder-asks-wait
-    await new Promise((resolve) => setTimeout(resolve, every));
-  }
-}
-
-// A question naming a builder's ask ("ask": "ask<n>") is that deferred ask put to the owner.
-export async function checkAskQuestion(site, q, name) {
-  const key = q.topic.startsWith('item:') && !q.topic.startsWith('item:ask:') ? q.topic.slice(5) : fail(`${name}.ask goes on a task's question, topic item:<file>/<id>`);
-  const ask = (await builderAsks(site, key)).find((a) => a.id === q.ask) || fail(`${name}.ask names no ask "${q.ask}" on ${key}; builder asks ${key} lists them`);
-  if (!ask.deferred) fail(`${name}.ask names ${ask.id}, which the orchestrator ${ask.answer ? 'answered' : 'has not deferred'}; only a deferred ask goes to the owner`);
 }
 
 // The session's review puts each deferred ask to the owner before it marks the calls verified. A build handed back with

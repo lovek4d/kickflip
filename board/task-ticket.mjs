@@ -2,15 +2,16 @@
 // split Parent's once its last slice closes.
 // [A split's slice gets its own ticket](../docs/adr/2026-12-14-0350-a-splits-slice-gets-its-own-ticket.md)
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { resolveTicket, ticketIn, moveTicket, reopenTicket } from '../tickets/tickets.mjs';
 import { renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { planPath } from './questions.mjs';
 import { editItem } from './edit-item.mjs';
-import { itemSources, readJSON } from './files.mjs';
+import { editJSON, itemSources, readJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
-import { sureRead } from '../shared/sure-read.mjs';
+import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { holderOf } from './shared-ticket.mjs';
 import { ticketPlace } from './lane-of.mjs';
 import { appendStatus, boardSource, boardTasks, loadItem } from './cards.mjs';
@@ -93,24 +94,47 @@ export async function retryTicketMove(site, key, ctx = {}) {
   return true;
 }
 
+// The Parents whose ticket's close a failed read stopped, {<key>: true}, kept beside the items, since an item file may
+// be what couldn't be read.
+const splitCloses = (site) => path.join(site, 'data', 'split-closes.json');
+const markSplitClose = (site, key, due) => editJSON(splitCloses(site), (marks) => { if (due) marks[key] = true; else delete marks[key]; });
+
 // Once split slice item has closed, its Parent, split and closed, has every slice closed, and holds a ticket, the
 // Parent's ticket closes, with its line on the Parent's thread; a Parent that is itself a slice is weighed the same way
-// next. ctx is moveTicket's.
+// next. A failed read leaves the Parent marked for retrySplitCloses. ctx is moveTicket's.
 export async function closeSplitTicket(site, item, ctx) {
-  if (!item.split || !item.parent) return;
-  const over = await sureRead(`whether ${item.parent}'s slices are all closed isn't known, and its ticket was left open`, async () => {
-    const built = await builtCards(site);
-    if (!built.get(item.parent)?.finished) return false;
-    for (const s of await itemSources(site)) {
-      for (const it of (await readJSON(s.file, null))?.items || []) {
-        if (it.split && it.parent === item.parent && !built.get(`${s.slug}/${it.id}`)?.finished) return false;
+  if (item.split && item.parent) await closeParentTicket(site, item.parent, ctx);
+}
+
+async function closeParentTicket(site, key, ctx) {
+  let parent;
+  try {
+    const due = await sureRead(`whether ${key}'s slices are all closed isn't known, and its ticket was left open`, async () => {
+      const built = await builtCards(site);
+      if (!built.get(key)?.finished) return 'unfinished';
+      for (const s of await itemSources(site)) {
+        for (const it of (await readJSON(s.file, null))?.items || []) {
+          if (it.split && it.parent === key && !built.get(`${s.slug}/${it.id}`)?.finished) return 'open slice';
+        }
       }
-    }
-    return true;
-  });
-  if (!over) return;
-  const { item: parent } = await loadItem(site, item.parent);
-  const moved = await moveTicket(await boardSource(site), parent, 'done', ctx);
-  if (moved) await appendStatus(site, item.parent, moved.kind, moved.inputs);
+      return null;
+    });
+    if (due === 'unfinished') return await markSplitClose(site, key, false);
+    // Its last slice's close asks again.
+    if (due) return;
+    const loaded = await loadItem(site, key);
+    parent = loaded.item;
+    const moved = await moveTicket(await boardSource(site), parent, 'done', { ...ctx, repo: boardRepoOf(site, loaded.itemFile) });
+    if (moved) await appendStatus(site, key, moved.kind, moved.inputs);
+    await markSplitClose(site, key, false);
+  } catch (e) {
+    if (isFailedRead(e)) await markSplitClose(site, key, true);
+    throw e;
+  }
   await closeSplitTicket(site, parent, ctx);
+}
+
+// Each marked Parent's close, tried again on the hub's check (hub/ticket-retry.mjs).
+export async function retrySplitCloses(site, ctx = {}) {
+  for (const key of Object.keys(await readJSON(splitCloses(site), {}))) await closeParentTicket(site, key, ctx);
 }

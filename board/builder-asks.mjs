@@ -1,0 +1,84 @@
+// docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md
+// A builder asks the orchestrator mid-build and carries on: the ask is a thread line {kind: builder-ask, ask: ask<n>,
+// agent} written as "<model> builder", and a builder-ask {key, ask, agent, text, at: its ts} event wakes the session. Its
+// answer or deferral is a line {kind: builder-answer, ask, deferred?} written as claude, which the thread names
+// Orchestrator; neither line is unread, pushed or answers the owner, so the card stays quiet. A deferral is also a
+// "Question: …" call on the asking agent's record, so the build hands back and the review puts it to
+// the owner as a question naming the ask ("ask": "ask<n>") before `builder verified`.
+import { appendEvent } from '../hub/boards.mjs';
+import { modelName } from './agent-names.mjs';
+import { appendThreadLine, readThreadLog, threadFile } from './cards.mjs';
+import { fail, needSite, text } from './checks.mjs';
+import { BUILDER_ASK } from './domain.mjs';
+import { addCall } from './judgment-calls.mjs';
+import { CALL } from './land-records.mjs';
+import { builderFile, builderReply, readRecord } from './runs.mjs';
+import { boardTarget } from './settings.mjs';
+
+// → [{id, agent, text, at, answer: {text, at} | null, deferred}], oldest first.
+export async function builderAsks(site, key) {
+  const thread = await readThreadLog(threadFile(site, key));
+  const replies = new Map(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => [m.ask, m]));
+  return thread.filter((m) => m.kind === BUILDER_ASK.ask).map((m) => {
+    const reply = replies.get(m.ask);
+    return { id: m.ask, agent: m.agent || 'main', text: m.text, at: m.ts, answer: reply ? { text: reply.text, at: reply.ts } : null, deferred: Boolean(reply?.deferred) };
+  });
+}
+
+export async function askOrchestrator(site, key, question, { agent = 'main' }) {
+  needSite(site);
+  const words = text(question, 'builder ask');
+  if (/\n/.test(words)) fail('builder ask takes one line; ask each question on its own');
+  const record = await readRecord(await builderFile(site, key, undefined, agent));
+  if (!record?.started || record.done) fail(`builder ask needs an open builder record on ${key}; run builder start first`);
+  const id = `ask${(await builderAsks(site, key)).length + 1}`;
+  const at = new Date().toISOString();
+  await appendThreadLine(threadFile(site, key), { ts: at, who: `${modelName(/** @type {any} */ (record)) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
+  await appendEvent(boardTarget(site), 'builder-ask', { key, ask: id, agent, text: words, at });
+  return { id, lines: await builderReply(site, key, { agent }) };
+}
+
+// The session's reply to a builder's ask: an answer, or with deferred its deferral to the owner.
+export async function answerBuilder(site, key, id, reply, { deferred = false } = {}) {
+  needSite(site);
+  const said = text(reply, '--text');
+  const ask = (await builderAsks(site, key)).find((a) => a.id === id) || fail(`no ask "${id}" on ${key}; builder asks ${key} lists them`);
+  if (ask.answer) fail(`${id} on ${key} is already ${ask.deferred ? 'deferred' : 'answered'}`);
+  const now = new Date().toISOString();
+  await appendThreadLine(threadFile(site, key), { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
+  if (deferred) {
+    const file = await builderFile(site, key, undefined, ask.agent);
+    if (await readRecord(file)) await addCall(file, { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` });
+  }
+  return { lines: [] };
+}
+
+// → {lines}: each ask, then its answer, deferral or "waiting on the orchestrator". With wait it blocks until no ask is
+// waiting on the orchestrator, giving up after timeout minutes (9, under a Bash tool call's 10) so the builder runs it again.
+// It polls every ms, its deadline read off now(). A builder waiting is at a stopping point, so news for it or a pause
+// asked meanwhile ends the wait with its reply (builderReply).
+export async function listAsks(site, key, { wait = false, timeout = 9, every = 2000, now = Date.now } = {}) {
+  needSite(site);
+  const minutes = Number(timeout);
+  if (!(minutes > 0)) fail('--timeout takes minutes, a number above 0');
+  const deadline = now() + minutes * 60_000;
+  for (;;) {
+    const asks = await builderAsks(site, key);
+    if (!asks.length) return { lines: ['no asks yet'] };
+    const waiting = asks.filter((a) => !a.answer);
+    const lines = asks.flatMap((a) => [`${a.id}. ${a.text}`, `  ${!a.answer ? 'waiting on the orchestrator' : `${a.deferred ? 'deferred' : 'answered'}: ${a.answer.text}`}`]);
+    if (!wait || !waiting.length) return { lines };
+    const reply = await builderReply(site, key, {});
+    if (reply.length) return { lines: [...lines, ...reply] };
+    if (now() >= deadline) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on the orchestrator after ${minutes} minutes; run builder asks ${key} --wait again`);
+    // poll: builder-asks-wait
+    await new Promise((resolve) => setTimeout(resolve, every));
+  }
+}
+
+// A question naming a builder's ask ("ask": "ask<n>") is that deferred ask put to the owner.
+export async function checkAskQuestion(site, q, name) {
+  const key = q.topic.startsWith('item:') && !q.topic.startsWith('item:ask:') ? q.topic.slice(5) : fail(`${name}.ask goes on a task's question, topic item:<file>/<id>`);
+  const ask = (await builderAsks(site, key)).find((a) => a.id === q.ask) || fail(`${name}.ask names no ask "${q.ask}" on ${key}; builder asks ${key} lists them`);
+  if (!ask.deferred) fail(`${name}.ask names ${ask.id}, which the orchestrator ${ask.answer ? 'answered' : 'has not deferred'}; only a deferred ask goes to the owner`);
+}

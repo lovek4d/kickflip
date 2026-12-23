@@ -62,7 +62,7 @@ export const POLLS = Object.freeze([
   { id: 'board-asks-wait', where: 'board/asks.mjs' },
   { id: 'helper-wait', where: 'board/helpers.mjs' },
   { id: 'lander-follow', where: 'board/lander.mjs' },
-  { id: 'builder-asks-wait', where: 'board/runs.mjs' },
+  { id: 'builder-asks-wait', where: 'board/builder-asks.mjs' },
   { id: 'try-group-wait', where: 'hub/try-group.mjs' },
   { id: 'agent-session-wait', where: 'board/agents.mjs' },
   { id: 'try-port-wait', where: 'hub/try.mjs' },

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { nodeBin } from '../bin/install.mjs';
 import { heard } from './heard.mjs';
 import { logsDir } from '../shared/run-log.mjs';
+import { failedRead } from '../shared/sure-read.mjs';
 
 // The longest script an offer takes; the owner reads every line of it before Run.
 export const SCRIPT_LIMIT = 64 * 1024;
@@ -83,14 +84,15 @@ export const scriptPidName = (id) => `script-${id}.pid`;
 export const RUNNER_START_GRACE = 2 * 60000;
 
 // The tapped runs in events (the board's events.jsonl lines) with no result or decline whose runner is gone: its pid
-// file names a pid that isn't alive, or there is no pid file and the tap is older than RUNNER_START_GRACE.
+// file names a pid that isn't alive, or there is no pid file and the tap is older than RUNNER_START_GRACE. A run whose
+// pid file can't be read is left for the next check.
 // → [{key, id, ms}], ms the time since the tap.
 export function diedRuns(events, { pidOf, alive, now = Date.now() }) {
   const ended = new Set(events.filter((e) => e.kind === 'script-result' || e.kind === 'script-decline').map((e) => e.data.id));
   return events.filter((e) => e.kind === 'script-run' && !ended.has(e.data.id)).flatMap((e) => {
     const since = now - Date.parse(e.ts);
     const pid = pidOf(e.data.id);
-    return (pid === null ? since > RUNNER_START_GRACE : !alive(pid)) ? [{ key: e.data.key, id: e.data.id, ms: since }] : [];
+    return pid !== undefined && (pid === null ? since > RUNNER_START_GRACE : !alive(pid)) ? [{ key: e.data.key, id: e.data.id, ms: since }] : [];
   });
 }
 
@@ -102,10 +104,14 @@ export function logTail(file, cap = OUTPUT_CAP) {
   } catch { return ''; }
 }
 
-// The pid in run id's pid file, null before its runner wrote one.
+// The pid in run id's pid file, null before its runner wrote one, undefined while the file can't be read.
 export function readRunnerPid(id) {
+  const file = path.join(logsDir(), scriptPidName(id));
   try {
-    const pid = Number(fs.readFileSync(path.join(logsDir(), scriptPidName(id)), 'utf8'));
+    const pid = Number(fs.readFileSync(file, 'utf8'));
     return Number.isInteger(pid) ? pid : null;
-  } catch { return null; }
+  } catch (error) {
+    failedRead(file, error);
+    return error.code === 'ENOENT' ? null : undefined;
+  }
 }

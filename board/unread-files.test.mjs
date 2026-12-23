@@ -13,6 +13,8 @@ import { handSlackThread } from './slack-handed.mjs';
 import { wavesDir } from './files.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { closeSplitTicket } from './task-ticket.mjs';
+import { runTicketRetries } from '../hub/ticket-retry.mjs';
+import { issueEdit, issueEditRun } from '../shared/fake-gh.mjs';
 import { eventLog, unreadable } from '../shared/test-helpers.mjs';
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
@@ -116,6 +118,32 @@ test("a split task's ticket stays open while its slices can't all be read", asyn
   await unreadable(wave('b'), () => assert.rejects(closeSplitTicket(one.site, last, ctx), unread('wave.json')));
   await closeSplitTicket(one.site, last, ctx);
   assert.deepEqual(asked, [], 'its other slice is still open');
+});
+
+test("a split task's ticket a failed read left open is closed by the hub's next check", async () => {
+  const done = { lane: 'done', closed_at: '2026-12-01T10:00:00.000Z' };
+  const last = { id: 'S1', title: 'feat: slice', split: true, parent: 'a/A1', ...done };
+  const one = boards({ one: {} })('one');
+  write(path.join(one.site, 'board.json'), { title: 'one', items: 'waves', tickets: { source: 'github' } });
+  const wave = (name) => path.join(wavesDir(), name, 'wave.json');
+  write(wave('a'), { repo: 'o/r', items: [{ id: 'A1', title: 'feat: whole', ticket: '#10', ticket_created: true, ...done }, last] });
+  write(wave('b'), { repo: 'o/r', items: [{ id: 'S2', title: 'feat: other slice', split: true, parent: 'a/A1', ...done }] });
+  const closed = [];
+  const run = async (cmd, argv) => {
+    if (issueEdit(argv)?.[0] === 'close') closed.push(argv);
+    return issueEditRun(argv) ?? { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? '{"state":"OPEN","assignees":[]}' : '' };
+  };
+  const ctx = { run };
+  const check = async () => { const failed = []; await runTicketRetries([{ dir: one.site, route: 'one', files: [] }], failed, ctx); return failed; };
+  await unreadable(wave('b'), async () => {
+    await assert.rejects(closeSplitTicket(one.site, last, ctx), unread('wave.json'));
+    assert.equal((await check()).length, 1, 'still unreadable, so still marked');
+  });
+  assert.deepEqual(closed, []);
+  assert.deepEqual(await check(), []);
+  assert.equal(closed.length, 1);
+  await check();
+  assert.equal(closed.length, 1, 'closed once');
 });
 
 test('a Slack thread is handed to another board only once what was heard of it can be read', async () => {

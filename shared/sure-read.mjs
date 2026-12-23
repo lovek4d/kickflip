@@ -15,6 +15,11 @@ const onFailed = new AsyncLocalStorage();
 /** @param {string} file @param {any} error */
 export const failedRead = (file, error) => { if (error.code && error.code !== 'ENOENT') onFailed.getStore()?.(file, error); };
 
+// Whether error e is a read or a write of a file that failed, which the next try may not: sureRead's own, or the file
+// system's, each carrying its code. No such file and a process that couldn't start aren't.
+/** @param {any} e */
+export const isFailedRead = (e) => typeof e?.code === 'string' && e.code !== 'ENOENT' && !e.syscall?.startsWith('spawn');
+
 // Runs fn, in which a failed read throws "<file> can't be read, so <so>". so: what then isn't known or done.
 /** @template T @param {string} so @param {() => T} fn @returns {T} */
 export const sureRead = (so, fn) => onFailed.run((file, error) => {
