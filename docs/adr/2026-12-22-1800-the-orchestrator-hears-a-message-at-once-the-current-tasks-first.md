@@ -33,5 +33,6 @@ A burst costs no more than two wakes: the first tap wakes the session, and the r
 ## Consequences
 
 - The board's own news wakes on its first line too, so builds and lands that finish while the orchestrator is idle can make more wakes than they did when 2 s gathered them.
+- 2026-12-23: the board's own checks and lands open waits nobody owes, which no longer wake it ([a wait nobody owes wakes nobody](2026-12-23-0300-a-wait-nobody-owes-wakes-nobody.md)).
 - A message's wake prints before the board has recorded its wait, so its `waits` line, with the next step, comes on the wake after. `inbox read` says what to do with the message meanwhile.
 - `watch()` hears no change unless it is given `hear`; the command passes `logChanges`. Tests turn the watcher by its sleeps as before.

@@ -261,8 +261,8 @@
 //                                orchestratorWaits), kept in data/orchestrator-waits.json for the watcher, appends
 //                                orchestrator-waits {opened: [{key, ref, title, kind, since}], again}, again naming
 //                                each still waiting 15 minutes on from its last wake, or an hour once picked up
-//                                (domain.mjs waitsStep), and each wait that clears, or opens picked up, appends
-//                                waits-history {opened, cleared}, and the first check of a new day appends long-waits
+//                                (domain.mjs waitsStep), and each wait that clears, or wakes nobody, appends
+//                                waits-history {opened, cleared},and the first check of a new day appends long-waits
 //                                {day, waits} naming the last day's waits 15 minutes or more unpicked, checked on
 //                                every board change and each minute
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
@@ -357,7 +357,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, wakesNow, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
 import { bellStep } from './bell-step.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
@@ -1671,10 +1671,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // the orchestrator (wait-order.mjs), in working order, then an unanswered triage, the events no task
   // holds (domain.mjs eventWaits) and other boards' questions, which bin/wait-events.mjs prints on every wake. Each
   // check appends at most one orchestrator-waits {opened: [{key, ref, title, kind, since, picked}], again: [{key, ref,
-  // kind, since, next}]} event once the file is written: opened holds each wait that joins it not picked up, or waits
-  // again with a new kind or since; again each one still waiting past its re-wake time (domain.mjs waitsStep), so
+  // kind, since, next}]} event once the file is written: opened holds each wait that joins it or becomes owed and
+  // wakes (domain.mjs wakesNow); again each one still waiting past its re-wake time (waitsStep), so
   // the event lines alone miss no wait. It appends at most one record-only waits-history {opened, cleared}
-  // too: the waits that joined picked up, and each that left, with when it was picked up and cleared, for
+  // too: the other waits that joined, and each that left, with when it was picked up and cleared, for
   // board.mjs waits history. Each owner's-last-word wait that ends appends a line to
   // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one per local day (shared/retention.mjs). Checked on every board change and each minute; one asked for while one runs follows it.
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
@@ -1714,9 +1714,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous) || step.againAt !== (stored.againAt ?? null) || stored.day !== today) {
       await replaceJSON(file, { waits: step.waits, againAt: step.againAt, day: today });
     }
-    const waking = step.opened.filter((w) => !w.picked);
-    if (step.added.length || step.again.length) await appendEvent('orchestrator-waits', { opened: waking, again: step.again });
-    const quiet = step.opened.filter((w) => w.picked);
+    if (step.added.length || step.again.length) await appendEvent('orchestrator-waits', { opened: step.opened.filter(wakesNow), again: step.again });
+    const quiet = step.opened.filter((w) => !wakesNow(w));
     if (quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: quiet, cleared: step.cleared });
   }
 

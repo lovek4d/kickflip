@@ -47,8 +47,8 @@
 //   handed-over <owner json>: …  another session took the route over: stop, don't relaunch
 //   Record-only events never wake the session (docs/adr/2026-11-05-1000-record-only-events-do-not-wake-the-session.md):
 //   ./event-lines.mjs RECORD_ONLY, the board server's own taps and usage-resumed among them; nor does the record of a
-//   wait whose own event already woke it (./event-lines.mjs toldAlready), which never prints. The cursor moves past them
-//   at once, a ping is answered then, and their lines print, in order, ahead of the new events on the next wake.
+//   wait whose own event already woke it, or a waits-history record (./event-lines.mjs toldAlready), which never print.
+//   The cursor moves past them at once, a ping is answered then, and their lines print, in order, ahead of the new events on the next wake.
 //   site-removed: …           the route left the manifest: stop, don't relaunch
 // On start it writes <site dir>/data/watcher.json {pid, since}, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
 // to say whether a watcher runs (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).

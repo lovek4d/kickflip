@@ -2,6 +2,8 @@
 
 Amended by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): a card stalled 15 minutes pushes the owner; the long-waits event stays the orchestrator's.
 
+Amended 2026-12-23 by [a wait nobody owes wakes nobody](2026-12-23-0300-a-wait-nobody-owes-wakes-nobody.md): `waits-history` also carries the waits nobody owes yet, and never prints on a wake.
+
 #849. The owner asked whether "waiting on orchestrator" is logged, to audit later which tasks sat long, such as a task stuck in New. It wasn't: the server appended `orchestrator-waits {added: [key], again}` when a wait joined the list, with keys only, no kind, and nothing when a wait was picked up or cleared, so nobody could work out how long anything waited.
 
 ## Decision

@@ -49,7 +49,7 @@ export const RECORD_ONLY = ['main-pulled', 'settings', 'reviewers-removed', 'rev
   // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: a slack command's record.
   'slack-handled',
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the waits that cleared,
-  // and those that opened already picked up; and the day's long waits, whose line the next wake prints.
+  // and those that opened picked up or owed by nobody; and the day's long waits, whose line the next wake prints.
   'waits-history', 'long-waits'];
 // The waits on the orchestrator (board/domain.mjs orchestratorWaits) on the board in dir, none while the board server
 // hasn't written the list.
@@ -211,8 +211,10 @@ export async function byTopic(dir, events) {
 // (../shared/usage-gate.mjs heldUsageEvent) isn't here: its wait's record is what wakes then.
 const TOLD_BY = { reply: ['item-message'], slack: ['item-message'], answer: ['owner-answer'], intake: ['ask', 'issue-pulled', 'card-added'], ask: ['builder-ask', 'board-ask'],
   'slack-question': ['slack-question'], 'review-failed': ['review-failed'], 'arch-review': ['arch-review'] };
-// → whether a line is the record of waits that events in the log each opened, reminding of none, so it holds no news of
-// its own. logLines() gives the log's raw lines, read once and only when a waits record asks.
+// → whether a line holds no news of its own: a waits-history record, whose open waits the wake's waits lines list, or
+// the record of waits that events in the log each opened, reminding of none. An event tells of a wait owed from the
+// event's own time alone, so one owed later, as a paused build's is, is news. logLines() gives the log's raw lines, read
+// once and only when a waits record asks.
 export function toldAlready(logLines) {
   let told;
   const opening = () => new Set(logLines().flatMap((line) => {
@@ -221,11 +223,12 @@ export function toldAlready(logLines) {
     return Object.keys(TOLD_BY).filter((kind) => TOLD_BY[kind].includes(e.kind)).map((kind) => `${kind} ${e.kind === 'builder-ask' ? e.data?.at : e.ts}`);
   }));
   return (line) => {
+    if (kindOf(line) === 'waits-history') return true;
     if (kindOf(line) !== 'orchestrator-waits') return false;
     const { opened, again } = JSON.parse(line).data;
     if (again?.length) return false;
     told ??= opening();
-    return opened.every((w) => told.has(`${w.kind} ${w.since}`));
+    return opened.every((w) => told.has(`${w.kind} ${w.owed ?? w.since}`));
   };
 }
 // The line that signals owner-words event e: what came in, on which card, and the read that hands it over.

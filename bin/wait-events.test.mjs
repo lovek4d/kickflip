@@ -665,6 +665,26 @@ test("one send makes one wake: its wait's own record wakes nobody, before or aft
     assert.equal(w.finished(), true, kind);
     assert.match(w.out(), /"kind":"orchestrator-waits"/);
   }
+  // A wait its builder's ask opened while the build was paused is news again once it is owed.
+  line('waits-history.jsonl', { id: 'owed', kind: 'orchestrator-waits', ts: '2026-12-22T11:00:00.000Z', data: { opened: [{ key: 'w/A1', kind: 'ask', since: '2026-12-22T10:00:03.000Z', owed: '2026-12-22T11:00:00.000Z' }], again: [] } });
+  const owed = inProcess(t, home, { pid: 900300 });
+  await owed.pass();
+  assert.equal(owed.finished(), true);
+  assert.match(owed.out(), /waiting on you now: w\/A1/);
+});
+
+test('a waits-history record prints nothing at the next wake', async (t) => {
+  const { home, dir } = shop(t);
+  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
+  fs.appendFileSync(path.join(dir, 'data', 'waits-history.jsonl'), JSON.stringify({ id: 'h1', kind: 'waits-history', ts: '2026-12-22T10:00:00.000Z', data: { opened: [{ key: 'w/A1', kind: 'checking', owed: null }], cleared: [] } }) + '\n');
+  const quiet = inProcess(t, home, { pid: 900001 });
+  await quiet.pass(2);
+  assert.equal(quiet.finished(), false);
+  fs.appendFileSync(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'g1', kind: 'github-change', ts: '2026-12-22T10:00:01.000Z', data: { prs: [] } }) + '\n');
+  assert.equal(await quiet.run(), 0);
+  assert.match(quiet.out(), /"kind":"github-change"/);
+  assert.doesNotMatch(quiet.out(), /waits-history (received|on)|"kind":"waits-history"/);
 });
 
 test("a wake lists the messages on the orchestrator's topic first and says to read them before anything else", async (t) => {
