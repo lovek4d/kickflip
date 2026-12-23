@@ -12,7 +12,7 @@
     current: 'Nothing new to serve: Visit already shows this task’s latest push.',
     busy: 'Serving now. The badge turns back into Visit when the new server is up.',
   } });
-  const spinner = '<span class="try-spin" aria-hidden="true"></span>';
+  const spinner = globalThis.BoardUI.iconText('spinner', 'current', '');
   // A web run's try port: on the tailnet beside the page's own name, or on this host when the page is the host's own over
   // http, as it is while the tailnet is off (hub/try.mjs openPort).
   const tryURL = (run) => run.kind === 'web' ? run.port ? `${location.protocol === 'http:' ? 'http://127.0.0.1' : `https://${location.hostname}`}:${run.port}/` : null : run.url;

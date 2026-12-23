@@ -23,8 +23,8 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 // (ui-progress-bar.js counted).
 const SHARED = vm.createContext({ BoardUI: {} });
 for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), SHARED);
-const { sheetHead, counted, withCount } = SHARED.BoardUI;
-const BOARD_UI = { sheetHead, counted, withCount, header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', heldAt: () => async () => false, pageCopy: { saveAnswer: async () => {} } };
+const { sheetHead, counted, withCount, iconText } = SHARED.BoardUI;
+const BOARD_UI = { sheetHead, counted, withCount, iconText,header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', heldAt: () => async () => false, pageCopy: { saveAnswer: async () => {} } };
 // The hub page's outbox (view-hub.js) keeps its tasks in the page's store, their files in attach.js boxes.
 const memoryStore = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
 const TOASTS = [];

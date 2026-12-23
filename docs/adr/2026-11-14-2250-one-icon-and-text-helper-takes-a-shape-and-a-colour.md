@@ -13,3 +13,5 @@ A shape or colour outside its enum throws. `label` gives the icon `role="img"` a
 The sidebar keeps its dots: a pulse for working, a dot for every other status. The other shapes are there for the hub links, Connecting steps and the tickets status (T-367) and the cards' working dots and thread marks (T-368), which move onto the same helper.
 
 Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): there is no `spinner` shape and no purple icon colour; nothing drew them.
+
+2026-12-22: the `spinner` shape is back, and draws every spinner that has words beside it. Each had its own markup and spacing, and a badge whose spinner sat in a counted status had no space before its words. The helper's 5px comes with the icon, so no caller can leave it out; a place with a gap of its own drops the margin. A spinner with no words (a busy button's, a refresh icon, the one beside a toggle or field) is not the helper's.

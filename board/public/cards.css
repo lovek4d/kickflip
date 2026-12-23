@@ -146,7 +146,7 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .grid .add-sub { display: block; margin-top: 1px; color: var(--muted); font-size: 12.5px; }
 .grid .add-hit:disabled { cursor: default; color: var(--muted); }
 .grid .add-hit:disabled:hover { background: none; }
-.grid .add-spin { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: refresh-spin .8s linear infinite; }
+.grid .add-hit > .it { margin-right: 0; }
 .grid .add-hits .add-note { overflow-wrap: anywhere; }
 .grid .add-hits .add-note.fault { color: var(--color-danger); }
 .line2.meta { justify-content: flex-start; margin-top: 4px; }

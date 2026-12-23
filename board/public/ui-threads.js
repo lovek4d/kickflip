@@ -52,8 +52,8 @@
   };
   const deletingLine = (d) => DELETING[d.state](d);
   // Where an owner's message or a New strip row the page hasn't sent yet (ui-cards.js newEntry) is, by its state.
-  // A tap's status line that is sending spins in its mark's place, in the sending button's spinner (page.css .try-spin).
-  const SENDING_MARK = mark('<span class="try-spin" role="status" aria-label="sending"></span>');
+  // A tap's status line that is sending spins in its mark's place.
+  const SENDING_MARK = mark(globalThis.BoardUI.iconText('spinner', 'current', ''));
   const pickUp = (m) => PICK_UP[stateOf(m)]?.(m);
   // Every message's footer: its time, its own tags (via, Moved, Edited), the tap, and for the owner's own message where it is.
   const msgFooter = (m, tags) => {

@@ -10,7 +10,7 @@ const css = fs.readFileSync(new URL('./public/sidebar.css', import.meta.url), 'u
 
 // docs/adr/2026-11-14-2250-one-icon-and-text-helper-takes-a-shape-and-a-colour.md
 test('iconText draws a shape and a word in one colour, the icon hidden unless it is labelled', () => {
-  assert.deepEqual([...ICON_SHAPES], ['dot', 'pulse', 'check', 'x', 'pause', 'arrow', 'clock', 'warn', 'eye', 'flame', 'image', 'retry', 'move', 'chat', 'code', 'flag', 'blocked', 'play', 'link', 'created', 'circle-check', 'reopen', 'reply', 'chevron', 'question', 'search', 'bell', 'tag', 'person', 'arrow-to-bar']);
+  assert.deepEqual([...ICON_SHAPES], ['dot', 'pulse', 'spinner', 'check','x', 'pause', 'arrow', 'clock', 'warn', 'eye', 'flame', 'image', 'retry', 'move', 'chat', 'code', 'flag', 'blocked', 'play', 'link', 'created', 'circle-check', 'reopen', 'reply', 'chevron', 'question', 'search', 'bell', 'tag', 'person', 'arrow-to-bar']);
   assert.deepEqual([...ICON_COLOURS], ['red', 'orange', 'blue', 'green', 'grey']);
   const drawn = [...css.matchAll(/\.it-(red|orange|blue|green|purple|grey) \{/g)].map((m) => m[1]);
   assert.deepEqual(drawn, [...ICON_COLOURS], 'sidebar.css draws each icon colour and no other');

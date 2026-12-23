@@ -175,7 +175,7 @@
   function loginRow(login, s) {
     const cancel = '<button type="button" class="btn quiet" data-login="cancel">Cancel</button>';
     const block = (html) => `<div class="login-step">${html}</div>`;
-    const wait = (title, note) => block(`<p class="login-wait"><span class="login-spin" role="status" aria-label="${title}"></span><span><b>${title}</b><br><span class="note">${note}</span></span></p><div class="login-actions">${cancel}</div>`);
+    const wait = (title, note) => block(`<p class="login-wait" role="status">${globalThis.BoardUI.iconText('spinner', 'orange', '')}<span><b>${title}</b><br><span class="note">${note}</span></span></p><div class="login-actions">${cancel}</div>`);
     const steps = {
       starting: () => wait('Opening sign-in…', 'Claude is making a sign-in link.'),
       steps: () => block(`<p class="login-say">1. Sign in with Anthropic</p><div class="login-actions"><a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">Open sign-in ↗</a><button type="button" class="btn quiet" data-login="copy">Copy link</button></div>`)

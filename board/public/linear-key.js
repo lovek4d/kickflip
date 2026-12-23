@@ -4,7 +4,6 @@
 // through POST /_hub/settings/<kind>, which checks it with the service; state is hub/views.mjs settingsView's `<kind>`.
 (function () {
   const FAILED = 'Could not save. Is the host awake?';
-  const SPIN = '<span class="try-spin" aria-hidden="true"></span>';
   const works = (state) => Boolean(state?.set && !state.refused);
   const KINDS = {
     linear: { field: 'key', input: 'linearKey', checking: 'Checking the key with Linear…', first: 'Paste a Linear API key', replace: 'Paste a new key to replace it', label: 'Linear API key',
@@ -15,7 +14,7 @@
   function slot(kind, state, { checking, flash }) {
     const { esc, row, tile } = HubUI;
     const k = KINDS[kind];
-    const sub = checking ? `<span class="lk-checking">${SPIN}${k.checking}</span>`
+    const sub = checking ? `${globalThis.BoardUI.iconText('spinner', 'current', '')}${k.checking}`
       : `${state.down ? `<span class="st wait">${esc(state.down)}</span> · ` : ''}${state.keys
         ? esc(state.sub).replace(esc(state.keys.label), `<a href="${esc(state.keys.url)}" target="_blank" rel="noopener">${esc(state.keys.label)}</a>`)
         : esc(state.sub)}`;

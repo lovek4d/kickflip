@@ -137,7 +137,7 @@
     if (ref) {
       const group = 'Pull request or other board';
       const answer = checked(ref);
-      if (!answer) return { hits: [...hits, { value: '', group, off: true, html: `<span class="add-spin"></span><span class="add-name">Checking ${esc(ref)}…</span>` }] };
+      if (!answer) return { hits: [...hits, { value: '', group, off: true, html: `${globalThis.BoardUI.iconText('spinner', 'current', '')}<span class="add-name">Checking ${esc(ref)}…</span>` }] };
       if (answer.error) return { hits, note: esc(answer.error), fault: true };
       if ((it.blockers || []).some((b) => b.key === answer.name)) return { hits, note: `${esc(answer.name)} is already on this task.` };
       return { hits: [...hits, { value: answer.name, group, html: `<span class="add-name">${esc(answer.name)}<span class="add-sub">${esc(outsideWords(answer))}</span></span>` }] };

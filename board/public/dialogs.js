@@ -135,7 +135,7 @@
     // Asks the hub whether it can reach a pasted repo, after wait ms.
     function lookRepo(query, name, mine, wait) {
       set('checking');
-      show(`<p class="nb-line" role="status"><span class="nb-spin" aria-hidden="true"></span><span>Checking the hub can reach <strong>${esc(name)}</strong>…</span></p>`);
+      show(`<p class="nb-line" role="status">${globalThis.BoardUI.iconText('spinner', 'orange', '')}<span>Checking the hub can reach <strong>${esc(name)}</strong>…</span></p>`);
       const ask = async () => {
         try {
           const r = await request(`/_hub/repo?${query}`);

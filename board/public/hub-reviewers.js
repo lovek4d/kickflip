@@ -49,7 +49,7 @@
       }
       const s = form.search;
       const results = !s?.state ? ''
-        : s.state === 'waiting' ? `<div class="login-wait" role="status"><span class="login-spin" aria-hidden="true"></span><span>Asking Claude’s Slack connector for “${esc(s.query)}”… this can take a while.</span></div>`
+        : s.state === 'waiting' ? `<div class="login-wait" role="status">${page.BoardUI.iconText('spinner', 'orange', '')}<span>Asking Claude’s Slack connector for “${esc(s.query)}”… this can take a while.</span></div>`
         : s.state === 'failed' ? `<p class="note" role="status">${esc(s.error)} Type their member ID instead.</p>`
         : s.state === 'none' ? `<p class="note" role="status">No one in Slack matches “${esc(s.query)}”. Try their full name, or type their member ID instead.</p>`
         : `<div class="group rv-results">${s.members.map((m) => `<button type="button" class="row" data-found="${esc(m.id)}" data-found-name="${esc(m.name)}"><span class="text"><span class="title">${esc(m.name)}</span><span class="sub">${m.handle ? `@${esc(m.handle)} · ` : ''}${esc(m.id)}</span></span></button>`).join('')}</div>`;
@@ -60,7 +60,7 @@
     function githubResults() {
       const g = form.gh;
       if (!g) return '';
-      if (g.state === 'waiting') return `<div class="login-wait" role="status"><span class="login-spin" aria-hidden="true"></span><span>Searching GitHub for “${esc(g.query)}”…</span></div>`;
+      if (g.state === 'waiting') return `<div class="login-wait" role="status">${page.BoardUI.iconText('spinner', 'orange', '')}<span>Searching GitHub for “${esc(g.query)}”…</span></div>`;
       if (g.state === 'failed') return `<p class="note" role="status">${esc(g.error)}</p>`;
       const row = (p) => `<button type="button" class="row" data-gh-pick="${esc(p.login)}"><span class="text"><span class="title">${esc(p.login)}</span><span class="sub">${p.nearby ? 'Near your boards' : 'On GitHub'}</span></span></button>`;
       return `${g.error ? `<p class="note" role="status">${esc(g.error)}</p>` : ''}${g.people.length ? `<div class="group rv-results">${g.people.map(row).join('')}</div>` : `<p class="note" role="status">No one on GitHub matches “${esc(g.query)}”.</p>`}`;

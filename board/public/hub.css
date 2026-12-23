@@ -51,8 +51,8 @@
 .hub-view .login-row a.btn { display:inline-flex; align-items:center; text-decoration:none; }
 .hub-view .login-code { display:block; box-sizing:border-box; width:100%; min-height:44px; margin:0 0 10px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:16px ui-monospace,Menlo,monospace; }
 .hub-view .login-wait { display:flex; align-items:center; gap:10px; }
-.hub-view .login-spin { width:20px; height:20px; flex:none; border-radius:50%; border:3px solid color-mix(in srgb, var(--color-notice) 25%, transparent); border-top-color:var(--color-notice); animation:login-spin .8s linear infinite; }
-@keyframes login-spin { to { transform:rotate(360deg); } }
+.hub-view .login-wait > .it { margin-right:0; }
+.hub-view .login-wait .it-spinner::before { width:20px; height:20px; border-width:3px; }
 .hub-view .block { padding:10px 12px; }
 .hub-view .group > :is(.row, .block) ~ .block, .hub-view .group > .block ~ .row { border-top:1px solid var(--line); }
 .hub-view .chips form { display:contents; }

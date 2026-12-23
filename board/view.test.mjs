@@ -6414,8 +6414,8 @@ for (const row of SENDING_TAPS) {
     await b.settle();
     assert.equal(b.sent.length, 1);
     assert.deepEqual(waitState(button()), PENDING, 'the button is disabled, with no spinner');
-    assert.equal(button().outerHTML.includes('try-spin'), false);
-    assert.deepEqual(card().querySelectorAll('.thread .msg[data-send]').map((el) => el.querySelectorAll('.try-spin').length), [1], "the tap's one sending line, with its one spinner");
+    assert.equal(button().outerHTML.includes('it-spinner'), false);
+    assert.deepEqual(card().querySelectorAll('.thread .msg[data-send]').map((el) => el.querySelectorAll('.it-spinner').length), [1], "the tap's one sending line, with its one spinner");
     assert.deepEqual(face(), [...before.slice(0, 3), row.clears ? false : before[3]], 'the card keeps its lane, open state and place');
     refuse();
     await b.settle();
@@ -6720,8 +6720,8 @@ test("a script's Run and Decline and a card's Serve and Kill each show their sen
   const b = boardOnDom({ open: ['w/Z'], board: boardOf([card]), threads: { 'w/Z': [offer] }, send: sends.send, confirm: true });
   await b.settle();
   const thread = () => b.root.querySelector('[data-thread="w/Z"]');
-  const sending = () => thread().querySelectorAll('.msg[data-send]').map((el) => [el.textContent.split(' · ')[0].trim(), el.querySelectorAll('.try-spin').length]);
-  const quiet = (button) => [button.disabled, button.getAttribute('aria-busy'), button.outerHTML.includes('try-spin')];
+  const sending = () => thread().querySelectorAll('.msg[data-send]').map((el) => [el.textContent.split(' · ')[0].trim(), el.querySelectorAll('.it-spinner').length]);
+  const quiet = (button) => [button.disabled, button.getAttribute('aria-busy'), button.outerHTML.includes('it-spinner')];
   b.page.fire(b.root, 'click', { target: thread().querySelector('button[data-script-run]'), detail: 0 });
   await b.settle();
   assert.deepEqual(sending(), [['Ran the script', 1]]);
@@ -7075,12 +7075,12 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   b.page.fire(b.root, 'click', { target: card().querySelector('.detail button[data-confirm="finish"]') });
   await b.settle();
   // The tap's thread line grows the open card first, and the move then holds the cards that kept their lane still. layOut
-  // counts 2px per element: the sending line's spinner is one element where its mark's icon was several (an svg and its
+  // counts 2px per element: the sending line's spinner is fewer elements than its mark's icon (an svg and its
   // shapes), so the line is shorter here; the real .mark is a fixed 18x12 box, so the line's pixel height is the same.
   // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
   // the open card's Tags, Related to, Blocked by and Blocks rows (each its dt, dd and add chip) 6px more each.
   assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems], view.scrolls],
-    ['done', false, [], [-122]]);
+    ['done', false, [], [-124]]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };

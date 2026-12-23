@@ -25,6 +25,64 @@ test('the helper owns the gap: 5px inside, 5px after an icon alone, and no per-p
   assert.doesNotMatch(boardCss, /\.it-(pulse|dot)\.it-current \{[^}]*margin-right/);
 });
 
+// A spinner beside words is the helper's own (ui-icon-text.js), so none can miss the space: no page file writes one by
+// hand, but the one beside a toggle, which has no words, and ui.js waitOn's beside a toggle or field.
+test('no page file writes a spinner’s markup by hand', () => {
+  for (const file of fs.readdirSync(pub).filter((f) => /\.(js|html)$/.test(f) && f !== 'ui-icon-text.js')) {
+    const source = fs.readFileSync(path.join(pub, file), 'utf8');
+    const byHand = [...source.matchAll(/class="([^"]*)"/g)].map((m) => m[1])
+      .filter((c) => c !== 'try-spin toggle-spin' && c.split(' ').some((n) => /^(spin|spinner|[\w-]+-spin)$/.test(n)));
+    assert.deepEqual(byHand, [], file);
+  }
+});
+
+// The badges that count their time, as the page draws them, and the other places a spinner sits before words.
+const page = vm.createContext({ location: { hostname: 'mac.ts.net' } });
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js']) vm.runInContext(fs.readFileSync(path.join(pub, file), 'utf8'), page);
+const ui = page.BoardUI;
+const since = new Date(Date.now() - 360000).toISOString();
+const serving = { key: 'w/T-1', lane: 'review', kind: 'work', try: { kind: 'web', state: 'running', since } };
+const spinner = (colour = 'current') => iconText('spinner', colour, '');
+// [name, markup, the px from the spinner to the first letter]
+const SPINNERS = [
+  ['a spinner alone, then a word', `${spinner()}word`, 5],
+  ["Main's Updating badge", ui.mainBar({ kind: 'web', slug: 'o/r', branch: 'main', sha: 'abc1234', at: since, state: 'running', since }), 5],
+  ['a Serving badge', ui.installChip(serving), 5],
+  ['a Serving button', ui.installButton(serving), 5],
+  // The mark is an 18px box with the spinner centred in it, and its own 5px after.
+  ["a thread line's sending mark", `<span class="mark">${spinner()}</span>sending`, 9],
+  ['the Linear key check', `<span>${spinner()}Checking</span>`, 5],
+  ['a sign-in wait', `<div class="hub-view"><p class="login-wait">${spinner('orange')}<span>Opening</span></p></div>`, 10],
+  ['the New board check', `<div id="newBoardSheet"><p class="nb-line">${spinner('orange')}<span>Checking</span></p></div>`, 8],
+  ['a link being checked', `<div class="grid"><div class="add-hits"><button type="button" class="add-hit">${spinner()}<span class="add-name">Checking</span></button></div></div>`, 8],
+];
+const styles = `<link rel="stylesheet" href="${pub}colors.css"><style>${boardCss}</style><link rel="stylesheet" href="${pub}hub.css"><link rel="stylesheet" href="${pub}sidebar.css">`;
+const SPINNER_FIXTURE = `<!doctype html><html><head>${styles}</head><body>
+${SPINNERS.map(([, html], i) => `<div id="s${i}">${html}</div>`).join('\n')}
+<script>{
+  const out = {};
+  for (const [i, el] of [...document.querySelectorAll('body > div')].entries()) {
+    const icon = el.querySelector('.it-spinner');
+    const box = icon.getBoundingClientRect();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    walk.currentNode = icon;
+    let node; while ((node = walk.nextNode()) && !node.textContent.trim());
+    const range = document.createRange(); range.setStart(node, node.textContent.search(/\\S/)); range.setEnd(node, node.textContent.search(/\\S/) + 1);
+    out['s' + i] = { gap: range.getBoundingClientRect().left - box.right, width: box.width };
+  }
+  const probe = document.createElement('pre'); probe.id = 'probe'; probe.textContent = JSON.stringify(out); document.body.append(probe);
+}</script></body></html>`;
+
+test('every spinner before words has a space after it, and never a doubled one', { skip: !chromeInstalled }, async () => {
+  const file = path.join(tempDir('spinner-gap-'), 'page.html');
+  fs.writeFileSync(file, SPINNER_FIXTURE);
+  const got = await chrome.probe(`file://${file}`, 900);
+  SPINNERS.forEach(([name, , gap], i) => {
+    assert.ok(got[`s${i}`].width > 0, `${name}: the spinner draws`);
+    assert.ok(Math.abs(got[`s${i}`].gap - gap) < 0.6, `${name}: ${got[`s${i}`].gap}px`);
+  });
+});
+
 // One line per way the board lays a dot and its word out: the line is plain inline, so only the helper's CSS can make the gap.
 const CASES = [
   ...['dot', 'pulse'].flatMap((shape) => ICON_COLOURS.map((c) => [`${shape} ${c} with its word inside`, iconText(shape, c, 'word')])),

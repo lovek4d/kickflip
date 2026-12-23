@@ -1063,7 +1063,7 @@ test('a question the owner sent to a prototype or the grill reads settled: the r
     const html = ui.questionCard(asked);
     assert.match(html, /^<section class="q resolved" id="q1"/);
     assert.match(text(html), new RegExp(`✓ Resolved.*${words}\\.`));
-    assert.doesNotMatch(html, /data-proto|<textarea|try-spin|pr-busy/);
+    assert.doesNotMatch(html, /data-proto|<textarea|try-spin|it-spinner|pr-busy/);
     assert.equal((html.match(/<input [^>]*disabled/g) || []).length, question.options.length);
     assert.match(html, new RegExp(`value="${question.options[0].id}" checked disabled`));
     assert.match(text(html), /On a phone/);
@@ -1073,7 +1073,7 @@ test('a question the owner sent to a prototype or the grill reads settled: the r
 // docs/adr/2026-11-03-1803-a-question-asked-for-a-prototype-is-resolved.md
 test('an open question has its Prototype on and nothing locked, a resolved one has no Prototype; a confirm opens the viewer on its one take and says why it is asked', () => {
   assert.match(ui.questionCard(question), /<button type="button" class="req" data-proto="q:q1" aria-label="Ask for a prototype instead" title="Ask for a prototype instead">/);
-  assert.doesNotMatch(ui.questionCard(question), /disabled|pr-busy|try-spin/);
+  assert.doesNotMatch(ui.questionCard(question), /disabled|pr-busy|try-spin|it-spinner/);
   assert.doesNotMatch(ui.questionCard({ ...question, state: 'resolved' }), /data-proto/);
   // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md: under the note box, the thread
   // reply's row: Prototype, Grill and Visual, the attach icon inside the note box.
@@ -1465,7 +1465,7 @@ test('a sending card button, Done, the owner check, Merge and the menu’s Bump,
   assert.equal(ui.SENDING, ' disabled');
   for (const html of [ui.doneButton(it), ui.mergeButton(it), ui.cardBumpItem('w/A1', false, true)]) {
     assert.match(html, / disabled/);
-    assert.doesNotMatch(html, /aria-busy|try-spin/);
+    assert.doesNotMatch(html, /aria-busy|try-spin|it-spinner/);
   }
 });
 
@@ -1655,19 +1655,19 @@ test("a bare tap's line reads its words and time, then sending…, waiting… or
   assert.equal(words(ui.threadMessages([queued()])), `Prototype requested · ${at} · sending…`);
   assert.match(ui.threadMessages([queued()]), /<div class="msg status-line request" data-send="s1">/);
   // The line spins while its tap sends, a lane change's included, once, in its mark's place; waiting for the host, not sent and sent draw no spinner.
-  assert.equal(ui.threadMessages([queued()]).match(/try-spin/g).length, 1);
-  assert.match(ui.threadMessages([queued({ mark: 'Marked done', text: 'Marked done' })]), /try-spin/);
-  for (const state of ['held', 'failed', 'waiting', 'answered']) assert.doesNotMatch(ui.threadMessages([queued({ state })]), /try-spin/);
+  assert.equal(ui.threadMessages([queued()]).match(/it-spinner/g).length, 1);
+  assert.match(ui.threadMessages([queued({ mark: 'Marked done', text: 'Marked done' })]), /it-spinner/);
+  for (const state of ['held', 'failed', 'waiting', 'answered']) assert.doesNotMatch(ui.threadMessages([queued({ state })]), /it-spinner/);
   assert.equal(words(ui.threadMessages([board()])), `Prototype requested · ${at} · waiting… (3h)`);
   assert.ok(ui.threadMessages([board({ state: 'working', since: ago(1) })]).includes(`· ${ui.esc(at)} · ${ui.counted('thinking', 'thinking…', ago(1))}`));
   assert.equal(words(ui.threadMessages([board({ state: 'answered' })])), `Prototype requested · ${at}`);
   // A Block, Unblock, Done, Reopen or bare Start's line is the board's own, which no session picks up.
   assert.equal(words(ui.threadMessages([{ ts: sent, who: 'love', kind: 'command', command: 'hold', request: true, mark: 'Blocked', text: 'Blocked until 3:00 PM' }])), `Blocked until 3:00 PM · ${at}`);
   // docs/adr/2026-11-18-0500-a-sending-tap-spins-in-its-status-line.md: a tap's line spins in its mark's place only while it reads sending….
-  assert.match(ui.threadMessages([queued()]), /<span class="mark" aria-hidden="true"><span class="try-spin" role="status" aria-label="sending"><\/span><\/span>/);
-  assert.doesNotMatch(ui.threadMessages([queued({ state: 'held' })]), /try-spin/);
-  assert.doesNotMatch(ui.threadMessages([queued({ state: 'failed' })]), /try-spin/);
-  assert.doesNotMatch(ui.threadMessages([board()]), /try-spin/);
+  assert.ok(ui.threadMessages([queued()]).includes(`<span class="mark" aria-hidden="true">${ui.iconText('spinner', 'current', '')}</span>`));
+  assert.doesNotMatch(ui.threadMessages([queued({ state: 'held' })]), /it-spinner/);
+  assert.doesNotMatch(ui.threadMessages([queued({ state: 'failed' })]), /it-spinner/);
+  assert.doesNotMatch(ui.threadMessages([board()]), /it-spinner/);
   const failed = ui.threadMessages([queued({ state: 'failed' })]);
   assert.equal(words(failed), `Prototype requested · ${at} · not sent`);
   assert.match(failed, /<span class="not-sent">not sent<\/span><span class="send-again">/);
@@ -2301,7 +2301,7 @@ test('try badges share ready, stale, running, failed and absent states for both 
     for (const busy of [{ ...card, try: { ...card.try, state: 'running' } }, { ...card, builder: { kind: 'install' } }]) {
       assert.equal(text(render(busy)), going);
       assert.match(render(busy), /role="status"/);
-      assert.match(render(busy), /try-spin/);
+      assert.match(render(busy), /it-spinner/);
       assert.doesNotMatch(render(busy), /href=/);
     }
     const error = render({ ...card, try: { kind, state: 'failed' } });
@@ -2373,7 +2373,7 @@ test('while main re-serves or after its new build failed, the bar names the old 
   const main = { kind: 'web', slug: 'owner/repo', branch: 'main', sha: '58818ab', at: ago(1), state: 'running', since: ago(0.1), url: null, port: 8500, serving: { sha: '54837cd', at: ago(9) } };
   const rebuilding = ui.mainBar(main);
   assert.match(rebuilding, /@<a [^>]*><code>54837cd<\/code><\/a> <span class="muted">9h<\/span>/);
-  assert.match(rebuilding, /<div class="meta"><span[^>]*role="status"[^>]*><span [^>]+><span class="try-spin"[^>]*><\/span>Updating… \(6m\)<\/span><\/span><a[^>]*href="https:\/\/mac\.ts\.net:8500\/"[^>]*>Visit .*<\/a><\/div><\/div>$/);
+  assert.match(rebuilding, /<div class="meta"><span[^>]*role="status"[^>]*><span [^>]+><span class="it it-current"><span class="it-i it-spinner" aria-hidden="true"><\/span><\/span>Updating… \(6m\)<\/span><\/span><a[^>]*href="https:\/\/mac\.ts\.net:8500\/"[^>]*>Visit .*<\/a><\/div><\/div>$/);
   assert.ok(text(rebuilding).indexOf('Updating…') < text(rebuilding).indexOf('Visit'));
   const failed = ui.mainBar({ ...main, state: 'failed' });
   assert.match(failed, /@<a [^>]*><code>54837cd<\/code><\/a>/);
@@ -3536,7 +3536,7 @@ test("the Blocked by search groups tasks, then a typed pull request or other boa
   // A ref is checked by the board: checking, then found or refused; it offers no condition.
   const checking = read('o/r#7');
   assert.deepEqual([checking.picks, checking.hot, checking.groups], [[''], null, ['Pull request or other board']]);
-  assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="add-spin"><\/span><span class="add-name">Checking o\/r#7…<\/span><\/button>/);
+  assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="it it-current"><span class="it-i it-spinner" aria-hidden="true"><\/span><\/span><span class="add-name">Checking o\/r#7…<\/span><\/button>/);
   answers['o/r#7'] = { name: 'o/r#7', kind: 'pr', ended: null };
   assert.deepEqual([read('o/r#7').picks, read('o/r#7').hot], [['o/r#7'], 'o/r#7']);
   assert.match(read('o/r#7').html, /o\/r#7<span class="add-sub">Open pull request. Blocks until it merges or closes<\/span>/);
