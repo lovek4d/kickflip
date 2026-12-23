@@ -2298,6 +2298,15 @@ test('one Build button carries a build, web and app: Build starts it, then orang
   }
 });
 
+test('while the board’s build file can’t be read, the button says it can’t tell, in a quiet button that neither builds nor opens a sheet', () => {
+  const card = { ...workCard, kind: 'work', try: { unread: true } };
+  const html = ui.buildButton(card);
+  assert.equal(text(html), 'Can’t tell');
+  assert.match(html, /class="build-button tone-quiet" data-build-unread aria-disabled="true"/);
+  assert.doesNotMatch(html, /data-build=|data-build-open/);
+  assert.equal(ui.buildButton({ ...card, lane: 'done' }), '');
+});
+
 test("the build sheet's foot pairs Kill, or Rebuild after a failure, with Visit or Install, disabled until the build is up", () => {
   const foot = (kind, change) => ui.buildFoot(ui.buildOf({ ...workCard, kind: 'work', try: { kind, script: true, changes: true, sha: 'abcdef1', ...change } }));
   /** @type {[string, string, any, string][]} */

@@ -24,6 +24,8 @@ import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mj
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { endGroup, groupMembers, groupUp, inWorktree } from './try-group.mjs';
 import { probe } from './try-probe.mjs';
+import { TRY_PORTS, isTryPort, readTryState } from './try-state.mjs';
+import { isFailedRead } from '../shared/sure-read.mjs';
 
 // ask: 'cap' when Maximum parallel builds refuses the build, which the card's Build tap shows as a dialog.
 export class BuildError extends Error {
@@ -35,8 +37,7 @@ export class BuildError extends Error {
 // (docs/adr/2026-11-13-2215-the-try-manager-settles-and-takes-a-runner.md).
 const execFileAsync = promisify(execFile);
 const gitBy = (run) => async (dir, ...args) => (await run('git', ['-C', dir, ...args], { encoding: 'utf8' })).stdout.trim();
-const TRY_PORTS = { first: 8500, last: 8599 };
-export const isTryPort = (port) => /^\d+$/.test(String(port)) && Number(port) >= TRY_PORTS.first && Number(port) <= TRY_PORTS.last;
+export { isTryPort };
 // A card's serve that exits on its own after it was up starts again, up to RESTARTS times in RESTART_WINDOW_MS, and then
 // reads Build failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
 const RESTARTS = 3;
@@ -187,31 +188,34 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const stamp = () => new Date(now()).toISOString();
   function stateOf(board) {
     if (boards.has(board.dir)) return boards.get(board.dir);
-    const file = path.join(board.dir, 'data', 'try.json');
-    const saved = readJSON(file, { kind: null, main: null, cards: {} });
-    const state = { ...(Array.isArray(saved.groups) && saved.groups.length ? { groups: saved.groups } : {}), ...(isTryPort(saved.main_port) ? { main_port: saved.main_port } : {}), kind: saved.kind || null, main: saved.main || null, cards: { ...saved.cards },
-      ...(saved.pull ? { pull: { ...saved.pull, running: undefined } } : {}) };
-    const record = { state, file, written: JSON.stringify(saved) };
+    const record = readTryState(board.dir);
+    const { state } = record;
     boards.set(board.dir, record);
     if (state.main_port) mainPorts.set(board.dir, state.main_port);
-    // A web card's serve that was up when the hub stopped serves again, as a build the stop interrupted
-    // (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
-    if (state.kind === 'web') for (const card of Object.values(state.cards)) {
-      if (card.state !== 'ready') continue;
-      card.state = 'running';
-      delete card.port;
-      delete card.https;
-    }
-    const unfinished = Object.entries(state.cards).filter(([, card]) => card.state === 'running');
-    for (const [key] of unfinished) interrupted.add(runKey(board, key));
-    if (state.kind === 'web') {
-      state.cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => card.state === 'running'));
-      if (state.main && state.main.state !== 'failed') { delete state.main.state; delete state.main.port; delete state.main.https; }
-    } else if (state.main?.state === 'running') { delete state.main.state; delete state.main.sha; }
-    // A hub stops every server it started, so no old Main server outlives it.
-    if (state.main) delete state.main.serving;
+    for (const [key, card] of Object.entries(state.cards)) if (card.state === 'running') interrupted.add(runKey(board, key));
     persist(board);
     return record;
+  }
+  // Whether the board's try.json has been read, reading it now if not. One that can't be is tried again on each call, and
+  // logged once.
+  const unread = new Map();
+  function readable(board) {
+    try { stateOf(board); }
+    catch (e) {
+      if (!isFailedRead(e)) throw e;
+      if (unread.get(board.dir) !== e.message) log(`try /${board.route}: ${e.message}`);
+      unread.set(board.dir, e.message);
+      return false;
+    }
+    unread.delete(board.dir);
+    return true;
+  }
+  // Stops, once for each board, what a dead hub left running; before the board's first build of this hub.
+  const swept = (board) => stateOf(board).swept ||= sweepGroups(board).catch((e) => log(`try startup sweep /${board.route}: ${e.message}`));
+  // For a tap: the board once it is read and swept, else a refusal that says why.
+  async function takeUp(board) {
+    try { await swept(board); }
+    catch (e) { throw isFailedRead(e) ? new BuildError(e.message, 503) : e; }
   }
   function persist(board) {
     const record = boards.get(board.dir);
@@ -381,9 +385,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   function initialize(manifest = readManifest()) {
     if (initializing) return initializing;
     reserveMains(manifest);
-    for (const board of listBoards(manifest)) stateOf(board);
+    for (const board of listBoards(manifest)) readable(board);
     initializing = (async () => {
-      for (const board of listBoards(manifest)) await sweepGroups(board).catch((e) => log(`try startup sweep /${board.route}: ${e.message}`));
+      for (const board of listBoards(manifest)) if (readable(board)) await swept(board);
       // With the tailnet off the adapter isn't asked: kickflip tailnet off unserved the try ports.
       if (tailnet()) try {
         for (const port of Object.keys(await adapter.servedPorts())) {
@@ -661,6 +665,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const board = listBoards(manifest).find((b) => b.route === route);
     if (!board) throw new BuildError(`/${route} is not a board.`, 404);
     if (isCard(key) && !board.files.some(({ slug, itemFile }) => itemFile.items.some((it) => `${slug}/${it.id}` === key))) throw new BuildError('There is no item with this task key.', 404);
+    await takeUp(board);
     const reason = await waiting();
     if (reason) throw new BuildError(reason, 409);
     const id = runKey(board, key);
@@ -697,6 +702,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       || typeof input.route !== 'string' || typeof input.key !== 'string' || !isCard(input.key)) throw new BuildError('Send only the board route and task key.');
     const board = listBoards(manifest).find((b) => b.route === input.route);
     if (!board) throw new BuildError(`/${input.route} is not a board.`, 404);
+    await takeUp(board);
     const id = runKey(board, input.key);
     const run = runs.get(id);
     const live = Boolean(run && !run.stopped && !run.finished);
@@ -754,6 +760,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       for (const board of listed) {
         if (stopping) return;
         if (routes && !routes.includes(board.route)) continue;
+        if (!readable(board)) continue;
+        await swept(board);
         const { state } = stateOf(board);
         const source = boardRepo(board.route, manifest);
         const branch = source.branch || 'main';
@@ -762,6 +770,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         const open = new Set();
         for (const { slug, itemFile } of board.files) for (const item of itemFile.items) {
           const key = `${slug}/${item.id}`;
+          if (item.lane === 'done' && state.cards[key]?.state === 'failed') delete state.cards[key];
           const states = cardPRs(item, board.github || itemFile.repo).map((p) => prs[prKeyOf(p)]);
           if (item.lane === 'done' || (states.length && states.every((pr) => ['MERGED', 'CLOSED'].includes(pr?.state)))) continue;
           try {
@@ -870,6 +879,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => k !== 'route') || typeof input.route !== 'string') throw new BuildError('Send only the board route.');
     const board = listBoards(manifest).find((b) => b.route === input.route);
     if (!board) throw new BuildError(`/${input.route} is not a board.`, 404);
+    await takeUp(board);
     const source = boardRepo(board.route, manifest);
     const result = await pullMain(board, manifest);
     if (!result) throw new BuildError('This board’s folder has no origin to pull from.', 409);

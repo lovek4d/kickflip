@@ -41,7 +41,7 @@ globalThis.BoardView.part((B) => {
   const shownOf = (of) => {
     const it = itemOf(of);
     const build = it && buildOf(it);
-    return build && build.phase !== 'idle' ? build : null;
+    return build && !['idle', 'unread'].includes(build.phase) ? build : null;
   };
   // The open sheet follows its task's build on every board, and closes once there is none.
   function renderBuild() {

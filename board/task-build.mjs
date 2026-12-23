@@ -4,10 +4,16 @@
 
 const startsWith = (whole, part) => String(whole).toLowerCase().startsWith(String(part).toLowerCase());
 
+// What a board builds, web or app: tries is its try.json, which names it once a run has shown which; else app where an
+// item has an install link. files: the snapshot's item files.
+export const buildKind = (tries, files) => (['web', 'app'].includes(tries.kind) ? tries.kind
+  : files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web');
+
 // The item's build. kind is what its board builds, web or app; installing, whether an agent is building its install now.
 // An app's build is up while the item holds its install link, whatever became of its run. failedAt is when a failed
-// build ended.
-export function taskBuild(it, run, { kind, installing }) {
+// build ended. unread: try.json can't be read, so an item that could have a build says only that, and another has none.
+export function taskBuild(it, run, { kind, installing, unread }) {
+  if (unread) return it.worktree || it.install ? { unread: true } : undefined;
   const web = kind === 'web';
   const head = run.head || it.pr?.headRefOid;
   const sha = web ? run.sha : it.install?.sha;

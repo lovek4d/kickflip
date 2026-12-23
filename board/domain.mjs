@@ -48,7 +48,7 @@ import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-waits.mjs';
-import { buildFailedWait, orchestratorWroteAt, taskBuild } from './task-build.mjs';
+import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './task-build.mjs';
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { recommendStates } from './recommend-state.mjs';
@@ -1416,11 +1416,11 @@ export function buildBoard(snapshot) {
   // links to it open that card.
   const moved = new Map();
   const tries = snapshot.try || {};
-  const kind = ['web', 'app'].includes(tries.kind) ? tries.kind : snapshot.files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web';
+  const kind = buildKind(tries, snapshot.files);
   const web = kind === 'web';
   for (const it of items) {
     if (it.kind !== 'work' || it.lane === 'done') continue;
-    it.try = taskBuild(it, routeRecord(tries.cards, it.key) || {}, { kind, installing: it.builder?.kind === BUILDER_KIND.install });
+    it.try = taskBuild(it, routeRecord(tries.cards, it.key) || {}, { kind, unread: tries.unread, installing: it.builder?.kind === BUILDER_KIND.install });
   }
   const run = tries.main;
   const main = run?.script && run.sha ? { slug: run.slug, branch: run.branch || 'main', sha: run.sha.slice(0, 7), at: run.at,

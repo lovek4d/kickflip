@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
+import { heedingReads } from '../shared/sure-read.mjs';
 import { askedCard } from './ask-from.mjs';
 import { buildBoard, cardWords, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
@@ -294,7 +295,10 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const landSessions = Object.fromEntries(lands.filter((c) => c.session).map((c) => [c.key, true]));
 
   const owner = await readJSON(path.join(data, 'owner.json'), { items: [] });
-  const tries = await readJSON(path.join(data, 'try.json'), null);
+  // unread: the file is there and can't be read, so what the board's builds are isn't known.
+  let triesUnread = false;
+  const read = await heedingReads(() => { triesUnread = true; }, () => readJSON(path.join(data, 'try.json'), null));
+  const tries = triesUnread ? { unread: true } : read;
   return {
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
     mainLog: tries?.main?.state === 'failed' ? await tryLogTail(here, 'main') : null,

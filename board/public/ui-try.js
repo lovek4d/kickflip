@@ -10,12 +10,14 @@
   // http, as it is while the tailnet is off (hub/try.mjs openPort).
   const tryURL = (run) => run.kind === 'web' ? run.port ? `${location.protocol === 'http:' ? 'http://127.0.0.1' : `https://${location.hostname}`}:${run.port}/` : null : run.url;
   const PHASES = { running: 'building', failed: 'failed', ready: 'up' };
-  // A task's build, or null on an item with none to show: {phase: idle | building | failed | up, kind, url, sha, stale,
-  // since}. An idle one can start: the board has a build script and the task's branch has changes.
+  // A task's build, or null on an item with none to show: {phase: unread | idle | building | failed | up, kind, url, sha,
+  // stale, since}. An idle one can start: the board has a build script and the task's branch has changes. An unread one,
+  // while the board's build file can't be read, has its phase alone.
   // [One Build button carries a task's build](../../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)
   function buildOf(it) {
     const t = it.kind === 'work' && it.lane !== 'done' && it.try;
     if (!t) return null;
+    if (t.unread) return { phase: 'unread' };
     const phase = PHASES[t.state] || 'idle';
     if (phase === 'idle' && !(t.script && t.changes)) return null;
     return { phase, kind: t.kind, url: phase === 'up' ? tryURL(t) : null, sha: t.sha, stale: t.stale, since: t.since };
@@ -25,6 +27,7 @@
   function buildButton(it) {
     const build = buildOf(it);
     if (!build) return '';
+    if (build.phase === 'unread') return '<button type="button" class="build-button tone-quiet" data-build-unread aria-disabled="true" title="The board’s build file can’t be read.">Can’t tell</button>';
     if (build.phase === 'idle') return `<button type="button" data-build="${esc(it.key)}">Build</button>`;
     const [tone, face] = FACES[build.phase];
     return `<button type="button" class="build-button ${tone}" data-build-open="${esc(it.key)}" aria-haspopup="dialog">${face}</button>`;

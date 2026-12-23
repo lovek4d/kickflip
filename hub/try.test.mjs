@@ -594,10 +594,10 @@ test('a tick that sees main lose its build script, here by a fetch with no land,
   assert.match(asks()[0], /^chore\(kickflip\): build script for /);
 });
 
-test('a restart serves ready web cards again, clears the rest and stops main so the next tick serves it again', async () => {
+test('a restart serves ready web cards again, keeps failed ones, clears the rest and stops main so the next tick serves it again', async () => {
   write(path.join(site, 'data/try.json'), { kind: 'web', cards: { 'w/A1': { state: 'ready', port: 1, https: 8500, sha: 'a' }, 'w/A2': { sha: 'b', head: 'b' }, 'w/A3': { state: 'failed' } }, main: { state: 'running', sha: 'old', script: true, serving: { sha: 'older', https: 8500 } } });
   await manager.initialize(manifest);
-  assert.deepEqual(state(), { kind: 'web', cards: { 'w/A1': { state: 'running', sha: 'a' } }, main: { sha: 'old', script: true } });
+  assert.deepEqual(state(), { kind: 'web', cards: { 'w/A1': { state: 'running', sha: 'a' }, 'w/A3': { state: 'failed' } }, main: { sha: 'old', script: true } });
 });
 
 test('builds waiting on each other when the hub restarts run after it, and one that can no longer start fails in its thread', async () => {

@@ -31,6 +31,13 @@ export const sureRead = (so, fn) => onFailed.run((file, error) => {
 /** @template T @param {{file: string, error: Error}[]} unread @param {() => T} fn @returns {T} */
 export const notingReads = (unread, fn) => onFailed.run((file, error) => { unread.push({ file, error }); }, fn);
 
+// Runs fn and calls heard for each failed read in it, which any sureRead around it still hears.
+/** @template T @param {(file: string, error: Error) => void} heard @param {() => T} fn @returns {T} */
+export const heedingReads = (heard, fn) => {
+  const outer = onFailed.getStore();
+  return onFailed.run((file, error) => { heard(file, error); outer?.(file, error); }, fn);
+};
+
 // Runs fn as outside any sureRead: what a write sets going is not part of the work that wrote.
 /** @template T @param {() => T} fn @returns {T} */
 export const plainRead = (fn) => onFailed.run(undefined, fn);
