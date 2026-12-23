@@ -84,7 +84,11 @@
    across the sheet's width, stuck under the head while collapsed; its head the count and when the last answer was
    submitted, its rows each a question, that time in the corner and its pick and note under them. */
 .qs-resolved { margin: 0 -16px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.qs-resolved:not(.open) { position: sticky; top: 0; z-index: 3; box-shadow: 0 -2px 0 var(--panel); }
+.qs-resolved:not(.open) { position: sticky; top: 0; z-index: 3; }
+/* The head draws over the scrolling body, the pinned band included, and covers one pixel under its line, so a body that
+   reaches up past its own top edge, as a phone rounds a head ending between pixels, shows nothing. The cover is outside
+   the body, which clips what is inside it. */
+.questions-sheet .reader-head { z-index: 4; box-shadow: 0 1px 0 var(--panel); }
 .qs-res-head, .qs-row { width: 100%; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: 13px; }
 .qs-res-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 2px; }
 .qs-res-head:disabled { cursor: default; color: var(--muted); }

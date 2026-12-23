@@ -228,7 +228,9 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .reader-sheet[open] { display: flex; flex-direction: column; }
 .reader-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
 .reader-head h2 { flex: none; margin: 0; font-size: 15px; }
-.reader-ref { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.reader-ref { flex: 1; min-width: 0; font-size: 12px; line-height: 17px; color: var(--muted); overflow-wrap: anywhere; }
+/* The title's and the close button's lines are whole pixels, so the head ends on one whatever the title wraps to. */
+.reader-head button.ghost { line-height: 26px; }
 .reader-tools { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .reader-tools:empty { display: none; }
 .reader-tools button { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
