@@ -7,4 +7,4 @@ A card kept one main agent record, so `builder start` overwrote the last run's. 
 - A section reads finished when its newest line is a finished line, running otherwise, so a finished build that lands reads running again with its earlier finished line kept in place.
 - Runs whose record was already overwritten stay plain lines; no fallback name is built.
 
-A past run's record is read by the thread alone: `builderFiles` skips `@past-` files, and domain.mjs `agentsOf` leaves out names starting `past-` unless `threadOf` asks, so the card's agents list, footer and every store reader see only live agents.
+A past run's record is no live agent: `builderFiles` skips `@past-` files, and `agentsOf` leaves out names starting `past-` unless its caller asks for them, so the card's agents list, footer and every store reader see only live agents. A caller asks to read what a past run settled: [A planner request ends for good](2026-12-23-1535-a-planner-request-ends-for-good.md).

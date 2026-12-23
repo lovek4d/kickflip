@@ -244,8 +244,6 @@ async function offBoardRefs(site, { files, threads, tickets }, events, owner) {
 // Every string a stored value holds, however deep.
 const textsOf = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsOf) : []);
 
-const NEEDS_REPLY = new Set(['ask', 'owner-answer', 'grill-more', 'visual-request', 'review-request', 'item-message', 'overnight-triage']);
-
 // Reads every source buildBoard needs for board site: item files and their builder records, PR state from the hub's
 // GitHub check (prViewOf), item threads, page events with Claude's replies, owner questions and legacy review-link
 // fallbacks; outside is outsideData's. home is the HOME whose run logs it reads.
@@ -258,7 +256,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const data = dataOf(here);
   const items = await itemSnapshot(here, outside, archived.length ? await withArchived(here, archived) : undefined);
   if (itemsOnly) return items;
-  const { files, threads: threadLines, working } = items;
+  const { files, threads: threadLines } = items;
   const prs = Object.create(null);
   const archivedKeys = new Set(archived.map((a) => a.key));
   const checked = (await readJSON(githubStateFile(), {})).prs || {};
@@ -270,7 +268,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     }
   }
   const replyIndex = await readReplyIndex(repliesOf(here));
-  const pageEvents = await Promise.all((await shownEvents(here)).map((e) => (NEEDS_REPLY.has(e.kind) || routeRecord(working, e.id) ? withReply(here, e, replyIndex) : { ...e, reply: null, replies: [] })));
+  const pageEvents = await Promise.all((await shownEvents(here)).map((e) => withReply(here, e, replyIndex)));
   await Promise.all(pageEvents.filter((e) => e.kind === 'ask').map(async (e) => {
     const lines = await readThreadLog(threadFile(here, `ask:${e.id}`));
     if (lines.length) threadLines[`ask:${e.id}`] = lines;

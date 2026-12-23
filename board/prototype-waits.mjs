@@ -1,6 +1,6 @@
 // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
 // The prototype requests the board server raises to the session when no prototype agent takes them up.
-import { isRequest } from './domain.mjs';
+import { isRequest } from './planner-requests.mjs';
 
 // How long a prototype request may wait with no prototype agent running before the board raises it to the session.
 export const PROTOTYPE_WAIT = 30 * 60000;

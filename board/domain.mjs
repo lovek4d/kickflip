@@ -40,6 +40,7 @@ import { PICK_URL, PROTOTYPE_LINE, picksNoTake, prototypesOf, roundState } from 
 export { picksNoTake };
 import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
+import { isRequest, planningOf } from './planner-requests.mjs';
 import { checkingSince, handedBackAt, landRests, landRound, landUnderWay, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { landingOf } from './landing-line.mjs';
@@ -227,7 +228,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines of a land still under way, which leave the card merging.
 const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, allRuns, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
@@ -419,7 +420,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
     threadCount: thread.length + events.length, lastTs, othersAt,
-    grilling: planningOf('grill', events, agents, askedAt), prototyping: planningOf('prototype', events, agents, askedAt), reading: planningOf(READER, events, agents, askedAt),
+    grilling: planningOf('grill', events, allRuns, askedAt), prototyping: planningOf('prototype', events, allRuns, askedAt), reading: planningOf(READER, events, allRuns, askedAt),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, the kind whose brief the orchestrator owes (briefing), and the card's blue status word for them:
     // the brief's while it is owed, else the word of the visual agent or planner running beside its work.
@@ -767,20 +768,6 @@ const runWaits = (a, agents, lines, replies) => plans(a) && a.kind !== SKILL && 
 // "land stopped by orchestrator".
 export const orchestratorDid = (run, act) => `${run} ${act} by orchestrator`;
 export const stoppedWords = (run) => orchestratorDid(run, 'stopped');
-// The owner's request of a planner kind on a card: a Grill tap (grill-more, on the card or one of its questions) or a
-// card's Prototype tap (prototype-request with no question: a question's reads requested instead). Under way while a planner of that kind runs, or while the newest request has no reply, no
-// question was posted after it and no planner of that kind that started with or after it has finished; the board
-// server opens the planner in the request's own millisecond.
-const REQUEST_KIND = { grill: 'grill-more', prototype: 'prototype-request' };
-export const isRequest = (e, kind) => e.kind === REQUEST_KIND[kind] && !(kind === 'prototype' && e.data?.question);
-function planningOf(kind, events, agents, askedAt) {
-  if (agents.some((a) => kindNow(a.kind) === kind && a.started && !a.done)) return true;
-  const last = events.filter((e) => isRequest(e, kind)).pop();
-  return Boolean(last && !last.reply && !askedAt.some((t) => String(t) > String(last.ts))
-    && !agents.some((a) => a.kind === kind && a.done && String(a.started) >= String(last.ts)));
-}
-// The prototype requests the board raises to the session are prototype-waits.mjs's.
-
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
 // server drops it once land has removed the folder.
 export function worktreeOf(records = {}) {
@@ -1357,6 +1344,7 @@ export function buildBoard(snapshot) {
         slug, itemFile, it, order, repo, remote, base: snapshot.branch || 'main',
         prs: cardPRs(it, repo).map((p) => ({ ...p, gh: ghOf(p, routeRecord(prs, prKeyOf(p))) })),
         ...((agents) => ({ agents, builder: builderOf(agents, readLand(it), routeRecord(threads, key), now, snapshot.moved?.[worktreeOf(routeRecord(records, it.id))] ?? null, routeRecord(snapshot.alive, key) ?? null, Boolean(routeRecord(snapshot.loggedOut, key))), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(routeRecord(records, it.id))),
+        allRuns: agentsOf(routeRecord(records, it.id), true),
         worktree: worktreeOf(routeRecord(records, it.id)) ?? it.worktree?.path ?? null,
         // Whether the card's own latest status line is the finish step's landing line.
         landing: (routeRecord(threads, key) || []).filter((m) => m.kind === 'status').pop()?.phase === 'landing',

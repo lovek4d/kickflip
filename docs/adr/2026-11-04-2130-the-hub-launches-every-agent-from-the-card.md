@@ -17,7 +17,7 @@ The record opens `dispatched: 'hub'` (`store.mjs` `startPlanner`). A planner alr
 
 **Orchestrator review is the 4th bar.** The phases are reading, building, testing, checking and landing. A card in Orchestrator review now fills four bars, with checking current. It no longer fills all five ([every In Progress card shows its phase bars](2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md) drew all five for #165). A rebase conflict and the lander show on the 5th bar.
 
-**A planner opens in its request's millisecond.** The board server starts a planner in the same request that logged its `grill-more` or `prototype-request`, so the record's start can equal the event's time. `planningOf` in `board/domain.mjs` therefore counts a planner started at or after the request as answering it.
+**A planner opens in its request's millisecond.** The board server starts a planner in the same request that logged its `grill-more` or `prototype-request`, so the record's start can equal the event's time. `planningOf` in `board/planner-requests.mjs` therefore counts a planner started at or after the request as answering it.
 
 **What the orchestrator still does:** it answers or defers builder asks, verifies judgment calls, puts deferred asks to the owner, triages and reviews PRs. It no longer briefs, launches or lands agents. `builder start --dispatch` stays for any agent the session launches itself.
 

@@ -4,7 +4,8 @@ import { neverLaunched } from './briefs-due.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 
 // An item's agents, oldest first, from its records by agent name. A past run's record (past-run.mjs, named
-// past-<ms>) is no agent of the card; only the thread, which folds its lines, asks for it with withPast.
+// past-<ms>) is no agent of the card; withPast asks for it too, to read what that run settled: the thread, which folds
+// its lines, and the owner's planner requests (planner-requests.mjs).
 export function agentsOf(records = {}, withPast = false) {
   return Object.entries(records).filter(([name, r]) => r && typeof r === 'object' && (withPast || !name.startsWith('past-'))).map(([name, r]) => ({
     name, kind: providerOf(r.kind) || null, model: r.model || (providerOf(r.kind) !== r.kind ? r.kind : null), label: r.label || null, started: r.started || null, eta: r.done ? null : r.eta || null, done: r.done || null,
