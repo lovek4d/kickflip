@@ -80,13 +80,16 @@ function measure(selector) {
   const body = /** @type {HTMLElement} */ (sheet.querySelector('.reader-body'));
   const probe = document.body.appendChild(document.createElement('i'));
   const colour = (name) => { probe.style.color = `var(--${name})`; return getComputedStyle(probe).color; };
-  const names = { notice: colour('color-notice'), danger: colour('color-danger'), success: colour('color-success'), accent: colour('accent') };
+  const names = { notice: colour('color-notice'), danger: colour('color-danger'), success: colour('color-success'), accent: colour('accent'), quiet: colour('color-quiet') };
+  const onAccent = colour('on-accent');
   probe.remove();
   const named = (el) => Object.entries(names).find(([, value]) => value === getComputedStyle(el).backgroundColor)?.[0] || 'plain';
   const box = sheet.getBoundingClientRect();
   return {
     button: [button.textContent, named(button), Boolean(button.querySelector('.it-spinner'))],
     open: sheet.open && !sheet.classList.contains('closing'),
+    // The text colour, border and opacity of the task's button and of the sheet's right one.
+    looks: [button, sheet.querySelector('.send-actions > :last-child')].map((el) => { if (!el) return null; const s = getComputedStyle(el); return [s.color === onAccent, s.borderTopColor === s.backgroundColor, s.opacity, s.textDecorationLine]; }),
     foot: [...sheet.querySelectorAll('.send-actions > *')].map((el) => { const r = el.getBoundingClientRect(); return { text: el.textContent, colour: named(el), off: /** @type {HTMLButtonElement} */ (el).disabled === true, width: Math.round(r.width), height: Math.round(r.height), top: Math.round(r.top), inside: r.left >= box.left && r.right <= box.right && r.bottom <= innerHeight }; }),
     note: sheet.querySelector('.build-note')?.textContent || '',
     sideways: Math.max(document.documentElement.scrollWidth - innerWidth, body.scrollWidth - body.clientWidth),
@@ -168,15 +171,22 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['we
       assert.deepEqual([at.posts, at.confirm], [['/api/try', '/api/try'], null], 'Rebuild asks nothing');
       await show({ state: 'running', since: 's2' });
       assert.equal((await reach((p) => p.foot[0]?.text === 'Kill')).foot[0].text, 'Kill');
+      await show({ state: 'ready', since: 's2', ...up });
+      at = await reach((p) => p.button[1] === 'success' && p.foot[1]?.colour === 'accent');
+      assert.deepEqual([at.button, at.foot.map((b) => [b.text, b.colour, b.off]), at.note], [['Built', 'success', false], [['Kill', 'plain', false], [open, 'accent', false]], '']);
+      await shot('4-up');
+      // A commit arrives with the sheet open: both buttons turn a solid gray, and the right one still opens the build.
       await show({ state: 'ready', since: 's2', stale: true, ...up });
-      at = await reach((p) => p.button[1] === 'success' && p.note);
-      assert.deepEqual([at.button, at.foot.map((b) => [b.text, b.colour, b.off])], [['Built', 'success', false], [['Kill', 'plain', false], [open, 'accent', false]]]);
+      at = await reach((p) => p.button[1] === 'quiet' && p.note);
+      assert.deepEqual([at.button, at.foot.map((b) => [b.text, b.colour, b.off])], [['Built', 'quiet', false], [['Kill', 'plain', false], [`${open} (stale)`, 'quiet', false]]]);
+      assert.deepEqual(at.looks, [[true, true, '1', 'none'], [true, true, '1', 'none']], 'the sheet’s gray is the task’s: text, border and full strength');
+      assert.equal(await ev("document.querySelector('#buildSheet .send-actions > a').getAttribute('href')"), kind === 'web' ? 'http://127.0.0.1:8500/' : up.url);
       assert.ok(at.foot.every((b) => b.inside && Math.abs(b.width - at.foot[0].width) <= 1), JSON.stringify(at.foot));
       assert.equal(at.note, 'Newer commits on the branch: Kill, then Build to rebuild.');
-      await shot('4-up');
+      await shot('5-stale');
       await press('[data-build-kill]');
       assert.match((await reach((p) => p.confirm)).confirm || '', /^Kill T-21’s build\? /);
-      await shot('5-kill');
+      await shot('6-kill');
       await press('dialog.confirm-modal[open] [data-confirm-yes], dialog.confirm-modal[open] button');
       assert.deepEqual((await reach((p) => p.posts.length === 3)).posts.slice(2), ['/api/try/kill']);
       await show({});

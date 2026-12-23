@@ -29,7 +29,7 @@
     if (!build) return '';
     if (build.phase === 'unread') return '<button type="button" class="build-button tone-quiet" data-build-unread aria-disabled="true" title="The board’s build file can’t be read.">Can’t tell</button>';
     if (build.phase === 'idle') return `<button type="button" data-build="${esc(it.key)}">Build</button>`;
-    const [tone, face] = FACES[build.phase];
+    const [tone, face] = build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
     return `<button type="button" class="build-button ${tone}" data-build-open="${esc(it.key)}" aria-haspopup="dialog">${face}</button>`;
   }
   // The build sheet's foot: Kill, or Rebuild after a failure, beside what opens the build, disabled until it is up.
@@ -38,8 +38,9 @@
     const go = openWord(build.kind);
     const note = build.phase !== 'up' ? '' : !build.url ? `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`
       : build.stale ? 'Newer commits on the branch: Kill, then Build to rebuild.' : '';
+    const stale = build.phase === 'up' && build.stale;
     const open = build.url
-      ? `<a class="button primary" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ''}>${go}</a>`
+      ? `<a class="button ${stale ? 'build-button tone-quiet' : 'primary'}" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ''}>${go}${stale ? ' (stale)' : ''}</a>`
       : `<button type="button" class="primary" disabled>${go}</button>`;
     return `${note ? `<p class="build-note small muted" role="status">${note}</p>` : ''}<div class="send-actions"><button type="button" data-build-${act}>${word}</button>${open}</div>`;
   }

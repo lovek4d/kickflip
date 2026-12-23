@@ -2282,7 +2282,7 @@ test('one Build button carries a build, web and app: Build starts it, then orang
     const button = (change, more = {}) => ui.buildButton({ ...card, ...more, try: { ...card.try, ...change } });
     assert.equal(button({}), `<button type="button" data-build="${card.key}">Build</button>`);
     /** @type {[any, string, string][]} */
-    const out = [[{ state: 'running' }, 'Building…', 'notice'], [{ state: 'ready' }, 'Built', 'ready'], [{ state: 'ready', stale: true }, 'Built', 'ready'], [{ state: 'failed' }, 'Build', 'danger']];
+    const out = [[{ state: 'running' }, 'Building…', 'notice'], [{ state: 'ready' }, 'Built', 'ready'], [{ state: 'ready', stale: true }, 'Built', 'quiet'], [{ state: 'failed' }, 'Build', 'danger']];
     for (const [change, word, tone] of out) {
       const html = button(change);
       assert.equal(text(html), word);
@@ -2321,7 +2321,9 @@ test("the build sheet's foot pairs Kill, or Rebuild after a failure, with Visit 
     const ready = foot(kind, { state: 'ready', ...up });
     assert.ok(ready.includes(`<a class="button primary" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word}</a>`), ready);
     assert.equal(text(ready), `Kill ${word}`);
-    assert.equal(text(foot(kind, { state: 'ready', stale: true, ...up })), `Newer commits on the branch: Kill, then Build to rebuild. Kill ${word}`);
+    const stale = foot(kind, { state: 'ready', stale: true, ...up });
+    assert.equal(text(stale), `Newer commits on the branch: Kill, then Build to rebuild. Kill ${word} (stale)`);
+    assert.ok(stale.includes(`<a class="button build-button tone-quiet" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word} (stale)</a>`), stale);
     assert.match(foot(kind, { state: 'ready' }), /class="primary" disabled/, 'an up build with nothing to open');
   }
   assert.match(foot('app', { state: 'ready' }), /The build finished without an install link\./);
