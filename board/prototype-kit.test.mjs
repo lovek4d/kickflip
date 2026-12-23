@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { prototypePage, prototypeStage } from './prototype-page.mjs';
 
 const listeners = [];
 const capture = (opts) => opts === true || Boolean(opts?.capture);
@@ -158,9 +159,23 @@ test("the kit draws the real sidebar, Hub page, cards and a sheet in the stage's
   assert.match(kit.sheet('<p>Body</p>', { title: 'New <task>' }), /<section class="kit-sheet" role="group" aria-label="New &lt;task&gt;"><div class="sheet-head"><h2>New &lt;task&gt;<\/h2>[\s\S]*<div class="kit-sheet-body"><p>Body<\/p><\/div>/);
 });
 
-test('the prototype viewer and its stage load every script app.html does, in its order, then the switcher and the kit, the stage with the pull relay before the kit', () => {
-  const srcs = (file) => [...fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  const app = srcs('app.html').map((src) => src.replace('/_hub/app/', ''));
-  assert.deepEqual(srcs('prototype.html'), [...app, 'prototype-switcher.js', 'prototype-kit.js']);
-  assert.deepEqual(srcs('prototype-stage.html'), [...app, 'prototype-switcher.js', 'pull-relay.js', 'prototype-kit.js']);
+// docs/adr/2026-12-23-0201-the-prototype-pages-take-the-apps-file-list.md
+test('the filled prototype viewer and stage load every stylesheet and script app.html does, the late ones too, in its order, then their own scripts, and each file exists', async () => {
+  const app = fs.readFileSync(new URL('./public/app.html', import.meta.url), 'utf8');
+  const styles = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([^"]+)">/g)].map((m) => m[1]);
+  const scripts = [...app.matchAll(/<script src="\/_hub\/app\/([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(app.includes(' data-late></script>') && styles.length && scripts.length);
+  const proto = { topic: 't', title: 'T', takes: [] };
+  for (const { html, own } of [
+    { html: await prototypePage(tempDir('kit-page-'), proto), own: ['prototype-switcher.js', 'prototype-kit.js'] },
+    { html: await prototypeStage(tempDir('kit-stage-'), proto), own: ['prototype-switcher.js', 'pull-relay.js', 'prototype-kit.js'] },
+  ]) {
+    const linked = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
+    const loaded = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+    assert.deepEqual(linked, styles);
+    assert.deepEqual(loaded, [...scripts, ...own]);
+    for (const file of [...linked, ...loaded]) {
+      assert.ok(['./public/', '../starter/public/', '../shared/'].some((root) => fs.existsSync(new URL(root + file, import.meta.url))), file);
+    }
+  }
 });

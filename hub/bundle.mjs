@@ -49,6 +49,14 @@ export const readPage = () => fs.readFileSync(path.join(BOARD_PUBLIC, 'app.html'
 export const sourcesOf = (kind, html = readPage()) => [...html.matchAll(LINKS[kind])].map(([, name]) => (
   { name, text: fs.readFileSync(name === 'colors.css' ? COLORS : appFile(name), 'utf8') }));
 
+// A script's link, the late ones' among them.
+const SCRIPT = /<script src="\/_hub\/app\/([\w.-]+\.js)"(?: data-late)?><\/script>/g;
+// The names of every stylesheet and script the page lists, each in its order.
+export const listedFiles = (html = readPage()) => {
+  const names = (link) => [...html.matchAll(link)].map((m) => m[1]);
+  return { styles: names(LINKS.css), scripts: names(SCRIPT) };
+};
+
 // A hash of the files' text, not their times: npm gives every file it installs the same one.
 /** @param {Source[]} sources */
 export const versionOf = (sources) => crypto.createHash('sha1').update(JSON.stringify(sources.map((f) => [f.name, f.text]))).digest('base64url').slice(0, 16);

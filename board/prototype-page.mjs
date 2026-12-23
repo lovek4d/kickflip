@@ -1,11 +1,13 @@
 // A recorded prototype's pages: board/public/prototype.html, the viewer, and board/public/prototype-stage.html, the stage
-// its takes draw in, each with the prototype's record filled in. The board server serves both, and render-check.mjs
-// loads the stage in headless Chrome before a prototype question publishes.
+// its takes draw in, each with the prototype's record and the app's stylesheets and scripts filled in. The board server
+// serves both, and render-check.mjs loads the stage in headless Chrome before a prototype question publishes.
+// docs/adr/2026-12-23-0201-the-prototype-pages-take-the-apps-file-list.md
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md: the stage, and every file of the site's own
 // public folder (visuals, hand-written pages), carry SANDBOX, so the code an agent wrote runs in an opaque origin.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listedFiles } from '../hub/bundle.mjs';
 import { takeFile } from './prototypes.mjs';
 
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -25,6 +27,15 @@ export const versionOf = (st) => `${Math.floor(st.mtimeMs).toString(36)}-${st.si
 // Inside <script type="application/json">, so "<" is escaped and the record can't close the element.
 const scriptJSON = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
+// The stylesheets and scripts app.html lists, linked by name beside the page, which the board serves them at.
+export function appLinks() {
+  const { styles, scripts } = listedFiles();
+  return {
+    appStyles: styles.map((f) => `<link rel="stylesheet" href="${f}">`).join('\n'),
+    appScripts: scripts.map((f) => `<script src="${f}"></script>`).join('\n'),
+  };
+}
+
 async function pageData(site, proto) {
   const takes = await Promise.all(proto.takes.map(async (t) => {
     const src = `prototypes/${proto.topic}/${t.key}.js`;
@@ -37,11 +48,11 @@ async function pageData(site, proto) {
 export async function prototypePage(site, proto) {
   const title = `${proto.title} · prototype`;
   const header = { lead: 'back', backHref: proto.card ? `./#selectedCard=${encodeURIComponent(proto.card)}` : './', title, controls: false };
-  const fill = { prototypeTitle: esc(title), prototypeHeader: `<!--header ${scriptJSON(header).replace(/>/g, '\\u003e')}-->`, prototypeData: scriptJSON(await pageData(site, proto)) };
-  return (await fs.readFile(PROTOTYPE_TEMPLATE, 'utf8')).replace(/\{\{(prototypeTitle|prototypeHeader|prototypeData)\}\}/g, (_, k) => fill[k]);
+  const fill = { ...appLinks(), prototypeTitle: esc(title), prototypeHeader: `<!--header ${scriptJSON(header).replace(/>/g, '\\u003e')}-->`, prototypeData: scriptJSON(await pageData(site, proto)) };
+  return (await fs.readFile(PROTOTYPE_TEMPLATE, 'utf8')).replace(/\{\{(appStyles|appScripts|prototypeTitle|prototypeHeader|prototypeData)\}\}/g, (_, k) => fill[k]);
 }
 
 export async function prototypeStage(site, proto) {
-  const fill = { prototypeTitle: esc(`${proto.title} · stage`), prototypeData: scriptJSON(await pageData(site, proto)) };
-  return (await fs.readFile(STAGE_TEMPLATE, 'utf8')).replace(/\{\{(prototypeTitle|prototypeData)\}\}/g, (_, k) => fill[k]);
+  const fill = { ...appLinks(), prototypeTitle: esc(`${proto.title} · stage`), prototypeData: scriptJSON(await pageData(site, proto)) };
+  return (await fs.readFile(STAGE_TEMPLATE, 'utf8')).replace(/\{\{(appStyles|appScripts|prototypeTitle|prototypeData)\}\}/g, (_, k) => fill[k]);
 }

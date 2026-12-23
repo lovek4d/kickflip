@@ -4,17 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{prototypeTitle}}</title>
-<link rel="stylesheet" href="colors.css">
-<link rel="stylesheet" href="base.css">
-<link rel="stylesheet" href="cards.css">
-<link rel="stylesheet" href="threads.css">
-<link rel="stylesheet" href="sheets.css">
-<link rel="stylesheet" href="questions.css">
-<link rel="stylesheet" href="page.css">
-<link rel="stylesheet" href="tickets-control.css">
-<link rel="stylesheet" href="hub.css">
-<link rel="stylesheet" href="sidebar.css">
-<link rel="stylesheet" href="settings-scripts.css">
+{{appStyles}}
 <style>
   /* The stage a take-file round's takes draw in, framed by the viewer (prototype.html) and served with a sandbox
      header, so a take runs in an opaque origin that reads nothing of the board's
@@ -65,76 +55,7 @@
 <main class="proto-main"><div id="stage"></div></main>
 <div class="toast" id="protoToast" role="status" hidden></div>
 <script id="prototypeData" type="application/json">{{prototypeData}}</script>
-<script src="ui-icon-text.js"></script>
-<script src="ui-requests.js"></script>
-<script src="ui.js"></script>
-<script src="ui-sheet.js"></script>
-<script src="draft-box.js"></script>
-<script src="ui-links.js"></script>
-<script src="ui-enums.js"></script>
-<script src="ui-progress-bar.js"></script>
-<script src="ui-order.js"></script>
-<script src="ui-selection.js"></script>
-<script src="ui-patch.js"></script>
-<script src="ui-threads.js"></script>
-<script src="ui-try.js"></script>
-<script src="ui-card-actions.js"></script>
-<script src="ui-cards.js"></script>
-<script src="ui-card-links.js"></script>
-<script src="ui-card-reviewers.js"></script>
-<script src="ui-review-lane.js"></script>
-<script src="ui-header.js"></script>
-<script src="ui-snapshot.js"></script>
-<script src="ui-page-header.js"></script>
-<script src="ui-waits.js"></script>
-<script src="ui-sidebar.js"></script>
-<script src="ui-questions.js"></script>
-<script src="ui-markdown.js"></script>
-<script src="ui-hub.js"></script>
-<script src="toasts.js"></script>
-<script src="popup.js"></script>
-<script src="dialogs.js"></script>
-<script src="tickets-control.js"></script>
-<script src="rules-editor.js"></script>
-<script src="claude.js"></script>
-<script src="attach.js"></script>
-<script src="drafts.js"></script>
-<script src="hub-kit.js"></script>
-<script src="linear-key.js"></script>
-<script src="standard-emoji.js"></script>
-<script src="slack-emoji.js"></script>
-<script src="hub-reviewers.js"></script>
-<script src="col-resize.js"></script>
-<script src="sidebar.js"></script>
-<script src="app.js"></script>
-<script src="new-task.js"></script>
-<script src="app-core.js"></script>
-<script src="app-threads.js"></script>
-<script src="app-cards.js"></script>
-<script src="app-try.js"></script>
-<script src="app-lanes.js"></script>
-<script src="app-asks.js"></script>
-<script src="app-search.js"></script>
-<script src="app-pane.js"></script>
-<script src="app-header.js"></script>
-<script src="app-waits.js"></script>
-<script src="app-reader.js"></script>
-<script src="app-questions-sheet.js"></script>
-<script src="app-lightbox.js"></script>
-<script src="app-link-hover.js"></script>
-<script src="app-banner.js"></script>
-<script src="app-snapshot.js"></script>
-<script src="overrides.js"></script>
-<script src="settings-answers.js"></script>
-<script src="settings-scripts.js"></script>
-<script src="ui-repo-facts.js"></script>
-<script src="view-settings.js"></script>
-<script src="view-hub.js"></script>
-<script src="view-hub-settings.js"></script>
-<script src="view-frame.js"></script>
-<script src="router.js"></script>
-<script src="jank.js"></script>
-<script src="shell.js"></script>
+{{appScripts}}
 <script src="prototype-switcher.js"></script>
 <script src="pull-relay.js"></script>
 <script src="prototype-kit.js"></script>

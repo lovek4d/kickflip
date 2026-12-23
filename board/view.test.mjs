@@ -1,4 +1,5 @@
 import { web, write, inProcessHub } from '../hub/hub-fixture.mjs';
+import { listedFiles } from '../hub/bundle.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,9 +28,9 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [], ...board },
   new Map(board.items.map((i) => [i.key, threads[i.key] || []])), new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), cards);
 
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-card-reviewers.js', 'ui-review-lane.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-markdown.js', 'ui-hub.js', 'rules-editor.js',
-  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-try.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
-  'overrides.js', 'settings-answers.js', 'settings-scripts.js', 'ui-repo-facts.js', 'view-settings.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
+// app.html's scripts in its order, but for those that need a real page or its server.
+const LEFT_OUT = ['claude.js', 'attach.js', 'col-resize.js', 'jank.js', 'shell.js'];
+const SCRIPTS = listedFiles().scripts.filter((f) => !LEFT_OUT.includes(f));
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
 // (docs/adr/2026-11-13-1417-ui-tests-freeze-date-in-their-sandbox.md). Local noon, so a day either side stays a day.

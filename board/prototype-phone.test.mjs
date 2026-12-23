@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { appLinks } from './prototype-page.mjs';
 
 const chrome = sharedChrome();
 const read = (file) => fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8');
@@ -78,7 +79,9 @@ const PROBE = `<script>${whenDrawn(true)}
 async function phoneProbe({ template, header = '', probe }) {
   const pub = fileURLToPath(new URL('./public/', import.meta.url));
   const data = { topic: 't', title: 't', takes: [{ key: 'A', label: 'A', src: 'prototypes/t/A.js', file: 'prototypes/t/A.js' }] };
-  const page = fs.readFileSync(`${pub}${template}`, 'utf8').replace('{{prototypeTitle}}', 't').replace('{{prototypeHeader}}', header)
+  const app = appLinks();
+  const page = fs.readFileSync(`${pub}${template}`, 'utf8').replace('{{appStyles}}', app.appStyles).replace('{{appScripts}}', app.appScripts)
+    .replace('{{prototypeTitle}}', 't').replace('{{prototypeHeader}}', header)
     .replace('{{prototypeData}}', JSON.stringify(data)).replace('</body>', `${probe}</body>`);
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
