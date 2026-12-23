@@ -1,5 +1,5 @@
-// The agents due to launch from their written briefs, read from built items.
-import { BRIEF_KINDS, SKILL, beside, kindNow, runsBeside } from './agent-kinds.mjs';
+// The agents due to launch from their written briefs, or from a record whose launch was never made, read from built items.
+import { BRIEF_KINDS, HELPER, SKILL, beside, kindNow, plans, runsBeside } from './agent-kinds.mjs';
 import { TRIAGING } from './ask-from.mjs';
 
 // The Todo phases where the card is staged or ready to build: no planner or visual starts there, as its planner buttons disable.
@@ -25,3 +25,12 @@ export function briefsDue(items) {
   }
   return out;
 }
+
+// [An agent a failed read kept from launching stays due](../docs/adr/2026-12-23-0157-an-agent-a-failed-read-kept-from-launching-stays-due.md)
+// Whether record is a planner's, with the brief it launches from, or a helper's that the board opened and never launched:
+// a launch puts a session on it, and the agent's own start takes its dispatched mark off.
+/** @param {import('./stored.d.ts').RunRecord} record */
+export const neverLaunched = (record) => Boolean(record.started) && !record.done && record.dispatched === 'hub' && !record.session && (plans(record) ? Boolean(record.brief) : record.kind === HELPER);
+// The agents of open cards whose launch was never made. → [{key, name, planner, from: when each started}]
+export const unlaunched = (items) => items.filter((i) => i.kind === 'work' && i.lane !== 'done')
+  .flatMap((i) => (i.agents || []).filter((a) => a.unlaunched).map((a) => ({ key: i.key, name: a.name, planner: plans(a), from: a.started })));

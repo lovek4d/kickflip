@@ -15,8 +15,9 @@ import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 import { briefOn, cardQuestions, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, restoreBrief } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, pidLines, readRecord, startBuilder } from './runs.mjs';
 
-// What a start hands the launch of the owner's request on the briefs entry: a prototype's asks, or the one ask's words.
-const askedOf = (kind, entry) => (kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.ask);
+// What a start hands the launch of a planner of kind on model, from the briefs entry on its record: the brief, a skill's
+// name, and the owner's request, a prototype's asks or the one ask's words.
+export const launchOf = (key, kind, model, entry) => ({ key, kind, model, brief: entry.brief, ...(kind === SKILL ? { skill: entry.skill } : {}), ...(kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.ask) });
 
 // The board server's start of a planner as a Todo card's work, kind grill, prototype or reader: the main record opens,
 // dispatched: 'hub', as builder start --kind <kind> does, from the card's oldest written brief of that kind, which moves
@@ -33,7 +34,7 @@ export async function startPlanner(site, key, kind, kept = null) {
   const entry = kept ?? await briefOn(site, key, kind) ?? await noBrief(site, key, kind);
   const started = await startBuilder(site, key, { kind, model: entry.brief.model, dispatch: 'hub', brief: entry });
   if (!kept) await dropBrief(site, key, kind);
-  return { key, kind, model: started.model, brief: entry.brief, ...askedOf(kind, entry) };
+  return launchOf(key, kind, started.model, entry);
 }
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
@@ -52,7 +53,7 @@ export async function startBeside(site, key, kind) {
   const agent = besideAgent(kind, waiting.brief);
   const started = await startBuilder(site, key, { kind, model: waiting.brief.model, agent, dispatch: 'hub', brief: waiting, ownRecord: !beside({ kind }) });
   await dropBrief(site, key, kind);
-  return { key, kind, model: started.model, agent, brief: waiting.brief, ...(kind === SKILL ? { skill: waiting.skill } : {}), ...askedOf(kind, waiting) };
+  return { ...launchOf(key, kind, started.model, waiting), agent };
 }
 export const startVisual = (site, key) => startBeside(site, key, VISUAL);
 

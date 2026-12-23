@@ -271,8 +271,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   // The ticket is already closed when the card closed on its issue closing upstream.
   const keepsTicket = done && (split || item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || shared);
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
-  // pulled task closed with no build behind it closes its issue as not planned.
-  const wontdo = Boolean(item.ticket_pulled) && !merged && !landed && !item.landed_sha && unbuilt();
+  // pulled task closed with no build behind it closes its issue as not planned, unless its split's tasks built it.
+  const wontdo = Boolean(item.ticket_pulled) && !item.parts_done && !merged && !landed && !item.landed_sha && unbuilt();
   const target = keepsTicket ? null : ticketTarget({ start, done, handover, wontdo });
   // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
   // still owes, so a process that dies before that move returns leaves it to the hub's poll.

@@ -1,6 +1,6 @@
 // [A split's slice gets its own ticket](../docs/adr/2026-12-14-0350-a-splits-slice-gets-its-own-ticket.md): each slice of a
 // ticketed task gets a ticket of its own, filed as part of its Parent's, so slices never share a branch or a PR; the
-// Parent's ticket closes when its last slice does, and a PR found on the wrong task can come off it.
+// Parent's ticket closes when its last slice does with the Close switch on (off, split-parent-done.test.mjs), and a PR found on the wrong task can come off it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ function world(t, items) {
   const data = path.join(site, 'data');
   fs.mkdirSync(data);
   const tickets = { source: 'github' };
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't', tickets, auto_start: true }));
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't', tickets, auto_start: true, auto_close: true }));
   fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));

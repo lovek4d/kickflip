@@ -110,16 +110,17 @@ export const launchLives = (site, key, agent = 'main') => claimed(claimsDir(site
 // Runs step(claim) only if this process wins the exclusive claim on the card's agent, so a step that takes a launch's
 // cause off the card and then launches with the claim (launchBuilder, resumeBuilder, landByBuilder) changes nothing when
 // the claim is refused. → step's answer, or null when another process holds the claim; a step that launched nothing
-// (null) or throws frees it.
+// (null) or throws frees it, unless the process it spawned lives.
 export async function underClaim(site, key, agent, step) {
   const claim = claimLaunch(claimsDir(site), claimName(key, agent));
   if (!claim) return null;
   let launched = null;
+  let spawned = null;
   try {
-    launched = await step(claim);
+    launched = await step({ ...claim, settle: (pid) => { spawned = pid; claim.settle(pid); } });
     return launched;
   } finally {
-    if (!launched) claim.release();
+    if (!launched && !(spawned && pidAlive(spawned))) claim.release();
   }
 }
 

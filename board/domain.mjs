@@ -39,7 +39,8 @@ import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVI
 import { PICK_URL, PROTOTYPE_LINE, picksNoTake, prototypesOf, roundState } from './prototype-rounds.mjs';
 // The server's, which reads the round helpers here with the rest of the board's.
 export { picksNoTake };
-import { briefsDue, STAGED_PHASES } from './briefs-due.mjs';
+import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
+import { agentsOf } from './card-agents.mjs';
 import { checkingSince, handedBackAt, landRests, landRound, landUnderWay, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { landingOf } from './landing-line.mjs';
@@ -792,17 +793,6 @@ function planningOf(kind, events, agents, askedAt) {
 }
 // The prototype requests the board raises to the session are prototype-waits.mjs's.
 
-// An item's agents, oldest first, from its records by agent name. A past run's record (past-run.mjs, named
-// past-<ms>) is no agent of the card; only the thread, which folds its lines, asks for it with withPast.
-function agentsOf(records = {}, withPast = false) {
-  return Object.entries(records).filter(([name, r]) => r && typeof r === 'object' && (withPast || !name.startsWith('past-'))).map(([name, r]) => ({
-    name, kind: providerOf(r.kind) || null, model: r.model || (providerOf(r.kind) !== r.kind ? r.kind : null), label: r.label || null, started: r.started || null, eta: r.done ? null : r.eta || null, done: r.done || null,
-    // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
-    log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, finished: r.finished || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
-    ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
-    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.report ? { report: r.report } : {}), ...(r.kind === SKILL ? { skill: r.brief.skill } : {}), ...(r.beside ? { beside: true } : {}),
-  })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
-}
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
 // server drops it once land has removed the folder.
 export function worktreeOf(records = {}) {
@@ -1784,6 +1774,7 @@ export const reviveSets = (items) => ({
 //   running builds of it}).
 // - rerun: a handed-back build marked to rerun.
 // - helper: a requested helper (pullOf).
+// - unlaunched: a planner or helper, {name}, whose record is open and whose launch was never made (briefs-due.mjs).
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
@@ -1809,6 +1800,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     }),
     ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun.at })),
     ...of('helper', helpers, () => ({})),
+    ...of('unlaunched', unlaunched(items), () => ({})),
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
       (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),

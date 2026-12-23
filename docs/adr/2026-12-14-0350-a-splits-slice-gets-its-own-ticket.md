@@ -17,10 +17,12 @@ branch rule (`<ticket>-<task id>`), so a branch and a PR stay one task's and boa
   ([Tickets are made at ready](2026-11-10-1600-tickets-are-made-at-ready.md)), so a slice that never builds gets none,
   and is filed as part of its Parent's ticket: on Linear a sub-issue (`parentId`), on GitHub an issue whose body opens
   "Part of #n.".
-- **The Parent's ticket closes with its last slice.** A split close keeps the Parent's ticket open (changeItem's
-  keepsTicket). When a slice closes and every slice of its Parent is finished, `closeSplitTicket` moves the Parent's
-  ticket to Done under the usual assignee policy, with its line on the Parent's thread, then weighs the Parent's own
-  Parent the same way when it is a slice too. This does not rely on Linear's team setting that closes a parent with its
+- **The Parent's ticket closes with its last slice while the Close switch is on.** A split close keeps the Parent's
+  ticket open (changeItem's keepsTicket). When a slice closes and every slice of its Parent is closed,
+  `closeSplitTicket` moves the Parent's ticket to Done under the usual assignee policy, with its line on the Parent's
+  thread, then weighs the Parent's own Parent the same way when it is a slice too. With the switch off, the Parent
+  comes back to In Review and the owner's Done closes its ticket
+  ([A split's ticket waits for Done unless the Close switch is on](2026-12-23-0156-a-splits-ticket-waits-for-done-unless-the-close-switch-is-on.md)). This does not rely on Linear's team setting that closes a parent with its
   last sub-issue; where that is on, the move finds the ticket closed and does nothing.
 - **Cleaning up tasks already sharing a ticket.** `item set --new-ticket` on a task whose ticket another open task
   holds gives it one of its own, part of the shared one, so its branch is its own. `item set --unpr <n>` takes a PR off

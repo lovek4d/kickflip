@@ -43,15 +43,16 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, itemSources, namesIn, readEvents, readJSON } from './files.mjs';
-import { buildNow, dropQueued, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
+import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plannerWord, plans, READER, runsBeside, SKILL, VISUAL } from './agent-kinds.mjs';
-import { closeGonePlanners, restoreHeldBeside, startBeside, startPlanner, stopPlanner } from './planner-runs.mjs';
+import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plannerWord, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
+import { closeGonePlanners, restoreHeldBeside, stopPlanner } from './planner-runs.mjs';
+import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched, leaveDue } from './agent-launches.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun } from './build-resume.mjs';
@@ -60,7 +61,7 @@ import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves
 import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
-import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
+import { boardWorktree, builderRepo, prWorktree, removeClosedWorktree } from './worktree.mjs';
 import { inStartTurn, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
@@ -83,7 +84,7 @@ import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
-import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, restoreBrief, setNext, stageImplement } from './questions.mjs';
+import { cardQuestions, clearNext, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
@@ -96,7 +97,7 @@ const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
 // The board's launch ({kind, bumped, planner}, a launchesDue entry's) is held now (shared/usage-gate.mjs heldFor),
 // marked on the pass.
 // A launch for a card (key) that is held writes the card's held line, once until the hold ends (cards.mjs appendHold).
-async function heldNow(site, pass, { key, kind, bumped, planner }) {
+export async function heldNow(site, pass, { key, kind, bumped, planner }) {
   const gate = readUsageGate({ dir: site });
   const held = heldFor(gate, kind, bumped, planner);
   if (!held) return held;
@@ -106,7 +107,7 @@ async function heldNow(site, pass, { key, kind, bumped, planner }) {
 }
 // Whether gate holds a launch of kind on the card key, a planner's when planner, reading its standing bump (isBumped)
 // only when a hold stands.
-const heldOn = async (gate, site, key, kind, planner = false) => heldFor(gate, kind, false, planner) && heldFor(gate, kind, await isBumped(site, key), planner);
+export const heldOn = async (gate, site, key, kind, planner = false) => heldFor(gate, kind, false, planner) && heldFor(gate, kind, await isBumped(site, key), planner);
 
 const finishing = async (site, key) => runningFinish(await cardName(site, key));
 
@@ -216,82 +217,6 @@ async function handOff(site, started, io) {
   }
 }
 
-// A planner, kind grill or prototype, opens on the card from its written brief, or from kept, the briefs entry of the
-// run a Block stopped, and launches headless in the board's repo (startPlanner), unless an agent already works
-// on it. One that can't start or launch leaves a thread line and its record closed. One due while the board's launches
-// are held waits in queued-planners.json, with a thread line saying so, and launches when the hold lifts
-// (launchQueuedPlanners); another of the same kind on the card replaces it. Only a pause holds it: a busy host holds
-// no planner (docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
-// (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md)
-// It opens under its launch claim, where its queue entry (queuedKey, when it has one) drops too. Refused, its written
-// brief or queue entry stays due, and a kept brief with neither is queued.
-async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) {
-  const gate = readUsageGate({ dir: site });
-  if (await heldOn(gate, site, key, 'claude', true)) {
-    pass.held = true;
-    await queuePlanner(site, key, kind, kept ? { kept } : {});
-    io.log({ call: 'planner-queued', key, result: kind, reason: pauseReasonFor(gate, 'claude'), inputs: { kind, gate } });
-    await appendHold(site, key, 'planner-held', { kind });
-    return;
-  }
-  let won = false;
-  try {
-    await underClaim(site, key, 'main', async (claim) => {
-      won = true;
-      if (queuedKey) await dropQueued(site, queuedKey);
-      const started = await startPlanner(site, key, kind, kept);
-      if (!started) return null;
-      try { return await launchBuilder(site, started, { claim, launch: io.launch }); } catch (e) {
-        await abandonPlanner(site, key, ['planner-failed', { kind, error: e.message }]);
-        return null;
-      }
-    });
-  } catch (e) {
-    if (!(e instanceof BoardError)) throw e;
-    await appendStatus(site, key, 'planner-failed', { kind, error: e.message });
-  }
-  if (won) return;
-  pass.refused = true;
-  io.log({ call: 'planner', key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs: { kind } });
-  if (kept && !queuedKey) await queuePlanner(site, key, kind, { kept });
-}
-
-// An agent beside the card's work (agent-kinds.mjs runsBeside), headless in the board's repo
-// (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startBeside). One that can't
-// start or launch leaves a thread line and its record, if any, closed.
-const goesBeside = async (site, key, kind) => runsBeside(kind, await shownCard(site, key));
-async function launchBeside(site, key, kind, io) {
-  const named = kind === VISUAL ? 'visual agent' : kind;
-  try {
-    const started = await startBeside(site, key, kind);
-    if (!started) return;
-    try { await launchBuilder(site, started, { launch: io.launch }); } catch (e) {
-      await abandonPlanner(site, key, ['planner-failed', { kind: named, error: e.message }], started.agent);
-    }
-  } catch (e) {
-    if (!(e instanceof BoardError)) throw e;
-    await appendStatus(site, key, 'planner-failed', { kind: named, error: e.message });
-  }
-}
-
-// docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
-// A requested helper (name) opens its record (startHelper), one that writes in its own worktree off the card's
-// branch, and launches headless. One that can't start or launch leaves a thread line and its record closed, which its
-// spawner's agent wait reports.
-async function launchHelper(site, key, name, io) {
-  try {
-    const started = await startHelper(site, key, name, (opts) => helperWorktree(site, key.split('/')[1], name, opts));
-    if (!started) return;
-    io.log({ call: 'helper', key, result: 'launching', reason: 'A helper was asked for and pullOf let it launch.', inputs: { name, model: started.model, worktree: started.worktree } });
-    try { await launchBuilder(site, started, { launch: io.launch }); } catch (e) {
-      await abandonPlanner(site, key, ['helper-failed', { name, error: e.message }], name);
-    }
-  } catch (e) {
-    if (!(e instanceof BoardError)) throw e;
-    await abandonPlanner(site, key, ['helper-failed', { name, error: e.message }], name);
-  }
-}
-
 // Starts a run of kind on the card and launches it:
 // - build: the build's record (startTappedBuild, dispatched by io.dispatch, 'hub' unless a tap's, full when
 //   the tap found In Progress full) and its builder. → the start ({key, kind, model, worktree, bumped?}) or null when refused.
@@ -308,9 +233,11 @@ export async function start(site, key, kind, io) {
     return { held: Boolean(started?.waits), started };
   }
   io.stale();
-  if (kind === 'helper') await launchHelper(site, key, io.name, io);
-  else if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io);
-  else await launchPlanner(site, key, kind, io.kept ?? null, io, pass);
+  await leaveDue(key, io, pass, async () => {
+    if (kind === 'helper') await launchHelper(site, key, io.name, io);
+    else if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io);
+    else await launchPlanner(site, key, kind, io.kept ?? null, io, pass);
+  });
   return pass;
 }
 
@@ -425,43 +352,6 @@ export async function closeGone(site, io) {
   }
   if (gone.length) io.stale();
   return gone.length > 0;
-}
-
-// The planners launchPlanner queued during a hold (due, launchesDue's planner entries), the bumped cards' first, then
-// oldest asked first, each once, until a launch is held again.
-async function launchQueuedPlanners(site, due, io, pass) {
-  for (const d of due) {
-    const { queuedKey, key, agent: kind, kept } = d;
-    if (await heldNow(site, pass, d)) return;
-    io.log({ call: 'planner-queued', key, result: 'launching', reason: 'What it waited on has lifted.', inputs: { kind } });
-    // A planner queued on a Todo card that has started since goes beside its build.
-    if (await goesBeside(site, key, kind)) {
-      await dropQueued(site, queuedKey);
-      await restoreBrief(site, key, kept);
-    } else await launchPlanner(site, key, kind, kept, io, pass, queuedKey);
-    io.stale();
-  }
-}
-
-// docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// Each agent due from a written brief (due, launchesDue's brief entries), the bumped cards' first, launches: a Todo card's
-// planner, or an agent beside whatever else runs on the card, so an agent's finish, which changes its record, brings in the
-// card's next brief. Passes on a site run one at a time, and the starts read the card again, so a brief opens one record
-// however stale items is.
-const briefsPasses = new Map();
-function launchBriefs(site, due, io, pass) {
-  const next = (briefsPasses.get(site) ?? Promise.resolve()).then(() => launchBriefed(site, due, io, pass));
-  briefsPasses.set(site, next.catch(() => {}));
-  return next;
-}
-async function launchBriefed(site, due, io, pass) {
-  for (const d of due) {
-    const { key, agent: kind } = d;
-    if (await heldNow(site, pass, d)) return;
-    io.stale();
-    if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io);
-    else await launchPlanner(site, key, kind, null, io, pass);
-  }
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
@@ -670,7 +560,8 @@ async function rerunBuild(site, key, io, pass) {
 // The board's launch passes on built, the built board's items, over due, its launches due (domain.mjs launchesDue on
 // launchState): lands and checks (land-pass.mjs launchLanders), which no hold keeps but the ones
 // that need an agent, and, while no hold stands, the planners a hold queued, the agents due from briefs, the rebase runs,
-// the fix runs, the paused builds due to resume, the reruns the orchestrator asked for, and the requested helpers. Each pass takes its bumped cards' launches first and stops at the first launch
+// the fix runs, the paused builds due to resume, the reruns the orchestrator asked for, the requested helpers, and the
+// planners and helpers whose launch was never made. Each pass takes its bumped cards' launches first and stops at the first launch
 // a hold keeps, marking the pass held so the minute check runs the passes again once it lifts; a hold that keeps
 // bumped cards' launches too (a pause, not a busy host) ends the tick. → {held, refused}
 export async function tick(site, built, io, due) {
@@ -690,7 +581,8 @@ export async function tick(site, built, io, due) {
     () => launchFixes(site, of('fix'), io, pass),
     each('resume', (d) => resumeBuild(site, d.key, io, pass)),
     each('rerun', (d) => rerunBuild(site, d.key, io, pass)),
-    each('helper', (d) => { io.stale(); return launchHelper(site, d.key, d.name, io); }),
+    each('helper', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchHelper(site, d.key, d.name, io)); }),
+    each('unlaunched', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchUnlaunched(site, d, io, pass)); }),
   ];
   for (const run of passes) {
     if (await heldNow(site, pass, { kind: 'claude', bumped: true, planner: false })) break;

@@ -109,7 +109,7 @@ test("a split task's ticket stays open while its slices can't all be read", asyn
   const done = { lane: 'done', closed_at: '2026-12-01T10:00:00.000Z' };
   const last = { id: 'S1', title: 'feat: slice', split: true, parent: 'a/A1', ...done };
   const one = boards({ one: {} })('one');
-  write(path.join(one.site, 'board.json'), { title: 'one', items: 'waves', tickets: { source: 'github' } });
+  write(path.join(one.site, 'board.json'), { title: 'one', items: 'waves', tickets: { source: 'github' }, auto_close: true });
   const wave = (name) => path.join(wavesDir(), name, 'wave.json');
   write(wave('a'), { repo: 'o/r', items: [{ id: 'A1', title: 'feat: whole', ticket: '#10', ...done }, last] });
   write(wave('b'), { repo: 'o/r', items: [{ id: 'S2', title: 'feat: other slice', split: true, parent: 'a/A1', lane: 'progress' }] });
@@ -124,7 +124,7 @@ test("a split task's ticket a failed read left open is closed by the hub's next 
   const done = { lane: 'done', closed_at: '2026-12-01T10:00:00.000Z' };
   const last = { id: 'S1', title: 'feat: slice', split: true, parent: 'a/A1', ...done };
   const one = boards({ one: {} })('one');
-  write(path.join(one.site, 'board.json'), { title: 'one', items: 'waves', tickets: { source: 'github' } });
+  write(path.join(one.site, 'board.json'), { title: 'one', items: 'waves', tickets: { source: 'github' }, auto_close: true });
   const wave = (name) => path.join(wavesDir(), name, 'wave.json');
   write(wave('a'), { repo: 'o/r', items: [{ id: 'A1', title: 'feat: whole', ticket: '#10', ticket_created: true, ...done }, last] });
   write(wave('b'), { repo: 'o/r', items: [{ id: 'S2', title: 'feat: other slice', split: true, parent: 'a/A1', ...done }] });

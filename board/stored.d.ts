@@ -233,6 +233,8 @@ export interface Item {
   remind_when?: string;
   last_reopened_at?: string;
   reopened_at?: string;
+  // When a split Parent last came back for the owner's Done, every task it split into done (task-ticket.mjs bringBack).
+  parts_done?: string;
   // How many times a landed card reopened, counting its first round, which names its next branch (lane-of.mjs countRework).
   reworks?: number;
   // The builder resume that restarted a reopened card's work, its words in the build's brief, until Done (rework.mjs).
