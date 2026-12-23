@@ -31,12 +31,12 @@ function bareWorktree(repo) {
   return tree;
 }
 
-test("a worktree gets its own copy of its checkout's node_modules, ignored by git, and removing it keeps the checkout's", (t) => {
+test("a worktree gets its own copy of its checkout's node_modules, ignored by git, and removing it keeps the checkout's", async (t) => {
   const repo = installedRepo();
   write(path.join(repo, 'pkgs', 'ws', 'index.js'), 'export default 2;\n');
   fs.symlinkSync(path.join('..', 'pkgs', 'ws'), path.join(repo, 'node_modules', 'ws'));
   onHome(t);
-  const made = makeWorktree('A1', { repo });
+  const made = await makeWorktree('A1', { repo });
   assert.ok(isOwnFolder(made.path));
   assert.ok(has(made.path, 'dep', 'index.js'));
   assert.equal(fs.readlinkSync(path.join(made.path, 'node_modules', 'ws')), path.join('..', 'pkgs', 'ws'), 'a link inside stays a link');
@@ -48,21 +48,21 @@ test("a worktree gets its own copy of its checkout's node_modules, ignored by gi
   assert.ok(has(repo, 'dep', 'index.js'));
 });
 
-test("a checkout whose node_modules is itself a link gives the worktree a folder, not the link", (t) => {
+test("a checkout whose node_modules is itself a link gives the worktree a folder, not the link", async (t) => {
   const repo = installedRepo();
   const kept = path.join(repo, '.git', 'modules-kept');
   fs.renameSync(path.join(repo, 'node_modules'), kept);
   fs.symlinkSync(kept, path.join(repo, 'node_modules'));
   onHome(t);
-  const made = makeWorktree('A1', { repo });
+  const made = await makeWorktree('A1', { repo });
   assert.ok(isOwnFolder(made.path));
   assert.ok(has(made.path, 'dep', 'index.js'));
 });
 
-test('a worktree of a checkout with no node_modules has none', (t) => {
+test('a worktree of a checkout with no node_modules has none', async (t) => {
   const repo = scratchRepo();
   onHome(t);
-  const made = makeWorktree('A1', { repo });
+  const made = await makeWorktree('A1', { repo });
   assert.equal(fs.existsSync(path.join(made.path, 'node_modules')), false);
 });
 
@@ -127,23 +127,23 @@ test('a copy stopped midway is made again, and what it left goes', async (t) => 
   assert.deepEqual(leftovers(tree), []);
 });
 
-test('a copy that fails leaves no worktree behind, and the next build makes it', (t) => {
+test('a copy that fails leaves no worktree behind, and the next build makes it', async (t) => {
   const repo = installedRepo();
   onHome(t);
   const file = path.join(repo, 'node_modules', 'dep', 'index.js');
   fs.chmodSync(file, 0);
-  assert.throws(() => makeWorktree('A1', { repo }), /could not copy node_modules/);
+  await assert.rejects(() => makeWorktree('A1', { repo }), /could not copy node_modules/);
   fs.chmodSync(file, 0o644);
-  assert.ok(has(makeWorktree('A1', { repo }).path, 'dep', 'index.js'));
+  assert.ok(has((await makeWorktree('A1', { repo })).path, 'dep', 'index.js'));
 });
 
-test('a re-attached worktree gets the copy in place of the old link', (t) => {
+test('a re-attached worktree gets the copy in place of the old link', async (t) => {
   const repo = installedRepo();
   onHome(t);
   const tree = bareWorktree(repo);
   fs.symlinkSync(path.join(fs.realpathSync(repo), 'node_modules'), path.join(tree, 'node_modules'));
   commit(tree, 'work.txt', 'kept\n');
-  const made = makeWorktree('A1', { repo, reattach: true });
+  const made = await makeWorktree('A1', { repo, reattach: true });
   assert.ok(made.reattached);
   assert.ok(isOwnFolder(made.path));
 });
@@ -159,7 +159,7 @@ test("a board's base worktree on the owner's folder has the copy, and following 
   assert.ok(isOwnFolder(base.path));
 });
 
-test("npm ci in a worktree leaves the checkout's packages in place", (t) => {
+test("npm ci in a worktree leaves the checkout's packages in place", async (t) => {
   const repo = scratchRepo();
   onHome(t);
   const npm = (cwd, ...args) => execFileSync('npm', [...args, '--offline', '--no-audit', '--no-fund'], { cwd, encoding: 'utf8', stdio: 'pipe' });
@@ -171,7 +171,7 @@ test("npm ci in a worktree leaves the checkout's packages in place", (t) => {
   write(path.join(repo, '.gitignore'), 'node_modules/\n');
   git(repo, 'add', '.gitignore', 'package.json', 'package-lock.json', 'vendor');
   git(repo, 'commit', '--quiet', '-m', 'app');
-  const made = makeWorktree('A1', { repo });
+  const made = await makeWorktree('A1', { repo });
   npm(made.path, 'ci');
   assert.ok(has(made.path, 'dep', 'index.js'));
   assert.ok(has(repo, 'dep', 'index.js'), "the checkout's packages are still there");

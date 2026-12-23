@@ -1,0 +1,193 @@
+// [Making a worktree never holds the board](../docs/adr/2026-12-22-1835-making-a-worktree-never-holds-the-board.md)
+// What the board does while a start copies the project's packages into the task's worktree: it answers, a second start
+// takes the first's build, and a start whose task or server stops meanwhile leaves nothing behind. Each test holds the
+// copy midway (node-modules-clone.mjs copies) and lets it go on, so nothing is timed.
+import { home } from '../shared/scratch-home.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { startBoard } from '../shared/start-board.mjs';
+import { copies } from './node-modules-clone.mjs';
+import { startBuilder, startTappedBuild } from './runs.mjs';
+import { inStartTurn } from './start-turn.mjs';
+import { boardWorktree, worktreesDir } from './worktree.mjs';
+
+process.env.KICKFLIP_HUB_PORT = '1';
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+
+// A local board, shop, whose repo has packages installed, with task B1 in staging.
+function shop() {
+  for (const name of fs.readdirSync(home)) fs.rmSync(path.join(home, name), { recursive: true, force: true });
+  const site = path.join(home, 'site');
+  const repo = path.join(home, 'repo');
+  write(path.join(repo, '.gitignore'), 'node_modules/\n');
+  git(repo, 'init', '--quiet', '-b', 'main');
+  git(repo, 'config', 'user.name', 'Test');
+  git(repo, 'config', 'user.email', 'test@example.com');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '--quiet', '-m', 'base');
+  write(path.join(repo, 'node_modules', 'dep', 'index.js'), 'export default 1;\n');
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], branch: 'main', local: true, owner: { repo } } } });
+  write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 't', github_login: 'Me' });
+  write(path.join(site, 'data', 'owner.json'), { items: [] });
+  write(path.join(site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'todo', phase: 'staging' }] });
+  const tree = path.join(worktreesDir(), 'shop', 'B1');
+  return {
+    site, repo, tree,
+    item: () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items[0],
+    lines: () => fs.readFileSync(path.join(site, 'data', 'threads', 't__B1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)),
+    left: () => ({ tree: fs.existsSync(tree), staging: fs.readdirSync(path.join(worktreesDir(), '.staging')), branches: git(repo, 'branch', '--format=%(refname:short)').split('\n'), listed: git(repo, 'worktree', 'list').split('\n').length, record: fs.existsSync(path.join(site, 'data', 'agents', 'B1.json')) }),
+  };
+}
+const NOTHING = { tree: false, staging: [], branches: ['main'], listed: 1, record: false };
+
+// Holds each copy as it starts. → a promise of the first one's cp process, stopped
+function holdCopy(t) {
+  return new Promise((resolve) => {
+    const hold = (cp) => { cp.kill('SIGSTOP'); t.after(() => cp.kill('SIGKILL')); resolve(cp); };
+    copies.on('copy', hold);
+    t.after(() => copies.off('copy', hold));
+  });
+}
+
+// The board server on shop b, its launches counted in runs.
+async function served(t, b) {
+  const runs = [];
+  const launch = async ({ log, cwd }) => {
+    write(log, `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' })}\n`);
+    runs.push(cwd);
+    return { pid: process.pid, sessionId: 's1', log };
+  };
+  const board = await startBoard(t, { site: b.site, launch });
+  await board.settled();
+  const send = (kind, body = {}) => fetch(`${board.base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, key: 't/B1', ...body }) });
+  return { ...board, runs, send };
+}
+
+test("the board answers while a start copies the project's packages, and the builder launches once they are there", async (t) => {
+  const b = shop();
+  // A grill that finished: with its record alone, a task In Progress would wait on the orchestrator as one nothing builds.
+  write(path.join(b.site, 'data', 'agents', 'B1.json'), { label: 'Grill', kind: 'grill', started: '2026-12-01T10:00:00.000Z', done: '2026-12-01T11:00:00.000Z' });
+  const board = await served(t, b);
+  const copying = holdCopy(t);
+  const tap = board.send('card-build');
+  const cp = await copying;
+  const { items } = await fetch(`${board.base}/api/board`).then((r) => r.json());
+  const { storedLane, builder, waits } = items.find((i) => i.id === 'B1');
+  assert.deepEqual([storedLane, Boolean(builder), waits.map((w) => w.kind)], ['progress', true, []], 'it reads starting');
+  assert.deepEqual([fs.existsSync(b.tree), board.runs.length], [false, 0], 'the worktree is still being made');
+  cp.kill('SIGCONT');
+  assert.equal((await tap).status, 200);
+  await board.settled();
+  assert.ok(fs.existsSync(path.join(b.tree, 'node_modules', 'dep', 'index.js')));
+  assert.deepEqual(board.runs.map((cwd) => fs.realpathSync(cwd)), [fs.realpathSync(b.tree)]);
+});
+
+test('a task closed while its worktree is made stays closed, with no builder and nothing left behind', async (t) => {
+  const b = shop();
+  const board = await served(t, b);
+  const copying = holdCopy(t);
+  const tap = board.send('card-build');
+  const cp = await copying;
+  assert.equal((await board.send('card-done')).status, 200);
+  cp.kill('SIGCONT');
+  await tap;
+  await board.settled();
+  assert.equal(b.item().lane, 'done');
+  assert.deepEqual([b.left(), board.runs], [NOTHING, []]);
+});
+
+test('a task blocked while its worktree is made goes back to Todo, ready and blocked, with no builder and nothing left behind', async (t) => {
+  const b = shop();
+  const board = await served(t, b);
+  const copying = holdCopy(t);
+  const tap = board.send('card-build');
+  const cp = await copying;
+  assert.equal((await board.send('card-hold', { hold: true })).status, 200);
+  cp.kill('SIGCONT');
+  await tap;
+  await board.settled();
+  const { lane, phase, held } = b.item();
+  assert.deepEqual([lane, phase, held], ['todo', 'ready', true]);
+  assert.match(b.lines().at(-1).text, /^Start held: .* was blocked by the owner while its worktree was being made$/);
+  assert.deepEqual([b.left(), board.runs], [NOTHING, []]);
+});
+
+test("a server stopped while a worktree is made, its copy stopped with it, leaves the task ready and nothing behind", async (t) => {
+  const b = shop();
+  const board = await served(t, b);
+  const copying = holdCopy(t);
+  const tap = board.send('card-build').catch(() => {});
+  const cp = await copying;
+  const closed = board.close();
+  // The hub's signal goes to the server's whole process group, so the copy gets it too.
+  cp.kill('SIGTERM');
+  cp.kill('SIGCONT');
+  await closed;
+  await tap;
+  assert.deepEqual([b.item().lane, b.item().phase], ['todo', 'ready']);
+  assert.match(b.lines().at(-1).text, /the board server was restarting/);
+  assert.deepEqual([b.left(), board.runs], [NOTHING, []]);
+});
+
+test("a rework's build, which starts while its task is still in Done, keeps its worktree", async () => {
+  const b = shop();
+  write(path.join(b.site, 'data', 'items.json'), { items: [{ id: 'B1', title: 'feat: big project', lane: 'done', closed_at: '2026-12-01T10:00:00.000Z', reworks: 1 }] });
+  const started = await startBuilder(b.site, 't/B1', { kind: 'build', dispatch: 'hub', worktree: (opts) => boardWorktree(b.site, 'B1', opts) });
+  assert.equal(started.worktree, b.tree);
+  assert.ok(fs.existsSync(b.tree));
+});
+
+test("two starts of one task at once make one worktree, which both name", async (t) => {
+  const b = shop();
+  let made = 0;
+  const count = () => { made++; };
+  copies.on('copy', count);
+  t.after(() => copies.off('copy', count));
+  const start = () => startTappedBuild(b.site, 't/B1', (opts) => boardWorktree(b.site, 'B1', opts));
+  const started = await Promise.all([start(), start()]);
+  assert.equal(made, 1);
+  assert.deepEqual(started.map((s) => 'worktree' in s && s.worktree), [b.tree, b.tree]);
+  assert.ok(fs.existsSync(path.join(b.tree, 'node_modules', 'dep', 'index.js')));
+  assert.equal(b.lines().filter((m) => m.line === 'worktree-remade').length, 0);
+});
+
+// A launched agent's TMPDIR is its own run folder (shared/run-dir.mjs), so a start's turn can't be in the temp folder.
+test('a start in a process with another TMPDIR sees this one under way and waits for it', async (t) => {
+  const b = shop();
+  const file = path.join(b.site, 'data', 'agents', 'B1.json');
+  const tmp = path.join(home, 'run-tmp');
+  fs.mkdirSync(tmp);
+  /** @type {(value?: unknown) => void} */
+  let release = () => {};
+  const held = new Promise((resolve) => { release = resolve; });
+  const mine = inStartTurn(file, () => held);
+  t.after(() => release());
+  const other = spawn(process.execPath, ['--input-type=module', '-e', `
+    const { inStartTurn, startingRecord } = await import(${JSON.stringify(new URL('./start-turn.mjs', import.meta.url).href)});
+    const { lockWaits } = await import(${JSON.stringify(new URL('../hub/locks.mjs', import.meta.url).href)});
+    const file = ${JSON.stringify(file)};
+    console.log(startingRecord(file) ? 'starting' : 'none');
+    lockWaits.once('wait', () => console.log('waiting'));
+    await inStartTurn(file, async () => console.log('ran'));
+  `], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => other.kill('SIGKILL'));
+  let out = '';
+  other.stdout.on('data', (chunk) => { out += chunk; });
+  const exited = once(other, 'exit');
+  const said = async (word) => {
+    while (!out.includes(word)) if (await Promise.race([once(other.stdout, 'data'), exited.then(() => 'exited')]) === 'exited') break;
+    return out;
+  };
+  assert.deepEqual((await said('waiting')).trim().split('\n'), ['starting', 'waiting'], 'it reads this start under way, and waits');
+  release();
+  await mine;
+  const [code] = await exited;
+  assert.deepEqual([code, out.trim().split('\n').at(-1)], [0, 'ran'], 'it runs once this start is done');
+  assert.equal(fs.existsSync(path.join(b.site, 'data', 'agents')), false, "neither start's turn is in the board's folders");
+});

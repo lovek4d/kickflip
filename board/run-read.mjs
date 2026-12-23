@@ -12,7 +12,7 @@ import { adapterOf, lastSteps, launchedAt, logsDir } from '../shared/run-log.mjs
 export const runNotesDir = (site) => path.join(site, 'data', 'run-notes');
 const STEPS = 200;
 
-// The run on card key that started at run, among its open and past records (runs.mjs keepPastRun):
+// The run on card key that started at run, among its open and past records (past-run.mjs):
 // {notes, activity, activityGone, subagents}, or null when no run of the card started then. notes is its notes log's markdown, else
 // null. activity is the latest steps of its log, oldest first (run-log.mjs lastSteps), and of the logs of the landers that fold into
 // its row (resumed-rows.mjs sectionOf), which keep no notes because this is their log; else null when it keeps no log of its

@@ -42,7 +42,7 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { editJSON, itemSources, readEvents, readJSON, replaceJSON } from './files.mjs';
+import { editJSON, itemSources, readEvents, readJSON } from './files.mjs';
 import { buildNow, dropQueued, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
@@ -61,6 +61,8 @@ import { CALL, handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
+import { inStartTurn, unlessEnded } from './start-turn.mjs';
+import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
@@ -978,10 +980,17 @@ const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', 
 // {file, alreadyOpen: its dispatched, lines: []} for a session's dispatch on a record the tap or pull opened.
 const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
 /** @param {any} site @param {string} key @param {any} flags */
-export async function startBuilder(site, key, { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, ownRecord = false, review = false }) {
+export async function startBuilder(site, key, flags) {
+  const { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main' } = flags;
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
   const asLine = optional(progress, (v) => progressLine(site, phase, v, '--progress'));
   const file = await builderFile(site, key, dir, agent);
+  const asked = new Date().toISOString();
+  return inStartTurn(file, () => startInTurn(site, key, { ...flags, agent, asLine, file, since: asked }));
+}
+// startBuilder's start, in its turn on the record at file (start-turn.mjs), asked for at since.
+/** @param {any} site @param {string} key @param {any} flags */
+async function startInTurn(site, key, { label, dir, agent, kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, ownRecord = false, review = false, asLine, file, since }) {
   const now = new Date().toISOString();
   const given = optional(kind, (v) => (/^[\w.-]{1,30}$/.test(v) ? v : fail('--kind takes a short word such as claude or codex')));
   // A legacy --kind opus or sonnet is kind claude with that model.
@@ -993,6 +1002,8 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const before = await readRecord(file);
   const tapOpen = (record) => ['tap', 'hub'].includes(record?.dispatched) && !record.done;
   if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
+  // The board's own start that waited its turn behind another of the task's takes that one's build as it stands.
+  if (build && ['hub', 'tap'].includes(dispatch) && before && !before.done && before.started >= since) return { file, kind: before.kind, model: before.model ?? null, reason: null, worktree: before.worktree?.path ?? null, lines: [] };
   const boardBuild = build && ownsBuild(agent) && site && !dir;
   if (boardBuild && !['hub', 'tap'].includes(dispatch) && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
   // ownRecord marks a grill, prototype or research beside the card's work (startBeside), whose own start keeps the mark.
@@ -1071,10 +1082,12 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
       const others = await builderFiles(path.dirname(path.dirname(file)), parseKey(key).id);
       const busy = (await Promise.all(others.filter((f) => f !== file).map((f) => readRecord(f)))).filter((r) => r?.worktree?.path && !r.done).map((r) => r.worktree.path);
       // A main build on a task one of whose builds already started re-attaches the worktree still holding its work.
-      ({ remade, reattached, ...wt } = await make({ busy, reattach: agent === 'main' && Boolean(before?.started) }));
+      const making = () => make({ busy, reattach: agent === 'main' && Boolean(before?.started) });
+      ({ remade, reattached, ...wt } = await (site && !dir ? unlessEnded(site, key, marking, making) : making()));
     } else wt = kept;
   } catch (e) {
-    if (marking) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase']);
+    // A task closed or moved while its worktree was made stays where that put it.
+    if (marking && !e.moved) await restore(site, key, was, ['lane', 'lane_at', 'closed_at', 'reopened_at', 'phase', 'todo_phase']);
     throw e;
   }
   await keepPastRun(file, before);
@@ -1099,21 +1112,6 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     file, kind: k ?? null, model: claude ?? null, reason: pick?.reason ?? null, worktree: wt?.path ?? null,
     lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved, ...newsReply],
   };
-}
-
-// docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
-// A start over a finished main or lander record keeps that run beside it as agents/<id>@past-<started ms>.json, so the
-// thread still folds its lines into a section and keeps its Builder message
-// (docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md). The copy leaves out its calls, worktree and
-// hand-back, which belong to the open record.
-async function keepPastRun(file, before) {
-  const [id, agent] = path.basename(file, '.json').split('@');
-  if (!before?.started || !before.done || !file.endsWith('.json') || (agent && agent !== LANDER_AGENT)) return;
-  const { label, kind, model, started, done, session, summary, notes } = before;
-  const past = path.join(path.dirname(file), `${id}@past-${Date.parse(started)}.json`);
-  // recordSession archived this run before the next launch stamped its session on the record.
-  if (existsSync(past)) return;
-  await replaceJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}) });
 }
 
 // The owner's Build tap, in the board server: it refuses what a build's builder start refuses, in the owner's words,
@@ -1147,8 +1145,9 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
       return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
     } catch (e) {
       // A hold that began since tapRefusals read the gate.
-      if (e.hold && !leftTodo((await loadItem(site, key)).item)) return await leaveReady(site, key, e.message);
-      if (held) await restore(site, key, held);
+      const todo = !leftTodo((await loadItem(site, key)).item);
+      if (e.hold && todo) return await leaveReady(site, key, e.message);
+      if (held && todo) await restore(site, key, held);
       throw e;
     }
   } catch (e) {
@@ -1754,7 +1753,7 @@ export async function verifiedFinish(site, key) {
   return { waits: (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id) };
 }
 
-// A card's live records: its past runs' (keepPastRun) are read by the thread alone.
+// A card's live records: its past runs' (past-run.mjs) are read by the thread alone.
 export async function builderFiles(fileDir, id) {
   const dir = path.join(fileDir, 'agents');
   return (await fs.readdir(dir).catch(() => []))

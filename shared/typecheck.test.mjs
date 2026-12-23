@@ -178,7 +178,6 @@ const CEILINGS = {
   'board/ui.test.mjs': 17,
   'board/view.test.mjs': 548,
   'board/wait-next.test.mjs': 1,
-  'board/worktree-staging.test.mjs': 2,
   'board/worktree.mjs': 6,
   'board/write-notify.test.mjs': 1,
   'hooks-plugin/hooks/ask-gate.test.mjs': 2,

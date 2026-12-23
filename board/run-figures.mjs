@@ -113,7 +113,7 @@ export async function fillInRuns(site, { starts = processStarts, home } = {}) {
       /** @type {RunRecord | null} */
       const record = await readJSON(path.join(dir, name), null).catch(() => null);
       if (!record?.started) continue;
-      // A past run's record (runs.mjs keepPastRun) is read for what its run was; the live record keeps the list.
+      // A past run's record (past-run.mjs) is read for what its run was; the live record keeps the list.
       const main = path.join(dir, `${id}.json`);
       const file = agent?.startsWith('past-') && names.includes(`${id}.json`) ? main : path.join(dir, name);
       ids.add(id);

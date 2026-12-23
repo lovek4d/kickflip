@@ -14,6 +14,7 @@ import { transcriptMovedAt } from './transcript.mjs';
 import { landable } from './landable.mjs';
 import { queuedPlanners, readLanders } from './run-files.mjs';
 import { alive as runAlive, launchState } from './runs.mjs';
+import { startingRecord } from './start-turn.mjs';
 import { BoardError } from './checks.mjs';
 import { archivedRefs, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { readActedOn, readDelivered, readWorking } from './marks.mjs';
@@ -114,7 +115,8 @@ async function latestReply(site) {
   return last ? new Date(last).toISOString() : null;
 }
 
-// The item files the board reads, each with its builder records.
+// The item files the board reads, each with its builder records, and for a build being started the record it is about to
+// write (start-turn.mjs startingRecord).
 export async function liveFiles(site) {
   return (await Promise.all((await itemSources(site)).map(async (s) => {
     const itemFile = await readJSON(s.file, null);
@@ -122,7 +124,14 @@ export async function liveFiles(site) {
     // A Done card's builders are finished, so the board's build reads only the other cards' records, and none of an
     // archived card, which the item file no longer holds.
     const open = new Set(itemFile.items.filter((it) => it.lane !== 'done').map((it) => it.id));
-    return { slug: s.slug, dir: s.dir, itemFile, agents: await readAgents(path.join(s.dir, 'agents'), open) };
+    const dir = path.join(s.dir, 'agents');
+    const agents = await readAgents(dir, open);
+    for (const { id } of itemFile.items.filter((it) => it.lane === 'progress')) {
+      const main = agents[id]?.main;
+      const starting = (!main?.started || main.done) && startingRecord(path.join(dir, `${id}.json`));
+      if (starting) agents[id] = { ...agents[id], main: starting };
+    }
+    return { slug: s.slug, dir: s.dir, itemFile, agents };
   }))).filter(Boolean);
 }
 

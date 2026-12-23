@@ -1,6 +1,7 @@
-// git run in a folder, for the board and the hub: git() holding the event loop while it runs, gitAsync() not.
+// git run in a folder, for the board and the hub: git() holding the event loop while it runs, gitApart() and gitAsync()
+// not.
 import os from 'node:os';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -8,17 +9,24 @@ const execFileAsync = promisify(execFile);
 // held.
 const maxBuffer = 256 * 1024 * 1024;
 
-export const git = (cwd, ...args) => run(cwd, args, {});
+// core.commentChar=';' keeps a message line starting with # (an older "#N: ..." subject, or a ref wrapped to a line's
+// start): git's default cleanup strips such lines when it rewrites a message.
+const argsIn = (cwd, args) => ['-C', cwd, '-c', 'core.commentChar=;', ...args];
+const answerOf = (r) => ({ ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.error?.message || r.stderr || '').trim().split('\n')[0] || killedWords(r) });
+export const git = (cwd, ...args) => answerOf(spawnSync('git', argsIn(cwd, args), { encoding: 'utf8', maxBuffer }));
 // git in its own process group, so a signal to its caller's group passes it by: the hub's SIGTERM to a board server's
 // group, stopping it for new code, never cuts off the worktree a start is making
-// (docs/adr/2026-12-11-1925-a-stopping-board-server-starts-nothing-and-holds-a-start-it-cut-off.md).
-export const gitApart = (cwd, ...args) => run(cwd, args, { detached: true });
-function run(cwd, args, options) {
-  // core.commentChar=';' keeps a message line starting with # (an older "#N: ..." subject, or a ref wrapped to a line's
-  // start): git's default cleanup strips such lines when it rewrites a message.
-  const r = spawnSync('git', ['-C', cwd, '-c', 'core.commentChar=;', ...args], { encoding: 'utf8', maxBuffer, ...options });
-  return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.error?.message || r.stderr || '').trim().split('\n')[0] || killedWords(r) };
-}
+// (docs/adr/2026-12-11-1925-a-stopping-board-server-starts-nothing-and-holds-a-start-it-cut-off.md). It holds no event
+// loop. → a promise of git()'s answer
+export const gitApart = (cwd, ...args) => new Promise((resolve) => {
+  const child = spawn('git', argsIn(cwd, args), { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (text) => { stdout += text; });
+  child.stderr.setEncoding('utf8').on('data', (text) => { stderr += text; });
+  child.once('error', (error) => resolve(answerOf({ status: null, error })));
+  child.once('close', (status, signal) => resolve(answerOf({ status, signal, stdout, stderr })));
+});
 // A git killed by a signal writes nothing: its error is the signal, as node saw it, or as a shell's exit code over 128
 // gives it.
 const killedWords = ({ signal, status }) => {

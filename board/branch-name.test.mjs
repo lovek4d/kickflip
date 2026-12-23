@@ -46,14 +46,14 @@ test('no board at the site keeps the card id as the branch', (t) => {
   assert.equal(branchName(undefined, 'A1'), 'A1');
 });
 
-test('a worktree refuses a branch whose prefix is a branch, and one that is a prefix of a branch, naming it', (t) => {
+test('a worktree refuses a branch whose prefix is a branch, and one that is a prefix of a branch, naming it', async (t) => {
   const repo = scratchRepo();
   onHome(t);
   git(repo, 'branch', 'me/board');
-  assert.throws(() => makeWorktree('A1', { repo, branch: 'me/board/a1' }), /branch me\/board already exists .* can't make me\/board\/a1/);
+  await assert.rejects(() => makeWorktree('A1', { repo, branch: 'me/board/a1' }), /branch me\/board already exists .* can't make me\/board\/a1/);
   git(repo, 'branch', '-D', 'me/board');
   git(repo, 'branch', 'me/board/a1');
-  assert.throws(() => makeWorktree('A2', { repo, branch: 'me/board' }), /branch me\/board\/a1 already exists .* can't make me\/board/);
+  await assert.rejects(() => makeWorktree('A2', { repo, branch: 'me/board' }), /branch me\/board\/a1 already exists .* can't make me\/board/);
   git(repo, 'branch', '-D', 'me/board/a1');
-  assert.equal(makeWorktree('A1', { repo, branch: 'me/board/a1' }).branch, 'me/board/a1');
+  assert.equal((await makeWorktree('A1', { repo, branch: 'me/board/a1' })).branch, 'me/board/a1');
 });

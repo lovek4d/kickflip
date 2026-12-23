@@ -13,6 +13,7 @@ import { ticketSlug } from '../tickets/tickets.mjs';
 import { boardAt, readJSON, readManifest, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { followFolder } from '../hub/base-worktree.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { storedPath } from '../bin/install.mjs';
 import { cloneNodeModules } from './node-modules-clone.mjs';
@@ -33,44 +34,71 @@ const fail = (msg) => { throw new BoardError(msg); };
 // and reattached is the line saying so, else null.
 // The worktree is built under staging and moved to its path whole (buildAside), so the path holds nothing or all of it
 // (docs/adr/2026-11-28-0359-a-worktree-is-built-aside-and-moved-into-place-whole.md).
-export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, lands = { branch: base }, busy = [], branch = id, reattach = false } = {}) {
+// Nothing here holds the event loop, so the board answers while it is made. The worktrees of one repo are made one at a
+// time (inTurn). undo, on one not reattached, takes the worktree back for a start that ended meanwhile
+// (start-turn.mjs unlessEnded).
+export async function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, lands = { branch: base }, busy = [], branch = id, reattach = false } = {}) {
   const root = path.resolve(repo);
-  if (!git(root, 'rev-parse', '--git-dir').ok) fail(`--repo ${root} is not a git repo`);
-  if (!git(root, 'check-ref-format', '--branch', branch).ok) fail(`--worktree: "${branch}" can't be a branch name`);
-  if (!git(root, 'check-ref-format', '--branch', base).ok) fail('--worktree: invalid base branch');
+  if (!(await git(root, 'rev-parse', '--git-dir')).ok) fail(`--repo ${root} is not a git repo`);
+  if (!(await git(root, 'check-ref-format', '--branch', branch)).ok) fail(`--worktree: "${branch}" can't be a branch name`);
+  if (!(await git(root, 'check-ref-format', '--branch', base)).ok) fail('--worktree: invalid base branch');
   const ref = startRef({ base, remote, lands });
   // The shared clone is fetched only when a board picks it; offline, the last fetched tip still serves.
-  if (remote) git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`);
-  if (!git(root, 'rev-parse', '--verify', '--quiet', ref).ok) fail(`--worktree: ${root} has no ${base} branch`);
+  if (remote) await git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`);
+  if (!(await git(root, 'rev-parse', '--verify', '--quiet', ref)).ok) fail(`--worktree: ${root} has no ${base} branch`);
   const dir = worktreePath(site, id);
-  clearCutOffBuilds();
-  const left = fs.existsSync(dir) ? removeLeftover(root, dir, [id, branch], { ref, base, busy, reattach }) : null;
-  if (left?.reattached) { cloneNodeModules(dir); return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached }; }
-  const remade = left?.remade ?? null;
-  remakeLeftoverBranch(root, branch, ref);
-  refuseNesting(root, branch);
-  const aside = buildAside({ id, repo: root, branch, ref });
-  fs.mkdirSync(path.dirname(dir), { recursive: true });
-  const moved = git(root, 'worktree', 'move', path.join(aside, id), dir);
-  if (!moved.ok) { clearBuild(aside); fail(`--worktree: git worktree move failed: ${moved.err}`); }
-  fs.rmSync(aside, { recursive: true, force: true });
-  return { path: storedPath(dir), branch, repo: storedPath(root), remade, reattached: null };
+  return inTurn(root, async () => {
+    await clearCutOffBuilds();
+    const left = fs.existsSync(dir) ? await removeLeftover(root, dir, [id, branch], { ref, base, busy, reattach }) : null;
+    if (left?.reattached) {
+      await cloneNodeModules(dir);
+      return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached };
+    }
+    await remakeLeftoverBranch(root, branch, ref);
+    await refuseNesting(root, branch);
+    const made = await buildInto(dir, { id, repo: root, branch, ref });
+    return { ...made, remade: left?.remade ?? null, reattached: null };
+  });
 }
+
+// Runs fn while no other worktree of root's repo is made: one start's prune, branch and config steps would meet
+// another's midway. The lock is in the repo's .git, so every folder of the repo finds the same one. A waiter outlasts a
+// copy of a big project's packages on a disk that can't clone.
+async function inTurn(root, fn) {
+  const { out } = await git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  return withFileLock(path.join(out, 'kickflip-worktrees'), fn, { timeout: 600_000, heartbeat: true });
+}
+
+// Builds card's worktree aside and moves it to dir whole. → {path, branch, repo, undo}
+async function buildInto(dir, card) {
+  const aside = await buildAside(card);
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const moved = await git(card.repo, 'worktree', 'move', path.join(aside, card.id), dir);
+  if (!moved.ok) { await clearBuild(aside); fail(`--worktree: git worktree move failed: ${moved.err}`); }
+  await remove(aside);
+  const undo = () => inTurn(card.repo, async () => {
+    const gone = await git(card.repo, 'worktree', 'remove', '--force', dir);
+    if (!gone.ok) fail(`--worktree: could not remove ${dir}: ${gone.err}`);
+    if (!card.reuse) await git(card.repo, 'branch', '--quiet', '-D', card.branch);
+  });
+  return { path: storedPath(dir), branch: card.branch, repo: storedPath(card.repo), undo };
+}
+const remove = (at) => fs.promises.rm(at, { recursive: true, force: true });
 
 // A branch an earlier build left with its worktree gone: git worktree prune drops the entries of worktrees whose folder
 // is gone, then a branch with no commits past ref and no worktree is deleted, for the build to make it again
 // (docs/adr/2026-12-08-0700-a-build-remakes-a-leftover-branch-whose-worktree-is-gone.md). A branch still checked out in
 // a worktree, or holding commits, refuses, naming its path or its commits.
-function remakeLeftoverBranch(root, branch, ref) {
-  git(root, 'worktree', 'prune');
+async function remakeLeftoverBranch(root, branch, ref) {
+  await git(root, 'worktree', 'prune');
   const made = `refs/heads/${branch}`;
-  if (!git(root, 'rev-parse', '--verify', '--quiet', made).ok) return;
-  const entry = git(root, 'worktree', 'list', '--porcelain').out.split('\n\n').find((e) => e.split('\n').includes(`branch ${made}`));
+  if (!(await git(root, 'rev-parse', '--verify', '--quiet', made)).ok) return;
+  const entry = (await git(root, 'worktree', 'list', '--porcelain')).out.split('\n\n').find((e) => e.split('\n').includes(`branch ${made}`));
   const at = entry?.split('\n')[0].slice('worktree '.length);
   if (at) fail(`--worktree: branch ${branch} already exists in ${root}, checked out at ${at}; remove that worktree first`);
-  const commits = Number(git(root, 'rev-list', '--count', `${ref}..${made}`).out);
+  const commits = Number((await git(root, 'rev-list', '--count', `${ref}..${made}`)).out);
   if (commits) fail(`--worktree: branch ${branch} already exists in ${root} and holds ${count(commits, 'commit')} beyond ${ref.replace(/^refs\/(heads|remotes)\//, '')}; land or remove it first`);
-  const deleted = git(root, 'branch', '--quiet', '-D', branch);
+  const deleted = await git(root, 'branch', '--quiet', '-D', branch);
   if (!deleted.ok) fail(`--worktree: could not delete the leftover branch ${branch}: ${deleted.err}`);
 }
 
@@ -83,29 +111,30 @@ const readCard = (aside) => { try { return JSON.parse(fs.readFileSync(path.join(
 const lives = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // Builds card's worktree under staging: a detached checkout of its ref, then its branch, made only once the checkout is
-// whole. A step that fails clears the build and refuses. → the build's staging folder
-function buildAside(card) {
+// whole; with reuse, the branch it already has. A step that fails clears the build and refuses. → the build's staging
+// folder
+async function buildAside(card) {
   const aside = path.join(stagingDir(), randomUUID());
   fs.mkdirSync(aside, { recursive: true });
   fs.writeFileSync(path.join(aside, 'card.json'), JSON.stringify({ ...card, pid: process.pid }));
   const tree = path.join(aside, card.id);
   for (const [step, cwd, ...args] of [
     ['worktree add', card.repo, 'worktree', 'add', '--quiet', '--detach', tree, card.ref],
-    ['switch', tree, 'switch', '--quiet', '-c', card.branch, card.ref],
+    ['switch', tree, 'switch', '--quiet', ...(card.reuse ? [card.branch] : [...(card.track ? ['--track'] : []), '-c', card.branch, card.ref])],
   ]) {
-    const r = git(cwd, ...args);
+    const r = await git(cwd, ...args);
     if (r.ok) continue;
-    clearBuild(aside);
+    await clearBuild(aside);
     fail(`--worktree: git ${step} failed: ${r.err}`);
   }
-  try { cloneNodeModules(tree); } catch (e) { clearBuild(aside); fail(`--worktree: ${e.message}`); }
+  try { await cloneNodeModules(tree); } catch (e) { await clearBuild(aside); fail(`--worktree: ${e.message}`); }
   registerMergeDrivers(tree);
   return aside;
 }
 
 // Clears what builds cut off by a kill left under staging: each whose pid no longer runs, and one with no card.json
 // (cut off between its folder and its file) once an hour old. A build still running elsewhere keeps its folder.
-function clearCutOffBuilds() {
+async function clearCutOffBuilds() {
   let names = [];
   try { names = fs.readdirSync(stagingDir()); } catch { return; }
   for (const name of names) {
@@ -114,31 +143,31 @@ function clearCutOffBuilds() {
     // A folder another build cleared since the listing is gone, so its age reads 0.
     const age = Date.now() - (fs.statSync(aside, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
     if (card ? lives(card.pid) : age < STAGING_NAMELESS) continue;
-    clearBuild(aside);
+    await clearBuild(aside);
   }
 }
 
 // Removes the build at aside unjudged: its worktree (-f -f takes one a kill left locked "initializing"), git's entry for
-// it, and the branch it made when the tree is on it and it holds no commits past its ref.
-function clearBuild(aside) {
+// it, and the branch it made, not one it reused, when the tree is on it and it holds no commits past its ref.
+async function clearBuild(aside) {
   const card = readCard(aside);
-  if (!card) { fs.rmSync(aside, { recursive: true, force: true }); return; }
+  if (!card) return remove(aside);
   const tree = path.join(aside, card.id);
   const made = `refs/heads/${card.branch}`;
-  const onBranch = git(tree, 'symbolic-ref', '--quiet', 'HEAD').out === made;
-  git(card.repo, 'worktree', 'remove', '-f', '-f', tree);
-  fs.rmSync(aside, { recursive: true, force: true });
-  git(card.repo, 'worktree', 'prune');
-  if (onBranch && git(card.repo, 'rev-list', '--count', `${card.ref}..${made}`).out === '0') git(card.repo, 'branch', '--quiet', '-D', card.branch);
+  const onBranch = (await git(tree, 'symbolic-ref', '--quiet', 'HEAD')).out === made;
+  await git(card.repo, 'worktree', 'remove', '-f', '-f', tree);
+  await remove(aside);
+  await git(card.repo, 'worktree', 'prune');
+  if (onBranch && !card.reuse && (await git(card.repo, 'rev-list', '--count', `${card.ref}..${made}`)).out === '0') await git(card.repo, 'branch', '--quiet', '-D', card.branch);
 }
 
 // Git can't hold both a/b and a/b/c as branches: a branch that is a prefix of name, or that name is a prefix of, refuses.
-function refuseNesting(root, name) {
+async function refuseNesting(root, name) {
   const parts = name.split('/');
-  const prefixes = parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/'));
-  const taken = prefixes.find((p) => git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${p}`).ok);
-  if (taken) fail(`--worktree: branch ${taken} already exists in ${root}, so git can't make ${name}; rename or delete ${taken}`);
-  const under = git(root, 'for-each-ref', '--count=1', '--format=%(refname:short)', `refs/heads/${name}/`).out;
+  for (const taken of parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/'))) {
+    if ((await git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${taken}`)).ok) fail(`--worktree: branch ${taken} already exists in ${root}, so git can't make ${name}; rename or delete ${taken}`);
+  }
+  const under = (await git(root, 'for-each-ref', '--count=1', '--format=%(refname:short)', `refs/heads/${name}/`)).out;
   if (under) fail(`--worktree: branch ${under} already exists in ${root}, so git can't make ${name}; rename or delete ${under}`);
 }
 
@@ -148,25 +177,25 @@ function refuseNesting(root, name) {
 // unless reattach keeps one holding work for the task's next build
 // (docs/adr/2026-12-08-0129-a-tasks-next-build-re-attaches-its-worktree-that-holds-work.md).
 // → {remade: the line saying so} or {reattached: the line saying so, branch}
-function removeLeftover(root, dir, branches, { ref, base, busy, reattach }) {
+async function removeLeftover(root, dir, branches, { ref, base, busy, reattach }) {
   const refuse = (why) => fail(`--worktree: ${dir} ${why}; land or remove it first`);
   if (busy.includes(storedPath(dir))) refuse('already exists and another open builder record uses it');
   const real = fs.realpathSync(dir);
-  const id = git(root, 'worktree', 'list', '--porcelain').out.split('\n\n').flatMap((entry) => {
+  const id = (await git(root, 'worktree', 'list', '--porcelain')).out.split('\n\n').flatMap((entry) => {
     const lines = entry.split('\n');
     const at = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length);
     try { return fs.realpathSync(at) === real ? branches.filter((b) => lines.includes(`branch refs/heads/${b}`)) : []; } catch { return []; }
   })[0];
   if (!id) refuse('already exists');
-  const commits = Number(git(root, 'rev-list', '--count', `${ref}..refs/heads/${id}`).out);
-  const changed = git(dir, 'status', '--porcelain').out.split('\n').filter(Boolean).length;
+  const commits = Number((await git(root, 'rev-list', '--count', `${ref}..refs/heads/${id}`)).out);
+  const changed = (await git(dir, 'status', '--porcelain')).out.split('\n').filter(Boolean).length;
   const work = workWords(commits, changed, `beyond ${base}`);
   if (work && reattach) return { reattached: `Re-attached the worktree ${storedPath(dir)} on ${id}: it holds ${work}.`, branch: id };
   if (work) refuse(`holds ${work}`);
   // --force takes the ignored files with it; status has shown nothing else is there.
-  const removed = git(root, 'worktree', 'remove', '--force', dir);
+  const removed = await git(root, 'worktree', 'remove', '--force', dir);
   if (!removed.ok) fail(`--worktree: could not remove the leftover ${dir}: ${removed.err}`);
-  const deleted = git(root, 'branch', '--quiet', '-D', id);
+  const deleted = await git(root, 'branch', '--quiet', '-D', id);
   if (!deleted.ok) fail(`--worktree: could not delete the leftover branch ${id}: ${deleted.err}`);
   return { remade: `Remade the leftover worktree ${storedPath(dir)} from ${base}: it held no commits or changes.` };
 }
@@ -294,25 +323,25 @@ export const helperWorktree = (site, id, name, { repo, base, busy }) => makeWork
 // the builder resolved and committed only cleans up. A conflict is left for the builder, naming its files. A merge
 // commit follows the commit standard, naming the card's ref.
 // → {lines}
-export function mergeHelper(card, helper, ref) {
+export async function mergeHelper(card, helper, ref) {
   const lines = [];
-  if (git(card.path, 'merge-base', '--is-ancestor', helper.branch, 'HEAD').ok) lines.push(`${helper.branch} is already merged`);
+  if ((await git(card.path, 'merge-base', '--is-ancestor', helper.branch, 'HEAD')).ok) lines.push(`${helper.branch} is already merged`);
   else {
-    const merged = git(card.path, 'merge', '--no-edit', '-m', `chore: merge the ${helper.branch} helper branch\n\nRefs: ${ref}`, helper.branch);
+    const merged = await git(card.path, 'merge', '--no-edit', '-m', `chore: merge the ${helper.branch} helper branch\n\nRefs: ${ref}`, helper.branch);
     if (!merged.ok) {
-      const files = git(card.path, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
+      const files = (await git(card.path, 'diff', '--name-only', '--diff-filter=U')).out.split('\n').filter(Boolean);
       fail(files.length
         ? `merging ${helper.branch} conflicts in ${files.join(', ')}: resolve them, commit, and run agent merge again`
         : `could not merge ${helper.branch}: ${merged.err}`);
     }
-    lines.push(`merged ${helper.branch} into ${git(card.path, 'rev-parse', '--abbrev-ref', 'HEAD').out}`);
+    lines.push(`merged ${helper.branch} into ${(await git(card.path, 'rev-parse', '--abbrev-ref', 'HEAD')).out}`);
   }
   if (fs.existsSync(helper.path)) {
-    const removed = git(card.path, 'worktree', 'remove', helper.path);
+    const removed = await git(card.path, 'worktree', 'remove', helper.path);
     if (!removed.ok) fail(`merged, but could not remove ${helper.path}: ${removed.err}`);
     lines.push(`worktree removed: ${helper.path}`);
   }
-  const deleted = git(card.path, 'branch', '--quiet', '-d', helper.branch);
+  const deleted = await git(card.path, 'branch', '--quiet', '-d', helper.branch);
   if (deleted.ok) lines.push(`branch deleted: ${helper.branch}`);
   return { lines };
 }
@@ -321,19 +350,18 @@ export function mergeHelper(card, helper, ref) {
 // The worktree of card id for its open PR's branch, fetched from origin, for a rebase run on a PR no build of the board
 // made (a PR linked by hand). The local branch is made from origin's, or checked out as it is when it already exists.
 // → as makeWorktree
-export function prWorktree(site, id, branch) {
+export async function prWorktree(site, id, branch) {
   const { repo } = builderRepo(site);
   const root = path.resolve(repo);
-  if (!git(root, 'check-ref-format', '--branch', branch).ok) fail(`"${branch}" can't be a branch name`);
+  if (!(await git(root, 'check-ref-format', '--branch', branch)).ok) fail(`"${branch}" can't be a branch name`);
   const ref = `refs/remotes/origin/${branch}`;
-  const fetched = git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${ref}`);
+  const fetched = await git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${ref}`);
   if (!fetched.ok) fail(`could not fetch ${branch} from origin: ${fetched.err}`);
   const dir = worktreePath(site, id);
-  if (fs.existsSync(dir)) fail(`${storedPath(dir)} already exists; land or remove it first`);
-  fs.mkdirSync(path.dirname(dir), { recursive: true });
-  const exists = git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok;
-  const r = exists ? git(root, 'worktree', 'add', '--quiet', dir, branch) : git(root, 'worktree', 'add', '--quiet', '--track', '-b', branch, dir, ref);
-  if (!r.ok) fail(`git worktree add failed: ${r.err}`);
-  try { cloneNodeModules(dir); } catch (e) { git(root, 'worktree', 'remove', '--force', dir); fail(e.message); }
-  return { path: storedPath(dir), branch, repo: storedPath(root), remade: null };
+  return inTurn(root, async () => {
+    await clearCutOffBuilds();
+    if (fs.existsSync(dir)) fail(`${storedPath(dir)} already exists; land or remove it first`);
+    const reuse = (await git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).ok;
+    return { ...await buildInto(dir, { id, repo: root, branch, ref, reuse, track: true }), remade: null, reattached: null };
+  });
 }

@@ -792,7 +792,7 @@ function planningOf(kind, events, agents, askedAt) {
 }
 // The prototype requests the board raises to the session are prototype-waits.mjs's.
 
-// An item's agents, oldest first, from its records by agent name. A past run's record (runs.mjs keepPastRun, named
+// An item's agents, oldest first, from its records by agent name. A past run's record (past-run.mjs, named
 // past-<ms>) is no agent of the card; only the thread, which folds its lines, asks for it with withPast.
 function agentsOf(records = {}, withPast = false) {
   return Object.entries(records).filter(([name, r]) => r && typeof r === 'object' && (withPast || !name.startsWith('past-'))).map(([name, r]) => ({

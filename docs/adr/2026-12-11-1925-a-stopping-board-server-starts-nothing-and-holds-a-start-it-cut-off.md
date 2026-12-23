@@ -15,7 +15,7 @@ server also pulled another task three seconds after its SIGTERM, while `close()`
   leaves the task ready through `leaveReady`, "Start held: the board server was restarting".
 - A start that fails while the server is stopping is held the same way, not refused: the failure is the stop's, and
   the next server's pull takes the task with no `builder pick`. A real fault refuses on that next start.
-- The worktree's git runs in its own process group (`git.mjs gitApart`, `spawnSync` with `detached`), so the hub's
+- The worktree's git runs in its own process group (`git.mjs gitApart`, `detached`), so the hub's
   group signal no longer reaches it. Other git calls stay in their caller's group, so stopping a land still stops its
   git.
 
