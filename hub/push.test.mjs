@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import * as push from './push.mjs';
+import { lockWaits } from './locks.mjs';
 import { fakeDevice } from './fake-device.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -169,6 +171,93 @@ test('every push reaches every subscribed device, now or from the queue, whateve
   assert.equal((await flushQueue()).ok, true);
   assert.equal(titles(device).at(-1), 'A3 waits on Merge');
   assert.equal(titles(mac).at(-1), 'A3 waits on Merge');
+});
+
+const lockDir = () => `${pushFile('queue.json')}.lock`;
+const queuedTitles = () => read(pushFile('queue.json')).items.map((i) => i.title);
+const queueOne = (title, tag) => deliver({ title, url: '/orch/', tag }, { kind: 'bell', at: NOON });
+// A lock as the shared file lock leaves it (locks.mjs): a folder holding its holder's file.
+const heldBy = (pid) => { fs.mkdirSync(lockDir(), { recursive: true }); fs.writeFileSync(path.join(lockDir(), `${pid}-test`), ''); };
+
+// [A lock names its holder, so only a dead holder's lock is taken over](../docs/adr/2026-12-22-1405-a-lock-names-its-holder-so-only-a-dead-holders-is-taken-over.md)
+test('two pushes queued at once while the queue is locked both wait, and both stay', async (t) => {
+  down = true;
+  heldBy(process.pid);
+  let waits = 0;
+  const release = () => { if (++waits === 2) fs.rmSync(lockDir(), { recursive: true }); };
+  lockWaits.on('wait', release);
+  t.after(() => lockWaits.off('wait', release));
+  await Promise.all([queueOne('One', 't-1'), queueOne('Two', 't-2')]);
+  assert.ok(waits >= 2, `${waits} waits`);
+  assert.deepEqual(queuedTitles().sort(), ['One', 'Two']);
+});
+
+test("a lock a gone process left, or the empty folder of the queue's old lock, is taken over at once", async () => {
+  down = true;
+  heldBy(spawnSync(process.execPath, ['-e', '']).pid);
+  await queueOne('After a dead holder', 't-1');
+  fs.mkdirSync(lockDir());
+  await queueOne('After an old lock', 't-2');
+  assert.deepEqual(queuedTitles(), ['After a dead holder', 'After an old lock']);
+  assert.equal(fs.existsSync(lockDir()), false);
+});
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a queue that can't be read is left as it was by every save, and counts as empty only to show", async () => {
+  down = true;
+  await queueOne('Kept', 't-1');
+  const file = pushFile('queue.json');
+  const before = fs.readFileSync(file, 'utf8');
+  fs.chmodSync(file, 0o000);
+  const error = { code: 'EACCES' };
+  await assert.rejects(queueOne('Another', 't-2'), error);
+  await assert.rejects(flushQueue(), error);
+  await assert.rejects(push.withdraw(['t-1'], 'orch', { home, fetch }), error);
+  await assert.rejects(push.setNotifications(false, home), error);
+  assert.equal(push.queueStatus(NOON, home).count, 0);
+  fs.chmodSync(file, 0o600);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test("a queue that doesn't parse has its bytes kept beside it, is logged once, and starts over empty", async (t) => {
+  const said = t.mock.method(console, 'error', () => {});
+  const file = pushFile('queue.json');
+  fs.writeFileSync(file, '{"items": [');
+  assert.equal(push.queueStatus(NOON, home).count, 0);
+  assert.equal(await flushQueue(), null);
+  assert.deepEqual(await push.withdraw(['t-1'], 'orch', { home, fetch }), { dropped: [], closed: ['t-1'] });
+  down = true;
+  await queueOne('After', 't-2');
+  assert.deepEqual(queuedTitles(), ['After']);
+  const kept = fs.readdirSync(path.dirname(file)).filter((name) => name.startsWith('queue.json.bad-'));
+  assert.deepEqual(kept.map((name) => fs.readFileSync(path.join(path.dirname(file), name), 'utf8')), ['{"items": [']);
+  assert.equal(said.mock.callCount(), 1);
+});
+
+test("turning notifications off works over a queue that doesn't parse", async (t) => {
+  t.mock.method(console, 'error', () => {});
+  fs.writeFileSync(pushFile('queue.json'), '{');
+  assert.equal((await push.setNotifications(false, home)).dropped, 0);
+});
+
+test("a push that went is reported sent even when its queued copy can't be dropped", async (t) => {
+  down = true;
+  await queueOne('Older', 't-1');
+  down = false;
+  fs.chmodSync(pushFile('queue.json'), 0o000);
+  const said = t.mock.method(console, 'error', () => {});
+  assert.equal((await queueOne('Newer', 't-1')).sent.length, 1);
+  assert.match(said.mock.calls[0].arguments.join(' '), /t-1.*EACCES/);
+  fs.chmodSync(pushFile('queue.json'), 0o600);
+  assert.deepEqual(queuedTitles(), ['Older']);
+});
+
+test('a flush that cannot put back the pushes no device took says which are lost', async () => {
+  down = true;
+  await queueOne('Lost one', 't-1');
+  await queueOne('Lost two', 't-2');
+  const unreadable = (url, init) => { fs.chmodSync(pushFile('queue.json'), 0o000); return fetch(url, init); };
+  await assert.rejects(push.flushQueue({ home, fetch: unreadable }), /2 queued pushes no device took are lost \(Lost one; Lost two\).*EACCES/s);
 });
 
 // docs/adr/2026-12-16-0600-a-push-is-cut-only-to-the-push-services-limit.md

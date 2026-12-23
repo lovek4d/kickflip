@@ -293,10 +293,7 @@ const KNOWN = {
   'board/snapshot.mjs withArchived': 'archived tasks read beside their wave files to build a Done page, read only',
   'board/snapshot.mjs readSnapshot': "archived tasks' questions read beside owner.json's to build a Done page, read only",
   'board/task-times.mjs tasksBySource': 'archived tasks read beside their wave files for the figures, read only',
-  'bin/doctor.mjs doctorReport': "doctor's report rows",
-  'hub/push.mjs deliver': 'the push queue',
-  'hub/push.mjs flushQueue': 'the push queue',
-};
+  'bin/doctor.mjs doctorReport': "doctor's report rows",};
 // The shipped modules: test files, and the test-only modules package.json leaves out of the package, are skipped.
 function sources() {
   const testOnly = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).files.filter((f) => f.startsWith('!') && !f.includes('*')).map((f) => f.slice(1));

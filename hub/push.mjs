@@ -17,6 +17,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { validate, settingsOf, flushAt, notifications } from './schedule.mjs';
+import { withFileLock } from './locks.mjs';
+import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 
 const pushFile = (home, name) => path.join(home, '.claude', 'kickflip', 'push', name);
@@ -297,40 +299,38 @@ export async function saveSettings(input, home = os.homedir()) {
 // Turns push notifications on or off for every device; off drops the queue. → {notifications, dropped}
 export async function setNotifications(on, home = os.homedir()) {
   const { notifications: saved } = await saveSettings({ notifications: { on } }, home);
-  const dropped = saved.on ? 0 : await withQueueLock(home, () => {
+  const dropped = saved.on ? 0 : await withQueueLock(home, (save) => {
     const { items } = readQueue(home);
-    if (items.length) writePrivate(queueFile(home), { items: [] });
+    if (items.length) save([]);
     return items.length;
   });
   return { notifications: saved, dropped };
 }
 
+// The queue is empty when there is no such file, or when it doesn't parse, its bytes then kept beside it (keep-bad.mjs).
+// Any other failed read throws, so no save is made from it
+// ([A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)).
 function readQueue(home) {
-  try {
-    const q = JSON.parse(fs.readFileSync(queueFile(home), 'utf8'));
-    return { items: Array.isArray(q.items) ? q.items : [] };
-  } catch { return { items: [] }; }
+  let text;
+  try { text = fs.readFileSync(queueFile(home), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { items: [] }; throw e; }
+  let q;
+  try { q = JSON.parse(text); } catch { keepBadBytes(queueFile(home), text); return { items: [] }; }
+  return { items: Array.isArray(q.items) ? q.items : [] };
 }
 
-// The CLI and the hub both write queue.json.
-async function withQueueLock(home, fn) {
-  const lock = queueFile(home) + '.lock';
-  fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > 30_000) { fs.rmdirSync(lock); continue; } } catch {}
-      if (Date.now() > deadline) throw new Error('push queue is locked; try again');
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch {} }
+// The CLI and the hub both write queue.json, under its file lock. fn is given save(items), which writes the queue unless
+// the lock has been taken over.
+function withQueueLock(home, fn) {
+  const file = queueFile(home);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  return withFileLock(file, (checkHeld) => fn((items) => { checkHeld(); writePrivate(file, { items }); }));
 }
 
 // { settings, count, nextFlushAt } for the settings page and the CLI. nextFlushAt is null when nothing is queued.
 export function queueStatus(now = new Date(), home = os.homedir()) {
-  const { items } = readQueue(home);
+  let items = [];
+  // A queue that can't be read shows as empty: this only counts it.
+  try { ({ items } = readQueue(home)); } catch {}
   return { settings: readSettings(home), count: items.length, nextFlushAt: items.length ? flushAt(now) : null };
 }
 
@@ -358,17 +358,17 @@ export async function deliver(message, { kind, unseen = false, at = new Date(), 
   if (unseen && await seenOnHub(msg.url, fetch)) return { seen: true };
   const results = await sendTo(readSubs(home), msg, undefined, { home, fetch });
   if (delivered(results)) {
-    if (msg.tag) await withQueueLock(home, () => writePrivate(queueFile(home), { items: readQueue(home).items.filter((i) => i.tag !== msg.tag) }));
+    // The push went, so a queue that can't be saved is logged rather than thrown, which would have it sent again.
+    if (msg.tag) await withQueueLock(home, (save) => save(readQueue(home).items.filter((i) => i.tag !== msg.tag)))
+      .catch((e) => console.error(`${new Date().toISOString()} push ${msg.tag} went, but an older one queued under its tag may go too: ${e.message}`));
     return { sent: results };
   }
   const item = { id: crypto.randomUUID(), ...msg, kind, queuedAt: at.toISOString() };
-  const queued = await withQueueLock(home, () => {
-    const q = readQueue(home);
-    const kept = item.tag ? q.items.filter((i) => i.tag !== item.tag) : q.items;
-    const replaced = kept.length < q.items.length;
-    q.items = [...kept, item];
-    writePrivate(queueFile(home), q);
-    return { replaced };
+  const queued = await withQueueLock(home, (save) => {
+    const { items } = readQueue(home);
+    const kept = item.tag ? items.filter((i) => i.tag !== item.tag) : items;
+    save([...kept, item]);
+    return { replaced: kept.length < items.length };
   });
   const status = queueStatus(at, home);
   return { queued: { ...queued, count: status.count, nextFlushAt: status.nextFlushAt } };
@@ -382,10 +382,10 @@ export async function deliver(message, { kind, unseen = false, at = new Date(), 
 export async function withdraw(tags, route, { home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const wanted = new Set(tags);
   const matches = (item) => wanted.has(item.tag) && typeof item.url === 'string' && item.url.startsWith(`/${route}/`);
-  const dropped = !readQueue(home).items.some(matches) ? [] : await withQueueLock(home, () => {
+  const dropped = !readQueue(home).items.some(matches) ? [] : await withQueueLock(home, (save) => {
     const { items } = readQueue(home);
     const gone = items.filter(matches);
-    if (gone.length) writePrivate(queueFile(home), { items: items.filter((item) => !matches(item)) });
+    if (gone.length) save(items.filter((item) => !matches(item)));
     return [...new Set(gone.map((item) => item.tag))];
   });
   const sent = tags.filter((tag) => !dropped.includes(tag));
@@ -400,9 +400,9 @@ let flushing = null;
 // notifications that went: the pushes behind one no device took go back to the queue unless a newer one has their tag.
 export function flushQueue({ home = os.homedir(), fetch = globalThis.fetch } = {}) {
   flushing ||= (async () => {
-    const items = await withQueueLock(home, () => {
+    const items = await withQueueLock(home, (save) => {
       const q = readQueue(home);
-      if (q.items.length) writePrivate(queueFile(home), { items: [] });
+      if (q.items.length) save([]);
       return q.items;
     });
     if (!items.length) return null;
@@ -415,11 +415,13 @@ export function flushQueue({ home = os.homedir(), fetch = globalThis.fetch } = {
       results.push(...r);
       (delivered(r) ? sent : failed).push(m);
     }
-    if (failed.length) await withQueueLock(home, () => {
+    const unsent = items.filter((i) => failed.some((f) => f.members.includes(i.id)));
+    if (unsent.length) await withQueueLock(home, (save) => {
       const q = readQueue(home);
       const newer = new Set(q.items.map((i) => i.tag).filter(Boolean));
-      const back = items.filter((i) => failed.some((f) => f.members.includes(i.id)) && !(i.tag && newer.has(i.tag)));
-      writePrivate(queueFile(home), { items: [...back, ...q.items] });
+      save([...unsent.filter((i) => !(i.tag && newer.has(i.tag))), ...q.items]);
+    }).catch((e) => {
+      throw new Error(`${unsent.length} queued push${unsent.length === 1 ? '' : 'es'} no device took ${unsent.length === 1 ? 'is' : 'are'} lost (${unsent.map((i) => i.title).join('; ')}): ${e.message}`, { cause: e });
     });
     return { count: items.length, sent: sent.length, ok: !failed.length, results };
   })().finally(() => { flushing = null; });
