@@ -98,6 +98,27 @@ test('assigned only pulls the owner\'s issues, only-new skips those before the m
   assert.deepEqual(linear.items(), [], 'a board on Linear pulls no GitHub issues');
 });
 
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("with the Done archive unreadable a pull files nothing and says why; the next pull files only what no task names", async () => {
+  writeIssues(home, 'o/r', [issue(32), issue(31)]);
+  const board = fileBoard('pull-unread', { pull_issues: 'all' }, [], { archive: [{ key: 'pull-unread/T-1', item: { id: 'T-1', title: 'feat: archived', ticket: '#31', lane: 'done' } }] });
+  const archive = path.join(board.dir, 'data/done-archive.json');
+  const self = listBoards(board.manifest)[0];
+  const why = /done-archive\.json can't be read, so the issues tasks already name aren't known: EACCES/;
+  fs.chmodSync(archive, 0o000);
+  try {
+    const { failed } = await board.poll();
+    assert.equal(failed.length, 1);
+    assert.match(failed[0], /^pull-unread: could not pull in issues \(/);
+    assert.match(failed[0], why);
+    assert.deepEqual(board.items(), []);
+    assert.deepEqual(board.events(), []);
+    await assert.rejects(issueBacklog(self, 'all'), why);
+  } finally { fs.chmodSync(archive, 0o644); }
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual(board.items().map((i) => i.id), ['GH-32']);
+});
+
 test('an issue gone from the open list closes its unstarted task Done, notes a started one once, and leaves the rest', async () => {
   const board = fileBoard('gone', {}, [
     { id: 'T-1', title: 'feat: unstarted', ticket: '#61', lane: 'todo', phase: 'ready' },

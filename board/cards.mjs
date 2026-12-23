@@ -51,6 +51,7 @@ import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady } fr
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, resolveAnswered } from './questions.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { nextTaskId } from './next-task-id.mjs';
+import { namedTickets } from './named-tickets.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
 // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md):
@@ -1684,20 +1685,6 @@ export const setItem = (site, key, changes, options) => (changes.ticket !== unde
   ? ticketWrite(site, () => changeItem(site, key, changes, options)) : changeItem(site, key, changes, options));
 export const addItem = (site, key, details, options) => ticketWrite(site, () => fileItem(site, key, details, options));
 
-// docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
-// The tickets a task on the board names, in any lane, its Done archive included: each stored ticket and #n for a
-// GH-<n> id. → a Set
-export async function namedTickets(site) {
-  const named = new Set();
-  const add = (item) => {
-    if (item?.ticket) named.add(String(item.ticket));
-    const n = /^GH-([1-9]\d*)$/.exec(String(item?.id ?? ''))?.[1];
-    if (n) named.add(`#${n}`);
-  };
-  for (const entry of await itemSources(site)) for (const item of (await readJSON(entry.file, {})).items || []) add(item);
-  for (const entry of await readArchive(site)) add(entry.item);
-  return named;
-}
 // The hub's issue pull (tickets/issue-pull.mjs): under the tickets lock, so an issue the board is creating at ready is named
 // by its task before it is read, files each entry pick(named) returns, [{id, ticket, title, url, notes}], as a backlog
 // task <id> in item file slug, its ticket linked. → {filed: [{key, entry}], failed: [message]}

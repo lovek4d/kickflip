@@ -7,7 +7,8 @@
 // (docs/adr/2026-11-28-0330-a-linear-board-pulls-in-open-issues-of-its-project.md).
 import { fetchPRs, ISSUES_LISTED, openIssueNumbers } from '../hub/pr-report.mjs';
 import { appendEvent, listBoards } from '../hub/boards.mjs';
-import { appendStatus, fileIssues, issueClosedUpstream, namedTickets } from '../board/cards.mjs';
+import { appendStatus, fileIssues, issueClosedUpstream } from '../board/cards.mjs';
+import { namedTickets } from '../board/named-tickets.mjs';
 import { cardIdOf, ticketIn } from './tickets.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { placeTask } from './ticket-phase.mjs';
@@ -119,7 +120,7 @@ async function openIssues(board, listed, login) {
 }
 
 // issues: openIssues'; mode: off | assigned | all; since: an ISO time, or null; named: the tickets tasks name
-// (board/cards.mjs namedTickets). → the issues to file, oldest first: each no task names, created after since, and with
+// (board/named-tickets.mjs). → the issues to file, oldest first: each no task names, created after since, and with
 // assigned, assigned to the owner.
 export function issuesToPull(issues, { mode, since, named }) {
   if (mode === 'off') return [];
@@ -137,10 +138,14 @@ export async function pullIssues(board, listed, login, failed) {
   let open;
   try { open = await openIssues(board, listed, login); } catch (e) { failed.push(`${board.route}: could not read the open issues (${e.message})`); return []; }
   if (!open) return [];
-  const { filed, failed: refused } = await fileIssues(board.dir, board.files[0].slug, (named) => issuesToPull(open.issues, { mode: board.pullIssues, since: board.pullSince, named }).map((issue) => {
+  const pick = (named) => issuesToPull(open.issues, { mode: board.pullIssues, since: board.pullSince, named }).map((issue) => {
     const opened = [issue.author && `by ${issue.author}`, issue.createdAt && `on ${issue.createdAt.slice(0, 10)}`].filter(Boolean).join(' ');
     return { id: cardIdOf(issue.ticket), ticket: issue.ticket, title: issue.title, url: issue.url, place: issue.place, notes: `Pulled in from ${SOURCE_WORDS[source]} issue ${issue.ticket}${opened ? `, opened ${opened}` : ''}: ${issue.url}` };
-  }));
+  });
+  // It throws when a task file can't be read: this board's pull files nothing, and the next poll tries again.
+  let pulled;
+  try { pulled = await fileIssues(board.dir, board.files[0].slug, pick); } catch (e) { failed.push(`${board.route}: could not pull in issues (${e.message})`); return []; }
+  const { filed, failed: refused } = pulled;
   for (const why of refused) failed.push(`${board.route}: ${why}`);
   for (const { key, entry } of filed) {
     try {
