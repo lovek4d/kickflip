@@ -126,6 +126,8 @@ function scratch(dir) {
   return tree;
 }
 const quiet = { say: () => {}, restart: () => null, boards: () => [], clone: os.tmpdir() };
+// A land's option that tells onWait of its wait for a test turn.
+const onTestWait = (onWait) => ({ task: { testWait: { onWait } } });
 
 test('a land runs its rebase and tests without the lock, so another card lands meanwhile', async (t) => {
   const dir = home(t);
@@ -178,7 +180,7 @@ test('a queued land rebases when its test turn starts and tests once, after the 
   const secondRuns = [];
   let waiting;
   const waited = new Promise((resolve) => { waiting = resolve; });
-  const secondLand = landInTurn(second, { ...quiet, onTestWait: waiting, runTests: (cwd) => { secondRuns.push(cwd); seenOnSecond.push(fs.existsSync(path.join(cwd, 'b.txt'))); return { ok: true, pass: 1 }; } });
+  const secondLand = landInTurn(second, { ...quiet, ...onTestWait(waiting), runTests: (cwd) => { secondRuns.push(cwd); seenOnSecond.push(fs.existsSync(path.join(cwd, 'b.txt'))); return { ok: true, pass: 1 }; } });
   assert.equal(await waited, 'A1');
   assert.deepEqual(secondRuns, []);
   release();
@@ -205,7 +207,7 @@ test('main moving while a land waits for its turn costs no test run: it rebases 
   const seen = [];
   await landInTurn(tree, {
     ...quiet,
-    onTestWait: () => { commit(tree.repo, 'c.txt', 'c\n', 'moved'); check.release(); },
+    ...onTestWait(() => { commit(tree.repo, 'c.txt', 'c\n', 'moved'); check.release(); }),
     runTests: (cwd) => { seen.push(fs.existsSync(path.join(cwd, 'c.txt'))); return { ok: true, pass: 1 }; },
   });
   await check.done;
@@ -233,7 +235,7 @@ test('a land that conflicts once its turn starts refuses, naming the files, and 
   await check.started;
   await assert.rejects(landInTurn(tree, {
     ...quiet,
-    onTestWait: () => { commit(tree.repo, 'b.txt', 'main\n', 'moved'); check.release(); },
+    ...onTestWait(() => { commit(tree.repo, 'b.txt', 'main\n', 'moved'); check.release(); }),
     runTests: () => assert.fail('a conflict runs no tests'),
   }), /rebasing A1 onto main conflicts in b\.txt; resolve it in .* and land again/);
   await check.done;
@@ -245,7 +247,7 @@ test('a hand-back that asks during a land starts only once main has moved, and t
   let check;
   await landInTurn(tree, {
     ...quiet,
-    onTestWait: () => assert.fail('the land has its turn'),
+    ...onTestWait(() => assert.fail('the land has its turn')),
     runTests: async () => {
       await new Promise((waiting) => { check = testTurn('#2', () => git(tree.repo, 'show', 'main:b.txt'), { onWait: waiting, check: true }); });
       return { ok: true, pass: 1 };
@@ -257,7 +259,7 @@ test('a hand-back that asks during a land starts only once main has moved, and t
 test('a land with nothing to test takes no turn: it lands while another run holds the only one', async (t) => {
   const tree = scratch(home(t));
   let runs = 0;
-  const opts = { ...quiet, runTests: () => { runs++; return { ok: true, pass: 1 }; }, onTestWait: () => assert.fail('it waits for no turn') };
+  const opts = { ...quiet, runTests: () => { runs++; return { ok: true, pass: 1 }; }, ...onTestWait(() => assert.fail('it waits for no turn')) };
   await landInTurn(tree, { ...opts, hold: true });
   const check = turnHeld('#9', { check: true });
   await check.started;

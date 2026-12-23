@@ -8,7 +8,7 @@ import { editJSON, itemSources, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
 import { runningLand } from './land-marker.mjs';
 import { isBuild, waitsToLand } from './land-records.mjs';
-import { dropLand, endTimes, endTry, endWait, moveLand, readLand, startTry, startWait } from './land-state.mjs';
+import { dropLand, endTimes, endTry, endWait, moveLand, readLand, startTry, startWait, WAITING } from './land-state.mjs';
 import { resumeOf } from './resumed-rows.mjs';
 import { builderFiles, landingLine, readRecord } from './runs.mjs';
 import { unpushedOf } from './unpushed.mjs';
@@ -37,24 +37,43 @@ export async function landLost(site, key) {
   return land.state === 'landing' && land.run.pid === process.pid ? null : 'stopped';
 }
 
+// [One test gate decides whether a build may move on](../docs/adr/2026-12-23-0152-one-test-gate-decides-whether-a-build-may-move-on.md)
+// Why the card no longer wants the push of its build that starts now, in landLost's words, read each time it is asked. A
+// push holds no landing land, so it goes by the land that waited as it started; a rebase or CI fix run's push has none,
+// and is lost only once its card closes.
+/** @param {string} site @param {string} key @returns {Promise<() => Promise<string | null>>} */
+export async function pushLost(site, key) {
+  const read = async () => (await loadItem(site, key)).item;
+  const began = await read();
+  const waited = WAITING.includes(readLand(began)?.state);
+  return async () => {
+    const item = await read();
+    if (item.lane === 'done') return began.lane === 'done' ? null : 'closed';
+    if (!waited) return null;
+    const land = readLand(item);
+    if (!land) return 'sent back';
+    return WAITING.includes(land.state) ? null : 'stopped';
+  };
+}
+
 // [A land keeps each of its test tries](../docs/adr/2026-12-20-1910-a-land-keeps-each-of-its-test-tries.md)
 // [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
-// What land.mjs landInTurn tells of one land's waits, its test runs and its commit on the base branch, and over what
+// What the test gate (test-gate.mjs) tells of one land's waits and test runs, and landInTurn of its commit, and over what
 // finish.mjs says it ended as (LAND_ENDS), kept on the card's land. A card closed or handed back under its land has no
 // landing land to keep them.
 // [A land and its retests are resume points of the build's run](../docs/adr/2026-12-22-0510-a-land-and-its-retests-are-resume-points-of-the-builds-run.md):
 // each test run after the land's first writes its line, a resume point with the stored try's why and the tasks whose
-// lands are among commits, the base branch's new ones.
+// lands are among gained, the base branch's new commits.
 export function landTries(site, key) {
   const kept = (change) => changeLand(site, key, (item) => { if (readLand(item)?.state === 'landing') change(item); });
   let retest = false;
   return {
-    start: async (moved, commits) => {
+    start: async ({ moved, gained }) => {
       let tried = null;
       await kept((item) => { startTry(item, moved); tried = item.land.tries.at(-1); });
       if (retest && tried) {
         const { why, base } = tried;
-        const resume = { from: 'retest', notes_from: null, why, ...(base ? { base } : {}), landed: await landedIn(site, commits) };
+        const resume = { from: 'retest', notes_from: null, why, ...(base ? { base } : {}), landed: await landedIn(site, gained) };
         await landingLine(site, key, resumeOf(resume).why, resume);
       }
       retest = true;

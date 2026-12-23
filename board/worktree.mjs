@@ -205,7 +205,7 @@ const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 // committed. → "2 commits beyond main and 1 changed file", or '' when it holds none.
 const workWords = (commits, changed, words) => [...(commits ? [`${count(commits, 'commit')} ${words}`] : []), ...(changed ? [count(changed, 'changed file')] : [])].join(' and ');
 
-// refs/kickflip/tested/<branch> keeps the commit whose whole set of tests passed last (land.mjs markTested, testedAsIs). It lives here, beside the worktree it was tested in, since removeClosedWorktree deletes it with its
+// refs/kickflip/tested/<branch> keeps the commit whose whole set of tests passed last (test-gate.mjs markTested, testedAsIs). It lives here, beside the worktree it was tested in, since removeClosedWorktree deletes it with its
 // branch ([The worktree module splits into git, lifecycle, test runs, land queue and land](../docs/adr/2026-12-10-1911-the-worktree-module-splits-into-git-lifecycle-test-runs-land-queue-and-land.md)).
 export const testedRef = (branch) => `refs/kickflip/tested/${branch}`;
 

@@ -1,6 +1,6 @@
 # A launch pass saves each launch as it makes it
 
-Status: accepted, 2026-12-22 (lovek4d/kickflip#1879). Amends [every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md).
+Status: accepted, 2026-12-22 (lovek4d/kickflip#1879). Amends [every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md). Amended by [one test gate decides whether a build may move on](2026-12-23-0152-one-test-gate-decides-whether-a-build-may-move-on.md): a pull request's push asks its task again too.
 
 ## Context
 

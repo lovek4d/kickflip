@@ -128,8 +128,9 @@ export const HUB_LINES = {
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
   'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => say('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
   // [A launch pass saves each launch as it makes it](../docs/adr/2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md):
-  // a land that ended because its task no longer had it, for why (land-moves.mjs landLost).
-  'land-cancelled': { tone: 'orange', mark: HELD, text: ({ why }) => `Not landed: the task was ${why} while its build landed`, longest: { why: 'sent back' } },
+  // a land, or with push a pull request's push, that ended because its task no longer wanted it, for why (land-moves.mjs
+  // landLost, pushLost).
+  'land-cancelled': { tone: 'orange', mark: HELD, text: ({ why, push }) => (push ? `Not pushed: the task was ${why} while its build was tested` : `Not landed: the task was ${why} while its build landed`), longest: { why: 'sent back', push: true } },
   // [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md): on
   // the task covering main's failing test files, as another land goes on past them: info, never a fault, since that
   // task is already main's fix.
