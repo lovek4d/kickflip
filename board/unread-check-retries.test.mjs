@@ -63,6 +63,32 @@ test("an Auto check whose read of the items failed once launches what was due at
   assert.equal(b.launched.length, 1);
 });
 
+test("a new ask whose filing met a file that couldn't be read is filed at the next minute's check, once", async (t) => {
+  const b = await board(t, []);
+  write(b.data('events.jsonl'), { id: 'e1', ts: '2026-12-01T10:00:00.000Z', kind: 'ask', data: { text: 'Fix the thing' } });
+  const filed = () => read(b.data('items.json')).items.filter((i) => i.from_ask === 'e1').length;
+  await b.change([]);
+  assert.equal(filed(), 0);
+  await b.minute();
+  assert.equal(filed(), 1);
+  await b.minute();
+  assert.equal(filed(), 1);
+});
+
+test("read marks and drafts a failed read stopped are brought up to date at the next minute's check", async (t) => {
+  const task = (id) => ({ id, title: `feat: ${id}`, lane: 'todo' });
+  const b = await board(t, [task('G1')]);
+  const marked = () => Object.keys(read(b.data('read.json')).cards).map((key) => key.split('/')[1]);
+  const [key] = Object.keys(read(b.data('read.json')).cards);
+  write(b.data('drafts.json'), { drafts: { [`item:${key}`]: { text: 'half a reply', files: [], at: '2026-12-01T10:00:00.000Z' } } });
+  await b.change([task('G2')]);
+  assert.deepEqual(marked(), ['G1']);
+  assert.equal(Object.keys(read(b.data('drafts.json')).drafts).length, 1);
+  await b.minute();
+  assert.deepEqual(marked(), ['G2']);
+  assert.deepEqual(read(b.data('drafts.json')).drafts, {});
+});
+
 test("a Done archive a failed read stopped moves what is due at the next minute's check", async (t) => {
   const done = (i) => ({ id: `D${i}`, title: `feat: ${i}`, lane: 'done', closed_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString() });
   const kept = Array.from({ length: 100 }, (_, i) => done(i + 1));

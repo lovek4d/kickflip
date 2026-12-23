@@ -9,6 +9,7 @@ The minute's check runs the Auto check only when it has a reason to, such as a l
 ## Decision
 
 - **`boardPass` remembers that a failed read stopped its last run** (`stopped()`, told by `isFailedRead`). Any other failure is logged and not tried again, as before.
-- **The minute's check runs each stopped check again** that nothing else brings back: the Auto check, Lane settle and the Done archive. The other board checks run every minute anyway.
+- **The minute's check runs each stopped check again** that nothing else brings back: the Auto check, and the checks only a board change and the server's start run (`changeChecks`: ask filing, Lane settle, the Done archive, read marks and draft pruning; the last of these and ask filing since lovek4d/kickflip#1930). The other board checks run every minute anyway.
+- **Ask filing reads the whole board** to find an unfiled ask, so a file that can't be read never counts as nothing to file. Its run at the server's start files without asking, and stays that way until one gets through.
 
 A file that stays unreadable makes these checks fail, and log, once a minute until it reads.

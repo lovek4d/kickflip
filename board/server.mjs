@@ -911,7 +911,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       // board half-migrated.
       ready.then(() => {
         broadcast(`event: change\ndata: ${JSON.stringify({ at: now().toISOString() })}\n\n`);
-        for (const pass of [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts, checkActions, checkWaits, checkAuto]) track(pass());
+        for (const pass of [...changeChecks, checkActions, checkWaits, checkAuto]) track(pass());
         sent();
       });
     }, Math.max(0, Math.min(changeQuiet, changeFirst + CHANGE_MAX - at))));
@@ -1681,28 +1681,26 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-09-2000-old-asks-migrate-into-cards-and-the-ask-only-records-retire.md
   // Each ask with no card, one another board or the hub wrote, or one from before every ask was a card, is filed as its
   // T-<n> card (asks.mjs fileAsks): as the server starts, and after a board change that leaves one unfiled.
-  async function fileNewAsks({ starting = false } = {}) {
-    try {
-      if (!starting && !(await sharedBoard()).unfiled.length) return;
-      for (const key of await fileAsks(here)) console.log(`filed ask task ${key}`);
-    } catch (err) { console.error('Ask filing failed:', err.message); }
-  }
+  let starting = true;
+  const fileNewAsks = boardPass('Ask filing', async () => {
+    if (!starting && !(await wholeBoard()).unfiled.length) return;
+    for (const key of await fileAsks(here)) console.log(`filed ask task ${key}`);
+    starting = false;
+  });
   // docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md
   // Each card new to the board is read up to now, and a card gone from it loses its mark (cards.mjs markRead), as the
   // server starts and after each board change.
-  async function markNewCards() {
-    try { await markRead(here, (await wholeBoard()).items.map((i) => i.key)); } catch (err) { console.error('Read marks failed:', err.message); }
-  }
+  const markNewCards = boardPass('Read marks', async () => markRead(here, (await wholeBoard()).items.map((i) => i.key)));
   // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a reply's draft goes with its card and a question's with
   // its question once resolved, after each board change.
-  async function dropGoneDrafts() {
-    try {
-      const board = await wholeBoard();
-      const cards = new Set(board.items.map((i) => i.key));
-      const open = new Set(board.owner.filter((q) => q.state !== 'resolved').map((q) => q.id));
-      await pruneDrafts(here, (id) => (id.startsWith('item:') ? cards.has(id.slice('item:'.length)) : !id.startsWith('q:') || open.has(id.slice('q:'.length))));
-    } catch (err) { console.error('Drafts failed:', err.message); }
-  }
+  const dropGoneDrafts = boardPass('Drafts', async () => {
+    const board = await wholeBoard();
+    const cards = new Set(board.items.map((i) => i.key));
+    const open = new Set(board.owner.filter((q) => q.state !== 'resolved').map((q) => q.id));
+    await pruneDrafts(here, (id) => (id.startsWith('item:') ? cards.has(id.slice('item:'.length)) : !id.startsWith('q:') || open.has(id.slice('q:'.length))));
+  });
+  // The checks only a board change and the server's start run, so the minute's check brings back one a failed read stopped.
+  const changeChecks = [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts];
 
   // The server holds its port before any startup side effect: a process that loses the port to another one on the
   // same board rejects here having written and launched nothing
@@ -1721,7 +1719,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
   await runMigrations('board', { site: here });
   if (!(await copy())) await relaunch(async () => (await wholeBoard()).items, { boot: true });
-  await fileNewAsks({ starting: true });
+  await fileNewAsks();
   await settleLanes();
   await checkArchive();
   await markNewCards();
@@ -1752,8 +1750,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
     track(checkPickUps());
     track(checkSchedules());
-    // The checks only a change brings otherwise, stopped by a file they couldn't read.
-    for (const check of [settleLanes, checkArchive]) if (check.stopped()) track(check());
+    for (const check of changeChecks) if (check.stopped()) track(check());
     // A pause standing, or a usage pause or Pause board or hub starting, runs the pause pass (checkPauses).
     const gate = readUsageGate({ dir: here });
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
