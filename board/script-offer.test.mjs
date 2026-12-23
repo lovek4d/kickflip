@@ -123,7 +123,7 @@ test('Decline marks the script declined, never runs it, and a new offer replaces
 
 // docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
 // The time limit is a trigger the test pulls once the script has said start, so sh never races a timer.
-test('the run itself times out, and the orchestrator hears the Run, its result and a decline', async () => {
+test('the run itself times out, and the orchestrator hears its result and a decline, never the Run', async () => {
   const log = path.join(home, 'timeout.log');
   const r = await runScript({ body: 'echo start\nsleep 5\necho never\n', cwd: home, log, cutoff: ({ heard }) => heard(/^start\n/) });
   assert.equal(r.timedOut, true);
@@ -131,9 +131,10 @@ test('the run itself times out, and the orchestrator hears the Run, its result a
   assert.equal(r.output, 'start\n');
 
   const line = (kind, data) => JSON.stringify({ id: 'e1', ts: '2026-11-14T12:00:00Z', kind, data: { key: 't/A1', ...data } });
-  for (const kind of ['script-run', 'script-result', 'script-decline']) assert.equal(recordOnly(line(kind, { id: 's1' })), false, kind);
+  // The Run itself wakes nobody: its result does.
+  assert.equal(recordOnly(line('script-run', { id: 's1' })), true);
+  for (const kind of ['script-result', 'script-decline']) assert.equal(recordOnly(line(kind, { id: 's1' })), false, kind);
   const dir = world('lines').site;
-  assert.match(await plainLine(dir, line('script-run', { id: 's1' })), /script-result event follows/);
   assert.match(await plainLine(dir, line('script-result', { id: 's1', exit: 2, output: 'a\nb\nboom' })), /script .*exit 2.*boom/);
   assert.match(await plainLine(dir, line('script-decline', { id: 's1' })), /declined/);
 });

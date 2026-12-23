@@ -7,45 +7,53 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { buildBoard, orchestratorWaits, waitsStep, wakesNow } from './domain.mjs';
+import { buildBoard, orchestratorWaits, waitsStep } from './domain.mjs';
 
 const base = Date.parse('2026-11-05T10:00:00Z');
 const at = (min) => new Date(base + min * 60000);
 const iso = (min) => at(min).toISOString();
 const wait = (o = {}) => ({ key: 'w/A1', ref: 'A1', title: 'One', kind: 'checking', since: iso(0), owed: iso(0), picked: null, next: 'Land it', ...o });
-const woken = (step) => step.opened.filter(wakesNow).map((w) => w.kind);
+const kinds = (list) => list.map((w) => w.kind);
 
 test('a checking or land-fix wait in the board\'s hands wakes nobody, and one owed wakes', () => {
   for (const kind of ['checking', 'land-fix']) {
     const step = waitsStep([], [wait({ kind, owed: null })], at(0));
-    assert.deepEqual([step.added, woken(step), step.opened.map((w) => w.kind)], [[], [], [kind]], kind);
+    assert.deepEqual([kinds(step.waking), kinds(step.quiet)], [[], [kind]], kind);
   }
-  for (const kind of ['calls', 'staging', 'reply', 'limbo']) {
+  for (const kind of ['calls', 'staging', 'reply', 'unplanned']) {
     const step = waitsStep([], [wait({ kind })], at(0));
-    assert.deepEqual([step.added, woken(step)], [['w/A1'], [kind]], kind);
+    assert.deepEqual([kinds(step.waking), kinds(step.quiet)], [[kind], []], kind);
   }
+});
+
+test('an investigate opens quietly and joins the 15-minute reminder', () => {
+  const opened = waitsStep([], [wait({ kind: 'investigate' })], at(0));
+  assert.deepEqual([kinds(opened.waking), kinds(opened.quiet)], [[], ['investigate']]);
+  const early = waitsStep(opened.waits, [wait({ kind: 'investigate' })], at(14));
+  assert.deepEqual([early.waking, early.quiet, early.again], [[], [], []]);
+  assert.deepEqual(kinds(waitsStep(early.waits, [wait({ kind: 'investigate' })], at(15)).again), ['investigate']);
 });
 
 test('a check that ends in calls to verify wakes once', () => {
   const held = waitsStep([], [wait({ owed: null })], at(0));
   const calls = wait({ kind: 'calls', since: iso(5), owed: iso(5) });
   const ended = waitsStep(held.waits, [calls], at(5));
-  assert.deepEqual([ended.added, woken(ended)], [['w/A1'], ['calls']]);
+  assert.deepEqual(kinds(ended.waking), ['calls']);
   const after = waitsStep(ended.waits, [calls], at(6));
-  assert.deepEqual([after.added, after.opened, after.again], [[], [], []]);
+  assert.deepEqual([after.waking, after.quiet, after.again], [[], [], []]);
 });
 
 test('a wait that becomes owed under the same kind and since wakes then, once', () => {
   const held = waitsStep([], [wait({ kind: 'brief', owed: null })], at(0));
-  assert.deepEqual([held.added, woken(held)], [[], []]);
+  assert.deepEqual([held.waking, kinds(held.quiet)], [[], ['brief']]);
   const still = waitsStep(held.waits, [wait({ kind: 'brief', owed: null })], at(20));
-  assert.deepEqual([still.added, still.opened, still.again], [[], [], []]);
+  assert.deepEqual([still.waking, still.quiet, still.again], [[], [], []]);
   const owed = wait({ kind: 'brief', owed: iso(30) });
   const resumed = waitsStep(still.waits, [owed], at(30));
-  assert.deepEqual([resumed.added, woken(resumed), resumed.again, resumed.cleared], [['w/A1'], ['brief'], [], []]);
+  assert.deepEqual([kinds(resumed.waking), resumed.quiet, resumed.again, resumed.cleared], [['brief'], [], [], []]);
   assert.equal(resumed.waits[0].bumped, iso(30), 'that wake starts its re-wake clock');
   const next = waitsStep(resumed.waits, [owed], at(31));
-  assert.deepEqual([next.added, next.opened, next.again], [[], [], []]);
+  assert.deepEqual([next.waking, next.quiet, next.again], [[], [], []]);
 });
 
 test('a brief asked for while its build is paused is not picked up by the board\'s Resumed line', () => {

@@ -1,5 +1,7 @@
 # The waits sheet lists one row per card, for what the orchestrator owes now
 
+Amended by [one table says which waits and events wake the orchestrator](2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md): there is no limbo wait, each kind's step is its row in `board/wait-kinds.mjs`, which the server sends with the wait, and any wait in another's hands is no row.
+
 T-459 (#867). The header's Waiting on the orchestrator sheet (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md) drew one row per wait, so one card read as "2 waiting": T-458 had a fresh investigate wait and a limbo wait in the same second, right after item triage. Limbo means the card owes nobody anything (docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md), so it cannot sit beside a wait the orchestrator owes. The owner answered that the sheet lists only the steps the orchestrator owes now, that limbo is a grey row only when nothing else waits on that card, and that each row's age dot goes, its step text taking the colour.
 
 ## Decision

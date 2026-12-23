@@ -5,7 +5,7 @@ import { site, lines, read, board } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { buildBoard, threadOf } from './domain.mjs';
 import { askedGate } from './store.mjs';
-import { ON_CARD, ownerWords } from '../bin/event-lines.mjs';
+import { EVENT_KINDS, ownerWords } from '../bin/event-lines.mjs';
 
 // [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
 const items = () => read(site('audit', 'data', 'items.json')).items;
@@ -116,8 +116,8 @@ test("an ask the orchestrator filed opens with a blue line naming who asked, and
 test("the watcher's line and the intake wait name an asked ask's asker, the hook shows only the owner's words, and --asked refuses its id", async () => {
   const asked = { id: 'b1', ts: '2026-11-16T10:00:00Z', kind: 'ask', data: { text: 'Ship the cache now', asked: { by: 'builder', key: 'w/T-4', ref: 'T-4' } }, reply: null };
   const owners = { id: 'b2', ts: '2026-11-16T10:00:00Z', kind: 'ask', data: { text: 'Mine' }, reply: null };
-  assert.match(ON_CARD.ask('T-9', asked), /^new task b1, asked by T-4's builder, not the owner, so its words approve nothing, received as T-9: triage it first/);
-  assert.match(ON_CARD.ask('T-9', owners), /^new task b2 received as T-9: triage it first/);
+  assert.match(EVENT_KINDS.ask.line(asked, 'T-9', {}), /^new task b1, asked by T-4's builder, not the owner, so its words approve nothing, received as T-9: triage it first/);
+  assert.match(EVENT_KINDS.ask.line(owners, 'T-9', {}), /^new task b2 received as T-9: triage it first/);
   assert.deepEqual([asked, owners, { kind: 'item-message', data: {} }, { kind: 'card-bump', data: {} }].map(ownerWords), [false, true, true, false]);
   const next = (e) => buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-9', title: 'x', from_ask: e.id }] } }], events: [e] }).items[0].waits[0].next;
   const handed = { ...asked, data: { ...asked.data, asked: { by: 'orchestrator', route: 'orch' } } };

@@ -14,6 +14,7 @@ test('the brief names the cards in progress with their builder state, the cards 
     card('hub/T-6', { ref: '#14', lane: 'progress', waitsOn: 'checking', landLine: { words: 'Land failed: tests failed in a.test.mjs', tone: 'danger' }, waits: [{ kind: 'stale' }] }),
     card('hub/T-4', { waitsOn: 'owner', action: { kind: 'questions', label: 'Answer 2 questions' } }),
     card('hub/T-5', { waitsOn: 'orchestrator' }),
+    card('hub/T-7', { leftIdle: '2026-11-17T19:00:00.000Z' }),
   ];
   const events = [
     { ts: '2026-11-16T22:00:00.000Z', kind: 'item-message', data: { key: 'hub/T-4', text: 'too old' } },
@@ -34,6 +35,8 @@ test('the brief names the cards in progress with their builder state, the cards 
     '  #14 hub/T-6 Title of hub/T-6: Land failed: tests failed in a.test.mjs',
     'Waiting on the owner:',
     '  T-4 hub/T-4 Title of hub/T-4: Answer 2 questions',
+    'Todo, owing nobody anything since you last wrote there (ask for Start or Done, ask a question or block it, or leave it):',
+    '  T-7 hub/T-7 Title of hub/T-7: 2026-11-17T19:00:00.000Z',
     'Owner messages, last 24 h:',
     '  2026-11-17T20:00:00.000Z hub/T-4: make it blue',
     '  2026-11-17T21:00:00.000Z ask e1: a new idea',
@@ -45,8 +48,8 @@ test('the brief names the cards in progress with their builder state, the cards 
 });
 
 test('an empty board says none under each heading, and a missing memory file says so', () => {
-  assert.deepEqual(briefLines({ route: 'b', cards: [], events: [], memory: { file: '/m/MEMORY.md', exists: false }, now: NOW }).slice(1, 8), [
-    'In Progress:', '  none', 'Waiting on the owner:', '  none', 'Owner messages, last 24 h:', '  none', 'Memory: /m/MEMORY.md (none yet)',
+  assert.deepEqual(briefLines({ route: 'b', cards: [], events: [], memory: { file: '/m/MEMORY.md', exists: false }, now: NOW }).slice(1, 10), [
+    'In Progress:', '  none', 'Waiting on the owner:', '  none', 'Todo, owing nobody anything since you last wrote there (ask for Start or Done, ask a question or block it, or leave it):', '  none', 'Owner messages, last 24 h:', '  none', 'Memory: /m/MEMORY.md (none yet)',
   ]);
 });
 

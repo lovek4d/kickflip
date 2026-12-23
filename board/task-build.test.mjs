@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
-import { wakesNow } from './wait-step.mjs';
+import { waitsStep } from './wait-step.mjs';
+import { WAIT_KINDS } from './wait-kinds.mjs';
 
 const at = (m) => new Date(Date.parse('2026-12-23T10:00:00Z') + m * 60000).toISOString();
 const failedRun = { state: 'failed', at: at(0), since: at(-5), sha: 'abcdef1', head: 'abcdef123', ahead: 1, script: true };
@@ -20,7 +21,9 @@ test('a failed build opens one wait from when it failed, which wakes the orchest
   for (const kind of ['web', 'app']) {
     const [wait, ...more] = waits({ kind });
     assert.deepEqual([wait.since, wait.owed, wait.picked, more.length], [at(0), at(0), null, 0], kind);
-    assert.equal(wakesNow(wait), true, "the board's own failure line picks nothing up");
+    const step = waitsStep([], [wait], new Date(at(1)));
+    assert.deepEqual([step.waking.map((w) => w.kind), step.quiet], [['build-failed'], []], "the board's own failure line picks nothing up");
+    assert.equal(step.waits[0].step, WAIT_KINDS['build-failed'].step);
     assert.match(wait.next, /Build failed line in its thread/);
   }
 });

@@ -658,7 +658,7 @@ test("one send makes one wake: its wait's own record wakes nobody, before or aft
   }
   // The same moment on another kind of wait, one no event told of, and a reminder each wake.
   const reminder = { key: 'w/A1', ref: 'A1', kind: 'reply', since: '2026-12-22T10:00:00.000Z', next: 'Reply' };
-  for (const { kind, since, again } of [{ kind: 'limbo', since: '2026-12-22T10:00:01.000Z' }, { kind: 'calls', since: '2026-12-22T10:01:00.000Z' }, { kind: 'reply', since: reminder.since, again: [reminder] }]) {
+  for (const { kind, since, again } of [{ kind: 'unplanned', since: '2026-12-22T10:00:01.000Z' }, { kind: 'calls', since: '2026-12-22T10:01:00.000Z' }, { kind: 'reply', since: reminder.since, again: [reminder] }]) {
     wait(kind, since, again);
     const w = inProcess(t, home, { pid: 900200 });
     await w.pass();
@@ -709,4 +709,16 @@ test("a watcher's start tells its board server, so the turn's end reaches the pa
   const watcherFile = path.join(dir, 'data', 'watcher.json');
   assert.ok(told.includes(watcherFile), `told: ${told.join(', ')}`);
   assert.equal(JSON.parse(fs.readFileSync(watcherFile, 'utf8')).pid, 900007);
+});
+
+// docs/adr/2026-12-23-0905-a-turn-never-ends-on-a-task-left-owing-nobody.md
+test("a watcher's start carries the last wake, through a relaunch that never woke", async (t) => {
+  const { home, dir } = shop(t);
+  const watcherFile = path.join(dir, 'data', 'watcher.json');
+  const lastWake = () => JSON.parse(fs.readFileSync(watcherFile, 'utf8')).last_wake;
+  write(watcherFile, { pid: 900001, since: '2026-12-23T09:00:00.000Z', woke_at: '2026-12-23T10:00:00.000Z', exited_at: '2026-12-23T10:00:01.000Z' });
+  for (const pid of [900008, 900009]) {
+    await inProcess(t, home, { pid }).pass();
+    assert.equal(lastWake(), '2026-12-23T10:00:00.000Z', String(pid));
+  }
 });

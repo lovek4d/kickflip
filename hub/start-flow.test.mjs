@@ -45,10 +45,12 @@ function setup(routes, { owner = (route) => ({ session: `s-${route}`, repo: home
   return manifest;
 }
 
-test('a wait needs the orchestrator unless it is limbo or in another hand', () => {
+// docs/adr/2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md: a stored list from an older
+// board can still hold a limbo wait, a kind with no row.
+test('a wait needs the orchestrator unless its kind has no row or it is in another hand', () => {
   assert.equal(needsOrchestrator(wait('intake')), true);
   assert.equal(needsOrchestrator(wait('brief', ago(0), { owed: ago(0) })), true);
-  assert.equal(needsOrchestrator(wait('limbo')), false, 'the backlog never starts one');
+  assert.equal(needsOrchestrator(wait('limbo')), false, 'a kind the table dropped never starts one');
   assert.equal(needsOrchestrator(wait('checking', ago(0), { owed: null })), false, 'a lander is landing it');
 });
 

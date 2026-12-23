@@ -23,3 +23,5 @@ The owner (#392, 11/06): "I think it's started to settle towards mostly being a 
 Amended by [the skill keeps its handoffs, and the reference moves to a doc](2026-12-05-0115-the-skill-keeps-its-handoffs-and-the-reference-moves-to-a-doc.md): SKILL.md no longer names each waking kind or each wait kind, and the test no longer requires it.
 
 Superseded in part by [a question posts when it is added](2026-12-09-0057-a-question-posts-when-it-is-added.md): a finished grill's questions are not screened; they posted as the grill added them, and question publish is gone.
+
+Amended by [one table says which waits and events wake the orchestrator](2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md): the registry is one table, `EVENT_KINDS`, with whether each kind wakes, its line and the wait it opens.

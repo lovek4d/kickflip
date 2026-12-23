@@ -16,11 +16,11 @@ test('a check reports each wait that opens, picked or not, and each that clears 
   const current = [wait('w/A2', 'answer', at(0)), wait('w/A3', 'intake', at(10)), wait('w/A4', 'reply', at(10), { picked: at(10) })];
   const step = waitsStep(previous, current, new Date(at(10)));
   const entry = (w) => ({ key: w.key, ref: w.ref, title: w.title, kind: w.kind, since: w.since, owed: w.since, picked: w.picked });
-  assert.deepEqual(step.opened, [entry(current[1]), entry(current[2])]);
+  assert.deepEqual([step.waking, step.quiet], [[entry(current[1])], [entry(current[2])]]);
   assert.deepEqual(step.cleared, [{ ...entry(previous[0]), cleared: at(10) }]);
   // A wait whose since moves clears the old and opens the new: each since is its own wait.
   const moved = waitsStep(step.waits, [wait('w/A2', 'answer', at(12)), current[1], current[2]], new Date(at(12)));
-  assert.deepEqual([moved.opened.map((w) => w.since), moved.cleared.map((w) => [w.since, w.cleared])], [[at(12)], [[at(0), at(12)]]]);
+  assert.deepEqual([moved.waking.map((w) => w.since), moved.cleared.map((w) => [w.since, w.cleared])], [[at(12)], [[at(0), at(12)]]]);
 });
 
 // The log a day of waits leaves: the waking event names the unpicked opens, waits-history the picked opens and clears.

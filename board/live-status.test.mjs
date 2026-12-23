@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { footerOf } from './domain.mjs';
+import { WAIT_KINDS } from './wait-kinds.mjs';
 
 // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
 const HELPER = 'ui-progress-bar.js';
@@ -59,7 +60,7 @@ const LINES = {
   "a board's row waiting": [() => siteRow({ shape: 'pulse', colour: 'grey', word: 'waiting', since: SINCE }), 'waiting'],
   'a message being read':[() => threadLine({ kind: 'item-message', eventId: 'e1', reply: null, state: 'working', since: SINCE }), 'thinking…'],
   'a script running': [() => threadLine({ who: 'claude', script: { id: 's1', body: 'ls', sha: 'a', host: 'mac', user: 'love', state: 'running', since: SINCE, log: 's1.log' } }), 'Running on mac…'],
-  'a wait in the waits sheet': [() => ui.waitsList([{ ...wait, key: 'w/A1', ref: 'A1', title: 'One', tone: 'orange' }], [card], { now: NOW }), "act on the owner's reply"],
+  'a wait in the waits sheet': [() => ui.waitsList([{ ...wait, step: WAIT_KINDS.reply.step, key: 'w/A1', ref: 'A1', title: 'One', tone: 'orange' }], [card], { now: NOW }), WAIT_KINDS.reply.step],
   "a board's row working": [() => siteRow({ shape: 'pulse', colour: 'orange', word: 'working', since: SINCE }), 'working'],
   "a board's row thinking": [() => siteRow({ shape: 'pulse', colour: 'blue', word: 'thinking', since: SINCE }), 'thinking'],
   "a page's row down": [() => siteRow({ shape: 'dot', colour: 'red', word: 'down', since: SINCE }), 'down'],

@@ -18,7 +18,7 @@ import { listSkills, noteSkills, oweSkill, probeSkills, readSkills, refuseSkill 
 import { ownerKind } from './sign-in-paths.mjs';
 import { closeGonePlanners, startBeside, stopSkill } from './planner-runs.mjs';
 import { board, boardWith, home, site, read, write, lines } from './board-fixture.mjs';
-import { ON_CARD, recordOnly } from '../bin/event-lines.mjs';
+import { EVENT_KINDS, recordOnly } from '../bin/event-lines.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
@@ -76,7 +76,7 @@ test("the owner's skill-run records its event and owes the run; a Done task refu
   assert.equal(ownerKind('skill-run', body), true, 'no process without the sign-in posts one');
   const line = JSON.stringify({ id: 'e1', ts: at(1), kind: 'skill-run', data: body });
   assert.equal(recordOnly(line), true, 'it wakes no session');
-  assert.match(ON_CARD['skill-run']('T-1', JSON.parse(line)), /\/grill-me/);
+  assert.match(EVENT_KINDS['skill-run'].line(JSON.parse(line), 'T-1', {}), /\/grill-me/);
 });
 
 test('a board server takes a skill from the signed-in owner alone, and only one it lists', async (t) => {

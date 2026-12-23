@@ -8,6 +8,15 @@ import { HUB_LINES, TONES, asDrawn, keptDetail, keptInputs, oneLineOf, saysSame,
 import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { boardCss as css } from './board-css.mjs';
+import { WAIT_KINDS } from './wait-kinds.mjs';
+
+// docs/adr/2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md
+test('every red status line names the wait that carries its fault, or says it has none', () => {
+  for (const [name, kind] of Object.entries(HUB_LINES)) {
+    if (kind.fault)assert.ok(Object.hasOwn(kind, 'wait'), `${name} is red and names no wait: say which wait carries it, or wait: null`);
+    if (kind.wait) assert.ok(Object.hasOwn(WAIT_KINDS, kind.wait), `${name} names a ${kind.wait} wait, which has no row in WAIT_KINDS`);
+  }
+});
 
 // Every input a kind doesn't bound in its longest is as long as an error, a path or a title can be. unbounded, when
 // given, collects the inputs a kind read that its longest leaves unbounded.

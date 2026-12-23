@@ -1,7 +1,6 @@
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
 // What a card says of its reader (domain.mjs): the row of one running beside its work, and what the orchestrator owes
 // before a read (its brief) and after it (the report's findings), and the reader it may send for a task it just sorted.
-import { agentName } from './agent-names.mjs';
 import { READER, beside, kindNow } from './agent-kinds.mjs';
 
 // The reader running beside the card's work as its row reads it, {since}, or null while none runs.
@@ -21,9 +20,3 @@ const REPORT_ENDS = (key) => `A task whose work is the read builds nothing: ask 
 export const readNext = (it, { name, report }) => (report
   ? `Read the ${name}'s report, data/run-notes/${report}: fold what matters into the notes, answer in the thread in a few lines, fix or file each clear finding, and ask the owner about the rest. ${REPORT_ENDS(it.key)}`
   : `The ${name} ended without its report: read its log, then brief it again or decline it in a thread line`);
-
-// The step the report of the newest agent to end on a card owes, or null when that agent posted none.
-export function lastReadNext(it) {
-  const newest = it.agents.filter((a) => a.done).sort((a, b) => (a.done < b.done ? -1 : 1)).at(-1);
-  return newest?.report ? readNext(it, { name: agentName(newest), report: newest.report }) : null;
-}

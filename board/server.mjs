@@ -53,7 +53,7 @@
 //                                (../hub/boards.mjs linksOf), null when the manifest has no board here; setup:
 //                                {events, github} while the join handshake's checklist shows, else null
 //                                orchestratorWaits: data/orchestrator-waits.json's waits in its order, each {key, ref,
-//                                title, kind, since}, for the header's waiting-on-orchestrator chip (waitsShown)
+//                                title, kind, since, step, tone…}, for the board menu's Active waits (waitsShown)
 //                                onHost: whether this request's browser runs on the hub's machine (on-host.mjs fromHost),
 //                                beside the board, so it moves no change number;
 //                                a work card's worktree is its builder's worktree path while that folder exists, else null.
@@ -88,7 +88,9 @@
 //   GET  /api/working            {working: [{id, kind, card, since}]}: each event marked Working on it with no answer yet,
 //                                card its work card's ref or null, and unread: [{key, ref, kind, since}], each owner request
 //                                (a reply, a New task's intake) no inbox read has picked up, and topic: the {key, ref} that
-//                                still owes an answer (topic.mjs), or null (hooks-plugin/hooks/watcher-stop.mjs reads all)
+//                                still owes an answer (topic.mjs), or null, and leftIdle: [{key, ref}], each Todo task the
+//                                orchestrator wrote on this turn and left owing nobody (left-idle.mjs)
+//                                (hooks-plugin/hooks/watcher-stop.mjs reads all)
 //   GET  /api/sent?id=<sendId>&key=w/id
 //                                {recorded}: whether the board holds a send under that sendId, in the events log or in
 //                                key's thread (recordedSend), which a page asks before it reads a send as not sent
@@ -352,7 +354,8 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, wakesNow, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { leftThisTurn } from './left-idle.mjs';
+import { unreadRequest, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
 import { bellStep } from './bell-step.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
@@ -707,9 +710,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
   // What waits on the orchestrator as the board menu's Active waits counts and lists it: data/orchestrator-waits.json's waits in its
-  // order, each {key, ref, title, kind, since, tone}, leaving out the wake bookkeeping that moves while the wait stays.
+  // order, leaving out the wake bookkeeping that moves while the wait stays.
   const waitsShown = async () => ((await readJSON(path.join(data, 'orchestrator-waits.json'), null))?.waits || [])
-    .map(({ key, ref, title, kind, since, tone }) => ({ key, ref, title, kind, since, tone }));
+    .map(({ picked, next, bumped, ...shown }) => shown);
 
   // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md
   // The board a page reads, from /api/board or an events POST's answer: board(), leaving out the resolved questions
@@ -1030,9 +1033,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/working') {
         const built = await sharedBoard();
         const refs = new Map(built.items.filter((i) => i.kind === 'work').map((i) => [i.key, i.ref]));
-        const unread = orchestratorWaits(built).filter((w) => REQUEST_KINDS.includes(w.kind) && !w.picked);
+        const unread = orchestratorWaits(built).filter(unreadRequest);
         const topic = await unansweredTopic(here);
-        return json(res, 200, { topic: topic && { key: topic.key, ref: refs.get(topic.key) }, working: built.workingOn.map((w) => ({ id: w.id, kind: w.kind, card: refs.get(w.key) || null, since: w.since })),
+        return json(res, 200, { leftIdle: leftThisTurn(built.items, await readJSON(path.join(data, 'watcher.json'), null)), topic: topic && { key: topic.key, ref: refs.get(topic.key) }, working: built.workingOn.map((w) => ({ id: w.id, kind: w.kind, card: refs.get(w.key) || null, since: w.since })),
           unread: unread.map((w) => ({ key: w.key, ref: w.ref, kind: w.kind, since: w.since })) });
       }
       if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
@@ -1644,15 +1647,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-  // data/orchestrator-waits.json {waits: [{key, ref, title, kind, since, tone, picked, next, bumped, link?}], againAt, day}: the cards idle on
+  // data/orchestrator-waits.json {waits: [{key, ref, title, kind, since, step, tone, picked, next, bumped, link?}], againAt, day}: the cards idle on
   // the orchestrator (wait-order.mjs), in working order, then an unanswered triage, the events no task
   // holds (domain.mjs eventWaits) and other boards' questions, which bin/wait-events.mjs prints on every wake. Each
   // check appends at most one orchestrator-waits {opened: [{key, ref, title, kind, since, picked}], again: [{key, ref,
-  // kind, since, next}]} event once the file is written: opened holds each wait that joins it or becomes owed and
-  // wakes (domain.mjs wakesNow); again each one still waiting past its re-wake time (waitsStep), so
-  // the event lines alone miss no wait. It appends at most one record-only waits-history {opened, cleared}
-  // too: the other waits that joined, and each that left, with when it was picked up and cleared, for
-  // board.mjs waits history. Each owner's-last-word wait that ends appends a line to
+  // kind, since, next}]} event once the file is written, waitsStep's waking and again (wait-step.mjs), and at most one
+  // record-only waits-history {opened, cleared}, its quiet and cleared, for board.mjs waits history. Each owner's-last-word wait that ends appends a line to
   // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one per local day (shared/retention.mjs). Checked on every board change and each minute; one asked for while one runs follows it.
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
@@ -1691,9 +1691,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous) || step.againAt !== (stored.againAt ?? null) || stored.day !== today) {
       await replaceJSON(file, { waits: step.waits, againAt: step.againAt, day: today });
     }
-    if (step.added.length || step.again.length) await appendEvent('orchestrator-waits', { opened: step.opened.filter(wakesNow), again: step.again });
-    const quiet = step.opened.filter((w) => !wakesNow(w));
-    if (quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: quiet, cleared: step.cleared });
+    if (step.waking.length || step.again.length) await appendEvent('orchestrator-waits', { opened: step.waking, again: step.again });
+    if (step.quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: step.quiet, cleared: step.cleared });
   }
 
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md

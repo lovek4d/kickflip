@@ -92,7 +92,7 @@ test("a reply wait on a Linear or GitHub comment alone is from outside; one that
   const typed = { id: 'typed', ts: at(5), kind: 'item-message', data: { key: 'w/M1', text: 'Hold off' }, reply: null };
   const other = { id: 'M2', title: 'Other', lane: 'todo', phase: 'discussing', sorted_at: at(0) };
   const later = { id: 'later', ts: at(7), kind: 'item-message', data: { key: 'w/M2', text: 'And this' }, reply: null };
-  const keys = (events) => built([bumpedCard, talk, other], [bump, later, ...events]).filter((w) => w.kind !== 'limbo').map((w) => w.key);
+  const keys = (events) => built([bumpedCard, talk, other], [bump, later, ...events]).map((w) => w.key);
   for (const source of ['linear', 'github']) {
     assert.deepEqual(keys([copied('c', 2, source, 'Ann')]), ['w/M2', 'w/M1', 'w/B1'], source);
     assert.deepEqual(keys([copied('c', 2, source, 'Ann'), typed]), ['w/M1', 'w/M2', 'w/B1'], `${source}, with the owner's words`);

@@ -21,7 +21,7 @@ no pull has taken for `PASSED_OVER_AFTER` (10 minutes) is a `passed-over` wait (
 - It sits in the waits list after the cards' own waits, before an unanswered triage, as a board-level wait like an
   event's: it is not on the card, and its `picked` is always null, so it re-wakes until the card is taken or leaves
   ready.
-- The waits sheet reads it as "find out why the pull skips it" (`board/public/ui-waits.js` WAIT_WORDS).
+- The waits sheet reads it as "find out why the pull skips it" (`board/wait-kinds.mjs` WAIT_KINDS).
 
 Ten minutes leaves room for a pull still on its way: a hub turn not yet granted, a start mid-launch, a pass waiting on
 another.

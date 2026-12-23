@@ -11,7 +11,7 @@ import { markPast, pastRun } from './test-limits.mjs';
 import { threadOf } from './domain.mjs';
 import { landingOf } from './landing-line.mjs';
 import { ownerKind } from './sign-in-paths.mjs';
-import { RECORD_ONLY } from '../bin/event-lines.mjs';
+import { EVENT_KINDS } from '../bin/event-lines.mjs';
 
 const context = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
 for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js']) {
@@ -32,7 +32,7 @@ test("a landing task's live line says its tests are past their limit, until they
 
 test("Stop is the owner's alone, and tells the session nothing", () => {
   assert.equal(ownerKind('tests-stop', {}), true);
-  assert.ok(RECORD_ONLY.includes('tests-stop'));
+  assert.equal(EVENT_KINDS['tests-stop'].wakes, false);
 });
 
 test("tests past their limit are the first of the orchestrator's waits, and the owner's Stop answers them once", async (t) => {

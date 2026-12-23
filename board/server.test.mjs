@@ -2097,6 +2097,28 @@ test('/api/working names the topic that still owes an answer, and none once its 
   } finally { fs.rmSync(file, { force: true }); }
 });
 
+// docs/adr/2026-12-23-0905-a-turn-never-ends-on-a-task-left-owing-nobody.md
+test('/api/working names a Todo task the orchestrator wrote on since its last wake and left owing nobody, and none once it asks for Start', async () => {
+  const item = { id: 'L1', title: 'Left', lane: 'todo', phase: 'discussing' };
+  await putWave(JSON.stringify({ internal: true, items: [item] }));
+  const watcher = path.join(site, 'data', 'watcher.json');
+  const was = fs.existsSync(watcher) ? fs.readFileSync(watcher, 'utf8') : null;
+  const thread = path.join(site, 'data', 'threads', 't__L1.jsonl');
+  const leftIdle = async () => (await (await fetch(`${base}/api/working`)).json()).leftIdle;
+  const ts = new Date().toISOString();
+  try {
+    fs.mkdirSync(path.dirname(thread), { recursive: true });
+    fs.writeFileSync(thread, JSON.stringify({ ts, who: 'claude', actor: { role: 'orchestrator' }, text: 'Here is what I think.' }) + '\n');
+    fs.writeFileSync(watcher, JSON.stringify({ pid: 1, since: ts, last_wake: ts }));
+    assert.deepEqual(await leftIdle(), [{ key: 't/L1', ref: 'L1' }]);
+    await putWave(JSON.stringify({ internal: true, items: [{ ...item, waits_on_owner: { on: 'implement', at: ts, phase: 'discussing', lane: 'todo' } }] }));
+    assert.deepEqual(await leftIdle(), []);
+  } finally {
+    fs.rmSync(thread, { force: true });
+    if (was === null) fs.rmSync(watcher, { force: true }); else fs.writeFileSync(watcher, was);
+  }
+});
+
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
 test("a message in a stalled card's thread clears the orchestrator's stall, and reaches the orchestrator like any message", async () => {
   const at = new Date().toISOString();

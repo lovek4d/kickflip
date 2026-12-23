@@ -20,3 +20,5 @@ A card reads thinking… while it is the orchestrator's topic. Any command on an
 - The session's turn (`domain.mjs` `turnOf`) no longer bounds the topic. It still bounds another board's question.
 - A New task read with `inbox read` can't take a line until it is sorted, so it is triaged and then answered before another card.
 - In the shared test fixture each command stands alone, with the last topic taken as answered; `boardTurn` runs commands of one turn.
+
+Amended by [a turn never ends on a task left owing nobody](2026-12-23-0905-a-turn-never-ends-on-a-task-left-owing-nobody.md): the turn's end is also refused on a Todo task the orchestrator wrote on and left with no next step.

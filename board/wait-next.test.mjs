@@ -53,10 +53,6 @@ test("the owner's word last on a card waits to be answered in the thread or acte
   assert.equal(next, "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it");
 });
 
-test('a card owing nobody names the Start ask command', () => {
-  assert.equal(wait('limbo', { items: [card({ phase: 'discussing' })] }), 'A1 owes nobody anything: ask for Start (reply w/A1 --implement), ask questions, or close it');
-});
-
 test('an unblock past Todo says a thread line ends its wait', () => {
   assert.equal(wait('unblocked', { items: [card({ lane: 'review', unblocked_at: at(5) })] }), 'Its block ended: act on what it waited for, or set its Next; a thread line ends the wait');
 });
@@ -84,8 +80,10 @@ test("a routed ask's intake wait says to pass it on down the Router's ranking wh
   assert.doesNotMatch(plain, /ask move/);
 });
 
-test("a posted report's limbo wait says a task whose work is the read ends on its questions and Done, never Start", () => {
-  const next = wait('limbo', { items: [card({ phase: 'discussing' })], agents: { A1: { main: { kind: 'reader', model: 'opus', started: at(4), done: at(8), report: 'w__A1-1.report.md' } } } });
+test("a posted report's run wait says a task whose work is the read ends on its questions and Done, never Start", () => {
+  // The run waits begin at RUN_WAITS_FROM (domain.mjs), after this file's day.
+  const late = (minute) => at(minute).replace('2026-11-16', '2026-12-08');
+  const next = wait('run', { items: [card({ phase: 'discussing' })], agents: { A1: { main: { kind: 'reader', model: 'opus', started: late(4), done: late(8), report: 'w__A1-1.report.md' } } } });
   assert.match(next, /^Read the Claude Opus reader's report, data\/run-notes\/w__A1-1\.report\.md: fold what matters into the notes, .*A task whose work is the read builds nothing: ask one question per finding worth fixing \(File as a task or Skip\), file each pick as its own task, and end on thread w\/A1 --close, never --implement$/);
 });
 

@@ -1,5 +1,7 @@
 # A wait nobody owes wakes nobody
 
+Amended by [one table says which waits and events wake the orchestrator](2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md): each kind's row also says whether it wakes as it opens, `waitsStep` returns `waking` and `quiet` in place of `wakesNow`, and limbo is gone.
+
 #1904. When the board starts checking or landing a build, or resumes its builder after a failed land, it opens a wait on the task that nobody owes (`owed` null). Each woke the orchestrator, which spent a turn reading that the board had the step in hand. An audit of 2026-12-21 and 22 counted 231 of 633 wakes (not counting wakes that held only the owner's messages) that held only waits the board or a builder already had in hand.
 
 ## Decision

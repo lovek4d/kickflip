@@ -18,3 +18,5 @@ Amended by [the waits sheet lists one row per card for what the orchestrator owe
 Amended by [an ask keeps its intent on every path](2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md): limbo also covers a grilling or prototyping card nothing carries.
 
 Amended by [every answer submission waits on the orchestrator's reply under it](2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md): a submission of the owner's answers waits on the reply under it, in any lane.
+
+Superseded in part by [a turn never ends on a task left owing nobody](2026-12-23-0905-a-turn-never-ends-on-a-task-left-owing-nobody.md): the limbo wait goes. A sorted Todo task owing nobody opens no wait, and the end of the turn that left it catches it.

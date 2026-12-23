@@ -23,7 +23,7 @@ import vm from 'node:vm';
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, WAIT_LINES, asDrawn, faultOf, hubLineOf, hubText, oneLineOf, timeWords, timedUntil, waitsOver } from './hub-lines.mjs';
+import { HUB, HUB_LINES, WAIT_LINES, asDrawn, faultOf, hubLineOf, hubText, oneLineOf, timeWords, timedUntil, waitsOver } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
 import { actorWord } from './actor.mjs';
@@ -34,7 +34,7 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
-import { READER_JOB, investigateNext, lastReadNext, readNext, readerOf } from './reader-waits.mjs';
+import { READER_JOB, investigateNext, readNext, readerOf } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, PROTOTYPE_LINE, picksNoTake, prototypesOf, roundState } from './prototype-rounds.mjs';
 // The server's, which reads the round helpers here with the rest of the board's.
@@ -57,6 +57,8 @@ import { needsAnswer } from './needs.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
 import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
+import { waitKind } from './wait-kinds.mjs';
+import { leftIdleAt, wroteLast } from './left-idle.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -482,7 +484,7 @@ const unverifiedOf = (it, agents) => !it.land?.check && agents.some((a) => unver
 // What a card's wait on the orchestrator is read from (orchestratorWaitOf), kept on the item only until buildBoard places
 // it: when its build started waiting on the orchestrator's check (checkingAt) and its stored Next, its oldest builder ask with no answer, its newest grill and
 // prototype requests, when the pull refused it, the owner's word it waits on (ownerWord), when the card last changed state
-// (limboFrom), whether its records hold unverified calls, and the session's writes on it: a thread line of Claude's
+// (settledAt), when the orchestrator wrote on it last (left-idle.mjs wroteLast), whether its records hold unverified calls, and the session's writes on it: a thread line of Claude's
 // other than a status, agent, move, refusal or board command line (staged, related, followup: the board writes those,
 // not the session), a verify and a builder start. wroteAt is the orchestrator's own last word. closed is when the card last closed.
 function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed, now }) {
@@ -516,7 +518,8 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     scriptAt: scriptEvents.filter((e) => e.kind !== SCRIPT_EVENTS.run).map((e) => String(e.ts)).sort().pop() || null,
     // A lapsed mark, a planner's end, a board or command line (a phase change, a question added) or an owner's answer
     // changes the card's state; chat doesn't.
-    limboFrom: [it.created, it.sorted_at, it.waits_on_owner?.at, ...agents.map((a) => a.done),
+    wroteLast: wroteLast(thread, repliedAt(events)),
+    settledAt: [it.created, it.sorted_at, it.waits_on_owner?.at, ...agents.map((a) => a.done),
       ...thread.filter((m) => m.command || m.kind === HUB).map((m) => m.ts), ...said.filter((m) => m.kind === 'owner-answer').map((m) => m.ts)]
       .filter(Boolean).map(String).sort().pop() || null,
     unverified: unverifiedOf(it, agents),
@@ -1153,9 +1156,9 @@ const inLogOrder = (index, lists) => {
 // When event id, sent at ts, was handed to the session: its stamp in data/delivered.json (marks.mjs markDelivered), else
 // its working mark. An event sent before the board kept stamps (delivered.since) counts as handed when sent; a later one
 // with neither is not handed yet (null).
-// The waking events whose plain line (bin/event-lines.mjs) asks the session to write nothing on the card: a bump with no
-// waits, and a script run, whose result follows as its own event.
-const WRITES_NOTHING = ['card-bump', 'script-run'];
+// The waking event whose plain line (bin/event-lines.mjs) asks the session to write nothing on the card: a bump with no
+// waits.
+const WRITES_NOTHING = ['card-bump'];
 const handedAt = (delivered, working, id, ts) => routeRecord(delivered.events || {}, id) || routeRecord(working, id)
   || (!delivered.since || String(ts) < delivered.since ? String(ts) : null);
 // On a tie in threadOf a message sorts above the status line it causes.
@@ -1616,6 +1619,7 @@ export function buildBoard(snapshot) {
     it.waits = [...waits.filter((w) => w.kind !== PR_COMMENT), ...waits.filter((w) => w.kind === PR_COMMENT)];
     const failed = buildFailedWait(it, it.waitFacts.wroteAt, pickupSince.get(it.key));
     if (failed) waitFirst(it, failed);
+    it.leftIdle = leftIdleAt(it, { at: it.waitFacts.wroteLast, questioned });
     delete it.waitFacts;
   }
   intakeWaits(items, events, working, moved, snapshot.archivedTags);
@@ -1978,20 +1982,23 @@ function intakeWaits(items, events, working, moved, archivedTags) {
 // A tap's status line (a command line the board wrote, with no event of its own) whose ts is an open wait's since, the
 // board stamping both with one moment (questions.mjs stage), reads that wait's footer state as a message does: working
 // while its card is the orchestrator's topic, else waiting. A line starting no wait keeps no state. A
-// builder's unverified judgment calls read the orchestrator's calls wait the same way. → new messages: the thread is the cache's.
+// builder's unverified judgment calls read the orchestrator's calls wait the same way, and so does the newest status line
+// whose kind names an open wait (hub-lines.mjs HUB_LINES wait), written since that wait opened. Each line marked carries
+// wait, the wait's kind. → new messages: the thread is the cache's.
 function markWaitStarts(thread, waits, topic) {
-  const calls = waits.find((x) => x.kind === 'calls');
+  const told = new Map(waits.map((x) => [x, thread.findLast((m) => m.kind === HUB && HUB_LINES[m.line]?.wait === x.kind && String(m.ts) >= x.since)]));
   return thread.map((m) => {
-    const wait = (m.command && !m.state && waits.find((x) => x.since === String(m.ts))) || (m.kind === 'calls' && !m.verified && calls);
-    return wait ? { ...m, ...pendingState({ picked: wait.since, topic }) } : m;
+    const wait = m.kind === HUB ? waits.find((x) => told.get(x) === m)
+      : m.kind === 'calls' ? !m.verified && waits.find((x) => x.kind === 'calls')
+      : m.command && !m.state && waits.find((x) => x.since === String(m.ts));
+    return wait ? { ...m, wait: wait.kind, ...pendingState({ picked: wait.since, topic }) } : m;
   });
 }
 // The wait a card shows: its first, but for a PR comment's, which its status line never says.
 export const shownWait = (it) => it.waits?.[0]?.kind === PR_COMMENT ? null : it.waits?.[0] || null;
-// Puts wait on the card ahead of the waits it already has, which stay on its list, but for a limbo wait: a card
-// waiting on this owes somebody.
+// Puts wait on the card ahead of the waits it already has, which stay on its list, but for one that goes only alone.
 function waitFirst(it, wait) {
-  it.waits = [wait, ...(it.waits || []).filter((w) => w.kind !== 'limbo')];
+  it.waits = [wait, ...(it.waits || []).filter((w) => !waitKind(w.kind).alone)];
 }
 
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
@@ -2239,17 +2246,9 @@ const CALLS_HOW = (key) => `read each with builder calls ${key} against the task
 const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
 const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
-// carries: no planner asked for or running, and no question open or being written.
-const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) && !it.grilling && !it.prototyping && !it.reading && !questioned;
-// A sorted Todo card in OWES_IMPLEMENT, or unplanned, that owes nobody anything: nothing the owner acts on (a mark, a
-// question, a script), no brief owed or waiting to launch, no planner or visual agent running or queued, and no task or
-// date blocking it. It goes only on a card with no other wait: orchestratorWaitsOf drops it beside the card's others, and
-// waitFirst beside an intake
-// (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md).
-const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes(it.storedPhase || 'new') || unplanned(it, questioned)) && !it.unsorted && !it.action
-  && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);
-// docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: the waits that drop while their card is blocked, each owed
-// from the block's end (unblocked_at) once it ends. Staging is not among them.
+// carries: no planner asked for or running, no question open or being written, and nothing else the owner acts on.
+const unplanned = (it, questioned) => it.lane === 'todo' && Boolean(plannerOfPhase(it.storedPhase)) && !it.grilling && !it.prototyping && !it.reading && !questioned
+  && !it.unsorted && !it.action && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);
 // docs/adr/2026-12-04-2100-a-task-rows-time-is-when-it-entered-its-lane.md
 // When the card came into the lane it shows in, which its time line reads, or null. movedIn is its move into that lane
 // where it is the stored one (cards.mjs placeIn). Todo: the later of that and its making. In Progress: its reopening or
@@ -2262,7 +2261,9 @@ function laneSinceOf(it) {
   return it.closedAt || movedIn;
 }
 
-const HELD_BY_BLOCK = new Set(['limbo', 'unblocked', 'calls', 'checking', 'land-fix']);
+// docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: the waits that drop while their card is blocked, each owed
+// from the block's end (unblocked_at) once it ends. Staging is not among them.
+const HELD_BY_BLOCK = new Set(['unplanned', 'unblocked', 'calls', 'checking', 'land-fix']);
 // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
 // Since when the orchestrator has owed a card's wait of kind, open since since, or null while the wait is in another's
 // hands: the one place the rule lives, which orchestratorWaitsOf stamps on each card wait as owed and every timing of a
@@ -2355,14 +2356,11 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
       unplaced && { kind: 'visual', since: unplaced, next: 'Its visual agent ended without placing its page: read its log, then place the page with visual add, or ask for the visual again' },
       it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
       it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it.key) },
-      // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: a sorted
-      // Todo card still owing Start, with no mark, question, brief or planner, owes nobody anything.
-      // A posted report is folded in first.
-      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : lastReadNext(it) ?? `${it.ref} owes nobody anything: ask for Start (reply ${it.key} --implement), ask questions, or close it` },
+      unplanned(it, questioned) && { kind: 'unplanned', since: facts.settledAt, next: UNPLANNED_NEXT(it) },
     ]),
   ];
   const open = waits.filter((wait) => wait?.since && !(it.blocked && HELD_BY_BLOCK.has(wait.kind)));
-  return (open.length > 1 ? open.filter((wait) => wait.kind !== 'limbo') : open).map((wait) => {
+  return (open.length > 1 ? open.filter((wait) => !waitKind(wait.kind).alone) : open).map((wait) => {
     const blockEnded = HELD_BY_BLOCK.has(wait.kind) && facts.unblockedAt && String(facts.unblockedAt) > String(wait.since);
     const since = String(blockEnded ? facts.unblockedAt : wait.since);
     const owed = 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since);

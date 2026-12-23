@@ -202,6 +202,8 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
       await settleLand(site, key, why, { refused: why });
       await appendStatus(site, key, 'land-failed', { why });
     } else await settleLand(site, key, why);
+    // Written once the land has moved, whose time its wait counts from, so the line reads where that wait stands.
+    if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     throw e;
   });
   messageText(text);
@@ -385,7 +387,6 @@ async function landCard(site, key, { tree, ref, base, remote, text, closing, own
   try {
     landed = await landInTurn({ ...tree, ref, site, key, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { ...tests, hold: !go, task, onLockWait, push, found: (files) => excusedLand(site, key, files, base), sync: async () => { await lastCheck(); await sync(); } });
   } catch (e) {
-    if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
     if (!e.failsOnBase) throw e;
     // The wait stamps the build verified, which a call nobody checked must not pass under.

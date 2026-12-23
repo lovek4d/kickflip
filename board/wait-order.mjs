@@ -16,19 +16,17 @@ const bySince = (a, b) => a.since.localeCompare(b.since);
 // The cards idle on the orchestrator in a built board, one entry per wait, in the order to work them: the owner's words
 // on the board, then the messages from outside it, with the ones no task holds (outside, from domain.mjs eventWaits),
 // each group the bumped tasks' first, then the oldest; the test runs past their limit (pastLimit, test-limits.mjs
-// pastLimitWaits); the other waits, the bumped tasks' first, each by waitGroup, oldest first within each group; and last
-// the limbo waits, oldest first, so the cards owing nobody anything surface as one batch. bumpedAt is the card's bump,
-// null on an unbumped one.
+// pastLimitWaits); and the other waits, the bumped tasks' first, each by waitGroup, oldest first within each group.
+// bumpedAt is the card's bump, null on an unbumped one.
 // → [{key, ref, title, kind, since, picked, next, bumpedAt}]
 /** @param {{items: any[]}} built @param {{pastLimit?: any[], outside?: any[]}} [more] @returns {any[]} */
 export function orchestratorWaits(built, { pastLimit = [], outside = [] } = {}) {
   const all = [...outside, ...built.items.flatMap((i) => (i.waits || [])
     .map((w) => ({ key: i.key, ref: i.ref, title: i.title, ...w, lane: i.lane, bumpedAt: i.bumpedAt || null })))];
-  const limbo = all.filter((w) => w.kind === 'limbo').sort(bySince);
   const messages = (from) => all.filter((w) => w.from === from).sort(bySince);
-  const rest = all.filter((w) => w.kind !== 'limbo' && w.from !== 'board' && w.from !== 'outside');
+  const rest = all.filter((w) => w.from !== 'board' && w.from !== 'outside');
   rest.sort((a, b) => waitGroup(a) - waitGroup(b) || bySince(a, b));
   const ahead = (list) => bumpedFirst(list, (w) => w.bumpedAt);
-  return [...ahead(messages('board')), ...ahead(messages('outside')), ...pastLimit, ...ahead(rest), ...limbo]
+  return [...ahead(messages('board')), ...ahead(messages('outside')), ...pastLimit, ...ahead(rest)]
     .map(({ lane, from, ...w }) => w);
 }

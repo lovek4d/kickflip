@@ -26,7 +26,6 @@ function tscBin() {
 const CEILINGS = {
   'bin/doctor.mjs': 8,
   'bin/entry-points.test.mjs': 2,
-  'bin/event-lines.test.mjs': 12,
   'bin/export.mjs': 2,
   'bin/feedback.test.mjs': 1,
   'bin/fork.mjs': 10,

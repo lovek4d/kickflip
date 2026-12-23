@@ -1,6 +1,6 @@
 // The page's taps the server applies at once and records no event for (server.mjs), by the tap's kind, each
 // (site, key, id, {sendId}): the thread line they write says what they did. The session is told of neither
-// (bin/event-lines.mjs RECORD_ONLY).
+// (bin/event-lines.mjs EVENT_KINDS, wakes false).
 import { RECOMMEND_TAPS } from './recommend.mjs';
 import { stopTests } from './test-watch.mjs';
 

@@ -53,6 +53,8 @@ export function briefLines({ route, cards, events, memory, now }) {
     ...list(cards.filter((c) => c.lane === 'progress').map((c) => `${c.ref} ${c.key} ${c.title}: ${progressOf(c)}`)),
     'Waiting on the owner:',
     ...list(cards.filter((c) => c.action).map((c) => `${c.ref} ${c.key} ${c.title}: ${c.action.label}`)),
+    'Todo, owing nobody anything since you last wrote there (ask for Start or Done, ask a question or block it, or leave it):',
+    ...list(cards.filter((c) => c.leftIdle).map((c) => `${c.ref} ${c.key} ${c.title}: ${c.leftIdle}`)),
     'Owner messages, last 24 h:',
     ...list(events.filter((e) => Date.parse(e.ts) >= since).map((e) => { const l = ownerLine(e); return l && `${e.ts} ${l}`; }).filter(Boolean)),
     `Memory: ${memory.file}${memory.exists ? '' : ' (none yet)'}`,

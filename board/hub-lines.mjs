@@ -74,7 +74,9 @@ export const withUnpushed = (count) => (count ? ` with ${count} unpushed commit$
 // detail: what a line stores beside its words (keptDetail). more: whether that says more than the words, so the thread
 // folds it under them; without more, the words hold it. lead: the fixed words before the detail, where those are all
 // the line says (led). whole: a folded detail that is never cut.
-/** @type {Record<string, {mark: string, text: (inputs: any) => string, tone?: string, fault?: boolean, once?: boolean, longest?: any, detail?: (inputs: any) => any, more?: boolean | ((inputs: any) => boolean), lead?: string, whole?: boolean}>} */
+// wait: on every fault, the kind of the wait on the orchestrator (wait-kinds.mjs) that carries it, whose state the line
+// reads while that wait is open (domain.mjs markWaitStarts), or null for a fault that opens none.
+/** @type {Record<string, {mark: string, text: (inputs: any) => string, tone?: string, fault?: boolean, wait?: string | null, once?: boolean, longest?: any, detail?: (inputs: any) => any, more?: boolean | ((inputs: any) => boolean), lead?: string, whole?: boolean}>} */
 export const HUB_LINES = {
   // Holds and waits.
   'host-busy': { once: true, tone: 'grey', mark: HELD, text: () => 'Host is busy, work will resume when the host recovers' },
@@ -279,10 +281,10 @@ export const HUB_LINES = {
   'builder-restarted': { tone: 'orange', mark: BUILD, text: () => 'Restarted its builder in place: nothing was building it' },
   // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: the fix run on a red PR (runs.mjs launchFixes).
   'fix-run-started': { tone: 'orange', mark: BUILD, text: ({ pr, failing }) => say(`PR ${pr} has red CI, so its builder starts a fix: `, failing), longest: { pr: PR } },
-  'fix-run-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => say(`PR ${pr} has red CI, but its fix run couldn't start: `, error), longest: { pr: PR } },
+  'fix-run-failed': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: ({ pr, error }) => say(`PR ${pr} has red CI, but its fix run couldn't start: `, error), longest: { pr: PR } },
   // [The hub requests review on GitHub from a PR's reviewers](../docs/adr/2026-12-18-1707-the-hub-requests-review-on-github-from-a-prs-reviewers.md):
   // a request GitHub refused (hub/review-requests.mjs).
-  'review-request-refused': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ who, pr, error }) => say(`Couldn't ask ${who} to review PR ${pr}: `, error), longest: { pr: PR } },
+  'review-request-refused': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: ({ who, pr, error }) => say(`Couldn't ask ${who} to review PR ${pr}: `, error), longest: { pr: PR } },
   // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md: the orchestrator's
   // builder resume, to a running builder (told) or a handed-back one the board resumed (rerun).
   'builder-told': { tone: 'orange', mark: BUILD, ...led('Passed to the builder: ', 'text') },
@@ -290,53 +292,53 @@ export const HUB_LINES = {
   // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md: cap, in thousands of tokens.
   'fresh-builder': { tone: 'orange', mark: BUILD, text: ({ cap }) => `Fresh builder: its session was over ${cap}k`, longest: { cap: 1000 } },
   // Faults.
-  'ticket-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ ticket, source, to, why, comment, reopen }) => say(`${comment ? `Couldn't comment on ${ticket}` : to ? `Couldn't move ${ticket} to ${to}` : `Couldn't ${reopen ? 'reopen' : 'close'} ${ticket}`} on ${SOURCES[source]}: `, why), longest: { ticket: TICKET, source: 'linear', to: 'In Progress' } },
+  'ticket-failed': { mark: FAULT, fault: true, wait: null, detail: ({ why }) => why, text: ({ ticket, source, to, why, comment, reopen }) => say(`${comment ? `Couldn't comment on ${ticket}` : to ? `Couldn't move ${ticket} to ${to}` : `Couldn't ${reopen ? 'reopen' : 'close'} ${ticket}`} on ${SOURCES[source]}: `, why), longest: { ticket: TICKET, source: 'linear', to: 'In Progress' } },
   // brief, when the refusal has one, is its reason in short (commit-message.mjs startTitleBrief), over why folded.
-  'build-refused': { mark: FAULT, fault: true, ...led("Couldn't start: ", 'why'), more: ({ brief }) => Boolean(brief), text: ({ why, brief }) => say("Couldn't start: ", brief ?? why) },
+  'build-refused': { mark: FAULT, fault: true, wait: 'refused', ...led("Couldn't start: ", 'why'), more: ({ brief }) => Boolean(brief), text: ({ why, brief }) => say("Couldn't start: ", brief ?? why) },
   // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: auto mode refused one of an agent's calls
   // (tool and input, its PermissionDenied hook's), for the classifier's reason. A headless agent's run takes these words
   // as its red status line, with the same detail (denials.mjs recordDenial). whole: that detail is never cut, so the call
   // and the reason read in full (detailOf).
-  'tool-denied': { mark: FAULT, fault: true, more: true, whole: true, detail: ({ tool, input, reason }) => `${deniedCall(tool, input)}\n\n${reason}`, text: () => 'Auto mode denied action' },
-  'planner-unasked': { mark: FAULT, fault: true, more: false, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind === 'reader' ? 'reader ended without posting its report' : `${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}`}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
-  'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
+  'tool-denied': { mark: FAULT, fault: true, wait: null, more: true, whole: true, detail: ({ tool, input, reason }) => `${deniedCall(tool, input)}\n\n${reason}`, text: () => 'Auto mode denied action' },
+  'planner-unasked': { mark: FAULT, fault: true, wait: 'unasked', more: false, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind === 'reader' ? 'reader ended without posting its report' : `${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}`}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
+  'visual-unplaced': { mark: FAULT, fault: true, wait: 'visual', text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
   // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
-  'skill-unanswered': { mark: FAULT, fault: true, more: false, detail: ({ skill }) => skill, text: ({ skill }) => `/${skill} ended without an answer`, longest: { skill: 'x'.repeat(40) } },
+  'skill-unanswered': { mark: FAULT, fault: true, wait: null, more: false, detail: ({ skill }) => skill, text: ({ skill }) => `/${skill} ended without an answer`, longest: { skill: 'x'.repeat(40) } },
   // docs/adr/2026-12-07-1500-a-run-that-dies-mid-work-reads-ended-early-and-its-row-waits-on-the-orchestrator.md
   // A planner run that started and then died (runs.mjs closeGonePlanners), after the time it ran (ranFor); its row reads failed.
-  'planner-ended': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, after, error }) => say(`${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `, error), longest: { kind: 'visual agent', after: '99 h 59 m' } },
-  'planner-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, error }) => say(`Couldn't start the ${kind}: `, error), longest: { kind: 'visual agent' } },
-  'helper-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ name, error }) => say(`Couldn't start helper ${name}: `, error), longest: { name: 'a-helper-name-of-24-char' } },
+  'planner-ended': { mark: FAULT, fault: true, wait: 'run', detail: ({ error }) => error, text: ({ kind, after, error }) => say(`${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `, error), longest: { kind: 'visual agent', after: '99 h 59 m' } },
+  'planner-failed': { mark: FAULT, fault: true, wait: 'run', detail: ({ error }) => error, text: ({ kind, error }) => say(`Couldn't start the ${kind}: `, error), longest: { kind: 'visual agent' } },
+  'helper-failed': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: ({ name, error }) => say(`Couldn't start helper ${name}: `, error), longest: { name: 'a-helper-name-of-24-char' } },
   // run names what exited: the builder, the lander, the check or the rebase run (runs.mjs reviveHeadless and launchRebases, land-pass.mjs).
-  'exited-twice': { mark: FAULT, fault: true, text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'rebase run' } },
-  'resume-failed': { mark: FAULT, fault: true, ...led("Couldn't resume the builder headless: ", 'error') },
-  'relaunch-failed': { mark: FAULT, fault: true, ...led("Couldn't relaunch the builder headless: ", 'error') },
-  'lander-failed': { mark: FAULT, fault: true, ...led("Couldn't launch the lander; land it by hand: ", 'error') },
-  'rebase-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => say(`PR ${pr} conflicts, but the rebase run couldn't start: `, error), longest: { pr: PR } },
-  'rebase-launch-failed': { mark: FAULT, fault: true, ...led("Couldn't launch the rebase run; it reads stopped: ", 'error') },
+  'exited-twice': { mark: FAULT, fault: true, wait: 'stale', text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'rebase run' } },
+  'resume-failed': { mark: FAULT, fault: true, wait: 'resuming', ...led("Couldn't resume the builder headless: ", 'error') },
+  'relaunch-failed': { mark: FAULT, fault: true, wait: 'stale', ...led("Couldn't relaunch the builder headless: ", 'error') },
+  'lander-failed': { mark: FAULT, fault: true, wait: 'stale', ...led("Couldn't launch the lander; land it by hand: ", 'error') },
+  'rebase-failed': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: ({ pr, error }) => say(`PR ${pr} conflicts, but the rebase run couldn't start: `, error), longest: { pr: PR } },
+  'rebase-launch-failed': { mark: FAULT, fault: true, wait: 'stale', ...led("Couldn't launch the rebase run; it reads stopped: ", 'error') },
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: a merge or a finish's PR that GitHub's limit refused.
-  'gh-limited': { mark: FAULT, fault: true, detail: ({ words }) => words, text: ({ what, words }) => say(`${what}: `, words), longest: { what: 'Not merged' } },
-  'merge-refused': { mark: FAULT, fault: true, ...led('Not merged: ', 'why') },
-  'land-failed': { mark: FAULT, fault: true, ...led('Not merged: ', 'why') },
+  'gh-limited': { mark: FAULT, fault: true, wait: null, detail: ({ words }) => words, text: ({ what, words }) => say(`${what}: `, words), longest: { what: 'Not merged' } },
+  'merge-refused': { mark: FAULT, fault: true, wait: null, ...led('Not merged: ', 'why') },
+  'land-failed': { mark: FAULT, fault: true, wait: 'stale', ...led('Not merged: ', 'why') },
   // A handed-off build's check failed and the board can't resume its builder (build-check.mjs checkBuild).
-  'check-failed': { mark: FAULT, fault: true, ...led('Check failed: ', 'why') },
-  'push-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ base, error }) => say(`Landed, but ${base} didn't reach origin: `, error), longest: { base: 'a-long-base-branch' } },
+  'check-failed': { mark: FAULT, fault: true, wait: 'stale', ...led('Check failed: ', 'why') },
+  'push-failed': { mark: FAULT, fault: true, wait: 'stale', detail: ({ error }) => error, text: ({ base, error }) => say(`Landed, but ${base} didn't reach origin: `, error), longest: { base: 'a-long-base-branch' } },
   // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
   // a post's first failure, where it went and why (outside-posts.mjs recordPost).
-  'post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: (post) => say(`Couldn't post ${post.what} to ${placeOf(post)}: `, post.error), longest: POST },
+  'post-failed': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: (post) => say(`Couldn't post ${post.what} to ${placeOf(post)}: `, post.error), longest: POST },
   // A post given up, so it never goes (outside-posts.mjs recordDropped).
-  'post-dropped': { mark: FAULT, fault: true, detail: ({ error }) => error, text: (post) => say(`Gave up posting ${post.what} to ${placeOf(post)}: `, post.error), longest: POST },
+  'post-dropped': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: (post) => say(`Gave up posting ${post.what} to ${placeOf(post)}: `, post.error), longest: POST },
   // No longer written: post-failed took its place. It stays so threads written before still render.
-  'slack-post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => say(`Couldn't post ${what} to its Slack thread, retrying each poll: `, error), longest: { what: 'its end line' } },
-  'slack-follow-failed': { mark: FAULT, fault: true, ...led("Can't read its Slack thread, replies may be missing: ", 'error') },
-  'answers-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => say(`Answers recorded, but ${what} failed: `, error), longest: { what: 'planning the prototype again' } },
-  'notes-missing': { mark: FAULT, fault: true, text: () => 'Its notes file was missing, so the board started a new one' },
-  'notes-shared': { mark: FAULT, fault: true, text: ({ card }) => say('It shared its notes file with ', card, ', so the board gave it its own copy') },
-  'release-failed': { mark: FAULT, fault: true, detail: ({ failure }) => failure, text: ({ version, failure }) => (failure ? say(`Release ${version} failed: `, failure) : `Release ${version} failed: its run failed`), longest: { version: VERSION } },
-  'check-broken': { mark: FAULT, fault: true, ...led("The owner step's check can't run, so it stopped: ", 'error') },
-  'run-failed': { mark: FAULT, fault: true, more: true, detail: ({ why }) => why, text: ({ code }) => `Build failed (exit ${code})`, longest: { code: 255 } },
+  'slack-post-failed': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: ({ what, error }) => say(`Couldn't post ${what} to its Slack thread, retrying each poll: `, error), longest: { what: 'its end line' } },
+  'slack-follow-failed': { mark: FAULT, fault: true, wait: null, ...led("Can't read its Slack thread, replies may be missing: ", 'error') },
+  'answers-failed': { mark: FAULT, fault: true, wait: 'answer', detail: ({ error }) => error, text: ({ what, error }) => say(`Answers recorded, but ${what} failed: `, error), longest: { what: 'planning the prototype again' } },
+  'notes-missing': { mark: FAULT, fault: true, wait: null, text: () => 'Its notes file was missing, so the board started a new one' },
+  'notes-shared': { mark: FAULT, fault: true, wait: null, text: ({ card }) => say('It shared its notes file with ', card, ', so the board gave it its own copy') },
+  'release-failed': { mark: FAULT, fault: true, wait: null, detail: ({ failure }) => failure, text: ({ version, failure }) => (failure ? say(`Release ${version} failed: `, failure) : `Release ${version} failed: its run failed`), longest: { version: VERSION } },
+  'check-broken': { mark: FAULT, fault: true, wait: null, ...led("The owner step's check can't run, so it stopped: ", 'error') },
+  'run-failed': { mark: FAULT, fault: true, wait: 'build-failed', more: true, detail: ({ why }) => why, text: ({ code }) => `Build failed (exit ${code})`, longest: { code: 255 } },
   // A task's killed build whose port something still answers (hub/try.mjs checkQuiet).
-  'port-left': { mark: FAULT, fault: true, text: ({ port }) => `Port ${port} still answers after its build was stopped`, longest: { port: 65535 } },
+  'port-left': { mark: FAULT, fault: true, wait: null, text: ({ port }) => `Port ${port} still answers after its build was stopped`, longest: { port: 65535 } },
 };
 // How long a run lasted: "40 s", "3 m" or "1 h 5 m".
 export function ranFor(ms) {

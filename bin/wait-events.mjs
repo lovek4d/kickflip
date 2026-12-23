@@ -46,11 +46,11 @@
 //                             (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md)
 //   handed-over <owner json>: …  another session took the route over: stop, don't relaunch
 //   Record-only events never wake the session (docs/adr/2026-11-05-1000-record-only-events-do-not-wake-the-session.md):
-//   ./event-lines.mjs RECORD_ONLY, the board server's own taps and usage-resumed among them; nor does the record of a
+//   each kind ./event-lines.mjs EVENT_KINDS says wakes nobody, the board server's own taps and usage-resumed among them; nor does the record of a
 //   wait whose own event already woke it, or a waits-history record (./event-lines.mjs toldAlready), which never print.
 //   The cursor moves past them at once, a ping is answered then, and their lines print, in order, ahead of the new events on the next wake.
 //   site-removed: …           the route left the manifest: stop, don't relaunch
-// On start it writes <site dir>/data/watcher.json {pid, since}, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
+// On start it writes <site dir>/data/watcher.json {pid, since, last_wake?}, last_wake the last wake of the watcher before it, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
 // to say whether a watcher runs (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).
 // It exits printing `watcher-updated: …` when wait-events.mjs or a module it imports changed since it started
 // (../shared/code-stamp.mjs), its events left for the next watcher: the session relaunches it, as for any exit.
@@ -212,8 +212,12 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
   try {
     fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
     // Told to the board server, as a store write is: the start ends the session's turn, so another board's question
-    // picked up in it reads waiting on the page now (board/domain.mjs turnOf).
-    await replace(watcherFile, JSON.stringify({ pid, since: new Date().toISOString() }));
+    // picked up in it reads waiting on the page now (board/domain.mjs turnOf). last_wake is the wake that began the turn
+    // it was launched in, which the Stop hook's check of that turn counts from (board/left-idle.mjs).
+    let before = {};
+    try { before = JSON.parse(fs.readFileSync(watcherFile, 'utf8')); } catch {}
+    const last_wake = before.woke_at ?? before.last_wake;
+    await replace(watcherFile, JSON.stringify({ pid, since: new Date().toISOString(), ...(last_wake && { last_wake }) }));
   } catch {}
   // A board's first delivery stamp is written now if it has none, so the owner's words sent from here read waiting
   // until inbox read hands them over, not handed when sent (board/domain.mjs handedAt).
@@ -278,7 +282,10 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
           writeAtomic(cursorFile, JSON.stringify(base));
         }
         checks += 1;
-        try { writeAtomic(watcherFile, JSON.stringify({ pid, since: JSON.parse(fs.readFileSync(watcherFile, 'utf8')).since, checks })); } catch {}
+        try {
+          const { since, last_wake } = JSON.parse(fs.readFileSync(watcherFile, 'utf8'));
+          writeAtomic(watcherFile, JSON.stringify({ pid, since, last_wake, checks }));
+        } catch {}
         continue;
       }
       // A second reading before anything prints: a session that died just now leaves its events for the next watcher.

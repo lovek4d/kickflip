@@ -26,7 +26,7 @@ function firstWait(items, boardAsks, listen, held) {
 // While the orchestrator isn't running, that wait's own lines read state starting, and its card carries waking, all of
 // which the page words "waking up"; everything behind it, and every wait of a running orchestrator, keeps waiting….
 const STARTS = (x) => (x.state === 'waiting' ? { ...x, state: 'starting' } : x);
-const startsLine = (wait) => (m) => (String(m.ts) === wait.since || (wait.kind === 'calls' && m.kind === 'calls') ? STARTS(m) : m);
+const startsLine = (wait) => (m) => (String(m.ts) === wait.since || m.wait === wait.kind ? STARTS(m) : m);
 const wakingCard = (it, wait) => ({ ...it, waking: true, ...(it.ask && wait.kind === 'intake' ? { ask: STARTS(it.ask) } : {}) });
 
 /**

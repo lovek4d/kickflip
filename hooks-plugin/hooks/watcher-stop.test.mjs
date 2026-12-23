@@ -57,7 +57,8 @@ test('the Stop hook also blocks once while a message on a board the session owns
   let working = [{ id: 'e7', kind: 'ask', card: 'INT-3', since: '2026-11-02T10:00:00Z' }, { id: 'e8', kind: 'overnight-triage', card: null, since: '2026-11-02T10:01:00Z' }];
   let unread = [];
   let topic = null;
-  const server = http.createServer((req, res) => res.end(JSON.stringify(req.url === '/api/working' ? { working, unread, topic } : {})));
+  let leftIdle = [];
+  const server = http.createServer((req, res) => res.end(JSON.stringify(req.url === '/api/working' ? { working, unread, topic, leftIdle } : {})));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   t.after(() => { server.close(); });
@@ -83,4 +84,9 @@ test('the Stop hook also blocks once while a message on a board the session owns
   topic = { key: 'w/T1', ref: '#7' };
   assert.deepEqual(await stop(), { decision: 'block', reason: 'You took up a task and gave it no answer: /orch #7 (w/T1). Post a thread line, reply or item brief on it, even "waiting on the test, more after" (--keep holds it as your topic), then end your turn.' });
   assert.equal(await stop({ stop_hook_active: true }), null);
+  topic = null;
+  leftIdle = [{ key: 'w/T1', ref: '#7' }];
+  assert.deepEqual(await stop(), { decision: 'block', reason: 'You wrote on these Todo tasks and left them owing nobody anything, so nothing brings them back: /orch #7 (w/T1). Give each its next step: ask for Start or Done (thread <key> --text "<why>" --implement or --close), ask a question, block it, or brief an agent, then end your turn.' });
+  leftIdle = [];
+  assert.equal(await stop(), null, 'let through once the task owes somebody');
 });
