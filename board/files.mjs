@@ -26,23 +26,25 @@ export async function siteDir(route) {
   return dir;
 }
 
-// f's value, for reading: a change to it is saved only by an edit (Saving a shared file, below).
-export const readJSON = async (f, fallback) => {
+// f's value, for reading: a change to it is saved only by an edit (Saving a shared file, below). failed(f, error) is told of
+// a read that failed for any reason but there being no such file, for a caller that must not take the fallback then: it
+// throws.
+export const readJSON = async (f, fallback, failed) => {
   let text;
-  try { text = await fs.readFile(f, 'utf8'); } catch { return fallback; }
+  try { text = await fs.readFile(f, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') failed?.(f, e); return fallback; }
   try { return JSON.parse(text); } catch { keepBadBytes(f, text); return fallback; }
 };
 
-export const boardConfig = async (site) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}) : {}) });
+export const boardConfig = async (site, failed) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}, failed) : {}) });
 
-// Each item file the board shows: {slug, dir, file}. Builder records sit in <dir>/agents.
-export async function itemSources(site) {
-  const cfg = await boardConfig(site);
+// Each item file the board shows: {slug, dir, file}. Builder records sit in <dir>/agents. failed: readJSON's.
+export async function itemSources(site, failed) {
+  const cfg = await boardConfig(site, failed);
   if (cfg.items === 'waves') {
     try {
       return (await fs.readdir(wavesDir(), { withFileTypes: true })).filter((d) => d.isDirectory())
         .map((d) => ({ slug: d.name, dir: path.join(wavesDir(), d.name), file: path.join(wavesDir(), d.name, 'wave.json') }));
-    } catch { return []; }
+    } catch (e) { if (e.code !== 'ENOENT') failed?.(wavesDir(), e); return []; }
   }
   const file = path.resolve(site, cfg.items);
   return [{ slug: cfg.slug || path.basename(cfg.items, '.json'), dir: path.dirname(file), file }];

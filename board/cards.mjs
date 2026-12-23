@@ -50,6 +50,7 @@ import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.
 import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, resolveAnswered } from './questions.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
+import { nextTaskId } from './next-task-id.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
 // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md):
@@ -1676,21 +1677,6 @@ export async function builderModel(site, key) {
   const { source, item } = await loadItem(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)))).filter((r) => r?.worktree?.path && r.kind !== HELPER);
   return records.sort((a, b) => String(b.started).localeCompare(String(a.started)))[0]?.model;
-}
-
-// The next task's id, T-<n> past the highest on the board, its Done archive included, so a key is never reused. Run under
-// the tickets lock (ticketWrite).
-// A card dropped from its item file (dropCard) leaves its number there as last_task.
-export async function nextTaskId(site) {
-  const ids = [];
-  const dropped = [];
-  for (const entry of await itemSources(site)) {
-    const itemFile = await readJSON(entry.file, {});
-    ids.push(...(itemFile.items || []).map((it) => it.id));
-    dropped.push(Number(itemFile.last_task) || 0);
-  }
-  if (site) ids.push(...(await readArchive(site)).map((a) => a.item?.id));
-  return `T-${Math.max(0, ...dropped, ...ids.map((id) => Number(/^T-([1-9]\d*)$/.exec(String(id))?.[1] || 0))) + 1}`;
 }
 
 export const ticketWrite = (site, fn) => withFileLock(path.join(site || wavesDir(), 'tickets'), fn, { heartbeat: true });
