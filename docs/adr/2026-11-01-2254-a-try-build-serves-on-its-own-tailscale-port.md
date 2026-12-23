@@ -14,6 +14,8 @@ Considered:
 - one try port routed by a header: shares an origin between builds and needs a routing header a normal browser Visit cannot supply;
 - pointing Tailscale straight at the script’s port: hides requests from the hub and loses the idle limit.
 
+Since #1919, while a board's Main port can't be read, a Main with no port waits and a card takes the highest free port ([no port is taken for free while a board's Main port is unknown](2026-12-23-1011-no-port-is-taken-for-free-while-a-boards-main-port-is-unknown.md)).
+
 Since #410 a stopping hub leaves its try ports mapped, and each tick re-serves a missing mapping ([try ports stay served across a hub restart](2026-11-06-1531-try-ports-stay-served-across-a-hub-restart-and-the-relay-hides-who-asked.md)).
 
 Since #510 a card's serve no longer idles out; it stays up while its worktree does ([a card's serve stays up while its worktree does](2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md)).

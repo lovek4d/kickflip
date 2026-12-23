@@ -29,7 +29,6 @@ const OWN_WRITERS = {
   'hub/rename-board.mjs': "the hub's files that name a renamed board",
   'hub/router.mjs': "the hub's files",
   'hub/sessions.mjs': "the hub's files",
-  'hub/try.mjs': "the hub's files, and data/try.json, the hub's own",
   'hub/upstream-merge.mjs': "data/upstream-merges.json, the hub's own",
 };
 

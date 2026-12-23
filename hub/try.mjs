@@ -24,7 +24,8 @@ import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mj
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { endGroup, groupMembers, groupUp, inWorktree } from './try-group.mjs';
 import { probe } from './try-probe.mjs';
-import { TRY_PORTS, isTryPort, readTryState } from './try-state.mjs';
+import { isTryPort, readTryState } from './try-state.mjs';
+import { createTryPorts } from './try-ports.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
 
 // ask: 'cap' when Maximum parallel builds refuses the build, which the card's Build tap shows as a dialog.
@@ -144,12 +145,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const live = () => [...runs.values(), ...serving.values()];
   const starting = new Set();
   const interrupted = new Set();
-  const cardPorts = new Map();
+  const ports = createTryPorts();
   // Each try port's last line, so a line the port repeats on every tick, such as a mapping found gone each time, is
   // logged once per change: port → the line.
   const portLines = new Map();
   const portLog = (port, line) => { if (portLines.get(Number(port)) !== line) log(line); portLines.set(Number(port), line); };
-  const mainPorts = new Map();
   // When each card's serve last started again after an exit: runKey → [ms]
   const restarts = new Map();
   const pulls = new Map();
@@ -191,7 +191,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const record = readTryState(board.dir);
     const { state } = record;
     boards.set(board.dir, record);
-    if (state.main_port) mainPorts.set(board.dir, state.main_port);
+    if (state.main_port) ports.keepMain(board.dir, Number(state.main_port));
     for (const [key, card] of Object.entries(state.cards)) if (card.state === 'running') interrupted.add(runKey(board, key));
     persist(board);
     return record;
@@ -273,28 +273,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     Object.assign(entry, change, isCard(key) && changedState ? { at: stamp() } : {});
     persist(board);
   }
-  function reserveMains(manifest) {
-    const sites = [...Object.values(manifest?.sites || {}), ...Object.values(manifest?.closed || {}).map((entry) => entry.site)];
-    for (const site of sites) {
-      if (!site?.dir) continue;
-      const port = readJSON(path.join(site.dir, 'data', 'try.json'), {}).main_port;
-      if (isTryPort(port)) mainPorts.set(site.dir, Number(port));
-    }
-  }
-  function publicPort(run) {
-    const { board, key } = run;
-    const id = runKey(board, key);
-    const held = key === 'main' ? mainPorts.get(board.dir) : cardPorts.get(id);
-    if (held) return held;
-    const used = new Set([...mainPorts.values(), ...cardPorts.values()]);
-    let port = TRY_PORTS.first;
-    while (used.has(port) && port <= TRY_PORTS.last) port++;
-    if (port > TRY_PORTS.last) throw new Error(`No try ports available (${TRY_PORTS.first}–${TRY_PORTS.last}). Kill another task’s build, then build again.`);
-    if (key === 'main') {
-      mainPorts.set(board.dir, port);
-      stateOf(board).state.main_port = port;
-      persist(board);
-    } else cardPorts.set(id, port);
+  function publicPort({ board, key }) {
+    if (isCard(key)) return ports.card(runKey(board, key));
+    const port = stateOf(board).state.main_port = ports.main(board.dir);
+    persist(board);
     return port;
   }
   async function removePort(port) {
@@ -359,7 +341,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       for (const socket of run.sockets) socket.destroy();
       await new Promise((resolve) => run.relay.close(resolve));
     }
-    if (!run.keepPort) cardPorts.delete(runKey(run.board, run.key));
+    if (!run.keepPort) ports.dropCard(runKey(run.board, run.key));
   }
   // A try port's mapping can still go missing outside this hub, or the tailnet was turned on while it served, so each tick
   // with the tailnet on serves again any open port whose mapping isn't its relay. Main's old run, whose relay gave the
@@ -384,7 +366,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   }
   function initialize(manifest = readManifest()) {
     if (initializing) return initializing;
-    reserveMains(manifest);
+    ports.reserve(manifest);
     for (const board of listBoards(manifest)) readable(board);
     initializing = (async () => {
       for (const board of listBoards(manifest)) if (readable(board)) await swept(board);
@@ -400,6 +382,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   // A board's builds serve a web page or build an app: try.json's kind once a run has shown which, else app where a card
   // has an install link.
   const kindOf = (board) => stateOf(board).state.kind || (board.files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web');
+  // An app build takes no port, so only a website's Main waits for one (try-ports.mjs).
+  const mainWaits = (board) => kindOf(board) === 'web' ? ports.mainWaits(board.dir) : undefined;
   async function failure(run, code, signal, error) {
     const { board, key } = run;
     let last = '';
@@ -656,7 +640,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   }
   async function start(input, { manifest = readManifest() } = {}) {
     await initialize(manifest);
-    reserveMains(manifest);
+    ports.reserve(manifest);
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
     if (!input || Array.isArray(input) || typeof input !== 'object' || Object.keys(input).some((k) => !['route', 'key'].includes(k))
       || typeof input.route !== 'string' || typeof input.key !== 'string') throw new BuildError('Send only the board route and task key.');
@@ -675,6 +659,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const entry = stateOf(board).state.main;
       if (entry?.state === 'running') throw new BuildError('A build is already running for main.', 409);
       if (entry?.state !== 'failed' || !entry.sha) throw new BuildError('Main has no failed build to retry.', 409);
+      const waits = mainWaits(board);
+      if (waits) throw new BuildError(waits, 503);
       const { sha, branch, slug, at, script } = entry;
       return launchMain(board, boardRepo(route, manifest).repo, { sha, branch, slug, at, script, ...(board.build_target ? { target: board.build_target } : {}), ...(savedOf(board) ? { saved: savedOf(board) } : {}) });
     }
@@ -686,7 +672,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       if (runs.has(id)) await stopRun(runs.get(id), true);
       return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }));
     } catch (e) {
-      cardPorts.delete(id);
+      ports.dropCard(id);
       if (resuming && e.status !== 503) update(board, key, { state: undefined, sha: undefined });
       throw e;
     }
@@ -731,7 +717,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   // routes shares the running tick.
   async function tick({ manifest = readManifest(), routes } = {}) {
     await initialize(manifest);
-    reserveMains(manifest);
+    ports.reserve(manifest);
     if (stopping) return ticking;
     if (ticking && routes) {
       if (!queued) {
@@ -816,6 +802,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           if (entry?.state === 'running' || (entry?.sha === sha && (entry.target || null) === (board.build_target || null) && (entry.saved || null) === (saved || null) && (entry.state === 'failed' || (entry.state === 'ready' && (state.kind !== 'web' || lookup(board.route, 'main', { manifest })))))) continue;
           const id = runKey(board, 'main');
           if (starting.has(id)) continue;
+          const waits = mainWaits(board);
+          if (waits) { log(`try /${board.route} main: ${waits}`); continue; }
           const at = await git(source.repo, 'log', '-1', '--format=%cI', sha);
           let slug = board.github;
           if (!slug) { try { slug = githubFromOrigin(await git(source.repo, 'remote', 'get-url', 'origin')); } catch {} }
