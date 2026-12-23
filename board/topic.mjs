@@ -66,8 +66,12 @@ const releases = (name, f) => (ANSWERS.has(name) && !f.keep) || (ANSWERS_WITH_TE
 async function cardsOf(site, name, args, actedOn) {
   if (name === 'inbox read') return args.slice(0, 1);
   if (name !== 'reply' || args[0].includes('/')) return actedOn;
-  const event = (await readEvents(site)).find((e) => e.id === args[0]);
-  return [event && (await cardFinder(site))(event)].filter((k) => typeof k === 'string');
+  return [await cardOfEvent(site, args[0])].filter((k) => typeof k === 'string');
+}
+// The card event id's thread entry is on, or undefined.
+export async function cardOfEvent(site, id) {
+  const event = (await readEvents(site)).find((e) => e.id === id);
+  return event && (await cardFinder(site))(event);
 }
 // → the function that gives the card an event's thread entry is on: an answer's is its question's, an ask's the card it
 // became or was folded into, and any other event's its data.key.

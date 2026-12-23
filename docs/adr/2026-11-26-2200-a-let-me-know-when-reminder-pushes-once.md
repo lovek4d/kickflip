@@ -1,6 +1,6 @@
 # A "let me know when" reminder pushes once
 
-Amended by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): a reminder leaves the task's bell on, and no snooze or weekend holds a push.
+Amended by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): a reminder leaves the task's bell on, and no snooze or weekend holds a push. Also by [a bell pushes one summary each time its task goes idle](2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md): on a belled task the bell's push stands for the reminder's.
 
 The board's pushes were all default: one live row per board for what waits on the owner, faults, prompts, and opt-in
 alerts that sound the row. The owner wanted fewer default pushes and a way to ask for the one they care about: "let me

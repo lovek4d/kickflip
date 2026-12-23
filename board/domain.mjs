@@ -28,7 +28,6 @@ import { providerOf } from '../shared/run-log.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
 import { actorWord } from './actor.mjs';
 import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, intakeFrom, outsideOf, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
-import { newestMessage } from './bell-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
@@ -394,7 +393,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), newMessage: it.bell ? newestMessage(heard, events) : null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,

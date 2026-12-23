@@ -3657,7 +3657,7 @@ test("a card with a bell or a reminder draws a lit bell on its row before the \"
   const bell = actions({ bell: true });
   assert.match(bell, /<button type="button" class="ghost icon card-bell" data-card-bell="w\/B5" data-on aria-label="Bell on · tap to cancel" title="Bell on · tap to cancel"><span class="it it-current"><span class="it-i it-bell"/);
   assert.match(bell, /card-bell[^]*data-card-menu/, 'the bell sits before the "…"');
-  assert.doesNotMatch(bell, /card-bell-label/, "the owner's bell, which pushes every change, has no label");
+  assert.doesNotMatch(bell, /card-bell-label/, "the owner's bell, which waits on no one event, has no label");
   assert.doesNotMatch(actions({ bell: true, remindWhen: 'done' }), /card-bell-label/, 'nor a bell with a reminder beside it');
   assert.match(actions({ remindWhen: 'done' }), /title="Bell on · when it&#39;s done · tap to cancel">.*<span class="card-bell-label">when it&#39;s done<\/span><\/button>/);
   assert.match(actions({ remindWhen: 'needs-you' }), /<span class="card-bell-label">when it needs you<\/span>/);

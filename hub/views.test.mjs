@@ -61,7 +61,7 @@ test('Hub Settings words the Reminders sheet: a group per board, the timed ones 
     timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }, { id: 'u2', at: t(9, 0, 15).toISOString(), text: 'renew' }] });
   assert.equal(full.summary, '5 reminders');
   assert.deepEqual(full.groups.map((g) => [g.title, g.rows.map((r) => [r.title, r.sub, r.cancel])]), [
-    ['Alpha', [['#12 one', 'Every change', { route: 'alpha', key: 'alpha/T-1' }], ['T-2 two', "When it's done", { route: 'alpha', key: 'alpha/T-2' }]]],
+    ['Alpha', [['#12 one', "Each time it needs you, and when it's done", { route: 'alpha', key: 'alpha/T-1' }], ['T-2 two', "When it's done", { route: 'alpha', key: 'alpha/T-2' }]]],
     ['Beta', [['T-4 four', 'When it needs you', { route: 'beta', key: 'beta/T-4' }]]],
     ['Hub', [['call', 'At 4:00pm', { id: 'u1' }], ['renew', 'At 9:00am tomorrow', { id: 'u2' }]]],
   ]);

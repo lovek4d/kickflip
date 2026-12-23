@@ -285,9 +285,18 @@ export const ITEM_COMMANDS = {
     acts: onCard,
     run: async (site, [key]) => (await stop()).bump(site, key),
   },
+  // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
+  'item summary': {
+    says: "Writes the owner's one notification for a task whose bell is on, which goes once the task waits on them or is Done; it is no thread line.",
+    more: "What the summary wait asks for. With a message of yours, pass --summary on that thread line or reply instead. A newer one replaces one not sent yet, and one written before more work on the task ran is out of date. Refused on a task with no bell.",
+    args: [KEY],
+    flags: { text: words('what the owner needs to do, then what happened since the last notification, one to three short sentences', { to: 'owner', required: true }), ref: REF },
+    said: async (site, [key]) => `summary kept for ${await card(site, key)}'s bell`,
+    run: async (site, [key], f) => (await import('./bell-pass.mjs')).writeSummary(site, key, plainText(f)),
+  },
   remind: {
     says: 'A one-shot reminder the owner asked for in words: the board pushes once when the task is Done (done) or needs the owner (needs-you). cancel takes it off.',
-    more: "Words such as \"let me know when it lands\" or \"tell me when it needs me\". It is stored on the task as remind_when, with a Reminder line in its thread, replacing one it has; refused on a task already Done. done pushes unless the owner sees the board; needs-you when the task gains Action needed or a question, and ends with no push on a task that closes. The owner's bell on the task stays on, and its push of that same event is the reminder's too.",
+    more: "Words such as \"let me know when it lands\" or \"tell me when it needs me\". It is stored on the task as remind_when, with a Reminder line in its thread, replacing one it has; refused on a task already Done. done pushes unless the owner sees the board; needs-you when the task gains Action needed or a question, and ends with no push on a task that closes. On a task whose bell is on it pushes nothing of its own: the bell's push stands for it, and the bell stays on.",
     args: [KEY],
     flags: { when: value('done or needs-you', { value: 'done|needs-you' }), cancel: on('take the reminder off', { more: 'With a line in its thread.' }) },
     needsSite: true,

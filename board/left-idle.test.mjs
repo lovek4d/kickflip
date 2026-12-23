@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBoard } from './domain.mjs';
-import { leftThisTurn } from './left-idle.mjs';
+import { leftThisTurn, standingOf } from './left-idle.mjs';
 
 const at = (minute) => `2026-12-23T10:${String(minute).padStart(2, '0')}:00.000Z`;
 const card = (item = {}) => ({ id: 'A1', title: 'One', created: at(0), sorted_at: at(0), phase: 'discussing', lane: 'todo', ...item });
@@ -47,6 +47,25 @@ test("only the orchestrator's own writing counts, and only while nobody wrote af
   assert.equal(leftIdle({ lines: [wrote(10, { kind: 'hub', line: 'pulled', text: 'Moved' })] }), null, 'a status line the board wrote');
   assert.equal(leftIdle({ lines: [wrote(10, { command: 'related', text: 'Related to', card: 'w/A2' })] }), null, 'a line naming another task');
   assert.equal(leftIdle({ lines: [wrote(10), wrote(11, { who: 'board', actor: { role: 'board' } })] }), at(10), "the board's own line after it");
+});
+
+// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
+test("a built card stands with whoever has it now: the orchestrator's wait first, then its work, then the owner", () => {
+  const stands = (more) => standingOf({ lane: 'review', waitsOn: null, waits: [], briefs: [], agents: [], plannerQueued: false, blocked: false, action: null, ...more });
+  const action = { kind: 'merge' };
+  const owed = { kind: 'calls', since: at(1), owed: at(1) };
+  assert.equal(stands({ action, waits: [owed] }), 'orchestrator');
+  assert.equal(stands({ lane: 'done', waits: [owed] }), 'orchestrator', "a message on a Done task");
+  assert.equal(stands({ lane: 'done' }), 'done');
+  assert.equal(stands({ waitsOn: 'review' }), 'work', "a teammate's review");
+  assert.equal(stands({ action, landLine: { tone: 'live' } }), 'work', 'a land under way');
+  assert.equal(stands({ action, merging: true }), 'work');
+  assert.equal(stands({ action, agents: [{ kind: 'claude', started: at(1), done: at(2), rerun: { at: at(3) } }] }), 'work', 'a build about to resume');
+  assert.equal(stands({ action, waits: [{ ...owed, owed: null }] }), 'owner', "a wait in another's hands");
+  assert.equal(stands({ waitsOn: 'owner' }), 'owner', "a builder's question put to them");
+  assert.equal(stands({ waitsOn: 'owner', blocked: true }), 'work');
+  assert.equal(stands({ lane: 'todo', storedPhase: 'ready' }), 'work', 'waiting for a slot');
+  assert.equal(stands({ lane: 'todo', storedPhase: 'discussing' }), 'nobody');
 });
 
 test('the ending turn holds only what it left itself, from the wake that began it', () => {

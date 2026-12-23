@@ -339,7 +339,7 @@ export function queueStatus(now = new Date(), home = os.homedir()) {
 }
 
 // What a push may be about ([A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)):
-// login, a login that ran out or is about to; bell, a change on a task whose bell is on; reminder, a push the owner
+// login, a login that ran out or is about to; bell, a task gone idle whose bell is on; reminder, a push the owner
 // asked for in words.
 const PUSH_KINDS = ['login', 'bell', 'reminder'];
 export class PushKindError extends Error {}

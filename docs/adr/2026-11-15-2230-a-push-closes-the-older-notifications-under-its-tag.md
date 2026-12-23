@@ -46,8 +46,16 @@ whether the payload was declarative; the report joins its push in
 `kickflip push log`. A declarative push to an iPhone with no report means iOS
 showed it itself; a report with `declarative payload` means it didn't.
 
-**Still open.** Whether iOS replaces a declarative notification by tag is what
-one evening of real pushes answers, from the push log and the owner's phone.
-If it does, this stays. If it doesn't, Apple subscriptions get one alert per
-stretch: the row's first alerting push only, no silent updates, with the app
-badge carrying the count. Record the outcome here.
+**The outcome, 2026-12-23 (#1920): iOS doesn't replace a declarative notification
+by its tag.** The push log shows a belled task's pushes all sent to the iPhone
+under its one tag, and the phone showed each as a new notification. WebKit has
+both faults on record: [bug 258922](https://bugs.webkit.org/show_bug.cgi?id=258922),
+a worker's notification under a tag already showing (iOS 16.4), and
+[bug 319860](https://bugs.webkit.org/show_bug.cgi?id=319860), the same for a
+declarative push (iOS 18.4). No fix was found for either.
+
+So the number of pushes is all the board controls on an iPhone, and a bell sends
+one each time its task goes idle ([a bell pushes one summary each time its task
+goes idle](2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)).
+Every push keeps its tag: other devices replace by it, and an iOS with the fix
+will too, with no change here.

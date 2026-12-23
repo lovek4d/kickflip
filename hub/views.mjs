@@ -127,7 +127,7 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
 // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md
 // Notifications › Reminders: reminders.mjs listReminders' rows grouped by board, the hub's timed ones last as the Hub group,
 // each row the card and its kind in words or the text and its time, with what Cancel posts; the row's summary is the count.
-const WHEN_WORDS = { done: "When it's done", 'needs-you': 'When it needs you', bell: 'Every change' };
+const WHEN_WORDS = { done: "When it's done", 'needs-you': 'When it needs you', bell: "Each time it needs you, and when it's done" };
 function remindersView({ boards, timed }, now) {
   const groups = [
     ...boards.map((b) => ({ title: b.title, rows: b.rows.map((r) => ({ cancel: { route: b.route, key: r.key }, title: `${r.ref} ${r.title}`, sub: WHEN_WORDS[r.when] })) })),

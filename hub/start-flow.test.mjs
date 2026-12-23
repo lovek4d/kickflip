@@ -13,7 +13,7 @@ const home = fs.realpathSync(tempDir('start-flow-'));
 process.env.HOME = home;
 after(() => { process.env.HOME = originalHome; });
 const {
-  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor, wakeHeld,
+  checkSessions, orchestratorStep, idleStopDue, needsOrchestrator, startOrchestrator, clearOutage, freshFor, wakeHeld, orchestratorOut,
   CACHE_TTL, COMEBACK_WAIT, RESTART_AFTER,
 } = await import('./sessions.mjs');
 const { readRestarts, autoRestartsFile } = await import('./auto-restarts.mjs');
@@ -278,6 +278,17 @@ test("a wake is held by a pause only while the board is asleep and no message of
   for (const listen of ['asleep', 'starting', 'listening']) {
     assert.deepEqual([held(listen, 'normal', ['shop']), held(listen, 'normal', ['login']), held(listen, 'normal', ['blog'])], [true, true, false], listen);
   }
+});
+
+// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
+test('an orchestrator is out past the usage line, logged out or when the hub cannot start it, never while only asleep or paused by hand', () => {
+  const manifest = setup(['shop']);
+  const shop = boardAt(manifest.sites.shop.dir, manifest);
+  const out = ({ state = 'normal', manual = null, loggedOut = [], wake = {}, board = shop } = {}) =>
+    orchestratorOut(board, { gate: { state, manual }, loggedOut: new Set(loggedOut), wakes: { shop: wake } });
+  assert.deepEqual([out(), out({ state: 'going' }), out({ state: 'paused', manual: 'board' }), out({ wake: { started_at: ago(MIN) } })], [false, false, false, false]);
+  assert.deepEqual([out({ state: 'paused' }), out({ loggedOut: ['shop'] }), out({ loggedOut: ['login'] }), out({ wake: { lost_at: ago(MIN) } }), out({ wake: { error: 'no' } }),
+    out({ board: { ...shop, owner: undefined } })], [true, true, true, true, true, true]);
 });
 
 test('a start resumes a recorded session whose last turn is inside the prompt cache, in its folder, and stops a deaf one first', async () => {

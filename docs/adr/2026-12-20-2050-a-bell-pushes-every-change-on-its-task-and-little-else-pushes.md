@@ -1,6 +1,6 @@
 # A bell pushes every change on its task, and little else pushes
 
-Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): there is no prompt push.
+Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): there is no prompt push. And by [a bell pushes one summary each time its task goes idle](2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md): when a bell pushes, and what its push says.
 
 The owner asked for the bell to be thought through again: "i want it for any thread messages, questions, lane changes,
 action needed, and done. all should use the same push id though so it updates in place instead of spamming with multiple

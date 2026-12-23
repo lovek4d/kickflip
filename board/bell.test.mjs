@@ -1,12 +1,12 @@
-// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md):
+// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md):
 // the owner's bell on a card (a card-bell tap) is its item's own bell field, each set and cancel the owner's line in its
-// thread; the board server pushes each change (bell-step.mjs bellStep; server.test.mjs).
+// thread; the board server pushes once each time the task goes idle (bell-step.mjs bellStep; server.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { site, lines, read, write } from './board-fixture.mjs';
-import { tapPlan, ownerActions } from './domain.mjs';
-import { bellStep, newestMessage } from './bell-step.mjs';
+import { site, lines, read, write, board } from './board-fixture.mjs';
+import { buildBoard, tapPlan, ownerActions } from './domain.mjs';
+import { bellStep, summaryWaits } from './bell-step.mjs';
 import { recordOwnerTap, remindItem } from './cards.mjs';
 import { MIGRATIONS, runMigrations } from './migrations.mjs';
 
@@ -69,90 +69,202 @@ test("a card-bell tap is written to the item file with no event, refused with wh
   assert.deepEqual(tapPlan(tapCard, 'card-bell', { key: 'w/A1', on: false }), [{ do: 'record', nothing: '#1 has no bell or reminder, so nothing changed.', stops: false }]);
 });
 
-// A built card with its bell and its action as domain.mjs ownerActions reads it.
-const belled = (over = {}) => ({ key: 'w/A1', ref: '#7', title: 'Ship the bell', lane: 'progress', bell: true, newMessage: null, ...over });
-const implement = { tag: 'item-w/A1', kind: 'implement', title: '#7: Start', body: 'Ship the bell', url: '#selectedCard=w%2FA1', questions: [] };
-const asking = (...ids) => ({ tag: 'item-w/A1', kind: 'questions', title: `#7: Answer ${ids.length} question`, body: 'Which colour?', url: '#questions=w%2FA1',
-  questions: ids.map((id) => ({ id, question: `Question ${id}?` })) });
-const said = (at, text = '') => ({ newMessage: { at, text } });
-const STAGE = { lane: 'progress', action: null, questions: [], message: '' };
+const summaryOf = (id) => item(id).bell_summary?.text;
+const cli = (...args) => board(...args, '--site', 'audit');
 
-test('bellStep records a newly belled task without a push, and pushes nothing while it stands unchanged', () => {
-  const first = bellStep([belled()], [], {});
-  assert.deepEqual(first.pushes, []);
-  assert.deepEqual(first.seen, { 'w/A1': STAGE });
-  const again = bellStep([belled()], [], first.seen);
-  assert.deepEqual(again.pushes, []);
-  assert.deepEqual(again.seen, first.seen);
-  assert.deepEqual(bellStep([belled({ bell: false, remindWhen: 'done' })], [], {}), { pushes: [], quiet: [], seen: {} }, 'only a belled task pushes');
+test('a summary is kept with a thread line on a belled task, its refs written out, and alone with item summary', async () => {
+  card('S1', { bell: true });
+  const said = await cli('thread', 'audit/S1', '--text', 'Both fit.', '--summary', 'Pick a colour. Both fit beside {ref1}.', '--ref', '{"type":"pr","project":"acme/app","id":9}', '--ref', '{"type":"pr","project":"acme/app","id":9}');
+  assert.notEqual(said.code, 0, 'a ref no placeholder names is refused');
+  const kept = await cli('thread', 'audit/S1', '--text', 'Both fit.', '--summary', 'Pick a colour. Both fit beside {ref1}.', '--ref', '{"type":"pr","project":"acme/app","id":9}');
+  assert.equal(kept.code, 0, kept.err);
+  assert.equal(summaryOf('S1'), 'Pick a colour. Both fit beside acme/app#9.');
+  assert.doesNotMatch(kept.out, /bell is on/);
+  assert.equal(thread('S1').at(-1).text, 'Both fit.', 'the summary is no thread line');
+  const alone = await cli('item', 'summary', 'audit/S1', '--text', 'It landed.');
+  assert.equal(alone.code, 0, alone.err);
+  assert.equal(summaryOf('S1'), 'It landed.');
+  assert.ok(await bell('S1', false));
+  assert.equal(summaryOf('S1'), undefined, 'the summary goes with the bell');
 });
 
-// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md):
-// a message, a lane move and landed are news, unseen; Action needed and a question always push.
-test('bellStep pushes once at each change: a message, a lane move, Action needed, a question asked, landed, the news ones unseen', () => {
-  let seen = bellStep([belled({ lane: 'todo' })], [], {}).seen;
-  const step = (it, actions = []) => {
-    const r = bellStep([it], actions, seen);
-    seen = r.seen;
-    return r.pushes.map(({ stage, title, body, url, unseen }) => [stage, title, body, url, Boolean(unseen)]);
+test('a line asks for the summary only on a belled task, and a task with no bell keeps none', async () => {
+  card('S2', { bell: true });
+  card('S3');
+  const asked = await cli('thread', 'audit/S2', '--text', 'Looking.');
+  assert.equal(asked.code, 0, 'a line with no summary goes through');
+  assert.match(asked.out, /bell is on.*item summary audit\/S2 --text/);
+  assert.doesNotMatch((await cli('thread', 'audit/S3', '--text', 'Looking.')).out, /bell/);
+  const dropped = await cli('thread', 'audit/S3', '--text', 'Looking.', '--summary', 'Nothing yet.');
+  assert.equal(dropped.code, 0, dropped.err);
+  assert.match(dropped.out, /no bell, so its summary was not kept/);
+  assert.equal(summaryOf('S3'), undefined);
+  const refused = await cli('item', 'summary', 'audit/S3', '--text', 'Nothing yet.');
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.err, /has no bell/);
+  const comment = await cli('thread', 'audit/S2', '--text', 'Looks good.', '--who', 'Jamie', '--via', 'github', '--summary', 'Nothing yet.');
+  assert.notEqual(comment.code, 0);
+  assert.match(comment.err, /--summary goes with your own words/);
+  assert.equal(summaryOf('S2'), undefined, "another person's comment writes no summary");
+});
+
+const at = (minute) => `2026-12-23T10:${String(minute).padStart(2, '0')}:00.000Z`;
+const question = (id, minute = 0) => ({ id, topic: 'item:w/A1', question: `Question ${id}?`, options: [{ id: 'a', label: 'A' }], asked_at: at(minute) });
+const START = { waits_on_owner: { on: 'implement', at: at(0) } };
+const LANDED = { lane: 'done', closed_at: at(30), landed_sha: 'abc1234def' };
+const grill = (minute, more = {}) => ({ grill: { kind: 'grill', started: at(minute), ...more } });
+const wrote = (minute, text = 'Six questions.') => ({ ts: at(minute), who: 'claude', actor: { role: 'orchestrator' }, text });
+const summed = (minute, text = 'Answer the questions. The plan is drafted.') => ({ bell_summary: { at: at(minute), text } });
+
+// One belled task over the server's checks: check(minute, {item, agents, lines, asked, topic, out}) builds the board as
+// it stands then and steps its bell. → the pushes' [title, body]; waits() the summary waits left open.
+function following(first = {}) {
+  let seen = first;
+  let built;
+  const check = (minute, { item: over = {}, agents = {}, lines: said = [], asked = [], topic = null, out = false, extra = [] } = {}) => {
+    built = buildBoard({ now: Date.parse(at(minute)), owner: { items: asked }, events: [], working: {}, delivered: {}, topic, threads: { 'w/A1': said },
+      files: [{ slug: 'w', agents: { A1: agents }, itemFile: { internal: true, items: [{ id: 'A1', title: 'Ship the bell', created: at(0), sorted_at: at(0), phase: 'discussing', lane: 'todo', bell: true, ...over }, ...extra] } }] });
+    const step = bellStep(built.items, ownerActions(built), seen, { at: at(minute), out });
+    seen = step.seen;
+    check.last = step;
+    return step.pushes.map((p) => [p.title, p.body]);
   };
-  const card = '#selectedCard=w%2FA1';
-  assert.deepEqual(step(belled()), [['lane', '#7 moved to In Progress', 'Ship the bell', card, true]]);
-  assert.deepEqual(step(belled()), [], 'unchanged');
-  assert.deepEqual(step(belled(said('2026-12-20T10:00:00Z', 'Both fit.\nI took the first.'))), [['message', '#7 has a new message', 'Both fit.\nI took the first.', card, true]], 'a message goes whole');
-  assert.deepEqual(step(belled(said('2026-12-20T10:00:00Z', 'Both fit.\nI took the first.'))), [], 'the same message');
-  assert.deepEqual(step(belled(said('2026-12-20T10:05:00Z', ''))), [['message', '#7 has a new message', 'Ship the bell', card, true]], 'one with no words shows the title');
-  const now = said('2026-12-20T10:06:00Z', 'Ready');
-  assert.deepEqual(step(belled(now), [implement]), [['action', '#7: Action needed', 'Start · Ship the bell', card, false]], 'an action over a message');
-  assert.deepEqual(step(belled(now), [implement]), [], 'the same wait');
-  assert.deepEqual(step(belled(now), [asking('q1')]), [['question', '#7 asked a question', 'Question q1?', '#questions=w%2FA1', false]]);
-  assert.deepEqual(step(belled(now), [asking('q1', 'q2')]), [['question', '#7 asked a question', 'Question q2?', '#questions=w%2FA1', false]], 'each new question');
-  assert.deepEqual(step(belled(now), [asking('q2')]), [], 'an answer is no change');
-  assert.deepEqual(step(belled(now), []), [], 'a wait ending is no change');
-  assert.deepEqual(step(belled({ ...now, lane: 'review' }), [implement]), [['action', '#7: Action needed', 'Start · Ship the bell', card, false]], 'several changes at once push the one that asks most of the owner');
-  assert.deepEqual(step(belled({ ...now, lane: 'done', commit: { sha: 'abc1234' } })), [['done', '#7 landed', 'Ship the bell', card, true]]);
-  assert.deepEqual(seen, {}, "a done task's bell is gone");
+  check.last = /** @type {any} */ (null);
+  check.waits = () => summaryWaits(built.items, seen).map((w) => [w.key, w.kind, w.since]);
+  check.seen = () => seen;
+  return check;
+}
+const ANSWER = 'A1: Answer 1 question';
+
+test('a grill that ends with questions pushes once, with the summary the orchestrator wrote after it', () => {
+  const check = following();
+  const asked = [question('q1', 5)];
+  assert.deepEqual(check(4, { agents: grill(1) }), [], 'the grill runs');
+  assert.deepEqual(check(5, { agents: grill(1), asked }), [], 'its question is up and it still runs');
+  assert.deepEqual(check(6, { agents: grill(1, { done: at(6) }), asked }), [], 'its output waits on the orchestrator');
+  assert.deepEqual(check.waits(), []);
+  const answered = { agents: grill(1, { done: at(6) }), asked, lines: [wrote(8)], item: summed(8) };
+  assert.deepEqual(check(9, answered), [[ANSWER, 'Answer the questions. The plan is drafted.']]);
+  assert.deepEqual(check(10, answered), [], 'once');
+  assert.deepEqual(check(11, { ...answered, asked: [...asked, question('q2', 11)] }), [], 'a changed count is the same idle stretch');
+  assert.deepEqual(check(12, { ...answered, item: summed(12, 'A later one') }), [], 'so is a later summary');
+  assert.deepEqual(check.waits(), []);
 });
 
-test('newestMessage reads the later of the last counted thread message, its refs written out, and the last reply', () => {
-  const heard = [{ ts: '2026-12-20T10:00:00Z', text: 'First' }, { ts: '2026-12-20T10:05:00Z', text: 'See {ref1}', refs: [{ type: 'pr', project: 'acme/app', id: '9' }] }];
-  assert.equal(newestMessage([], []), null);
-  assert.deepEqual(newestMessage(heard, [{ reply: null }]), { at: '2026-12-20T10:05:00Z', text: 'See acme/app#9' });
-  assert.deepEqual(newestMessage(heard, [{ reply: { at: '2026-12-20T10:06:00Z', md: 'Yes, **keep** it' } }]), { at: '2026-12-20T10:06:00Z', text: 'Yes, **keep** it' });
+test('a question asked while a visual is drawn waits for it, and a summary written meanwhile is out of date', () => {
+  const check = following();
+  const asked = [question('q1', 2)];
+  const visual = (more = {}) => ({ 'visual-1': { kind: 'visual', started: at(1), ...more } });
+  assert.deepEqual(check(2, { agents: visual(), asked, item: summed(2), lines: [wrote(2)] }), []);
+  assert.deepEqual(check(5, { agents: visual({ done: at(4) }), asked, item: summed(2), lines: [wrote(2), wrote(5)] }), []);
+  assert.deepEqual(check.waits(), [['w/A1', 'summary', at(5)]], 'the summary from before the visual ended tells half');
+  assert.deepEqual(check(6, { agents: visual({ done: at(4) }), asked, item: summed(6), lines: [wrote(2), wrote(5)] }), [[ANSWER, 'Answer the questions. The plan is drafted.']]);
 });
 
-test('bellStep reads a task closed without a commit as done, and pushes it even on its first check', () => {
-  const r = bellStep([belled({ lane: 'done' })], [], {});
-  assert.deepEqual(r.pushes.map((p) => [p.key, p.title, p.stage]), [['w/A1', '#7 is done', 'done']]);
-  assert.deepEqual(r.seen, {});
+test('a land with no summary opens one wait and pushes once its summary is written, which ends the bell', () => {
+  const check = following();
+  check(10, { item: { lane: 'progress' }, agents: { main: { kind: 'claude', started: at(5) } } });
+  assert.deepEqual(check(31, { item: { ...LANDED, ...summed(9) } }), [], 'a summary from before the land does not tell it');
+  assert.deepEqual(check.waits(), [['w/A1', 'summary', at(31)]]);
+  assert.deepEqual(check(32, { item: LANDED }), []);
+  assert.deepEqual(check.waits(), [['w/A1', 'summary', at(31)]], 'the same wait');
+  assert.deepEqual(check(33, { item: { ...LANDED, ...summed(33, 'Nothing to do. The bell now rings once.') } }), [['A1 landed', 'Nothing to do. The bell now rings once.']]);
+  assert.equal(check.last.pushes[0].unseen, true, 'Done goes only unseen');
+  assert.deepEqual(check.seen(), {});
 });
 
-// docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md: a belled task waiting on the owner's Done, saved with no
-// action before the Done wait became one, pushes Action needed once at the first check after, then nothing while it stands.
-test("bellStep pushes one Action needed for a belled task whose Done wait became its close action, and none after", () => {
-  const card = belled({ lane: 'review', action: { kind: 'close', url: '#selectedCard=w%2FA1&reply', label: 'Tap Done' } });
-  const actions = ownerActions({ items: [card], needs: [], owner: [], reviews: { cards: [] } });
-  const first = bellStep([card], actions, { 'w/A1': { ...STAGE, lane: 'review' } });
-  assert.deepEqual(first.pushes.map(({ title, body, url }) => [title, body, url]), [['#7: Action needed', 'Tap Done · Ship the bell', '#selectedCard=w%2FA1']]);
-  assert.deepEqual(bellStep([card], actions, first.seen).pushes, []);
+test("with the orchestrator out of usage or down, the board's plain words go at once and nothing follows", () => {
+  const check = following();
+  check(1, { agents: grill(1) });
+  const idle = { asked: [question('q1', 2)] };
+  assert.deepEqual(check(2, { ...idle, out: true }), [[ANSWER, 'Question q1?']]);
+  assert.equal(Boolean(check.last.pushes[0].unseen), false, 'what needs the owner always goes');
+  assert.deepEqual(check(3, idle), []);
+  assert.deepEqual(check(4, { ...idle, item: summed(4) }), [], 'the late summary is no second push');
+  assert.deepEqual(check.waits(), []);
+  const lands = following();
+  lands(10, { item: { lane: 'progress' }, agents: { main: { kind: 'claude', started: at(5) } } });
+  assert.deepEqual(lands(31, { item: LANDED }), [], 'it waits while the orchestrator can write');
+  assert.deepEqual(lands(32, { item: LANDED, out: true }), [['A1 landed', 'Ship the bell']], 'and goes plain once it cannot');
 });
 
-// docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md
-test('bellStep pushes nothing when an Action needed ends and only a question already pushed is left, and a question asked meanwhile once', () => {
-  const start = bellStep([belled()], [asking('q1')], {}).seen;
-  const during = bellStep([belled()], [implement], start);
-  assert.deepEqual(during.pushes.map((p) => p.title), ['#7: Action needed']);
-  assert.deepEqual(bellStep([belled()], [asking('q1')], during.seen).pushes, []);
-  assert.deepEqual(bellStep([belled()], [asking('q1', 'q2')], during.seen).pushes.map((p) => [p.title, p.body]), [['#7 asked a question', 'Question q2?']]);
+test('a task queued, blocked, building, paused or left to a teammate pushes nothing', () => {
+  const build = (more = {}) => ({ main: { kind: 'claude', started: at(5), ...more } });
+  const cases = {
+    'ready for a slot': { item: { phase: 'ready', ready_at: at(1) } },
+    'blocked by another task': { item: { phase: 'ready', ready_at: at(1), deps: ['A2'] }, extra: [{ id: 'A2', title: 'Other', lane: 'progress' }] },
+    'blocked until a date': { item: { phase: 'ready', ready_at: at(1), blocked_until: '2027-01-01T09:00' } },
+    building: { item: { lane: 'progress' }, agents: build() },
+    'a paused build': { item: { lane: 'progress' }, agents: build({ pause: { cause: 'usage', words: 'usage limit', asked: at(6), paused: at(7) } }) },
+    'a discussion nobody asked anything in': { lines: [wrote(8)] },
+  };
+  for (const [name, state] of Object.entries(cases)) {
+    const check = following();
+    check(1, { agents: grill(1) });
+    assert.deepEqual(check(9, { ...state, out: true }), [], name);
+    assert.deepEqual(check.waits(), [], name);
+  }
+});
+
+test('what the owner owes counts on a blocked task and on a paused build', () => {
+  const asked = [question('q1', 2)];
+  const paused = { main: { kind: 'claude', started: at(5), pause: { cause: 'usage', words: 'usage limit', asked: at(6), paused: at(7) } } };
+  for (const state of [{ asked, item: { blocked_until: 'the API ships' } }, { asked, item: { lane: 'progress' }, agents: paused }]) {
+    const check = following();
+    check(1, { agents: grill(1) });
+    assert.deepEqual(check(9, { ...state, out: true }).map(([, body]) => body), ['Question q1?']);
+  }
+});
+
+test('each time it goes idle again it pushes again, needing a summary written since', () => {
+  const check = following();
+  check(1, { agents: grill(1) });
+  assert.equal(check(3, { item: { ...START, ...summed(2) } }).length, 1);
+  assert.deepEqual(check(5, { agents: grill(4), item: { ...START, ...summed(2) } }), []);
+  assert.deepEqual(check(6, { item: { ...START, ...summed(2) } }), []);
+  assert.deepEqual(check.waits(), [['w/A1', 'summary', at(6)]], 'the one already sent is used up');
+  assert.deepEqual(check(7, { item: { ...START, ...summed(7, 'Tap Start.') } }), [['A1: Tap Start', 'Tap Start.']]);
+});
+
+test("while the orchestrator works on the task its push waits, and taking it up on an idle task starts no new stretch", () => {
+  const topic = { key: 'w/A1', since: at(2) };
+  const check = following();
+  check(1, { agents: grill(1) });
+  assert.deepEqual(check(3, { item: { ...START, ...summed(3) }, topic }), []);
+  assert.deepEqual(check.waits(), []);
+  assert.equal(check(4, { item: { ...START, ...summed(3) } }).length, 1);
+  assert.deepEqual(check(5, { item: { ...START, ...summed(3) }, topic: { key: 'w/A1', since: at(5) } }), []);
+  assert.deepEqual(check(6, { item: { ...START, ...summed(6) } }), []);
+});
+
+test('a bell set on an idle task, and one stored in the shape before this one, push nothing for the state they are in', () => {
+  for (const seen of [{}, { 'w/A1': { lane: 'todo', action: null, questions: [], message: '' } }]) {
+    const check = following(seen);
+    assert.deepEqual(check(1, { item: START, out: true }), []);
+    assert.deepEqual(check(2, { item: START, out: true }), []);
+    assert.deepEqual(check.waits(), []);
+  }
+  const off = following();
+  assert.deepEqual(off(1, { item: { ...START, bell: false } }), []);
+  assert.deepEqual(off.seen(), {}, 'only a belled task is followed');
 });
 
 // The owner knows the task they closed is done.
-test("bellStep ends the bell of a task the owner's own Done closed with no push, and a land or another Done still pushes", () => {
-  const seen = { 'w/A1': { ...STAGE, lane: 'review' } };
-  const quiet = bellStep([belled({ lane: 'done', ownerClosed: true })], [], seen);
-  assert.deepEqual([quiet.pushes, quiet.quiet, quiet.seen], [[], ['w/A1'], {}]);
-  const landedThenOwnerDone = bellStep([belled({ lane: 'done', ownerClosed: true, commit: { sha: 'abc1234' } })], [], seen);
-  assert.deepEqual([landedThenOwnerDone.pushes, landedThenOwnerDone.quiet], [[], ['w/A1']], "the owner's Done on a landed task waiting on them is quiet too");
-  const landed = bellStep([belled({ lane: 'done', commit: { sha: 'abc1234' } })], [], seen);
-  assert.deepEqual([landed.pushes.map((p) => [p.title, p.stage]), landed.quiet], [[['#7 landed', 'done']], []]);
+test("the owner's own Done ends the bell with no push, landed or not, and another close pushes that it is done", () => {
+  for (const more of [{}, { landed_sha: 'abc1234def' }]) {
+    const check = following();
+    check(1, { item: START });
+    assert.deepEqual(check(31, { item: { lane: 'done', closed_at: at(30), owner_closed: true, ...more }, out: true }), []);
+    assert.deepEqual([check.last.quiet, check.seen(), check.waits()], [['w/A1'], {}, []]);
+  }
+  const closed = following();
+  assert.deepEqual(closed(31, { item: { lane: 'done', closed_at: at(30) }, out: true }), [['A1 is done', 'Ship the bell']]);
+});
+
+test('a task that goes from the owner straight to Done pushes both, the second with a summary of its own', () => {
+  const check = following();
+  check(1, { agents: grill(1) });
+  assert.equal(check(3, { item: { ...START, ...summed(2) } }).length, 1);
+  assert.deepEqual(check(31, { item: { ...LANDED, ...summed(4) } }), []);
+  assert.deepEqual(check.waits(), [['w/A1', 'summary', at(31)]]);
 });

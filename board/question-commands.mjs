@@ -44,7 +44,7 @@ export const QUESTION_COMMANDS = {
     helpHas: 'every field and refusal',
     more: [
       'An option also takes diagram? and practice?, and a question source?, urgent?, round_of?, reask_of?, ask?, suggested? and prototype_gate?.',
-      "An ask's questions go on its task's topic. A question on a done task reopens it. A question posts as it is added, whoever adds it and whatever runs on its task. A new question pushes only while the task's bell is on, or a needs-you reminder waits on it.",
+      "An ask's questions go on its task's topic. A question on a done task reopens it. A question posts as it is added, whoever adds it and whatever runs on its task. A question pushes nothing by itself: a task whose bell is on pushes once it waits on the owner alone, and a needs-you reminder pushes once.",
       'url is http(s), or a site page such as prototype-<topic>.html?q=<id>, stored as given. no_page: true says the question is about none of the task\'s pages; with neither it is refused, naming the newest page.',
       "recommended: true tags the recommendation. existing: true badges, in grey, the option that keeps today's behaviour unchanged; one per question at most. A question about changing behaviour that exists today includes one existing: true option, worded as what happens now.",
       'suggested: {option, task, answer, reason?} pre-checks the option the owner already chose on an earlier task, with a blue line above its description, Orchestrator choice: <reason>; give a reason, your own words for why. Without one the line reads Orchestrator choice: you answered this on <task>: "<answer>"; task is that task\'s ref, answer their words. {option, reason} alone pre-checks an option for that reason, such as a script the repo already has.',

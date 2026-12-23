@@ -1019,28 +1019,29 @@ export async function remindItem(site, key, { when, cancel }) {
   await appendStatus(site, key, cancel ? 'reminder-cancelled' : 'reminder-set', cancel ? {} : { when });
   return cancel ? { cancelled: true } : { when };
 }
-// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
-// The owner's bell on card key (card-bell {key, on}): on sets its item's bell; off, the lit bell's tap, takes off the bell
-// and any reminder. Each is the owner's Bell on or Bell off line, with the tap's sendId. A Done task takes no bell.
+// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
+// The owner's bell on card key (card-bell {key, on}): on sets its item's bell; off, the lit bell's tap, takes off the bell,
+// its summary and any reminder. Each is the owner's line. A Done task takes no bell.
 // → {on}, or null when nothing changed.
 export async function bellItem(site, key, on, { sendId } = {}) {
   if (on && (await shownCard(site, key)).lane === 'done') return null;
   const changed = await editItem(site, key, (item) => {
     if (on ? item.bell || item.lane === 'done' : !item.bell && !item.remind_when) return false;
-    if (on) item.bell = true; else { delete item.bell; delete item.remind_when; }
+    if (on) item.bell = true; else for (const field of ['bell', 'bell_summary', 'remind_when']) delete item[field];
     return true;
   });
   if (!changed) return null;
   await appendCommand(site, key, { who: 'love', command: on ? 'belled' : 'unbelled', sendId });
   return { on };
 }
-// The end of card key's bell or its reminder (server.mjs pushReminders): the field cleared from its item, with a line
-// in its thread for how: sent as its push goes out, a reminder dropped on a task that closed without needing the owner,
-// or a bell ended by the owner's own Done. Cleared before the push, so a restart can't push it twice.
+// The end of card key's bell or reminder (bell-pass.mjs): its field cleared, with a line in its thread for how: sent as
+// its push goes out, a reminder dropped on a task that closed without needing the owner, or a bell ended by the
+// owner's Done. Cleared first, so a restart can't push it twice.
 export async function endReminder(site, key, field, how) {
   const when = await editItem(site, key, (item) => {
     const was = field === 'bell' ? 'bell' : item.remind_when;
     delete item[field];
+    if (field === 'bell') delete item.bell_summary;
     return was;
   });
   await appendStatus(site, key, `reminder-${how}`, how === 'sent' ? { when } : {});

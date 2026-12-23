@@ -34,6 +34,7 @@ export const WAIT_KINDS = {
   'land-fix': { step: "restart its land's fix", wakes: 'at once' },
   'pr-comment': { step: 'answer the PR comment', wakes: 'at once' },
   'passed-over': { step: 'find out why the pull skips it', wakes: 'at once' },
+  summary: { step: "write the bell's summary", wakes: 'at once' },
   tests: { step: 'look into the slow tests', wakes: 'at once' },
   triage: { step: 'run the overnight triage', wakes: 'at once' },
   'pr-review': { step: 'review the pull request', wakes: 'at once' },

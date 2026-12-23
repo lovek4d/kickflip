@@ -356,7 +356,8 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { leftThisTurn } from './left-idle.mjs';
 import { unreadRequest, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
-import { bellStep } from './bell-step.mjs';
+import { summaryWaits } from './bell-step.mjs';
+import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { waitsHistory } from './waits-audit.mjs';
@@ -364,7 +365,6 @@ import { localDay } from '../hub/schedule.mjs';
 import { overnightTriage } from './overnight-triage.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
-import { withdraw } from '../hub/push.mjs';
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
@@ -377,7 +377,7 @@ import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, endReminder, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
@@ -394,7 +394,7 @@ import { appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, re
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
-import { joinOf, wakeHeld } from '../hub/sessions.mjs';
+import { joinOf, orchestratorOut, wakeHeld } from '../hub/sessions.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
@@ -1597,49 +1597,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Each check keeps the tasks' owner waits, then pushes their bells and reminders. One asked for during another
   // runs after it.
   const checkActions = boardPass('Action push check', async () => {
+    const at = now().toISOString();
     const built = await wholeBoard();
     await keepOwnerWaits(here, built.items, now());
-    await pushReminders(built.items, ownerActions(built));
+    const self = boardAt(here);
+    const changed = await pushTasks({ site: here, route, at, out: !self || orchestratorOut(self), send: sendOwnPush, log: logCall }, built.items, ownerActions(built));
+    if (changed) track(checkWaits());
   });
-  // Each reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and actions:
-  // done in Done, needs-you when an action is its own. Each is cleared first (cards.mjs endReminder), so
-  // it fires once, then pushed under its task's tag, needs-you as its action reads, done unseen, unless its bell just
-  // pushed the same event. A needs-you reminder on a task that closed ends with no push.
-  async function pushReminders(items, actions) {
-    const told = await pushBells(items, actions);
-    for (const it of items.filter((i) => i.remindWhen)) {
-      const action = actions.find((a) => a.tag === pushTag(it.key));
-      const done = it.lane === 'done';
-      const whenDone = it.remindWhen === 'done';
-      if (!done && (whenDone || !action)) continue;
-      const sent = whenDone || !done;
-      const inputs = { when: it.remindWhen };
-      await endReminder(here, it.key, 'remind_when', sent ? 'sent' : 'dropped');
-      if (!sent) { logCall({ call: 'push', key: it.key, reason: 'Its needs-you reminder ended: the task closed without needing the owner.', inputs, result: 'dropped' }); continue; }
-      if (told.has(it.key)) continue;
-      const push = whenDone ? { title: `${it.ref} is done`, body: refsIn(it.title, itemRefs(items), it.file), url: `#selectedCard=${encodeURIComponent(it.key)}` } : action;
-      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: pushTag(it.key), unseen: whenDone },
-        { key: it.key, reason: whenDone ? 'The owner asked to know when it is done, and it is.' : 'The owner asked to know when it needs them, and it does.', inputs });
-    }
-  }
-  // [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
-  // The belled tasks' pushes (bellStep), against data/bell-stages.json, each under its task's tag. Done ends the
-  // bell before its last push, or with none when the owner's own Done closed the task, its earlier push withdrawn
-  // (hub/push.mjs withdraw). → the keys pushed for an event a reminder waits on too
-  async function pushBells(items, actions) {
-    const file = path.join(data, 'bell-stages.json');
-    const seen = await readJSON(file, {});
-    const step = bellStep(items, actions, seen);
-    for (const key of step.quiet) await endReminder(here, key, 'bell', 'ended');
-    if (step.quiet.length) await withdraw(step.quiet.map(pushTag), route);
-    for (const push of step.pushes) {
-      if (push.stage === 'done') await endReminder(here, push.key, 'bell', 'sent');
-      await sendOwnPush({ kind: 'bell', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: pushTag(push.key), unseen: push.unseen },
-        { key: push.key, reason: "The owner's bell is on this task, and it changed.", inputs: { stage: push.stage, was: seen[push.key] ?? null } });
-    }
-    if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await replaceJSON(file, step.seen, { told: false });
-    return new Set(step.pushes.filter((p) => ['done', 'question', 'action'].includes(p.stage)).map((p) => p.key));
-  }
 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
@@ -1668,7 +1632,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const cardWaits = orchestratorWaits(built, { pastLimit: pastLimitWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const gate = readUsageGate({ dir: here });
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
-    const current = [...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled.filter((w) => !w.from), ...questions];
+    const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled.filter((w) => !w.from), ...questions];
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null);
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.

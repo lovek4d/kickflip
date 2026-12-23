@@ -2809,8 +2809,10 @@ test("a task's reminder pushes once when it needs the owner or is done, then cle
   }
 });
 
-// [A bell pushes every change on its task, and little else pushes](../docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
-test("the owner's bell on a task: one push under one tag at each change, none while it stands, the last when it's done, and the lit bell's tap takes it off", async () => {
+// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
+// This file's board is on no manifest, so it has no orchestrator to write a summary and pushes its own plain words;
+// bell-server.test.mjs has one.
+test("the owner's bell on a task: one push under one tag once it waits on them, none at any other change, the last when it's done, and the lit bell's tap takes it off", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
   const stored = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
@@ -2826,27 +2828,28 @@ test("the owner's bell on a task: one push under one tag at each change, none wh
     await heard(path.join(site, 'data', 'items.json'));
     assert.deepEqual(bells(), [], 'setting the bell pushes nothing');
     await putWave(JSON.stringify({ items: [card({ lane: 'progress' }), { id: 'WX', title: 'No bell', lane: 'progress' }] }));
-    assert.deepEqual(bells(), [['item-t/WB', 'WB moved to In Progress', 'Ring the bell']], 'a lane move; the card with no bell pushes nothing');
-    await putWave(JSON.stringify({ items: [card(), { id: 'WX', title: 'No bell', lane: 'progress' }] }));
-    assert.equal(bells().length, 1, 'no push while nothing changes');
+    assert.deepEqual(bells(), [], 'a lane move');
     const thread = path.join(site, 'data', 'threads', 't__WB.jsonl');
     fs.appendFileSync(thread, JSON.stringify({ ts: new Date().toISOString(), who: 'claude', text: 'The chime is louder' }) + '\n');
     await heard(thread);
-    assert.deepEqual(bells().slice(1), [['item-t/WB', 'WB has a new message', 'The chime is louder']]);
-    fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wb1', topic: 'item:t/WB', question: 'Bell or chime?', options: [{ id: 'A', label: 'Bell' }] }] }));
+    assert.deepEqual(bells(), [], 'a message');
+    fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wb1', topic: 'item:t/WB', question: 'Bell or chime?', options: [{ id: 'A', label: 'Bell' }] },
+      { id: 'wx1', topic: 'item:t/WX', question: 'And here?', options: [{ id: 'A', label: 'Yes' }] }] }));
     await heard(ownerFile);
-    assert.deepEqual(bells().slice(2), [['item-t/WB', 'WB asked a question', 'Bell or chime?']]);
+    assert.deepEqual(bells(), [['item-t/WB', 'WB: Answer 1 question', 'Bell or chime?']], 'it waits on the owner; the card with no bell pushes nothing');
+    await heard(ownerFile);
+    assert.equal(bells().length, 1, 'no push while it stands');
     fs.writeFileSync(ownerFile, '{"items":[]}');
     await heard(ownerFile);
     await putWave(JSON.stringify({ items: [card({ lane: 'done', closed_at: '2026-11-26T10:00:00.000Z', landed_sha: 'abc1234' })] }));
-    assert.deepEqual(bells().slice(3), [['item-t/WB', 'WB landed', 'Ring the bell']]);
+    assert.deepEqual(bells().slice(1), [['item-t/WB', 'WB landed', 'Ring the bell']]);
     assert.equal('bell' in stored('WB'), false, "a done task's bell ends");
     await putWave(JSON.stringify({ items: [{ id: 'WC', title: 'Cancel it', lane: 'progress', bell: true }] }));
     const [off] = await post({ kind: 'card-bell', key: 't/WC', on: false, sendId: 'bell-2' });
     assert.equal(off, 200);
     assert.equal('bell' in stored('WC'), false);
-    await putWave(JSON.stringify({ items: [{ ...stored('WC'), lane: 'review' }] }));
-    assert.equal(bells().length, 4, 'a bell taken off pushes no more');
+    await putWave(JSON.stringify({ items: [{ ...stored('WC'), lane: 'done', closed_at: '2026-11-26T10:00:00.000Z' }] }));
+    assert.equal(bells().length, 2, 'a bell taken off pushes no more');
   } finally {
     fs.writeFileSync(ownerFile, '{"items":[]}');
     await putWave(JSON.stringify({ items: [] }));
@@ -2864,7 +2867,7 @@ test("a reminder on a belled task leaves the bell on, and the event it waits on 
     await putWave(JSON.stringify({ items: [{ id: 'WR', title: 'Both on', lane: 'progress', bell: true, remind_when: 'needs-you' }] }));
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'wr1', topic: 'item:t/WR', question: 'Which one?', options: [{ id: 'A', label: 'This' }] }] }));
     await heard(ownerFile);
-    assert.deepEqual(sent(), [['bell', 'item-t/WR', 'WR asked a question']]);
+    assert.deepEqual(sent(), [['bell', 'item-t/WR', 'WR: Answer 1 question']]);
     assert.deepEqual([stored().bell, stored().remind_when], [true, undefined], 'the reminder ends and the bell stays');
   } finally {
     fs.writeFileSync(ownerFile, '{"items":[]}');

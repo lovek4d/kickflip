@@ -10,6 +10,28 @@ import { askedAfter, withQuestions } from './question-commands.mjs';
 const posts = () => import('./thread-posts.mjs');
 const ownWords = (f) => (f.who ?? 'claude') === 'claude';
 
+// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
+const SUMMARY = words("on a task whose bell is on, the owner's one notification once this leaves it to them or done: what they need to do, then what happened since the last one, one to three short sentences", {
+  to: 'owner', more: 'It is kept for the push and is no thread line. The command asks for it when it is left out; item summary writes it alone.',
+});
+const bellPass = () => import('./bell-pass.mjs');
+// The task a reply or thread line named by id is on: the task itself, or the one its event is on.
+const taskOf = async (site, id) => (id.includes('/') ? id : (await import('./topic.mjs')).cardOfEvent(site, id));
+// The --summary is kept on the task named by id, with its refs written out, then post() writes the message: the message
+// may leave the task idle at once, and a check between the two must find the summary there.
+async function withSummary(site, id, f, refs, post) {
+  const key = f.summary === undefined ? undefined : await taskOf(site, id);
+  if (key?.includes('/')) await (await bellPass()).keepSummary(site, key, fillRefs(f.summary, refs));
+  return post();
+}
+// What a message's said line adds about its task's bell: the ask for a summary left out, or that one had no bell to go to.
+async function bellSaid(site, id, f) {
+  const key = await taskOf(site, id);
+  const belled = key?.includes('/') && await (await bellPass()).hasBell(site, key);
+  if (f.summary !== undefined) return belled ? '' : '; the task has no bell, so its summary was not kept';
+  return belled ? `; its bell is on: if this leaves it to the owner or done, write their notification with item summary ${key} --text "<what they need to do, then what happened since the last one>"` : '';
+}
+
 const QUESTIONS = { value: '<json>', more: 'Checked first, then the message is posted and the questions asked after it, so the thread reads message then questions.' };
 
 /** @type {Record<string, import('./command-record.mjs').Command>} */
@@ -53,15 +75,16 @@ export const THREAD_COMMANDS = {
         value: "'<ref>'", list: true,
         more: "A reply that posts to a Slack thread draws only on its task: it is refused when it names a PR or ticket (#n, owner/repo#n, a Linear id or either's URL) that isn't the task's ticket or PR, or named in its ask or thread. No flag lets a task key through.",
       }),
+      summary: SUMMARY,
       keep: on('keep the task as your topic, still reading thinking…; without it the reply releases it'),
       ref: REF,
     },
     writes: (site, [id]) => [id],
     acts: (site, [id]) => (id.includes('/') ? [id] : []),
-    said: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`),
+    said: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : `${id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`}${await bellSaid(site, id, f)}`),
     run: async (site, [id], f) => {
       if (f['no-reply']) {
-        if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
+        if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.summary, f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
         return store.markNoReply(site, id);
       }
       // Notes' answers are words enough, so --note goes with neither.
@@ -83,17 +106,17 @@ export const THREAD_COMMANDS = {
       await store.refuseUnborn(site, all);
       await store.refuseUnreadEdit(site, id);
       const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
-      const refs = refsWith(f, [md, f.title, ...notes.map((n) => n.answer), ...questionWords(asked)]);
+      const refs = refsWith(f, [md, f.title, f.summary, ...notes.map((n) => n.answer), ...questionWords(asked)]);
       const title = titleWith(f.title, refs);
       // A reply to an event is a markdown file, which may post to Slack or Linear, where its message came from: its
       // placeholders are written as links.
       const event = async () => (await import('./reply-to-event.mjs')).replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
-      return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { implement: f.implement, close: f.close, refs }) : event()), id.includes('/') ? id : undefined);
+      return withSummary(site, id, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { implement: f.implement, close: f.close, refs }) : event()), id.includes('/') ? id : undefined));
     },
   },
   thread: {
     says: "Writes one line in the task's thread (ask:<eventId> in place of the key writes in an ask's). With implement or close it marks the task waiting on the owner's Start or Done, and the tap words need their flag; with script it offers a shell script for the owner to Run or Decline.",
-    more: "The marks are reply's, for any ticket. Each line records who ran the command as its actor: the agent the board launched, or the orchestrator. The thread's unread mark carries the line, and with the task's bell on it pushes under the task's tag.",
+    more: "The marks are reply's, for any ticket. Each line records who ran the command as its actor: the agent the board launched, or the orchestrator. The thread's unread mark carries the line; it pushes nothing by itself.",
     args: [KEY],
     flags: {
       text: words('the line', { to: 'owner' }),
@@ -107,13 +130,14 @@ export const THREAD_COMMANDS = {
         value: '<file>',
         more: 'The task gets a card with the whole script, "Runs on <host> as <user>", and Run (held) and Decline, and reads Action needed until the owner runs or declines it; a newer offer replaces it. It runs 10 minutes at most, and a script-result event brings back its exit code and output tail.',
       }),
+      summary: SUMMARY,
       keep: on('keep the task as your topic, still reading thinking…, while commands on other tasks go through; without it the line releases it'),
       ref: REF,
     },
     ownWords,
     writes: (site, [key], f) => (ownWords(f) ? [key] : []),
     acts: (site, [key], f) => (ownWords(f) ? [key] : []),
-    said: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}`,
+    said: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}${ownWords(f) ? await bellSaid(site, key, f) : ''}`,
     run: async (site, [key], f) => {
       if (ownWords(f)) store.refuseLocalPaths([f.text], key);
       const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
@@ -121,9 +145,9 @@ export const THREAD_COMMANDS = {
       if (ownWords(f) && f.via === undefined) {
         store.refuseUnflaggedTap(f.text, f);
         await store.refuseUnborn(site, f.text);
-        refs = refsWith(f, [f.text, ...questionWords(asked)]);
-      } else if (f.ref !== undefined) throw new UsageError('--ref goes with your own words; a comment brought in with --via stays as its author wrote it');
-      return withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs }));
+        refs = refsWith(f, [f.text, f.summary, ...questionWords(asked)]);
+      } else if (f.ref !== undefined || f.summary !== undefined) throw new UsageError(`${f.ref !== undefined ? '--ref' : '--summary'} goes with your own words; a comment brought in with --via stays as its author wrote it`);
+      return withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs })));
     },
   },
   'visual add': {

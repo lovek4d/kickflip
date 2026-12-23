@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
 import { cursorPast, unseen } from '../shared/retention.mjs';
-import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { resumeStateFile, cantStart, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, readState, samePath, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
@@ -538,6 +538,14 @@ const isLoggedOut = (board, loggedOut) => loggedOut.has(board.route) || loggedOu
 // (listen, boards.mjs listenState) and a pause holds its start. checkSessions starts by the same two rules.
 export const wakeHeld = (board, listen, { loggedOut = loggedOutRoutes(), gateOf = (b) => readUsageGate({ dir: b.dir }) } = {}) =>
   isLoggedOut(board, loggedOut) || (listen === 'asleep' && pauseHoldsStart(board, gateOf(board)));
+// [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
+// Whether board's orchestrator is out of usage or down, so it can't write a bell's summary: Claude's usage is past the
+// pause line, it is logged out, or the hub can't start it. Pause board and Pause hub hold builds, not its words, and one
+// that is only asleep, starting or busy writes once it can.
+/** @param {any} board @param {{loggedOut?: Set<string>, gate?: {state: string, manual: string | null}, wakes?: any}} [read] */
+export function orchestratorOut(board, { loggedOut = loggedOutRoutes(), gate = readUsageGate({ dir: board.dir }), wakes } = {}) {
+  return cantStart(board, wakes) || isLoggedOut(board, loggedOut) || (gate.state === 'paused' && !gate.manual);
+}
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
 // The hub's one start flow over every board, every 15 seconds, keeping ~/.claude/kickflip/resume-state.json

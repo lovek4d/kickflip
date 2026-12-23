@@ -327,6 +327,13 @@ export function isListening(board, { now = Date.now(), running = liveSessions(),
   return Boolean(session && (running?.has(session) ?? true)) && watcherRunning(board.dir, now, { ps: ask, session, records });
 }
 
+// Whether the hub has no way to start the board's orchestrator: no folder recorded to start it in, or this outage's
+// start failed or never came back. wakes is resume-state.json.
+export function cantStart(board, wakes = readJSON(resumeStateFile(), {})) {
+  const wake = routeRecord(wakes, board.route);
+  return Boolean(!board.owner?.repo || wake?.error || wake?.lost_at);
+}
+
 // Whether the board hears its events now: 'listening' (isListening); 'starting', its session runs and no watcher has
 // ever run for the board (no data/watcher.json), a new board's orchestrator booting, even through the hub's restart of
 // it (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md), and the same word while the hub
@@ -340,7 +347,7 @@ export function listenState(board, { now = Date.now(), running = liveSessions(),
   if (isListening(board, { now, running, ps: ask, records })) return 'listening';
   const session = board.owner?.session;
   const wake = routeRecord(wakes, board.route);
-  if (!board.owner?.repo || wake?.error || wake?.lost_at) return 'deaf';
+  if (cantStart(board, wakes)) return 'deaf';
   if (!session) return 'asleep';
   if (running?.has(session) && !fs.existsSync(path.join(board.dir, 'data', 'watcher.json'))) return 'starting';
   if (wake?.started_at) return 'starting';

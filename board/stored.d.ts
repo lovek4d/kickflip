@@ -227,8 +227,10 @@ export interface Item {
   unblock_timed?: boolean;
   unblocked_at?: string;
   pick_up_at?: string;
-  /** the owner's bell: each change on the task pushes (bell-step.mjs bellStep) */
+  /** the owner's bell: one push each time the task goes idle (bell-step.mjs bellStep) */
   bell?: boolean;
+  /** the orchestrator's words for the bell's next push, when written */
+  bell_summary?: { at: string; text: string };
   /** the one event an orchestrator's reminder waits on: done or needs-you */
   remind_when?: string;
   last_reopened_at?: string;

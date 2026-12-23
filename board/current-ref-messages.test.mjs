@@ -28,20 +28,12 @@ test("a refused row tap names the other task it names by that task's current num
 });
 
 test("a push body that names another task shows that task's current number", () => {
-  const items = [
-    { key: 'w/T-1', file: 'w', ref: '#101', title: 'Fold it into T-2', lane: 'progress', bell: true },
-    { key: 'w/T-2', file: 'w', ref: '#102', title: 'Other', lane: 'progress' },
-  ];
-  const first = bellStep(items, [], {});
-  const moved = bellStep([{ ...items[0], lane: 'review' }, items[1]], [], first.seen);
-  assert.deepEqual(moved.pushes.map((p) => [p.title, p.body]), [['#101 moved to In Review', 'Fold it into #102']]);
-  const done = bellStep([{ ...items[0], lane: 'done' }, items[1]], [], {});
-  assert.deepEqual(done.pushes.map((p) => [p.title, p.body]), [['#101 is done', 'Fold it into #102']]);
-  const implement = { tag: 'item-w/T-1', kind: 'implement', title: '#101: Start', body: 'x', url: '#selectedCard=w%2FT-1', questions: [] };
-  const needs = bellStep(items, [implement], { 'w/T-1': { lane: 'progress', action: null, questions: [], message: '' } });
-  assert.deepEqual(needs.pushes.map((p) => [p.title, p.body]), [['#101: Action needed', 'Start · Fold it into #102']]);
-  const heard = bellStep([{ ...items[0], newMessage: { at: '2026-12-20T10:00:00Z', text: 'It waits on T-2' } }, items[1]], [], first.seen);
-  assert.deepEqual(heard.pushes.map((p) => [p.title, p.body]), [['#101 has a new message', 'It waits on #102']]);
+  const done = { key: 'w/T-1', file: 'w', ref: '#101', title: 'Fold it into T-2', lane: 'done', bell: true, waits: [], briefs: [], agents: [] };
+  const other = { key: 'w/T-2', file: 'w', ref: '#102', title: 'Other', lane: 'progress' };
+  const plain = bellStep([done, other], [], {}, { at: '2026-12-20T10:00:00.000Z', out: true });
+  assert.deepEqual(plain.pushes.map((p) => [p.title, p.body]), [['#101 is done', 'Fold it into #102']]);
+  const summed = bellStep([{ ...done, bellSummary: { at: '2026-12-20T10:01:00.000Z', text: 'T-2 comes next.' } }, other], [], { 'w/T-1': { busyAt: '2026-12-20T10:00:00.000Z', idle: null } }, { at: '2026-12-20T10:02:00.000Z' });
+  assert.deepEqual(summed.pushes.map((p) => [p.title, p.body]), [['#101 is done', '#102 comes next.']]);
 });
 
 test("a needs-you action's body shows a task named in the task's title by its current number, an archived one's included", () => {
