@@ -312,7 +312,6 @@ export interface Question {
   filed?: string;
   resolved_at?: string;
   resolved_by?: unknown;
-  moot_at?: string;
   round?: number;
   round_of?: string;
   reask_of?: string;

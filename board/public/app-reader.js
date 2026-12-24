@@ -423,7 +423,7 @@ BoardView.part((B) => {
   }
   B.on(window, 'message', previewMessage);
   // Closes the sheet with every page in it, then opens href through the shell. A question
-  // the questions sheet under it shows (a prototype's Choose this) is already open there: the page closes, and that is all.
+  // the questions sheet under it shows (a prototype's heart) is already open there: the page closes, and that is all.
   function leave(href) {
     const to = new URL(href, location.href).href;
     const view = AppRouter.viewOf(to, { boards: here });
@@ -560,7 +560,7 @@ BoardView.part((B) => {
     const href = new URL(a.getAttribute('href'), location.href).href;
     takeLink(href);
   });
-  // A prototype's Choose this, or its push sending a picked question on to its card's thread (prototype-switcher.js
+  // A prototype's heart, or its push sending a picked question on to its card's thread (prototype-switcher.js
   // replaceWith), leaves through the sheet.
   B.on(sheet, 'reader-leave', (ev) => leave(ev.detail));
   B.atUnmount(BoardUI.swipeToDismiss(sheet));

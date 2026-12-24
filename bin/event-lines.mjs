@@ -84,7 +84,7 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
   'item-message': { wakes: true, opens: ['reply', 'slack'], line: (e, c) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Start asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
     : e.data?.intent === 'build' ? `Start asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`) },
-  'owner-answer': { wakes: true, opens: ['answer'], line: (e) => `answer received to question ${e.data?.id}: ${e.data?.prototype_again ? `it picks no take, so the task owes you the next prototype round's brief: item_brief ${e.data?.key || '<key>'} --kind prototype --file <draft.md>` : 'act on it on its task'}` },
+  'owner-answer': { wakes: true, opens: ['answer'], line: (e) => `answer received to question ${e.data?.id}: act on it on its task` },
   // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md,
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: c is the New or Triaging card the board
   // filed for the ask; its waits line carries its key and the cards it likely relates to.

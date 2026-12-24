@@ -1,6 +1,6 @@
 # An unpicked prototype is gated when a task is readied
 
-Status: accepted
+Status: superseded in part by [a prototype of several takes asks which way you lean](2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md): no answer holds a task, so the gate is left only for a prototype the owner asked for that isn't drawn yet, and the `passed-over` wait for a missing pick is gone.
 
 A ready task whose prototype round had ended with no take picked was never pulled, and nothing said why
 (lovek4d/kickflip#1614). "No take picked" was decided once (`domain.mjs` noTakePicked) and enforced in places that

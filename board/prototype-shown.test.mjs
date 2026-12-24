@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard } from './domain.mjs';
 import { plannerBrief, visualBrief } from './agent-briefs.mjs';
-import { unpickedPrototype } from './questions.mjs';
+import { undrawnOn } from './questions.mjs';
 import { showPrototype } from './prototypes.mjs';
 import { home, at, site, write, read, lines, board, wave, question, takePath, recordPrototype, itemOf } from './board-fixture.mjs';
 
@@ -36,8 +36,8 @@ test('prototype show links a one-take prototype in the thread and names its take
   assert.deepEqual([line.who, line.text, line.link, line.topic], ['claude', 'Menu menu', 'prototype-menu.html', 'menu']);
   assert.match(notes(), new RegExp(`## Shown prototype \\(.+\\)\\nClaude showed prototype menu, "Menu menu": ${takePath('menu', 'A').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\. It is the design the build follows\\.`));
   // A shown one asks nothing, so it never holds the task from going ready.
-  assert.equal(await unpickedPrototype(site('orch'), 'w/A1'), null);
-  assert.equal(built().unpicked, false);
+  assert.equal(await undrawnOn(site('orch'), 'w/A1'), null);
+  assert.equal(built().undrawn, false);
 });
 
 test('prototype show refuses several takes, a take with no file, another task\'s prototype and an unrecorded topic', async () => {
@@ -110,7 +110,7 @@ test('an ordinary question may link a shown page without ?q=, and it is no round
   assert.match((await add(question('q2'))).err, /set url to prototype-menu\.html so the sheet links it/);
 });
 
-test('several takes still ask and gate as before: a question on ?q= is a round, and an unpicked one holds the task', async () => {
+test('several takes ask: a question on ?q= is a round, and an open one is the owner\'s to answer',async () => {
   await recordPrototype();
   write(path.join(home, 'q.json'), question('q1', { url: 'prototype-site.html?q=q1' }));
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
@@ -126,6 +126,10 @@ test("the planner draws one version by default and shows it, several only for a 
   assert.match(prototype, /one version by default/);
   assert.match(prototype, /several only where/);
   assert.match(prototype, /the whole design with only the open part differing/);
+  // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+  assert.match(prototype, /It asks which way the owner leans and why, never which should be built/);
+  assert.match(prototype, /pick one, mix parts of several or only write a note; each option's detail says what that take showed/);
+  assert.doesNotMatch(prototype, /picked take/);
   const visual = visualBrief({ ...card, agent: 'visual-1' });
   assert.doesNotMatch(visual, /screens of a design/);
   assert.match(visual, /never the product's own screens/);

@@ -5,8 +5,8 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, stateOf } from './domain.mjs';
-import { PICK_URL, picksTake, roundOf, roundSettledBy } from './prototype-rounds.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, stateOf } from './domain.mjs';
+import { PICK_URL, roundOf, roundSettledBy } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { plans, SKILL, VISUAL, READER, BRIEF_KINDS, PLANNER_PHASE, beside, kindNow, runsBeside } from './agent-kinds.mjs';
 import { readerRuns } from './skills.mjs';
@@ -28,7 +28,7 @@ import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { editItem, editOwner, editRecord } from './edit-item.mjs';
 import { ownerFile, readOwner, parseKey, loadItem,loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
-import { checkPageLinked, checkPrototype, pageTopic, readPrototypes, takeFile } from './prototypes.mjs';
+import { checkPageLinked, checkPrototype, pageTopic, readPrototypes } from './prototypes.mjs';
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
 // Refuses a thread --link or question url naming a visuals or prototype page the board server would 404: a visual's
@@ -260,18 +260,11 @@ export async function settleAnswers(site, answers) {
     }
   }
   const answered = new Set(answers.map((a) => cardOfTopic(asked.get(String(a.id))?.topic)).filter(Boolean));
-  const takes = new Map();
-  for (const a of answers) {
-    const q = asked.get(String(a.id));
-    const key = cardOfTopic(q?.topic);
-    if (key && picksTake(q, a.choice)) takes.set(key, { question: String(a.id), choice: String(a.choice), topic: pageTopic(q.url) });
-  }
   const prototype = [];
   for (const key of answered) {
     if (!(await loadItem(site, key).catch(() => null))) continue;
-    if (takes.has(key)) await followUp(site, key, 'naming the picked take in the notes', () => notePickedTake(site, key, takes.get(key)));
     await followUp(site, key, 'moving the card on', async () => {
-      const moved = await moveOnAnswered(site, key, takes.get(key));
+      const moved = await moveOnAnswered(site, key);
       if (moved === 'prototyping') prototype.push(key);
     });
   }
@@ -281,12 +274,12 @@ export async function settleAnswers(site, answers) {
 // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md
 // A card moves on once none of its questions is open: a grilling card whose gates.prototype is yes to prototyping, with
 // a thread line, the yes then spent as ran (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md); a
-// prototyping or discussing card back to the conversation, discussing (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md);
-// a grilling card back to discussing, its answers waiting on the orchestrator's review with no Start ask, and never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md); a
-// take pick leaves the card discussing too, owing nothing: the picked take is the design the build follows
-// (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md). The move to prototyping owes the orchestrator's prototype brief.
-// → 'prototyping', 'discussing' or null when the card stays.
-export async function moveOnAnswered(site, key, take) {
+// grilling, prototyping or discussing card back to the conversation, discussing (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md),
+// its answers, a prototype's with a pick or none among them, waiting on the orchestrator's review with no Start ask, and
+// never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md,
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md). The move to prototyping owes the
+// orchestrator's prototype brief. → 'prototyping', 'discussing' or null when the card stays.
+export async function moveOnAnswered(site, key) {
   const { item } = await loadItem(site, key);
   const { asked } = await cardQuestions(site, key);
   // A requested question is handed to a prototype or the grill, whose round decides the next phase.
@@ -300,25 +293,10 @@ export async function moveOnAnswered(site, key, take) {
     return 'prototyping';
   }
   if (!(await stageable(site, key))) return null;
-  // A card the owner's Start already staged keeps its place: the pick is in its notes.
-  if (take && ['staging', 'ready'].includes(item.phase)) return null;
-  if (take || ['prototyping', 'discussing'].includes(item.phase)) {
-    await discuss(site, key, item.phase);
-    return 'discussing';
-  }
-  if (item.phase !== 'grilling') return null;
+  if (!['grilling', 'prototyping', 'discussing'].includes(item.phase)) return null;
   // The answers wait on the orchestrator's review, which offers Start or asks more.
   await discuss(site, key, item.phase);
   return 'discussing';
-}
-
-// docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md
-// The picked take's file, the build's design, named in the card's notes for its builder. take as settleAnswers' takes.
-async function notePickedTake(site, key, { question, choice, topic }) {
-  const record = (await readPrototypes(site)).find((p) => p.topic === topic);
-  if (!record) return;
-  const label = record.takes.find((t) => t.key === choice)?.label;
-  await appendNotes(site, key, `Picked take (${noteStamp()})`, `The owner picked take ${choice}${label ? `, "${label}"` : ''}, of prototype ${topic}: ${takeFile(site, topic, choice)}. Question ${question}. It is the design the build follows.`);
 }
 
 // docs/adr/2026-11-08-0900-send-records-once-and-follow-ups-fail-on-their-own.md
@@ -473,14 +451,13 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }
 
-// Whether the card is stageable: unstarted, with no PR, planner or build running, no question open and a take picked.
+// Whether the card is stageable: unstarted, with no PR, planner or build running and no question open.
 async function stageable(site, key) {
   const { source, item } = await loadItem(site, key);
   if (leftTodo(item) || hasPR(item) || item.pushed) return false;
   const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
   if (records.some((r) => r?.started && !r.done && !beside(r))) return false;
-  if ((await cardQuestions(site, key)).asked.some((q) => q.state === 'open')) return false;
-  return !(await unpickedPrototype(site, key));
+  return !(await cardQuestions(site, key)).asked.some((q) => q.state === 'open');
 }
 // Stages the card, keeping the time of a stage it is already in, with a "Marked as staged" status line when it newly
 // stages.
@@ -510,7 +487,7 @@ const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
 // A Start ends what plans the card: open planner records close, owed briefs and unresolved questions go
-// ("Skipped: you tapped Start"), as do prototype chains (domain.mjs noTakePicked). A skill stays.
+// ("Skipped: you tapped Start"), one waiting on a prototype (domain.mjs undrawnPrototype) included. A skill stays.
 // → the closed planners' {pid, at}, for the board server to stop.
 async function endPlanners(site, key) {
   const { source, item } = await loadItem(site, key);
@@ -526,8 +503,6 @@ async function endPlanners(site, key) {
     });
   }
   await resolveAsked(site, (asked) => asked.filter((q) => q.topic === `item:${key}` && q.state !== 'resolved').map((q) => q.id), 'Skipped: you tapped Start', { resolved_as: RESOLVED_AS.implement });
-  // A note's unpicked round is resolved already: mark it moot.
-  if (await unpickedPrototype(site, key)) await editOwner(site, (owner) => { for (const q of owner.items) if (q.topic === `item:${key}`) q.moot_at = now; });
   await editItem(site, key, (card) => { if (card.briefs) card.briefs = card.briefs.filter((b) => b.kind === SKILL); });
   return stopped;
 }
@@ -728,7 +703,7 @@ export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnsw
     // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
     const moot = Boolean(pickTopic(now.url)) && !roundSettled(asked, now);
     if (waitsOn) await markWaiting(site, key, waitsOn);
-    setResolved(owner, [id], said, at, moot ? { moot_at: at } : {});
+    setResolved(owner, [id], said, at);
     return { moot };
   });
   if (!closed) return ownerFile(site);
@@ -909,10 +884,10 @@ export async function checkClose(site, key, said, ownerStep, check) {
   await closeQuestions(needSite(site), key, 'land', false);
 }
 
-// docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
-// The card's noTakePicked, from owner.json and the owner's answers. → {id, note}, or null.
-export async function unpickedPrototype(site, key) {
-  return noTakePicked((await topicQuestionsAll(site)).asked, key);
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+// The card's undrawnPrototype, from owner.json and the owner's requests. → {id, note}, or null.
+export async function undrawnOn(site, key) {
+  return undrawnPrototype((await topicQuestionsAll(site)).asked, key);
 }
 export const clip = (s) => (s.length > 120 ? `${s.slice(0, 119)}…` : s);
 

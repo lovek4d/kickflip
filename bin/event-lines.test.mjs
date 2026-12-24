@@ -113,8 +113,7 @@ test("a slack-question wakes the session to read the thread, then answer or file
   assert.match(plain('slack-question',event('slack-question', { ...where, from: 'reviewer', answer: false })), /^Ann wrote in Ann's Slack review thread without kickflip: /);
 });
 
-test("an answer that picks no take on a prototype tells the session the card owes the next round's brief, any other answer to act on it", () => {
-  assert.match(plain('owner-answer',event('owner-answer', { id: 'q1', prototype_again: true })), /it picks no take, so the task owes you the next prototype round's brief: item_brief <key> --kind prototype --file <draft.md>/);
+test("an owner's answer tells the session to act on it on its task", () => {
   assert.match(plain('owner-answer',event('owner-answer', { id: 'q1' })), /act on it on its task/);
 });
 

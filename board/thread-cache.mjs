@@ -28,9 +28,9 @@ const lineKey = (line) => {
   if (!ids.has(line)) ids.set(line, nextId++);
   return ids.get(line);
 };
-// A question's fields threadOf reads: its number and words (numbered), round_of, its resolution (actedBy, ownerQuestion's
-// state) and its options' ids and labels (actionText).
-const questionKey = (q) => [q.id, q.question, q.round_of, q.resolved, q.resolved_as, q.resolved_at, (q.options || []).map((o) => [o.id, o.label])];
+// A question's fields threadOf reads: its number and words (numbered), url (leans), round_of, its resolution (actedBy,
+// ownerQuestion's state) and its options' ids and labels (actionText).
+const questionKey = (q) => [q.id, q.question, q.url, q.round_of, q.resolved, q.resolved_as, q.resolved_at, (q.options || []).map((o) => [o.id, o.label])];
 // The thread and each message frozen, not what a message shares with the snapshot (an event's files).
 const frozen = (msgs) => Object.freeze(msgs.map((m) => Object.freeze(m)));
 

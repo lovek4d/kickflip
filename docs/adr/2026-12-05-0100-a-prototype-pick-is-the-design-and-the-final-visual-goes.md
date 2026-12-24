@@ -1,5 +1,7 @@
 # A prototype pick is the design, and the final visual goes
 
+Superseded in part by [a prototype of several takes asks which way you lean](2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md): a pick is no longer the design and writes no "Picked take" section, and a note with no take starts no round. The final visual stays gone.
+
 Supersedes [a final visual ends on the card's Implement](2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md), [a take pick owes a final-visual brief](2026-11-17-1800-a-take-pick-owes-a-final-visual-brief.md) and [a take pick owes a final visual, and its confirm is Implement](2026-11-19-0300-a-take-pick-owes-a-final-visual-and-its-confirm-is-implement.md).
 
 The owner picked a take in a prototype round and tapped Implement a moment later. The pick had moved the card from prototyping to discussing, so the Implement button the page had drawn carried the card's old version, and the board refused it as stale ("… is discussing now, so nothing changed."); the second tap staged it. The board then refused the final visual's brief on the staged card. The owner (12/04): "maybe lets just drop the final visual and fix the prototyping instead".

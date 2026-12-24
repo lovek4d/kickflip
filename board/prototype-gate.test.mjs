@@ -135,7 +135,7 @@ test('a gate asked alone, answered no, returns the card to discussing owing the 
   assert.equal(moved.card(), 'prototyping');
 });
 
-test('a Send that leaves an unstarted grilling card with nothing open sends it to discussing, a note-only answer included, as a prototyping card does a prototyping card to discussing; no take picked, a running planner or a started card leaves it', async () => {
+test('a Send that leaves an unstarted grilling card with nothing open sends it to discussing, a note-only answer included, as it does a prototyping card, a take picked or not; a running planner or a started card leaves it', async () => {
   const noted = world();
   await addQuestions(noted.site, other);
   await settleAnswers(noted.site, [noted.answer('q-other', null, 'Neither, follow the nightly time')]);
@@ -157,11 +157,7 @@ test('a Send that leaves an unstarted grilling card with nothing open sends it t
   const none = world('prototyping');
   none.put(take);
   assert.deepEqual(await settleAnswers(none.site, [none.answer('q-take', null, 'Neither')]), { prototype: [] });
-  assert.equal(none.card(), 'prototyping', 'no take picked, so it prototypes again');
-  // The next round names q-take in round_of, so its pick settles q-take's chain.
-  none.put({ ...take, id: 'q-take-2', url: 'prototype-look.html?q=q-take-2', round_of: 'q-take', round: 2 });
-  await settleAnswers(none.site, [none.answer('q-take-2', 'B')]);
-  assert.equal(none.card(), 'discussing', 'a picked take goes back to the conversation');
+  assert.equal(none.card(), 'discussing', 'a note with no pick goes back to the conversation as a pick does');
 
   const running = world();
   await addQuestions(running.site, other);
@@ -211,27 +207,19 @@ test('answers on two cards each move their card on', async () => {
   assert.deepEqual(phases, ['discussing', 'discussing']);
 });
 
-// docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md
-test("a take pick on a prototyped card leaves it discussing and owes no brief: the picked take is the design the build follows", async () => {
-  const take = { id: 'q-take', topic: 'item:t/A1', question: 'Which take?', url: 'prototype-look.html?q=q-take', options: [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot' }] };
-  const picked = world('prototyping');
-  picked.put(take);
-  await settleAnswers(picked.site, [picked.answer('q-take', 'B', 'Round the corners')]);
-  assert.equal(picked.card(), 'discussing');
-  assert.equal(picked.read().briefs, undefined);
-
-  // The pick names the picked take's file in the notes, for the builder.
-  const filed = world('prototyping');
-  fs.writeFileSync(path.join(filed.site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'look', topic: 'look', title: 'Look', takes: [{ key: 'A', label: 'Badge' }, { key: 'B', label: 'Dot' }] }] }));
-  filed.put(take);
-  await settleAnswers(filed.site, [filed.answer('q-take', 'B', 'Round the corners')]);
-  assert.match(filed.notes('notes.md'), /Picked take/);
-  assert.ok(filed.notes('notes.md').includes(`take B, "Dot", of prototype look: ${path.join(filed.site, 'public', 'prototypes', 'look', 'B.js')}`), filed.notes('notes.md'));
-
-  const none = world('prototyping');
-  none.put(take);
-  await settleAnswers(none.site, [none.answer('q-take', null, 'Neither')]);
-  assert.equal(none.read().briefs, undefined);
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+test("an answer to a prototype, a pick or only a note, leaves its card discussing, owes no brief and writes no design into the notes", async () => {
+  const take = { id: 'q-take', topic: 'item:t/A1', question: 'Which way do you lean?', url: 'prototype-look.html?q=q-take', options: [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot' }] };
+  for (const [choice, note] of [['B', 'Round the corners'], [null, "A's badge in B's place"]]) {
+    const w = world('prototyping');
+    fs.writeFileSync(path.join(w.site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'look', topic: 'look', title: 'Look', takes: [{ key: 'A', label: 'Badge' }, { key: 'B', label: 'Dot' }] }] }));
+    w.put(take);
+    const before = w.notes('notes.md');
+    await settleAnswers(w.site, [w.answer('q-take', choice, note)]);
+    assert.equal(w.card(), 'discussing');
+    assert.equal(w.read().briefs, undefined);
+    assert.equal(w.notes('notes.md'), before);
+  }
 });
 
 test('a take pick on a card Start already staged or readied keeps it there', async () => {

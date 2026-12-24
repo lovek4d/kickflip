@@ -16,7 +16,7 @@ import { startTitleFault } from './commit-message.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
 import { changeDeps } from './blockers.mjs';
 import { moveTodo } from './todo-phase.mjs';
-import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip } from './questions.mjs';
+import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, undrawnOn, clip } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { FROM_ASK_PHASE, NOT_STAGED, depCards, depKey, movedPhase, parseKey, placeIn, setBuildChoice, setHold, untilOf } from './cards.mjs';
 
@@ -144,8 +144,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     if (waitsOn.length) fail(`${key} is blocked by ${waitsOn.join(', ')}; start it once ${waitsOn.length === 1 ? 'that is' : 'those are'} done`);
     if (item.blocked_until) fail(`${key} is blocked until ${item.blocked_until}; start it once that holds and the block is cleared with --blocked-until ""`);
   }
-  const unpicked = (start || phase === 'ready') && site ? await unpickedPrototype(site, key) : null;
-  if (unpicked) fail(`${key} has no take picked: the owner's answer to ${unpicked.id} picks none${unpicked.note ? ` ("${clip(unpicked.note)}")` : ''}, so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked`);
+  const undrawn = (start || phase === 'ready') && site ? await undrawnOn(site, key) : null;
+  if (undrawn) fail(`${key} waits on a prototype the owner asked for on ${undrawn.id}${undrawn.note ? ` ("${clip(undrawn.note)}")` : ''}, which isn't drawn yet: write its brief with item brief ${key} --kind prototype, whose round's question names round_of ${undrawn.id}; the owner's Start skips it`);
   const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
   if (merged) item.prs = markedMerged(item, merged, repo);
   // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had

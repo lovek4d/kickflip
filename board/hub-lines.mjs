@@ -331,7 +331,7 @@ export const HUB_LINES = {
   // No longer written: post-failed took its place. It stays so threads written before still render.
   'slack-post-failed': { mark: FAULT, fault: true, wait: null, detail: ({ error }) => error, text: ({ what, error }) => say(`Couldn't post ${what} to its Slack thread, retrying each poll: `, error), longest: { what: 'its end line' } },
   'slack-follow-failed': { mark: FAULT, fault: true, wait: null, ...led("Can't read its Slack thread, replies may be missing: ", 'error') },
-  'answers-failed': { mark: FAULT, fault: true, wait: 'answer', detail: ({ error }) => error, text: ({ what, error }) => say(`Answers recorded, but ${what} failed: `, error), longest: { what: 'planning the prototype again' } },
+  'answers-failed': { mark: FAULT, fault: true, wait: 'answer', detail: ({ error }) => error, text: ({ what, error }) => say(`Answers recorded, but ${what} failed: `, error), longest: { what: 'moving the card on' } },
   'notes-missing': { mark: FAULT, fault: true, wait: null, text: () => 'Its notes file was missing, so the board started a new one' },
   'notes-shared': { mark: FAULT, fault: true, wait: null, text: ({ card }) => say('It shared its notes file with ', card, ', so the board gave it its own copy') },
   'release-failed': { mark: FAULT, fault: true, wait: null, detail: ({ failure }) => failure, text: ({ version, failure }) => (failure ? say(`Release ${version} failed: `, failure) : `Release ${version} failed: its run failed`), longest: { version: VERSION } },

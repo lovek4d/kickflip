@@ -8,13 +8,6 @@ export const PICK_URL = /(^|\/)prototype-[\w-]+\.html\?([^#]*&)?q=/;
 // The thread line of a prototype shown on its card (prototypes.mjs showPrototype).
 export const PROTOTYPE_LINE = 'prototype';
 
-// docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
-// Whether an answer choosing choice on question q (an owner.json item) is a card's prototype answer that picks none of
-// its takes, the owner having cleared the pick to leave only a note.
-export const picksNoTake = (q, choice) => /^item:/.test(q.topic || '') && PICK_URL.test(q.url || '') && !(q.options || []).some((o) => o.id === choice);
-// Whether an answer choosing choice on question q is a card's prototype answer that picks one of its takes.
-export const picksTake = (q, choice) => /^item:/.test(q.topic || '') && PICK_URL.test(q.url || '') && (q.options || []).some((o) => o.id === choice);
-
 // docs/adr/2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md
 // The prototype round a question belongs to: owner.json's `round`, set by `question add` with `round_of` and on a
 // confirm an earlier board opened, else 1 for a question that picks on a prototype page and 0 for any other.

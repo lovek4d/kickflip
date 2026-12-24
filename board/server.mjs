@@ -127,9 +127,7 @@
 //                                and appends the message. Any other message on a ready Todo card stages it again
 //                                (questions.mjs stageReply; docs/adr/2026-11-07-0700-staging-then-ready.md)
 //                                An owner-answer with a note and no take resolves its question (questions.mjs
-//                                resolveNoteAnswers). One to a card's prototype question that picks no take is
-//                                recorded with prototype_again: true: the card reads prototyping with Next "Prototype
-//                                again", and the board launches the next round's planner itself (domain.mjs picksNoTake).
+//                                resolveNoteAnswers), a prototype's like any other.
 //                                owner-answers {answers: [owner-answer data]} is the questions sheet's Send, one answer
 //                                to a request, each carrying its sendId (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md): one owner-answer
 //                                line per answer, appended in one write with each answer's side effects → {ids, board};
@@ -356,7 +354,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { leftThisTurn } from './left-idle.mjs';
-import { unreadRequest, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, picksNoTake, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { unreadRequest, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
@@ -549,14 +547,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return recordEvents(here, list, now());
   }
 
-  // Owner answers [{id, ...}] → their event ids, appended in one write. An answer to a card's prototype question that
-  // picks no take carries prototype_again: true and the card owes the orchestrator's brief for its next prototype
-  // rounds, each such answer's question and note one of its asks, a round of its own, whatever its note reads as
-  // (docs/adr/2026-11-03-1646-a-prototype-answer-with-no-pick-prototypes-again.md,
-  // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md,
-  // docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md). A note with no take resolves its
-  // question. The POST answers once the answers are written and their questions resolved; the Send is then acted on in
-  // code (afterSend): gates settled, answers in the notes, cards left with nothing open discussing, prototypes planned again
+  // Owner answers [{id, ...}] → their event ids, appended in one write. A prototype question's answer is one like any
+  // other, a pick or a note alone (docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md).
+  // The POST answers once the answers are written and their questions resolved; the Send is then acted on in code
+  // (afterSend): gates settled, cards left with nothing open discussing
   // (docs/adr/2026-11-16-0300-send-answers-once-the-answers-are-written.md).
   // An answer to a question that already has one recorded is skipped
   // (docs/adr/2026-11-08-0900-send-records-once-and-follow-ups-fail-on-their-own.md).
@@ -571,10 +565,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const answers = await unrecorded(here, sent);
     const asked = new Map(((await readJSON(path.join(data, 'owner.json'), { items: [] })).items || []).map((q) => [q.id, q]));
     if (!answers.length) return [];
-    const isAgain = (a) => asked.has(String(a.id)) && picksNoTake(asked.get(String(a.id)), a.choice);
-    const ids = await appendEvents(answers.map((a) => ['owner-answer', isAgain(a) ? { ...a, prototype_again: true } : a]));
+    const ids = await appendEvents(answers.map((a) => ['owner-answer', a]));
     await resolveNoteAnswers(here, answers);
-    await resolveSentAnswers(here, answers.filter((a) => !isAgain(a)));
+    await resolveSentAnswers(here, answers);
     dataVersion++;
     afterSend(async () => {
       // docs/adr/2026-11-06-0130-every-grill-ends-with-a-prototype-question-the-board-acts-on.md, docs/adr/2026-11-07-0700-staging-then-ready.md
@@ -582,10 +575,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const keys = [...new Set(answers.map((a) => asked.get(String(a.id))?.topic).filter((t) => t?.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];
       try { await settleAnswers(here, answers); }
       catch (e) { for (const key of keys) await followUp(here, key, 'settling them', () => { throw e; }); }
-      for (const a of answers.filter(isAgain)) {
-        const key = asked.get(String(a.id)).topic.slice(5);
-        await followUp(here, key, 'planning the prototype again', () => planAgain(here, key, 'prototype', { question: String(a.id), ...(a.note ? { note: String(a.note) } : {}) }));
-      }
       dataVersion++;
     });
     return ids;

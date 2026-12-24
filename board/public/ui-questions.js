@@ -25,7 +25,7 @@
   const lastSent = (q) => (q.state === 'requested' ? q.request : q.answers.at(-1));
   // A question's unsent {choice, note}, kept on its board's server as the draft q:<id> (board/drafts.mjs: text is the note,
   // choice the pick, absent until one is made; docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md). The
-  // questions sheet and the prototype viewer's Choose this (prototype-switcher.js) read and write it here: getDraft and
+  // questions sheet and the prototype viewer's heart (prototype-switcher.js) read and write it here: getDraft and
   // setDraft work on this page's copy, and setDraft saves it after a pause in typing, or at once on flush().
   //   questionDrafts.use(site)         starts a copy for that board's ClaudeSite.site, which a page does as it mounts
   //   questionDrafts.take(drafts)      a board answer's drafts: each newer than the page's replaces its copy, except one the

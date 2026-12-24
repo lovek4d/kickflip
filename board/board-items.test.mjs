@@ -718,7 +718,7 @@ test('--blocked-until takes a time, read as local time without an offset and sto
   assert.deepEqual([item('A2').blocked_until, item('A2').held], [nine, undefined]);
 });
 
-test("a build's start takes a prototype pick's note as guidance, and refuses while the newest answer to the card's prototypes picks no take", async () => {
+test("a build's start takes any answer to the card's prototypes, a pick or a note alone, and refuses while a prototype the owner asked for isn't drawn", async () => {
   const card = (id, url, extra = {}) => question(id, { topic: 'item:w/A1', ...(url ? { url: `${url}?q=${id}` } : {}), ...extra });
   write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'site', title: 'Site' }], items: [
     card('q1', 'prototype-old.html'), card('q2', 'prototype-old.html'), card('q3', ''), card('q4', 'prototype-old.html', { topic: 'site' }),
@@ -732,6 +732,7 @@ test("a build's start takes a prototype pick's note as guidance, and refuses whi
   answer('q1', 'A', 'B, but with the moon on the left');
   answer('q3', null, 'Not this one');
   answer('q4', null, 'Nor this');
+  answer('q2', null, 'Neither: try a darker moon');
   assert.equal((await start()).code, 0);
   assert.equal(lane(), 'progress');
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit'), [], 'the start writes only its records');
@@ -742,13 +743,12 @@ test("a build's start takes a prototype pick's note as guidance, and refuses whi
   write(at('waves', 'w', 'wave.json'), back);
   readied('w/A1');
   fs.rmSync(at('waves', 'w', 'agents', 'A1.json'));
-  answer('q2', null, 'Neither: try a darker moon');
+  const owner = read(site('orch', 'data', 'owner.json'));
+  write(site('orch', 'data', 'owner.json'), { ...owner, items: [...owner.items, card('q5', 'prototype-old.html')] });
+  addEvents({ id: 'r5', ts: '2026-11-01T11:00:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'q5', note: 'A darker moon', choice: null } });
   assert.match((await start()).err, /^w\/A1 reads prototyping, not ready, so no build starts on it/);
   assert.equal(lane(), 'todo');
   assert.equal((await start('--confirmed', 'try a darker moon')).code, 2);
-  answer('q2', 'B');
-  assert.equal((await start()).code, 0);
-  assert.equal(lane(), 'progress');
 });
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md

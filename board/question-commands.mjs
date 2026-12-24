@@ -71,7 +71,7 @@ export const QUESTION_COMMANDS = {
     },
   },
   'question resolve': {
-    says: "Resolves a question with a note; on a prototype question no answer settles, the note says why it is moot and the round ends unpicked. With close or implement, on a card's question, the note goes into its thread and the card waits on the owner's Done or Start.",
+    says: "Resolves a question with a note; on a prototype question nobody answered, the note says why it is moot and ends the round. With close or implement, on a card's question, the note goes into its thread and the card waits on the owner's Done or Start.",
     more: 'A prototyping task left with nothing open goes back to discussing. A question already resolved, such as one an answer with a note and no option resolved, is left as it is. The note and the mark are one write, so no state between reads Start.',
     args: [QUESTION],
     flags: {

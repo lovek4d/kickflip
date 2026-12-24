@@ -8,9 +8,10 @@
 // right goes back as its back arrow does, and the footer, full width on the bottom edge at every width, holds the
 // ‹ take › pager, or a single take's name alone, a shown prototype's, which nothing switches. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the Round pill's place. ←/→
 // and a sideways swipe switch unless a field has focus, and the take stays in ?variant=. With ?q=<owner question id>, the bar's second row offers
-// the take as that question's pick: a take is pickable when an option's id equals its key. Choose this drafts it, with
-// the note typed above the bar, in the {choice, note} questions.html keeps for that question, and goes back to the
-// question, whose Send sends it; so does Picked, on the take already picked, unless the question is locked. A card with more than one prototype, rounds and shown ones, gets a Round pill at the
+// the take as that question's pick, the way the owner leans: a take is pickable when an option's id equals its key.
+// The heart drafts it, with the note typed above the bar, in the {choice, note} questions.html keeps for that
+// question, and goes back to the question, whose Send sends it; so does the filled heart, on the take already picked,
+// unless the question is locked. A card with more than one prototype, rounds and shown ones, gets a Round pill at the
 // top left, which opens a sheet of them (/api/board's card prototypes.rounds, board/prototype-rounds.mjs); a shown page,
 // with no ?q=, finds its card there by its page.
 (function () {
@@ -58,11 +59,13 @@
   }
 
   // The bar: the ‹ name › pager, the name alone for a single take, and below it on its own row the pick control, when
-  // there is one.
+  // there is one: a heart with no words, outlined, and filled on the take picked.
+  const heart = (filled) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg>`;
   function pillHtml({ name, pick = { kind: 'none' }, single = false }) {
-    const control = pick.kind === 'picked' ? (pick.locked ? '<span class="ps-picked">Picked</span>' : '<button type="button" class="ps-picked" data-ps="pick">Picked</button>')
+    const like = `aria-label="Like ${esc(name)}"`;
+    const control = pick.kind === 'picked' ? (pick.locked ? `<span class="ps-picked" role="button" aria-disabled="true" ${like} aria-pressed="true">${heart(true)}</span>` : `<button type="button" class="ps-picked" data-ps="pick" ${like} aria-pressed="true">${heart(true)}</button>`)
       : pick.kind === 'closed' ? '<span class="ps-closed">Round answered</span>'
-      : pick.kind === 'pick' || pick.kind === 'change' ? '<button type="button" class="ps-pick" data-ps="pick">Choose this</button>'
+      : pick.kind === 'pick' || pick.kind === 'change' ? `<button type="button" class="ps-pick" data-ps="pick" ${like} aria-pressed="false">${heart(false)}</button>`
       : '';
     const label = `<span class="ps-name" title="${esc(name)}">${esc(name)}</span>`;
     return `<div class="ps-row">${single ? label : `<button type="button" data-ps="prev" aria-label="Previous take">‹</button>${label}<button type="button" data-ps="next" aria-label="Next take">›</button>`}</div>${control ? `<div class="ps-row ps-act">${control}</div>` : ''}`;
@@ -102,6 +105,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 .ps-pill button { flex-shrink:0; min-width:44px; min-height:44px; }
 .ps-name { flex:1 1 auto; padding:7px 6px; color:#fff; min-width:0; text-align:center; overflow-wrap:anywhere; }
 .ps-act > * { flex:1; text-align:center; }
+.ps-act svg { display:block; margin:0 auto; }
 .ps-pill .ps-pick { background:var(--accent, #fff); color:var(--on-accent, #000); font-weight:700; }
 .ps-closed { box-sizing:border-box; min-height:44px; display:flex; align-items:center; justify-content:center; padding:0 11px; border-radius:999px; color:#fffa; background:#fff1; white-space:nowrap; }
 .ps-switch .ps-text { margin-bottom:6px; resize:none; border-radius:12px; border:1px solid #fff3; background:#000d; color:#fff;

@@ -190,8 +190,8 @@ test("an owner answer opens no confirm: a pick settles its round, with a note or
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
-// docs/adr/2026-11-03-1646-a-prototype-answer-with-no-pick-prototypes-again.md
-test("an owner answer that picks no take on a card's prototype says so in its event, and the card prototypes again", async () => {
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+test("an answer to a card's prototype with only a note leaves the card discussing, owing the orchestrator's reply and no brief, and a Prototype tap is what asks for another round", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   await putWave(JSON.stringify({ items: [{ id: 'P1', title: 'Moon', phase: 'prototyping' }] }));
   const takes ={ id: 'moon', topic: 'item:t/P1', question: 'Which?', url: 'prototype-moon.html?q=moon', options: [{ id: 'A', label: 'Light' }, { id: 'B', label: 'Dark' }] };
@@ -200,22 +200,21 @@ test("an owner answer that picks no take on a card's prototype says so in its ev
   const answer = (id, choice, note) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answer', id, choice, note }) });
   const last = () => eventLog(site).at(-1);
   try {
-    await ok200(answer('keep', null, 'Rename it'));
-    assert.equal(last().data.prototype_again, undefined);
-    const r = await answer('moon', null, 'Neither: try a darker moon');
-    await ok200(r);
-    assert.deepEqual([last().kind, last().data.prototype_again], ['owner-answer', true]);
+    await ok200(answer('moon', null, 'Neither: try a darker moon'));
+    assert.deepEqual([last().kind, last().data], ['owner-answer', { id: 'moon', choice: null, note: 'Neither: try a darker moon' }]);
+    await ok200(answer('keep', 'A', ''));
     await board.settled();
-    const card = (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/P1');
-    assert.deepEqual([card.phase, card.next], ['prototyping', 'Prototype again']);
-    // The card owes the orchestrator its next round's brief, the note its ask even when it reads as a question; the board
-    // launches the round from the brief (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md).
     const p1 = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'P1');
-    assert.deepEqual(p1().briefs.map((b) => [b.kind, b.asks, b.brief]), [['prototype', [{ question: 'moon', note: 'Neither: try a darker moon' }], undefined]]);
+    assert.deepEqual([p1().phase, p1().briefs], ['discussing', undefined]);
+    const card = (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/P1');
+    assert.deepEqual([card.phase, card.undrawn, card.waits.filter((w) => w.kind === 'answer').length > 0], ['discussing', false, true]);
     // Every request is its own round: a second one before the brief is written joins the first rather than replacing it
     // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md).
-    await ok200(await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'prototype-request', key: 't/P1', question: 'keep', note: 'Show both' }) }));
-    const asks = [{ question: 'moon', note: 'Neither: try a darker moon' }, { question: 'keep', note: 'Show both' }];
+    fs.writeFileSync(ownerFile, JSON.stringify({ items: [takes, plain].map((q) => ({ ...q, id: `${q.id}-2` })) }));
+    const again = (question, note) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'prototype-request', key: 't/P1', question, note }) });
+    await ok200(again('moon-2', 'Darker'));
+    await ok200(again('keep-2', 'Show both'));
+    const asks = [{ question: 'moon-2', note: 'Darker' }, { question: 'keep-2', note: 'Show both' }];
     assert.deepEqual(p1().briefs.map((b) => [b.kind, b.asks]), [['prototype', asks]]);
     const draft = path.join(home, 'brief-P1.md');
     fs.writeFileSync(draft, 'Neither take landed; try a darker moon.');
@@ -223,23 +222,6 @@ test("an owner answer that picks no take on a card's prototype says so in its ev
     await heard(path.join(site, 'data', 'items.json'));
     const record = path.join(site, 'data', 'agents', 'P1.json');
     assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')).brief.asks, asks);
-    await ok200(answer('moon', 'B', ''));
-    assert.equal(last().data.prototype_again, undefined);
-  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
-});
-
-// docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md
-test("one Send with no take picked on two of a card's prototypes owes one brief that asks for both rounds", async () => {
-  const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'P2', title: 'Sky', phase: 'prototyping' }] }));
-  const takes = (id) => ({ id, topic: 'item:t/P2', question: `Which ${id}?`, url: `prototype-${id}.html?q=${id}`, options: [{ id: 'A', label: 'Light' }, { id: 'B', label: 'Dark' }] });
-  fs.writeFileSync(ownerFile, JSON.stringify({ items: [takes('sun'), takes('cloud')] }));
-  try {
-    const answers = [{ id: 'sun', question: 'Which sun?', choice: null, note: 'Neither: warmer' }, { id: 'cloud', question: 'Which cloud?', choice: null, note: 'Neither: fluffier' }];
-    await ok200(await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answers', answers }) }));
-    await board.settled();
-    const p2 = JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'P2');
-    assert.deepEqual(p2.briefs.map((b) => [b.kind, b.asks]), [['prototype', [{ question: 'sun', note: 'Neither: warmer' }, { question: 'cloud', note: 'Neither: fluffier' }]]]);
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
@@ -264,7 +246,7 @@ test("a prototype request on a question keeps its note and pick on the event and
     assert.deepEqual([b.owner.map((q) => [q.id, q.state]), b.ownerTopics.find((t) => t.id === 'item:t/R1').open], [[['where', 'requested']], 0]);
     assert.deepEqual(b.ownerTopics.find((t) => t.id === 'item:t/R1').round, { n: 1, state: 'making' });
     const card = b.items.find((i) => i.key === 't/R1');
-    assert.deepEqual([card.phase, card.next], ['prototyping', 'Prototype again']);
+    assert.deepEqual([card.phase, card.next], ['prototyping', 'Prototype']);
 
     // The round drawn for it still links back to the question it was asked on.
     const { lines } = await addPrototype(site, { topic: 'where', title: 'Search', takes: ['A:Above'] });
@@ -327,7 +309,7 @@ test("the owner's Review or Research, from a task, a question or a New task, is 
 });
 
 // docs/adr/2026-12-06-1130-a-grill-more-request-is-not-an-unpicked-prototype.md
-test("a task that has only had a Grill more request from a question reads no Prototype again", async () => {
+test("a task that has only had a Grill more request from a question waits on no prototype",async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   await putWave(JSON.stringify({ items: [{ id: 'GU1', title: 'Search', phase: 'grilling' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'deeper', topic: 'item:t/GU1', question: 'deeper?', options: [{ id: 'A', label: 'This' }] }] }));
@@ -335,8 +317,8 @@ test("a task that has only had a Grill more request from a question reads no Pro
     const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'grill-more', key: 't/GU1', question: 'deeper', note: 'More', choice: 'A' }) });
     await ok200(r);
     const card = (await r.json()).board.items.find((i) => i.id === 'GU1');
-    assert.notEqual(card.next, 'Prototype again');
-    assert.equal(card.unpicked, false);
+    assert.notEqual(card.next, 'Prototype');
+    assert.equal(card.undrawn, false);
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 

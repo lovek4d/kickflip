@@ -35,9 +35,7 @@ import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { READER_JOB, investigateNext, readNext, readerOf } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
-import { PICK_URL, PROTOTYPE_LINE, picksNoTake, prototypesOf, roundState } from './prototype-rounds.mjs';
-// The server's, which reads the round helpers here with the rest of the board's.
-export { picksNoTake };
+import { PICK_URL, PROTOTYPE_LINE, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
@@ -455,7 +453,9 @@ export const closeBound = (closedAt, reopenedAt) => (!closedAt ? '' : String(clo
 const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'))
   .map((m) => ({ ...m, kickflip: namesKickflip(m.text) }));
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
-  ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Start`;
+  ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Start${s.leans ? LEANS : ''}`;
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+const LEANS = "; the answer to a prototype's takes says how the owner leans and is no final design: write what you agree in the notes, linking the take, then offer Start, or brief another round when they ask for something different";
 const SLACK_NEXT = (s, it) => (s.kickflip
   ? `Handle ${s.by || 'the owner'}'s Slack message, which names kickflip: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${s.id} --no-reply when it needs no words (a thanks)`
   : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply${RECOMMEND(it.key, s.id)}; ${UNNAMED}`);
@@ -486,9 +486,10 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message still owed its reply.
     slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, kickflip: m.kickflip, picked: m.state === 'working' ? m.since : null })),
     // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: each submission of
-    // the owner's answers still owed its reply, by its first answer's event, with its notes.
+    // the owner's answers still owed its reply, by its first answer's event, with its notes; leans when one answers a
+    // prototype's takes.
     answers: said.filter((m) => owesReply(m) && (m.state === 'waiting' || m.state === 'working'))
-      .map((m) => ({ at: String(m.ts), id: m.eventId, picked: m.state === 'working' ? m.since : null, notes: m.notes })),
+      .map((m) => ({ at: String(m.ts), id: m.eventId, picked: m.state === 'working' ? m.since : null, notes: m.notes, leans: m.leans })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment still waiting.
     prComments: prComments(it),
     // board/pr-waits.mjs: when the orchestrator passed the card's running builder words, when its builds were done,
@@ -573,7 +574,7 @@ function respondOf(it) {
 function openItemsOf(it, questionById) {
   if (!asking(it)) return null;
   const q = questionById.get(it.questions.first);
-  if (PICK_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: pick a take' };
+  if (PICK_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: which way do you lean?' };
   return { kind: ACTION_KIND.questions, url: `questions.html#${it.questions.first}`, label: `Answer ${plural(it.questions.open, 'question')}` };
 }
 
@@ -615,33 +616,15 @@ const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.acti
 
 // A resolved question's resolved_as: by the owner's Send (questions.mjs resolveSentAnswers) or their Start tap.
 export const RESOLVED_AS = { sent: 'sent', implement: 'implement' };
-// Card key's answers to its prototype questions and prototype requests on any of its questions (ownerQuestion views)
-// go by chain, a question and the rounds that follow it (round_of). A chain whose newest input is a request or an answer
-// that picks none of the takes leaves the card unready to build
-// (docs/adr/2026-11-03-1803-a-question-asked-for-a-prototype-is-resolved.md,
-// docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md).
-// → the newest such input's {id, note}, or null.
-export function noTakePicked(questions, key) {
-  const mine = questions.filter((q) => q.topic === `item:${key}`);
-  const byId = new Map(mine.map((q) => [q.id, q]));
-  const chainOf = (q) => (byId.has(q.round_of) ? chainOf(byId.get(q.round_of)) : q.id);
-  // A Start tap's skip of a chain's question, or a close of one as moot (question resolve), ends the chain's inputs
-  // older than it (docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md).
-  const skippedAt = new Map();
-  for (const q of mine) {
-    const ended = q.resolved_as === RESOLVED_AS.implement ? q.resolved_at : q.moot_at;
-    if (ended) skippedAt.set(chainOf(q), String(ended));
-  }
-  const again = (q, ts, picksNone) => picksNone && !(String(ts) < (skippedAt.get(chainOf(q)) ?? ''));
-  const inputs = [...mine.filter((q) => PICK_URL.test(q.url || '')).flatMap((q) => q.answers.map((a) => ({ q, a, again: again(q, a.ts, picksNoTake(q, a.choice)) }))),
-    ...mine.filter((q) => q.request?.kind === 'prototype-request').map((q) => ({ q, a: q.request, again: again(q, q.request.ts, true) }))].sort((x, y) => String(x.a.ts).localeCompare(String(y.a.ts)));
-  const newest = new Map(inputs.map((input) => [chainOf(input.q), input]));
-  const last = inputs.filter((input) => input.again && newest.get(chainOf(input.q)) === input).at(-1);
-  return last ? { id: last.q.id, note: last.a.note.replace(/\s+/g, ' ').trim() } : null;
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+// The prototype the owner asked for on one of card key's questions (ownerQuestion views) that isn't drawn yet, which
+// keeps the card from going ready: its round, or the owner's Start, resolves the question. No answer holds the card.
+// → the newest such question's {id, note}, or null.
+export function undrawnPrototype(questions, key) {
+  const last = questions.filter((q) => q.topic === `item:${key}` && q.state === 'requested' && q.request.kind === 'prototype-request')
+    .sort((x, y) => String(x.request.ts).localeCompare(String(y.request.ts))).at(-1);
+  return last ? { id: last.id, note: last.request.note.replace(/\s+/g, ' ').trim() } : null;
 }
-// docs/adr/2026-11-03-1646-a-prototype-answer-with-no-pick-prototypes-again.md
-// A Todo card's Next while noTakePicked holds it: the card is prototyping, and the next round is its way out.
-export const PROTOTYPE_AGAIN = 'Prototype again';
 
 // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
 // A card only the owner can move on goes to In Review, apart from a Todo card waiting on its questions, which stays in
@@ -1175,7 +1158,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       const answer = [e.data.label || e.data.choice, e.data.note].filter(Boolean).join(' · ');
       return { ts: e.ts, who: 'love', via: 'questions', kind: e.kind, text: `${numbered(asked, asked.get(e.data.id))}\n→ ${answer}`, files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies, status: ANSWERS_SUBMITTED,
         notes: e.data.note ? [{ id: e.data.id, question: asked.get(e.data.id).question, note: e.data.note }] : [],
-        ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...byOf(e) };
+        ...(PICK_URL.test(asked.get(e.data.id).url || '') ? { leans: true } : {}), ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...byOf(e) };
     }),
     ...inLogOrder(index, [...new Set(askIds)].map((id) => (index.asks.has(id) ? [index.asks.get(id)] : [])))
       // The message is under its author (ask-from.mjs authorOf), an asked one below its From line.
@@ -1231,7 +1214,7 @@ function foldSubmits(msgs) {
     if (group[0] !== m) return [];
     return [{ ...m, text: group.map((a) => a.text).join('\n\n'), files: group.flatMap((a) => a.files),
       state: group.map((a) => a.state).sort((a, b) => STATE_ORDER.indexOf(a) - STATE_ORDER.indexOf(b))[0],
-      reply: undefined, notes: group.flatMap((a) => a.notes), answers: group.map((a) => ({ eventId: a.eventId, state: a.state, reply: a.reply, replies: a.replies, text: a.text })) }];
+      reply: undefined, notes: group.flatMap((a) => a.notes), ...(group.some((a) => a.leans) ? { leans: true } : {}), answers: group.map((a) => ({ eventId: a.eventId, state: a.state, reply: a.reply, replies: a.replies, text: a.text })) }];
   });
 }
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
@@ -1468,12 +1451,12 @@ export function buildBoard(snapshot) {
     it.ownerNext = ownerNextOf(it, autoMerge);
     delete it.doneWait;
     if (it.lane === 'todo' && it.kind === 'work' && !it.ownerBlock && started(it.storedLane, it.agents)) it.lane = 'progress';
-    it.unpicked = it.kind === 'work' && it.lane === 'todo' && Boolean(noTakePicked(questions, it.key));
+    it.undrawn = it.kind === 'work' && it.lane === 'todo' && Boolean(undrawnPrototype(questions, it.key));
     if (it.kind === 'work') it.phase = phaseOf(it);
     // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the card's version, its
     // lane and stored phase, which an owner tap carries. Backlog reads discussing: only the owner's words move it there.
     it.version = `${it.lane}/${it.storedPhase === 'backlog' ? 'discussing' : it.storedPhase || 'new'}`;
-    if (it.unpicked && !it.action) it.next = PROTOTYPE_AGAIN;
+    if (it.undrawn && !it.action) it.next = 'Prototype';
     it.buildable = buildableOf(it);
     // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md: an unstarted card from an ask, or one an agent
     // added (docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md), is unsorted until its session
@@ -1984,15 +1967,15 @@ export function archivedOf(built, keep = DONE_KEPT) {
 }
 
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md
-// A work card's phase in the lane the board shows it in (PHASES). Todo's is the stored one, new until set; a card whose
-// prototype answer picked no take prototypes again, and one stored in another lane reads its todoPhase. In Progress's is
+// A work card's phase in the lane the board shows it in (PHASES). Todo's is the stored one, new until set; a card with a
+// prototype asked for and not drawn reads prototyping, and one stored in another lane its todoPhase. In Progress's is
 // the step its build reached, its check being checking. In Review's is what the review waits on: the
 // draft, the reviewers, or the merge, a pushed branch's included; a card there for another owner wait has none. Done's
 // is how it closed, which a card not yet moved there reads from its PRs.
 const REVIEW_PHASE = { ready: 'draft', ci: 'draft', reviewers: 'reviewers', merge: 'merge' };
 function phaseOf(it) {
   if (it.lane === 'todo') {
-    if (it.unpicked) return 'prototyping';
+    if (it.undrawn) return 'prototyping';
     return (it.storedLane ?? 'todo') === 'todo' && PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
   }
   if (it.lane === 'progress') return it.waitsOn === 'checking' ? (it.landLine && !it.land.check ? 'landing' : 'checking') : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
@@ -2184,7 +2167,7 @@ const UNBLOCKED_RESTART = (key) => `Its block ended and its builder isn't runnin
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
 const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
-const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
+const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
 const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
 // carries: no planner asked for or running, no question open or being written, and nothing else the owner acts on.

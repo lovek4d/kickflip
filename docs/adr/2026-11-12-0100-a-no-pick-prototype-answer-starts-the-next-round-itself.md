@@ -1,5 +1,7 @@
 # A no-pick prototype answer starts the next round itself
 
+Superseded by [a prototype of several takes asks which way you lean](2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md): another round is the owner's Prototype tap or the orchestrator's brief.
+
 On #90 the owner answered a prototype question with a note and no take ("i don't think I'm seeing these options show on the prototype, please review the prototype"). The answer was recorded with `prototype_again: true`, which [asked the session for the next round](2026-11-03-1646-a-prototype-answer-with-no-pick-prototypes-again.md), but nothing made that ask visible: no launch, no orchestrator wait, and the watcher's line read "act on it on its card". The card sat prototyping until the owner asked why.
 
 - **The board launches the round.** `recordAnswers` (`board/server.mjs`) launches the card's prototype planner for every answer that picks no take, as it does for a prototype gate answered yes, with the answer's question and note as the round's guidance (`plannerBrief`: "draw that question's next round"). A held launch queues itself like any planner.

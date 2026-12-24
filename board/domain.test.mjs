@@ -5,7 +5,7 @@ import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
 import { WAIT_KINDS } from './wait-kinds.mjs';
-import { footerOf, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, undrawnPrototype, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT,pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { landStep } from './land-step.mjs';
 import { prototypeWaits } from './prototype-waits.mjs';
@@ -382,8 +382,8 @@ test('a card waiting on its questions stays in Todo with its action until buildi
   const q = { id: 'q1', topic: 'item:w/A1', question: 'Which take?', options: [{ id: 'A', label: 'One' }], url: 'prototype-x.html?q=q1' };
   const card = (opts) => board({ pr: null, ...opts }).items.find((i) => i.key === 'w/A1');
   const waiting = card({ owner: { items: [q] } });
-  assert.deepEqual([waiting.lane, waiting.waitsOn, waiting.next, waiting.bumpable], ['todo', 'owner', 'Prototypes ready: pick a take', true]);
-  assert.deepEqual([waiting.action, resolvedByOf(waiting.action)], [{ kind: 'pick', url: 'questions.html#q1', label: 'Prototypes ready: pick a take' }, 'openQuestions']);
+  assert.deepEqual([waiting.lane, waiting.waitsOn, waiting.next, waiting.bumpable], ['todo', 'owner', 'Prototypes ready: which way do you lean?', true]);
+  assert.deepEqual([waiting.action, resolvedByOf(waiting.action)], [{ kind: 'pick', url: 'questions.html#q1', label: 'Prototypes ready: which way do you lean?' }, 'openQuestions']);
   const picked = { id: 'e1', ts: '2026-10-23T10:00:00Z', kind: 'owner-answer', data: { id: 'q1', choice: 'A' }, reply: null };
   const answered = card({ owner: { items: [q] }, events: [picked] });
   assert.deepEqual([answered.lane, answered.action, resolvedByOf(answered.action), answered.buildable], ['todo', null, null, true], 'every question answered: no action left');
@@ -1341,82 +1341,50 @@ test("an unstarted Todo card that waits on nothing from the owner can Build, a b
   assert.equal(one(card({ agents: runningBuilders('A1') })).buildable, false);
   assert.equal(one(card({ item: { lane: 'done' } })).buildable, false);
 
-  // A prototype answer with no take picked leaves the card unready to build and prototyping again; a pick, note or not, makes it ready (docs/adr/2026-11-03-1646-a-prototype-answer-with-no-pick-prototypes-again.md).
-  const takes = { id: 'p1', topic: 'item:w/A1', question: 'Which take?', url: 'prototype-x.html?q=p1', options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }] };
+  // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+  // An answer to a prototype question, a pick or a note alone, leaves the card in its stored phase.
+  const takes = { id: 'p1', topic: 'item:w/A1', question: 'Which way do you lean?', url: 'prototype-x.html?q=p1', options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }] };
   const answer = (n, choice, note) => ({ id: `a${n}`, ts: `2026-10-23T10:0${n}:00Z`, kind: 'owner-answer', data: { id: 'p1', choice, note }, reply: null });
-  const unpicked = card({ owner: { items: [takes] }, events: [answer(1, 'A', ''), answer(2, null, 'Neither: try a darker moon')] });
-  assert.deepEqual([one(unpicked).lane, one(unpicked).next, one(unpicked).action, one(unpicked).phase], ['todo', PROTOTYPE_AGAIN, null, 'prototyping']);
-  // Its phase keeps the pull off it even where the stored one reads ready.
-  assert.equal(one(card({ item: { phase: 'ready' }, owner: { items: [takes] }, events: [answer(2, null, 'Neither')] })).phase, 'prototyping');
-  const picked = card({ owner: { items: [takes] }, events: [answer(2, null, 'Neither'), answer(3, 'B', 'but with the moon on the left')] });
-  assert.deepEqual([one(picked).buildable, one(picked).next, one(picked).phase], [true, null, 'new']);
-  // A prototype request on any of the card's questions is its newest input the same way, until the next round's pick
-  // (docs/adr/2026-11-03-1803-a-question-asked-for-a-prototype-is-resolved.md).
-  const plain = { id: 'q0', topic: 'item:w/A1', question: 'Where?', options: [{ id: 'A', label: 'Top' }], resolved: 'Prototype requested', resolved_at: '2026-10-23T10:04:01Z' };
+  for (const said of [answer(2, null, 'Neither: try a darker moon'), answer(2, 'B', 'but with the moon on the left')]) {
+    const told = one(card({ item: { phase: 'ready' }, owner: { items: [takes] }, events: [said] }));
+    assert.deepEqual([told.undrawn, told.buildable, told.next, told.phase], [false, true, null, 'ready']);
+  }
+  // A prototype asked for on any of the card's questions holds it until its round is drawn, whatever its stored phase.
+  const plain = { id: 'q0', topic: 'item:w/A1', question: 'Where?', options: [{ id: 'A', label: 'Top' }] };
   const request = { id: 'r4', ts: '2026-10-23T10:04:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'q0', note: 'on a phone', choice: 'A' }, reply: null };
-  const asked = card({ owner: { items: [plain, takes] }, events: [answer(3, 'B', ''), request] });
-  assert.deepEqual([one(asked).next, one(asked).phase], [PROTOTYPE_AGAIN, 'prototyping']);
-  // The request's round is a question naming q0 in round_of, so its pick settles q0's chain.
+  const asked = one(card({ item: { phase: 'ready' }, owner: { items: [plain] }, events: [request] }));
+  assert.deepEqual([asked.undrawn, asked.next, asked.phase], [true, 'Prototype', 'prototyping']);
+  // Drawn, its round is the owner's to answer; asked for again from that round, Next reads the same word.
+  const drawn = { ...plain, resolved: 'Followed by prototype round 1', resolved_at: '2026-10-23T10:05:00Z' };
   const round = { ...takes, round_of: 'q0', round: 1 };
-  const next = card({ owner: { items: [plain, round] }, events: [request, answer(5, 'B', '')] });
-  assert.deepEqual([one(next).buildable, one(next).phase], [true, 'new']);
+  const back = one(card({ owner: { items: [drawn, round] }, events: [request] }));
+  assert.deepEqual([back.undrawn, back.action.kind], [false, 'pick']);
+  const more = { ...request, id: 'r6', ts: '2026-10-23T10:06:00Z', data: { key: 'w/A1', question: 'p1', note: 'bolder', choice: null } };
+  const again = one(card({ owner: { items: [drawn, round] }, events: [request, more] }));
+  assert.deepEqual([again.undrawn, again.next, again.phase], [true, 'Prototype', 'prototyping']);
 });
 
-// docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md
-test("noTakePicked reads each prototype question's chain of rounds on its own: a pick on one topic leaves another topic's no-pick unpicked", () => {
-  const proto = (id, topic, more = {}) => ({ id, topic: 'item:w/A1', question: `${topic}?`, url: `prototype-${topic}.html?q=${id}`, options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }], ...more });
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
+test("undrawnPrototype names the newest prototype asked for on a card's question that isn't drawn, and no answer, grill request or resolved question is one", () => {
+  const ask = (id, more = {}) => ({ id, topic: 'item:w/A1', question: `${id}?`, options: [{ id: 'A', label: 'One' }], ...more });
+  const request = (n, question, kind = 'prototype-request') => ({ id: `r${n}`, ts: `2026-11-14T10:0${n}:00Z`, kind, data: { key: 'w/A1', question, note: `  note\n ${n} ` } });
   const answer = (n, id, choice, note = '') => ({ id: `a${n}`, ts: `2026-11-14T10:0${n}:00Z`, kind: 'owner-answer', data: { id, choice, note } });
-  const unpicked = (items, events, requests = []) => noTakePicked(items.map((q) => ownerQuestion(q, events, requests)), 'w/A1');
-  const footer = proto('foot', 'foot'), header = proto('head', 'head'), header2 = proto('head-2', 'head-2', { round_of: 'head', round: 2 });
-  // The footer's no-pick is older than the header's pick, yet the footer's chain is still unpicked.
-  assert.deepEqual(unpicked([footer, header], [answer(1, 'foot', null, 'Neither:  try   bolder'), answer(2, 'head', 'B')]), { id: 'foot', note: 'Neither: try bolder' });
-  assert.equal(unpicked([footer, header], [answer(1, 'foot', null, 'Neither'), answer(2, 'head', 'B'), answer(3, 'foot', 'A')]), null);
-  // A chain's newest input is its newest round's: the header's next round picked B, so only the footer is left.
-  assert.equal(unpicked([header, header2], [answer(1, 'head', null, 'Neither'), answer(2, 'head-2', 'B')]), null);
-  assert.deepEqual(unpicked([footer, header, header2], [answer(1, 'head', null, 'Neither'), answer(2, 'foot', null, 'Bolder'), answer(3, 'head-2', 'B')]), { id: 'foot', note: 'Bolder' });
-  // With several chains unpicked, the newest input names the one returned.
-  assert.deepEqual(unpicked([footer, header], [answer(1, 'foot', null, 'Bolder'), answer(2, 'head', null, 'Lower')]), { id: 'head', note: 'Lower' });
-  // A prototype request on a plain question is that question's chain.
-  const plain = { id: 'where', topic: 'item:w/A1', question: 'Where?', options: [{ id: 'A', label: 'Top' }] };
-  const request = { id: 'r4', ts: '2026-11-14T10:04:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'where', note: 'on a phone' } };
-  assert.deepEqual(unpicked([plain, header], [answer(5, 'head', 'A')], [request]), { id: 'where', note: 'on a phone' });
+  const undrawn = (items, requests, events = []) => undrawnPrototype(items.map((q) => ownerQuestion(q, events, requests)), 'w/A1');
+  assert.deepEqual(undrawn([ask('foot'), ask('head')], [request(1, 'head'), request(2, 'foot')]), { id: 'foot', note: 'note 2' });
+  assert.equal(undrawn([ask('foot', { url: 'prototype-foot.html?q=foot' })], [], [answer(1, 'foot', null, 'Neither')]), null);
+  assert.equal(undrawn([ask('foot')], [request(1, 'foot')], [answer(2, 'foot', 'A')]), null, 'an answer after the request');
+  assert.equal(undrawn([ask('foot')], [request(1, 'foot', 'grill-more')]), null);
+  assert.equal(undrawn([ask('foot', { topic: 'item:w/B1' })], [request(1, 'foot')]), null, "another card's");
+  // The round drawn for it, or the owner's Start, resolves the question.
+  assert.equal(undrawn([ask('foot', { resolved: 'Skipped: you tapped Start', resolved_as: 'implement', resolved_at: '2026-11-14T10:05:00Z' })], [request(1, 'foot')]), null);
 });
 
-// docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-test("a question skipped by a Start tap ends its prototype chain, so the card is buildable, until a request after the tap prototypes again", () => {
-  const proto = (id, more = {}) => ({ id, topic: 'item:w/A1', question: 'Sheet?', url: `prototype-sheet.html?q=${id}`, options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }], ...more });
-  const request = (ts) => ({ id: `r${ts}`, ts, kind: 'prototype-request', data: { key: 'w/A1', question: 'sheet', note: 'again' } });
-  const skip = { resolved: 'Skipped: you tapped Start', resolved_as: 'implement', resolved_at: '2026-11-14T22:55:00Z' };
-  const unpicked = (items, requests) => noTakePicked(items.map((q) => ownerQuestion(q, [], requests)), 'w/A1');
-  // T-154's case: round 1 has the owner's request for another round; round 2's question was skipped by the tap.
-  const round1 = proto('sheet', { resolved: 'Prototype requested', resolved_at: '2026-11-14T22:00:00Z' });
-  const round2 = proto('sheet-2', { round_of: 'sheet', round: 2 });
-  assert.equal(unpicked([round1, { ...round2 }], [request('2026-11-14T22:00:00Z')]).id, 'sheet');
-  assert.equal(unpicked([round1, { ...round2, ...skip }], [request('2026-11-14T22:00:00Z')]), null);
-  // A request still waiting for its round, skipped on the question that carries it.
-  assert.equal(unpicked([{ ...proto('sheet'), ...skip }], [request('2026-11-14T22:00:00Z')]), null);
-  // A request made after the tap is the chain's newest input again.
-  assert.equal(unpicked([{ ...proto('sheet'), ...skip }], [request('2026-11-14T23:00:00Z')]).id, 'sheet');
-  // A no-pick answer before the tap, on a question the tap skipped.
-  const neither = { id: 'a1', ts: '2026-11-14T22:30:00Z', kind: 'owner-answer', data: { id: 'sheet', choice: null, note: 'Neither' } };
-  assert.equal(noTakePicked([ownerQuestion(proto('sheet'), [neither])], 'w/A1').id, 'sheet');
-  assert.equal(noTakePicked([ownerQuestion({ ...proto('sheet'), ...skip }, [neither])], 'w/A1'), null);
-});
-
-// docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
-test("a prototype question closed as moot ends its chain and reads its round settled: the topic is resolved with nothing open, until an input after the close prototypes again", () => {
+test('a prototype question closed as moot leaves its topic resolved with nothing open and no round', () => {
   const proto = (id, more = {}) => ({ id, topic: 'item:w/A1', question: 'Sheet?', url: `prototype-sheet.html?q=${id}`, options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }], ...more });
   const round1 = proto('sheet', { resolved: 'Answered with a note', resolved_at: '2026-12-04T08:00:01Z' });
   const round2 = proto('sheet-2', { round_of: 'sheet', round: 2 });
-  const moot = { resolved: 'Moot: you chose another shape.', resolved_at: '2026-12-04T09:00:00Z', moot_at: '2026-12-04T09:00:00Z' };
+  const moot = { resolved: 'Moot: you chose another shape.', resolved_at: '2026-12-04T09:00:00Z' };
   const neither = { id: 'a1', ts: '2026-12-04T08:00:00Z', kind: 'owner-answer', data: { id: 'sheet', choice: null, note: 'Neither' } };
-  const unpicked = (items, requests = []) => noTakePicked(items.map((q) => ownerQuestion(q, [neither], requests)), 'w/A1');
-  assert.equal(unpicked([round1, round2]).id, 'sheet');
-  assert.equal(unpicked([round1, { ...round2, ...moot }]), null);
-  const later = { id: 'r1', ts: '2026-12-04T10:00:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'sheet-2', note: 'again' } };
-  assert.equal(unpicked([round1, { ...round2, ...moot }], [later]).id, 'sheet-2');
-  // The input stays the chain's newest once its question is resolved again.
-  assert.equal(unpicked([round1, { ...round2, ...moot, resolved: 'Answered with a note', resolved_at: '2026-12-04T10:00:01Z' }], [later]).id, 'sheet-2');
   const topic = buildBoard({ fromWaves: false, events: [neither], threads: {}, prs: {}, now: Date.parse('2026-12-04T10:00:00Z'), owner: { items: [round1, { ...round2, ...moot }] },
     files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One' }] } }] }).ownerTopics.find((t) => t.id === 'item:w/A1');
   assert.deepEqual([topic.state, topic.open, topic.round], ['resolved', 0, null]);
@@ -2182,7 +2150,7 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'takes', 'prototype'], ['visual', 'planning visual', 'page', 'visual']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
-    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing' : ''}` }, kind);
+    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });

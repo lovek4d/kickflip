@@ -38,7 +38,7 @@ test('a take is pickable only when it is one of the question options', () => {
   assert.deepEqual(plain(sw.pickState(question, 'A')), { kind: 'pick', option: question.options[0] });
 });
 
-test('once answered, the picked take reads Picked and every other take offers Choose this again', () => {
+test('once answered, the picked take reads picked and every other take can be picked instead',() => {
   assert.equal(sw.pickState(answered('B'), 'B').kind, 'picked');
   assert.equal(sw.pickState(answered('B'), 'A').kind, 'change');
   assert.equal(sw.pickState(answered('A', 'B'), 'B').kind, 'picked');
@@ -46,7 +46,7 @@ test('once answered, the picked take reads Picked and every other take offers Ch
 });
 
 // docs/adr/2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md
-test("a drafted pick, the one Send on the question would send, reads Picked over the last answer; a resolved question offers no pick", () => {
+test("a drafted pick, the one Send on the question would send, reads picked over the last answer; a resolved question offers no pick", () => {
   assert.equal(sw.pickState(question, 'B', 'B').kind, 'picked');
   assert.equal(sw.pickState(question, 'A', 'B').kind, 'change');
   assert.equal(sw.pickState(answered('A'), 'B', 'B').kind, 'picked');
@@ -68,12 +68,14 @@ test("the bar shows the take's name between ‹ and ›, and below it, on its ow
   const pill = (pick) => sw.pillHtml({ name: 'Named <chips>', pick });
   assert.equal(text(pill({ kind: 'none' })), '‹ Named &lt;chips&gt; ›');
   assert.doesNotMatch(pill({ kind: 'none' }), /data-ps="pick"|ps-act/);
-  assert.match(pill(sw.pickState(question, 'A')), /<\/div><div class="ps-row ps-act"><button type="button" class="ps-pick" data-ps="pick">Choose this<\/button><\/div>$/);
-  assert.match(pill(sw.pickState(answered('B'), 'A')), />Choose this<\/button>/);
-  assert.match(pill(sw.pickState(answered('A'), 'A')), /<div class="ps-row ps-act"><button type="button" class="ps-picked" data-ps="pick">Picked<\/button><\/div>$/);
+  // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md: a heart with no words, outlined, filled once picked.
+  const outline = /<\/div><div class="ps-row ps-act"><button type="button" class="ps-pick" data-ps="pick" aria-label="Like Named &lt;chips&gt;" aria-pressed="false"><svg [^>]*fill="none"[^>]*><path [^>]*\/><\/svg><\/button><\/div>$/;
+  assert.match(pill(sw.pickState(question, 'A')), outline);
+  assert.match(pill(sw.pickState(answered('B'), 'A')), outline);
+  assert.match(pill(sw.pickState(answered('A'), 'A')), /<div class="ps-row ps-act"><button type="button" class="ps-picked" data-ps="pick" aria-label="Like Named &lt;chips&gt;" aria-pressed="true"><svg [^>]*fill="currentColor"[^>]*><path [^>]*\/><\/svg><\/button><\/div>$/);
   // A locked question has no Send for a note, so its pick is no button.
   for (const locked of [{ ...answered('A'), state: 'resolved' }, { ...question, state: 'requested', request: { choice: 'A' } }]) {
-    assert.match(pill(sw.pickState(locked, 'A')), /<span class="ps-picked">Picked<\/span>/);
+    assert.match(pill(sw.pickState(locked, 'A')), /<span class="ps-picked" role="button" aria-disabled="true" aria-label="Like Named &lt;chips&gt;" aria-pressed="true"><svg [^>]*fill="currentColor"/);
     assert.doesNotMatch(pill(sw.pickState(locked, 'A')), /data-ps="pick"/);
   }
   assert.match(pill(sw.pickState({ ...answered('B'), state: 'resolved' }, 'A')), /<span class="ps-closed">Round answered<\/span>/);
@@ -186,17 +188,17 @@ test('a pick in the viewer drafts that take with the note typed above the pill a
   }
 });
 
-test('the viewer keeps a drafted note and its pick, and Choose this drafts the new take over them', async () => {
+test('the viewer keeps a drafted note and its pick, and the heart drafts the new take over them', async () => {
   const page = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner: [{ ...question, topic: 'item:w/A1' }], drafts: { q1: { choice: 'B', note: 'Kept' } } });
   await page.settle();
   assert.equal(page.noteBox(), 'Kept');
-  assert.match(page.pill(), />Choose this<\/button>/);
+  assert.match(page.pill(), /aria-label="Like Named chips" aria-pressed="false"/);
   await page.pick();
   assert.deepEqual(page.draft('q1'), { choice: 'A', note: 'Kept' });
 });
 
 // docs/adr/2026-12-04-1423-the-prototype-viewers-picked-button-sends-a-note-for-the-pick.md
-test('Picked drafts the picked take with the note typed above it and returns to its question, by click, ⌘/Ctrl+Enter or, with a keyboard, Enter in the note', async () => {
+test('the filled heart drafts the picked take with the note typed above it and returns to its question, by click, ⌘/Ctrl+Enter or, with a keyboard, Enter in the note', async () => {
   const owner = [{ ...answered('A'), topic: 'item:w/A1' }];
   const there = [['load', 'https://mac.ts.net/orch/questions.html#q1']];
   const clicked = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner });
@@ -224,7 +226,7 @@ test('Picked drafts the picked take with the note typed above it and returns to 
   assert.deepEqual(entered.draft('q1'), { choice: 'A', note: 'Two lines' });
 });
 
-test('Picked with no note only goes back, and emptying a drafted note drafts it empty', async () => {
+test('the filled heart with no note only goes back, and emptying a drafted note drafts it empty', async () => {
   const owner = [{ ...answered('A'), topic: 'item:w/A1' }];
   const bare = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner });
   await bare.settle();
@@ -242,7 +244,7 @@ test('Picked with no note only goes back, and emptying a drafted note drafts it 
 test('the note field stays after a take is picked', async () => {
   const picked = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner: [{ ...question, topic: 'item:w/A1' }], drafts: { q1: { choice: 'A', note: 'Kept' } } });
   await picked.settle();
-  assert.match(picked.pill(), /Picked/);
+  assert.match(picked.pill(), /aria-pressed="true"/);
   assert.equal(picked.noteHidden(), false);
   assert.equal(picked.noteBox(), 'Kept');
 });
@@ -265,7 +267,7 @@ test("framed in the board's reader sheet, the page hides its ✕ and Round pill,
   assert.deepEqual(prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { framed: true, owner: [question] }).classes, [], 'a page framed anywhere else keeps them');
 });
 
-test("in the board's reader sheet, Choose this drafts the take and hands its question's URL to the sheet, which closes before the shell opens it", async () => {
+test("in the board's reader sheet, the heart drafts the take and hands its question's URL to the sheet, which closes before the shell opens it", async () => {
   const page = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { inSheet: true, owner: [{ ...question, topic: 'item:w/A1' }] });
   await page.settle();
   await page.pick();
@@ -377,7 +379,7 @@ test("a shown version's page, with no question, finds its card by its page for t
   const page = prototypePage('https://mac.ts.net/orch/prototype-menu-2.html', { owner: [], rounds: versions, takes: { A: 'The menu, wider' } });
   await page.settle();
   assert.match(page.controls[1].innerHTML, /Shown version · earlier/);
-  assert.doesNotMatch(page.pill(), /data-ps="(prev|next)"|Choose this/);
+  assert.doesNotMatch(page.pill(), /data-ps="(prev|next|pick)"/);
   assert.equal(page.pillName(), 'The menu, wider');
   const before = page.rendered.length;
   for (const l of page.listeners.filter((x) => x.target === 'document' && x.type === 'keydown')) l.fn({ key: 'ArrowRight', target: {} });

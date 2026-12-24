@@ -1,5 +1,7 @@
 # A moot note ends a prototype round unpicked
 
+Superseded in part by [a prototype of several takes asks which way you lean](2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md): `moot_at` and the chain it ended are gone, as no answer holds a task. `question resolve` still takes a prototype question nobody answered.
+
 The owner asked: "skill note: remember to close questions that are no longer relevant due to thread discussions". On #1360 a prototype round's settings question stayed open after the owner moved to another shape, and `question resolve` refused it because no pick had settled its round.
 
 This supersedes in part [a pick with no note settles a prototype round](2026-11-02-1607-a-pick-with-no-note-settles-a-prototype-round.md), on `question resolve` refusing a question whose round no answer settles.
