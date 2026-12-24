@@ -1,5 +1,7 @@
 # Stale is a footer word after 15 minutes, and quiet is gone
 
+Superseded in part by [a run with no activity for 10 minutes is stale, its process alive or not](2026-12-24-1323-a-run-with-no-activity-for-10-minutes-is-stale-its-process-alive-or-not.md): 10 minutes, a live process included. The footer word stays the only mark.
+
 Card #646. The owner (11/13): "Do we mark stale after 5min? Maybe should increase to 15 min. And stale should not change the color of the live status line and progress bar, just add the footer word", then "Just drop the quiet entirely, let's simplify to stale."
 
 ## Decision

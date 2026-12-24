@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { moveQueuedLand } from './land-queue.mjs';
-import { LONG_WAIT_MS, besideTheLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, turnEnv, waitingNow } from './turn-line.mjs';
+import { LONG_WAIT_MS, besideTheLine, cardsInLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, turnEnv, waitingNow } from './turn-line.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -221,6 +221,20 @@ test('a turn held across calls is free once its release settles', async (t) => {
   assert.deepEqual([runningNow().map((e) => e.kind), Object.keys(turn.env), inTurn()], [['build'], ['KICKFLIP_TURN'], false]);
   await turn.release();
   assert.deepEqual(runningNow(), []);
+});
+
+// [A run with no activity for 10 minutes is stale, its process alive or not](../docs/adr/2026-12-24-1323-a-run-with-no-activity-for-10-minutes-is-stale-its-process-alive-or-not.md)
+test("a board's tasks in the line are those with a command waiting or running, but for the owner's builds", async (t) => {
+  home(t);
+  const first = held('T-1', { site: '/sites/a', key: 'w/1', kind: 'command', check: true });
+  await first.started;
+  const second = await queued('T-2', async () => {}, { site: '/sites/a', key: 'w/2', kind: 'command', check: true });
+  const build = await queued('T-3', async () => {}, { site: '/sites/a', key: 'w/3', kind: 'build', check: true });
+  assert.deepEqual(cardsInLine('/sites/a'), { 'w/1': true, 'w/2': true });
+  assert.deepEqual(cardsInLine('/sites/b'), {});
+  first.release();
+  await Promise.all([first.done, second.done, build.done]);
+  assert.deepEqual(cardsInLine('/sites/a'), {});
 });
 
 test("a task's wait past 30 minutes is its own board's orchestrator's", async (t) => {

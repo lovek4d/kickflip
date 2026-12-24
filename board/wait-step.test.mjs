@@ -1,4 +1,4 @@
-// [Orchestrator waits keep a history, and waits history audits it](../docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md):
+// [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md):
 // only a wait the orchestrator owes wakes it.
 import { home } from '../shared/scratch-home.mjs';
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { buildBoard, orchestratorWaits, waitsStep } from './domain.mjs';
+import { buildBoard, orchestratorWaits, REMIND_AFTER, REQUEST_REMIND_AFTER, waitsStep } from './domain.mjs';
 
 const base = Date.parse('2026-11-05T10:00:00Z');
 const at = (min) => new Date(base + min * 60000);
@@ -30,46 +30,68 @@ test('a checking or land-fix wait in the board\'s hands wakes nobody, and one ow
 test("a long wait for the host's turn wakes once and never reminds", () => {
   const opened = waitsStep([], [wait({ kind: 'turn' })], at(0));
   assert.deepEqual(kinds(opened.waking), ['turn']);
-  for (const min of [15, 60, 600]) assert.deepEqual(waitsStep(opened.waits, [wait({ kind: 'turn' })], at(min)).again, [], `${min}m on`);
+  for (const min of [10, 60, 600]) assert.deepEqual(waitsStep(opened.waits, [wait({ kind: 'turn' })], at(min)).again, [], `${min}m on`);
 });
 
-test('an investigate opens quietly and joins the 15-minute reminder', () => {
+test('an investigate opens quietly and joins the 10-minute reminder', () => {
   const opened = waitsStep([], [wait({ kind: 'investigate' })], at(0));
   assert.deepEqual([kinds(opened.waking), kinds(opened.quiet)], [[], ['investigate']]);
-  const early = waitsStep(opened.waits, [wait({ kind: 'investigate' })], at(14));
+  const early = waitsStep(opened.waits, [wait({ kind: 'investigate' })], at(9));
   assert.deepEqual([early.waking, early.quiet, early.again], [[], [], []]);
-  assert.deepEqual(kinds(waitsStep(early.waits, [wait({ kind: 'investigate' })], at(15)).again), ['investigate']);
+  assert.deepEqual(kinds(waitsStep(early.waits, [wait({ kind: 'investigate' })], at(10)).again), ['investigate']);
 });
 
-// docs/adr/2026-12-24-0036-a-message-read-and-not-answered-reminds-a-minute-after-the-turn-ends.md
-test('a request read and left with no answer is reminded a minute after the turn ends, and never while it goes on', () => {
-  for (const kind of ['reply', 'intake', 'slack']) {
-    const read = wait({ kind, picked: iso(2) });
-    const unread = wait({ kind });
-    const opened = waitsStep([], [unread], at(0)).waits;
-    const busy = { endedAt: null, owing: ['w/A1'] };
-    for (const min of [3, 30, 120]) assert.deepEqual(waitsStep(opened, [read], at(min), null, busy).again, [], `${kind} quiet ${min}m into the turn`);
-    const ended = { endedAt: iso(10), owing: ['w/A1'] };
-    assert.deepEqual(waitsStep(opened, [read], new Date(at(11).getTime() - 1000), null, ended).again, [], `${kind} not due 59 seconds after the turn`);
-    const due = waitsStep(opened, [read], at(11), iso(10.5), ended);
-    assert.deepEqual(kinds(due.again), [kind]);
-    assert.equal(due.againAt, iso(10.5), 'on its own clock, as an unread one');
-    assert.deepEqual(waitsStep(due.waits, [read], at(11.5), null, ended).again, []);
-    assert.deepEqual(kinds(waitsStep(due.waits, [read], at(12), null, ended).again), [kind], 'and again a minute later');
+test("a wait on the owner's act reminds each minute and any other each 10, picked up or not", () => {
+  assert.deepEqual([REQUEST_REMIND_AFTER, REMIND_AFTER], [60000, 600000]);
+  for (const { every, ...more } of [{ kind: 'reply', request: true, every: 1 }, { kind: 'answer', request: true, every: 1 }, { kind: 'intake', every: 10 }, { kind: 'calls', every: 10 }]) {
+    for (const picked of [null, iso(0.5)]) {
+      const w = wait({ ...more, picked });
+      let { waits } = waitsStep([], [w], at(0));
+      for (const nth of [1, 2, 3]) {
+        const due = at(nth * every);
+        assert.deepEqual(waitsStep(waits, [w], new Date(due.getTime() - 1000)).again, [], `${more.kind} not a second early`);
+        const step = waitsStep(waits, [w], due);
+        assert.deepEqual([kinds(step.again), step.waits[0].bumped], [[more.kind], due.toISOString()], `${more.kind} at its ${nth * every} minutes`);
+        waits = step.waits;
+      }
+    }
   }
 });
 
-test('an answered one, a turn nothing tells of and another kind of wait keep the hour', () => {
-  const opened = (w) => waitsStep([], [w], at(0)).waits;
-  const ended = (owing) => ({ endedAt: iso(3), owing });
-  const read = wait({ kind: 'intake', picked: iso(2) });
-  assert.deepEqual(waitsStep(opened(read), [read], at(30), null, ended([])).again, [], 'answered and not yet sorted');
-  assert.deepEqual(waitsStep(opened(read), [read], at(30), null, null).again, [], 'no session record');
-  assert.deepEqual(kinds(waitsStep(opened(read), [read], at(62), null, ended([])).again), ['intake']);
-  const calls = wait({ kind: 'calls', picked: iso(2) });
-  assert.deepEqual(waitsStep(opened(calls), [calls], at(30), null, ended(['w/A1'])).again, []);
-  const unread = wait({ kind: 'reply' });
-  assert.deepEqual(kinds(waitsStep(opened(unread), [unread], at(1), null, { endedAt: null, owing: [] }).again), ['reply'], 'an unread one keeps its own minute, turn or not');
+test('nothing reminds while the turn goes on or in the minute after it, and a new wait still wakes at once', () => {
+  for (const more of [{ kind: 'reply', request: true }, { kind: 'calls' }]) {
+    const w = wait(more);
+    const opened = waitsStep([], [w], at(0), { endedAt: null });
+    assert.deepEqual(kinds(opened.waking), [more.kind]);
+    for (const min of [3, 30, 120]) assert.deepEqual(waitsStep(opened.waits, [w], at(min), { endedAt: null }).again, [], `${more.kind} ${min}m into the turn`);
+    const ended = { endedAt: iso(20) };
+    assert.deepEqual(waitsStep(opened.waits, [w], new Date(at(21).getTime() - 1000), ended).again, [], `${more.kind} 59 seconds after the turn`);
+    assert.deepEqual(kinds(waitsStep(opened.waits, [w], at(21), ended).again), [more.kind]);
+    assert.deepEqual(kinds(waitsStep(opened.waits, [w], at(21), null).again), [more.kind], 'nothing tells of a turn');
+  }
+});
+
+test('a reminder names every wait owed, none in another\'s hands and none that only wakes once, and each counts from it again', () => {
+  const list = [wait({ key: 'w/A1', kind: 'calls' }), wait({ key: 'w/A2', kind: 'ask', since: iso(8), owed: iso(8) }), wait({ key: 'w/A3', owed: null }), wait({ key: 'w/A4', kind: 'turn' })];
+  const early = waitsStep([], list.filter((w) => w.kind !== 'ask'), at(0));
+  const { waits } = waitsStep(early.waits, list, at(8));
+  const step = waitsStep(waits, list, at(10));
+  assert.deepEqual(step.again.map((w) => w.key), ['w/A1', 'w/A2']);
+  assert.deepEqual(waitsStep(step.waits, list, at(19)).again, []);
+  assert.deepEqual(waitsStep(step.waits, list, at(20)).again.map((w) => w.key), ['w/A1', 'w/A2'], 'one reminder for both');
+});
+
+// docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
+test('a check reports each wait that opens, waking or quiet, and each that clears; a moved since clears the old and opens the new', () => {
+  const calls = wait({ kind: 'calls', picked: iso(3) });
+  const answer = wait({ key: 'w/A2', kind: 'answer' });
+  const current = [answer, wait({ key: 'w/A3', kind: 'intake', since: iso(4), owed: iso(4) }), wait({ key: 'w/A4', kind: 'reply', since: iso(4), owed: iso(4), picked: iso(5) })];
+  const step = waitsStep([calls, answer], current, at(5));
+  const keys = (list) => list.map((w) => w.key);
+  assert.deepEqual([keys(step.waking), keys(step.quiet), keys(step.cleared)], [['w/A3'], ['w/A4'], ['w/A1']]);
+  assert.deepEqual(step.cleared[0], { key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: iso(3), cleared: iso(5) });
+  const moved = waitsStep([answer], [{ ...answer, since: iso(6), owed: iso(6) }], at(6));
+  assert.deepEqual([moved.waking.map((w) => w.since), moved.cleared.map((w) => w.since)], [[iso(6)], [iso(0)]]);
 });
 
 test('a check that ends in calls to verify wakes once', () => {
@@ -89,7 +111,7 @@ test('a wait that becomes owed under the same kind and since wakes then, once', 
   const owed = wait({ kind: 'brief', owed: iso(30) });
   const resumed = waitsStep(still.waits, [owed], at(30));
   assert.deepEqual([kinds(resumed.waking), resumed.quiet, resumed.again, resumed.cleared], [['brief'], [], [], []]);
-  assert.equal(resumed.waits[0].bumped, iso(30), 'that wake starts its re-wake clock');
+  assert.equal(resumed.waits[0].bumped, iso(30), 'its reminder counts from that wake');
   const next = waitsStep(resumed.waits, [owed], at(31));
   assert.deepEqual([next.waking, next.quiet, next.again], [[], [], []]);
 });

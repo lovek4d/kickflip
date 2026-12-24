@@ -1,5 +1,7 @@
 # A message read and not answered reminds the orchestrator a minute after its turn ends
 
+Superseded by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): every reminder waits out the turn and the minute after it, and one with no record of the turn goes as if it were over.
+
 [An unread request re-wakes the orchestrator in 1 minute](2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-1-minute-and-stop-names-it.md), but once read, its wait was timed as any picked-up one: an hour. So a turn that read the owner's message and ended with no answer left it unanswered for that long. The owner picked a minute after the orchestrator stops (t1696-reminder, 12/23).
 
 **Which waits.** A request wait (`WAIT_KINDS` request) that was read, on a task whose read message has no answer: the build's `workingOn`, which reads each message's stored state ([each message keeps one stored state](2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)). A new task answered but not yet sorted keeps the hour.

@@ -125,7 +125,6 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
   const { audit, hubAudit, boardAudit } = await import('../shared/audit.mjs');
   const { logRestart } = await import('./auto-restarts.mjs');
   const ago = (days) => new Date(NOW - days * DAY);
-  const limbo = site('orch', 'data', 'limbo-waits.jsonl');
   const events = site('orch', 'data', 'events.jsonl');
   const waits = site('orch', 'data', 'waits-history.jsonl');
   for (const days of [31, 29]) {
@@ -134,7 +133,6 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
     audit(hubAudit(), { call: 'usage-pause', result: 'paused', reason: `${days}`, inputs: {} }, { now: ago(days) });
     audit(boardAudit(site('orch')), { call: 'pull', result: 'started', reason: `${days}`, inputs: {} }, { now: ago(days) });
     logRestart({ board: 'orch', what: 'session', why: 'not listening', outcome: 'restarted' }, { now: ago(days) });
-    appendDayLine(limbo, { endedAt: ago(days).toISOString() }, { now: ago(days) });
   }
   // A setting's change is kept for good (shared/setting-audit.mjs), alone in its day's file.
   const changed = { at: ago(50).toISOString(), call: 'setting', setting: 'prs', new: true, actor: { role: 'owner' } };
@@ -153,7 +151,7 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
 
   const swept = await sweepLeftovers({ now: NOW });
   const old = localDay(ago(31));
-  assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `events-${old}.jsonl`, `limbo-waits-${old}.jsonl`, `waits-history-${old}.jsonl`]);
+  assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `events-${old}.jsonl`, `waits-history-${old}.jsonl`]);
   assert.equal(fs.existsSync(site('shop', 'data', 'events.jsonl')), true);
   assert.equal(fs.existsSync(at('kickflip', `jank-${localDay(ago(400))}.jsonl`)), true);
   for (const base of [hubAudit(), boardAudit(site('audit'))]) {
@@ -161,7 +159,7 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
     assert.equal(fs.readFileSync(kept, 'utf8'), JSON.stringify(changed) + '\n');
     fs.rmSync(kept);
   }
-  for (const base of [hubAudit(), boardAudit(site('orch')), limbo, events, waits, at('kickflip', 'auto-restarts.jsonl')]) {
+  for (const base of [hubAudit(), boardAudit(site('orch')), events, waits, at('kickflip', 'auto-restarts.jsonl')]) {
     assert.deepEqual(fs.readdirSync(path.dirname(base)).filter((n) => n.startsWith(path.basename(base, '.jsonl') + '-')), [`${path.basename(base, '.jsonl')}-${localDay(ago(29))}.jsonl`]);
   }
   assert.equal(fs.readFileSync(hubLog, 'utf8'), `${ago(29).toISOString()} hub on\n`);

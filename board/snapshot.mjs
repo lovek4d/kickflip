@@ -3,6 +3,7 @@
 // data files, the hub's PR check and its manifest entry. The board server, the CLI (store.mjs) and the tests' fixtures
 // all read a board through it, so a card's lane, what blocks it and whether it has finished come from one build
 // whichever process asks, with the server down too.
+import { statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,11 +16,14 @@ import { buildBoard, cardWords, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { landable } from './landable.mjs';
+import { runningFinish } from './land-marker.mjs';
 import { queuedPlanners, readLanders } from './run-files.mjs';
 import { alive as runAlive, launchState } from './runs.mjs';
 import { startingRecord } from './start-turn.mjs';
+import { cardsInLine } from './turn-line.mjs';
+import { pidAlive } from '../shared/process-tree.mjs';
 import { BoardError } from './checks.mjs';
-import { archivedRefs, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
+import { archivedRefs, cardName, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { readActedOn, readDelivered } from './marks.mjs';
 import { readMessages } from './messages.mjs';
 import { readTopic } from './topic.mjs';
@@ -142,6 +146,17 @@ export async function loggedOutCards(files, home = os.homedir()) {
     }
   }
   return out;
+}
+
+// {<log name>: {movedAt, gone}} of each open run of the cards, among the files' liveFiles', and of each lander, the logs
+// under home: when its log was last written (ms, or null with none), and whether the process the board launched is gone.
+export function openSessions(files, landers, home = os.homedir()) {
+  const runs = files.flatMap(({ agents }) => Object.values(agents || {}).flatMap((byAgent) => Object.values(byAgent)))
+    .filter((r) => r?.started && !r.done && r.session?.log).map((r) => r.session);
+  return Object.fromEntries([...runs, ...Object.values(landers).filter((l) => l.log)].map(({ log, pid }) => {
+    const name = path.basename(log);
+    return [name, { movedAt: statSync(path.join(logsDir(home), name), { throwIfNoEntry: false })?.mtimeMs ?? null, gone: Number.isInteger(pid) && !pidAlive(pid) }];
+  }));
 }
 
 // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
@@ -285,6 +300,10 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   // alive and landers: each run's process and each verification's lander (runs.mjs).
   const alive = await runAlive(here);
   const landers = await readLanders(here);
+  // inLine {<key>: true}: the cards whose quiet agent waits on something the board runs (silence.mjs): a command in the
+  // host's line, or the card's land or hand-back, which may hold no place there.
+  const inLine = cardsInLine(here);
+  for (const key of Object.keys(alive)) if (alive[key] === true && runningFinish(await cardName(here, key))) inLine[key] = true;
   // landSkips {<key>: skip}: what landable.mjs skips each card whose land waits for, so its land step reads what
   // runs.mjs tick will do. landSessions {<key>: true}: the lands an agent takes, which a hold keeps.
   const lands = await landable(here);
@@ -299,7 +318,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   return {
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
     ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
-    ...items, moved, alive, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
+    ...items, moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
     prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}),

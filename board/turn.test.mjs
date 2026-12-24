@@ -113,6 +113,8 @@ test("a builder's command writes its waits on its task's live line, and new word
   await building();
   const env = stampEnv('builder', BUILDER.run);
   const opts = { cwd: worktree(), env, on: ['--site', 'orch'] };
+  assert.equal((await turn(t, ['--', 'true'], opts).done).code, 0);
+  assert.match(threadOf().filter((m) => m.kind === 'status').at(-1).text, /its command ended/);
   const first = await hold('T-9');
   const waiting = turn(t, ['--', 'echo never'], opts);
   await waiting.says('waiting: ');

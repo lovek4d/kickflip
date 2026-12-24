@@ -236,6 +236,13 @@ const longWaits = (site, items, now = Date.now()) => waitingNow().flatMap((entry
   return [{ key: entry.key, ref: item?.ref ?? entry.card, title: item?.title ?? entry.card, kind: 'turn', since: iso(entry.queued + LONG_WAIT_MS), picked: null, bumpedAt: item?.bumpedAt || null,
     next: `Its ${WORK[entry.kind]} (${entry.id}) waited over 30 minutes for the host's turn, ${ordinal(i + 1)} in line. \`turn\` shows the line; leave it, or use turn move, turn now or turn stop` }];
 });
+// {<key>: true} of the cards of the board at site with a command of their agents waiting or running in the line, or a land
+// in the land queue: what a quiet agent waits on (silence.mjs). The owner's Build of a card is no agent's.
+/** @param {string} site @returns {Record<string, true>} */
+export function cardsInLine(site) {
+  const entries = [...waitingNow(), ...runningNow({ peek: true }), ...queuedAsks('land')];
+  return Object.fromEntries(entries.filter((e) => e.key && e.kind !== 'build' && samePath(e.site, site)).map((e) => [e.key, true]));
+}
 // What the line owes the orchestrator of the board at site, whose built items are given: its runs past their time limit,
 // which hold the turn, then its long waits.
 /** @param {string} site @param {any[]} items */

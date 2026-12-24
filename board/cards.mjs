@@ -52,7 +52,7 @@ import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, 
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
-import { setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
+import { setBlockedUntil, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
 import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
@@ -982,7 +982,7 @@ export function untilOf(value) {
 
 // A card whose block until a time `until` has passed (board/server.mjs checkPickUps), the owner's or its timed
 // --blocked-until, unblocked in its item file. announce first adds a thread line and, unless another block still
-// holds it, ends the block (blockEnded, with until); it is false when those were sent before a restart cut the write short.
+// holds it, ends the block (blockEnded, with until); false when those were sent before a restart.
 export async function pickUp(site, key, until, { announce = true } = {}) {
   const timed = (await loadItem(site, key)).item.blocked_until === until;
   if (announce) {
@@ -991,7 +991,7 @@ export async function pickUp(site, key, until, { announce = true } = {}) {
     if (!(timed ? card.ownerBlock : card.blockedUntil) && !card.blockedBy.length) await blockEnded(site, key, line.ts, { until });
   }
   await editItem(site, key, (item) => {
-    if (timed) delete item.blocked_until; else setHold(item, null);
+    if (timed) setBlockedUntil(item, null); else setHold(item, null);
     if (!item.deps?.length && !item.blocked_until) delete item.block_reason;
   });
 }

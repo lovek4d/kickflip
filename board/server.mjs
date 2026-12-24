@@ -258,11 +258,9 @@
 //                                Each card that joins the list of cards idle on the orchestrator (domain.mjs
 //                                orchestratorWaits), kept in data/orchestrator-waits.json for the watcher, appends
 //                                orchestrator-waits {opened: [{key, ref, title, kind, since}], again}, again naming
-//                                each due a reminder
+//                                every wait owed when a reminder is due
 //                                (domain.mjs waitsStep), and each wait that clears, or wakes nobody, appends
-//                                waits-history {opened, cleared},and the first check of a new day appends long-waits
-//                                {day, waits} naming the last day's waits 15 minutes or more unpicked, checked on
-//                                every board change and each minute
+//                                waits-history {opened, cleared}, checked on every board change and each minute
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
 //                                type in content-type → data/uploads/<ms>-<safe name>, returning the
 //                                upload {name, url, path, type, size}: url is relative to the site
@@ -350,13 +348,11 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { leftThisTurn } from './left-idle.mjs';
-import { unreadRequest, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { unreadRequest, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
-import { waitsHistory } from './waits-audit.mjs';
-import { localDay } from '../hub/schedule.mjs';
 import { overnightTriage } from './overnight-triage.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
@@ -387,7 +383,7 @@ import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clea
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { recordEvents } from './talked.mjs';
-import { appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, replaceJSON, tellOnWrite } from './files.mjs';
+import { boardConfig, eventId, itemSources, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, sessionTurn, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
@@ -406,7 +402,6 @@ import { lineWaits } from './turn-line.mjs';
 import { keepOwnerWaits } from './owner-waits.mjs';
 import { pageHeaders, touchIcon } from './page-headers.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
-import { dayFile } from '../shared/retention.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { compareAToZ } from '../shared/a-to-z.mjs';
 import { readOutput } from './build-output.mjs';
@@ -1578,12 +1573,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-  // data/orchestrator-waits.json {waits, againAt, day}: the cards idle on the orchestrator (wait-order.mjs) in working
+  // data/orchestrator-waits.json {waits}: the cards idle on the orchestrator (wait-order.mjs) in working
   // order, the launches the board is due to make (board-steps.mjs), an unanswered triage, the events no task holds
   // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. A check appends at
   // most one orchestrator-waits {opened, again} event once the file is written (waitsStep's waking and again), and one
-  // record-only waits-history {opened, cleared} for board.mjs waits history. Each ended owner's-last-word wait appends
-  // a line to data/limbo-waits-<day>.jsonl (ownerWordEnds, shared/retention.mjs).
+  // record-only waits-history {opened, cleared}.
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
     const file = path.join(data, 'orchestrator-waits.json');
@@ -1605,24 +1599,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
     const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, pickedUpAt({}, delivered, triage))] : []), ...unhandled.filter((w) => !w.from), ...questions];
     const turn = sessionTurn(boardAt(here));
-    const step = waitsStep(previous, current, now(), stored?.againAt ?? null, turn && { ...turn, owing: built.workingOn.map((w) => w.key) });
-    // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
-    // owner's-last-word wait that ended, for the audit of what ended it.
-    const ended = ownerWordEnds(previous, current, built, now());
-    for (const e of ended) await appendLine(dayFile(path.join(data, 'limbo-waits.jsonl'), now()), e, { told: false });
-    // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the first check of a
-    // new local day names to the orchestrator the waits WAIT_AUDIT_AFTER or more unpicked that opened from the stored
-    // day up to today, in a record-only long-waits event its next wake prints.
-    const today = localDay(now());
-    const day = stored?.day ?? today;
-    if (day !== today) {
-      const start = (d) => new Date(`${d}T00:00`).getTime();
-      const { over } = waitsHistory(await readWaitsRecords(here), { from: start(day), to: start(today), open: previous, now: now() });
-      if (over.length) await appendEvent('long-waits', { day, waits: over.map(({ key, ref, kind, since, unpicked }) => ({ key, ref, kind, since, unpicked })) });
-    }
-    if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous) || step.againAt !== (stored.againAt ?? null) || stored.day !== today) {
-      await replaceJSON(file, { waits: step.waits, againAt: step.againAt, day: today });
-    }
+    const step = waitsStep(previous, current, now(), turn);
+    if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous)) await replaceJSON(file, { waits: step.waits });
     if (step.waking.length || step.again.length) await appendEvent('orchestrator-waits', { opened: step.waking, again: step.again });
     if (step.quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: step.quiet, cleared: step.cleared });
   }

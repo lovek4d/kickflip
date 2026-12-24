@@ -1,5 +1,7 @@
 # A block holds only the launch
 
+Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): a condition set while a wait was open takes that wait off the orchestrator's list until it ends.
+
 Card #1706 (T-1411), from the T-1138 audit of which card moves happen in one write. A block on a ready card sent it
 back to staging, and its end reopened the staging wait for the orchestrator to ready it again: of 32 such unblocks, 25
 were readied again within 13–66 s with no message in between. The owner (12/16): "So does this mean briefs should be

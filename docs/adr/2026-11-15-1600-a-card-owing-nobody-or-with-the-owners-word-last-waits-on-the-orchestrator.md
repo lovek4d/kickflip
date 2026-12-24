@@ -1,5 +1,7 @@
 # A card owing nobody, or with the owner's word last, waits on the orchestrator
 
+Superseded in part by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): nothing logs what ended a reply wait, and `data/limbo-waits.jsonl` is gone.
+
 T-273 sat in discussing for two days with no Implement mark, no open question and no planner. Nothing on the board waited on anyone for it: the owner had no Implement to tap, the orchestrator had no wait, and no sweep looked at it. On 11/15, 49 Todo cards were in that state. And an owner message on a Todo or In Progress card made no wait at all: only a reopened card idle in In Review had a `reply` wait, from its oldest unanswered message.
 
 Two orchestrator waits now cover both (domain.mjs `orchestratorWaitsOf`):

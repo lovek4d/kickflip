@@ -11,20 +11,20 @@ const now = new Date(2026, 11, 7, 12);
 const ago = (days) => new Date(now.getTime() - days * DAY);
 
 test('every hub log keeps 30 days but host-load, 7, the agent and land logs, 7, and the update logs, 7', () => {
-  assert.deepEqual(RETENTION, { 'host-load': 7, 'run-logs': 7, 'kickflip-update': 7, 'script-logs': 30, audit: 30, 'auto-restarts': 30, 'limbo-waits': 30, events: 30, 'waits-history': 30, 'hub.log': 30, 'board-server': 30, 'try-serve': 30 });
+  assert.deepEqual(RETENTION, { 'host-load': 7, 'run-logs': 7, 'kickflip-update': 7, 'script-logs': 30, audit: 30, 'auto-restarts': 30, events: 30, 'waits-history': 30, 'hub.log': 30, 'board-server': 30, 'try-serve': 30 });
 });
 
 test("a line log is one file per local day beside its name, and a read takes the days it asks for, oldest first", () => {
-  const base = path.join(tempDir('retention-'), 'data', 'limbo-waits.jsonl');
+  const base = path.join(tempDir('retention-'), 'data', 'waits-history.jsonl');
   assert.deepEqual(readDayLines(base, { days: 30, now }), [], 'no folder reads empty');
-  assert.equal(dayFile(base, now), path.join(path.dirname(base), 'limbo-waits-2026-12-07.jsonl'));
+  assert.equal(dayFile(base, now), path.join(path.dirname(base), 'waits-history-2026-12-07.jsonl'));
   appendDayLine(base, { n: 'old' }, { now: ago(31) });
   appendDayLine(base, { n: 'kept' }, { now: ago(30) });
   appendDayLine(base, { n: 'today' }, { now });
   fs.appendFileSync(dayFile(base, now), '{"cut short\n');
   appendDayLine(base, { n: 'later' }, { now });
-  fs.writeFileSync(path.join(path.dirname(base), 'limbo-waits-x.jsonl'), '{"n":"not a day"}\n');
-  assert.deepEqual(fs.readdirSync(path.dirname(base)).sort(), ['limbo-waits-2026-11-06.jsonl', 'limbo-waits-2026-11-07.jsonl', 'limbo-waits-2026-12-07.jsonl', 'limbo-waits-x.jsonl']);
+  fs.writeFileSync(path.join(path.dirname(base), 'waits-history-x.jsonl'), '{"n":"not a day"}\n');
+  assert.deepEqual(fs.readdirSync(path.dirname(base)).sort(), ['waits-history-2026-11-06.jsonl', 'waits-history-2026-11-07.jsonl', 'waits-history-2026-12-07.jsonl', 'waits-history-x.jsonl']);
   assert.deepEqual(readDayLines(base, { days: 30, now }).map((e) => e.n), ['kept', 'today', 'later']);
   assert.deepEqual(readDayLines(base, { days: 1, now }).map((e) => e.n), ['today', 'later']);
 });

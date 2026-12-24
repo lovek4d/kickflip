@@ -1,6 +1,6 @@
 // docs/adr/2026-12-07-1647-every-hub-log-keeps-its-days-from-one-retention-table.md
 // How many days each log kickflip writes keeps, and the day files its line logs are kept in. A line log (the audit
-// logs, auto-restarts, limbo-waits, a board's event log and waits records) is one file per local day beside its name, audit.jsonl's lines in
+// logs, auto-restarts, a board's event log and waits records) is one file per local day beside its name, audit.jsonl's lines in
 // audit-2026-12-07.jsonl: a write appends to today's file, a read reads the files of the days it asks for, and the hub's
 // daily sweep (hub/leftovers.mjs) deletes each file past its log's days, but for the audit's setting lines, which stay for
 // good. No file a write can still reach is rewritten.
@@ -22,8 +22,6 @@ export const RETENTION = {
   audit: 30,
   // ~/.claude/kickflip/auto-restarts.jsonl (hub/auto-restarts.mjs).
   'auto-restarts': 30,
-  // A board's data/limbo-waits.jsonl (board/server.mjs).
-  'limbo-waits': 30,
   // A board's data/events.jsonl and data/waits-history.jsonl (board/files.mjs appendEvents).
   events: 30,
   'waits-history': 30,

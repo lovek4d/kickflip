@@ -1,7 +1,7 @@
 // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBoard, orchestratorWaits, ownerWordEnds } from './domain.mjs';
+import { buildBoard, orchestratorWaits } from './domain.mjs';
 
 const at = (minute) => `2026-11-15T10:${String(minute).padStart(2, '0')}:00.000Z`;
 const built = ({ items, agents = {}, events = [], threads = {}, owner = {}, delivered = {} }) => buildBoard({ now: Date.parse(at(59)), owner, events, threads, working: {}, delivered,
@@ -65,27 +65,6 @@ test("a reply answers its message whatever its handed stamp, a line or action on
   assert.deepEqual(open({ threads: { 'w/A1': [line(7)] } }), ['reply'], 'a thread line before the handed stamp');
   assert.deepEqual(open({ threads: { 'w/A1': [line(12)] } }), [], 'a thread line after it');
   for (const command of ['related', 'staged']) assert.deepEqual(open({ threads: { 'w/A1': [line(12, { command, text: 'Related to T-1' })] } }), ['reply'], `a ${command} command line`);
-});
-
-test("a reply's body ends the wait in the log as its text", () => {
-  const previous = [{ key: 'w/A1', ref: 'A1', kind: 'reply', since: at(5) }];
-  const b = built({ items: [card()], events: [{ ...said(5), reply: { at: at(8), md: 'Done.' } }] });
-  b.threadViews = { 'w/A1': [{ ts: at(5), who: 'love', handed: at(5) }, { ts: at(5), who: 'love', handed: at(5), reply: { at: at(8), md: 'Done.' } }] };
-  assert.equal(ownerWordEnds(previous, [], b, new Date(at(21)))[0].endedBy.text, 'Done.');
-});
-
-test("each owner's-last-word wait that ends is logged with the line that ended it and how long it waited", () => {
-  const previous = [{ key: 'w/A1', ref: 'A1', kind: 'reply', since: at(5) }, { key: 'w/A2', ref: 'A2', kind: 'unplanned', since: at(0) }];
-  const answered = built({ items: [card()], events: [said(5)], threads: { 'w/A1': [line(20)] } });
-  assert.deepEqual(ownerWordEnds(previous, orchestratorWaits(answered), answered, new Date(at(21))),
-    [{ key: 'w/A1', ref: 'A1', messageAt: at(5), endedAt: at(20), endedBy: { who: 'claude', text: 'On it.' }, minutes: 15 }]);
-  // Still waiting: nothing is logged.
-  const still = built({ items: [card()], events: [said(5)] });
-  assert.deepEqual(ownerWordEnds(previous, orchestratorWaits(still), still, new Date(at(21))), []);
-  // A card gone from the board, or closed, ends it with no line.
-  const gone = built({ items: [card({ id: 'A3' })] });
-  assert.deepEqual(ownerWordEnds(previous, orchestratorWaits(gone), gone, new Date(at(21))),
-    [{ key: 'w/A1', ref: 'A1', messageAt: at(5), endedAt: at(21), endedBy: null, minutes: 16 }]);
 });
 
 // docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md

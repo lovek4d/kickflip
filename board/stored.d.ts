@@ -233,6 +233,8 @@ export interface Item {
   owner_waits?: OwnerWait[];
   block_reason?: string;
   blocked_until?: string;
+  /** when blocked_until was set: a wait open before then was left on purpose (wait-owed.mjs) */
+  blocked_until_at?: string;
   unblock_check?: string;
   unblock_timed?: boolean;
   unblocked_at?: string;

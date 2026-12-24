@@ -1,5 +1,7 @@
 # A wait on a launch a hold keeps is the board's until the hold ends
 
+Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): a build sent back leaves its other waits the board's until it starts, hold or not, and the `unowned` wait can no longer wake before the hold is read.
+
 2026-12-24
 
 Amends [a wait is timed from when the orchestrator owes it](2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md).

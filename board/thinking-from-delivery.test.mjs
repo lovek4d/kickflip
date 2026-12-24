@@ -2,7 +2,7 @@
 // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBoard, orchestratorWaits, ownerWordEnds, threadOf } from './domain.mjs';
+import { buildBoard, orchestratorWaits, threadOf } from './domain.mjs';
 
 const at = (minute) => `2026-11-15T10:${String(minute).padStart(2, '0')}:00.000Z`;
 // The board keeps delivery stamps from minute 1: a message sent before then counts as handed when it was sent.
@@ -37,12 +37,7 @@ test("a line the orchestrator wrote before the owner's message reached it doesn'
 test("the owner's last word stays owed past a line written before it was handed over, and is picked up at the handover", () => {
   assert.deepEqual(replyWaits({ events: [said(5)], threads: { 'w/A1': [line(6)] }, delivered: stamps({ m5: at(7) }) }), [[at(5), at(7)]]);
   assert.deepEqual(replyWaits({ events: [said(5)], threads: { 'w/A1': [line(6)] } }), [[at(5), null]], 'not handed over: waiting, not picked');
-  assert.deepEqual(replyWaits({ events: [said(5)], threads: { 'w/A1': [line(6), line(8)] }, delivered: stamps({ m5: at(7) }) }), []);
-  // The ended wait logs the line after the handover, not the earlier one.
-  const previous = [{ key: 'w/A1', ref: 'A1', kind: 'reply', since: at(5) }];
-  const answered = built({ events: [said(5)], threads: { 'w/A1': [line(6, { text: 'Early' }), line(8, { text: 'Late' })] }, delivered: stamps({ m5: at(7) }) });
-  assert.deepEqual(ownerWordEnds(previous, orchestratorWaits(answered), answered, new Date(at(21))).map((e) => [e.endedAt, e.endedBy.text]), [[at(8), 'Late']]);
-});
+  assert.deepEqual(replyWaits({ events: [said(5)], threads: { 'w/A1': [line(6), line(8)] }, delivered: stamps({ m5: at(7) }) }), []);});
 
 test("a card reads thinking only while it is the orchestrator's topic, whatever was handed over", () => {
   const question = { id: 'q1', topic: 'item:w/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }], asked_at: at(2) };

@@ -1,5 +1,7 @@
 # A busy session reads as listening after its watcher exits
 
+Superseded in its reminder clock by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): there is no stored clock, and a reminder names every wait owed.
+
 The watcher exits on every event so the session wakes, and the page counted a board as listening for only 2 minutes after an exit. A session turn longer than that (a land check, an investigation) read "not listening" though the session was alive and handling what woke it. Reminders for held waits woke the watcher every 1–5 minutes, so the board read deaf much of the time.
 
 Three changes:

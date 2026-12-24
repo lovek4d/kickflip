@@ -6,7 +6,6 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { askedBy, OUTSIDE, outsideOf, owedSince, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
 import { sourceOf } from '../board/ask-from.mjs';
-import { longWaitsLine } from '../board/waits-audit.mjs';
 import { READER, kindNow } from '../board/agent-kinds.mjs';
 import { readDelivered } from '../board/marks.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -158,9 +157,8 @@ export const EVENT_KINDS = {
   'orchestrator-waits': { wakes: true, line: (e) => [e.data?.opened?.length && `waiting on you now: ${[...new Set(e.data.opened.map((w) => w.key))].join(', ')}`,
     e.data?.again?.length && waitsAgainLine(e.data.again, Date.parse(e.ts))].filter(Boolean).join(' · ') },
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the waits that cleared
-  // and those that opened quietly; and the day's long waits, whose line the next wake prints.
+  // and those that opened quietly.
   'waits-history': { wakes: false },
-  'long-waits': { wakes: false, line: (e) => longWaitsLine(e.data) },
 
   // The night, GitHub and reviews.
   'overnight-triage': { wakes: true, opens: ['triage'], line: (e) => `Overnight triage ${e.data?.date} asks Claude to reply: ${[e.data?.cards?.length && `${e.data.cards.length} tasks wait on open questions`, e.data?.description && 'the board\'s description is due a check (board.mjs description)'].filter(Boolean).join('; ')}; run the triage on ${e.data?.task}, then board.mjs reply ${e.id}` },

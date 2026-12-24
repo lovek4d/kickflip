@@ -218,6 +218,23 @@ test('a timed --blocked-until reads as words, not the owner\'s block, and its en
   assert.deepEqual([itemOf().blocked_until, itemOf().held, itemOf().unblocked_at], [undefined, true, undefined]);
 });
 
+// [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)
+test('a wait left on purpose with --blocked-until is off the list until the condition ends, and one that opens under it is on it', async (t) => {
+  asHome(t);
+  const thread = (min) => write(site('orch', 'data', 'threads', 'w__A1.jsonl'), JSON.stringify({ ts: new Date(Date.now() + min * 60000).toISOString(), who: 'claude', kind: 'hub', line: 'visual-unplaced', text: 'No page' }) + '\n');
+  const waiting = async () => orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1').map((w) => [w.kind, w.owed === null]);
+  items({ lane: 'todo', phase: 'ready' });
+  thread(-20);
+  assert.deepEqual(await waiting(), [['visual', false]]);
+  assert.equal((await onOrch('item', 'set', 'w/A1', '--blocked-until', 'the design lands')).code, 0);
+  assert.deepEqual(await waiting(), []);
+  thread(20);
+  assert.deepEqual(await waiting(), [['visual', false]], 'a page unplaced since');
+  thread(-20);
+  assert.equal((await onOrch('item', 'set', 'w/A1', '--blocked-until', '')).code, 0);
+  assert.deepEqual([await waiting(), 'blocked_until_at' in itemOf()], [[['visual', false]], false]);
+});
+
 test('a blocker that closed without landing unblocks its waiters with a check; one that landed does not ask it', async (t) => {
   asHome(t);
   items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'] });

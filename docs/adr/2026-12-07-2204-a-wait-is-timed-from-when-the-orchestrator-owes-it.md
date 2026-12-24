@@ -1,5 +1,7 @@
 # A wait is timed from when the orchestrator owes it
 
+Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): `wait-owed.mjs` `cardWait` decides whose a wait is, by its kind's row.
+
 Amends [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): a stalled card is timed from when the orchestrator owes its wait, not from the wait's since. Extends [a wait a block held is owed from the block's end](2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md).
 
 The owner: "Getting a lot of spam of stalled tasks, maybe because they are waiting to test? May need to revisit stalled seam", then "Should be a seam for stalled items in general that enforces this centrally".

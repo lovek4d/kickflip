@@ -79,7 +79,17 @@ export const MIGRATIONS = [
   { id: 'stored-kinds', scope: 'board', run: ({ site }) => storeMessages(site, [ACT, REPLY]) },
   { id: 'drop-working', scope: 'board', run: ({ site }) => dropWorking(site) },
   { id: 'drop-board-pause', scope: 'board', run: ({ site }) => dropBoardPause(site) },
+  { id: 'drop-limbo-waits', scope: 'board', run: ({ site }) => dropLimboWaits(site) },
 ];
+
+// [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)
+// Nothing writes, reads or sweeps the last-word log, data/limbo-waits*.jsonl, so its files go. → one line when any was there
+async function dropLimboWaits(site) {
+  const data = path.join(site, 'data');
+  const old = (await fs.readdir(data).catch(() => [])).filter((name) => /^limbo-waits(-\d{4}-\d{2}-\d{2})?\.jsonl$/.test(name));
+  for (const name of old) await fs.rm(path.join(data, name), { force: true });
+  return old.length ? ['limbo-waits: removed'] : [];
+}
 
 // [Only the hub pauses by hand](../docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md)
 // A board that was paused by itself loses board.json's paused_until, before the server's first pass starts what the

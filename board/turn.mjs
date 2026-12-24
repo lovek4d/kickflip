@@ -90,6 +90,8 @@ export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now 
     const { code, began, ended } = await holdingTurn(task.name, async (turn) => {
       const ran = await runCommand(argv, dir, turn, signal);
       facts = turn.facts();
+      // The board counts how long the agent has been quiet from here (silence.mjs).
+      if (!signal?.aborted) await task.say?.('its command ended');
       return ran;
     }, {
       site, key: task.key, first: task.first, check: true, kind: quiet ? BENCHMARK : 'command', now, command: argv.join(' '), dir, signal,

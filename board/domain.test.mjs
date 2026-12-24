@@ -4,8 +4,7 @@ import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
-import { WAIT_KINDS } from './wait-kinds.mjs';
-import { footerOf, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, undrawnPrototype, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT,pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, undrawnPrototype, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT,pauseWork, orchestratorWaits, waitsStep, owedSince, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { landStep } from './land-step.mjs';
 import { prototypeWaits } from './prototype-waits.mjs';
@@ -508,27 +507,27 @@ test('a live status line sets the card line and keeps a running build from readi
   assert.deepEqual(shown, [start.text]);
 });
 
-test('a builder goes stale after 15 minutes without progress or transcript movement, clears on either or done, and ignores ordinary thread lines', () => {
+test('a builder goes stale after 10 minutes without progress or transcript movement, clears on either or done, and ignores ordinary thread lines', () => {
   const started = '2026-10-30T10:00:00Z';
   const record = { kind: 'codex', started };
   const card = (minutes, lines = [], agent = record, moved) => board({
     now: Date.parse(started) + minutes * 60000,
     agents: { A1: { main: agent } }, threads: { 'w/A1': lines }, moved,
   }).items.find((i) => i.key === 'w/A1');
-  for (const minutes of [14, 15, 16]) {
+  for (const minutes of [9, 10, 11]) {
     const builder = card(minutes).builder;
-    assert.deepEqual([builder.stale, builder.silentSince, builder.at], [minutes >= 15, started, started]);
+    assert.deepEqual([builder.stale, builder.silentSince, builder.at], [minutes >= 10, started, started]);
   }
   const progress = { ts: '2026-10-30T10:20:00Z', kind: 'status', text: 'Running tests' };
   assert.deepEqual([card(36, [progress]).builder.stale, card(36, [progress]).builder.silentSince], [true, progress.ts]);
-  assert.equal(card(34, [progress]).builder.stale, false);
+  assert.equal(card(29, [progress]).builder.stale, false);
   assert.equal(card(36, [progress, { ts: '2026-10-30T10:30:00Z', who: 'claude', text: 'Checking.' }]).builder.stale, true);
   assert.equal(card(31, [{ ...progress, ts: '2026-10-30T09:59:00Z' }]).builder.silentSince, started);
   assert.equal(card(31, [], { ...record, done: '2026-10-30T10:30:00Z' }).builder, null);
   assert.equal(card(31, [], { kind: 'codex' }).builder, null);
 });
 
-test("a headless builder's transcript changing within 15 minutes keeps it from reading Stalled, and an unread transcript falls back to progress lines", () => {
+test("a headless builder's transcript changing within 10 minutes keeps it from reading Stalled, and an unread transcript falls back to progress lines", () => {
   const worktree = { path: '/w/GH-1' };
   const record = { kind: 'claude', started: '2026-10-30T10:00:00Z', worktree };
   const card = (minutes, moved) => board({ now: Date.parse(record.started) + minutes * 60000, agents: { A1: { main: record } }, moved }).items.find((i) => i.key === 'w/A1').builder;
@@ -2130,7 +2129,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   const card = (id) => b.items.find((i) => i.id === id);
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
-  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null });
+  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true });
   assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead$/);
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
@@ -2392,20 +2391,20 @@ test('a triage sees Todo cards only: never a review, a Done card leaving the boa
 
 // docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md
 // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md
-test("a headless builder whose process lives is never stale however long it is silent, and stopped the moment its process is gone without done; one with no known process goes stale after 15 minutes", () => {
+// [A run with no activity for 10 minutes is stale, its process alive or not](../docs/adr/2026-12-24-1323-a-run-with-no-activity-for-10-minutes-is-stale-its-process-alive-or-not.md)
+test("a headless builder silent for 10 minutes is stale, its process alive or not known, and stopped the moment its process is gone without done", () => {
   const worktree = { path: '/w/GH-1' };
   const record = { kind: 'claude', started: '2026-10-30T10:00:00Z', worktree };
   const at = (minutes) => Date.parse(record.started) + minutes * 60000;
   const card = (minutes, { moved, alive } = {}) => board({ now: at(minutes), agents: { A1: { main: record } }, moved, alive }).items.find((i) => i.key === 'w/A1').builder;
   assert.equal('quiet' in card(5, { alive: { 'w/A1': true } }), false);
-  // A live process is never stale, however long it is silent.
-  assert.deepEqual([card(90, { alive: { 'w/A1': true } }).alive, card(90, { alive: { 'w/A1': true } }).stale], [true, false]);
   const stopped = card(1, { alive: { 'w/A1': false } });
   assert.deepEqual([stopped.alive, stopped.stale], [false, true]);
-  const untracked = card(14, { alive: {} });
-  assert.deepEqual([untracked.alive, untracked.stale], [null, false]);
-  assert.equal(card(15, { alive: {} }).stale, true);
-  assert.equal(card(30, { alive: {}, moved: { '/w/GH-1': at(20) } }).stale, false, 'transcript movement is a sign of life');
+  for (const [alive, live] of [[{ 'w/A1': true }, true], [{}, null]]) {
+    assert.deepEqual([card(9, { alive }).alive, card(9, { alive }).stale], [live, false]);
+    assert.equal(card(10, { alive }).stale, true);
+    assert.equal(card(29, { alive, moved: { '/w/GH-1': at(20) } }).stale, false, 'transcript movement is a sign of life');
+  }
 });
 
 test("a running planner's line is the card's builder line, marked planner, until a build runs, whose line wins; before its first line a planner reads its kind's word, grilling for a grill and prototyping for a prototype", () => {
@@ -2791,7 +2790,7 @@ test("a visual-unplaced line is an orchestrator wait held until a page lands or 
   const visual = (started, done) => ({ A1: { 'visual-1': { kind: 'visual', started, ...(done ? { done } : {}) } } });
   assert.deepEqual(waits({ agents: visual('2026-11-04T09:00:00Z', '2026-11-04T09:59:00Z') }), [['visual', at]]);
   assert.deepEqual(waits({ thread: [line, page], agents: visual('2026-11-04T09:00:00Z', '2026-11-04T09:59:00Z') }), [], 'a page clears it');
-  assert.deepEqual(waits({ agents: visual('2026-11-04T10:30:00Z') }), [], 'a newer visual agent clears it');
+  assert.deepEqual(waits({ agents: visual('2026-11-04T10:55:00Z') }), [], 'a newer visual agent clears it');
 });
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
@@ -2857,7 +2856,8 @@ test('a paused build owes nothing but the words waiting on a reply, and is owed 
   const resumed = { ts: owedAt(-5), who: 'claude', kind: 'hub', line: 'resumed', text: 'Resumed: the usage pause lifted' };
   const running = { A1: { main: { kind: 'claude', started: owedAt(-90) } } };
   assert.deepEqual(owed(running, [ask, resumed]), [['ask', owedAt(-5)]], 'owed from the resume');
-  assert.deepEqual(owed(running, [resumed]), [['stale', owedAt(-5)]], 'a build silent since before its pause, too');
+  assert.deepEqual(owed(running, [resumed]), [], 'a build quiet since before its pause counts from the resume');
+  assert.deepEqual(owed(running, [{ ...resumed, ts: owedAt(-10) }]), [['stale', owedAt(-10)]]);
 });
 
 test('the timings of a wait read it through owedSince: its tone, its re-wakes and the again line', () => {
@@ -3064,11 +3064,11 @@ test("a Done card that had questions keeps its quiet Questions button, and a car
 });
 
 // docs/adr/2026-11-16-1200-each-orchestrator-wait-carries-its-tone-from-the-server.md
-test('a wait is grey under 15 minutes, orange from 15, red from 30, and each check restamps the tone so the stored file changes at a threshold', () => {
+test('a wait is grey under 10 minutes, orange from 10, red from 30, and each check restamps the tone so the stored file changes at a threshold', () => {
   const base = Date.parse('2026-11-05T10:00:00Z');
   const at = (min) => new Date(base + min * 60000);
   const wait = (kind, o = {}) => ({ key: 'w/A1', ref: 'A1', title: 'One', kind, since: at(0).toISOString(), picked: null, next: 'Go', ...o });
-  const tones = (kind) => [14, 15, 29, 30, 3000].map((m) => waitTone(wait(kind), at(m)));
+  const tones = (kind) => [9, 10, 29, 30, 3000].map((m) => waitTone(wait(kind), at(m)));
   assert.deepEqual(tones('calls'), ['grey', 'orange', 'orange', 'red', 'red']);
   const joined = waitsStep([], [wait('calls')], at(1));
   assert.equal(joined.waits[0].tone, 'grey');
@@ -3084,17 +3084,15 @@ test('pr-review, review-failed and slack-question waits only re-wake the orchest
   for (const kind of ['pr-review', 'review-failed', 'slack-question']) {
     const wait = { key: `e/${kind}`, ref: 'PR #1', title: 'T', kind, since: at(0).toISOString(), picked: null, next: 'Go' };
     let step = waitsStep([], [wait], at(0));
-    for (const m of [15, 30, 45]) step = waitsStep(step.waits, [wait], at(m), step.againAt);
+    for (const m of [10, 20, 30]) step = waitsStep(step.waits, [wait], at(m));
     assert.equal(step.waits[0].pushed, undefined, kind);
-    assert.deepEqual(Object.keys(step).sort(), ['again', 'againAt', 'cleared', 'quiet', 'waits', 'waking'], 'no push in the step result');
-    assert.equal(step.again.length, 1, `${kind} re-wakes at 45`);
+    assert.deepEqual(Object.keys(step).sort(), ['again', 'cleared', 'quiet', 'waits', 'waking'], 'no push in the step result');
+    assert.equal(step.again.length, 1, `${kind} re-wakes at 30`);
   }
 });
 
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-test('a wait still open re-wakes the session every 15 minutes until picked up, then hourly from an hour after pickup, in one batch per check', () => {
-  assert.equal(REWAKE_AFTER, 15 * 60000);
-  assert.equal(PICKED_REWAKE_AFTER, 60 * 60000);
+test('a wait still open re-wakes the session every 10 minutes from its last wake, in one batch per check', () => {
   const base = Date.parse('2026-11-05T10:00:00Z');
   const at = (min) => new Date(base + min * 60000);
   const iso = (min) => at(min).toISOString();
@@ -3104,23 +3102,18 @@ test('a wait still open re-wakes the session every 15 minutes until picked up, t
   const joined = waitsStep([], [wait()], at(1));
   assert.deepEqual([keys(joined.waking), keys(joined.again)], [['w/A1'], []]);
   assert.equal(joined.waits[0].bumped, iso(1), 'joining counts as its wake');
-  const early = waitsStep(joined.waits, [wait()], at(15));
+  const early = waitsStep(joined.waits, [wait()], at(10));
   assert.deepEqual([early.waking, early.again], [[], []]);
   assert.equal(early.waits[0].bumped, iso(1));
-  const due = waitsStep(early.waits, [wait()], at(16));
+  const due = waitsStep(early.waits, [wait()], at(11));
   assert.deepEqual([due.waking, due.again], [[], [{ key: 'w/A1', ref: 'A1', kind: 'calls', since: iso(0), owed: iso(0), next: 'Verify' }]]);
-  assert.equal(due.waits[0].bumped, iso(16));
-  assert.deepEqual(waitsStep(due.waits, [wait()], at(30)).again, []);
-  assert.deepEqual(keys(waitsStep(due.waits, [wait()], at(31)).again), ['w/A1']);
+  assert.equal(due.waits[0].bumped, iso(11));
 
-  // Picked up at 20: quiet until an hour after the pickup, then hourly while the wait lasts.
+  // Picked up at 20: its next reminder keeps its time.
   const picked = wait({ picked: iso(20) });
-  assert.deepEqual(waitsStep(due.waits, [picked], at(79)).again, []);
-  const hour = waitsStep(due.waits, [picked], at(80));
-  assert.deepEqual(keys(hour.again), ['w/A1']);
-  assert.deepEqual(waitsStep(hour.waits, [picked], at(139)).again, []);
-  assert.deepEqual(keys(waitsStep(hour.waits, [picked], at(140)).again), ['w/A1']);
-  assert.deepEqual(waitsStep([], [picked], at(21)), { waits: [{ ...picked, step: "verify the builder's calls", tone: 'orange', bumped: iso(21) }], waking: [], quiet: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: iso(20) }], cleared: [], again: [], againAt: null }, 'one that joins picked up wakes nothing');
+  assert.deepEqual(waitsStep(due.waits, [picked], at(20)).again, []);
+  assert.deepEqual(keys(waitsStep(due.waits, [picked], at(21)).again), ['w/A1']);
+  assert.deepEqual(waitsStep([], [picked], at(21)), { waits: [{ ...picked, step: "verify the builder's calls", tone: 'orange', bumped: iso(21) }], waking: [], quiet: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: iso(20) }], cleared: [], again: [] }, 'one that joins picked up wakes nothing');
 
   // A new kind or since is a new wait: it joins, it doesn't re-wake.
   const anew = waitsStep(due.waits, [wait({ kind: 'ask', since: iso(40) })], at(41));
@@ -3129,34 +3122,7 @@ test('a wait still open re-wakes the session every 15 minutes until picked up, t
   const two = waitsStep([wait(), wait({ key: 'w/A2', ref: 'A2' })], [wait(), wait({ key: 'w/A2', ref: 'A2' })], at(20));
   assert.deepEqual([two.waking, keys(two.again)], [[], ['w/A1', 'w/A2']]);
   // A wait that closes leaves the list.
-  assert.deepEqual(waitsStep(due.waits, [], at(60)), { waits: [], waking: [], quiet: [], cleared: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: null, cleared: iso(60) }], again: [], againAt: null });
-});
-
-// docs/adr/2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-1-minute-and-stop-names-it.md
-test("an unread request (a reply, an intake) re-wakes every minute outside the shared clock, and a read one waits an hour", () => {
-  assert.equal(REQUEST_REWAKE_AFTER, 1 * 60000);
-  const base = Date.parse('2026-11-18T10:00:00Z');
-  const at = (min) => new Date(base + min * 60000);
-  const iso = (min) => at(min).toISOString();
-  const wait = (o = {}) => ({ key: 'w/A1', ref: 'A1', title: 'One', kind: 'reply', since: iso(0), picked: null, next: 'Act', ...o });
-  const keys = (list) => list.map((w) => w.key);
-  const requests = Object.keys(WAIT_KINDS).filter((kind) => WAIT_KINDS[kind].request);
-  assert.deepEqual(requests, ['intake', 'reply', 'slack']);
-  for (const kind of requests) {
-    const joined = waitsStep([], [wait({ kind })], at(0));
-    assert.deepEqual(keys(joined.waking), ['w/A1'], 'joining wakes');
-    assert.deepEqual(waitsStep(joined.waits, [wait({ kind })], new Date(base + 59000)).again, [], `${kind} not due at 59 seconds`);
-    const due = waitsStep(joined.waits, [wait({ kind })], at(1), iso(0.5));
-    assert.deepEqual(keys(due.again), ['w/A1'], `${kind} due at 1 minute, though the shared clock woke at 30 seconds`);
-    assert.equal(due.againAt, iso(0.5), 'an unread request leaves the shared clock alone');
-    assert.deepEqual(waitsStep(due.waits, [wait({ kind })], new Date(base + 119000)).again, []);
-    assert.deepEqual(keys(waitsStep(due.waits, [wait({ kind })], at(2)).again), ['w/A1'], 'and again 1 minute later');
-    const read = wait({ kind, picked: iso(0.5) });
-    assert.deepEqual(waitsStep(joined.waits, [read], at(30)).again, [], `a read ${kind} stays quiet`);
-    assert.deepEqual(keys(waitsStep(joined.waits, [read], at(61)).again), ['w/A1'], 'until an hour after the read');
-  }
-  const other = wait({ kind: 'calls' });
-  assert.deepEqual(waitsStep(waitsStep([], [other], at(0)).waits, [other], at(2)).again, [], 'another kind keeps its 15 minutes');
+  assert.deepEqual(waitsStep(due.waits, [], at(60)), { waits: [], waking: [], quiet: [], cleared: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: null, cleared: iso(60) }], again: [] });
 });
 
 // docs/adr/2026-11-30-1200-a-cards-waiting-messages-make-one-wait-read-whole.md
@@ -3171,26 +3137,6 @@ test("a card's waiting messages make one reply wait that reads picked up only on
   assert.deepEqual(wait(build(two, { m1: '2026-10-23T11:10:00Z', m2: '2026-10-23T11:10:00Z' })).map((w) => [w.since, w.picked]), [['2026-10-23T11:00:00Z', '2026-10-23T11:10:00Z']], 'both read: picked');
   const inline = [{ ...two[0], reply: { at: '2026-10-23T11:20:00Z', text: 'Done' } }, two[1]];
   assert.deepEqual(wait(build(inline, { m2: '2026-10-23T11:10:00Z' })).map((w) => [w.since, w.picked]), [['2026-10-23T11:05:00Z', '2026-10-23T11:10:00Z']], 'an inline reply to message 1 leaves message 2 waiting');
-});
-
-test('reminders share one board-wide clock: a wait that falls due within 15 minutes of the last reminder waits for the next one, which carries every due wait', () => {
-  const base = Date.parse('2026-11-05T10:00:00Z');
-  const at = (min) => new Date(base + min * 60000);
-  const iso = (min) => at(min).toISOString();
-  const wait = (key, since) => ({ key, ref: key, title: key, kind: 'calls', since: iso(since), picked: null, next: 'Verify' });
-  const keys = (step) => step.again.map((w) => w.key);
-  const list = [wait('w/A', 0), wait('w/B', 1)];
-  const joined = waitsStep(waitsStep([], [list[0]], at(2)).waits, list, at(3));
-  const first = waitsStep(joined.waits, list, at(17));
-  assert.deepEqual([keys(first), first.againAt], [['w/A'], iso(17)], 'A is due at 17, B a minute later');
-  const blocked = waitsStep(first.waits, list, at(18), first.againAt);
-  assert.deepEqual([keys(blocked), blocked.againAt], [[], iso(17)], 'B is due at 18 but the clock was used at 17');
-  assert.equal(blocked.waits[1].bumped, iso(3), 'a held reminder keeps its wake time');
-  assert.deepEqual(keys(waitsStep(blocked.waits, list, at(31), blocked.againAt)), []);
-  const next = waitsStep(blocked.waits, list, at(32), blocked.againAt);
-  assert.deepEqual([keys(next), next.againAt], [['w/A', 'w/B'], iso(32)], 'one reminder carries both');
-  const added = waitsStep(first.waits, [...list, wait('w/C', 19)], at(20), first.againAt);
-  assert.deepEqual([added.waking.map((w) => w.key), keys(added)], [['w/C'], []], 'a new wait still wakes at once');
 });
 
 test("a re-wake's plain line names each card still waiting with its kind, how long and its next step", () => {

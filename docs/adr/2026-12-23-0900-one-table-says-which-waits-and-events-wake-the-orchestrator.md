@@ -1,5 +1,7 @@
 # One table says which waits and events wake the orchestrator
 
+Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): the reminder comes after 10 minutes, `request` marks the owner's taps as well as their words, `holds` says who else can have a wait, and `data/limbo-waits.jsonl` is gone.
+
 #1908. Whether something wakes the orchestrator was decided in several places: the server split a check's opened waits, `wait-step.mjs` kept a list of request kinds, `limbo` was tested by name in the wake, the tone and the order, the page kept its own words for each kind, and the watcher held separate lists for record-only events, plain lines, card lines and the waits an event had already told of. The owner asked for something "like a wake orchestrator flag on thread status lines", and: "I figure anything with the flag could also have a waiting…/thinking… applied to it and the others could skip it. Naturally lines up".
 
 Amends [a wait nobody owes wakes nobody](2026-12-23-0300-a-wait-nobody-owes-wakes-nobody.md), [every signal that wakes the orchestrator says what to do](2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md) and [a thread entry that starts a wait reads waiting until it clears](2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md).

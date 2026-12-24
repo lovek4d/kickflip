@@ -50,8 +50,15 @@ export function changeDeps(item, slug, was = [], { list, ended }) {
 // Takes item's ready and staged state and every blocker off it, for the caller to write. No blocker lines: a task
 // that is Done waits on nothing.
 export function clearReady(item) {
-  for (const field of ['todo_phase', 'ready_at', 'staged_at', 'blocked_until', 'block_reason']) delete item[field];
+  for (const field of ['todo_phase', 'ready_at', 'staged_at', 'block_reason']) delete item[field];
+  setBlockedUntil(item, null);
   setDeps(item, '', { list: [], ended: {} });
+}
+// Puts the condition or time until on item, with when it was set, or with null takes it off, for the caller to write. A
+// wait open before it was set was left on purpose (wait-owed.mjs blockKeeps).
+export function setBlockedUntil(item, until) {
+  if (until) Object.assign(item, { blocked_until: until, blocked_until_at: new Date().toISOString() });
+  else for (const field of ['blocked_until', 'blocked_until_at']) delete item[field];
 }
 
 // The lines of a change setDeps made to card key: a Blocked by or Removed blocker line on key for each blocker, and, for

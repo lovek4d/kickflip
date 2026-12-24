@@ -246,6 +246,18 @@ test('the Auto serve migrations remove auto_build from the hub’s Board default
   assert.deepEqual(await own.run({ site }), []);
 });
 
+// [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)
+test('the drop-limbo-waits board migration removes the last-word log, each day of it, and nothing else', async () => {
+  const site = path.join(sites, 'limbo');
+  const m = MIGRATIONS.find((x) => x.id === 'drop-limbo-waits');
+  assert.equal(m.scope, 'board');
+  assert.deepEqual(await m.run({ site }), [], 'a board with no data folder');
+  for (const name of ['limbo-waits.jsonl', 'limbo-waits-2026-12-07.jsonl', 'waits-history-2026-12-07.jsonl']) write(path.join(site, 'data', name), {});
+  assert.deepEqual(await m.run({ site }), ['limbo-waits: removed']);
+  assert.deepEqual(fs.readdirSync(path.join(site, 'data')), ['waits-history-2026-12-07.jsonl']);
+  assert.deepEqual(await m.run({ site }), []);
+});
+
 // [Each repo's test time limit adjusts itself](../docs/adr/2026-12-22-0700-each-repos-test-time-limit-adjusts-itself.md)
 test("the test minutes migrations start a repo's limits from its boards' saved numbers, the larger of two, and drop the hub's own", async () => {
   const settings = path.join(home, '.claude', 'kickflip', 'settings.json');

@@ -1,5 +1,7 @@
 # Orchestrator waits keep a history, and waits history audits it
 
+Superseded in part by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): `waits history` and the daily `long-waits` are gone. Each wait's open and clear are still logged.
+
 Amended by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): a card stalled 15 minutes pushes the owner; the long-waits event stays the orchestrator's.
 
 Amended 2026-12-23 by [a wait nobody owes wakes nobody](2026-12-23-0300-a-wait-nobody-owes-wakes-nobody.md): `waits-history` also carries the waits nobody owes yet, and never prints on a wake.

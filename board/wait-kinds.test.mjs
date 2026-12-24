@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { WAIT_KINDS } from './wait-kinds.mjs';
 import { PR_COMMENT } from './pr-waits.mjs';
-import { needsOrchestrator, REWAKE_AFTER, waitsStep } from './domain.mjs';
+import { needsOrchestrator, REMIND_AFTER, waitsStep } from './domain.mjs';
 
 const base = Date.parse('2026-12-23T10:00:00Z');
 const at = (min) => new Date(base + min * 60000);
@@ -28,7 +28,7 @@ test('a wait opens waking when its row says at once, quietly when it says if it 
     const step = waitsStep([], [wait(kind)], at(0));
     assert.deepEqual([kinds(step.waking), kinds(step.quiet)], row.wakes === 'at once' ? [[kind], []] : [[], [kind]], kind);
     assert.equal(step.waits[0].step, row.step, kind);
-    assert.deepEqual(kinds(waitsStep(step.waits, [wait(kind)], new Date(base + REWAKE_AFTER)).again), row.once ? [] : [kind], `${kind} is reminded of, or not`);
+    assert.deepEqual(kinds(waitsStep(step.waits, [wait(kind)], new Date(base + REMIND_AFTER)).again), row.once ? [] : [kind], `${kind} is reminded of, or not`);
   }
   assert.equal(WAIT_KINDS.investigate.wakes, 'if it lasts');
 });

@@ -1,5 +1,7 @@
 # Every hub log keeps its days from one retention table
 
+Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): limbo-waits is gone, with its row.
+
 Amended by [every setting change is an audit line, kept for good](2026-12-24-0951-every-setting-change-is-an-audit-line-kept-for-good.md): the sweep keeps an old audit day's setting lines.
 
 Extends [run logs and land taps keep 7 days, and a live run keeps its log](2026-12-01-2200-run-logs-and-land-taps-keep-7-days-and-a-live-run-keeps-its-log.md) and [host-load knows its day from the file's time and keeps 7 days](2026-12-07-1520-host-load-knows-its-day-from-the-files-time-and-keeps-7-days.md).

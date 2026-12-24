@@ -252,8 +252,6 @@ export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Ar
 const readDays = async (base) => (await Promise.all([base, ...dayFiles(base, await namesIn(path.dirname(base))).map((f) => f.file)].map(readLog))).flat();
 // The board's events, every day kept, oldest first.
 export const readEvents = (site) => readDays(eventsLog(site));
-// The board's orchestrator-waits and waits-history records, every day kept, oldest first.
-export const readWaitsRecords = (site) => readDays(waitsLog(site));
 // [[kind, data, id?]] → their ids, every line in one append at `at` to its log's day file, which tells the board as each
 // write does.
 export async function appendEvents(site, list, at = new Date()) {

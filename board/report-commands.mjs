@@ -1,8 +1,7 @@
-// The board commands that report on what the board kept: figures and waits history. Both read files alone, no card.
+// The board command that reports on what the board kept: figures. It reads files alone, no card.
 import path from 'node:path';
 import { UsageError } from './command-flags.mjs';
 import { on, oneOf, value } from './command-record.mjs';
-import { readJSON, readWaitsRecords } from './files.mjs';
 import { listBoards } from '../hub/boards.mjs';
 import { localDay } from '../shared/retention.mjs';
 
@@ -38,24 +37,6 @@ export const REPORT_COMMANDS = {
       if (since > until) throw new UsageError(`figures --since ${since} is after --until ${until}`);
       const report = await figuresReport(f.all ? listBoards() : [{ route: path.basename(site), dir: site }], { since, until, by });
       return { lines: f.json ? [JSON.stringify(report, null, 2)] : figuresLines(report) };
-    },
-  },
-  // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
-  'waits history': {
-    says: "Audits the orchestrator's waits: per kind, the count and the median and longest wait to pickup and to clear, then each wait left 15 minutes or more unpicked, worst first.",
-    more: "The records keep each wait's open and clear for 30 days. Intake (a task stuck in New) comes first.",
-    flags: { since: value('a date (local midnight) or ISO time', { value: '<date>' }), kind: value('one wait kind', { value: '<k>' }) },
-    read: true,
-    noStore: true,
-    run: async (site, _, f) => {
-      const { waitsHistory, waitsHistoryLines } = await import('./waits-audit.mjs');
-      // A bare date is the host's local midnight.
-      const from = f.since === undefined ? null : Date.parse(DAY.test(f.since) ? `${f.since}T00:00` : f.since);
-      if (Number.isNaN(from)) throw new UsageError(`waits history --since takes a date or an ISO time, not "${f.since}"`);
-      if (!site) throw new UsageError('waits history needs --site <route>');
-      const log = await readWaitsRecords(site);
-      const open = (await readJSON(path.join(site, 'data', 'orchestrator-waits.json'), {})).waits || [];
-      return { lines: waitsHistoryLines(waitsHistory(log, { from, kind: f.kind ?? null, open, now: new Date() })) };
     },
   },
 };

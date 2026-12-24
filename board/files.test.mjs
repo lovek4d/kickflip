@@ -7,9 +7,9 @@ import { AsyncResource } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { appendEvent as hubAppendEvent } from '../hub/boards.mjs';
 import { lockWaits } from '../hub/locks.mjs';
-import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, readWaitsRecords, remove, replaceJSON, tellOnWrite } from './files.mjs';
+import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, remove, replaceJSON, tellOnWrite } from './files.mjs';
 import { dayFile } from '../shared/retention.mjs';
-import { atOnce, lockWaited } from '../shared/test-helpers.mjs';
+import { atOnce, eventLog, lockWaited } from '../shared/test-helpers.mjs';
 import { restartLander } from './runs.mjs';
 
 process.env.KICKFLIP_LOCK_RETRY_MS = '0';
@@ -281,7 +281,7 @@ test("an event goes to its day's file, the waits records to their own", async ()
   const names = fs.readdirSync(path.join(site, 'data')).filter((n) => n.endsWith('.jsonl') && !n.startsWith('audit')).sort();
   assert.deepEqual(names, ['events-2026-12-06.jsonl', 'events-2026-12-07.jsonl', 'events.jsonl', 'waits-history-2026-12-06.jsonl', 'waits-history-2026-12-07.jsonl']);
   assert.deepEqual((await readEvents(site)).map((e) => e.kind), ['ask', 'ask', 'settings', 'item-message']);
-  assert.deepEqual((await readWaitsRecords(site)).map((e) => e.kind), ['orchestrator-waits', 'waits-history']);
+  assert.deepEqual(eventLog(site, 'waits-history.jsonl').map((e) => e.kind), ['orchestrator-waits', 'waits-history']);
   assert.equal(fs.readdirSync(path.join(site, 'data')).some((n) => n.startsWith('audit')), false, 'the audit gets no copy');
 });
 

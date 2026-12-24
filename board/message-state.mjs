@@ -121,24 +121,3 @@ export function ownerWordOf(said, thread, closed) {
   // It is the board's while any of them was written there, else from outside it (wait-order.mjs).
   return words.length ? { at: String(words[0].ts), from: words.some((m) => !OUTSIDE[m.via]) ? 'board' : 'outside', picked: words.every((m) => m.since) ? words.map((m) => m.since).sort().pop() : null } : null;
 }
-
-// docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md
-// Each owner's-last-word wait (kind reply) in previous, the stored list, that current, this check's waits, no longer
-// holds, for data/limbo-waits.jsonl: its card, the owner's message time, the orchestrator line in the card's thread
-// (built.threadViews) that ended it, or null when its card closed or left the board, and how long it waited.
-// → [{key, ref, messageAt, endedAt, endedBy: {who, kind?, line?, command?, text} | null, minutes}]
-export function ownerWordEnds(previous, current, built, now) {
-  const holds = new Set(current.filter((w) => w.kind === 'reply').map((w) => `${w.key} ${w.since}`));
-  return previous.filter((w) => w.kind === 'reply' && !holds.has(`${w.key} ${w.since}`)).map((w) => {
-    const thread = built.threadViews?.[w.key] || [];
-    const replies = thread.filter((m) => m.reply?.at).map((m) => ({ ts: m.reply.at, who: 'claude', kind: 'reply', text: m.reply.md ?? m.reply.html ?? JSON.stringify(m.reply.json ?? '') }));
-    // The line that ended it is the first its answering command wrote, or came after the message was handed over.
-    const message = thread.find((m) => m.who !== 'claude' && String(m.ts) === w.since);
-    const from = message?.record?.answered?.at || message?.handed || w.since;
-    const line = [...thread.filter(answersOwner), ...replies].filter((m) => String(m.ts) > from)
-      .sort((a, b) => String(a.ts).localeCompare(String(b.ts)))[0];
-    const endedAt = line ? String(line.ts) : now.toISOString();
-    const endedBy = line ? Object.fromEntries(['who', 'kind', 'line', 'command', 'text'].filter((k) => line[k] !== undefined).map((k) => [k, k === 'text' ? String(line.text).slice(0, 200) : line[k]])) : null;
-    return { key: w.key, ref: w.ref, messageAt: w.since, endedAt, endedBy, minutes: Math.round((Date.parse(endedAt) - Date.parse(w.since)) / 60000) };
-  });
-}

@@ -129,9 +129,11 @@ test("a build whose process is gone reads working while its card's land or hand-
     const { launched, launch, gone } = launcher(t);
     await runs.start(site, 't/B1', 'build', { launch });
     const file = path.join(data, 'agents', 'B1.json');
-    // Silent far longer than a builder may be.
-    fs.writeFileSync(file, JSON.stringify({ ...readJSON(file), started: '2026-01-01T00:00:00.000Z' }));
+    // Silent far longer than a builder may be, its log too.
+    const [record, long] = [readJSON(file), new Date('2026-01-01T00:00:00.000Z')];
+    fs.writeFileSync(file, JSON.stringify({ ...record, started: long.toISOString() }));
     await gone(launched[0].pid);
+    fs.utimesSync(path.join(home, '.claude', 'kickflip', 'logs', record.session.log), long, long);
     // The whole snapshot, which reads each run's process (runs.mjs alive).
     const stale = async () => buildBoard(await readSnapshot(site, await outsideData(site))).items.find((c) => c.key === 't/B1').builder.stale;
     await running(await cardName(site, 't/B1'), async () => {

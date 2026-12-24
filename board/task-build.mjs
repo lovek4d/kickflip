@@ -37,11 +37,10 @@ export const orchestratorWroteAt = (thread, replies) =>
   [...thread.filter((m) => m.who === 'claude' && m.actor?.role === 'orchestrator').map((m) => String(m.ts)), ...replies].sort().pop() || null;
 
 // The wait a failed build opens, or null: from when it failed until the orchestrator writes on the task or a newer
-// build starts. It is owed from the failure whoever holds the task, so it wakes the orchestrator at once. workingSince
-// is when the orchestrator took the task up.
-export function buildFailedWait(it, wroteAt, workingSince) {
+// build starts.
+export function buildFailedWait(it, wroteAt) {
   const at = it.try?.failedAt;
   if (!at || (wroteAt && wroteAt > at)) return null;
-  return { kind: 'build-failed', since: at, owed: at, picked: workingSince && String(workingSince) >= at ? workingSince : null,
+  return { kind: 'build-failed', since: at,
     next: 'Its build failed: read the Build failed line in its thread, then fix what broke it or say what it needs; a thread line or a newer build ends the wait' };
 }

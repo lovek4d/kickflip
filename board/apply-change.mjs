@@ -13,7 +13,7 @@ import { addPRs, dropPR } from './card-pr.mjs';
 import { landAsWritten } from './land-state.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
-import { changeDeps } from './blockers.mjs';
+import { changeDeps, setBlockedUntil } from './blockers.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, undrawnOn, clip } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
@@ -115,9 +115,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a block waits on cards (deps) or a condition,
   // with one reason for either, which goes when the block does. lifted: the condition this call cleared, if any.
   const lifted = blockedUntil === '' ? item.blocked_until : undefined;
-  if (blockedUntil !== undefined) {
-    if (blockedUntil === '') delete item.blocked_until; else item.blocked_until = untilOf(blockedUntil);
-  }
+  if (blockedUntil === '') setBlockedUntil(item, null);
+  else if (blockedUntil !== undefined) setBlockedUntil(item, untilOf(blockedUntil));
   if (blockReason) {
     if (!item.deps?.length && !item.blocked_until) fail('--block-reason goes with a block: --blocked-by or --blocked-until');
     item.block_reason = text(blockReason, '--block-reason');

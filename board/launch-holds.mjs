@@ -20,10 +20,8 @@ export function busyHolds(items, { hostHold, due }) {
 }
 
 // [A wait on a launch a hold keeps is the board's until the hold ends](../docs/adr/2026-12-24-1221-a-wait-on-a-launch-a-hold-keeps-is-the-boards.md)
-// The launches that start a card's own build again, and the kinds of wait they end: calls and checking are a
-// handed-back build's, sent back by its rerun mark.
+// The launches that start a card's own build again, which ends the waits whose row (wait-kinds.mjs) says 'restart' has them.
 const RESTARTS = new Set(['rerun', 'relaunch', 'restart']);
-export const ENDED_BY_RESTART = new Set(['resuming', 'calls', 'checking', 'stale', 'unblocked', 'unowned']);
 // The keys of the cards whose build the board starts again once a hold ends: a usage pause, the hub's or a busy Mac.
 // landHeld is snapshot.mjs outsideData's, what holds a launch of each kind.
 export const heldRestarts = (due, landHeld) => new Set(due
