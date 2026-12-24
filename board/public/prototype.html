@@ -6,17 +6,17 @@
 <title>{{prototypeTitle}}</title>
 {{appStyles}}
 <style>
-  /* The viewer every recorded prototype is (board/server.mjs fills the {{…}} slots): the switcher's bar and the stage,
-     a frame of prototype-stage.html, a sandboxed document of its own
-     (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md). main keeps room below the stage for the viewer's footer, at its measured height (prototype-switcher.js),
-     which already holds the bottom inset. */
-  main.proto-main { max-width: none; padding-left: 0; padding-right: 0; padding-bottom: calc(var(--ps-footer-h, 150px) + var(--app-bottom, 0px)); }
+  /* The viewer every recorded prototype is (board/server.mjs fills the {{…}} slots): the stage, a frame of
+     prototype-stage.html, a sandboxed document of its own
+     (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md), and the switcher's pill floating over it
+     (prototype-switcher.js). */
+  main.proto-main { max-width: none; padding-left: 0; padding-right: 0; padding-bottom: 0; }
   #stage { position: relative; max-width: 1180px; min-width: 0; margin: 0 auto; padding: 0 16px; }
-  /* The stage's frame, edge to edge from under the ✕ row to the viewer's footer; in the board's reader sheet
-     (.ps-in-sheet) there is no ✕ row, so it starts at the top. */
+  /* The stage's frame, edge to edge from under the ✕ row to the bottom; in the board's reader sheet (.ps-in-sheet)
+     there is no ✕ row, so it starts at the top. */
   #stage:has(> .kit-frame) { max-width: none; padding: 0; }
-  .kit-frame { display: block; width: 100%; min-height: 320px; height: calc(100dvh - 60px - var(--ps-footer-h, 150px) - var(--app-bottom, 0px) - env(safe-area-inset-top)); border: 0; background: var(--panel); }
-  .ps-in-sheet .kit-frame { height: calc(100dvh - var(--ps-footer-h, 150px)); }
+  .kit-frame { display: block; width: 100%; min-height: 320px; height: calc(100dvh - 60px - env(safe-area-inset-top)); border: 0; background: var(--panel); }
+  .ps-in-sheet .kit-frame { height: 100dvh; }
 </style>
 </head>
 <body>

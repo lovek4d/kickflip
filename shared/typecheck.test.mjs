@@ -114,7 +114,7 @@ const CEILINGS = {
   'board/public/popup.js': 2,
   'board/public/preview-frame.js': 2,
   'board/public/prototype-kit.js': 21,
-  'board/public/prototype-switcher.js': 11,
+  'board/public/prototype-switcher.js': 6,
   'board/public/router.js': 2,
   'board/public/rules-editor.js': 3,
   'board/public/shell.js': 33,

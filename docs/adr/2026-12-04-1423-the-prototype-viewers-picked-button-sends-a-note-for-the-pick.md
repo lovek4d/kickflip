@@ -1,5 +1,7 @@
 # The prototype viewer's Picked button sends a note for the pick
 
+Superseded by [the prototype selector is a pill you can drag](2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md).
+
 ## Context
 
 On the take already picked, the viewer showed a plain "Picked" badge. The note box above the bar stayed, but nothing sent a note typed there.

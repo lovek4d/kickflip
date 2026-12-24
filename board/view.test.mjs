@@ -10437,7 +10437,7 @@ test("a prototype or a visual opened from the questions sheet stacks on it, with
     assert.deepEqual([questions.open, reader.open, top(reader), reader.modal, questions.modal], [true, true, true, width < 900, width < 900], `${width}: the prototype stacks on the questions sheet, which stays open`);
     assert.deepEqual(moves, [], 'the stacked layer makes no entry');
 
-    // Choose this: prototype-switcher.js drafts the pick, then hands the question's URL to the sheet.
+    // The pill's heart drafts the pick, and its check (prototype-switcher.js) hands the question's URL to the sheet.
     b.page.win.BoardUI.setDraft('q2', { choice: 'B', note: '' });
     b.page.fire(reader, 'reader-leave', { detail: 'https://mac.ts.net/board-a/questions.html#q2' });
     assert.deepEqual([top(questions), picked()], [true, true], 'the questions sheet is on top again, the take picked');

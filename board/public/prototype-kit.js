@@ -184,7 +184,7 @@
   // place → [scrollTop, scrollLeft] of each box in stage scrolled away from its start.
   const scrolledBoxes = (stage) => new Map(placesIn(stage).filter(([el]) => el.scrollTop || el.scrollLeft).map(([el, place]) => [place, [el.scrollTop, el.scrollLeft]]));
 
-  // The viewer (prototype.html): the switcher's bar over the stage's frame, which loads at the URL's take and then is
+  // The viewer (prototype.html): the switcher's pill over the stage's frame, which loads at the URL's take and then is
   // sent each switch, {kickflip: 'prototype', take}. The stage sends back the ←/→ keys and
   // swipes made in it, {kickflip: 'prototype-step', step}, which switch as the viewer's own do, and a pull down at its top,
   // {kickflip: 'pull'} (pull-relay.js), which the viewer passes on to the sheet framing it. The page's dark-mode pick

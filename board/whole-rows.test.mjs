@@ -54,7 +54,7 @@ const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=de
 <div class="pending-files"><span class="pfile uploading"><span class="pname">${long}</span><span class="pbar"><span style="width:50%"></span></span><button class="unattach">✕</button></span></div>
 <dialog class="lightbox" open><div class="lightbox-head"><b class="lightbox-name">${long}</b><button type="button" class="ghost">✕</button></div></dialog>
 <div class="grid"><div class="add-hits"><button type="button" class="add-hit"><span class="link-ref">T-12</span><span class="add-name">${long}</span></button></div></div>
-<div class="ps-switch"><div class="ps-pill"><div class="ps-row"><button type="button">‹</button><span class="ps-name">${long}</span><button type="button">›</button></div></div></div>
+<div class="ps-switch"><div class="ps-pill"><div class="ps-name">${long}</div><div class="ps-row"><div class="ps-segs"><button type="button" class="ps-seg">A</button><button type="button" class="ps-seg">B</button></div></div></div></div>
 <span class="request-row"><button type="button" class="req"><span class="req-word">${long}</span><span class="key-hint">⌥P</span></button><button type="button" class="req"><span class="req-word">Grill</span></button></span>
 <script>{
   const out = {};

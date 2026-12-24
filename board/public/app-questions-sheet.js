@@ -473,7 +473,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     const q = questionsOf(topic).find((x) => x.id === request.closest('section.q').dataset.q);
     if (q) ask(q, BoardUI.requestOf(request));
   });
-  // Back on top from a sheet opened over it (ui-sheet.js openSheet), such as a prototype whose heart drafted a pick, it
+  // Back on top from a sheet opened over it (ui-sheet.js openSheet), such as a prototype whose pill drafted a like, it
   // draws its questions again from their drafts.
   on(sheet, 'sheet-return', redraw);
   atUnmount(BoardUI.swipeToDismiss(sheet));
