@@ -767,11 +767,15 @@ ${BoardNewTask.markup()}
   </div>
 </dialog>
 <dialog id="holdSheet" class="sheet hold-sheet" aria-labelledby="holdTitle">
-  <div class="sheet-body">
+  <form id="holdForm" class="sheet-body" novalidate>
     ${globalThis.BoardUI.sheetHead({ id: 'holdTitle', title: '', close: 'id="holdClose"', focus: true })}
     <p id="holdLede" class="hold-lede muted"></p>
     <div id="holdPicker"></div>
-  </div>
+    <div id="holdUntil" class="hold-until" hidden>
+      <label>Blocked until…<input id="holdWords" type="text" placeholder="e.g. the API key arrives" autocomplete="off"></label>
+      <div class="sheet-actions"><button type="submit" class="primary" id="holdSend" disabled>Block</button></div>
+    </div>
+  </form>
 </dialog>
 <dialog id="waitsSheet" class="sheet waits-sheet" aria-labelledby="waitsTitle">
   <div class="sheet-body">

@@ -115,5 +115,11 @@
     return { button: `<button type="button" class="ghost icon ask-start${on ? ' owner-done' : ''}"${tap} aria-label="${label}" title="${label}">${ASK_START}</button>`, line };
   }
 
-  Object.assign(globalThis.BoardUI, { linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK, askStart });
+  // [A block says what ends it](../../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)
+  // Whether a card with no owner's block has an Unblock for its condition. The outbox draws the condition put on or gone
+  // at once (ui-snapshot.js tapped), so while a tap sends its own button stays, disabled: Block for one put on, Unblock
+  // for one cleared.
+  const untilUnblocks = (it) => Boolean(it.sending?.includes('resume') || (it.condition && !it.sending?.includes('hold')));
+
+  Object.assign(globalThis.BoardUI, { untilUnblocks, linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK, askStart });
 })();

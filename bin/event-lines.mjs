@@ -113,7 +113,7 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
   'card-bump': { wakes: true, line: (e, c) => `${c} bumped: handle its waits lines first; with none, leave it` },
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: only a condition put on records the event.
-  'card-block': { wakes: true, line: (e, c) => `${c}: the owner added the condition "${e.data?.until}" to its Blocked by: check it now; if it already holds, clear it with item set ${e.data?.key} --blocked-until ""; if you can't tell how to check it, say so in its thread; after that, check it on your usual passes` },
+  'card-block': { wakes: true, line: (e, c) => `${c}: the owner added the condition "${e.data?.until}" to its Blocked by: check it now; if it already holds, clear it with item set ${e.data?.key} --blocked-until ""; if you can't tell how to check it, or only the owner can judge it, say so in its thread; after that, check it on your usual passes` },
   'card-unbump': { wakes: false },
   'card-hold': { wakes: false, line: (e, c) => `${c} ${e.data?.hold ? 'blocked' : 'unblocked'}` },
   'card-unblocked': { wakes: false, line: (e, c) => `${c} unblocked` },

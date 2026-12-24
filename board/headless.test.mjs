@@ -1608,10 +1608,10 @@ test("the owner's Block pauses the card's running builder at its next progress r
   const { send } = await b.start();
   const { pid, id: session } = b.record('H1').session;
   assert.equal(pid, b.runs[0].pid, 'the pull of the ready task records the agent pid');
-  await send('card-hold', { key: 't/H1', hold: true });
+  await send('card-hold', { key: 't/H1', hold: true, for: '1h' });
   assert.doesNotThrow(() => process.kill(pid, 0), 'the builder runs on to its stopping point');
   assert.deepEqual({ done: b.record('H1').done, pause: b.record('H1').pause?.cause, lane: b.item('H1').lane }, { done: undefined, pause: 'held', lane: 'progress' }, `read the record ${JSON.stringify(b.record('H1'))}`);
-  assert.deepEqual(b.thread('H1').at(-1).text, 'Blocked', 'nothing stopped, so no stop line');
+  assert.match(b.thread('H1').at(-1).text, /^Blocked until /, 'nothing stopped, so no stop line');
   assert.match((await builderProgress(b.site, 't/H1', 'Writing the test', { phase: 'building' })).lines[0], /^Paused: blocked\. Commit what you have now/);
   assert.equal(b.thread('H1').at(-1).text, 'Paused: blocked');
   await b.gone(pid);
@@ -1719,7 +1719,7 @@ test('Unblock of a blocked build whose session is cold and past the cap starts a
   const b = oneLaunchBoard(t, [{ id: 'H2', title: 'feat: hold me', phase: 'ready', size: 'large' }]);
   const { send } = await b.start();
   const { pid } = b.record('H2').session;
-  await send('card-hold', { key: 't/H2', hold: true });
+  await send('card-hold', { key: 't/H2', hold: true, for: '1h' });
   await builderProgress(b.site, 't/H2', 'Writing the test', { phase: 'building' });
   await b.gone(pid);
   coldTurn(b, 'H2', 212_000);
@@ -1769,7 +1769,7 @@ test("Resume relaunches the grill a Hold stopped from the brief it ran on, and n
   await brief('G2', 'grill', 'Cover the footer on a phone.');
   assert.equal(b.runs.length, 1, 'the grill launches');
   assert.match(b.runs[0].prompt, /Ask about the footer/, 'the typed text goes to the planner');
-  await send('card-hold', { key: 't/G2', hold: true });
+  await send('card-hold', { key: 't/G2', hold: true, for: '1h' });
   assert.ok(b.record('G2').done, 'the hold closed the grill');
   await send('card-hold', { key: 't/G2', hold: false });
   assert.equal(b.runs.length, 2, 'the resume launches the grill again');

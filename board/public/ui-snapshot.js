@@ -124,7 +124,9 @@
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md), and drops the Action needed a tapped button resolves,
   // keeping it as resolved for the card's top-right glyph, which stays drawn, disabled (ui-cards.js ownerNext). Its lane,
   // phase and order stay as the board has them until the board answers. A Merge also reads merging (ui-cards.js mergeButton).
+  // A condition put on or cleared is Block's or Unblock's tap, from its Blocked by chip too; a blocker's is no button's.
   const TAP_ACTS = { 'card-done': () => 'finish', 'card-merge': () => 'merge', 'card-hold': (m) => (m.fields.hold ? 'hold' : 'resume'), 'card-reopen': () => 'reopen',
+    'card-block': (m) => (m.fields.until === undefined ? null : m.fields.on ? 'hold' : 'resume'),
     'card-cancel': () => 'cancel', 'card-bump': () => 'bump', 'card-unbump': () => 'bump',
     ...Object.fromEntries(globalThis.BoardUI.REQUESTS.map((r) => [r.event, () => r.flag])) };
   const tapAct = (m) => (m.intent === 'build' ? 'build' : TAP_ACTS[m.kind]?.(m));
@@ -139,8 +141,8 @@
     // disables nothing either; both cards draw with the link made or gone at once, as a link shows on both.
     const relinks = new Map();
     const relink = (key, other, on) => relinks.set(key, [...(relinks.get(key) || []), { other, on }]);
-    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's or a condition's pick or ×
-    // (card-block) disables nothing either; its card's Blocked by row and the blocker's Blocks row draw it put on or
+    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × (card-block)
+    // disables nothing either, a condition's only Block or Unblock (TAP_ACTS); its card's Blocked by row and the blocker's Blocks row draw it put on or
     // taken off at once, and its footer as the board answers.
     const reblocks = new Map();
     const reblocking = new Map();

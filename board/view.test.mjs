@@ -6678,7 +6678,7 @@ test('Block opens a sheet of the shared duration picker in place of a confirm, w
   b.page.fire(b.root, 'click', { target: button('w/P1', 'hold') });
   await b.settle();
   assert.deepEqual([sheet.open, sheet.querySelector('#holdTitle').textContent, sheet.querySelector('#holdLede').textContent],
-    [true, 'Block INT-43', 'Claude stops work on it until then. Forever blocks it until you unblock it.']);
+    [true, 'Block INT-43', 'Claude stops work on it until then. Forever asks what it waits on.']);
   b.page.fire(sheet.querySelector('#holdClose'), 'click');
   b.page.runTimers();
   assert.equal(sheet.open, false);
@@ -6686,10 +6686,10 @@ test('Block opens a sheet of the shared duration picker in place of a confirm, w
   await b.settle();
   assert.deepEqual(b.confirms, []);
   assert.deepEqual([sheet.open, sheet.querySelector('#holdTitle').textContent, sheet.querySelector('#holdLede').textContent],
-    [true, 'Block INT-41', 'It won’t start until then. Forever blocks it until you unblock it.']);
+    [true, 'Block INT-41', 'It won’t start until then. Forever asks what it waits on.']);
   const chips = sheet.querySelectorAll('[data-hold-for]');
   // The page words each chip's end from its length when the sheet opens.
-  const words = (ms) => (ms === null ? 'until you unblock it' : `until ${b.page.win.BoardUI.heldUntilWords(new Date(NOW + ms))}`);
+  const words = (ms) => (ms === null ? 'until what you type next' : `until ${b.page.win.BoardUI.heldUntilWords(new Date(NOW + ms))}`);
   assert.deepEqual(chips.map((c) => [c.textContent, c.getAttribute('aria-label')]), holdChoices.map((c) => [c.label, `${c.label}, ${words(c.ms)}`]));
   assert.ok(sheet.querySelector('.dur-custom [data-hold-at]'));
   b.page.fire(sheet, 'click', { target: chips[1] });
@@ -6701,6 +6701,92 @@ test('Block opens a sheet of the shared duration picker in place of a confirm, w
   await b.settle();
   assert.deepEqual(b.confirms, [`Unblock INT-42? It's blocked until ${b.page.win.BoardUI.heldUntilWords(until)}. It can start again once nothing else blocks it.`]);
   assert.deepEqual(sentNoIds(b).at(-1), ['card-hold', { key: 'w/H1', hold: false }]);
+});
+
+// [A block says what ends it](../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)
+// A board of cards, its Block sheet's Forever among the chips, and what a test taps and reads on it.
+async function foreverBoard(cards, options = {}) {
+  const holdChoices = [...HOLD_CHOICES, { value: 'forever', label: 'Forever', ms: null }];
+  const b = boardOnDom({ open: cards.map((c) => c.key), board: { ...boardOf(cards), holdChoices }, threads: Object.fromEntries(cards.map((c) => [c.key, []])), confirm: true, ...options });
+  await b.settle();
+  const at = (selector) => b.root.querySelector(selector);
+  const row = (key) => at(`details.item[data-key="${key}"] .detail .actions`).querySelectorAll('[data-confirm]').map((el) => el.dataset.confirm);
+  const form = (key) => at(`form[data-reply="${key}"]`);
+  const fromRow = async (key, act) => { b.page.fire(b.root, 'click', { target: at(`details.item[data-key="${key}"] .detail .actions [data-confirm="${act}"]`) }); await b.settle(); };
+  const fromBox = async (key) => { b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector('[data-confirm]') }); await b.settle(); };
+  const forever = () => b.page.fire(at('#holdSheet'), 'click', { target: at('#holdPicker [value="forever"]') });
+  const type = (words) => { at('#holdWords').value = words; b.page.fire(at('#holdWords'), 'input', { target: at('#holdWords') }); };
+  const block = async () => { b.page.fire(at('#holdForm'), 'submit', { target: at('#holdForm') }); await b.settle(); b.page.runTimers(); };
+  // Whether the field is open, its words, and whether Block takes them.
+  const field = () => [!at('#holdUntil').hidden, at('#holdWords').value, !at('#holdSend').disabled];
+  return { b, at, row, form, fromRow, fromBox, forever, type, block, field };
+}
+
+test('Forever opens a "Blocked until…" field, sending nothing; Block takes it once it holds words, and sends them as the condition', async () => {
+  const { b, at, row, fromRow, forever, type, block, field } = await foreverBoard([workCard('T1', { holdable: true })]);
+  assert.deepEqual(row('w/T1'), ['hold']);
+  await fromRow('w/T1', 'hold');
+  assert.deepEqual(field(), [false, '', false]);
+  forever();
+  await b.settle();
+  assert.deepEqual([at('#holdSheet').open, sentNoIds(b), field()], [true, [], [true, '', false]]);
+  assert.equal(at('#holdPicker [value="forever"]').getAttribute('aria-expanded'), 'true');
+  type('   ');
+  assert.equal(field()[2], false);
+  type(' the API  ships ');
+  assert.equal(field()[2], true);
+  await block();
+  assert.equal(at('#holdSheet').open, false);
+  assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/T1', until: 'the API ships', on: true }]]);
+  await fromRow('w/T1', 'hold');
+  assert.equal(field()[0], false, 'the sheet opens on its chips again');
+  b.view.unmount();
+});
+
+test("the reply box's text fills Forever's field and leaves the box on Block, said once in the block's line; a timed chip still sends it as a message", async () => {
+  const sends = heldSends();
+  const { b, form, fromBox, forever, block, field } = await foreverBoard([workCard('P1', { lane: 'progress', holdable: true })], { send: sends.send });
+  form('w/P1').querySelector('textarea').value = 'the API ships';
+  await fromBox('w/P1');
+  forever();
+  await b.settle();
+  assert.deepEqual([field(), form('w/P1').querySelector('textarea').value], [[true, 'the API ships', true], 'the API ships']);
+  await block();
+  assert.equal(form('w/P1').querySelector('textarea').value, '');
+  assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/P1', until: 'the API ships', on: true }]]);
+  assert.deepEqual(threadLines(b, 'w/P1'), ['Blocked until the API ships · sending…']);
+  const button = form('w/P1').querySelector('[data-confirm]');
+  assert.deepEqual([button.dataset.confirm, waitState(button)], ['hold', PENDING]);
+  b.view.unmount();
+});
+
+test("a condition's card has a quiet Unblock that clears it, in its actions beside Block and in its thread box, and Forever's field opens with the condition", async () => {
+  const until = { holdable: true, condition: 'the API ships', blocked: true };
+  const sends = heldSends();
+  const { b, at, row, form, fromRow, fromBox, forever, type, field } = await foreverBoard([workCard('T1', until), workCard('P1', { ...until, lane: 'progress' }), workCard('T2', { ...until, condition: 'Fri 9:00 AM', blockedUntilAt: '2026-11-06T17:00:00.000Z' })], { send: sends.send });
+  assert.deepEqual([row('w/T1'), row('w/P1')], [['hold', 'resume'], ['hold', 'resume']]);
+  const boxed = () => form('w/P1').querySelector('[data-confirm]');
+  assert.deepEqual([boxed().textContent.startsWith('Unblock'), boxed().classList.contains('unblock')], [true, false]);
+  await fromRow('w/T1', 'hold');
+  forever();
+  assert.deepEqual(field(), [true, 'the API ships', false], 'the same condition changes nothing');
+  type('the API ships and is tested');
+  assert.equal(field()[2], true);
+  b.page.fire(at('#holdClose'), 'click');
+  b.page.runTimers();
+  await fromRow('w/T2', 'hold');
+  forever();
+  assert.deepEqual(field(), [true, '', false], "a time the orchestrator set isn't words to edit");
+  b.page.fire(at('#holdClose'), 'click');
+  b.page.runTimers();
+  await fromRow('w/T1', 'resume');
+  assert.deepEqual(b.confirms, ["Unblock T1? It's blocked until the API ships. It can start again once nothing else blocks it."]);
+  assert.deepEqual(waitState(at('details.item[data-key="w/T1"] .detail .actions [data-confirm="resume"]')), PENDING);
+  form('w/P1').querySelector('textarea').value = 'it shipped';
+  await fromBox('w/P1');
+  assert.deepEqual(waitState(boxed()), PENDING);
+  assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/T1', until: '', on: false }], ['card-block', { key: 'w/P1', text: 'it shipped', until: '', on: false }]]);
+  b.view.unmount();
 });
 
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md

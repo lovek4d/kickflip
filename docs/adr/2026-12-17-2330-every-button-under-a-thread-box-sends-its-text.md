@@ -12,4 +12,6 @@ Reply, Implement and the planner chips already posted what the box held. Block, 
 - **The server says it before the tap.** `tap-say.mjs` `tapPlanSaying` puts a `say` effect ahead of `tapPlan`'s effects for these taps when the body has text or files; `server.mjs` `applyTap` writes it as an `item-message` event, so the owner's message reaches the thread and wakes the orchestrator as any reply does, ahead of the tap's status line. A Done card stays Done when the message is posted ([A Done card stays Done when commented](2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md)).
 - **The row above the thread has no box**, so its Block and Done stay taps alone ([A button without a text box posts a keyed status line](2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md)).
 
+Amended by [a block says what ends it](2026-12-24-1115-a-block-says-what-ends-it.md): Forever's words come from the box and are the block's own line, so that tap sends no message.
+
 Considered: carrying the text on the tap's own event, with the thread drawing it from there. A thread message is an `item-message` everywhere the board reads one (waits, footers, Slack mirroring), so a second kind would need each of those taught it.

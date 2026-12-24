@@ -3,7 +3,7 @@
 // app-core.js and app-threads.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, timedLines, timesWidth, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, timedLines, timesWidth, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, untilUnblocks } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -138,11 +138,20 @@ BoardView.part((B) => {
 
   // Block's sheet: the shared duration picker in place of a confirm, since a chip is already a deliberate tap
   // (docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md, docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md).
-  // A chip or Custom sends card-hold {key, hold: true, for}, the event the owner's block keeps from when it was a hold.
+  // A timed chip or Custom sends card-hold {key, hold: true, for}, the event the owner's block keeps from when it was a
+  // hold. Forever opens the "Blocked until…" field, whose words Block sends as the card's condition, card-block {key,
+  // until, on} ([a block says what ends it](../../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)).
   const holdSheet = $('#holdSheet');
+  const holdUntil = $('#holdUntil');
+  const holdWords = $('#holdWords');
   let holdPicking = null;
-  // What the sheet blocks: the card's key, and whether it came from the thread box, whose text the Block sends.
+  // What the sheet blocks: the card's key, whether it came from the thread box, whose text the Block sends, the condition
+  // the card has already (was), and the field's words once Forever has opened it.
   let holding = null;
+  let stopFitting = null;
+  const stopFit = () => { stopFitting?.(); stopFitting = null; };
+  B.on(holdSheet, 'close', stopFit);
+  B.atUnmount(stopFit);
   const localInput = (d) => {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -152,39 +161,72 @@ BoardView.part((B) => {
     holdPicking = null;
     BoardUI.closeSheet(holdSheet, B.later);
   }
-  function openHold(it, fromBox) {
-    holding = { key: it.key, fromBox };
+  const oneLine = (words) => words.trim().replace(/\s+/g, ' ');
+  // Block takes words that would change the card's condition.
+  function setHoldWords(words) {
+    holding.words = words;
+    const until = oneLine(words);
+    $('#holdSend').disabled = !until || until === holding.was;
+  }
+  function openHoldWords(words) {
+    $('#holdPicker [aria-expanded]')?.setAttribute('aria-expanded', 'true');
+    holdUntil.hidden = false;
+    holdWords.value = words;
+    setHoldWords(words);
+  }
+  // Forever: the thread box's text fills the field, else the condition the card has.
+  function askHoldWords() {
+    if (holdUntil.hidden) {
+      const { key, fromBox, was } = holding;
+      const typed = fromBox ? $(`form[data-reply="${CSS.escape(key)}"] textarea`)?.value ?? '' : '';
+      openHoldWords(oneLine(typed) || was);
+    }
+    B.atUnmount(BoardDialogs.focusField(holdWords));
+  }
+  function openHold(it, fromBox, words) {
+    // A timed block of the orchestrator's (blockedUntilAt) is no words to edit.
+    holding = { key: it.key, fromBox, was: it.blockedUntilAt ? '' : it.condition || '' };
+    holdUntil.hidden = true;
     $('#holdTitle').textContent = `Block ${it.ref}`;
-    $('#holdLede').textContent = `${it.lane === 'todo' ? 'It won’t start' : 'Claude stops work on it'} until then. Forever blocks it until you unblock it.`;
+    $('#holdLede').textContent = `${it.lane === 'todo' ? 'It won’t start' : 'Claude stops work on it'} until then. Forever asks what it waits on.`;
     const now = Date.now();
     $('#holdPicker').innerHTML = holdPicker(it.key, state.board.holdChoices, new Date(now));
     const input = $('#holdPicker [data-hold-at]');
     input.min = localInput(new Date(now + 60_000));
     input.max = localInput(new Date(now + 30 * 86_400_000));
     input.value = input.defaultValue = localInput(new Date(now + 3_600_000));
+    if (words !== undefined) openHoldWords(words);
     holdSheet.classList.remove('closing');
+    stopFit();
+    stopFitting = BoardDialogs.fitSheet(holdSheet);
     BoardUI.openSheet(holdSheet);
     $('#holdTitle').focus({ preventScroll: true });
   }
   // A card blocked, closed or gone since the board was left has nothing to block.
-  B.keepSheet('hold', holdSheet, () => holding, ({ key, fromBox }) => {
+  B.keepSheet('hold', holdSheet, () => holding, ({ key, fromBox, words }) => {
     const it = cardOf(key);
-    if (it?.holdable && !it.ownerBlock) openHold(it, fromBox);
+    if (it?.holdable && !it.ownerBlock) openHold(it, fromBox, words);
   });
   // A Block, from the reply box or the action row, shows its line in the thread at once
   // (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md,
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md).
-  function hold(key, choice) {
-    const tap = { kind: 'card-hold', fields: { hold: true, for: choice } };
-    const { fromBox } = holding;
+  function sendHold(tap, options) {
+    const { key, fromBox } = holding;
     closeHold();
-    if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
+    if (fromBox) B.tapFromBox(key, tap, options); else B.enqueue(key, tap);
   }
+  const hold = (choice) => sendHold({ kind: 'card-hold', fields: { hold: true, for: choice } });
+  B.on(holdWords, 'input', () => setHoldWords(holdWords.value));
+  // The thread box's text became the field's words, so the box empties and the thread says it once, in the block's line.
+  B.on($('#holdForm'), 'submit', (ev) => {
+    ev.preventDefault();
+    sendHold({ kind: 'card-block', fields: { until: oneLine(holdWords.value), on: true } }, { spent: true });
+  });
   B.on($('#holdClose'), 'click', closeHold);
   B.on(holdSheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, holdSheet)) { closeHold(); return; }
     const chip = ev.target.closest('[data-hold-for]');
-    if (chip) { hold(chip.dataset.holdFor, chip.value); return; }
+    if (chip) { if (chip.value === 'forever') askHoldWords(); else hold(chip.value); return; }
     const input = ev.target.closest('[data-hold-at]');
     if (!input) return;
     holdPicking = input;
@@ -206,7 +248,7 @@ BoardView.part((B) => {
     if (Number.isNaN(at.getTime())) return;
     holdPicking = null;
     input.defaultValue = input.value;
-    hold(input.dataset.holdAt, at.toISOString());
+    hold(at.toISOString());
   }
   B.on(holdSheet, 'change', (ev) => { if (ev.target.matches?.('[data-hold-at]') && document.activeElement !== ev.target) holdCustom(ev.target); });
   B.on(holdSheet, 'focusout', (ev) => { if (ev.target.matches?.('[data-hold-at]')) holdCustom(ev.target); });
@@ -277,7 +319,10 @@ BoardView.part((B) => {
 
   const openPRs = (it) => (it.prs || []).filter((p) => p.state === 'OPEN');
   const CONFIRM = {
-    resume: (it, ref) => `Unblock ${ref}?${it.ownerBlock?.until ? ` It's blocked until ${heldUntilWords(it.ownerBlock.until)}.` : ''} It can start again once nothing else blocks it.`,
+    resume: (it, ref) => {
+      const until = it.ownerBlock ? it.ownerBlock.until && heldUntilWords(it.ownerBlock.until) : it.condition;
+      return `Unblock ${ref}?${until ? ` It's blocked until ${until}.` : ''} It can start again once nothing else blocks it.`;
+    },
     // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md
     // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md
     merge: (it, ref) => (it.mergeAnyway ? `Merge ${ref} anyway, past ${it.mergeAnyway}? Claude squash-merges ${openPRs(it).map(prName).join(', ')} if nothing else stops it.`
@@ -305,12 +350,13 @@ BoardView.part((B) => {
   function actions(it) {
     const key = esc(it.key);
     // A button whose tap is sending is disabled (ui.js SENDING) until the board answers (ui-snapshot.js tapped).
-    const ask = (act, label, cls = '') => `<button${cls ? ` class="${cls}"` : ''} data-confirm="${act}" data-key="${key}"${it.sending?.includes(act) ? BoardUI.SENDING : ''}>${label}</button>`;
+    const ask = (act, label, cls = '') => `<button${cls ? ` class="${cls}"` : ''} data-confirm="${act}" data-key="${key}"${it.sending?.includes(act) ? SENDING : ''}>${label}</button>`;
+    // Block stays beside a condition's Unblock, since the sheet changes the condition too.
     const hold = it.kind !== 'work' || !it.holdable ? ''
-      : it.ownerBlock ? ask('resume', 'Unblock', 'unblock') : ask('hold', 'Block');
+      : it.ownerBlock ? ask('resume', 'Unblock', 'unblock') : ask('hold', 'Block') + (untilUnblocks(it) ? ask('resume', 'Unblock') : '');
     // The ticket actions row: a work card's Done, right of Block, in every lane but Done. An In Review card's Done is
     // also among its thread actions (app-threads.js; docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md).
-    const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', BoardUI.doneTone(it) ? 'resolves' : '') : '';
+    const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', doneTone(it) ? 'resolves' : '') : '';
     // A Todo card's Start is in its thread box (app-threads.js; docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md).
     return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${buildButton(it)}${questionsButton(it)}${mergeButton(it, links(it.key))}`)}</div>`;
   }
@@ -668,7 +714,9 @@ BoardView.part((B) => {
     // The card stays where it is, open or closed, its button busy, until the board moves it
     // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md).
     // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
-    const tap = { resume: { kind: 'card-hold', fields: { hold: false } }, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
+    // An Unblock takes off the owner's block, else clears the condition, as its chip's × does.
+    const unblock = it.ownerBlock ? { kind: 'card-hold', fields: { hold: false } } : { kind: 'card-block', fields: { until: '', on: false } };
+    const tap = { resume: unblock, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
     if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
   }
 

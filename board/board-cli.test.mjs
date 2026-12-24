@@ -76,7 +76,7 @@ test("script set --help carries the release script's contract", () => {
 
 test('item set --help says what a block, ready, a planner phase and a New task do', () => {
   const help = words('item', 'set');
-  assert.match(help, /A block on a task In Progress keeps it there and asks its running build to pause at its next stopping point/);
+  assert.match(help, /Every block says what ends it: this, or blocked-by\. On a task In Progress it asks the running build to pause at its next stopping point/);
   assert.doesNotMatch(help, /sends it back to Todo|each answered question in that file|on the owner's Send|which reply on a New task also sets/);
   assert.match(help, /a New task is refused until item triage sorts it/);
   assert.match(help, /grilling, prototyping or reading on a discussing, staging or ready task owes your brief for that round's planner/);
@@ -89,10 +89,10 @@ test('reply --help says a New task is triaged before it takes a reply', () => {
 });
 
 test('item: a write exits 0, an unknown card 1, and missing arguments 2', () => {
-  const held = board('item', 'set', 'w/A1', '--site', 'orch', '--blocked');
+  const held = board('item', 'set', 'w/A1', '--site', 'orch', '--blocked-until', 'the API ships');
   assert.equal(held.code, 0, held.err);
-  assert.equal(read(at('waves', 'w', 'wave.json')).items[0].held, true);
-  assert.deepEqual(board('item', 'set', 'w/Z9', '--site', 'orch', '--blocked'), { code: 1, out: '', err: 'item file "w" has no item "Z9"\n' });
+  assert.equal(read(at('waves', 'w', 'wave.json')).items[0].blocked_until, 'the API ships');
+  assert.deepEqual(board('item', 'set', 'w/Z9', '--site', 'orch', '--blocked-until', 'the API ships'), { code: 1, out: '', err: 'item file "w" has no item "Z9"\n' });
   const bare = board('item', 'add');
   assert.equal(bare.code, 2);
   assert.match(bare.err, /^item add takes <file\[\/id\]>\n/);

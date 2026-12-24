@@ -108,7 +108,7 @@ test('a card-block tap is written to the item file; only a condition put on reco
   assert.deepEqual(plan({ until: '', on: false }), [{ do: 'record', nothing: '#1 has no condition to clear, so nothing changed.', stops: false }]);
   const e = { id: 'e1', ts: '2026-12-04T10:00:00Z', kind: 'card-block', data: { key: 'w/A1', until: 'The API ships', on: true } };
   assert.equal(recordOnly(JSON.stringify(e)), false);
-  assert.equal(EVENT_KINDS['card-block'].line(e, '#1', {}), '#1: the owner added the condition "The API ships" to its Blocked by: check it now; if it already holds, clear it with item set w/A1 --blocked-until ""; if you can\'t tell how to check it, say so in its thread; after that, check it on your usual passes');
+  assert.equal(EVENT_KINDS['card-block'].line(e, '#1', {}), '#1: the owner added the condition "The API ships" to its Blocked by: check it now; if it already holds, clear it with item set w/A1 --blocked-until ""; if you can\'t tell how to check it, or only the owner can judge it, say so in its thread; after that, check it on your usual passes');
 });
 
 test("the page's check of a typed outside blocker answers its stored name and whether it already ended, or why it can't be one", async (t) => {

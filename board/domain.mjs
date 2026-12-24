@@ -1464,7 +1464,7 @@ export function buildBoard(snapshot) {
     // added (docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md), is unsorted until its session
     // sets its phase (shown as its ticket, never New), and ready once Ready with nothing blocking it or waiting on the owner.
     const unstarted = it.kind === 'work' && it.lane === 'todo';
-    it.unsorted = unstarted && (Boolean(it.fromAsk) || it.unfiled) && !(it.filedHeld && it.ownerBlock) && ['new', TRIAGING].includes(it.phase);
+    it.unsorted = unstarted && (Boolean(it.fromAsk) || it.unfiled) && !(it.filedHeld && it.blocked) && ['new', TRIAGING].includes(it.phase);
     // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: the card an ask became holds
     // its ask's state, edit and delete until the orchestrator sorts or answers it. A person's is New, drawn in no lane;
     // any other's is a Todo row, triaging, naming who filed it (by).

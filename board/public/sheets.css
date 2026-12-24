@@ -96,6 +96,12 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .join-sheet kbd { font: 11.5px ui-monospace, Menlo, monospace; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--panel); }
 .hold-sheet .hold-lede { margin: 0 0 2px; font-size: 13.5px; line-height: 1.4; }
 .hold-sheet .hub-view .dur-chips .btn { min-height: 44px; font-size: 15px; }
+/* What Forever opens: what the block waits on, and its Block. */
+.hold-until { margin-top: 12px; }
+.hold-until label { display: block; font-size: 13.5px; }
+.hold-until input { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; }
+.hold-until .sheet-actions { display: flex; justify-content: flex-end; }
+.hold-until .sheet-actions button { min-height: 44px; min-width: 88px; }
 .sheet .sheet-body { padding: 10px 16px max(12px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
 .hub-links { list-style: none; margin: 0; padding: 0; }
 .hub-links li { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); min-width: 0; }

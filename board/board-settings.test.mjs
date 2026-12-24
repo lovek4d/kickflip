@@ -165,7 +165,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   assert.deepEqual([item('C3').lane, stateOf('ENG-9'), world.issues['ENG-9'].assignee], ['progress', 'Todo', 'someone']);
   assert.deepEqual(thread('C3'), [['ticket-left', 'Left ENG-9 as it is on Linear: assigned to someone else']]);
   const before = linear.calls.length;
-  for (const flags of [['--blocked'], ['--next', 'Then this']]) assert.equal(await cli('item', 'set', 'audit/C3', ...flags), 0);
+  for (const flags of [['--blocked-until', 'the API ships'],['--next', 'Then this']]) assert.equal(await cli('item', 'set', 'audit/C3', ...flags), 0);
   assert.equal(linear.calls.length, before);
   // An unassigned ticket whose task never started stays where it is, and its skipped close writes no line.
   assert.equal(await cli('item', 'add', 'audit/G12', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: twelve', '--ticket', 'ENG-12'), 0);

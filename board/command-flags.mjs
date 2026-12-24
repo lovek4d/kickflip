@@ -19,6 +19,10 @@ export function flagsOf(name, fields, flags) {
   const unknown = Object.keys(flags).filter((k) => !Object.hasOwn(fields, k));
   const renamed = name.startsWith('item ') && unknown.find((k) => RENAMED_LINKS[k]);
   if (renamed) throw new UsageError(`--${renamed} is now ${RENAMED_LINKS[renamed]}, the name of its link on the card`);
+  // [A block says what ends it](../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)
+  if (unknown.includes('blocked') && fields['blocked-by']) {
+    throw new UsageError(`--blocked is gone: a block says what ends it, so pass --blocked-by <task or PR>, or ${fields['blocked-until'] ? '' : 'after this, item set '}--blocked-until "<condition>" or a time`);
+  }
   if (unknown.length) throw new UsageError(`${name} does not take ${unknown.map((k) => '--' + k).join(', ')}`);
   return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
     if (v === true || fields[k].list) return [k, v];

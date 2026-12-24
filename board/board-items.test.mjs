@@ -81,10 +81,11 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal(typeof nextAt, 'string');
   assert.deepEqual(edited, { id: 'A1', title: 'feat: one', lane: 'review', next: 'Run tests', prs: [{ number: 42 }], todo_phase: 'ready' });
   for (const [key, route, file] of [['w/A1', 'orch', at('waves', 'w', 'wave.json')], ['audit/A1', 'audit', site('audit', 'data', 'items.json')]]) {
-    assert.equal((await board('item', 'set', key, '--site', route, '--blocked')).code, 0);
-    assert.equal(read(file).items[0].held, true);
+    assert.equal((await board('item', 'set', key, '--site', route, '--blocked-until', 'the API ships')).code, 0);
+    assert.equal(read(file).items[0].blocked_until, 'the API ships');
     assert.equal((await board('item', 'set', key, '--site', route, '--pr', '7')).code, 0);
-    assert.deepEqual([read(file).items[0].lane, read(file).items[0].held], ['review', true]);
+    assert.deepEqual([read(file).items[0].lane, read(file).items[0].blocked_until], ['review', 'the API ships']);
+    assert.equal((await board('item', 'set', key, '--site', route, '--blocked-until', '')).code, 0);
     assert.equal((await closeCard(route, key, { text: 'Done.' })).code, 0);
     assert.equal(read(file).items[0].lane, 'done');
   }
@@ -96,10 +97,10 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', '')).code, 0);
   assert.deepEqual([read(at('waves', 'w', 'wave.json')).items[0].lane, 'next' in read(at('waves', 'w', 'wave.json')).items[0]], ['done', false]);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--clear-next')).code, 0);
-  const { lane_at, closed_at, review_since: _r, handed_over_at: _o, held_at: _h, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
+  const { lane_at, closed_at, review_since: _r, handed_over_at: _o, unblocked_at: _u, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
   assert.equal(closed_at, lane_at);
   assert.deepEqual(audit, { id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }] });
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'audit', '--blocked')).code, 1);
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'audit', '--blocked-until', 'the API ships')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--phase', 'shipped')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--pr', 'abc')).code, 1);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit')).code, 1);
@@ -222,7 +223,7 @@ test("item add makes the card's own read-only <id>-notes.md, from --notes-from o
   assert.equal(bare.code, 1);
   assert.match(bare.err, /item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>/);
   assert.equal(read(at('waves', 'w', 'wave.json')).items.some((it) => it.id === 'D4'), false);
-  const blank = run('board.mjs', ['--site', 'orch', 'item', 'add', 'w/D4', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: four', '--blocked', '--notes', '  ']);
+  const blank = run('board.mjs', ['--site', 'orch', 'item', 'add', 'w/D4', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: four', '--blocked-until', 'the API ships', '--notes', '  ']);
   assert.equal(blank.code, 1);
   assert.equal((await board('item', 'add', 'w/E5', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: five', '--notes', 'x', '--notes-from', path.join(home, 'draft.md'))).code, 2);
   for (const flag of ['--notes-file', '--plan']) {
@@ -468,18 +469,18 @@ test("item add on a board refuses a card with no --phase, naming grilling and pr
   const events = () => eventLog(site('audit')).filter((e) => e.kind === 'card-added');
   const before = events().length;
   const stateless = await board('item', 'add', 'audit/F1', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: follow it up');
-  assert.deepEqual([stateless.code, stateless.err, item('F1')], [1, 'item add files a task on a board: pass --phase discussing, grilling, prototyping or reading, or --blocked to file it for later\n', undefined]);
+  assert.deepEqual([stateless.code, stateless.err, item('F1')], [1, 'item add files a task on a board: pass --phase discussing, grilling, prototyping or reading, or --blocked-until "<condition>"|<time> or --blocked-by to file it for later\n', undefined]);
   const filed = await board('item', 'add', 'audit/F1', '--site', 'audit', '--title', 'feat: follow it up', '--phase', 'grilling', '--parent', 'A1');
   assert.deepEqual([filed.code, filed.err], [0, '']);
   assert.deepEqual([item('F1').phase, 'unfiled' in item('F1'), item('F1').parent], ['grilling', false, 'audit/A1']);
   assert.deepEqual([item('F1').briefs?.map((b) => b.kind)], [['grill']], 'filed grilling, it owes the orchestrator its grill brief');
-  const held = await board('item', 'add', 'audit/F2', '--site', 'audit', '--title', 'feat: filed', '--phase', 'prototyping', '--parent', 'A1', '--relate', 'F1', '--blocked');
-  assert.deepEqual([held.code, held.err, item('F2').phase, item('F2').held, item('F2').related], [0, '', 'prototyping', true, ['audit/F1']]);
+  const held = await board('item', 'add', 'audit/F2', '--site', 'audit', '--title', 'feat: filed', '--phase', 'prototyping', '--parent', 'A1', '--relate', 'F1', '--blocked-until', 'the API ships');
+  assert.deepEqual([held.code, held.err, item('F2').phase, item('F2').blocked_until, item('F2').related], [0, '', 'prototyping', 'the API ships', ['audit/F1']]);
   assert.equal(events().length, before, 'a task filed with its state wakes nobody');
-  // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md: so does one added with no phase, held or not.
+  // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md: so does one added with no phase, for later.
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map((m) => m.line).filter(Boolean);
-  const later = await board('item', 'add', 'audit/F4', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: later', '--blocked');
-  assert.deepEqual([later.code, later.err, item('F4').phase, item('F4').held, item('F4').filed_held, thread('F4')], [0, '', 'backlog', true, undefined, []]);
+  const later = await board('item', 'add', 'audit/F4', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: later', '--blocked-by', 'F1');
+  assert.deepEqual([later.code, later.err, item('F4').phase, item('F4').deps, item('F4').filed_held, thread('F4')], [0, '', 'backlog', ['F1'], undefined, []]);
   assert.equal((await board('item', 'set', 'audit/F4', '--site', 'audit', '--phase', 'grilling')).code, 0);
   assert.deepEqual([item('F4').phase, item('F4').briefs?.map((b) => b.kind)], ['grilling', ['grill']]);
   const bad = await board('item', 'add', 'audit/F3', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: x', '--phase', 'done');
@@ -574,8 +575,8 @@ test('a write that would leave a built card In Progress with nothing building an
   assert.equal((await board('builder', 'start', 'w/A2', '--kind', 'grill')).code, 0);
   assert.equal((await board('builder', 'done', 'w/A2', '--site', 'orch')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A2')).code, 0);
-  assert.equal((await board('item', 'set', 'w/A2', '--site', 'orch', '--blocked')).code, 0);
-  assert.equal((await board('builder', 'done', 'w/A2', '--site', 'orch')).code, 0, '--blocked');
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: items().map((it) => (it.id === 'A2' ? { ...it, held: true } : it)) });
+  assert.equal((await board('builder', 'done', 'w/A2', '--site', 'orch')).code, 0, 'the owner blocked it');
   assert.equal((await board('builder', 'start', 'w/A2')).code, 0);
   assert.equal((await board('item', 'set', 'w/A2', '--site', 'orch', '--unblocked')).code, 0);
   assert.equal((await board('builder', 'call', 'w/A2', 'keep the header?', '--kind', 'question')).code, 0);
@@ -660,14 +661,11 @@ test('a hand-back unblocks nothing, and closing a handed-back card unblocks as u
 test('an owner-blocked item stays blocked when its dep finishes, and never starts until --unblocked unblocks it', async () => {
   write(at('waves', 'd', 'wave.json'), { items: [
     { id: 'A1', title: 'feat: one', lane: 'progress' },
-    { id: 'A2', title: 'feat: two', phase: 'ready', deps: ['A1'] },
+    { id: 'A2', title: 'feat: two', phase: 'ready', held: true, deps: ['A1'] },
     { id: 'A3', title: 'feat: three', phase: 'ready', held: true, deps: ['A1'] },
   ] });
   const start = (key) => { launched('orch', key); return board('builder', 'start', key, '--site', 'orch', '--kind', 'claude'); };
   const items = () => read(at('waves', 'd', 'wave.json')).items;
-  assert.equal((await board('item', 'set', 'd/A2', '--blocked', '--site', 'orch')).code, 0);
-  assert.equal(items()[1].held, true);
-  assert.equal((await board('item', 'set', 'd/A2', '--blocked', '--unblocked', '--site', 'orch')).code, 1);
   const done = await closeCard('orch', 'd/A1', { text: 'Done.' });
   assert.deepEqual(done.out.split('\n').filter((l) => l.startsWith('unblocked')), []);
   const unblocked = () => eventLog(site('orch')).filter((e) => e.kind === 'card-unblocked').map((e) => e.data.key);
@@ -685,6 +683,23 @@ test('an owner-blocked item stays blocked when its dep finishes, and never start
   assert.deepEqual(items().map((it) => [it.lane, Boolean(it.held)]), [['done', false], [undefined, false], [undefined, false]]);
   assert.equal((await start('d/A2')).code, 0);
   assert.equal(items()[1].lane, 'progress');
+});
+
+// [A block says what ends it](../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)
+test('a bare --blocked is refused on item set, item add and item triage, each naming what to pass instead, and changes nothing', async () => {
+  const file = site('audit', 'data', 'items.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const gone = '--blocked is gone: a block says what ends it, so pass --blocked-by <task or PR>, or ';
+  for (const [args, or] of /** @type {[string[], string][]} */ ([
+    [['set', 'audit/A1'], '--blocked-until "<condition>" or a time'],
+    [['add', 'audit', '--parent', 'audit/A1', '--title', 'feat: later', '--notes', 'x'], '--blocked-until "<condition>" or a time'],
+    [['triage', 'audit/A1', '--title', 'feat: later', '--phase', 'discussing'], 'after this, item set --blocked-until "<condition>" or a time'],
+  ])) {
+    const refused = await board('item', ...args, '--site', 'audit', '--blocked');
+    assert.equal(refused.code, 2, args[0]);
+    assert.ok(refused.err.startsWith(gone + or), refused.err);
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
 test('--blocked-until takes a time, read as local time without an offset and stored as UTC, a block of its own and not the owner\'s; a past time is refused, any other words stay a condition, and "" clears it', async () => {
@@ -772,7 +787,7 @@ test('item relate-ask folds an ask into an item with one summary line, ask unfol
   assert.match((await board('ask', 'unfold', 'e1', '--site', 'orch')).err, /ask "e1" is not folded into a task/);
   await board('item', 'relate-ask', 'e1', 'w/A1', '--summary', 'Back in', '--site', 'orch');
   const stateless = await board('item', 'set', 'w/A1', '--from-ask', 'e1', '--site', 'orch', '--text', 'Building it.');
-  assert.deepEqual([stateless.code, stateless.err], [1, '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or reading, or --blocked to file it for later\n']);
+  assert.deepEqual([stateless.code, stateless.err], [1, '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or reading, or --blocked-until "<condition>"|<time> or --blocked-by to file it for later\n']);
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].from_ask, undefined);
   assert.equal((await board('item', 'set', 'w/A1', '--from-ask', 'e1', '--phase', 'grilling', '--site', 'orch', '--text', 'Building it.')).code, 0);
   assert.deepEqual([read(site('orch', 'data', 'ask-links.json')), read(at('waves', 'w', 'wave.json')).items[0].from_ask], [{ links: {} }, 'e1']);

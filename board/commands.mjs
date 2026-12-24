@@ -31,9 +31,10 @@ export const COMMANDS = {
 export const declared = () => Object.entries(COMMANDS).filter(([name, command]) => Object.keys(COMMANDS).find((other) => COMMANDS[other] === command) === name);
 
 // The flags that take no value: argv's --<name> alone, an MCP tool's true. argv is read before its command is known, so
-// a name is a switch on every command that takes it or on none.
+// a name is a switch on every command that takes it or on none. --blocked is one too, though no command takes it, so
+// its refusal (command-flags.mjs flagsOf) names what to pass instead.
 const namesOf = (isSwitch) => new Set(Object.values(COMMANDS).flatMap(({ flags = {} }) => Object.keys(flags).filter((flag) => (flags[flag].kind === 'switch') === isSwitch)));
-export const SWITCHES = namesOf(true);
+export const SWITCHES = namesOf(true).add('blocked');
 const both = [...namesOf(false)].filter((flag) => SWITCHES.has(flag));
 if (both.length) throw new Error(`${both.map((flag) => `--${flag}`).join(', ')} takes a value on one command and none on another`);
 

@@ -171,8 +171,8 @@
 //                                card-block {key, dep, on} or {key, until, on} is a pick or × in the open card's Blocked by
 //                                row: one blocker put on or taken off, or the condition set or cleared, through item
 //                                set's block steps with the owner's line; only a condition put on records the event.
-//                                One that changes nothing, blocks the card by itself or by a card that waits on it →
-//                                400 {error} (cards.mjs blockItem).
+//                                Forever's words and their Unblock send it too. One that changes nothing, or blocks
+//                                the card by itself or a card waiting on it → 400 {error} (cards.mjs blockItem).
 //                                card-relate {key, other, on} is a pick in the open card's Related to search (on) or a
 //                                link's ×, which links the two cards or unlinks them, whichever stores the link, with the
 //                                owner's Related to or Unrelated from line in both threads and no event; one that changes
@@ -180,9 +180,9 @@
 //                                (cards.mjs relateItem).
 //                                tag-archive {key, tag, on} is the tag banner's Archive (on) or Restore, written to
 //                                data/tags.json with no event; one already so → 400 {error} (cards.mjs archiveTag).
-//                                card-hold {key, hold: true, for} is a Block sheet chip or its Custom time
-//                                (../hub/duration.mjs durationEnd), stored as {key, hold: true, until} or, for
-//                                Forever, {key, hold: true}; a choice that ends in the past or past 30 days → 400 {error}.
+//                                card-hold {key, hold: true, for} is a timed Block sheet chip or its Custom time
+//                                (../hub/duration.mjs durationEnd), stored as {key, hold: true, until}; Forever, no
+//                                choice, or an end past or over 30 days on → 400 {error}.
 //                                card-merge {key} on a card whose verified branch waits for the owner's Merge (no PR)
 //                                records the tap on the card (cards.mjs tapMerge), with the owner's line "Merge
 //                                requested", and runs `board.mjs merge <key>` detached (runHeldMerge), its output in
@@ -1087,11 +1087,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           const plan = TAP_KINDS.has(kind) ? tapPlanSaying(tappedCard, kind, body, itemRefs(tapped)) : null;
           if (plan?.refuse) return json(res, plan.refuse.status, { error: plan.refuse.words });
           delete body.version;
-          if (kind === 'card-hold' && body.hold && body.for !== undefined) {
+          if (kind === 'card-hold' && body.hold) {
             const end = durationEnd(now(), body.for);
-            if (!end) return json(res, 400, { error: 'That block ends in the past or more than 30 days on. Pick another time.' });
+            if (!end || end === FOREVER) return json(res, 400, { error: 'A block needs an end: a time in the next 30 days, or what it waits on.' });
             delete body.for;
-            if (end !== FOREVER) body.until = end.toISOString();
+            body.until = end.toISOString();
           }
           // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md: a Run or Decline only of the
           // card's waiting offer, a Run only of the text the page drew (its sha); a Run starts the script once.

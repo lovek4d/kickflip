@@ -55,3 +55,5 @@ task, shown always, as Blocked by is.
   on through any chain, which would make a circle. A task blocks no PR, other board or condition.
 
 Builds on [the owner links and unlinks a card's Related to by hand](2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md).
+
+Amended by [a block says what ends it](2026-12-24-1115-a-block-says-what-ends-it.md): the Block sheet's Forever words set the condition too, and a condition has an Unblock beside its chip's ×.

@@ -54,7 +54,6 @@ export const ITEM_COMMANDS = {
       ticket: TICKET,
       'new-ticket': on('make a ticket from its title and notes'),
       'blocked-until': value('block it until a condition or an ISO local time, as item set takes it', { value: '"<condition>"|<time>' }),
-      blocked: on('block it until unblocked'),
       size: value('small or large', { value: 'small|large' }),
       model: value('opus or sonnet', { value: 'opus|sonnet' }),
       tag: value('live tags to put on it, as item triage; not with ask', { value: '<name>', list: true }),
@@ -73,7 +72,7 @@ export const ITEM_COMMANDS = {
       await store.refuseUnborn(site, f.text);
       if (f.ask !== undefined) {
         if (!store.ASKERS.includes(f.by)) throw new UsageError('--ask takes --by builder|planner and --parent <its task>; file your own with --title, --notes and --phase');
-        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'blocked', 'from-ask', 'from-event', 'text', 'implement', 'tag', 'split'].find((k) => f[k] !== undefined);
+        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'from-ask', 'from-event', 'text', 'implement', 'tag', 'split'].find((k) => f[k] !== undefined);
         if (decided) throw new UsageError(`triage titles, notes and sorts a ${f.by}'s request, so drop --${decided}`);
         if (!site) throw new UsageError('item add --ask needs --site <route>');
         const refs = refsWith(f, [f.ask]);
@@ -87,7 +86,7 @@ export const ITEM_COMMANDS = {
       store.refuseUnflaggedTap(f.text, f);
       if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
       if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-      return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
+      return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
     },
   },
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md

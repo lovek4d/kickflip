@@ -62,18 +62,17 @@ const FLAGS = {
     value: '<eventId>', said: (f) => `from task ${f['from-ask']}`,
     more: "For an ask from before asks arrived as tasks: its New row gives way to this item, whose thread opens with the ask and its thread, then --text; it leaves a task it was folded into. Refuses a task from another ask (use item relate-ask), an ask that is already a task, naming it (sort that task instead), one with no phase when --phase is missing, and a Quick build ask, whose New task item triage stages.",
   }),
-  blocked: on("block it on the owner's words", {
-    said: () => 'blocked',
-    more: "The board server records the owner's own Block and Unblock taps, a timed Block included; a later --blocked or --unblocked overrides a tap. A block on a task In Progress keeps it there and asks its running build to pause at its next stopping point; one In Review stays, unlanded.",
+  unblocked: on("take off the owner's own block, on their words", {
+    said: () => 'unblocked',
+    more: "The board server records the owner's Block and Unblock taps itself: a timed Block is the owner's own block, and one with words is the task's blocked-until condition, which blocked-until clears.",
   }),
-  unblocked: on("unblock it on the owner's words", { said: () => 'unblocked' }),
   'blocked-by': value('replaces its Blocked by: "<id>,<file>/<id>", <route>:<file>/<id>, #<n> or owner/repo#<n>; "" clears it', {
     value: IDS, said: (f) => (f['blocked-by'] ? `blocked by ${f['blocked-by']}` : 'blocked by cleared'),
     more: "<route>:<file>/<id> is another board's task, which its close unblocks; #<n> a PR in the board's repo, which its merge or close unblocks, as owner/repo#<n>'s does.",
   }),
   'blocked-until': value('block it until a condition an agent can check, or an ISO local time, when it ends by itself; "" clears it', {
     value: '"<condition>"|<time>', said: (f) => (f['blocked-until'] ? `blocked until ${f['blocked-until']}` : 'blocked until cleared'),
-    more: "The orchestrator checks the condition on its passes over the tasks. A time is such as 2026-11-04T09:00 (the host's local time without an offset; a past time is refused), stored as UTC; within a minute of it the board server ends the block, with a thread line and card-unblocked {key, until} once nothing else blocks it. Clearing either threads and emits card-unblocked {key} once nothing else blocks it.",
+    more: "Every block says what ends it: this, or blocked-by. On a task In Progress it asks the running build to pause at its next stopping point; one In Review stays, unlanded. The orchestrator checks the condition on its passes over the tasks. A time is such as 2026-11-04T09:00 (the host's local time without an offset; a past time is refused), stored as UTC; within a minute of it the board server ends the block, with a thread line and card-unblocked {key, until} once nothing else blocks it. Clearing either threads and emits card-unblocked {key} once nothing else blocks it.",
   }),
   'block-reason': value('why it is blocked; "" clears it', {
     value: '"<reason>"', said: (f) => (f['block-reason'] ? 'block reason set' : 'block reason cleared'),
@@ -147,7 +146,7 @@ export const ITEM_SET = {
       await store.cardTitleOf(site, key);
       if (Object.keys(f).every((flag) => ['let-go', ...CHIP_FLAGS].includes(flag))) return null;
     }
-    return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
+    return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
   },
 };

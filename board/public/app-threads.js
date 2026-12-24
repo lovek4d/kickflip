@@ -2,7 +2,7 @@
 // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md). Needs app-core.js and ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, waitOn, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, refWords, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, untilUnblocks, waitOn, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -12,7 +12,7 @@ BoardView.part((B) => {
   // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
   // Every card's reply box sends with Reply (intent: 'reply'), the second button of its pair beside it on ⌥↵: a Todo
   // card's Start (intent: 'build'), its build action, while the card owes it, a quiet Cancel once it is staged or ready (it takes the card back to discussing); an In
-  // Progress card's Block, quiet, which opens the Block sheet, or orange Unblock while the owner's block is on; an In Review
+  // Progress card's Block, quiet, which opens the Block sheet, or Unblock, orange while the owner's block is on, quiet on a condition; an In Review
   // card's Done (ui-threads.js doneButton), in its tone; a Done card's Reopen, quiet. A card with no second button (one
   // not yet read from the board) has Reply alone. A pair wraps onto its own line under the row. Reply is orange while
   // a message clears the card's Action needed, as on a card the orchestrator stalled
@@ -20,7 +20,7 @@ BoardView.part((B) => {
   const replyTone = (item) => (BoardUI.resolvedByOf(item?.action) === BUTTON.reply ? 'resolves' : undefined);
   const laneSends = (item) => (item?.lane === 'todo' ? (item.ready ? 'todo-ready' : item.staging ? 'todo-staged' : 'todo')
     : item?.lane === 'review' ? ['review', doneTone(item)].filter(Boolean).join(' ')
-    : item?.lane === 'progress' ? (item.ownerBlock ? 'progress-blocked' : 'progress')
+    : item?.lane === 'progress' ? (item.ownerBlock ? 'progress-blocked' : untilUnblocks(item) ? 'progress-until' : 'progress')
     : item?.lane === 'done' ? 'done' : 'one');
   const sendsOf = (item) => [laneSends(item), BoardUI.resolvedByOf(item?.action) === BUTTON.implement && 'implement-resolves', replyTone(item) && 'reply-resolves', item?.sending && `sending-${item.sending.join("-")}`].filter(Boolean).join(' ');
   const pair = (kind, html) => `<span class="send-actions" data-sends="${kind}">${html}</span>`;
@@ -34,6 +34,7 @@ BoardView.part((B) => {
       : kind.startsWith('todo') ? sendButton('Start', 1, ` class="build${kind.includes('implement-resolves') ? ' resolves' : ''}" data-intent="build"${busy('build')}`)
       : kind.startsWith('review') ? doneButton(item)
       : kind.startsWith('progress-blocked') ? card('Unblock', 'resume', 'unblock')
+      : kind.startsWith('progress-until') ? card('Unblock', 'resume')
       : kind.startsWith('progress') ? card('Block', 'hold')
       : kind.startsWith('done') ? card('Reopen', 'reopen') : '';
     return second ? pair(kind, `${second}${reply}`) : `<span data-sends="${kind}">${reply}</span>`;
@@ -603,9 +604,10 @@ BoardView.part((B) => {
   // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
   // A card tap from the thread box, a Block, Unblock, Done, Reopen or Cancel: what the box holds goes with it in one
   // outbox entry, and the box empties as Reply's does; an empty box sends the tap alone. The row above the thread has no
-  // box, so its taps pass none.
+  // box, so its taps pass none. spent: the tap's own fields hold the box's text (a condition, app-cards.js), so the box
+  // empties and only its files go along.
   const hasFiles = (id) => BoardAttach.list(id, B.site.root).length > 0;
-  async function tapFromBox(key, tap) {
+  async function tapFromBox(key, tap, { spent = false } = {}) {
     const f = $(`form[data-reply="${CSS.escape(key)}"]`);
     const ta = f?.querySelector('textarea');
     const id = f?.dataset.composer;
@@ -613,7 +615,7 @@ BoardView.part((B) => {
     const attached = hasFiles(id);
     if (!text && !attached) { enqueue(key, tap); return; }
     await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
-      async () => enqueue(key, { ...tap, text, ...(attached ? { attached: id } : {}) }));
+      async () => enqueue(key, { ...tap, text: spent ? '' : text, ...(attached ? { attached: id } : {}) }));
   }
   B.on(B.root, 'click', (ev) => {
     const b = ev.target.closest(`form[data-reply] ${REQUEST_BUTTON}`);

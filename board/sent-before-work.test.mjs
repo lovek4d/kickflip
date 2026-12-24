@@ -88,7 +88,7 @@ test("a Done, Reopen, Block and Unblock line each carries its tap's sendId", asy
   const { tap } = client(base);
   const taps = [
     { kind: 'card-done', sendId: 'done' }, { kind: 'card-reopen', sendId: 'reopen' },
-    { kind: 'card-hold', hold: true, sendId: 'block' }, { kind: 'card-hold', hold: false, sendId: 'unblock' },
+    { kind: 'card-hold', hold: true, for: '1h', sendId: 'block' }, { kind: 'card-hold', hold: false, sendId: 'unblock' },
   ];
   for (const body of taps) assert.equal((await tap({ ...body, key: 't/A3' })).status, 200);
   assert.deepEqual(thread('t/A3').filter((l) => l.command).map((l) => [l.command, l.sendId]),

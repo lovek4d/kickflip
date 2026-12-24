@@ -107,7 +107,7 @@ test('a task blocked while its worktree is made goes back to Todo, ready and blo
   const copying = holdCopy(t);
   const tap = board.send('card-build');
   const cp = await copying;
-  assert.equal((await board.send('card-hold', { hold: true })).status, 200);
+  assert.equal((await board.send('card-hold', { hold: true, for: '1h' })).status, 200);
   goOn(cp);
   await tap;
   await board.settled();

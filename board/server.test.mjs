@@ -842,7 +842,7 @@ test("a reply-box tap sent again with the same send id records once, whatever it
   await putWave(JSON.stringify({ items: [{ id: 'SID2', title: 'Tapped' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const log = (kind) => eventLog(site).filter((e) => e.kind === kind && e.data.key === 't/SID2');
-  for (const body of [{ kind: 'prototype-request', key: 't/SID2', sendId: 'p-1' }, { kind: 'card-hold', key: 't/SID2', hold: true, for: 'forever', sendId: 'h-1' }]) {
+  for (const body of [{ kind: 'prototype-request', key: 't/SID2', sendId: 'p-1' }, { kind: 'card-hold', key: 't/SID2', hold: true, for: '1h', sendId: 'h-1' }]) {
     const first = await post(body);
     const again = await post(body);
     assert.ok(first.id, body.kind);
@@ -1035,9 +1035,9 @@ test("a work card's Hold, Resume and Done apply at once from their events, a Hol
   const filed = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'AK2');
   const said = () => fs.readFileSync(path.join(site, 'data', 'threads', 't__AK2.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((m) => m.who === 'love').map((m) => m.text);
   const keys = () => fs.readFileSync(path.join(site, 'data', 'threads', 't__AK2.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((m) => m.who === 'love').map((m) => m.command);
-  await post('/_claude/events', { kind: 'card-hold', key: 't/AK2', hold: true });
-  assert.deepEqual((await work()).ownerBlock, { until: null });
-  assert.deepEqual([filed().held, filed().pick_up_at], [true, undefined]);
+  await post('/_claude/events', { kind: 'card-hold', key: 't/AK2', hold: true, for: '1h' });
+  assert.ok((await work()).ownerBlock.until);
+  assert.equal(filed().held, true);
   await post('/_claude/events', { kind: 'card-hold', key: 't/AK2', hold: false });
   assert.equal((await work()).ownerBlock, null);
   const before = Date.now();
@@ -1049,21 +1049,24 @@ test("a work card's Hold, Resume and Done apply at once from their events, a Hol
   await post('/_claude/events', { kind: 'card-hold', key: 't/AK2', hold: true, for: at });
   assert.equal((await work()).ownerBlock.until, at);
   assert.deepEqual([filed().held, filed().pick_up_at], [true, at]);
-  await post('/_claude/events', { kind: 'card-hold', key: 't/AK2', hold: true, for: 'forever' });
-  assert.deepEqual((await work()).ownerBlock, { until: null });
+  // [A block says what ends it](../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md): Forever and no choice at all are refused.
   const refuse = (choice) => fetch(base + '/_claude/events', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-hold', key: 't/AK2', hold: true, for: choice }) });
-  for (const choice of [new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 31 * 86_400_000).toISOString(), 'soon']) assert.equal((await refuse(choice)).status, 400, choice);
-  const sent = eventLog(site).filter((e) => e.kind === 'card-hold').slice(-3).map((e) => e.data);
-  assert.deepEqual(sent, [{ key: 't/AK2', hold: true, until: timed.ownerBlock.until }, { key: 't/AK2', hold: true, until: at }, { key: 't/AK2', hold: true }]);
+  for (const choice of [new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 31 * 86_400_000).toISOString(), 'soon', 'forever', undefined]) {
+    const refused = await refuse(choice);
+    assert.deepEqual([refused.status, (await refused.json()).error], [400, 'A block needs an end: a time in the next 30 days, or what it waits on.'], choice);
+  }
+  assert.equal((await work()).ownerBlock.until, at);
+  const sent = eventLog(site).filter((e) => e.kind === 'card-hold').slice(-2).map((e) => e.data);
+  assert.deepEqual(sent, [{ key: 't/AK2', hold: true, until: timed.ownerBlock.until }, { key: 't/AK2', hold: true, until: at }]);
   await post('/_claude/events', { kind: 'card-hold', key: 't/AK2', hold: false });
   await post('/_claude/events', { kind: 'card-done', key: 't/AK2' });
   assert.deepEqual(await work().then((c) => [c.lane, c.finishable]), ['done', false]);
   assert.deepEqual([filed().lane, typeof filed().closed_at, filed().held], ['done', 'string', undefined]);
   const lines = said();
   // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: each tap's line is keyed.
-  assert.deepEqual([lines.slice(0, 2), lines.slice(4)], [['Blocked', 'Unblocked'], ['Blocked', 'Unblocked', 'Marked done']]);
-  assert.match(lines[2], /^Blocked until [^.]+$/);
-  assert.deepEqual(keys(), ['hold', 'resume', 'hold', 'hold', 'hold', 'resume', 'done']);
+  assert.deepEqual([lines[1], lines.slice(4)], ['Unblocked', ['Unblocked', 'Marked done']]);
+  for (const at of [0, 2, 3]) assert.match(lines[at], /^Blocked until [^.]+$/);
+  assert.deepEqual(keys(), ['hold', 'resume', 'hold', 'hold', 'resume', 'done']);
 });
 
 // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
@@ -1084,8 +1087,8 @@ test("the events POST answers with the board as the tap left it, so a bump, unbu
   const thread = await (await fetch(`${base}/api/thread?key=t/${bottom}`)).json();
   assert.deepEqual(thread.filter((m) => m.command).slice(-2).map((m) => [m.text, m.who, m.command, m.sendId ?? null]),
     [['Bumped to top of lane', 'love', 'bumped', null], ['Unbumped', 'love', 'unbumped', 'unbump-1']]);
-  const held = await post({ kind: 'card-hold', key: 't/C1', hold: true });
-  assert.deepEqual(held.board.items.find((i) => i.id === 'C1').ownerBlock, { until: null });
+  const held = await post({ kind: 'card-hold', key: 't/C1', hold: true, for: '1h' });
+  assert.ok(held.board.items.find((i) => i.id === 'C1').ownerBlock.until);
   const done = await post({ kind: 'card-done', key: 't/C2' });
   assert.equal(done.board.items.find((i) => i.id === 'C2').lane, 'done');
   const said = await post({ kind: 'message', text: 'Hello' });
@@ -1105,7 +1108,7 @@ test("a Hold or Done whose item file couldn't be written is refused with why and
   const folder = path.join(site, 'data');
   fs.chmodSync(folder, 0o555);
   try {
-    for (const tap of [{ kind: 'card-hold', key: 't/HD1', hold: true }, { kind: 'card-done', key: 't/HD1' }]) {
+    for (const tap of [{ kind: 'card-hold', key: 't/HD1', hold: true, for: '1h' }, { kind: 'card-done', key: 't/HD1' }]) {
       const [status, out] = await post(tap);
       assert.equal(status, 500, tap.kind);
       assert.match(out.error, /^Couldn’t write HD1 to its item file: EACCES/, tap.kind);
@@ -1124,8 +1127,7 @@ test("a Hold or Done whose item file couldn't be written is refused with why and
   const stepped = logged();
   assert.deepEqual(await post({ kind: 'card-done', key: 't/HD1' }), [400, { error: 'HD1 is already in Done, so its item file stays as it is.' }]);
   assert.equal(logged(), stepped);
-  const [held] = await post({ kind: 'card-hold', key: 't/HD1', hold: true });
-  assert.equal(held, 400);
+  assert.deepEqual(await post({ kind: 'card-hold', key: 't/HD1', hold: true, for: '1h' }), [400, { error: 'HD1 is already in Done, so its item file stays as it is.' }]);
 });
 
 // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
@@ -1193,12 +1195,12 @@ test("a Done, Block, Unblock, Reopen or Cancel with the thread box's text posts 
     { id: 'BX4', title: 'Four', lane: 'todo', phase: 'staging', staged_at: stamp, lane_at: stamp },
     { id: 'BX5', title: 'Five', lane: 'progress', lane_at: stamp },
   ] }));
-  const taps = /** @type {[string, any, string][]} */ ([['BX1', { kind: 'card-done' }, 'Marked done'], ['BX2', { kind: 'card-hold', hold: true }, 'Blocked'], ['BX3', { kind: 'card-reopen' }, 'Reopened'], ['BX4', { kind: 'card-cancel' }, 'Cancelled Start']]);
+  const taps = /** @type {[string, any, string][]} */ ([['BX1', { kind: 'card-done' }, 'Marked done'], ['BX2', { kind: 'card-hold', hold: true, for: '1h' }, 'Blocked until'], ['BX3', { kind: 'card-reopen' }, 'Reopened'], ['BX4', { kind: 'card-cancel' }, 'Cancelled Start']]);
   for (const [id, tap, line] of taps) {
     const [status, out] = await post({ ...tap, key: `t/${id}`, text: `note for ${id}`, files: ['u/a.png'] });
     assert.equal(status, 200, out.error);
     const thread = await threadOf(id);
-    const at = (text) => thread.findIndex((m) => m.text === text);
+    const at = (text) => thread.findIndex((m) => m.text.startsWith(text));
     assert.ok(at(`note for ${id}`) >= 0 && at(`note for ${id}`) < at(line), `${id}: the message comes before "${line}"`);
     assert.deepEqual(thread[at(`note for ${id}`)].files, ['u/a.png'], id);
   }
@@ -1208,10 +1210,24 @@ test("a Done, Block, Unblock, Reopen or Cancel with the thread box's text posts 
   assert.deepEqual(messages().map((e) => e.data.text), ['note for BX1', 'note for BX2', 'note for BX3', 'note for BX4', 'back on']);
   assert.ok((await threadOf('BX2')).some((m) => m.text === 'back on'));
   const before = messages().length;
-  const [status] = await post({ kind: 'card-hold', key: 't/BX5', hold: true, text: '' });
+  const [status] = await post({ kind: 'card-hold', key: 't/BX5', hold: true, for: '1h', text: '' });
   assert.equal(status, 200);
   assert.equal(messages().length, before, 'an empty box says nothing');
-  assert.deepEqual((await threadOf('BX5')).map((m) => m.text).slice(0, 1), ['Blocked']);
+  assert.match((await threadOf('BX5'))[0].text, /^Blocked until /);
+});
+
+// [A block says what ends it](../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)
+test("a Block with words blocks the card until them, said once in its line; its Unblock with the box's text says that, then clears them", async () => {
+  await putWave(JSON.stringify({ items: [{ id: 'BU1', title: 'One', phase: 'discussing' }] }));
+  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 't/BU1', ...body }) }).then(async (r) => [r.status, await r.json()]);
+  const said = async () => (await (await fetch(`${base}/api/thread?key=t/BU1`)).json()).filter((m) => m.who === 'love').map((m) => m.text);
+  const [, blocked] = await post({ kind: 'card-block', until: 'the API ships', on: true });
+  const card = (out) => out.board.items.find((i) => i.id === 'BU1');
+  assert.deepEqual([card(blocked).condition, card(blocked).blocked, card(blocked).ownerBlock, card(blocked).footer.map((e) => e.tail)], ['the API ships', true, null, ['blocked until the API ships']]);
+  assert.deepEqual(await said(), ['Blocked until the API ships']);
+  const [, freed] = await post({ kind: 'card-block', until: '', on: false, text: 'It shipped' });
+  assert.deepEqual([card(freed).condition, card(freed).blocked], [null, false]);
+  assert.deepEqual(await said(), ['Blocked until the API ships', 'It shipped', 'Cleared blocked until the API ships']);
 });
 
 // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
