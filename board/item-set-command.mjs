@@ -110,10 +110,7 @@ const FLAGS = {
     more: 'As builder done --check takes it, clearing a broken mark. Refused on a task with no owner step.',
   }),
   'reply-on': value('your reply to the owner, written first on a linked card that waits on one', { value: '<text>' }),
-  working: words('takes it as your topic: it reads working… <this> until your answer on it; "" releases it once no message there is unanswered', {
-    said: (f) => (f.working.trim() ? `working: ${f.working.trim()}` : 'working cleared'),
-    more: 'The text shows where thinking does, until your answer on it.',
-  }),
+  'let-go': on('stop working on it: it is your topic no more, once no message there is unanswered', { said: () => 'let go' }),
   ...NOTES_FILE_FLAGS,
 };
 export const itemChanges = (f) => Object.entries(FLAGS).filter(([flag, { said }]) => said && f[flag] !== undefined).map(([, { said }]) => said(f)).filter(Boolean).join(', ');
@@ -144,11 +141,11 @@ export const ITEM_SET = {
     const { CHIP_FLAGS, setChips } = await import('./item-set-chips.mjs');
     const changed = await setChips(site, key, f);
     if (changed && Object.keys(f).every((flag) => [...CHIP_FLAGS, 'reply-on'].includes(flag))) return changed;
-    // --working takes the card as the topic with its text (topic.mjs).
-    if (f.working !== undefined) {
-      if (!site) throw new UsageError('item set --working needs --site <route>');
+    // --let-go ends the topic (topic.mjs) and edits nothing.
+    if (f['let-go']) {
+      if (!site) throw new UsageError('item set --let-go needs --site <route>');
       await store.cardTitleOf(site, key);
-      if (Object.keys(f).every((flag) => ['working', ...CHIP_FLAGS].includes(flag))) return null;
+      if (Object.keys(f).every((flag) => ['let-go', ...CHIP_FLAGS].includes(flag))) return null;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);

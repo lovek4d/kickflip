@@ -56,7 +56,7 @@ test('a read message keeps thinking… through every command that says nothing t
   assert.deepEqual(await readers('m1'), THINKING);
   const silent = {
     'item set': () => ok('item', 'set', 'w/A1', '--tag', 'ui'),
-    'item set --working ""': () => ok('item', 'set', 'w/A1', '--working', ''),
+    'item set --let-go': () => ok('item', 'set', 'w/A1', '--let-go'),
     'item notes': () => ok('item', 'notes', 'w/A1', '--heading', 'Findings', '--file', file('n.md', 'What I found.')),
     'builder verified': () => ran('builder verified'),
     'builder defer': () => ran('builder defer'),
@@ -187,7 +187,7 @@ test('what each command does to its card’s messages', () => {
   const table = [
     ['thread', {}, ANSWERS], ['reply', {}, ANSWERS], ['reply', { 'no-reply': true }, ENDS], ['item brief', {}, ANSWERS], ['question add', {}, ANSWERS],
     ['question resolve', {}, TAKES], ['question resolve', { close: true }, ANSWERS],
-    ['item set', {}, TAKES], ['item set', { text: 'Ready.' }, ANSWERS], ['item set', { done: true }, ENDS], ['item set', { working: '' }, ENDS], ['item set', { working: 'Reading' }, TAKES],
+    ['item set', {}, TAKES], ['item set', { text: 'Ready.' }, ANSWERS], ['item set', { done: true }, ENDS], ['item set', { 'let-go': true }, ENDS],
     ['item reopen', {}, TAKES], ['item reopen', { text: 'Broken.' }, ANSWERS], ['item review', {}, TAKES],
     ['builder answer', {}, ANSWERS], ['builder resume', {}, ANSWERS], ['builder verified', {}, ENDS], ['item notes', {}, TAKES], ['item add', {}, TAKES],
   ];

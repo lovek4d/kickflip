@@ -159,7 +159,9 @@ button.attach { border: 0; background: transparent; padding: 0; }
 button.attach:disabled { opacity: .35; }
 /* The orchestrator's topic, "thinking", on card and thread. */
 .thinking { color: var(--accent); font-size: 12px; font-weight: 600; }
-.thinking .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
+/* "working…", on the orchestrator's message that says what it goes on to do and on its card. */
+.working-now { color: var(--color-notice); font-weight: 600; }
+.thinking .it-pulse, .working-now .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
 /* sending…, waiting… and waking up (ui-progress-bar.js grayPulse), words and dot grey on every line. */
 .gray-pulse, .gray-pulse .it-pulse { color: var(--muted); }
 /* A New card's "waiting", until the orchestrator picks it up: grey. */

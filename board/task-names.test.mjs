@@ -57,7 +57,6 @@ const CARDS = {
   'a failed builder': { lane: 'progress', builder: { words: SAYS, at: AT, phase: 'building', failed: true } },
   'a refusal': { refusal: SAYS, refusedAt: AT },
   'a stopped land': { landStopped: { words: SAYS, at: AT } },
-  'the orchestrator at work': { working: true, workingWord: SAYS, workingSince: AT },
   'a failed release': { release: { state: 'failed', version: '1.2.0', failure: SAYS, since: AT } },
 };
 for (const [place, over] of Object.entries(CARDS)) {

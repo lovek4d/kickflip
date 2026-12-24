@@ -149,12 +149,9 @@ test('the answer the turn end waits on is the held topic, unless its line said -
   assert.equal(await owed(), null);
 });
 
-test('item set --working "<what>" takes the card with what it does, and --working "" releases it', async () => {
-  const set = await ok('item', 'set', 'w/A1', '--working', 'Drafting the report');
-  assert.equal(set.out, 'A1: working: Drafting the report\n');
-  assert.equal(topic().text, 'Drafting the report');
-  const cleared = await ok('item', 'set', 'w/A1', '--working', '');
-  assert.equal(cleared.out, 'A1: working cleared\n');
+test('item set --let-go releases the card', async () => {
+  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  assert.equal((await ok('item', 'set', 'w/A1', '--let-go')).out, 'A1: let go\n');
   assert.deepEqual(topic(), {});
 });
 
@@ -239,10 +236,13 @@ test('a read leaves a held topic alone, and one with nothing unread changes noth
   await ok('thread', 'w/A1', '--text', 'Waiting on a test.', '--keep');
   sent('n2', 'item-message', { key: 'w/ENG-1', text: 'And?' });
   await ok('inbox', 'read');
-  assert.deepEqual(topic(), { ...held, kept: true }, 'held on purpose');
+  const { kept_at: keptAt, ...kept } = topic();
+  assert.deepEqual(kept, { ...held, kept: true }, 'held on purpose');
   sent('m1', 'item-message', { key: 'w/A1', text: 'Well?' });
   await ok('inbox', 'read');
-  assert.deepEqual(topic(), held, "the owner's words on the kept card owe an answer again");
+  const { since, ...owed } = topic();
+  assert.deepEqual(owed, { key: 'w/A1', kept_at: keptAt }, "the owner's words on the kept card owe an answer again");
+  assert.ok(since > keptAt && stored('m1').taken > keptAt, 'thought about from their read, and drawn below the kept line');
 });
 
 test("another person's words take no topic in a read of every card", async () => {
@@ -334,15 +334,13 @@ const built = ({ topic: held = null, watcher = { since: at(0) }, events = [], de
   now: Date.parse(at(30)), owner: {}, events, threads: {}, delivered, actedOn: {}, topic: held, watcher,
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: ITEMS } }],
 });
-const live = (/** @type {any} */ b) => Object.fromEntries(b.items.map((/** @type {any} */ i) => [i.key, i.working ? { since: i.workingSince, ...(i.workingWord ? { word: i.workingWord } : {}) } : null]));
+const live = (/** @type {any} */ b) => Object.fromEntries(b.items.map((/** @type {any} */ i) => [i.key, i.working ? { since: i.workingSince } : null]));
 
 test('only the topic reads thinking, from when it was taken, and a card with no topic reads none whatever it was handed', () => {
   const message = { id: 'm1', ts: at(1), kind: 'item-message', data: { key: 'w/A2', text: 'Look?' } };
   const handed = { events: [message], delivered: { since: at(0), events: { m1: at(2) } } };
   assert.deepEqual(live(built(handed)), { 'w/A1': null, 'w/A2': null }, 'a handover alone reads no thinking');
-  assert.deepEqual(live(built({ ...handed, topic: { key: 'w/A1', since: at(3) } })), { 'w/A1': { since: at(3) }, 'w/A2': null });
-  assert.deepEqual(live(built({ topic: { key: 'w/A1', since: at(3), text: 'Drafting' } }))['w/A1'], { since: at(3), word: 'working… Drafting' });
-});
+  assert.deepEqual(live(built({ ...handed, topic: { key: 'w/A1', since: at(3) } })), { 'w/A1': { since: at(3) }, 'w/A2': null });});
 
 test("the owner's handed message reads thinking in the thread only while its card is the topic", () => {
   const message = { id: 'm1', ts: at(1), kind: 'item-message', data: { key: 'w/A2', text: 'Look?' } };
@@ -357,14 +355,14 @@ test("the owner's handed message reads thinking in the thread only while its car
 });
 
 test('the topic reads thinking until its answer, whatever the watcher does, and nothing while the session is idle or not listening', () => {
-  const held = { key: 'w/A1', since: at(3), text: 'Drafting' };
-  const thinking = { since: at(3), word: 'working… Drafting' };
+  const held = { key: 'w/A1', since: at(3) };
+  const thinking = { since: at(3) };
   assert.deepEqual(live(built({ topic: held, watcher: { since: at(10) } }))['w/A1'], thinking, 'the watcher started again');
   assert.deepEqual(live(built({ topic: held, watcher: { since: at(0), exited_at: at(5), woke_at: at(5) } }))['w/A1'], thinking, 'a wake since');
   assert.deepEqual(live(withHub(built({ topic: held }), { listen: 'listening', busy: true }))['w/A1'], thinking);
-  const off = (/** @type {any} */ hub) => { const it = /** @type {any} */ (withHub(built({ topic: held }), hub).items.find((i) => i.key === 'w/A1')); return [it.working, it.workingSince, it.workingWord]; };
-  assert.deepEqual(off({ listen: 'listening', busy: false }), [false, null, undefined]);
-  assert.deepEqual(off({ listen: 'stopped' }), [false, null, undefined]);
+  const off = (/** @type {any} */ hub) => { const it = /** @type {any} */ (withHub(built({ topic: held }), hub).items.find((i) => i.key === 'w/A1')); return [it.working, it.workingSince]; };
+  assert.deepEqual(off({ listen: 'listening', busy: false }), [false, null]);
+  assert.deepEqual(off({ listen: 'stopped' }), [false, null]);
 });
 
 const NOW = Date.parse(at(12));
@@ -375,9 +373,8 @@ for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js'
 const ui = context.BoardUI;
 const workLines = (/** @type {any} */ it) => ui.workLines({ footer: footerOf({ blockedBy: [], ...it }), ...it });
 
-test('the topic card reads thinking… or working… <what>, with one look for both', () => {
+test('the topic card reads thinking…, on a card waiting on the orchestrator too', () => {
   const it = { kind: 'work', key: 'w/A1', id: 'A1', ref: 'A1', title: 'One', lane: 'progress', pr: null, prs: [], deps: [], blockedBy: [], working: true, workingSince: at(0) };
   assert.match(workLines(it), /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…">.*thinking… \(12m\)<\/span><\/div>/s);
-  assert.match(workLines({ ...it, workingWord: 'working… Drafting <the> report' }), /<span class="thinking" data-since="[^"]+" data-word="working… Drafting &lt;the&gt; report">.*working… Drafting &lt;the&gt; report \(12m\)<\/span>/s);
-  assert.match(workLines({ ...it, waits: [{ kind: 'reply', since: at(1) }] }), /<span class="thinking" data-since/, 'on a card waiting on the orchestrator too');
+  assert.match(workLines({ ...it, waits: [{ kind: 'reply', since: at(1) }] }), /<span class="thinking" data-since/);
 });

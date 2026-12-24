@@ -37,7 +37,7 @@ No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <fo
 - Every lane move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume`.
 - An ask for another board gets a question "Move to <board>" first; on Move run `handoff`.
 - Release asked, no release script: offer a task writing it (`script set --help`), which the release waits for.
-- Hand long builds or investigations to a builder, mark your own `item set --working`, and background what waits (CI, suites, hubs, screenshots).
+- Hand long work to a builder; before a long read or run, say what you'll do with `--keep`; background CI, suites.
 - Append dated notes as things settle; later ones override.
 - Every write: its MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`, never by hand.
 - Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`, never in prose.

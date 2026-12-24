@@ -4,7 +4,7 @@
 import { kindNow } from './agent-kinds.mjs';
 import { OUTSIDE, outsideOf } from './ask-from.mjs';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, ITEM_EVENTS, REQUEST_COMMANDS } from './domain.mjs';
-import { answersOwner } from './orchestrator-words.mjs';
+import { answersOwner, orchestratorLine } from './orchestrator-words.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 
 // [Every message in a thread keeps its state in one record](../docs/adr/2026-12-24-0040-every-message-in-a-thread-keeps-its-state-in-one-record.md)
@@ -70,7 +70,7 @@ const EFFECTS = {
   thread: ANSWERS, 'item brief': ANSWERS, 'question add': ANSWERS, 'builder answer': ANSWERS, 'builder resume': ANSWERS,
   reply: (f) => (f['no-reply'] ? ENDS : ANSWERS),
   'question resolve': (f) => (f.close || f.implement ? ANSWERS : TAKES),
-  'item set': (f) => (f.text !== undefined ? ANSWERS : f.done !== undefined || f.working?.trim() === '' ? ENDS : TAKES),
+  'item set': (f) => (f.text !== undefined ? ANSWERS : f.done !== undefined || f['let-go'] ? ENDS : TAKES),
   'item reopen': (f) => (f.text !== undefined ? ANSWERS : TAKES),
   'item review': (f) => (f.text !== undefined ? ANSWERS : TAKES),
   'builder defer': ENDS, 'builder verified': ENDS,
@@ -93,6 +93,18 @@ export function pendingState({ replied = false, cleared = false, handed = '', an
   if (cleared || (handed && String(answeredAt) > String(handed))) return { state: 'answered' };
   if (!picked || topic === null) return { state: 'waiting' };
   return { state: 'working', since: topic ? topic.since : picked };
+}
+
+// [The orchestrator's line on a longer job reads working… until its answer](../docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md)
+// A card's drawn thread (threadOf) with keptAt, the time of the orchestrator's message that reads working…, on that thread
+// line, or on the owner's message it replies to: its first message from kept on, when the command that held the card with
+// --keep began (topic.mjs kept_at). → the thread as it is with no kept.
+export function markKept(thread, kept) {
+  if (!kept) return thread;
+  const repliesTo = (m) => (m.answers || [m]).flatMap((a) => (a.replies?.length ? a.replies : a.reply ? [a.reply] : []));
+  const saidAt = (m) => (m.eventId ? repliesTo(m).map((r) => r.at) : orchestratorLine(m) && !m.kind && !m.command ? [m.ts] : []);
+  const at = thread.flatMap(saidAt).filter((t) => t >= kept).sort()[0];
+  return thread.map((m) => (at && saidAt(m).includes(at) ? { ...m, keptAt: at } : m));
 }
 
 // The owner's word the card owes an answer: the first of its messages since the card last closed (closed) that has none,

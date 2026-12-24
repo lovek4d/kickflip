@@ -60,7 +60,7 @@ import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
-import { ACT, REPLY, WORDS, endsOn, handedAt, ownerWordEnds, ownerWordOf, pendingState, pickedUpAt, recordOf, textReadAt } from './message-state.mjs';
+import { ACT, REPLY, WORDS, endsOn, handedAt, markKept, ownerWordEnds, ownerWordOf, pendingState, pickedUpAt, recordOf, textReadAt } from './message-state.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -1233,7 +1233,7 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 //   prs: {"<repo>#<n>": pr}, threads: {<key>: [line]}, events: [event with reply, hidden ones left out],
 //   delivered: data/delivered.json (marks.mjs), messages: data/messages.json (messages.mjs),
 //   actedOn: {<file>/<id>: ts} (data/acted-on.json, the orchestrator's last command on each card),
-//   topic: {key, since, text?} or null (data/topic.json, the orchestrator's topic, topic.mjs),
+//   topic: topic.mjs readTopic's answer,
 //   checked: data/checked.json, listen, watcher: data/watcher.json, askLinks: {<ask event id>: <file>/<id>},
 //   owner: owner.json,
 //   autoMerge: board.json's auto_merge (true leaves merging to the GitHub tick, so no card gets the owner's Merge),
@@ -1558,15 +1558,17 @@ export function buildBoard(snapshot) {
   }
   intakeWaits(items, events, { delivered, messages }, moved, snapshot.archivedTags);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: the topic alone reads
-  // thinking…, from when it was taken, or working… <text> when the orchestrator said what it does. Every other card
-  // reads its wait, or nothing, and a New task's ask picked up reads thinking only on it.
+  // thinking…, from when it was taken, or working… from its line with --keep (keptAt). Every other card reads its wait,
+  // or nothing, and a New task's ask picked up reads thinking only on it.
   for (const it of items) {
+    const topic = topicFor(it.key);
     // A Done card owing nothing (a land closed it under the topic) reads nothing.
-    const held = it.lane !== 'done' || it.waits?.length ? topicFor(it.key) : null;
-    Object.assign(it, { working: Boolean(held), workingSince: held?.since || null, ...(held?.text ? { workingWord: `working… ${held.text}` } : {}) });
+    const held = it.lane !== 'done' || it.waits?.length || topic?.kept_at > it.closedAt ? topic : null;
+    const keptAt = held?.kept_at;
+    Object.assign(it, { working: Boolean(held), workingSince: keptAt || held?.since || null, ...(keptAt && { keptAt }) });
     if (it.ask?.state === 'working' && !held) it.ask = ASK_WAITS(it.ask);
+    if (it.kind === 'work') threadViews[it.key] = markKept(markWaitStarts(threadViews[it.key], it.waits, topic), keptAt);
   }
-  for (const it of items) if (it.kind === 'work') threadViews[it.key] = markWaitStarts(threadViews[it.key], it.waits, topicFor(it.key));
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
   placeInQueue(items);

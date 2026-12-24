@@ -55,9 +55,14 @@
   const deletingLine = (d) => DELETING[d.state](d);
   // Where an owner's message or a New strip row the page hasn't sent yet (ui-cards.js newEntry) is, by its state.
   const pickUp = (m) => PICK_UP[stateOf(m)]?.(m);
-  // Every message's footer: its time, its own tags (via, Moved, Edited), the tap, and for the owner's own message where it is.
+  // [The orchestrator's line on a longer job reads working… until its answer](../../docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md)
+  // The orchestrator's message that says what it goes on to do (message-state.mjs markKept's keptAt): a thread line of
+  // its own, or the reply of that time to the owner's message carrying the mark.
+  const goesOn = (m) => m.who === 'claude' && m.keptAt === m.ts && counted('working-now', 'working…', m.ts);
+  // Every message's footer: its time, its own tags (via, Moved, Edited), the tap, for the owner's own message where it is,
+  // and for the orchestrator's whether it is still at work.
   const msgFooter = (m, tags) => {
-    const parts = [`<span>${esc(time(m.ts))}</span>`, ...tags.map((t) => `<span>${t}</span>`), m.status && `<span class="foot-status">${statusMark(m.status)}${esc(m.status)}</span>`, footed(m) && pickUp(m)].filter(Boolean);
+    const parts = [`<span>${esc(time(m.ts))}</span>`, ...tags.map((t) => `<span>${t}</span>`), m.status && `<span class="foot-status">${statusMark(m.status)}${esc(m.status)}</span>`, footed(m) && pickUp(m), goesOn(m)].filter(Boolean);
     return `<div class="reply muted small msg-foot">${parts.join('<span>·</span>')}</div>`;
   };
   // The owner's messages, the board's events and the outbox's, also show where they are in their footer.
@@ -90,7 +95,7 @@
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => {
       const own = { m, last: isUnseen(m), at: takenAtOf(m), i, part: 0 };
-      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
+      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, keptAt: m.keptAt, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
     });
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
     return out.map(({ m, of, whole, quoted, later, last, at }, n) => ({ ...m, ...(of ? { quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : {}), place: `${last ? LAST : ''}${at} ${m.ts}` }));

@@ -1,12 +1,16 @@
 // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md
 // docs/adr/2026-12-21-0810-every-card-the-orchestrator-takes-up-is-answered-before-it-moves-on.md
 // The orchestrator's topic: the one card it is working on, the only card that reads thinking…. data/topic.json
-// {key, since, text?, kept?} holds it, {} when there is none. Only the orchestrator's own commands move it, at
+// {key, since, kept?, kept_at?} holds it, {} when there is none. Only the orchestrator's own commands move it, at
 // runCommand's seam: a command on a card takes it (topicAfter), as does a read that hands its words over, its answer there
 // releases it to the next card with a message read and not answered, and a command that would take another card before
-// that answer is refused (refuseLeaving). A planner's, builder's or reviewer's write never touches it. The Stop hook holds
+// that answer is refused (refuseLeaving). A planner's, builder's or reviewer's write never takes it. The Stop hook holds
 // the turn's end on the same answer (unansweredTopic). What each command does to its card's messages is message-state.mjs
 // effectOf's, applied here and nowhere else.
+// [The orchestrator's line on a longer job reads working… until its answer](../docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md)
+// A line with --keep answers and holds the card: kept says no answer is owed, until a read of new words there, and
+// kept_at is when that line's command began, which the line and the card read working… from. Its next line without
+// --keep, --let-go, a --keep on another card, an agent's start there and the turn's end (releaseKept) end it.
 import path from 'node:path';
 import { editJSON, itemSources, readJSON, readEvents } from './files.mjs';
 import { actorNow } from './actor.mjs';
@@ -54,21 +58,32 @@ export async function unansweredTopic(site) {
   return topic?.kept ? null : topic;
 }
 
-// Card key becomes the topic, releasing any other; again (key is the topic already) keeps its since. text says what the
-// orchestrator does there (item set --working), read as working… <text>; none keeps what it said. kept true marks its
-// line's --keep, false drops the mark, undefined leaves it.
-function takeTopic(site, key, { again = false, text = undefined, kept = undefined } = {}) {
+const empty = (topic) => { for (const k of Object.keys(topic)) delete topic[k]; };
+// Card key becomes the topic, releasing any other; again (key is the topic already) keeps its since. keptAt, when its line
+// with --keep began, holds it as answered. read says its words were handed over: on a kept topic they owe an answer of
+// their own, thought about from now, beside the line that still reads working….
+function takeTopic(site, key, { again = false, keptAt = null, read = false } = {}) {
   return editJSON(topicFile(site), (topic) => {
-    if (!again) { for (const k of Object.keys(topic)) delete topic[k]; Object.assign(topic, { key, since: new Date().toISOString() }); }
-    if (text) topic.text = text;
-    if (kept) topic.kept = true;
-    else if (kept === false) delete topic.kept;
+    const now = new Date().toISOString();
+    if (!again) { empty(topic); Object.assign(topic, { key, since: now }); }
+    if (keptAt) Object.assign(topic, { kept: true, kept_at: keptAt });
+    else if (read && topic.kept) { delete topic.kept; topic.since = now; }
   });
 }
 // Ends the topic when it is one of keys.
 async function releaseTopic(site, keys) {
   if (!keys.includes((await readTopic(site))?.key)) return;
-  await editJSON(topicFile(site), (topic) => { for (const k of Object.keys(topic)) delete topic[k]; });
+  await editJSON(topicFile(site), empty);
+}
+// Ends the working… of the line held with --keep, and the topic with it. With key, an agent that started there, only that
+// card's, and a topic with newer words unanswered stays the topic; without it the session's turn ended, and nothing is held.
+export async function releaseKept(site, key = null) {
+  if (!(await readTopic(site))?.kept_at) return;
+  await editJSON(topicFile(site), (topic) => {
+    if (!topic.kept_at || (key && topic.key !== key)) return;
+    if (key && !topic.kept) delete topic.kept_at;
+    else empty(topic);
+  });
 }
 
 // The cards on the board, or asks not filed as one yet, with an event of the owner's words that waits, the oldest's
@@ -125,8 +140,9 @@ export async function cardOfEvent(site, id) {
 const answersCard = async (site, id) => id.includes('/') || (await readEvents(site)).find((e) => e.id === id)?.kind === 'ask';
 // docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
 // When a command that started at began takes card key's messages up: at since when it is held, the topic before this
-// command, else at began, so the lines it wrote draw below them.
-const takenAt = (held, key, began) => (held?.key === key ? held.since : began);
+// command, else at began, so the lines it wrote draw below them. A topic held with --keep was answered, so words read
+// after that line are taken up at began, below it.
+const takenAt = (held, key, began) => (held?.key === key && !held.kept ? held.since : began);
 // The kind of run a builder start with flags f is the agent's own check-in for (message-state.mjs askedRun), or null: a
 // dispatch only opens the record, and a helper or a lander does no card's asked work.
 function startedRun(f) {
@@ -136,16 +152,14 @@ function startedRun(f) {
 
 // Refuses, before it runs, the orchestrator's command that would take another card while the topic has no answer.
 // acts(…) gives the cards it would act on. Folding the topic into another card is work on the topic, so it passes. While
-// the topic is held with --keep other commands act without taking their card, so --working, which only takes, is refused.
+// the topic is held with --keep other commands act, taking their card only with a --keep of their own.
 export async function refuseLeaving(site, name, args, f, acts) {
   // item triage sorts a New task without working on it, so intake never waits for the topic's answer.
   if (actorNow().role !== 'orchestrator' || (effectOf(name, f) !== TAKES && !f.keep) || name === 'item triage') return;
   const topic = await heldTopic(site);
-  const names = name === 'item set' && f.working !== undefined;
-  if (!topic || (topic.kept && !names) || [topic.key, topic.from_ask].includes(args[0])) return;
+  if (!topic || topic.kept || [topic.key, topic.from_ask].includes(args[0])) return;
   const keys = await cardsOf(site, name, args, acts ? await acts(site, args, f) : []);
   if (!keys.length || keys.includes(topic.key)) return;
-  if (topic.kept) fail(`${await cardName(site, topic.key)} is held with --keep, so --working can't take another task: post thread ${topic.key} --text "<your answer>" first`);
   fail(`${await cardName(site, topic.key)} has no answer yet: you took it up, so answer it before another task. Run thread ${topic.key} --text "<your answer, or: checking ${await cardName(site, keys.at(-1))} first, back after>", or a reply or item brief on it, then run this again; --keep on that line holds it as your topic meanwhile`);
 }
 
@@ -180,15 +194,19 @@ export async function refuseUnrepliedAnswer(site, name, args, f) {
 }
 
 // After command name, started at began, ran with args and flags f, acting on the cards actedOn. A run's own start does what
-// a tap asked for, whoever runs it; the rest is the orchestrator's alone, by the command's effect. Any of its commands
+// a tap asked for and ends its card's working…, whoever runs it; the rest is the orchestrator's alone, by the command's effect. Any of its commands
 // takes up what its cards hold of the messages words don't end, and ends those any act does. Its answer ends the ones
 // words end too, or the one it replies to; the topic ends with it unless a message there is still owed words, and passes
 // to the next. Any other command takes the last of the cards, a read what readTakes or threadTakes says. A topic held
-// with --keep stays while other cards are acted on, and the owner's words read on it owe an answer again.
+// with --keep stays while other cards are acted on, until one is held with --keep itself, and the owner's words read on it
+// owe an answer again.
 // docs/adr/2026-12-23-2011-reading-the-owners-words-takes-their-task.md
 export async function topicAfter(site, name, args, f, actedOn, began) {
   const run = name === 'builder start' ? startedRun(f) : null;
-  if (run) await endAsked(site, args[0], run, { at: began, by: name });
+  if (run) {
+    await endAsked(site, args[0], run, { at: began, by: name });
+    await releaseKept(site, args[0]);
+  }
   if (actorNow().role !== 'orchestrator') return;
   const held = await heldTopic(site);
   const keys = name === 'inbox read' && !args.length ? await readTakes(site, held, began)
@@ -204,12 +222,12 @@ export async function topicAfter(site, name, args, f, actedOn, began) {
   if (effect !== TAKES && !f.keep) {
     if (held && !keys.includes(held.key)) return;
     const owed = await owedMessages(site);
-    if (held && owesWords(owed, held.key)) return;
+    if (held && owesWords(owed, held.key)) return editJSON(topicFile(site), (topic) => { delete topic.kept; delete topic.kept_at; });
     await releaseTopic(site, keys);
     return takeNext(site, owed);
   }
   const key = keys.at(-1);
-  if (held?.kept && held.key !== key) return;
+  if (held?.kept && held.key !== key && !f.keep) return;
   await takeUp(site, key, takenAt(held, key, began), [WORDS]);
-  await takeTopic(site, key, { again: held?.key === key, text: name === 'item set' ? f.working?.trim() : undefined, kept: f.keep ? true : ['inbox read', 'item thread'].includes(name) ? false : undefined });
+  await takeTopic(site, key, { again: held?.key === key, keptAt: f.keep ? began : null, read: ['inbox read', 'item thread'].includes(name) });
 }

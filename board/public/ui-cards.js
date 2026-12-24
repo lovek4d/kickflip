@@ -233,10 +233,11 @@
   // The wait a card shows (domain.mjs shownWait): its first, but for a PR comment's.
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
-  // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working… <what> (workingWord), while it is the
-  // orchestrator's topic (working, workingSince), else waking up (waking), else waiting for orchestrator.
-  function orchestratorStatus(it, links) {
-    if (it.working) return `<div class="line3 sub agent">${countedText('thinking', it.workingWord || 'thinking…', it.workingSince, links)}</div>`;
+  // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working once a line of its own said what it goes on
+  // to do (keptAt), while it is the orchestrator's topic (working, workingSince), else waking up (waking), else waiting
+  // for orchestrator.
+  function orchestratorStatus(it) {
+    if (it.working) return `<div class="line3 sub agent">${it.keptAt ? counted('working-now', 'working…', it.workingSince) : counted('thinking', 'thinking…', it.workingSince)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${it.waking ? globalThis.BoardUI.wakingUp(shownWait(it).since) : counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
   }
   // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
@@ -511,11 +512,11 @@
     const status = it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning && !it.builder ? `<div class="line3 sub agent planner">${countedText('', it.planning, it.planningSince, links)}</div>`
       : it.landLine ? landStatus(it, links)
-      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestratorStatus(it, links)}`
+      : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${countedText('', it.rebaseFailed, it.rebaseFailedAt, links, '')}</div>` : ''}${orchestratorStatus(it)}`
       : it.builder ? builderStatus(it, links)
       : it.refusal ? `<div class="line3 sub refused">${countedText('', it.refusal, it.refusedAt, links, '')}</div>`
       : it.landStopped ? `<div class="line3 sub">${countedText('', it.landStopped.words, it.landStopped.at, links, '')}</div>`
-      : it.working ? orchestratorStatus(it, links)
+      : it.working ? orchestratorStatus(it)
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${linkText(nextWords(it), links)}</div>` : '';
     // The blue rows of a reader and a skill running beside the work, under the status line always.
     const reader = it.reader ? `<div class="line3 sub agent planner">${countedText('', 'Reader · reading', it.reader.since, links)}</div>` : '';

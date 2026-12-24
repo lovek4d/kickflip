@@ -82,9 +82,27 @@ test('the Stop hook also blocks once while a message on a board the session owns
   unread = [];
   assert.equal(await stop(), null);
   topic = { key: 'w/T1', ref: '#7' };
-  assert.deepEqual(await stop(), { decision: 'block', reason: 'You took up a task and gave it no answer: /orch #7 (w/T1). Post a thread line, reply or item brief on it, even "waiting on the test, more after" (--keep holds it as your topic), then end your turn.' });
+  assert.deepEqual(await stop(), { decision: 'block', reason: 'You took up a task and gave it no answer: /orch #7 (w/T1). Post a thread line, reply or item brief on it, even "waiting on the test, more after", then end your turn.' });
   assert.equal(await stop({ stop_hook_active: true }), null);
+  // docs/adr/2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md: a turn held open
+  // keeps the task its line held with --keep, and one that ends lets go of it, newer words there unanswered or not.
+  const topicFile = path.join(dir, 'data', 'topic.json');
+  const held = { key: 'w/T1', since: '2026-12-24T10:00:00.000Z', kept: true, kept_at: '2026-12-24T10:01:00.000Z' };
+  const stored = () => JSON.parse(fs.readFileSync(topicFile, 'utf8'));
+  write(topicFile, held);
+  assert.equal((await stop()).decision, 'block');
+  assert.deepEqual(stored(), held);
   topic = null;
+  assert.equal(await stop(), null);
+  assert.deepEqual(stored(), {});
+  const { kept, ...asked } = held;
+  write(topicFile, asked);
+  assert.equal(await stop({ stop_hook_active: true }), null);
+  assert.deepEqual(stored(), {});
+  write(topicFile, held);
+  assert.equal(await stop({ session_id: 's2' }), null);
+  assert.deepEqual(stored(), held, "another session's turn ends nothing here");
+  fs.rmSync(topicFile);
   leftIdle = [{ key: 'w/T1', ref: '#7' }];
   assert.deepEqual(await stop(), { decision: 'block', reason: 'You wrote on these Todo tasks and left them owing nobody anything, so nothing brings them back: /orch #7 (w/T1). Give each its next step: ask for Start or Done (thread <key> --text "<why>" --implement or --close), ask a question, block it, or brief an agent, then end your turn.' });
   leftIdle = [];
