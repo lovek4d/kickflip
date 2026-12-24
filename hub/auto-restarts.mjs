@@ -7,8 +7,9 @@
 import os from 'node:os';
 import path from 'node:path';
 import { RETENTION, appendDayLine, readDayLines } from '../shared/retention.mjs';
-import { landQueue } from '../board/land-queue.mjs';
+import { landQueue, ticketPid } from '../board/land-queue.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
+import { heldTurn, runningNow } from '../board/turn-line.mjs';
 
 export const autoRestartsFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'auto-restarts.jsonl');
 
@@ -26,6 +27,16 @@ export const readRestarts = ({ now = new Date() } = {}) => readDayLines(autoRest
 export function codeRestartHeld({ lands = landQueue } = {}) {
   return lands().some((l) => l.running) ? 'a land is landing' : null;
 }
+
+// docs/adr/2026-12-24-0230-a-hub-restart-for-new-code-takes-its-turn-in-the-line.md
+// What the hub's own restart for new code is given (self-restart.mjs restarter): turn joins the host's line, and the
+// entry holds the turn until it is released or the hub ends; idle then names what holds the restart still, a land or a
+// Build of this hub's running beside the line, which the restart would stop.
+export const restartInLine = {
+  turn: ({ signal, onWait }) => heldTurn('Hub', { kind: 'restart', signal, onWait: (_, words) => onWait(words) }),
+  idle: async () => codeRestartHeld()
+    ?? (runningNow({ peek: true }).some((e) => e.beside && e.kind === 'build' && ticketPid(e.ticket) === process.pid) ? 'a build is running beside the line' : null),
+};
 
 // Why an automatic restart of the board at dir waits: its session is busy (record, its live session record), a builder
 // of the board is open, or a land is queued or landing on the host. → the reason, or null when nothing holds it.

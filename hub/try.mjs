@@ -146,8 +146,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const starting = new Set();
   const interrupted = new Set();
   const ports = createTryPorts();
-  // Each try port's last line, so a line the port repeats on every tick, such as a mapping found gone each time, is
-  // logged once per change: port → the line.
+  // Each try port's last line, so one it repeats on every tick is logged once per change: port → the line.
   const portLines = new Map();
   const portLog = (port, line) => { if (portLines.get(Number(port)) !== line) log(line); portLines.set(Number(port), line); };
   // When each card's serve last started again after an exit: runKey → [ms]
@@ -292,8 +291,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     };
     // tailscale serve proxies the port as HTTP, so the relay reads each request's login and lets only the owner through
     // (docs/adr/2026-11-18-0700-the-hub-has-no-sharing-only-the-owners-tailnet-identity-gets-in.md). It has judged the
-    // visitor, so the app gets the request as a direct loopback caller's, without tailscale serve's identity headers: a demo hub behind it with its own owner gate passes it, where it would
-    // ask its own, stubbed, tailscale who the login is and answer 503
+    // visitor, so the app gets the request as a direct loopback caller's, without tailscale serve's identity headers
     // (docs/adr/2026-11-06-1531-try-ports-stay-served-across-a-hub-restart-and-the-relay-hides-who-asked.md).
     // Every request then needs the signed-in device's cookie, which the app never gets: it is the card's code
     // (docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md).
@@ -465,7 +463,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const previous = entryOf(state, key);
     // since: when the run started, which its line counts from.
     const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(isCard(key) ? { at: stamp(), head: sha } : {}) };
-    for (const gone of ['port', 'https', 'error', 'waits']) delete entry[gone];
+    for (const gone of ['port', 'https', 'error', 'waits', 'asked']) delete entry[gone];
     const logFile = buildLogFile(board.dir, key);
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     fs.writeFileSync(logFile, preface, { mode: 0o600 });
@@ -483,12 +481,12 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       try {
         run.turn = await heldTurn(isCard(key) ? await cardName(board.dir, key) : `/${board.route} main`, {
           kind: 'build', check: true, tap: Boolean(entry.tap), first: isCard(key) && await isBumped(board.dir, key), asked, site: board.dir, key: isCard(key) ? key : null, signal,
-          onWait: (_, words) => { waited = true; update(board, key, { waits: words }); waits.resolve(); },
+          onWait: (_, words) => { waited = true; update(board, key, { waits: words, asked }); waits.resolve(); },
         });
         // Its branch may have moved on while it waited.
         if (waited && isCard(key)) run.sha = await git(worktree, 'rev-parse', 'HEAD');
         signal.throwIfAborted();
-        if (waited) update(board, key, { sha: run.sha, waits: undefined, since: stamp(), ...(isCard(key) ? { head: run.sha } : {}) });
+        if (waited) update(board, key, { sha: run.sha, waits: undefined, asked: undefined, since: stamp(), ...(isCard(key) ? { head: run.sha } : {}) });
         begin(run, script);
       } catch (e) {
         await run.turn?.release();
@@ -674,7 +672,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         await git(repo, 'worktree', 'add', '--detach', dir, metadata.sha);
       }
       if (current && !current.child) metadata = { tap: current.metadata.tap, ...metadata };
-      return await launch(board, 'main', dir, metadata, { asked: current && !current.child ? current.asked : undefined });
+      return await launch(board, 'main', dir, metadata, { asked: current && !current.child ? current.asked : stateOf(board).state.main?.asked });
     } catch (e) {
       mainFailed(board, metadata, e);
       throw e;
@@ -710,10 +708,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (!interrupted.has(id)) refusePastCap(board, id);
     starting.add(id);
     const resuming = interrupted.delete(id);
+    const asked = resuming ? stateOf(board).state.cards[key]?.asked : undefined;
     try {
       if (runs.has(id)) await stopRun(runs.get(id), true);
       // One resumed keeps the tap it was started by, which its entry holds.
-      return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }), resuming ? {} : { tap });
+      return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }), resuming ? {} : { tap }, { asked });
     } catch (e) {
       ports.dropCard(id);
       if (resuming && e.status !== 503) update(board, key, { state: undefined, sha: undefined });

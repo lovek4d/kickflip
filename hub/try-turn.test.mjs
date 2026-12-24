@@ -80,6 +80,30 @@ test("a hub that stops while a tapped Build waits leaves it for the next hub, wh
   assert.equal(card().state, 'ready');
 });
 
+test('a Build and Main waiting when the hub restarts keep their places in the line', async () => {
+  answering(() => true);
+  setScript(SERVER);
+  setScript(SERVER, repo);
+  write(path.join(repo, 'kept'), 'kept');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', commit(repo, 'kept'));
+  const release = await hold('T-9');
+  await start();
+  await manager.tick({ manifest });
+  const places = () => Object.fromEntries(waitingNow().map((e) => [e.card, e.asked]));
+  assert.equal(Object.keys(places()).length, 2);
+  await manager.stop();
+  // Asked long before the next hub, so a place it takes anew would read otherwise.
+  const saved = state();
+  saved.main.asked = 1000;
+  saved.cards['w/A1'].asked = 2000;
+  write(path.join(site, 'data', 'try.json'), saved);
+  answering(() => true);
+  await manager.tick({ manifest });
+  assert.deepEqual(places(), { '/orch main': 1000, [waitingNow().find((e) => e.key === 'w/A1').card]: 2000 });
+  await release();
+  await manager.settled();
+});
+
 test('a tip that lands while Main waits its turn takes its place, so Main builds once', async () => {
   answering(() => true);
   const tip = (name) => {

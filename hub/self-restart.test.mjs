@@ -102,6 +102,25 @@ test('a git that cannot read HEAD logs once and never stops the hub or restarts 
   assert.match(logs[0], /git is broken/);
 });
 
+test('a restart lets the turn go when it fails, or when its turn comes while git is busy', async () => {
+  const root = clone();
+  let released = 0;
+  const calls = [];
+  let grant;
+  const turn = () => new Promise((resolve) => { grant = () => { resolve({ release: () => { released++; } }); return new Promise(setImmediate); }; });
+  const r = restarter({ root, files: ['hub/hub.mjs'], turn, restart: () => { calls.push(1); return 'no service'; } });
+  commit(root, 'b');
+  const lock = path.join(root, '.git', 'index.lock');
+  await r.check();
+  fs.writeFileSync(lock, '');
+  await grant();
+  assert.deepEqual([released, calls.length], [1, 0]);
+  fs.rmSync(lock);
+  await r.check();
+  await grant();
+  assert.deepEqual([released, calls.length], [2, 1]);
+});
+
 // docs/adr/2026-11-15-2221-new-server-code-waits-behind-a-restart-row-and-restarts-itself-once-idle.md
 test("new hub code, pulled or installed, waits while idle() names what holds it, saying so once per reason, and restarts once nothing does", async () => {
   const root = clone();

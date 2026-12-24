@@ -254,7 +254,7 @@ import { sidebarSites, startRoute, hubHealth, listenSince, sidebarPause } from '
 import { needsCopies } from './needs-copy.mjs';
 import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mjs';
 import { startSignals, startingBoards } from './starting-boards.mjs';
-import { codeRestartHeld, logRestart, restartHeld } from './auto-restarts.mjs';
+import { codeRestartHeld, logRestart, restartHeld, restartInLine } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutEpisodes } from './logged-out.mjs';
 import { hubFaults } from './faults.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
@@ -728,16 +728,16 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     Object.assign(p, { restarts: 0, restart: { why: HUNG } });
     p.hung.restartedAt = clock();
   }
-  // The hub restarts itself for new code once it is whole on disk (self-restart.mjs), and a board server whose code
-  // changed (reconcile above), each once no land is landing (auto-restarts.mjs codeRestartHeld), unless codeRestarts is false (KICKFLIP_CODE_RESTARTS=off): a try run's demo hub, which the hub
-  // serving it restarts whole when its worktree moves. A crash or a missing server restarts at once as ever; only new
-  // code waits (docs/adr/2026-11-16-1500-new-code-restarts-on-a-busy-board-once-no-land-is-landing.md).
+  // The hub restarts itself for new code once it is whole on disk (self-restart.mjs), in its turn in the host's line
+  // (auto-restarts.mjs restartInLine), and a board server whose code changed (reconcile above) once no land is landing
+  // (codeRestartHeld), unless codeRestarts is false (KICKFLIP_CODE_RESTARTS=off): a try run's demo hub, which the hub
+  // serving it restarts whole when its worktree moves. A crash or a missing server restarts at once.
   // Stops route's server for its new code; the reconcile starts it again, its page reading restarting · its code changed.
   function restartForCode(route) {
     stop(route);
     Object.assign(procs.get(route), { restarts: 0, why: 'code', restart: { why: 'new code' } });
   }
-  const selfRestart = restarter({ root: cloneRoot(), files: hubCode().files, restart: restartSelf, idle: async () => codeRestartHeld(), log });
+  const selfRestart = restarter({ root: cloneRoot(), files: hubCode().files, restart: restartSelf, ...restartInLine, log });
   const reconcileLogged = () => reconcile().catch((e) => log('reconcile failed:', e.message));
   const timers = [];
 
@@ -971,7 +971,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         c.once('exit', () => { clearTimeout(kill); resolve(); });
         signal(c, 'SIGTERM');
       }));
+      const leaveLine = selfRestart.close();
       await Promise.allSettled([stopTries(), ...exits]);
+      await leaveLine();
       stream.close();
       await settled();
       const closed = new Promise((resolve) => server.close(resolve));

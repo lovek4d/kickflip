@@ -159,6 +159,7 @@ const OWN_STOP = {
   check: ({ key }) => (key ? `stop it with builder stop ${key}` : 'it stops by itself at its time limit'),
   test: ({ key }) => (key ? `stop it with builder stop ${key}` : 'stop it in the session that runs it'),
   build: ({ key }) => (key ? 'stop it with Kill on its task' : "stop it with Kill on the board's Build sheet"),
+  restart: () => 'it restarts the hub once no land is landing and no build runs beside it',
 };
 // `turn stop --text <why>`: the holder's command ends with every process under it, and its task is told who and why.
 // runner is headless.mjs stopRuns'.

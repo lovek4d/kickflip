@@ -59,10 +59,10 @@ export const readTicket =(queue, ticket) => { try { return JSON.parse(fs.readFil
 const turnOf = (name) => path.join(kickflipDir(), `${name}.turn`);
 const lastTurn = (name) => { try { return JSON.parse(fs.readFileSync(turnOf(name), 'utf8')).last ?? null; } catch { return null; } };
 // The groups a queue's asks go in: the owner's taps on Build, in the order tapped; those placed by hand (turn-line.mjs
-// placeEntry), by place; the bumped ones with the lands; the checks (a hand-back's tests, the nightly suite, a Build an
-// agent asked for, a `turn` command); then a blocked task's lands and its checks. inTurns puts the bumped ones at the
-// head of theirs.
-const groupOf = (ask) => (ask.first ? 0 : (ask.blocked ? 2 : 0) + (ask.check ? 1 : 0));
+// placeEntry), by place; the bumped ones; the hub's restart for new code; the lands; the checks (a hand-back's tests, the
+// nightly suite, a Build an agent asked for, a `turn` command); then a blocked task's lands and its checks.
+const restarting = (ask) => ask.kind === 'restart';
+const groupOf = (ask) => (ask.blocked ? 2 : 0) + (ask.check ? 1 : 0);
 const placed = (ask) => ask.place !== undefined;
 // The live asks of queue name (a dead process's ticket is removed as it is read), group by group (groupOf), each in the
 // hub's turn order (shared/turns.mjs inTurns), each board's by name, which starts with asked, each {ticket, card, site,
@@ -77,14 +77,16 @@ export function queuedAsks(name) {
   const taps = live.filter((ask) => ask.tap);
   const byHand = live.filter((ask) => !ask.tap && placed(ask)).sort((a, b) => a.place - b.place);
   const rest = live.filter((ask) => !ask.tap && !placed(ask));
-  return [...taps, ...byHand, ...[0, 1, 2, 3].flatMap((group) => inTurns(rest.filter((ask) => groupOf(ask) === group), last))];
+  const unbumped = rest.filter((ask) => !ask.first && !restarting(ask));
+  return [...taps, ...byHand, ...inTurns(rest.filter((ask) => ask.first), last), ...rest.filter(restarting),
+    ...[0, 1, 2, 3].flatMap((group) => inTurns(unbumped.filter((ask) => groupOf(ask) === group), last))];
 }
 // The ask that takes queue name's next place moves its turn on (turnAfter), which wakes every ask waiting there to
-// read its place again. The turn file is there before any ask waits on it. A tap or a hand-placed ask moves no turn, as
-// a bump doesn't.
+// read its place again. The turn file is there before any ask waits on it. A tap, a hand-placed ask or the hub's restart
+// moves no turn, as a bump doesn't.
 export function takeTurn(name, ask) {
   const last = lastTurn(name);
-  const next = turnAfter([{ ...ask, first: ask.first || ask.tap || placed(ask) }], last);
+  const next = turnAfter([{ ...ask, first: ask.first || ask.tap || placed(ask) || restarting(ask) }], last);
   if (next !== last) writeJSON(turnOf(name), { last: next });
 }
 const turnKept = (name) => { if (!fs.existsSync(turnOf(name))) writeJSON(turnOf(name), { last: null }); };

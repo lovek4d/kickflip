@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { moveQueuedLand } from './land-queue.mjs';
-import { LONG_WAIT_MS, besideTheLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, placeEntry, placeWords, runningNow, startNow, turnEnv, waitingNow } from './turn-line.mjs';
+import { LONG_WAIT_MS, besideTheLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, turnEnv, waitingNow } from './turn-line.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -61,7 +61,7 @@ test('no two kinds of heavy work ever overlap, whichever boards they are of', as
   assert.deepEqual(runningNow(), []);
 });
 
-test("the order: the owner's taps as tapped, those placed by hand, the bumped, lands, then checks, scripts, builds and commands as asked", async (t) => {
+test("the order: the owner's taps as tapped, those placed by hand, the bumped, the hub's restart, lands, then checks, scripts, builds and commands as asked", async (t) => {
   home(t);
   const order = await line([
     ['command', { check: true, kind: 'command' }],
@@ -69,12 +69,25 @@ test("the order: the owner's taps as tapped, those placed by hand, the bumped, l
     ['script', { check: true, kind: 'test' }],
     ['build', { check: true, kind: 'build' }],
     ['land', { kind: 'land' }],
+    ['restart', { kind: 'restart' }],
     ['bumped', { check: true, kind: 'check', first: true }],
     ['placed', { check: true, kind: 'command' }],
     ['tap 1', { check: true, kind: 'build', tap: true }],
     ['tap 2', { check: true, kind: 'build', tap: true }],
   ], () => place('placed'));
-  assert.deepEqual(order, ['tap 1', 'tap 2', 'placed', 'bumped', 'land', 'command', 'check', 'script', 'build']);
+  assert.deepEqual(order, ['tap 1', 'tap 2', 'placed', 'bumped', 'restart', 'land', 'command', 'check', 'script', 'build']);
+});
+
+test("the hub's restart reads as itself in the line, and turn move places it like any entry", async (t) => {
+  home(t);
+  const said = [];
+  const order = await line([
+    ['T-1', { kind: 'land' }],
+    ['Hub', { kind: 'restart' }],
+    ['T-2', { kind: 'land', onWait: (_, words) => said.push(words) }],
+  ], async () => { assert.equal(said.at(-1), '3rd in line, after T-1\'s tests'); await place('Hub', 'T-1'); await place('T-1', 'Hub'); });
+  assert.deepEqual(order, ['T-1', 'Hub', 'T-2']);
+  assert.equal(nameOf(/** @type {any} */ ({ card: 'Hub', kind: 'restart' })), 'Hub restart, for new code');
 });
 
 test('a tap goes next and stops nothing', async (t) => {

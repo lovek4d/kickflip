@@ -19,6 +19,8 @@ A restart does interrupt two things:
 
 ## The rule
 
+Since lovek4d/kickflip#1976 the hub's own restart also [takes its turn in the host's line](2026-12-24-0230-a-hub-restart-for-new-code-takes-its-turn-in-the-line.md).
+
 - A restart for new code, of a board server or of the hub, waits only while a land is landing on the host (`auto-restarts.mjs` codeRestartHeld: the land lock is held).
   - A queued land, a busy session and an open builder, planner or lander never hold it.
   - The hub's restart no longer waits on every board in turn.

@@ -224,7 +224,6 @@ const CEILINGS = {
   'hub/router.mjs': 2,
   'hub/router.test.mjs': 26,
   'hub/schedule.mjs': 3,
-  'hub/self-restart.mjs': 4,
   'hub/sessions.mjs': 22,
   'hub/sessions.test.mjs': 10,
   'hub/shell.test.mjs': 7,

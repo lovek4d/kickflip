@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { freePorts } from '../shared/test-helpers.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
+import { heldTurn } from '../board/turn-line.mjs';
 
 test("Restart hub answers, then stops the hub through close() and exits for its service to start it again; the hub reads it while it runs older code than its files", async (t) => {
   write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: {} });
@@ -34,6 +35,10 @@ test("Restart hub answers, then stops the hub through close() and exits for its 
   const stranger = await post({ 'content-type': 'application/json', 'x-forwarded-for': '100.70.1.4' });
   assert.deepEqual([stranger.status, await stranger.json()], [403, {}]);
   assert.deepEqual(exits, []);
+
+  // The owner's restart is no entry in the host's line: it goes at once, whatever holds the turn.
+  const turn = await heldTurn('T-9', { kind: 'build' });
+  t.after(() => turn.release());
 
   const r = await post();
   assert.equal(r.status, 200);

@@ -1,6 +1,7 @@
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 // The host's one line for heavy work, whichever board's: a land's tests, a check's, a board's test script, a Build and
-// a `turn` command (turn.mjs) each hold the one turn while they run (holdingTurn). Each entry is a file in
+// a `turn` command (turn.mjs) each hold the one turn while they run (holdingTurn), and so does the hub's restart for new
+// code, until the hub ends (../hub/auto-restarts.mjs restartInLine). Each entry is a file in
 // ~/.claude/kickflip/landtest.queue while it waits and in landtest.running while it runs, named
 // <asked ms>-<count>-<pid>, so one whose process is gone counts for nothing. land-queue.mjs queuedAsks orders the line.
 // An entry reads the line and takes the turn under one lock (landtest.lock), so two at its head can't both take it.
@@ -21,7 +22,7 @@ export const BENCHMARK = 'benchmark';
 // asked orders an entry, a land's from when the land was asked for; queued is when it joined this line.
 /** @typedef {{ticket?: string, id: string, card: string, kind: string, site: any, key: any, asked: number, queued: number, started?: number, beside?: boolean, behind?: string[], near?: string[], tap?: boolean, place?: number, first?: any, now?: boolean, command?: string | null, dir?: string | null, leader?: {pid: number, at: number}, stopped?: {by: string, why: string}}} Entry */
 /** @param {Entry} entry */
-export const nameOf = (entry) => `${entry.card}'s ${WORK[entry.kind] ?? 'tests'}`;
+export const nameOf = (entry) => (entry.kind === 'restart' ? 'Hub restart, for new code' : `${entry.card}'s ${WORK[entry.kind] ?? 'tests'}`);
 const ORDINAL = new Intl.PluralRules('en', { type: 'ordinal' });
 const ordinal = (n) => `${n}${{ one: 'st', two: 'nd', few: 'rd' }[ORDINAL.select(n)] ?? 'th'}`;
 // Where an entry stands in the line, place counting from 1, and what is right ahead of it.
