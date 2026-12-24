@@ -3697,12 +3697,43 @@ test("a card with a bell or a reminder draws a lit bell on its row before the \"
   }
 });
 
-test("a bell in the outbox draws its card's bell lit or gone at once, disabling nothing", () => {
-  const items = [{ ...workCard, bell: false, remindWhen: 'needs-you' }, { ...workCard, key: 'w/B6', bell: true, remindWhen: 'done' }];
-  const lit = (list) => list.map((i) => [i.bell, i.remindWhen, i.sending]);
+test("a bell in the outbox draws its card's bell lit at once when put on and keeps it until the board answers when taken off", () => {
+  const items = [{ ...workCard, bell: false, remindWhen: null }, { ...workCard, key: 'w/B6', bell: false, remindWhen: 'done' }];
+  const lit = (list) => list.map((i) => [i.bell, i.remindWhen, i.sending && [...i.sending]]);
   const drawn = ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true } }, { key: 'w/B6', kind: 'card-bell', fields: { on: false } }]);
-  assert.deepEqual(lit(drawn), [[true, 'needs-you', undefined], [false, null, undefined]]);
-  assert.deepEqual(lit(ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true }, failed: true }])), [[false, 'needs-you', undefined], [true, 'done', undefined]], 'a failed bell draws the board as it is');
+  assert.deepEqual(lit(drawn), [[true, null, ['bell']], [false, 'done', ['bell']]]);
+  assert.deepEqual(lit(ui.tapped(items, [{ key: 'w/B5', kind: 'card-bell', fields: { on: true }, failed: true }])), [[false, null, undefined], [false, 'done', undefined]], 'a failed bell draws the board as it is');
+});
+
+// docs/adr/2026-12-24-1157-every-header-icon-pulses-while-its-tap-sends.md
+test("each header icon whose tap is in the outbox is drawn disabled, Bump's arrow and the bell drawn until the board answers; a failed send or no send draws it as the board has it", () => {
+  const start = { kind: 'implement', url: '#selectedCard=w%2FB5', label: 'Start' };
+  const done = { kind: 'close', url: '#selectedCard=w%2FB5', label: 'Done' };
+  const bumpable = { bumpable: true };
+  /** @type {[name: string, extra: object, tap: object, cls: string][]} */
+  const rows = [
+    ['Start', { action: start }, { intent: 'build' }, 'owner-done'],
+    ['Done', { action: done }, { kind: 'card-done' }, 'owner-done'],
+    ['Bump', bumpable, { kind: 'card-bump' }, 'card-bump'],
+    ['Unbump', { ...bumpable, bumpedAt: ago(1) }, { kind: 'card-unbump' }, 'card-bump'],
+    ['Notify me', {}, { kind: 'card-bell', fields: { on: true } }, 'card-bell'],
+    ['bell off', { bell: true }, { kind: 'card-bell', fields: { on: false } }, 'card-bell'],
+    ['reminder off', { remindWhen: 'done' }, { kind: 'card-bell', fields: { on: false } }, 'card-bell'],
+  ];
+  for (const [name, extra, tap, cls] of rows) {
+    const card = { ...workCard, ...extra };
+    const button = (m) => {
+      const [it] = ui.tapped([card], m ? [{ key: 'w/B5', fields: {}, ...m }] : []);
+      return new RegExp(`<button [^>]*class="ghost icon ${cls}"[^>]*>`).exec(workLines(it))?.[0] ?? null;
+    };
+    assert.match(button(tap), / disabled[ >]/, `${name}: sending`);
+    const asTheBoardHasIt = name === 'Bump' || name === 'Notify me' ? null : button();
+    assert.equal(button({ ...tap, failed: true }), asTheBoardHasIt, `${name}: failed`);
+    assert.doesNotMatch(button() ?? '', / disabled/, `${name}: no tap`);
+  }
+  const [off] = ui.tapped([{ ...workCard, remindWhen: 'done' }], [{ key: 'w/B5', kind: 'card-bell', fields: { on: false } }]);
+  assert.match(workLines(off), /<span class="card-bell-label">when it&#39;s done<\/span>/, "a reminder's label stays with its bell");
+  assert.match(ui.cardMenu(off), /data-card-bell="w\/B5" data-on disabled>/, "the menu's item can't be tapped again either");
 });
 
 test("a menu drawn while the board is narrowed to the card's chain marks the matching Linked item on, whose tap ends it", () => {

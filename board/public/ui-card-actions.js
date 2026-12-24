@@ -42,7 +42,11 @@
   const BUMP = iconText('arrow-to-bar', 'current', '');
   const bumpAttrs = (key, bumped, sending) => `data-card-bump="${esc(key)}"${bumped ? ' data-bumped' : ''}${sending ? SENDING : ''}`;
   const UNBUMP_WORDS = 'Bumped · tap to unbump';
-  const bumpButton = (it) => (it.bumpedAt ? `<button type="button" class="ghost icon card-bump" ${bumpAttrs(it.key, true, it.sending?.includes('bump'))} aria-label="${UNBUMP_WORDS}" title="${UNBUMP_WORDS}">${BUMP}</button>` : '');
+  // A Bump on its way draws the arrow at once.
+  const bumpButton = (it) => {
+    const sending = it.sending?.includes('bump');
+    return it.bumpedAt || sending ? `<button type="button" class="ghost icon card-bump" ${bumpAttrs(it.key, true, sending)} aria-label="${UNBUMP_WORDS}" title="${UNBUMP_WORDS}">${BUMP}</button>` : '';
+  };
   // A card's Bump, an item of its "…" menu: app-cards.js sends card-bump {key} with no confirm, and on a bumped card
   // Unbump sends card-unbump {key}
   // (docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md,
@@ -59,14 +63,14 @@
     if (!it.bell && !it.remindWhen) return '';
     const label = !it.bell && BELL_EVENTS[it.remindWhen];
     const words = `Bell on${label ? ` · ${label}` : ''} · tap to cancel`;
-    return `<button type="button" class="ghost icon card-bell" data-card-bell="${esc(it.key)}" data-on aria-label="${esc(words)}" title="${esc(words)}">${BELL}${label ? `<span class="card-bell-label">${esc(label)}</span>` : ''}</button>`;
+    return `<button type="button" class="ghost icon card-bell" data-card-bell="${esc(it.key)}" data-on${it.sending?.includes('bell') ? SENDING : ''} aria-label="${esc(words)}" title="${esc(words)}">${BELL}${label ? `<span class="card-bell-label">${esc(label)}</span>` : ''}</button>`;
   };
   // The menu's Notify me sets the owner's bell on a card not Done; on a card with a bell or a reminder it reads checked,
   // Stop notifying me, and takes them off as the lit bell does.
   const bellItem = (it) => {
     const on = Boolean(it.bell || it.remindWhen);
     if (it.lane === 'done' && !on) return '';
-    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
+    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}${it.sending?.includes('bell') ? SENDING : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
   };
   // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me
   // (bellItem), Add reviewer (reviewersItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).

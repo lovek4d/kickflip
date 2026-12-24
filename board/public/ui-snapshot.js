@@ -119,7 +119,7 @@
   // The board's items as this browser's outbox has them drawn
   // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md): a card with a tap in the
   // outbox, queued or in flight and not failed, carries its tapped buttons as sending, a list of acts ('finish', 'build',
-  // 'merge', 'hold', 'resume', 'reopen', 'cancel', 'bump', and each request's flag from ui-requests.js REQUESTS),
+  // 'merge', 'hold', 'resume', 'reopen', 'cancel', 'bump', 'bell', and each request's flag from ui-requests.js REQUESTS),
   // which draws each of those buttons disabled (ui.js SENDING; its thread line carries the spinner,
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md), and drops the Action needed a tapped button resolves,
   // keeping it as resolved for the card's top-right glyph, which stays drawn, disabled (ui-cards.js ownerNext). Its lane,
@@ -127,7 +127,7 @@
   // A condition put on or cleared is Block's or Unblock's tap, from its Blocked by chip too; a blocker's is no button's.
   const TAP_ACTS = { 'card-done': () => 'finish', 'card-merge': () => 'merge', 'card-hold': (m) => (m.fields.hold ? 'hold' : 'resume'), 'card-reopen': () => 'reopen',
     'card-block': (m) => (m.fields.until === undefined ? null : m.fields.on ? 'hold' : 'resume'),
-    'card-cancel': () => 'cancel', 'card-bump': () => 'bump', 'card-unbump': () => 'bump',
+    'card-cancel': () => 'cancel', 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell',
     ...Object.fromEntries(globalThis.BoardUI.REQUESTS.map((r) => [r.event, () => r.flag])) };
   const tapAct = (m) => (m.intent === 'build' ? 'build' : TAP_ACTS[m.kind]?.(m));
   const tapped = (items, outbox) => {
@@ -146,8 +146,8 @@
     // taken off at once, and its footer as the board answers.
     const reblocks = new Map();
     const reblocking = new Map();
-    // A bell (card-bell) disables nothing; its card draws with the bell lit, or it and any reminder gone, at once.
-    const bells = new Map();
+    // A bell put on (card-bell) draws lit at once; one taken off stays as the board has it until the board answers.
+    const bells = new Set();
     // A card with a failed send in the outbox carries notSent, red on its card (ui-cards.js timeLine).
     const failed = new Set();
     for (const m of outbox) {
@@ -155,7 +155,7 @@
       if (m.failed && key) failed.add(key);
       if (m.kind === 'card-tag' && !m.failed) picks.set(key, [...(picks.get(key) || []), m.fields]);
       if (m.kind === 'card-reviewer' && !m.failed) reviewing.set(key, [...(reviewing.get(key) || []), m.fields]);
-      if (m.kind === 'card-bell' && !m.failed) bells.set(key, m.fields.on ? { bell: true } : { bell: false, remindWhen: null });
+      if (m.kind === 'card-bell' && m.fields.on && !m.failed) bells.add(key);
       if (m.kind === 'card-block' && !m.failed) {
         reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
         const { dep, on } = m.fields;
@@ -169,7 +169,7 @@
       if (!act) continue;
       sending.set(key, [...new Set([...(sending.get(key) || []), act])]);
     }
-    if (!sending.size && !picks.size && !reviewing.size && !relinks.size && !reblocks.size && !bells.size && !failed.size) return items;
+    if (!sending.size && !picks.size && !reviewing.size && !relinks.size && !reblocks.size && !failed.size) return items;
     const { BUTTON, resolvedByOf } = globalThis.BoardUI;
     const resolves = { finish: BUTTON.done, build: BUTTON.implement, merge: BUTTON.merge };
     const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -203,7 +203,7 @@
       const extraReviewers = reviewing.get(it.key)?.reduce(reviewed, it.extraReviewers);
       // An extra taken off leaves the card's reviewers too, as one put on has no PR face to draw until the board answers.
       const reviewers = extraReviewers && it.reviewers.filter((n) => !it.extraReviewers.some((r) => r.name === n) || extraReviewers.some((r) => r.name === n));
-      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...(blocks ? { blocks } : {}),...bells.get(it.key) };
+      const drawn = { ...(tags ? { tags } : {}), ...(extraReviewers ? { extraReviewers, reviewers } : {}), ...(related ? { related } : {}), ...blocked, ...(blocks ? { blocks } : {}), ...(bells.has(it.key) ? { bell: true } : {}) };
       if (!acts) return Object.keys(drawn).length ? { ...it, ...drawn } : it;
       const clears = acts.some((act) => resolves[act] === resolvedByOf(it.action));
       return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null, resolved: it.action } : {}) };

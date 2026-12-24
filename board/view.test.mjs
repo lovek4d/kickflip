@@ -6130,7 +6130,7 @@ test("waitOn on a toggle, select or field keeps its face, disabled, with a spinn
 // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
 // docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md,
 // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md
-test("a bump or unbump goes through the card's outbox: its menu item is disabled and the card keeps its icon and place, and its line reads sending… in the card's thread until the POST's board moves the card with no reload of its own; a refusal reads not sent with Retry and X, and brings the menu item back", async () => {
+test("a bump or unbump goes through the card's outbox: its menu item is disabled, its arrow shows disabled and the card keeps its place, and its line reads sending… in the card's thread until the POST's board moves the card with no reload of its own; a refusal reads not sent with Retry and X, and brings the menu item back", async () => {
   const T1 = workCard('T1', { bumpable: true, bumpedAt: '2026-10-30T09:00:00.000Z', sortAt: '2026-10-01T00:00:00.000Z', order: 0 });
   const T2 = workCard('T2', { bumpable: true, sortAt: '2026-10-03T00:00:00.000Z', order: 1 });
   const T3 = workCard('T3', { bumpable: true, sortAt: '2026-10-02T00:00:00.000Z', order: 2 });
@@ -6146,7 +6146,7 @@ test("a bump or unbump goes through the card's outbox: its menu item is disabled
 
   b.page.fire(b.root, 'click', { target: bumpItem(b, 'w/T3') });
   await b.settle();
-  assert.deepEqual([order(), Boolean(arrow('w/T3')), rows()], [['w/T1', 'w/T2', 'w/T3'], false, ['w/T3 Bumped to top of lane · sending…']]);
+  assert.deepEqual([order(), arrow('w/T3').disabled, rows()], [['w/T1', 'w/T2', 'w/T3'], true, ['w/T3 Bumped to top of lane · sending…']], 'the arrow shows at once, disabled');
   assert.equal(b.root.querySelectorAll('#newStrip .new-entry[data-send]').length, 0, 'no New strip row');
   assert.deepEqual(waitState(bumpItem(b, 'w/T3')), [true, false, null]);
   b.page.fire(b.root, 'click', { target: icon('w/T3') });
@@ -6538,6 +6538,28 @@ for (const row of SENDING_TAPS) {
     await b.settle();
     assert.deepEqual(waitState(button()), IDLE, 'a refused tap brings the button back');
     assert.deepEqual(face(), before);
+    b.view.unmount();
+  });
+}
+
+// docs/adr/2026-12-24-1157-every-header-icon-pulses-while-its-tap-sends.md
+for (const row of [
+  { name: "a Bump's arrow shows at once", card: workCard('B1', { bumpable: true }), cls: 'card-bump', tap: (b) => bumpItem(b, 'w/B1'), before: null },
+  { name: "a Notify me's bell shows at once", card: workCard('B1', {}), cls: 'card-bell', tap: (b) => { bumpItem(b, 'w/B1'); return b.root.querySelector('#cardMenu button[data-card-bell]'); }, before: null },
+  { name: "a lit bell taken off stays", card: workCard('B1', { bell: true }), cls: 'card-bell', tap: (b) => b.root.querySelector('details.item[data-key="w/B1"] summary button.card-bell'), before: false },
+]) {
+  test(`${row.name} in the card's header, disabled while its tap sends, and a refusal draws it as the board has it`, async () => {
+    const sends = heldSends();
+    const b = boardOnDom({ board: boardOf([row.card]), threads: {}, send: sends.send, confirm: true });
+    await b.settle();
+    const icon = () => b.root.querySelector(`details.item[data-key="w/B1"] summary .ask-actions button.${row.cls}`)?.disabled ?? null;
+    assert.equal(icon(), row.before);
+    b.page.fire(b.root, 'click', { target: row.tap(b) });
+    await b.settle();
+    assert.equal(icon(), true);
+    sends.answer(false, REFUSED);
+    await b.settle();
+    assert.equal(icon(), row.before);
     b.view.unmount();
   });
 }

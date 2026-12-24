@@ -685,7 +685,8 @@ BoardView.part((B) => {
 
   // [A bell pushes every change on its task](docs/adr/2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md)
   // A card's Notify me sets its bell, and its lit bell or Stop notifying me takes bell and reminder off (data-on), with no
-  // confirm, through the card's outbox as Bump does; the card draws its bell lit or gone at once (ui-snapshot.js tapped).
+  // confirm, through the card's outbox as Bump does. The header's bell pulses until the board answers: one put on draws
+  // at once, one taken off stays.
   B.on(B.root, 'click', (ev) => {
     const b = ev.target.closest('button[data-card-bell]');
     if (!b) return;
