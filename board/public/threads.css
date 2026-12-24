@@ -231,6 +231,8 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
    failed send's red not sent with Retry and X at the right), each after a ·. */
 .msg .reply { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; }
 .msg .reply.msg-foot { column-gap: 4px; font-size: 11px; }
+/* Every word in it takes that size, whatever its class (docs/adr/2026-12-24-0345-a-messages-footer-is-one-font-size.md). */
+.msg .reply.msg-foot * { font-size: inherit; }
 .msg-foot .foot-status { display: inline-flex; align-items: center; }
 .msg-foot .thinking, .status-line .thinking { font-weight: 400; }
 .msg-foot .not-sent, .status-line .not-sent, .new-line .not-sent { color: var(--color-danger); font-weight: 600; }
