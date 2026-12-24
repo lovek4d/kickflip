@@ -26,11 +26,11 @@ const EVENT = { ...value("the ask's event id"), name: 'event', label: 'eventId' 
 export const ITEM_COMMANDS = {
   'item set': ITEM_SET,
   'item add': {
-    says: "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus relate or parent, it files at once in that phase. Look first for a task that covers it. ask, by and parent instead file a builder's or planner's request, Triaging until item triage. Prints \"<label> added as <key>\": use that key. Its title and notes must link each task they name.",
+    says: "Files a new task, unstarted: with title, notes (or notes-from) and phase, plus parent, it files at once in that phase. Look first for a task that covers it. ask, by and parent instead file a builder's or planner's request, Triaging until item triage. Prints \"<label> added as <key>\": use that key. Its title and notes must link each task they name.",
     more: [
       'Never hand-edit the item file to add one. Refuses an id the file has. A task has no ticket unless --ticket links one or --new-ticket makes one. Without /<id> a task is keyed T-<n>, the next on the board, and a ticketed task takes its ticket\'s id (GH-<n> for issue #n).',
-      'The board makes the task\'s own notes, <id>-notes.md beside its item file, read-only: "# <title>", Original task (the --from-ask words, an imported ticket\'s link, title and body, else From or Split from the --parent or first --relate task, over the words it came with), Orchestrator triage holding the draft or --notes text, its title line dropped and headings one level down, and an empty Working notes.',
-      'On a board a task of your own needs --relate or --parent, bar --from-ask and an imported ticket, which are someone\'s own words. A link to each named task (T-<n>, GH-<n>, #<ticket>, <file>/<id>; not inside "quotes") may be any link.',
+      'The board makes the task\'s own notes, <id>-notes.md beside its item file, read-only: "# <title>", Original task (the --from-ask words, an imported ticket\'s link, title and body, else From or Split from the --parent task, over the words it came with, or the nightly run --from-event names), Orchestrator triage holding the draft or --notes text, its title line dropped and headings one level down, and an empty Working notes.',
+      'On a board a task you file names the task it came from as --parent: the one whose thread or build it came out of. --from-event takes its place for what the board itself reported. Only --from-ask and an imported ticket, which are someone\'s own words, need neither. --relate never stands in for --parent, and a task given as both is kept as the parent only. A link to each named task (T-<n>, GH-<n>, #<ticket>, <file>/<id>; not inside "quotes") may be any link.',
       'A task you file goes to Todo in the phase you give it, which a board requires, so no task an agent adds reads New.',
       "A request (--ask) is filed at once in <file>'s Todo as a T-<n> task born with the links it carries, which waits for your item triage. Its thread opens with \"From <ref>'s builder\". It links each task the request names, as notes do; --blocked-by and --blocks only order it. It refuses --title, --notes, --phase and the rest triage decides.",
     ].join(' '),
@@ -47,6 +47,7 @@ export const ITEM_COMMANDS = {
       implement: on('with phase discussing and text: the first message is the Start ask', { more: 'As thread --implement marks it. Text that asks the owner to tap Start is refused without it.' }),
       relate: { ...RELATE, more: 'Shown as Related to on both: worth reading together, neither causing the other. Nothing is inherited.' },
       parent: { ...PARENT, more: 'A split, a follow-up, something found while building it. Its Parent lists it in Children, and the threads read Created ticket and Created from, blue. A task from the + or New task has none.' },
+      'from-event': value('the suite-passed event a release task is filed from, in place of parent', { value: '<eventId>', more: 'Refuses any other kind of event, and --parent or --from-ask beside it.' }),
       split: on('with parent, a split of that task', { more: "It copies the Parent's gates, the owner's prototype answer, so its grill never asks it again. It takes --phase staging, with a Marked as staged line, for your judgment, while the Parent is staged and Auto start is on, else --phase discussing; the other form is refused." }),
       'blocked-by': value('the tasks it waits on, as item set takes them', { value: IDS }),
       blocks: value('the tasks that wait on it', { value: IDS, more: 'Each gains it as Blocked by.' }),
@@ -72,7 +73,7 @@ export const ITEM_COMMANDS = {
       await store.refuseUnborn(site, f.text);
       if (f.ask !== undefined) {
         if (!store.ASKERS.includes(f.by)) throw new UsageError('--ask takes --by builder|planner and --parent <its task>; file your own with --title, --notes and --phase');
-        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'blocked', 'from-ask', 'text', 'implement', 'tag', 'split'].find((k) => f[k] !== undefined);
+        const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'blocked', 'from-ask', 'from-event', 'text', 'implement', 'tag', 'split'].find((k) => f[k] !== undefined);
         if (decided) throw new UsageError(`triage titles, notes and sorts a ${f.by}'s request, so drop --${decided}`);
         if (!site) throw new UsageError('item add --ask needs --site <route>');
         const refs = refsWith(f, [f.ask]);
@@ -86,7 +87,7 @@ export const ITEM_COMMANDS = {
       store.refuseUnflaggedTap(f.text, f);
       if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
       if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-      return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
+      return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
     },
   },
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md

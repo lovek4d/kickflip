@@ -33,20 +33,52 @@ const skeleton = (title, original, triage) => [
   '## Working notes', '',
 ].join('\n');
 
-test('item add refuses a task with no source task, naming --parent and --relate, and writes nothing', () => {
+const passed = (id, kind = 'suite-passed') => fs.appendFileSync(audit('data', 'events.jsonl'), `${JSON.stringify({ id, ts: TS, kind, data: { sha: 'abc1234', night: '2026-11-15' } })}\n`);
+
+test('item add refuses a task with no --parent, with and without --relate, in one line, and writes nothing', () => {
   const before = items().length;
-  for (const flags of [[], ['--relate', ' , ']]) {
+  for (const flags of [[], ['--relate', 'audit/A1']]) {
     const r = run('board.mjs', ['item', 'add', 'audit', '--site', 'audit', '--phase', 'grilling', '--title', 'feat: loose', '--notes', 'N.', ...flags]);
     assert.equal(r.code, 1, r.out);
-    assert.match(r.err, /a task you file names where it came from: pass --parent <the task it came from> .*--relate <the tasks it touches>/);
+    assert.equal(r.err.trim(), 'name the task it came from with --parent');
   }
   assert.equal(items().length, before);
 });
 
-test('item add --relate writes From <the first related task>, the notes file under Orchestrator triage with its headings one level down, and an empty Working notes', async () => {
+test('item add --from-event files a task the board reported with no parent, its notes naming the nightly run', async () => {
+  passed('s1');
+  const id = await added('--title', 'chore(release): ship it', '--from-event', 's1', '--notes', 'Release.');
+  assert.deepEqual([item(id).parent, item(id).from_event], [undefined, 's1']);
+  assert.equal(notesOf(id), skeleton('chore(release): ship it', ['From the nightly suite passing on main at abc1234 for the night of 2026-11-15'], ['Release.']));
+});
+
+test('item add --from-event refuses an unknown id, an event of another kind, and a --parent or --from-ask beside it', async () => {
+  passed('s2'); passed('g1', 'github-change'); auditAsk('a0', 'Ship');
+  const before = items().length;
+  /** @type {[string[], RegExp][]} */
+  const refused = [
+    [['--from-event', 'nope'], /no suite-passed event "nope"/],
+    [['--from-event', 'g1'], /no suite-passed event "g1"/],
+    [['--from-event', 's2', '--parent', 'audit/A1'], /--from-event files a task with no parent: drop --parent or --from-event/],
+    [['--from-event', 's2', '--from-ask', 'a0', '--text', 'On it.'], /pass --from-ask or --from-event, not both/],
+  ];
+  for (const [flags, message] of refused) {
+    const r = await add('--title', 'chore(release): ship', '--notes', 'N.', ...flags);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.err, message);
+  }
+  assert.equal(items().length, before);
+});
+
+test('item add given one task as --parent and --relate keeps it as the parent only', async () => {
+  const id = await added('--title', 'feat: both', '--parent', 'audit/A1', '--relate', 'audit/A1', '--notes', 'N.');
+  assert.deepEqual([item(id).parent, item(id).related], ['audit/A1', undefined]);
+});
+
+test('item add --parent writes From it, never from a related task, the notes file under Orchestrator triage with its headings one level down, and an empty Working notes', async () => {
   const source = item('A1').title;
-  const second = await added('--title', 'feat: other', '--relate', 'audit/A1', '--notes', 'Other.');
-  const id = await added('--title', 'feat: child', '--relate', `audit/A1,audit/${second}`, '--notes-from', draft('# A draft title\n\nWhy.\n\n## Working notes\n```\n# not a heading\n```\n'));
+  const second = await added('--title', 'feat: other', '--parent', 'audit/A1', '--notes', 'Other.');
+  const id = await added('--title', 'feat: child', '--parent', 'audit/A1', '--relate', `audit/${second}`, '--notes-from', draft('# A draft title\n\nWhy.\n\n## Working notes\n```\n# not a heading\n```\n'));
   assert.equal(notesOf(id), skeleton('feat: child', [`From audit/A1: ${source}`], ['Why.', '', '### Working notes', '```', '# not a heading', '```']));
   // Later sections land under the board's Working notes.
   assert.equal((await board('item', 'notes', `audit/${id}`, '--site', 'audit', '--heading', 'Found', '--file', draft('It.'))).code, 0);
@@ -54,7 +86,7 @@ test('item add --relate writes From <the first related task>, the notes file und
 });
 
 test('item add --notes writes the text under Orchestrator triage', async () => {
-  const id = await added('--title', 'feat: short', '--relate', 'audit/A1', '--notes', 'Short note.');
+  const id = await added('--title', 'feat: short', '--parent', 'audit/A1', '--notes', 'Short note.');
   assert.equal(notesOf(id), skeleton('feat: short', [`From audit/A1: ${item('A1').title}`], ['Short note.']));
 });
 
@@ -65,7 +97,7 @@ test("item add quotes an ask source's own Original task, and a split of a split 
   assert.equal(notesOf(asked), skeleton('feat: asked', quoted, ['Read.']), "a task an ask becomes holds the owner's words as its Original task");
 
   const under = quoted.map((l) => (l ? `> ${l}` : '>'));
-  const related = await added('--title', 'feat: beside', '--relate', `audit/${asked}`, '--notes', 'N.');
+  const related = await added('--title', 'feat: beside', '--parent', `audit/${asked}`, '--notes', 'N.');
   assert.equal(notesOf(related), skeleton('feat: beside', [`From audit/${asked}: feat: asked`, '', ...under], ['N.']));
 
   // A split files staged only with Auto start on.
@@ -97,7 +129,7 @@ test("an imported ticket needs no source on an empty board: its Original task is
   assert.equal(await add('audit/GH-41', '--title', 'fix: crash', '--notes', 'Read.'), 0, err.join('\n'));
   const words = ['Ticket #41, https://github.com/o/r/issues/41:', '', '> Crash on start', '>', '> It crashes.', '>', '> ## Steps', '> Open it.'];
   assert.equal(notesOf('GH-41'), skeleton('fix: crash', words, ['Read.']));
-  assert.equal(await add('audit', '--title', 'feat: beside', '--relate', 'audit/GH-41', '--notes', 'N.'), 0, err.join('\n'));
+  assert.equal(await add('audit', '--title', 'feat: beside', '--parent', 'audit/GH-41', '--notes', 'N.'), 0, err.join('\n'));
   assert.equal(notesOf(items().at(-1).id), skeleton('feat: beside', ['From audit/GH-41: fix: crash', '', ...words.map((l) => (l ? `> ${l}` : '>'))], ['N.']));
 
   await saveBoardSettings(audit(), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
@@ -107,8 +139,8 @@ test("an imported ticket needs no source on an empty board: its Original task is
 });
 
 test('a source that came from no ask has nothing quoted under it, and a task filed from an ask needs no source', async () => {
-  const plain = await added('--title', 'feat: plain', '--relate', 'audit/A1', '--notes', 'N.');
-  const next = await added('--title', 'feat: next', '--relate', `audit/${plain}`, '--notes', 'N.');
+  const plain = await added('--title', 'feat: plain', '--parent', 'audit/A1', '--notes', 'N.');
+  const next = await added('--title', 'feat: next', '--parent', `audit/${plain}`, '--notes', 'N.');
   assert.equal(notesOf(next), skeleton('feat: next', [`From audit/${plain}: feat: plain`], ['N.']));
   auditAsk('a2', 'Cache it');
   const r = await add('--title', 'feat: cache', '--from-ask', 'a2', '--text', 'On it.');

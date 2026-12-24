@@ -27,7 +27,7 @@ test('Backlog is a Todo phase between triaging and discussing', () => {
 });
 
 test("a filed or sorted task waits in Backlog, the owner's own ask too, and answering it leaves it there", async () => {
-  await run('item', 'add', 'audit/B1', '--relate', 'audit/A1', '--title', 'feat: one', '--phase', 'discussing', '--text', 'First message.', '--notes', 'What to build.');
+  await run('item', 'add', 'audit/B1', '--parent', 'audit/A1', '--title', 'feat: one', '--phase', 'discussing', '--text', 'First message.', '--notes', 'What to build.');
   assert.equal(item('B1').phase, 'backlog');
   const id = await asked(ask('a1'));
   await triage(id);

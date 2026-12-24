@@ -186,7 +186,7 @@ async function askLinks(site, item, slug, links = {}) {
 async function postAskLinks(site, key, { links = {}, asked } = {}, options) {
   const { item } = await loadItem(site, key);
   await blockLines(site, key, links.before || [], item.deps || [], options);
-  await postLinkLines(site, key, { related: new Set(), parent: null }, await linksOf(site, key), { spunOut: true, held: !item.phase && inIntake(item), filed: filedFromOf(asked, links) });
+  await postLinkLines(site, key, { related: new Set(), parent: null }, await linksOf(site, key), { spunOut: true, held: !item.phase && inIntake(item), filed: filedFromOf(asked) });
 }
 
 // The item file an ask's card goes in, {source, itemFile}: the one named slug, else the first there is; a file-items

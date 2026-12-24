@@ -75,7 +75,7 @@ test("a land's fix reads Filed on the task that was landing and Related to on an
 
 test("thread, reply and item text naming a T-<n> this board hasn't made yet is refused, until item add makes it", async () => {
   card('N1');
-  const next = Number(/T-(\d+)/.exec(await add('--relate', 'N1'))[1]) + 1;
+  const next = Number(/T-(\d+)/.exec(await add('--parent', 'N1'))[1]) + 1;
   for (const args of [['thread', 'audit/N1', '--text', `Filed it as T-${next}.`], ['reply', 'audit/N1', '--text', `See audit/T-${next + 3}.`]]) {
     const r = await cli(...args);
     assert.equal(r.code, 1, args.join(' '));
@@ -83,7 +83,7 @@ test("thread, reply and item text naming a T-<n> this board hasn't made yet is r
   }
   // The owner's quoted words and the cards that exist are fine.
   assert.equal((await cli('thread', 'audit/N1', '--text', `You said "T-${next}", and T-${next - 1} has it.`)).code, 0);
-  const made = await add('--relate', 'N1');
+  const made = await add('--parent', 'N1');
   assert.equal(made, `T-${next}`);
   assert.equal((await cli('thread', 'audit/N1', '--text', `Filed it as T-${next}.`)).code, 0);
 });

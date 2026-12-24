@@ -194,6 +194,8 @@ export interface Item {
   /** the task's place and its Linear ticket's, backlog or todo, as the hub's Linear poll last left them (tickets/ticket-phase.mjs) */
   ticket_placed?: { ticket: string; here: string; there: string };
   from_ask?: string;
+  /** the board-reported event it was filed from, in place of a parent (task-origin.mjs) */
+  from_event?: string;
   /** the overnight triage's own task: its notes name tasks without linking them (addNotes) */
   triage?: boolean;
   triaged?: { at: string; phase: string; investigated_at?: string };

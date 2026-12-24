@@ -13,13 +13,13 @@ const items = () => read(at('waves', 'w', 'wave.json')).items;
 
 test('item add, item set --title and reply --title refuse a title that is neither a Conventional subject nor an ask, and write nothing', async () => {
   const before = read(at('waves', 'w', 'wave.json'));
-  assert.deepEqual(await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'Header jumps on scroll'),
+  assert.deepEqual(await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'Header jumps on scroll'),
     { code: 1, out: '', err: `--title "Header jumps on scroll" ${shape}; a task's title is ${words}\n` });
   assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--title', 'ask(board): why'),
     { code: 1, out: '', err: `--title "ask(board): why" isn't "ask(<scope>): <question>?", ending with "?"; a task's title is ${words}\n` });
   assert.deepEqual(read(at('waves', 'w', 'wave.json')), before);
-  assert.equal((await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'fix(board): header jumps on scroll')).code, 0);
-  assert.equal((await board('item', 'add', 'w/B2', '--site', 'orch', '--phase', 'discussing', '--text', 'First message.', '--relate', 'w/A1', '--title', 'ask(board): do we still need staging?')).code, 0);
+  assert.equal((await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'fix(board): header jumps on scroll')).code, 0);
+  assert.equal((await board('item', 'add', 'w/B2', '--site', 'orch', '--phase', 'discussing', '--text', 'First message.', '--parent', 'w/A1', '--title', 'ask(board): do we still need staging?')).code, 0);
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--title', 'feat: the first')).code, 0);
   assert.deepEqual(items().map((i) => i.title), ['feat: the first', 'feat: later','fix(board): header jumps on scroll', 'ask(board): do we still need staging?']);
   assert.deepEqual(items().map((i) => i.type), ['feat', undefined, 'fix', 'ask'], 'each title taken stores its type');
@@ -42,9 +42,9 @@ test('item add, item set --title and reply --title refuse a title that is neithe
 // commit's subject, so a PR or issue in it comes as a --ref and is written in full.
 test('item add, item set and item triage --title take a --ref, writing it in full, and refuse a PR or issue written bare', async () => {
   const issue = '{"type":"issue","project":"o/r","id":12}';
-  const bare = await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'fix(board): follow up #12');
+  const bare = await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'fix(board): follow up #12');
   assert.deepEqual([bare.code, bare.err], [1, `the words name a PR or issue bare, which can link to the wrong repo: pass #12 as --ref '{"type":"pr","project":"owner/repo","id":12}' ("issue" for an issue) with {ref1} in its place\n`]);
-  assert.equal((await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'fix(board): follow up {ref1}', '--ref', issue)).code, 0);
+  assert.equal((await board('item', 'add', 'w/B1', '--site', 'orch', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'fix(board): follow up {ref1}', '--ref', issue)).code, 0);
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--title', 'feat(board): one for #12')).code, 1);
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--title', 'feat(board): one for {ref1}', '--ref', issue)).code, 0);
   assert.deepEqual(items().map((i) => i.title).filter((t) => t.includes('#')), ['feat(board): one for o/r#12', 'fix(board): follow up o/r#12']);

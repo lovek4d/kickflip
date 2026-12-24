@@ -54,7 +54,7 @@ test('a CLI write reaches its board server by a POST to the port in the manifest
   const { base, board } = await serve('cli');
   writeManifest({ cli: board.server.address().port });
   assert.deepEqual(await titles(base), ['feat(board): seed']);
-  await run(process.execPath, [CLI, '--site', 'cli', 'item', 'add', 't', '--title', 'feat(board): heard by notification', '--relate', 't/a', '--blocked', '--notes', 'Filed by a test.'], { env: { ...process.env, HOME: home } });
+  await run(process.execPath, [CLI, '--site', 'cli', 'item', 'add', 't', '--title', 'feat(board): heard by notification', '--parent', 't/a', '--blocked', '--notes', 'Filed by a test.'], { env: { ...process.env, HOME: home } });
   // The CLI ends only once its POSTs are answered, and the server signals before it answers.
   await board.settled();
   assert.ok((await titles(base)).includes('feat(board): heard by notification'));
@@ -89,7 +89,7 @@ test("a write to an item file outside the board's data/ is told to its board's p
   await once(stand, 'listening');
   try {
     writeManifest({ 'repo-held': stand.address().port });
-    await run(process.execPath, [CLI, '--site', 'repo-held', 'item', 'add', 't', '--title', 'feat(board): told from the repo', '--relate', 't/a', '--blocked', '--notes', 'Filed by a test.'], { env: { ...process.env, HOME: home } });
+    await run(process.execPath, [CLI, '--site', 'repo-held', 'item', 'add', 't', '--title', 'feat(board): told from the repo', '--parent', 't/a', '--blocked', '--notes', 'Filed by a test.'], { env: { ...process.env, HOME: home } });
     assert.ok(told.some((t) => t.path === '/_claude/changed' && t.file === items), `told ${JSON.stringify(told)}`);
   } finally { stand.close(); }
 });
@@ -98,7 +98,7 @@ test('a write whose board server is down succeeds', async () => {
   makeSite('down');
   const [port] = await freePorts();
   writeManifest({ down: port });
-  const { stdout } = await run(process.execPath, [CLI, '--site', 'down', 'item', 'add', 't', '--title', 'feat(board): no one listening', '--relate', 't/a', '--blocked', '--notes', 'Filed by a test.'], { env: { ...process.env, HOME: home } });
+  const { stdout } = await run(process.execPath, [CLI, '--site', 'down', 'item', 'add', 't', '--title', 'feat(board): no one listening', '--parent', 't/a', '--blocked', '--notes', 'Filed by a test.'], { env: { ...process.env, HOME: home } });
   assert.match(stdout, /t\//);
   assert.ok(JSON.parse(fs.readFileSync(path.join(siteOf('down'), 'data', 'items.json'), 'utf8')).items.some((i) => i.title === 'feat(board): no one listening'));
 });

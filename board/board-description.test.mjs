@@ -30,7 +30,7 @@ test('description prints the board\'s description and description set writes an 
 
 test('item add records a description proposal, refuses a second while it is open, and its close ends it', async () => {
   write(manifestFile(), { sites: { audit: { dir: site('audit'), port: 1, cmd: [process.execPath, '/skill/board/server.mjs'] } } });
-  const propose = () => board('--site', 'audit', 'item', 'add', 'audit', '--phase', 'discussing', '--relate', 'audit/A1', '--title', 'chore(board): update /audit\'s description', '--notes', 'The description no longer says what the board is for.', '--text', 'A proposed description.');
+  const propose = () => board('--site', 'audit', 'item', 'add', 'audit', '--phase', 'discussing', '--parent', 'audit/A1', '--title', 'chore(board): update /audit\'s description', '--notes', 'The description no longer says what the board is for.', '--text', 'A proposed description.');
   const first = await propose();
   assert.equal(first.code, 0, first.err);
   const key = entry('audit').description_proposal;

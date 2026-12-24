@@ -48,25 +48,25 @@ test('tickets link or are made in the board source through the CLI and an inject
     return { status: 0, stdout: `https://github.com/${repo}/issues/${++made}\n` };
   };
   const cli = (...args) => { answered(); return main(withNotes(['--site', 'audit', ...args]), { run: gh }); };
-  assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--ticket', 'INT-19'), 1);
+  assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: two', '--ticket', 'INT-19'), 1);
   assert.match(err.at(-1), /this board has no ticket source/);
-  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: a task'), 0);
+  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: a task'), 0);
   assert.equal(out.at(-1), 'T-1 added as audit/T-1');
   assert.equal(calls.length, 0);
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
-  assert.equal(await cli('item', 'add', 'audit/F6', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: six', '--ticket', '#41'), 0);
+  assert.equal(await cli('item', 'add', 'audit/F6', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: six', '--ticket', '#41'), 0);
   assert.equal(await cli('item', 'set', 'audit/F6', '--ticket', '41'), 0);
-  assert.equal(await cli('item', 'add', 'audit/G7', '--phase', 'grilling', '--relate', 'audit/A1,audit/T-1', '--title', 'feat: seven', '--notes', 'Why this matters, after T-1', '--new-ticket'), 0, err.at(-1));
+  assert.equal(await cli('item', 'add', 'audit/G7', '--phase', 'grilling', '--parent', 'audit/A1', '--relate', 'audit/T-1','--title', 'feat: seven', '--notes', 'Why this matters, after T-1', '--new-ticket'), 0, err.at(-1));
   write(path.join(home, 'notes.md'), '# Full notes');
-  assert.equal(await cli('item', 'add', 'audit/H8', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: eight', '--notes-from', path.join(home, 'notes.md'), '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit/H8', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: eight', '--notes-from', path.join(home, 'notes.md'), '--new-ticket'), 0);
   write(site('audit', 'data', 'events.jsonl'), JSON.stringify({ id: 'e1', kind: 'ask', data: { text: 'Ask' } }) + '\n');
   write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'I9', title: 'From ask', notes: 'Asked why' }] });
   assert.equal(await cli('item', 'set', 'audit/I9', '--from-ask', 'e1', '--phase', 'grilling', '--text', 'On it.'), 0);
   assert.equal(read(waveFile).items.at(-1).ticket, undefined);
   assert.equal(await cli('item', 'set', 'audit/I9', '--new-ticket'), 0);
-  assert.equal(await cli('item', 'add', 'audit/github-follow', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: another follow', '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit/github-follow', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: another follow', '--new-ticket'), 0);
   assert.deepEqual(calls, [
     ['gh', ['issue', 'view', '41', '--repo', 'o/r', '--json', 'number,url']],
     // item add of an imported ticket reads its words for the notes; item set only links it.
@@ -82,14 +82,14 @@ test('tickets link or are made in the board source through the CLI and an inject
   assert.equal(read(waveFile).items.at(-1).ticket, '#45');
   assert.equal(await cli('item', 'set', 'audit/F6', '--next', 'Then this'), 0);
   assert.equal(out.at(-1), '#41: next line set');
-  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: ten', '--notes', 'From the source', '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: ten', '--notes', 'From the source', '--new-ticket'), 0);
   assert.deepEqual(calls.at(-1), ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: ten', '--body', signed('From the source'), '--assignee', '@me']]);
   assert.equal(out.at(-1), '#46 added as audit/GH-46');
   assert.deepEqual(['id', 'ticket', 'ticket_created'].map((k) => read(waveFile).items.at(-1)[k]), ['GH-46', '#46', true]);
   // A card keyed GH-47 that never linked #47 holds the id the next made ticket names.
   write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'GH-47', title: 'feat: an old card', lane: 'todo' }] });
   const items = read(waveFile).items.length;
-  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: eleven', '--new-ticket'), 1);
+  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: eleven', '--new-ticket'), 1);
   assert.equal(err.at(-1), 'item file "audit" already has an item "GH-47"; link #47 with item add audit/<id> --ticket #47');
   assert.equal(read(waveFile).items.length, items);
   const before = fs.readFileSync(waveFile, 'utf8');
@@ -116,7 +116,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   const close = ticketClose({ out, err, linear, gh, ghAnswers });
   await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
   write(path.join(home, 'notes.md'), '# Why it matters');
-  assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--notes-from', path.join(home, 'notes.md'), '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: two', '--notes-from', path.join(home, 'notes.md'), '--new-ticket'), 0);
   assert.deepEqual([item('B2').ticket, item('B2').ticket_created], ['ENG-101', true]);
   // A ticket kickflip makes is the owner's from the start, and in Todo for a task past Backlog.
   const { id: madeId, ...made } = world.issues['ENG-101'].input;
@@ -130,11 +130,11 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   world.issues['ENG-11'] = { team: 'ENG', assignee: null, state: 's-todo' };
   world.issues['ENG-12'] = { team: 'ENG', assignee: null, state: 's-todo' };
   for (const [ticket, message] of [['ENG-50', 'Linear has no issue ENG-50.'], ['ENG-8', "ENG-8 is in Linear's OPS team, not ENG."], ['OPS-1', 'Ticket must match ENG-<number>.']]) {
-    assert.equal(await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: three', '--ticket', ticket), 1);
+    assert.equal(await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: three', '--ticket', ticket), 1);
     assert.equal(err.at(-1), message);
   }
-  assert.equal(await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: three', '--ticket', 'ENG-9'), 0);
-  assert.equal(await cli('item', 'add', 'audit/D4', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: four', '--ticket', 'ENG-10'), 0);
+  assert.equal(await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: three', '--ticket', 'ENG-9'), 0);
+  assert.equal(await cli('item', 'add', 'audit/D4', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: four', '--ticket', 'ENG-10'), 0);
   assert.deepEqual([item('C3').ticket, item('C3').ticket_created, item('D4').ticket], ['ENG-9', undefined, 'ENG-10']);
   const stateOf = (id) => world.teams[0].states.find((s) => s.id === world.issues[id].state).name;
   // builder start's move of the ticket reaches Linear through the global fetch, not the CLI's injected one.
@@ -148,7 +148,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
     // An unassigned ticket becomes the owner's when its task starts, and moves from then on.
     ['F11', null, 'ENG-11', 'In Progress', 'Assigned ENG-11 to you and moved it to In Progress on Linear'], ['F11', { text: 'Done' }, 'ENG-11', 'Done', 'Closed ENG-11: moved to Done on Linear'],
   ];
-  assert.equal(await cli('item', 'add', 'audit/F11', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: eleven', '--ticket', 'ENG-11'), 0);
+  assert.equal(await cli('item', 'add', 'audit/F11', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: eleven', '--ticket', 'ENG-11'), 0);
   for (const [id, flags, ticket, state, line] of moves) {
     assert.equal(await (!flags ? start(id) : Array.isArray(flags) ? cli('item', 'set', `audit/${id}`, ...flags) : close(id, flags.text)), 0);
     assert.ok(said(line), out.slice(-4).join('\n'));
@@ -168,16 +168,16 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   for (const flags of [['--blocked'], ['--next', 'Then this']]) assert.equal(await cli('item', 'set', 'audit/C3', ...flags), 0);
   assert.equal(linear.calls.length, before);
   // An unassigned ticket whose task never started stays where it is, and its skipped close writes no line.
-  assert.equal(await cli('item', 'add', 'audit/G12', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: twelve', '--ticket', 'ENG-12'), 0);
+  assert.equal(await cli('item', 'add', 'audit/G12', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: twelve', '--ticket', 'ENG-12'), 0);
   assert.equal(await close('G12', 'Done.'), 0);
   assert.deepEqual([stateOf('ENG-12'), world.issues['ENG-12'].assignee, thread('G12')], ['Todo', null, []]);
   // A closed ticket stays as it is when its task starts again, unassigned and unmoved.
   world.issues['ENG-13'] = { team: 'ENG', assignee: null, state: 's-done' };
-  assert.equal(await cli('item', 'add', 'audit/H13', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: thirteen', '--ticket', 'ENG-13'), 0);
+  assert.equal(await cli('item', 'add', 'audit/H13', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: thirteen', '--ticket', 'ENG-13'), 0);
   assert.equal(await start('H13'), 0);
   assert.deepEqual([stateOf('ENG-13'), world.issues['ENG-13'].assignee, thread('H13')], ['Done', null, []]);
-  assert.equal(await cli('item', 'add', 'audit/E5', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: five', '--new-ticket'), 0);
-  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: named in linear', '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit/E5', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: five', '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: named in linear', '--new-ticket'), 0);
   assert.equal(out.at(-1), 'ENG-103 added as audit/ENG-103');
   assert.deepEqual([item('ENG-103').ticket, world.issues['ENG-103'].input.title], ['ENG-103', 'feat: named in linear']);
   const offline = async () => { throw new Error('offline'); };
@@ -192,10 +192,10 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
   gh.length = 0;
-  assert.equal(await cli('item', 'add', 'audit/F6', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: six', '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit/F6', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: six', '--new-ticket'), 0);
   assert.deepEqual(gh, [['issue', 'create', '--repo', 'o/r', '--title', 'feat: six', '--body', signed('Notes.'), '--assignee', '@me']]);
-  assert.equal(await cli('item', 'add', 'audit/G7', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: seven', '--ticket', '#41'), 0);
-  assert.equal(await cli('item', 'add', 'audit/H8', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: eight', '--ticket', '#43', '--blocked-by', 'audit/F6'), 0);
+  assert.equal(await cli('item', 'add', 'audit/G7', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: seven', '--ticket', '#41'), 0);
+  assert.equal(await cli('item', 'add', 'audit/H8', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: eight', '--ticket', '#43', '--blocked-by', 'audit/F6'), 0);
   gh.length = 0;
   // kickflip's own ticket is the owner's already, so its start asks nothing of GitHub, nor does a handover: an issue has
   // no In Progress or In Review.
@@ -208,7 +208,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   const oldPath = process.env.PATH;
   process.env.PATH = `${fakeGh(fake)}:${oldPath}`;
   t.after(() => { process.env.PATH = oldPath; });
-  assert.equal(await cli('item', 'add', 'audit/I9', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: nine', '--ticket', '#44'), 0);
+  assert.equal(await cli('item', 'add', 'audit/I9', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: nine', '--ticket', '#44'), 0);
   assert.equal(await start('I9'), 0);
   assert.equal(out.at(-1), 'Assigned o/r#44 to you on GitHub');
   assert.deepEqual(calls(fake).filter((a) => a[0] === 'issue'), [['issue', 'view', '44', '--repo', 'o/r', '--json', 'state,assignees']]);
@@ -230,7 +230,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   assert.deepEqual(issueEdits(gh).at(-1), ['close', 41, 'COMPLETED']);
   // An unassigned issue whose task never started stays open, and its skipped close writes no line.
   ghAnswers.view = { state: 'OPEN', assignees: [] };
-  assert.equal(await cli('item', 'add', 'audit/J10', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: ten', '--ticket', '#45'), 0);
+  assert.equal(await cli('item', 'add', 'audit/J10', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: ten', '--ticket', '#45'), 0);
   gh.length = 0;
   assert.equal(await close('J10', 'Done.'), 0);
   assert.deepEqual(issueEdits(gh), []);
@@ -241,7 +241,7 @@ test("a board still on Linear after Hub's key went refuses new tickets and links
   const { saveBoardSettings, out, err, linear, gh, ghAnswers, cli, item } = await ticketCli(t);
   const close = ticketClose({ out, err, linear, gh, ghAnswers });
   await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
-  assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--notes', 'Why', '--new-ticket'), 0);
+  assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: two', '--notes', 'Why', '--new-ticket'), 0);
   assert.equal(item('B2').ticket, 'ENG-101');
   const calls = linear.calls.length;
   write(at('kickflip', 'secrets.json'), {});
@@ -250,7 +250,7 @@ test("a board still on Linear after Hub's key went refuses new tickets and links
   write(site('audit', 'data', 'events.jsonl'), JSON.stringify({ id: 'e1', kind: 'ask', data: { text: 'Ask' } }) + '\n');
   write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'D4', title: 'Asked' }] });
   const before = fs.readFileSync(waveFile, 'utf8');
-  for (const args of [['item', 'add', 'audit/C3', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: three', '--new-ticket'], ['item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: unnamed', '--new-ticket'], ['item', 'add', 'audit/later', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: later', '--new-ticket'],
+  for (const args of [['item', 'add', 'audit/C3', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: three', '--new-ticket'], ['item', 'add', 'audit', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: unnamed', '--new-ticket'], ['item', 'add', 'audit/later', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: later', '--new-ticket'],
     ['item', 'set', 'audit/B2', '--ticket', 'ENG-4'], ['item', 'set', 'audit/D4', '--new-ticket']]) {
     assert.equal(await cli(...args), 1, args.join(' '));
     assert.equal(err.at(-1), noKey);
@@ -278,8 +278,8 @@ test("the hub board files its cards as issues in its entry's GitHub repo, as any
   const last = async (...args) => lastLine(await cli(...args));
   assert.equal(await last('settings', 'set', 'tickets', '{"source":"github","account":"lovek4d"}'), 'setting tickets {"source":"github","account":"lovek4d"}');
   assert.equal((await cli('settings', 'set', 'github-login', 'owner')).code, 0);
-  assert.equal((await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--new-ticket')).code, 0);
-  assert.equal((await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: three', '--ticket', '#9')).code, 0);
+  assert.equal((await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: two', '--new-ticket')).code, 0);
+  assert.equal((await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: three', '--ticket', '#9')).code, 0);
   assert.equal(lastLine(await closeCard('audit', 'audit/B2', { text: 'Done', env })), 'Closed someone/fork#1 on GitHub');
   assert.equal((await cli('item', 'set', 'audit/C3', '--pr', '7')).code, 0);
   const report = await cli('pr', 'audit/C3');
@@ -296,7 +296,7 @@ test("the hub board files its cards as issues in its entry's GitHub repo, as any
   assert.equal((await cli('settings', 'set', 'tickets', '{"source":"github","account":"nobody"}')).code, 0);
   const issueCalls = () => calls(dir).filter((a) => a[0] === 'issue').length;
   const before = issueCalls();
-  assert.deepEqual(await cli('item', 'add', 'audit/D4', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: four', '--new-ticket'), { code: 1, out: '', err: 'gh has no nobody account; run gh auth login\n' });
+  assert.deepEqual(await cli('item', 'add', 'audit/D4', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: four', '--new-ticket'), { code: 1, out: '', err: 'gh has no nobody account; run gh auth login\n' });
   assert.equal(lastLine(await closeCard('audit', 'audit/C3', { text: 'Done.', env })), "Couldn't close someone/fork#9 on GitHub: gh has no nobody account; run gh auth login");
   assert.equal(issueCalls(), before);
   assert.equal((await cli('settings', 'set', 'tickets', '{"source":"github","account":"-bad"}')).code, 1);
@@ -310,7 +310,7 @@ test("a card with an owner step keeps its GitHub issue open when the session clo
   write(site('audit', 'data', 'items.json'), { ...wave(), internal: true, items: [{ id: 'A1', title: 'feat: one' }] });
   const cli = (...args) => boardWith(['--site', 'audit', ...args], env);
   assert.equal((await cli('settings', 'set', 'tickets', '{"source":"github","account":"lovek4d"}')).code, 0);
-  assert.equal((await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--new-ticket')).code, 0);
+  assert.equal((await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--parent', 'audit/A1', '--title', 'feat: two', '--new-ticket')).code, 0);
   const file = site('audit', 'data', 'items.json');
   write(file, { ...read(file), items: read(file).items.map((it) => ({ ...it, owner_step: 'Tag the first release' })) });
   const closes = () => issueEdits(calls(dir)).length;

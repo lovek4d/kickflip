@@ -84,7 +84,7 @@ test("a task filed from a reviewer's Slack message quotes it, and a task filed f
   const words = [`Asked on Slack by Ann, ${at}:`, '', '> Can we have', '> per-key limits?'];
   assert.equal(notesOf(ann), `# feat: limits\n\n## Original task\n${words.join('\n')}\n\n## Orchestrator triage\nPer key.\n\n## Working notes\n`);
   assert.match(notesOf(await file('s2')), new RegExp(`## Original task\\nAsked on Slack by the owner, ${at}:\\n\\n> Do this one\\n`));
-  const r = await board('item', 'add', 'audit', '--site', 'audit', '--phase', 'grilling', '--title', 'feat: beside', '--relate', ann, '--notes', 'N.');
+  const r = await board('item', 'add', 'audit', '--site', 'audit', '--phase', 'grilling', '--title', 'feat: beside', '--parent', ann, '--notes', 'N.');
   assert.deepEqual([r.code, r.err], [0, '']);
   const quoted = words.map((l) => (l ? `> ${l}` : '>')).join('\n');
   assert.equal(originalOf(notesOf(`audit/${items().at(-1).id}`)), `## Original task\nFrom ${ann}: feat: limits\n\n${quoted}\n\n`);
@@ -104,7 +104,7 @@ const restored = (flag) => {
   assert.equal(fs.existsSync(audit('data', 'done-archive.json')), false, `${flag}: and out of the archive`);
 };
 const D1 = 'audit/D1';
-const ADD = { '--relate': [], '--parent': [], '--blocked-by': ['--relate', 'audit/A1'], '--blocks': ['--relate', 'audit/A1'] };
+const ADD = { '--relate': ['--parent', 'audit/A1'], '--parent': [], '--blocked-by': ['--parent', 'audit/A1'], '--blocks': ['--parent', 'audit/A1'] };
 for (const [flag, more] of Object.entries(ADD)) {
   test(`item add ${flag} naming an archived task keeps both tasks`, async () => {
     archived();

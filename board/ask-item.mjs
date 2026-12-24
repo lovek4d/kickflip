@@ -32,7 +32,8 @@ export async function askItem(site, file, { text: asking, request, by, source, r
   await loadItemFile(site, file);
   const key = await parentKey(site, file, null, source) || fail('--parent takes a task, such as <file>/<id>');
   const links = by === 'land' ? { related: [key] } : { parent: key, via: 'from' };
-  if (relate !== undefined) links.related = [...links.related || [], ...await relatedKeys(site, file, relate, '--relate')];
+  const related = [...links.related || [], ...relate === undefined ? [] : await relatedKeys(site, file, relate, '--relate')].filter((r) => r !== links.parent);
+  if (related.length) links.related = [...new Set(related)];
   if (deps !== undefined) links.deps = (await depList(site, file, deps)).map((d) => depKey(file, d));
   if (before !== undefined) links.before = (await depList(site, file, before)).map((d) => depKey(file, d));
   const linked = [key, ...links.related || [], ...links.deps || [], ...links.before || []];

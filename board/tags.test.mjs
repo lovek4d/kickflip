@@ -175,7 +175,7 @@ test('item triage --tag refuses a tag no card carries and an archived one, leavi
 
 test('item add --tag files a task with live tags, refuses any other, and goes with no --ask', async () => {
   card('C4', { tags: ['add phone'] });
-  const add = (...args) => board('item', 'add', 'audit', '--title', 'fix(board): filed', '--notes', 'Notes.', '--relate', 'audit/C4', '--phase', 'discussing', '--text', 'Filed.', '--site', 'audit', ...args);
+  const add = (...args) => board('item', 'add', 'audit', '--title', 'fix(board): filed', '--notes', 'Notes.', '--parent', 'audit/C4', '--phase', 'discussing', '--text', 'Filed.', '--site', 'audit', ...args);
   const refused = await add('--tag', 'add invented');
   assert.match(refused.err, /"add invented" is no live tag on this board/);
   const before = items().length;

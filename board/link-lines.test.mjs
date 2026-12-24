@@ -18,14 +18,15 @@ const line = (command, card) => ({ who: 'claude', text: { related: 'Related to',
 
 test('a new link posts a keyed line naming the other card in both threads, once; an unlink posts an Unrelated line in both', async () => {
   card('L1');
-  await add('L2', '--relate', 'L1');
-  assert.deepEqual(thread('L2'), [line('related', 'audit/L1')]);
+  await add('L2', '--parent', 'A1', '--relate', 'L1');
+  const related = () => thread('L2').filter((m) => m.command !== 'created-from');
+  assert.deepEqual(related(), [line('related', 'audit/L1')]);
   assert.deepEqual(thread('L1'), [line('related', 'audit/L2')]);
   // Re-relating a linked card posts nothing; a new one in the list posts for that link alone.
   card('L3');
   await set('L2', '--relate', 'L1');
   await set('L2', '--related', 'L1,L3');
-  assert.deepEqual(thread('L2').map((m) => m.card), ['audit/L1', 'audit/L3']);
+  assert.deepEqual(related().map((m) => m.card), ['audit/L1', 'audit/L3']);
   assert.deepEqual(thread('L3'), [line('related', 'audit/L2')]);
   assert.equal(thread('L1').length, 1);
   // A --related list leaving a card out unrelates it; --unrelate does the same.
@@ -69,18 +70,18 @@ test('item add --blocks blocks the other task on the new one, --blocked-by makes
   const deps = (id) => JSON.parse(fs.readFileSync(site('audit', 'data', 'items.json'), 'utf8')).items.find((it) => it.id === id)?.deps;
   const order = (id) => thread(id).filter((m) => ['blocked-by', 'unblocks'].includes(m.command));
   card('B1');
-  await add('B2', '--blocks', 'B1', '--relate', 'A1');
+  await add('B2', '--blocks', 'B1', '--parent', 'A1');
   assert.deepEqual(deps('B1'), ['B2']);
   assert.equal(deps('B2'), undefined);
   assert.deepEqual(order('B2'), [line('unblocks', 'audit/B1')]);
   assert.deepEqual(order('B1'), [line('blocked-by', 'audit/B2')]);
-  await add('B3', '--blocked-by', 'B1', '--relate', 'A1');
+  await add('B3', '--blocked-by', 'B1', '--parent', 'A1');
   assert.deepEqual(deps('B3'), ['B1']);
   assert.deepEqual(order('B3'), [line('blocked-by', 'audit/B1')]);
   assert.deepEqual(order('B1').at(-1), line('unblocks', 'audit/B3'));
-  await add('B4', '--blocks', 'B1,B3', '--blocked-by', 'B2', '--relate', 'A1');
+  await add('B4', '--blocks', 'B1,B3', '--blocked-by', 'B2', '--parent', 'A1');
   assert.deepEqual([deps('B1'), deps('B3'), deps('B4')], [['B2', 'B4'], ['B1', 'B4'], ['B2']]);
-  const bad = await board('item', 'add', 'audit/B6', '--site', 'audit', '--title', 'feat: b6', '--phase', 'grilling', '--relate', 'A1', '--blocks', 'Z9');
+  const bad = await board('item', 'add', 'audit/B6', '--site', 'audit', '--title', 'feat: b6', '--phase', 'grilling', '--parent', 'A1', '--blocks', 'Z9');
   assert.notEqual(bad.code, 0);
   assert.equal(deps('B6'), undefined);
 });

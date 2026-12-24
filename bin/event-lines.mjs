@@ -164,7 +164,7 @@ export const EVENT_KINDS = {
   // The night, GitHub and reviews.
   'overnight-triage': { wakes: true, opens: ['triage'], line: (e) => `Overnight triage ${e.data?.date} asks Claude to reply: ${[e.data?.cards?.length && `${e.data.cards.length} tasks wait on open questions`, e.data?.description && 'the board\'s description is due a check (board.mjs description)'].filter(Boolean).join('; ')}; run the triage on ${e.data?.task}, then board.mjs reply ${e.id}` },
   // docs/adr/2026-12-11-1700-the-nightly-suite-tells-a-board-its-main-passed.md
-  'suite-passed': { wakes: true, line: (e) => `the nightly suite passed on main at ${e.data?.sha} for the night of ${e.data?.night}: act on it only where a board rule names a passing night; with none, nothing to do` },
+  'suite-passed': { wakes: true, line: (e) => `the nightly suite passed on main at ${e.data?.sha} for the night of ${e.data?.night}: act on it only where a board rule names a passing night; with none, nothing to do. A task filed for it takes item add --from-event ${e.id}, and no --parent` },
   // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
   'check-github': { wakes: true, tick: true, line: (e, c, { autoMerge = false } = {}) => (e.data?.reason === 'morning' ? `the daily wake: run ${githubTick(autoMerge)}; then walk every lane top-down once: clear each blocked-until condition that holds, and act on any task stuck with no wait; a thread line on each task you act on, nothing else` : `GitHub check asked: run ${githubTick(autoMerge)}`) },
   'github-change': { wakes: true, tick: true, line: (e, c, { autoMerge = false } = {}) => `${e.data?.prs?.length ?? 0} PRs changed on GitHub: run ${githubTick(autoMerge)}` },

@@ -12,7 +12,7 @@ const items = () => read(site('audit', 'data', 'items.json')).items;
 const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; });
 const asks = () => eventLog(site('audit')).filter((e) => e.kind === 'ask');
 const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', ...args);
-const grilling = (id) => board('item', 'add', `audit/${id}`, '--site', 'audit', '--relate', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'grilling', '--notes', 'Notes.');
+const grilling = (id) => board('item', 'add', `audit/${id}`, '--site', 'audit', '--parent', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'grilling', '--notes', 'Notes.');
 
 test("a builder's request carries its relations, so its Triaging card is born with them", async () => {
   for (const id of ['S1', 'S2', 'S3']) assert.equal((await grilling(id)).code, 0);
@@ -85,7 +85,7 @@ test("an ask the orchestrator filed opens with a blue line naming who asked, and
   const filed = (data) => view({ ...at('a4', { by: 'orchestrator', ...data.asked }), data: { text: 'Cache the config', asked: { by: 'orchestrator', ...data.asked }, links: data.links } })[0].slice(1, 4);
   assert.deepEqual(filed({ asked: { from: 'w/T-2', ref: 'T-2' }, links: { parent: 'w/T-3', related: ['w/T-5'] } }), ['asked-from', 'Filed from T-2', '#selectedCard=w%2FT-2'], '--from wins, even with a parent');
   assert.deepEqual(filed({ links: { parent: 'w/T-3', related: ['w/T-5'] } }), ['asked-from', 'Filed by the orchestrator', null], 'a parent has Created from, so no Filed from');
-  assert.deepEqual(filed({ links: { related: ['w/T-5', 'w/T-6'] } }), ['asked-from', 'Filed from T-5', '#selectedCard=w%2FT-5'], 'else the first related');
+  assert.deepEqual(filed({ links: { related: ['w/T-5', 'w/T-6'] } }), ['asked-from', 'Filed by the orchestrator', null], 'a related task is never where it came from');
   assert.deepEqual(view(at('a2', { by: 'builder', key: 'w/T-4', ref: 'T-4' })), [
     ['claude', 'asked-from', "From T-4's builder", '#selectedCard=w%2FT-4', undefined, 'blue'],
     ['claude', undefined, 'Cache the config', undefined, "T-4's builder", undefined],

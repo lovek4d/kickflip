@@ -35,12 +35,10 @@ export const TRIAGING = 'triaging';
 export const sortedPhase = (phase) => Boolean(phase) && phase !== TRIAGING;
 
 // The task an ask was filed from, whose link line reads Filed in place of Related to (asks.mjs postAskLinks): the one
-// whose land found main broken, or, for an orchestrator's, the one its from names, else its first related unless it has
-// a parent, whose Created ticket and Created from lines already tell it.
-export const filedFromOf = (asked, links = {}) => (asked?.by === 'land' ? asked.key
-  : asked?.by === 'orchestrator' ? asked.from || (links.parent ? undefined : links.related?.[0]) : undefined);
+// whose land found main broken, or the one an orchestrator's from names. A related task is never where it came from.
+export const filedFromOf = (asked) => (asked?.by === 'land' ? asked.key : asked?.by === 'orchestrator' ? asked.from : undefined);
 // The task an ask names in its From line, or null.
-export const askedCard = ({ data }) => (data?.asked?.by === 'orchestrator' ? filedFromOf(data.asked, data.links) : data?.asked?.key) || null;
+export const askedCard = ({ data }) => (data?.asked?.by === 'orchestrator' ? filedFromOf(data.asked) : data?.asked?.key) || null;
 
 // What an ask moved to another board from `route` keeps of who filed it: an external session's stays its own, any other
 // this board filed is its orchestrator's there, a session's keeps its route, and a Slack one its sender, link and

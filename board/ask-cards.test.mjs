@@ -234,7 +234,7 @@ test('item set --blocked-by sets Blocked by, bare or prefixed, and a blocked car
   await s.fileAsk(audit(), 'a1');
   const notes = path.join(home, 'n.md');
   fs.writeFileSync(notes, 'Pin the header.');
-  for (const id of ['B1', 'B2']) { const a = await board('item', 'add', 'audit', '--site', 'audit', '--title', 'fix(board): ' + id, '--notes', 'x', '--phase', 'grilling', '--relate', 'audit/T-1'); assert.equal(a.code, 0, a.err); }
+  for (const id of ['B1', 'B2']) { const a = await board('item', 'add', 'audit', '--site', 'audit', '--title', 'fix(board): ' + id, '--notes', 'x', '--phase', 'grilling', '--parent', 'audit/T-1'); assert.equal(a.code, 0, a.err); }
   assert.equal((await board('item', 'triage', 'audit/T-1', '--title', 'fix(board): pin the header', '--site', 'audit')).code, 0);
   assert.equal((await board('item', 'notes', 'audit/T-1', '--heading', 'Scope', '--file', notes, '--site', 'audit')).code, 0);
   // A block holds only the launch (docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md).

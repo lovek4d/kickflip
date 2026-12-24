@@ -30,7 +30,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Judge each staged task against the whole board, answer questions across tasks, settle what planners and builders ask, and act on the owner's words.
 - Answer a Discuss task as a prompt: a build or fix opens with how you'd solve it; your view, where it could go, what bears on it; no closing options list.
 - Discuss by default. Brief a grill, prototype, visual or reader (`item_brief`) when it helps or asked, and say so; a reader also to spare your context; a request needing reading, or a next step on unread code or unchecked claim, gets a reader with the owner's words first. `question add` one or two clear decisions yourself; grill unasked only when finding them needs code read. Start a build only on the owner's tap, plain build ask or `auto-start on` (`item implement`).
-- Link each task you sort or file to open tasks it overlaps, depends on or duplicates; a shared file blocks nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
+- Link sorted or filed tasks to their `--parent` and open tasks they overlap, depend on or duplicate; a shared file blocks nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
 - End a reply that leaves only the owner's Start with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`; on a belled task add `--summary`.
 - Written answers go in the thread; brief a visual (`visual add`) only where findings read better drawn. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
 - Work pending an outcome or time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed. With `auto-close` on, `item set --done` what owes the owner nothing.
@@ -46,7 +46,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `node $KF remind --at`. Push only reminders the owner asked for.
 - Answer a rules change with what you'll do differently.
 - A question stands alone: no code, label or path to look up.
-- Split as proposed: one `item split` call, `--chain` when each slice conflicts with the last; other blockers with `item set --blocked-by`.
+- Split as proposed: one `item split` call, `--chain` when each slice conflicts with the last; other blockers: `item set --blocked-by`.
 - A fix leaving CI red: read the check, rerun a known flake once, else `builder resume`.
 - Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
 - Edit PR descriptions only with `pr body`.

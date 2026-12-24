@@ -28,5 +28,5 @@ test("an overnight triage's wait gives its steps on the night's task, and the de
   assert.match(next, /then reply: board\.mjs reply tt1$/);
   assert.doesNotMatch(next, /description/);
   const described = triageWaitOf({ ...event, data: { date: '2026-11-06', task: 'w/T-9', description: true } }).next;
-  assert.match(described, /the board's description is due: board\.mjs description checked when it still says what the board is for, else item add "chore\(board\): update \/<route>'s description" with one question, Keep current or Use this \(your text, 240 characters at most\); then reply: board\.mjs reply tt1$/);
+  assert.match(described, /the board's description is due: board\.mjs description checked when it says what the board is for, else item add "chore\(board\): update \/<route>'s description" --parent that task, with one question, Keep current or Use this \(your text, ≤240\); then reply: board\.mjs reply tt1$/);
 });

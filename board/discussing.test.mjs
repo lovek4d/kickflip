@@ -92,7 +92,7 @@ test("item triage --phase discussing files a card in Backlog, and leaving it for
 
 test('item add --phase discussing files a card in Backlog; ready still comes only from staging', async () => {
   await store();
-  const r = await board('item', 'add', 'audit/D1', '--relate', 'audit/A1', '--title', 'feat: talk it through', '--phase', 'discussing', '--text', 'First message.', '--site', 'audit');
+  const r = await board('item', 'add', 'audit/D1', '--parent', 'audit/A1', '--title', 'feat: talk it through', '--phase', 'discussing', '--text', 'First message.', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'D1').phase, 'backlog');
   write(audit('data', 'D1.md'), '# D1\n');
@@ -265,20 +265,20 @@ test("triage and a reply keep the brief an ask's request owes, whatever the phas
 // docs/adr/2026-11-13-2050-a-task-filed-by-the-orchestrator-opens-with-its-first-message.md
 test("item add --phase discussing writes --text as the card's first thread line, and without it is refused and writes nothing", async () => {
   await store();
-  const refused = await board('item', 'add', 'audit/D2', '--relate', 'audit/A1', '--title', 'feat: talk it', '--phase', 'discussing', '--site', 'audit');
+  const refused = await board('item', 'add', 'audit/D2', '--parent', 'audit/A1', '--title', 'feat: talk it', '--phase', 'discussing', '--site', 'audit');
   assert.equal(refused.code, 2);
   assert.match(refused.err, /needs --text/);
   assert.equal(read(audit('data', 'items.json')).items.some((i) => i.id === 'D2'), false);
-  const r = await board('item', 'add', 'audit/D2', '--relate', 'audit/A1', '--title', 'feat: talk it', '--phase', 'discussing', '--text', 'Opening message.', '--site', 'audit');
+  const r = await board('item', 'add', 'audit/D2', '--parent', 'audit/A1', '--title', 'feat: talk it', '--phase', 'discussing', '--text', 'Opening message.', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__D2.jsonl')).filter((l) => !l.command).map((l) => [l.who, l.text]), [['claude', 'Opening message.']]);
-  assert.match((await board('item', 'add', 'audit/D3', '--relate', 'audit/A1', '--title', 'feat: grill', '--phase', 'grilling', '--text', 'x', '--site', 'audit')).err, /--text goes with/);
+  assert.match((await board('item', 'add', 'audit/D3', '--parent', 'audit/A1', '--title', 'feat: grill', '--phase', 'grilling', '--text', 'x', '--site', 'audit')).err, /--text goes with/);
 });
 
 // docs/adr/2026-11-17-1900-item-add-implement-marks-the-first-message-as-the-implement-ask.md
 test('item add --implement marks the first message as the Start ask, and a first message asking for the tap without it is refused', async () => {
   await store();
-  const add = (id, ...rest) => board('item', 'add', `audit/${id}`, '--relate', 'audit/A1', '--title', 'feat: talk it', '--site', 'audit', ...rest);
+  const add = (id, ...rest) => board('item', 'add', `audit/${id}`, '--parent', 'audit/A1', '--title', 'feat: talk it', '--site', 'audit', ...rest);
   const found = (id) => read(audit('data', 'items.json')).items.find((i) => i.id === id);
   const unflagged = await add('D4', '--phase', 'discussing', '--text', 'Tap Start to build it.');
   assert.notEqual(unflagged.code, 0);

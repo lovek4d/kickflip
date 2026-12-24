@@ -55,6 +55,7 @@ import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT
 import { dropOwed, moveTodo } from './todo-phase.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { linksOf } from './task-links.mjs';
+import { originOf } from './task-origin.mjs';
 export { linkedWith, linksOf } from './task-links.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { nextTaskId } from './next-task-id.mjs';
@@ -1439,8 +1440,6 @@ export async function relatedKeys(site, key, value, flag) {
   return list;
 }
 
-// docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md
-export const UNSOURCED = 'a task you file names where it came from';
 // [A split's tasks start on their own only with Auto start on](../docs/adr/2026-12-22-0617-a-splits-tasks-start-on-their-own-only-with-auto-start-on.md):
 // a split of a staged task, one the owner approved, files straight into Todo as staging while the board's Auto start is
 // on (autonomous.mjs allowed); else it files as a task of its own, in backlog. parent is the split task's full key.
@@ -1527,7 +1526,7 @@ export async function replyFirst(site, keys, replyOn) {
 async function postHeldLinks(site, key) {
   const { item } = await loadItem(site, key);
   const ask = item.from_ask && (await readEvents(site)).find((e) => e.id === item.from_ask && e.kind === 'ask');
-  const filed = ask && filedFromOf(ask.data.asked, ask.data.links);
+  const filed = ask && filedFromOf(ask.data.asked);
   for (const other of (await linksOf(site, key)).related) {
     const command = other === filed ? 'filed' : 'related';
     const last = (await readThreadLog(threadFile(site, other))).filter((m) => ['related', 'unrelated', 'filed'].includes(m.command) && m.card === key).at(-1);
@@ -1719,10 +1718,10 @@ export async function blockLines(site, added, blocked, deps, options, ts) {
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md: phase files the card at once, with
 // relate its Related to. docs/adr/2026-11-06-1700-a-boards-lessons-live-in-the-product.md: with intake and a site, phase
 // is required, so no card an agent adds reads New; discussing, or no phase, files it in backlog. filed is the
-// orchestrator's item add on a board, which must name where the task came from and link the tasks it names. from, the
-// task's source (createItem's Source), is on a board its --from-ask, its ticket, or its Parent or first related task,
+// orchestrator's item add on a board, which must name where the task came from (task-origin.mjs) and link the tasks it
+// names. from, the task's source (createItem's Source), is on a board its --from-ask, --from-event, ticket or Parent,
 // unless source gives another. upstreamMerge is the tag a Merge upstream task merges, which alone is staged with no split.
-async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge }, options) {
+async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge, fromEvent }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: the one staging an agent files.
@@ -1734,11 +1733,8 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (fromAsk !== undefined && said === undefined) fail('--from-ask needs --text "<first line>", the item\'s first thread line after the ask');
   if (ticket !== undefined && newTicket) fail('pass --ticket <id> to link a ticket or --new-ticket to make one, not both');
   if (split && parent === undefined) fail(SPLIT_NEEDS_PARENT);
-  // docs/adr/2026-12-04-2300-item-add-writes-the-lead-sections-and-names-the-source-task.md: a task of your own names the
-  // task it came from; an ask's filing and an imported ticket, which are someone's own words, need not.
   const imported = ticket !== undefined || (id !== undefined && Boolean(ticketNamed(await boardSource(site), id)));
-  const sourced = parent !== undefined || String(relate ?? '').split(',').some((r) => r.trim());
-  if (filed && fromAsk === undefined && !imported && !sourced) fail(`${UNSOURCED}: pass --parent <the task it came from> or --relate <the tasks it touches>`);
+  const reported = await originOf(site, { filed, parent, fromAsk, fromEvent, imported });
   // docs/adr/2026-11-10-1100-item-add-files-an-ask-in-one-command.md: every refusal below comes before assignTicket, so it writes nothing.
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
@@ -1784,13 +1780,15 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   const blocked = before === undefined ? [] : await depList(site, slug, before);
   if (hold) setHold(item, hold);
   if (hold && ask && phase === undefined) item.filed_held = true;
-  if (relate !== undefined) item.related = await relatedKeys(site, key, relate, '--relate');
+  if (relate !== undefined) item.related = (await relatedKeys(site, key, relate, '--relate')).filter((r) => r !== item.parent);
+  if (!item.related?.length) delete item.related;
   const linked = [item.parent, ...item.related || [], ...depCards(slug, [...item.deps || [], ...blocked])];
   if (filed) await refuseUnlinked(site, 'the new task', `${item.title}\n${body}`, linked);
   const writeReply = await replyFirst(site, linked.filter(Boolean), replyOn);
   // dry (item split's check): every refusal of this add has run, and nothing is written.
   if (dry) return { file: source.file, key: undefined, lines: [] };
   if (ask) item.from_ask = ask;
+  if (reported) item.from_event = fromEvent;
   if (pulled) item.ticket_pulled = true;
   if (upstreamMerge) item.upstream_merge = upstreamMerge;
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
@@ -1800,7 +1798,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);
   if (named && newTicket) fail(`${id} names ticket ${named}, so --new-ticket would make another; drop --new-ticket`);
-  const from = given || !site ? given : ask ? await askSourceOf(site, ask) : imported ? { kind: 'ticket' } : sourced ? { kind: 'task', key: item.parent || item.related[0], split } : undefined;
+  const from = given || !site ? given : ask ? await askSourceOf(site, ask) : reported ?? (imported ? { kind: 'ticket' } : item.parent ? { kind: 'task', key: item.parent, split } : undefined);
   const added = await createItem(site, { source, itemFile }, item, { from, body, whole: notesFrom !== undefined, ticket: ticket ?? named ?? undefined, newTicket }, options);
   await writeReply();
   // A staged task's lines carry the moment it was staged, so Marked as staged, written last, is its newest, and shares

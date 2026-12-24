@@ -167,5 +167,5 @@ test("a failed release's line gives its reason, and its link when it has one", (
 test("the nightly suite's pass wakes the session, which acts on it only under a board rule", () => {
   const e = event('suite-passed', { key: 'w/A1', sha: 'abc1234', night: '2026-12-11' });
   assert.equal(recordOnly(JSON.stringify(e)), false);
-  assert.equal(plain('suite-passed',e), 'the nightly suite passed on main at abc1234 for the night of 2026-12-11: act on it only where a board rule names a passing night; with none, nothing to do');
+  assert.equal(plain('suite-passed',e), `the nightly suite passed on main at abc1234 for the night of 2026-12-11: act on it only where a board rule names a passing night; with none, nothing to do. A task filed for it takes item add --from-event ${e.id}, and no --parent`);
 });

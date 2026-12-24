@@ -42,19 +42,17 @@ test('item add --parent --split copies the Parent\'s gates; --split goes only wi
   assert.match(lone.err, /--split copies the Parent's gates, so it goes with --parent <the task split>/);
 });
 
-test('a task the orchestrator files names where it came from: one with no --parent or --relate is refused, and either files it in its phase', async () => {
+test('a task the orchestrator files names the task it came from: only --parent files it, in its phase', async () => {
   const before = items().length;
-  const direct = await own('--notes', 'Notes.');
-  assert.notEqual(direct.code, 0);
-  assert.match(direct.err, /a task you file names where it came from: pass --parent <the task it came from> or --relate <the tasks it touches>/);
-  assert.deepEqual([asks().length, items().length], [0, before]);
-  // --blocked-by and --blocks order it; they don't say where it came from.
-  assert.match((await own('--notes', 'Notes.', '--blocked-by', 'A1')).err, /names where it came from/);
-  for (const flag of ['--relate', '--parent']) {
-    assert.equal((await own('--notes', 'Notes.', flag, 'A1')).code, 0, flag);
-    assert.deepEqual([items().at(-1).phase, items().at(-1).from_ask], ['grilling', undefined], flag);
+  // --relate, --blocked-by and --blocks link or order it; they don't say where it came from.
+  for (const flags of [[], ['--relate', 'A1'], ['--blocked-by', 'A1']]) {
+    const r = await own('--notes', 'Notes.', ...flags);
+    assert.notEqual(r.code, 0);
+    assert.match(r.err, /name the task it came from with --parent/);
   }
-  assert.equal(items().at(-1).parent, 'audit/A1');
+  assert.deepEqual([asks().length, items().length], [0, before]);
+  assert.equal((await own('--notes', 'Notes.', '--parent', 'A1')).code, 0);
+  assert.deepEqual([items().at(-1).phase, items().at(-1).from_ask, items().at(-1).parent], ['grilling', undefined, 'audit/A1']);
 });
 
 test("the owner's own tasks need no link: an ask through New, its --from-ask filing, and an imported ticket", async () => {
@@ -63,7 +61,7 @@ test("the owner's own tasks need no link: an ask through New, its --from-ask fil
   const filed = await board('item', 'add', 'audit/T-7', '--site', 'audit', '--title', 'fix: the header', '--phase', 'discussing', '--from-ask', 'o1', '--text', 'On it');
   assert.equal(filed.code, 0, filed.err);
   const imported = await board('item', 'add', 'audit/T-8', '--site', 'audit', '--title', 'feat: imported', '--phase', 'grilling', '--ticket', 'T-8', '--notes', 'N.');
-  assert.doesNotMatch(imported.err, /names where it came from/);
+  assert.doesNotMatch(imported.err, /name the task it came from/);
 });
 
 test('a request or notes naming a task must link it; the refusal names each one and --relate', async () => {
@@ -78,8 +76,8 @@ test('a request or notes naming a task must link it; the refusal names each one 
   assert.equal((await ask('Like T-2 and audit/T-3, after "the T-9 thing"', '--parent', 'A1', '--blocked-by', 'T-2', '--relate', 'T-3')).code, 0);
   const notes = path.join(home, 'draft.md');
   fs.writeFileSync(notes, '# feat: mine\n\nFound while building ENG-1.\n');
-  assert.match((await own('--notes-from', notes, '--relate', 'A1')).err, /names ENG-1 \(audit\/ENG-1\) without linking it: add --relate audit\/ENG-1/);
-  assert.equal((await own('--notes-from', notes, '--relate', 'A1,ENG-1')).code, 0);
+  assert.match((await own('--notes-from', notes, '--parent', 'A1')).err, /names ENG-1 \(audit\/ENG-1\) without linking it: add --relate audit\/ENG-1/);
+  assert.equal((await own('--notes-from', notes, '--parent', 'A1', '--relate', 'ENG-1')).code, 0);
 });
 
 test('item notes on a task links the tasks a new section names as Related, with a line in both threads', async () => {

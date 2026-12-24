@@ -137,7 +137,7 @@ test('a task filed to block a ready card keeps it ready, and its blocker landing
   asHome(t);
   notes();
   items({ phase: 'ready', ready_at: new Date().toISOString() }, { lane: 'done' });
-  const r = await onOrch('item', 'add', 'w/C1', '--title', 'feat: blocker', '--phase', 'grilling', '--notes', 'Do it first.', '--relate', 'A1', '--blocks', 'A1');
+  const r = await onOrch('item', 'add', 'w/C1', '--title', 'feat: blocker', '--phase', 'grilling', '--notes', 'Do it first.', '--parent', 'A1', '--blocks', 'A1');
   assert.equal(r.code, 0, r.err);
   assert.deepEqual([itemOf().phase, itemOf().deps], ['ready', ['C1']]);
   assert.deepEqual(await pullableOn(), []);

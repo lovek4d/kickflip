@@ -15,7 +15,7 @@ const setState = (fields, id = 'A1') => {
 test('only the board stages a card: item set and item add refuse --phase staging', async () => {
   const refused = '--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split of a staged task; pass ready, discussing, grilling, prototyping or reading\n';
   assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'staging'), { code: 1, out: '', err: refused });
-  assert.deepEqual(await board('item', 'add', 'w/B1', '--site', 'orch', '--relate', 'w/A1', '--title', 'B', '--phase', 'staging'), { code: 1, out: '', err: refused });
+  assert.deepEqual(await board('item', 'add', 'w/B1', '--site', 'orch', '--parent', 'w/A1', '--title', 'B', '--phase', 'staging'), { code: 1, out: '', err: refused });
   assert.equal(item().phase, 'ready', 'left as it was');
   assert.equal(item('B1'), undefined);
 });
@@ -72,10 +72,10 @@ test('staging to ready refuses a --text the readied line can\'t hold whole, nami
 test('item add files a card discussing, grilling or prototyping, never ready, with --from-ask too', async () => {
   addEvents({ id: 'ed', ts: '2026-11-06T10:01:00Z', kind: 'ask', data: { text: 'Rethink the footer' } });
   const refused = "item add files a task discussing, grilling, prototyping or reading; a task goes ready only from staging, which the board sets on the owner's Start or Reply\n";
-  assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--relate', 'w/A1', '--title', 'fix: quick', '--phase', 'ready', '--size', 'small'), { code: 1, out: '', err: refused });
+  assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--parent', 'w/A1', '--title', 'fix: quick', '--phase', 'ready', '--size', 'small'), { code: 1, out: '', err: refused });
   assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--title', 'fix: q1', '--from-ask', 'ed', '--text', 'Filed.', '--phase', 'ready', '--size', 'small', '--notes', 'Fit it.'), { code: 1, out: '', err: refused });
   assert.equal(item('Q1'), undefined);
-  assert.equal((await board('item', 'add', 'w/Q1', '--site', 'orch', '--relate', 'w/A1', '--title', 'fix: quick', '--phase', 'grilling')).code, 0);
+  assert.equal((await board('item', 'add', 'w/Q1', '--site', 'orch', '--parent', 'w/A1', '--title', 'fix: quick', '--phase', 'grilling')).code, 0);
   const discuss = await board('item', 'add', 'w/D1', '--site', 'orch', '--title', 'feat: d1', '--from-ask', 'ed', '--text', 'Filed.', '--phase', 'grilling');
   assert.equal(discuss.code, 0, discuss.err);
   assert.deepEqual([item('D1').phase, item('D1').from_ask], ['grilling', 'ed']);

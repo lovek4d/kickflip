@@ -2306,7 +2306,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
 const TRIAGE_STEPS = (key) => 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
   + 'where the owner\'s earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself; '
   + `read Todo against itself and against merged work: link related tasks to each other, merge a clear duplicate into the newer, and ask one question per doubt on item:${key}, all in one question add`;
-const DESCRIPTION_STEP = 'the board\'s description is due: board.mjs description checked when it still says what the board is for, else item add "chore(board): update /<route>\'s description" with one question, Keep current or Use this (your text, 240 characters at most)';
+const DESCRIPTION_STEP = 'the board\'s description is due: board.mjs description checked when it says what the board is for, else item add "chore(board): update /<route>\'s description" --parent that task, with one question, Keep current or Use this (your text, ≤240)';
 export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: event.data.date, title: `Overnight triage ${event.data.date}`, kind: 'triage', since: event.ts, picked,
   next: `Run the overnight triage on ${event.data.task}: ${[event.data.cards?.length && TRIAGE_STEPS(event.data.task), event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply: board.mjs reply ${event.id}` });
 

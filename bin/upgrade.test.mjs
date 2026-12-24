@@ -71,7 +71,7 @@ test("a board the last npm release made reads the same under this checkout's ser
   fs.writeFileSync(path.join(siteDir, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'T-0', title: 'chore(demo): seed', state: 'done' }] }));
 
   const before = await serve(release);
-  boardCli(release, 'item', 'add', 'hub/T-1', '--title', 'feat(demo): first task', '--notes', 'Notes.', '--phase', 'discussing', '--text', 'Hello there', '--relate', 'hub/T-0');
+  boardCli(release, 'item', 'add', 'hub/T-1', '--title', 'feat(demo): first task', '--notes', 'Notes.', '--phase', 'discussing', '--text', 'Hello there', '--parent', 'hub/T-0');
   boardCli(release, 'thread', 'hub/T-1', '--text', 'A line');
   boardCli(release, 'rules', 'add', '--text', 'Keep it small.');
   const released = readings(release);

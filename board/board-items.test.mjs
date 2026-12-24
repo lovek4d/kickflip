@@ -17,22 +17,22 @@ test('item add records creation on a card placed in Todo, and refuses a taken id
     assert.equal(lane_at, created);
     return rest;
   };
-  const summed = await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: two', '--notes', 'Why', '--summary', 'Asked why.');
+  const summed = await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: two', '--notes', 'Why', '--summary', 'Asked why.');
   assert.equal(summed.code, 2);
   assert.match(summed.err, /item add does not take --summary/);
-  assert.equal((await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: two', '--notes', 'Why')).code, 0);
-  assert.deepEqual(withoutCreated(read(at('waves', 'w', 'wave.json')).items.at(-1)), { id: 'B2', title: 'feat: two', type: 'feat', lane: 'todo', related: ['w/A1'], phase: 'grilling', plan: 'b2-notes.md' });
-  assert.equal((await board('item', 'add', 'w/C3', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: three', '--blocked-by', 'A1,B2')).code, 0);
-  assert.deepEqual(withoutCreated(read(at('waves', 'w', 'wave.json')).items.at(-1)), { id: 'C3', title: 'feat: three', type: 'feat', lane: 'todo', deps: ['A1', 'B2'], related: ['w/A1'], phase: 'grilling', plan: 'c3-notes.md' });
-  const taken = await board('item', 'add', 'w/A1', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: again');
+  assert.equal((await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: two', '--notes', 'Why')).code, 0);
+  assert.deepEqual(withoutCreated(read(at('waves', 'w', 'wave.json')).items.at(-1)), { id: 'B2', title: 'feat: two', type: 'feat', lane: 'todo', parent: 'w/A1', phase: 'grilling', plan: 'b2-notes.md' });
+  assert.equal((await board('item', 'add', 'w/C3', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: three', '--blocked-by', 'A1,B2')).code, 0);
+  assert.deepEqual(withoutCreated(read(at('waves', 'w', 'wave.json')).items.at(-1)), { id: 'C3', title: 'feat: three', type: 'feat', lane: 'todo', deps: ['A1', 'B2'], parent: 'w/A1',phase: 'grilling', plan: 'c3-notes.md' });
+  const taken = await board('item', 'add', 'w/A1', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: again');
   assert.equal(taken.code, 1);
   assert.match(taken.err, /already has an item "A1"/);
-  const dep = await board('item', 'add', 'w/D4', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: four', '--blocked-by', 'Z9');
+  const dep = await board('item', 'add', 'w/D4', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: four', '--blocked-by', 'Z9');
   assert.equal(dep.code, 1);
   assert.match(dep.err, /no item "Z9"/);
   assert.equal(read(at('waves', 'w', 'wave.json')).items.length, 4);
-  assert.equal((await board('item', 'add', 'audit/E5', '--phase', 'grilling', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: five')).code, 0);
-  assert.deepEqual(withoutCreated(read(site('audit', 'data', 'items.json')).items.at(-1)), { id: 'E5', title: 'feat: five', type: 'feat', lane: 'todo', related: ['audit/A1'], phase: 'grilling', plan: 'e5-notes.md' });
+  assert.equal((await board('item', 'add', 'audit/E5', '--phase', 'grilling', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: five')).code, 0);
+  assert.deepEqual(withoutCreated(read(site('audit', 'data', 'items.json')).items.at(-1)), { id: 'E5', title: 'feat: five', type: 'feat', lane: 'todo', parent: 'audit/A1', phase: 'grilling', plan: 'e5-notes.md' });
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].created, undefined);
 });
 
@@ -208,25 +208,25 @@ const filedAfterOne = (title, triage) => `# ${title}\n\n## Original task\nFrom w
 
 test("item add makes the card's own read-only <id>-notes.md, from --notes-from or --notes, and --notes-file and --plan are gone", async () => {
   write(path.join(home, 'draft.md'), '# Two\n\nWhy it matters.\n');
-  assert.equal((await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: two', '--notes-from', path.join(home, 'draft.md'))).code, 0);
+  assert.equal((await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: two', '--notes-from', path.join(home, 'draft.md'))).code, 0);
   const two = read(at('waves', 'w', 'wave.json')).items.at(-1);
   assert.deepEqual([two.plan, two.notes], ['b2-notes.md', undefined]);
   assert.equal(fs.readFileSync(notesOf('B2'), 'utf8'), filedAfterOne('feat: two', 'Why it matters.'));
   assert.ok(readOnly(notesOf('B2')));
   assert.throws(() => fs.appendFileSync(notesOf('B2'), 'more'), { code: 'EACCES' });
   assert.throws(() => fs.writeFileSync(notesOf('B2'), 'over'), { code: 'EACCES' });
-  assert.equal((await board('item', 'add', 'w/C3', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: three', '--notes', 'Short note')).code, 0);
+  assert.equal((await board('item', 'add', 'w/C3', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: three', '--notes', 'Short note')).code, 0);
   assert.equal(fs.readFileSync(notesOf('C3'), 'utf8'), filedAfterOne('feat: three', 'Short note'));
   // docs/adr/2026-11-16-0200-item-add-refuses-a-task-with-no-notes.md
-  const bare = run('board.mjs', ['--site', 'orch', 'item', 'add', 'w/D4', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'feat: four']);
+  const bare = run('board.mjs', ['--site', 'orch', 'item', 'add', 'w/D4', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: four']);
   assert.equal(bare.code, 1);
   assert.match(bare.err, /item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>/);
   assert.equal(read(at('waves', 'w', 'wave.json')).items.some((it) => it.id === 'D4'), false);
-  const blank = run('board.mjs', ['--site', 'orch', 'item', 'add', 'w/D4', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'feat: four', '--blocked', '--notes', '  ']);
+  const blank = run('board.mjs', ['--site', 'orch', 'item', 'add', 'w/D4', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: four', '--blocked', '--notes', '  ']);
   assert.equal(blank.code, 1);
-  assert.equal((await board('item', 'add', 'w/E5', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: five', '--notes', 'x', '--notes-from', path.join(home, 'draft.md'))).code, 2);
+  assert.equal((await board('item', 'add', 'w/E5', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: five', '--notes', 'x', '--notes-from', path.join(home, 'draft.md'))).code, 2);
   for (const flag of ['--notes-file', '--plan']) {
-    const added = await board('item', 'add', 'w/E5', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: five', flag, 'draft.md');
+    const added = await board('item', 'add', 'w/E5', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: five', flag, 'draft.md');
     assert.equal(added.code, 2);
     assert.match(added.err, new RegExp(`${flag} is gone: the board names a task's notes file.*item add --notes-from <draft.md>`));
     const set = await board('item', 'set', 'w/A1', '--site', 'orch', flag, 'draft.md');
@@ -278,14 +278,14 @@ test('item notes --file - and item add --notes-from - read the draft from stdin'
   const notes = run('board.mjs', ['item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Piped', '--file', '-'], 'From stdin.\n');
   assert.equal(notes.code, 0, notes.err);
   assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), '# feat: one\n\n## Piped\nFrom stdin.\n');
-  const added = run('board.mjs', ['item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: two', '--notes-from', '-'], '# Two\n\nPiped seed.\n');
+  const added = run('board.mjs', ['item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: two', '--notes-from', '-'], '# Two\n\nPiped seed.\n');
   assert.equal(added.code, 0, added.err);
   assert.equal(fs.readFileSync(notesOf('B2'), 'utf8'), filedAfterOne('feat: two', 'Piped seed.'));
   assert.match(run('board.mjs', ['item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'H', '--file', '-'], '\n \n').err, /- is empty/);
 });
 
 test("a draft that is any card's notes file, live, done or archived, is refused naming the card, and --from folds another card's notes but never its own", async () => {
-  assert.equal((await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: two', '--notes', 'Why two.')).code, 0);
+  assert.equal((await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: two', '--notes', 'Why two.')).code, 0);
   const taken = await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'H', '--file', notesOf('B2'));
   assert.equal(taken.code, 1);
   assert.match(taken.err, /is the notes file of B2 "feat: two".*item notes w\/A1 --from w\/B2/);
@@ -297,7 +297,7 @@ test("a draft that is any card's notes file, live, done or archived, is refused 
   for (const draft of [at('waves', 'w', 'z9-old.md'), path.join(home, 'link.md')]) {
     const archived = await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'H', '--file', draft);
     assert.match(archived.err, /is the notes file of Z9 "Gone"/);
-    assert.match((await board('item', 'add', 'w/C3', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: three', '--notes-from', draft)).err, /is the notes file of Z9 "Gone"/);
+    assert.match((await board('item', 'add', 'w/C3', '--phase', 'grilling', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: three', '--notes-from', draft)).err, /is the notes file of Z9 "Gone"/);
   }
   assert.equal(read(at('waves', 'w', 'wave.json')).items.length, 3);
 
@@ -409,7 +409,7 @@ test('item set --install records a device build with when it was built, takes on
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
 test('item set sets or clears a Parent and replaces Related to on both sides; item add --ask --parent refuses a missing Parent', async () => {
   const item = (id) => read(site('audit', 'data', 'items.json')).items.find((i) => i.id === id);
-  assert.equal((await board('item', 'add', 'audit/ENG-7', '--phase', 'grilling', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: tidy')).code, 0);
+  assert.equal((await board('item', 'add', 'audit/ENG-7', '--phase', 'grilling', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: tidy')).code, 0);
   const added = await board('item', 'set', 'audit/ENG-7', '--site', 'audit', '--parent', 'A1');
   assert.deepEqual([added.code, added.err], [0, '']);
   assert.deepEqual([item('ENG-7').parent, item('ENG-7').lane], ['audit/A1', 'todo']);
@@ -440,7 +440,7 @@ test('item set sets or clears a Parent and replaces Related to on both sides; it
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md
 test('item set --relate adds links and --unrelate removes them on both sides, keeping the rest; neither goes with --related', async () => {
   const item = (id) => read(site('audit', 'data', 'items.json')).items.find((i) => i.id === id);
-  for (const id of ['R1', 'R2', 'R3']) assert.equal((await board('item', 'add', `audit/${id}`, '--site', 'audit', '--relate', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'grilling')).code, 0);
+  for (const id of ['R1', 'R2', 'R3']) assert.equal((await board('item', 'add', `audit/${id}`, '--site', 'audit', '--parent', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'grilling')).code, 0);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--related', 'R1')).code, 0);
   const added = await board('item', 'set', 'audit/A1', '--site', 'audit', '--relate', 'R2,audit/R1');
   assert.deepEqual([added.code, added.out], [0, 'A1: related to R2, audit/R1 added\n']);
@@ -467,22 +467,22 @@ test("item add on a board refuses a card with no --phase, naming grilling and pr
   const item = (id) => read(site('audit', 'data', 'items.json')).items.find((i) => i.id === id);
   const events = () => eventLog(site('audit')).filter((e) => e.kind === 'card-added');
   const before = events().length;
-  const stateless = await board('item', 'add', 'audit/F1', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: follow it up');
+  const stateless = await board('item', 'add', 'audit/F1', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: follow it up');
   assert.deepEqual([stateless.code, stateless.err, item('F1')], [1, 'item add files a task on a board: pass --phase discussing, grilling, prototyping or reading, or --blocked to file it for later\n', undefined]);
-  const filed = await board('item', 'add', 'audit/F1', '--site', 'audit', '--title', 'feat: follow it up', '--phase', 'grilling', '--relate', 'A1');
+  const filed = await board('item', 'add', 'audit/F1', '--site', 'audit', '--title', 'feat: follow it up', '--phase', 'grilling', '--parent', 'A1');
   assert.deepEqual([filed.code, filed.err], [0, '']);
-  assert.deepEqual([item('F1').phase, 'unfiled' in item('F1'), item('F1').related], ['grilling', false, ['audit/A1']]);
+  assert.deepEqual([item('F1').phase, 'unfiled' in item('F1'), item('F1').parent], ['grilling', false, 'audit/A1']);
   assert.deepEqual([item('F1').briefs?.map((b) => b.kind)], [['grill']], 'filed grilling, it owes the orchestrator its grill brief');
-  const held = await board('item', 'add', 'audit/F2', '--site', 'audit', '--title', 'feat: filed', '--phase', 'prototyping', '--relate', 'A1,F1', '--blocked');
-  assert.deepEqual([held.code, held.err, item('F2').phase, item('F2').held, item('F2').related], [0, '', 'prototyping', true, ['audit/A1', 'audit/F1']]);
+  const held = await board('item', 'add', 'audit/F2', '--site', 'audit', '--title', 'feat: filed', '--phase', 'prototyping', '--parent', 'A1', '--relate', 'F1', '--blocked');
+  assert.deepEqual([held.code, held.err, item('F2').phase, item('F2').held, item('F2').related], [0, '', 'prototyping', true, ['audit/F1']]);
   assert.equal(events().length, before, 'a task filed with its state wakes nobody');
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md: so does one added with no phase, held or not.
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map((m) => m.line).filter(Boolean);
-  const later = await board('item', 'add', 'audit/F4', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: later', '--blocked');
+  const later = await board('item', 'add', 'audit/F4', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: later', '--blocked');
   assert.deepEqual([later.code, later.err, item('F4').phase, item('F4').held, item('F4').filed_held, thread('F4')], [0, '', 'backlog', true, undefined, []]);
   assert.equal((await board('item', 'set', 'audit/F4', '--site', 'audit', '--phase', 'grilling')).code, 0);
   assert.deepEqual([item('F4').phase, item('F4').briefs?.map((b) => b.kind)], ['grilling', ['grill']]);
-  const bad = await board('item', 'add', 'audit/F3', '--site', 'audit', '--relate', 'audit/A1', '--title', 'feat: x', '--phase', 'done');
+  const bad = await board('item', 'add', 'audit/F3', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: x', '--phase', 'done');
   assert.deepEqual([bad.code, /^--phase takes ready, discussing, grilling, prototyping or reading/.test(bad.err), item('F3')], [1, true, undefined]);
 });
 
@@ -498,7 +498,7 @@ test('--parent works when an ancestor of the new Parent no longer exists', async
 });
 
 test("closing a card resolves its answered questions, refuses while one has no answer, changing nothing, and force closes it anyway", async () => {
-  await board('item', 'add', 'w/A2', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'feat: two', '--site', 'orch');
+  await board('item', 'add', 'w/A2', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: two', '--site', 'orch');
   const on = (key) => ({ topic: `item:${key}` });
   write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'site', title: 'Site' }], items: [
     question('q1', on('w/A1')),
@@ -714,7 +714,7 @@ test('--blocked-until takes a time, read as local time without an offset and sto
   assert.equal(item().blocked_until, undefined);
   const gone = await board('item', 'set', 'd/A1', '--pick-up-at', local, '--site', 'orch');
   assert.equal(gone.code, 2, gone.err);
-  assert.equal((await board('item', 'add', 'd/A2', '--relate', 'w/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'Later.', '--notes', 'x', '--blocked-until', local, '--site', 'orch')).code, 0);
+  assert.equal((await board('item', 'add', 'd/A2', '--parent', 'w/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'Later.', '--notes', 'x', '--blocked-until', local, '--site', 'orch')).code, 0);
   assert.deepEqual([item('A2').blocked_until, item('A2').held], [nine, undefined]);
 });
 
@@ -867,7 +867,7 @@ test('ask move drops the card an ask became when it has not started, and refuses
   write(at('kickflip', 'manifest.json'), manifest);
   addEvents({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'ask', data: { text: 'Filed first' } }, { id: 'e3', ts: '2026-10-23T11:00:00Z', kind: 'ask', data: { text: 'Started' } });
   await board('item', 'set', 'w/A1', '--from-ask', 'e2', '--phase', 'grilling', '--site', 'orch', '--text', 'Filed.');
-  await board('item', 'add', 'w/A2', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'feat: two', '--site', 'orch');
+  await board('item', 'add', 'w/A2', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: two', '--site', 'orch');
   await board('item', 'set', 'w/A2', '--from-ask', 'e3', '--phase', 'grilling', '--site', 'orch', '--text', 'Building it.');
   readied('w/A2');
   launched('orch', 'w/A2');
