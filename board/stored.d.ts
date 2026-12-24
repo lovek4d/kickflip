@@ -510,6 +510,8 @@ export interface RunRecord {
   eta?: string;
   session?: { id?: string; pid?: number; log?: string; at?: string };
   worktree?: { path: string; branch: string; repo: string };
+  /** when the orchestrator was last woken for a look at it (run-looks.mjs) */
+  looked_at?: string;
   brief?: Record<string, unknown>;
   calls?: RunCall[];
   verified?: { at: string; note?: string; title?: string };

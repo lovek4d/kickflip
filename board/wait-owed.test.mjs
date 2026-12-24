@@ -10,8 +10,9 @@ const base = Date.parse('2026-12-24T10:00:00.000Z');
 const at = (min) => new Date(base + min * 60000);
 const iso = (min) => at(min).toISOString();
 
-// Kinds no card's own facts open: intake, a due step's and the host line's, whose makers say whose they are, and events'.
-const OFF_CARD = ['intake', 'launch', 'passed-over', 'summary', 'tests', 'turn', 'triage', 'pr-review', 'review-failed', 'slack-question'];
+// Kinds no card's own facts open: intake, a due step's, a look's and the host line's, whose makers say whose they are, and
+// events'.
+const OFF_CARD = ['intake', 'launch', 'look','passed-over', 'summary', 'tests', 'turn', 'triage', 'pr-review', 'review-failed', 'slack-question'];
 const CARD = Object.keys(WAIT_KINDS).filter((kind) => !OFF_CARD.includes(kind));
 // Someone waits on the orchestrator's answer to these, so nothing on the card takes them off it.
 const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'pr-comment'];

@@ -596,7 +596,8 @@ test('a card that comes to wait on the orchestrator wakes the session, again eve
   const handedAt = iso(clock.at - 5 * 60000);
   const itemsFile = path.join(dataDir, 'items.json');
   fs.writeFileSync(itemsFile, JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'A2', title: 'Two', phase: 'discussing' }] }));
-  const build = { kind: 'claude', started: iso(clock.at - 60 * 60000), calls: [{ at: handedAt, text: 'Kept the old name' }] };
+  // Under the 30 minutes a look at it opens after (run-looks.mjs).
+  const build = { kind: 'claude', started: iso(clock.at - 20 * 60000), calls: [{ at: handedAt, text: 'Kept the old name' }] };
   const buildFile = path.join(dataDir, 'agents', 'A1.json');
   fs.writeFileSync(buildFile, JSON.stringify(build));
   const threadFile = path.join(dataDir, 'threads', 't__A1.jsonl');

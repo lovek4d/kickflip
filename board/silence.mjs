@@ -42,11 +42,14 @@ export function quietBeside(agents, lines, now, { sessions, inLine }) {
 }
 
 const QUIET = `no activity for ${REMIND_AFTER / 60000} minutes`;
+// How the orchestrator ends run {kind, pid} on card key, a planner's or a helper's, which builder stop alone doesn't.
+/** @param {string} key @param {{kind: string, pid?: number | null}} run */
+export const endRun = (key, { kind, pid }) => (kind === 'skill' ? `builder stop ${key} --skill` : pid ? `end its process (${pid}), and the board closes its run` : 'close its run');
 // A quiet planner's stale wait: run {kind, pid, silentSince, gone} on card key.
 /** @param {string} key @param {{kind: string, pid?: number | null, silentSince: string, gone: boolean}} run */
 export function plannerStale(key, { kind, pid, silentSince, gone }) {
   const word = `${kindNow(kind)} agent`;
-  const end = kind === 'skill' ? `builder stop ${key} --skill` : pid ? `end its process (${pid}), and the board closes its run` : 'close its run';
+  const end = endRun(key, { kind, pid });
   return { kind: 'stale', since: silentSince, next: gone
     ? `Its ${word}'s process is gone: read its log, then ${kind === 'skill' ? 'tell the owner in the thread' : 'brief it again'} once the board has closed its run`
     : `Its ${word} shows ${QUIET}: read its log first, and leave it when it still works; when it is stuck, ${end}` };

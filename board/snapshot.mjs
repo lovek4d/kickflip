@@ -257,6 +257,15 @@ async function offBoardRefs(site, { files, threads, tickets }, events, owner) {
 // Every string a stored value holds, however deep.
 const textsOf = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsOf) : []);
 
+// The cards of board site whose agent waits on something the board runs (silence.mjs, run-looks.mjs): a command in the
+// host's line, or the card's land or hand-back, which may hold no place there. alive is runs.mjs alive's answer.
+// → {<key>: true}
+export async function keptInLine(site, alive) {
+  const inLine = cardsInLine(site);
+  for (const key of Object.keys(alive)) if (alive[key] === true && runningFinish(await cardName(site, key))) inLine[key] = true;
+  return inLine;
+}
+
 // Reads every source buildBoard needs for board site: item files and their builder records, PR state from the hub's
 // GitHub check (prViewOf), item threads, page events with Claude's replies, owner questions and legacy review-link
 // fallbacks; outside is outsideData's. home is the HOME whose run logs it reads.
@@ -300,10 +309,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   // alive and landers: each run's process and each verification's lander (runs.mjs).
   const alive = await runAlive(here);
   const landers = await readLanders(here);
-  // inLine {<key>: true}: the cards whose quiet agent waits on something the board runs (silence.mjs): a command in the
-  // host's line, or the card's land or hand-back, which may hold no place there.
-  const inLine = cardsInLine(here);
-  for (const key of Object.keys(alive)) if (alive[key] === true && runningFinish(await cardName(here, key))) inLine[key] = true;
+  const inLine = await keptInLine(here, alive);
   // landSkips {<key>: skip}: what landable.mjs skips each card whose land waits for, so its land step reads what
   // runs.mjs tick will do. landSessions {<key>: true}: the lands an agent takes, which a hold keeps.
   const lands = await landable(here);

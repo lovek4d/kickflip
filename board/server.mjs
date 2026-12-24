@@ -53,7 +53,7 @@
 //                                (../hub/boards.mjs linksOf), null when the manifest has no board here; setup:
 //                                {events, github} while the join handshake's checklist shows, else null
 //                                orchestratorWaits: data/orchestrator-waits.json's waits in its order, each {key, ref,
-//                                title, kind, since, step, tone…}, for the board menu's Waits (waitsShown)
+//                                title, kind, since, step, tone…}, for the board menu's Waits (shownWaits)
 //                                onHost: whether this request's browser runs on the hub's machine (on-host.mjs fromHost),
 //                                beside the board, so it moves no change number;
 //                                a work card's worktree is its builder's worktree path while that folder exists, else null.
@@ -353,6 +353,8 @@ import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
+import { lookWaits, saveLooks } from './run-looks.mjs';
+import { shownWaits } from './wait-order.mjs';
 import { overnightTriage } from './overnight-triage.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
@@ -687,14 +689,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // The Orchestrator panel's join command (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
     const join = self ? joinOf(self) : null;
     return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(here, links),
-      holdChoices: HOLD_CHOICES, orchestratorWaits: await waitsShown() };
+      holdChoices: HOLD_CHOICES, orchestratorWaits: shownWaits(await readJSON(path.join(data, 'orchestrator-waits.json'), null)) };
   }
-  // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
-  // What waits on the orchestrator as the board menu's Waits counts and lists it: data/orchestrator-waits.json's waits in its
-  // order, leaving out the wake bookkeeping that moves while the wait stays.
-  const waitsShown = async () => ((await readJSON(path.join(data, 'orchestrator-waits.json'), null))?.waits || [])
-    .map(({ picked, next, bumped, ...shown }) => shown);
-
   // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md
   // The board a page reads, from /api/board or an events POST's answer: board(), leaving out the resolved questions
   // (GET /api/questions answers a topic's), with its Done cards slim and how many older ones wait in the archive
@@ -1576,7 +1572,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // order, the launches the board is due to make (board-steps.mjs), an unanswered triage, the events no task holds
   // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. Once the
   // file is written, a check appends at most one orchestrator-waits {opened, again} and waits-history {opened,
-  // cleared}. No build reads the file or log, so a change signals only pages (waitsShown).
+  // cleared}. No build reads the file or log, so a change signals only pages (shownWaits).
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
     const file = path.join(data, 'orchestrator-waits.json');
@@ -1596,7 +1592,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const ordered = orchestratorWaits(built, { pastLimit: lineWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
-    const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, pickedUpAt({}, delivered, triage))] : []), ...unhandled.filter((w) => !w.from), ...questions];
+    const looks = await lookWaits(here, built, previous, { now });
+    const current = [...cardWaits, ...looks, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, pickedUpAt({}, delivered, triage))] : []), ...unhandled.filter((w) => !w.from), ...questions];
     const turn = sessionTurn(boardAt(here));
     const step = waitsStep(previous, current, now(), turn);
     if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous)) {
@@ -1606,6 +1603,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
     if (step.waking.length || step.again.length) await appendEvent('orchestrator-waits', { opened: step.waking, again: step.again });
     if (step.quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: step.quiet, cleared: step.cleared });
+    await saveLooks(here, step.waits);
   }
 
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md

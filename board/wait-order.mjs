@@ -30,3 +30,9 @@ export function orchestratorWaits(built, { pastLimit = [], outside = [] } = {}) 
   return [...ahead(messages('board')), ...ahead(messages('outside')), ...pastLimit, ...ahead(rest)]
     .map(({ lane, from, ...w }) => w);
 }
+
+// docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
+// The waits of the stored list (data/orchestrator-waits.json) as the board menu's Waits counts and lists them, in its
+// order, without the hidden ones (run-looks.mjs) and the wake bookkeeping that moves while a wait stays.
+/** @param {{waits?: any[]} | null} stored */
+export const shownWaits = (stored) => (stored?.waits || []).filter((w) => !w.hidden).map(({ picked, next, bumped, ...shown }) => shown);
