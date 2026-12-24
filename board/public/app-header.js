@@ -147,16 +147,40 @@ BoardView.part((B) => {
   B.atUnmount(() => { barSize.disconnect(); rootStyle.removeProperty('--bar-h'); });
   // Restart board from the menu asks the hub (POST /_hub/restart-board), not the board, so it works while the board's own
   // server is stuck or down; the page waits out the restart as it does any (ui.js fetchJSON).
+  // What goes under the card's line: the list of what a restart stops (hub/restart-stops.mjs), or the one sentence in
+  // its place. A hub slow to answer still leaves the card to open.
+  async function restartStops() {
+    const unread = '<p class="confirm-note">Couldn’t check what’s running.</p>';
+    const stop = new AbortController();
+    const late = setTimeout(() => stop.abort(), 3000);
+    try {
+      const r = await fetch(`/_hub/restart-board/${B.route}`, { headers: { accept: 'application/json' }, signal: stop.signal });
+      if (!r.ok) return unread;
+      const { busy, task, helpers } = await r.json();
+      const entries = [
+        ...(busy ? [task ? `Orchestrator, on ${globalThis.BoardUI.taskLink(task.key, task.ref, task.lane)} ${globalThis.BoardUI.linkText(task.title, B.links(task.key))}` : 'Orchestrator'] : []),
+        ...helpers.map((h) => `Helper: ${globalThis.BoardUI.linkText(h, B.links(task?.key))}`),
+      ];
+      if (!entries.length) return '<p class="confirm-note">Nothing else is running.</p>';
+      return `<p class="confirm-list-head" id="confirmListHead">This will stop:</p><ul class="confirm-list" aria-labelledby="confirmListHead">${entries.map((e) => `<li>${e}</li>`).join('')}</ul>`;
+    } catch { return unread; } finally { clearTimeout(late); }
+  }
+  let askingRestart = false;
   async function restartBoard() {
     const { title } = B.restart();
-    if (restarting || !(await B.confirm(`This stops ${title}’s session mid-task, along with any agent it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart ${title}?`))) return;
+    if (restarting || askingRestart) return;
+    askingRestart = true;
+    const after = await restartStops();
+    const yes = B.alive() && await B.confirm('Builds keep running.', { title: 'Restart Orchestrator?', after, ok: 'Restart' });
+    askingRestart = false;
+    if (!yes) return;
     restarting = true;
     renderJoin();
     let said;
     try {
       const r = await fetch('/_hub/restart-board', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ route: B.route }) });
       const out = await r.json().catch(() => null);
-      said = r.ok && out ? `${out.title} is back up, and its session is listening.` : out?.error || `Could not restart ${title}. Is the host awake?`;
+      said = r.ok && out ? `${out.title} is back.` : out?.error || `Could not restart ${title}. Is the host awake?`;
     } catch { said = `Could not restart ${title}. Is the host awake?`; }
     restarting = false;
     if (!B.alive()) return;

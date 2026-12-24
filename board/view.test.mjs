@@ -4136,7 +4136,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   const confirms = [];
   const confirmLabels = [];
   const answers = { confirm };
-  page.win.BoardDialogs.confirm = async (text, labels) => { confirms.push(text); confirmLabels.push(labels?.ok ? { ok: labels.ok, cancel: labels.cancel } : undefined); return answers.confirm; };
+  const confirmCards = [];
+  page.win.BoardDialogs.confirm = async (text, labels) => { confirms.push(text); confirmLabels.push(labels?.ok ? { ok: labels.ok, cancel: labels.cancel } : undefined); confirmCards.push(labels); return answers.confirm; };
   const notices = [];
   page.win.BoardDialogs.notice = async (text) => { notices.push(text); };
   if (realDialogs) vm.runInContext(fs.readFileSync(new URL('./public/dialogs.js', import.meta.url), 'utf8'), page.win);
@@ -4153,6 +4154,7 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     const u = new URL(url, 'https://mac.ts.net/');
     if (opts.method === 'POST' && u.pathname.endsWith('/api/drafts')) { posts.push([u.pathname, JSON.parse(opts.body)]); const at = `2026-11-13T12:00:00.${String(++draftSaves).padStart(3, '0')}Z`; return { ok: true, status: 200, json: async () => ({ at }) }; }
     if (opts.method === 'POST' && u.pathname === '/_hub/restart-board') { posts.push([u.pathname, JSON.parse(opts.body)]); return restart.answer(); }
+    if (u.pathname === '/_hub/restart-board/board-a') return restart.stops ? restart.stops() : { ok: true, status: 200, json: async () => ({ busy: false, task: null, helpers: [] }) };
     if (opts.method === 'POST') { posts.push([u.pathname, JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
     gets.push(u.pathname);
     // A board with a version answers 304 to a request naming it, as board/server.mjs does.
@@ -4190,7 +4192,7 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   if (filter) view.B.state.boardFilter = filter;
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
   const change = async (next) => { Object.assign(server, next); signalled(); await settle(); };
-  return { page, root, view, settle, change, sent, confirms, confirmLabels, answers, notices, posts, gets, downloads, patched, server, storage, doc: page.win.document };
+  return { page, root, view, settle, change, sent, confirms, confirmLabels, confirmCards, answers, notices, posts, gets, downloads, patched, server, storage, doc: page.win.document };
 }
 // The work card an ask became (from_ask; docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md).
 const askCard = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [] });
@@ -10604,7 +10606,8 @@ test("the board menu's Restart sits above Settings, confirms, posts the board's 
   assert.match($('#boardMenu').textContent, /Join in terminal[\s\S]*Restart[\s\S]*Settings/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
   await b.settle();
-  assert.deepEqual(b.confirms, ['This stops Shop <A>’s session mid-task, along with any agent it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart Shop <A>?']);
+  assert.deepEqual(b.confirms, ['Builds keep running.']);
+  assert.deepEqual([b.confirmCards[0].title, b.confirmCards[0].ok, b.confirmCards[0].after], ['Restart Orchestrator?', 'Restart', '<p class="confirm-note">Nothing else is running.</p>']);
   assert.deepEqual(b.posts, [], 'cancel posts nothing');
   b.answers.confirm = true;
   openMenu();
@@ -10618,7 +10621,7 @@ test("the board menu's Restart sits above Settings, confirms, posts the board's 
   assert.equal(b.posts.length, 1, 'a second tap while it runs posts nothing');
   release({ ok: true, json: async () => ({ route: 'board-a', title: 'Shop <A>', session: 'abc' }) });
   await b.settle();
-  assert.equal(b.root.querySelector('.toast').textContent, 'Shop <A> is back up, and its session is listening.');
+  assert.equal(b.root.querySelector('.toast').textContent, 'Shop <A> is back.');
   openMenu();
   assert.equal($('[data-restart-board]').textContent, 'Restart');
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
@@ -10627,6 +10630,29 @@ test("the board menu's Restart sits above Settings, confirms, posts the board's 
   await b.settle();
   assert.equal(b.root.querySelectorAll('.toast').at(-1).textContent, 'session 1234 did not stop');
   b.view.unmount();
+});
+
+// [The restart card lists what a restart stops](../docs/adr/2026-12-24-0400-the-restart-card-lists-what-a-restart-stops.md)
+test("the restart card lists the task the orchestrator is on and each running helper, or says it couldn't check", async () => {
+  const listed = async (stops) => {
+    const b = boardOnDom({ board: boardOf([workCard('A1', { file: 'w' })]), threads: {}, restart: { now: { title: 'Shop' }, stops } });
+    await b.settle();
+    b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
+    b.page.fire(b.root.querySelector('#boardMenu'), 'click', { target: b.root.querySelector('[data-restart-board]') });
+    await b.settle();
+    b.view.unmount();
+    return b.confirmCards.map((c) => c.after);
+  };
+  const answer = (body, ok = true) => () => ({ ok, status: ok ? 200 : 503, json: async () => body });
+  const [card] = await listed(answer({ busy: true, task: { key: 'work/A1', ref: 'A1', lane: 'progress', title: 'Sell <socks>' }, helpers: ['Read <logs>', 'Triage'] }));
+  const [naming] = await listed(answer({ busy: true, task: { key: 'w/A1', ref: 'A1', lane: 'todo', title: 'Sell socks' }, helpers: ['Check A1'] }));
+  assert.match(naming, /<li>Helper: Check <a href="#selectedCard=w%2FA1">A1<span/, 'a task a helper names is its link');
+  assert.match(card, /^<p class="confirm-list-head" id="confirmListHead">This will stop:<\/p><ul class="confirm-list" aria-labelledby="confirmListHead">/);
+  assert.match(card, /<li>Orchestrator, on <a href="#selectedCard=work%2FA1">A1<[^]*?<\/a> Sell &lt;socks&gt;<\/li><li>Helper: Read &lt;logs&gt;<\/li><li>Helper: Triage<\/li><\/ul>$/);
+  assert.match((await listed(answer({ busy: true, task: null, helpers: [] })))[0], /<li>Orchestrator<\/li><\/ul>$/);
+  const unread = ['<p class="confirm-note">Couldn’t check what’s running.</p>'];
+  assert.deepEqual(await listed(answer({ error: 'ps gave no answer' }, false)), unread);
+  assert.deepEqual(await listed(() => Promise.reject(new Error('offline'))), unread);
 });
 
 test("the board menu has no Restart for a board the hub doesn't run, and a request the hub never answers reads as a refusal while the board's own server is down", async () => {

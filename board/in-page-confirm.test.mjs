@@ -36,6 +36,11 @@ window.card = () => {
     centre: [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)], width: Math.round(box.width),
     dim: getComputedStyle(d, '::backdrop').backgroundColor };
 };
+// Resolves once no card is in the page: a link's card closes after its click.
+window.cardGone = () =>new Promise((resolve) => {
+  if (!card()) return resolve();
+  new MutationObserver((_, seen) => { if (!card()) { seen.disconnect(); resolve(); } }).observe(document.body, { childList: true });
+});
 window.ready = true;
 </script></body></html>`);
   const tab = await openTab(chrome.port);
@@ -104,6 +109,28 @@ test('Cancel, Escape and a tap on the dim area each answer no; Escape goes no fu
     await p.settle();
     assert.equal(await p.card(), null);
     assert.deepEqual(await p.answers(), [false, false, false]);
+  } finally { await p.close(); }
+});
+
+test('a title heads the card, a long list after the message scrolls with the buttons in view, and a tapped link answers no and opens', { skip: !chromeInstalled }, async () => {
+  const p = await load({ height: 500 });
+  try {
+    await p.run(`ask('Builds keep running.', { title: 'Restart Orchestrator?', ok: 'Restart', after: '<ul class="confirm-list"><li>Orchestrator, on <a href="#selectedCard=work%2FA1">A1</a></li>' + '<li>Helper: read the logs</li>'.repeat(30) + '</ul>' })`);
+    const drawn = await p.run(`(() => { const d = document.querySelector('dialog.confirm-modal'); const list = d.querySelector('.confirm-list'); const line = d.querySelector('.confirm-message');
+      return { title: d.querySelector('.confirm-title').textContent, labelled: d.getAttribute('aria-labelledby'), scrolls: list.scrollHeight > list.clientHeight,
+        line: line.scrollHeight <= line.clientHeight, ok: d.querySelector('[data-confirm-yes]').getBoundingClientRect().bottom <= innerHeight }; })()`);
+    assert.deepEqual(drawn, { title: 'Restart Orchestrator?', labelled: 'confirmTitle', scrolls: true, line: true, ok: true });
+    const [x, y] = await p.run(`(() => { const r = document.querySelector('.confirm-list a').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await p.tap(x, y);
+    await p.run('cardGone()');
+    assert.equal(await p.card(), null, 'the card closed');
+    assert.deepEqual(await p.answers(), [false]);
+    assert.equal(await p.run('location.hash'), '#selectedCard=work%2FA1');
+    await p.run(`ask('Builds keep running.', { after: '<a href="#selectedCard=work%2FB2">B2</a>' }); document.querySelector('.confirm-card a').focus()`);
+    await p.key('Enter');
+    await p.run('cardGone()');
+    assert.deepEqual(await p.answers(), [false, false],'Enter on a focused link opens it and confirms nothing');
+    assert.equal(await p.run('location.hash'), '#selectedCard=work%2FB2');
   } finally { await p.close(); }
 });
 

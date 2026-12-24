@@ -470,12 +470,12 @@
   }
   // The open card's finish: one card at a time, so a newer ask answers the open one no first.
   let asking = null;
-  // The card: the message, then Cancel (none on a notice) and the primary button, named by the caller's labels. It opens
+  // The card: a title when the caller gives one, the message, the caller's markup after it (after), then Cancel (none on a notice) and the primary button, named by the caller's labels. It opens
   // with the focus on the primary button and gives it back to what had it on close. → true for the primary button or
   // Enter off Cancel; false for Cancel, Escape, a tap on the dim area, the signal aborting or a newer ask. A signal
   // already aborted answers false without drawing it. Its keys go no further than the card, so a sheet or drawer
   // beneath never hears the Escape that closes it.
-  function showCard(message, { signal, ok = 'OK', cancel = 'Cancel', notice = false } = {}) {
+  function showCard(message, { signal, ok = 'OK', cancel = 'Cancel', notice = false, title = '', after = '' } = {}) {
     if (signal?.aborted) return Promise.resolve(false);
     asking?.(false);
     const { esc } = BoardUI;
@@ -485,7 +485,9 @@
       el.setAttribute('class', 'confirm-modal');
       el.setAttribute('role', notice ? 'alertdialog' : 'dialog');
       el.setAttribute('aria-describedby', 'confirmMessage');
-      el.innerHTML = `<div class="confirm-card"><p class="confirm-message" id="confirmMessage">${esc(message)}</p><div class="confirm-actions">`
+      if (title) el.setAttribute('aria-labelledby', 'confirmTitle');
+      el.innerHTML = '<div class="confirm-card">' + (title ? `<h2 class="confirm-title" id="confirmTitle">${esc(title)}</h2>` : '')
+        + `<p class="confirm-message" id="confirmMessage">${esc(message)}</p>${after}<div class="confirm-actions">`
         + (notice ? '' : `<button type="button" data-confirm-no>${esc(cancel)}</button>`)
         + `<button type="button" class="primary" data-confirm-yes autofocus>${esc(ok)}</button></div></div>`;
       const finish = (answer) => {
@@ -500,15 +502,19 @@
       asking = finish;
       signal?.addEventListener('abort', aborted);
       el.addEventListener('click', (e) => {
-        if (e.target.closest?.('[data-confirm-yes]')) finish(true);
-        else if (e.target.closest?.('[data-confirm-no]') || BoardUI.onBackdrop(e, el)) finish(false);
+        const hit = (selector) => /** @type {Element} */ (e.target).closest?.(selector);
+        if (hit('[data-confirm-yes]')) finish(true);
+        else if (hit('[data-confirm-no]') || BoardUI.onBackdrop(e, el)) finish(false);
+        // A link in the card answers no, so the card never stays over what it opens; a task later, since a link taken
+        // off the page before its click is done opens nothing.
+        else if (hit('a[href]')) setTimeout(() => { if (asking === finish) finish(false); });
       });
       el.addEventListener('keydown', (e) => {
         e.stopPropagation();
         // A held Enter that opened the card from its button repeats into it: only a fresh press answers.
         if (e.key === 'Enter' && e.repeat) e.preventDefault();
         else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-        else if (e.key === 'Enter' && !e.target.closest?.('button')) { e.preventDefault(); finish(true); }
+        else if (e.key === 'Enter' && !e.target.closest?.('button, a[href]')) { e.preventDefault(); finish(true); }
       });
       el.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
       document.body.appendChild(el);
@@ -516,7 +522,7 @@
       BoardUI.focusIn(el);
     });
   }
-  // confirm(message, {signal, ok, cancel}) → true or false; notice(message) → resolves once dismissed.
+  // confirm(message, {signal, ok, cancel, title, after}) → true or false; notice(message) → resolves once dismissed.
   const confirm = (message, opts) => showCard(message, opts);
   const notice = (message) => showCard(message, { notice: true }).then(() => {});
   // Press and hold (docs/adr/2026-12-02-0436-one-press-and-hold-module.md), for an action a tap must not set off: the

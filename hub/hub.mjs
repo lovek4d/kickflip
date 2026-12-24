@@ -58,6 +58,7 @@
 //                     renamed from is redirected to its new one (routes.mjs currentRoute)
 //   /_hub/restart-board POST {route} stops the board's session and restarts its server; the start flow starts its
 //                     orchestrator when a wait needs one → {route, title}, or {error} (restart-board.mjs)
+//   /_hub/restart-board/<route> GET what that restart would stop (restart-stops.mjs)
 //   /_hub/check-update POST from the version in the hub page's footer: runs upgrade.mjs check() now and answers its result
 //                     ({state: clone | same | pulling | failed, latest?, error?, commit?})
 //   /_hub/restart-hub POST answers {restarting, command} (the hub service's restart command, for a restart by hand), then
@@ -257,7 +258,8 @@ import { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } fr
 import { requestCourse, resumeCourse, courseLessons } from './new-course.mjs';
 import { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } from './close-board.mjs';
 import { renameBoard, renameCheck } from './rename-board.mjs';
-import { restartBoard, restartable } from './restart-board.mjs';
+import { answerRestart, restartable } from './restart-board.mjs';
+import { answerStops } from './restart-stops.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
 import { colorsVersion, destOf, pageOf, shellHtml } from './shell.mjs';
@@ -1300,20 +1302,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     if (p === '/_hub/restart-board' && req.method === 'POST') {
-      let route;
-      try {
-        route = (await readJSONBody(req)).route;
-        if (restarting.has(route)) return sendJSON(409, { error: 'That board is already restarting.' });
-        restarting.add(route);
-        await sessionCheck.running;
-        const result = await restartBoard(route, { serverUp: serverAnswers, portUp: probe, onStarting: (title) => log(`restart /${route}: ${title}’s server is still starting`) });
-        log(`restarted /${route}: server answers; its orchestrator starts when a wait needs one`);
-        return sendJSON(200, result);
-      } catch (e) {
-        if (route) log(`restart /${route} failed: ${e.message}`);
-        return sendJSON(e.status || 400, { error: e.message });
-      } finally { restarting.delete(route); stream.refresh(); }
+      return sendJSON(...await answerRestart(() => readJSONBody(req), { restarting, sessionCheck, stream, log, serverUp: serverAnswers, portUp: probe }));
     }
+    const stops = /^\/_hub\/restart-board\/([a-z0-9-]+)$/.exec(p);
+    if (stops && req.method === 'GET') return sendJSON(...await answerStops(stops[1]));
     const renameAsk = /^\/_hub\/rename-board\/([a-z0-9-]+)$/.exec(p);
     if (renameAsk && req.method === 'GET') {
       try { return sendJSON(200, await renameCheck(renameAsk[1], url.searchParams.get('name') ?? undefined)); }
