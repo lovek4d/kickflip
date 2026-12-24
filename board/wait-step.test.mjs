@@ -34,6 +34,37 @@ test('an investigate opens quietly and joins the 15-minute reminder', () => {
   assert.deepEqual(kinds(waitsStep(early.waits, [wait({ kind: 'investigate' })], at(15)).again), ['investigate']);
 });
 
+// docs/adr/2026-12-24-0036-a-message-read-and-not-answered-reminds-a-minute-after-the-turn-ends.md
+test('a request read and left with no answer is reminded a minute after the turn ends, and never while it goes on', () => {
+  for (const kind of ['reply', 'intake', 'slack']) {
+    const read = wait({ kind, picked: iso(2) });
+    const unread = wait({ kind });
+    const opened = waitsStep([], [unread], at(0)).waits;
+    const busy = { endedAt: null, owing: ['w/A1'] };
+    for (const min of [3, 30, 120]) assert.deepEqual(waitsStep(opened, [read], at(min), null, busy).again, [], `${kind} quiet ${min}m into the turn`);
+    const ended = { endedAt: iso(10), owing: ['w/A1'] };
+    assert.deepEqual(waitsStep(opened, [read], new Date(at(11).getTime() - 1000), null, ended).again, [], `${kind} not due 59 seconds after the turn`);
+    const due = waitsStep(opened, [read], at(11), iso(10.5), ended);
+    assert.deepEqual(kinds(due.again), [kind]);
+    assert.equal(due.againAt, iso(10.5), 'on its own clock, as an unread one');
+    assert.deepEqual(waitsStep(due.waits, [read], at(11.5), null, ended).again, []);
+    assert.deepEqual(kinds(waitsStep(due.waits, [read], at(12), null, ended).again), [kind], 'and again a minute later');
+  }
+});
+
+test('an answered one, a turn nothing tells of and another kind of wait keep the hour', () => {
+  const opened = (w) => waitsStep([], [w], at(0)).waits;
+  const ended = (owing) => ({ endedAt: iso(3), owing });
+  const read = wait({ kind: 'intake', picked: iso(2) });
+  assert.deepEqual(waitsStep(opened(read), [read], at(30), null, ended([])).again, [], 'answered and not yet sorted');
+  assert.deepEqual(waitsStep(opened(read), [read], at(30), null, null).again, [], 'no session record');
+  assert.deepEqual(kinds(waitsStep(opened(read), [read], at(62), null, ended([])).again), ['intake']);
+  const calls = wait({ kind: 'calls', picked: iso(2) });
+  assert.deepEqual(waitsStep(opened(calls), [calls], at(30), null, ended(['w/A1'])).again, []);
+  const unread = wait({ kind: 'reply' });
+  assert.deepEqual(kinds(waitsStep(opened(unread), [unread], at(1), null, { endedAt: null, owing: [] }).again), ['reply'], 'an unread one keeps its own minute, turn or not');
+});
+
 test('a check that ends in calls to verify wakes once', () => {
   const held = waitsStep([], [wait({ owed: null })], at(0));
   const calls = wait({ kind: 'calls', since: iso(5), owed: iso(5) });

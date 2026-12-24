@@ -361,6 +361,15 @@ export function sessionBusy(board, { records = sessionRecords } = {}) {
   return records().some((r) => r.sessionId === board.owner?.session && r.status === 'busy');
 }
 
+// The turn of the board's owner session, from its record: {endedAt}, when it took the status that ended it (ISO), or
+// null while it goes on, busy or waiting on a permission; null with no board, record or time to read it from.
+export function sessionTurn(board, { records = sessionRecords } = {}) {
+  const mine = records().filter((r) => board?.owner?.session && r.sessionId === board.owner.session);
+  if (mine.some((r) => r.status === 'busy' || r.status === 'waiting')) return { endedAt: null };
+  const ended = Math.max(...mine.map((r) => r.statusUpdatedAt).filter(Number.isFinite));
+  return Number.isFinite(ended) ? { endedAt: new Date(ended).toISOString() } : null;
+}
+
 const cursorPath = (board, session) => path.join(board.dir, 'data', `.watch-cursor-${session}.json`);
 const cursorFile = (board) => cursorPath(board, board.owner.session);
 // The owning session's watcher cursor on each watched log (../shared/retention.mjs unseen), 0 for none.

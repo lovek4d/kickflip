@@ -58,12 +58,17 @@ function timed(w, was, now) {
 // or null) is under REWAKE_AFTER old, due waits wake nothing, and the next reminder carries every wait due by then. An
 // unread request keeps its own: it wakes REQUEST_REWAKE_AFTER after its last wake, and leaves the shared
 // clock where it was.
+// turn is the session's turn, {endedAt, owing}: endedAt when it ended (hub/boards.mjs sessionTurn), null while it goes on,
+// and owing the keys of the cards holding a message read with no answer; turn is null when nothing tells of one. A
+// request read on such a card wakes nothing while the turn goes on, and REQUEST_REWAKE_AFTER after the later of its
+// end and the wait's last wake, on its own clock too
+// (docs/adr/2026-12-24-0036-a-message-read-and-not-answered-reminds-a-minute-after-the-turn-ends.md).
 // waking is each wait that opened and wakes the session, quiet each other one that opened, and
 // cleared each stored one gone, with when it was picked up and the check's time
 // (docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md).
 // → {waits, waking: [entry], quiet: [entry], cleared: [{...entry, cleared}], again: [{key, ref, kind, since, owed,
 // next}], againAt}, each entry {key, ref, title, kind, since, owed, picked}
-export function waitsStep(previous, current, now, lastAgain = null) {
+export function waitsStep(previous, current, now, lastAgain = null, turn = null) {
   const at = now.toISOString();
   const same = (a, b) => a.key === b.key && a.kind === b.kind && a.since === b.since;
   const entry = (w) => ({ key: w.key, ref: w.ref, title: w.title, kind: w.kind, since: w.since, owed: owedSince(w), picked: w.picked ?? null });
@@ -83,11 +88,15 @@ export function waitsStep(previous, current, now, lastAgain = null) {
     }
     const owed = owedSince(w);
     const last = [...(w.picked ? [w.picked] : []), was.bumped, owed].filter(Boolean).map(String).sort().pop();
-    const unread = unreadRequest(w);
-    const due = owed !== null && now - Date.parse(last) >= (unread ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : PICKED_REWAKE_AFTER);
-    const reminds = due && (unread || clockOpen);
+    const left = Boolean(turn && w.picked && waitKind(w.kind).request && turn.owing.includes(w.key));
+    // A request is on its own clock while unread, and once read and left with no answer.
+    const own = unreadRequest(w) || left;
+    const from = left && turn.endedAt > last ? turn.endedAt : last;
+    const due = owed !== null && !(left && !turn.endedAt)
+      && now - Date.parse(from) >= (own ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : PICKED_REWAKE_AFTER);
+    const reminds = due && (own || clockOpen);
     if (reminds) again.push({ key: w.key, ref: w.ref, kind: w.kind, since: w.since, owed, next: w.next });
-    if (reminds && !unread) sharedWoke = true;
+    if (reminds && !own) sharedWoke = true;
     return { ...w, step, tone: waitTone(w, now), bumped: reminds ? at : was.bumped };
   });
   return { waits, waking, quiet, cleared, again, againAt: sharedWoke ? at : lastAgain };

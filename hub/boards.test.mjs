@@ -27,7 +27,7 @@ process.env.KICKFLIP_HUB_PORT = '1';
 const START = 'Thu Nov  5 00:00:00 2026';
 const ps = stallingPs(home, { lstart: START, ppid: process.pid });
 process.env.PATH = `${ps.bin}:${process.env.PATH}`;
-const { listBoards, linksOf, oldestUnheard, hubCode, boardCode, hubCodeFile, listenState, sessionBusy, checkListening, withManifestLock, saveJSON } = await import('./boards.mjs');
+const { listBoards, linksOf, oldestUnheard, hubCode, boardCode, hubCodeFile, listenState, sessionBusy, sessionTurn, checkListening, withManifestLock, saveJSON } = await import('./boards.mjs');
 
 const claude = (...p) => path.join(home, '.claude', ...p);
 const site = (route, ...p) => claude('kickflip', 'sites', route, ...p);
@@ -1145,4 +1145,19 @@ test("sessionBusy reads the owner session's record: busy is true, idle, another 
   assert.equal(sessionBusy(board, { records: records({ sessionId: 's-shop', status: 'idle' }) }), false);
   assert.equal(sessionBusy(board, { records: records({ sessionId: 's-other', status: 'busy' }) }), false);
   assert.equal(sessionBusy(board, { records: records() }), false);
+});
+
+test("sessionTurn reads when the owner session's turn ended: not while it is busy or asks a permission, and nothing without a record", () => {
+  const board = { owner: { session: 's-shop' } };
+  const stamp = Date.parse('2026-12-24T10:00:00Z');
+  const turn = (...rs) => sessionTurn(board, { records: () => rs });
+  const record = (status, over = {}) => ({ sessionId: 's-shop', status, statusUpdatedAt: stamp, ...over });
+  assert.deepEqual(turn(record('idle')), { endedAt: '2026-12-24T10:00:00.000Z' });
+  assert.deepEqual(turn(record('shell')), { endedAt: '2026-12-24T10:00:00.000Z' }, 'only its watcher runs');
+  assert.deepEqual(turn(record('busy')), { endedAt: null });
+  assert.deepEqual(turn(record('waiting')), { endedAt: null });
+  assert.equal(turn(record('idle', { statusUpdatedAt: undefined })), null);
+  assert.equal(turn(record('idle', { sessionId: 's-other' })), null);
+  assert.equal(turn(), null);
+  assert.equal(sessionTurn(null, { records: () => [record('idle')] }), null);
 });

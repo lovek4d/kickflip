@@ -259,7 +259,7 @@
 //                                Each card that joins the list of cards idle on the orchestrator (domain.mjs
 //                                orchestratorWaits), kept in data/orchestrator-waits.json for the watcher, appends
 //                                orchestrator-waits {opened: [{key, ref, title, kind, since}], again}, again naming
-//                                each still waiting 15 minutes on from its last wake, or an hour once picked up
+//                                each due a reminder
 //                                (domain.mjs waitsStep), and each wait that clears, or wakes nobody, appends
 //                                waits-history {opened, cleared},and the first check of a new day appends long-waits
 //                                {day, waits} naming the last day's waits 15 minutes or more unpicked, checked on
@@ -392,7 +392,7 @@ import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './sch
 import { recordEvents } from './talked.mjs';
 import { appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, replaceJSON, tellOnWrite } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, listenState, sessionBusy, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
+import { boardAt, listenState, sessionBusy, sessionTurn, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf, orchestratorOut, wakeHeld } from '../hub/sessions.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -1600,8 +1600,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. A check appends at
   // most one orchestrator-waits {opened, again} event once the file is written (waitsStep's waking and again), and one
   // record-only waits-history {opened, cleared} for board.mjs waits history. Each ended owner's-last-word wait appends
-  // a line to data/limbo-waits-<day>.jsonl (ownerWordEnds, shared/retention.mjs). Checked on every board
-  // change and each minute; one asked for while one runs follows it.
+  // a line to data/limbo-waits-<day>.jsonl (ownerWordEnds, shared/retention.mjs).
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
     const file = path.join(data, 'orchestrator-waits.json');
@@ -1622,7 +1621,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
     const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled.filter((w) => !w.from), ...questions];
-    const step = waitsStep(previous, current, now(), stored?.againAt ?? null);
+    const turn = sessionTurn(boardAt(here));
+    const step = waitsStep(previous, current, now(), stored?.againAt ?? null, turn && { ...turn, owing: built.workingOn.map((w) => w.key) });
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.
     const ended = ownerWordEnds(previous, current, built, now());

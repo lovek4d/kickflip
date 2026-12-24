@@ -4,7 +4,7 @@
 
 **Unread is an unpicked request wait.** The waits that hold an owner's request are `REQUEST_KINDS` in `board/domain.mjs`: a reply on a task and a New task's intake. One with no pickup is one no `inbox read` has handed over, since the read is what stamps it.
 
-**A 1-minute re-wake, on its own clock.** `waitsStep` wakes an unread request `REQUEST_REWAKE_AFTER` (1 minute; it began as 2 and the owner asked for 1 on 11/30) after its last wake, not 15. It ignores the board-wide reminder clock and leaves it alone: it neither waits for that clock to open nor resets it, so a request nobody reads every minute doesn't starve the 15-minute waits of their reminder. Read, it keeps the hourly re-wake of a picked wait.
+**A 1-minute re-wake, on its own clock.** `waitsStep` wakes an unread request `REQUEST_REWAKE_AFTER` (1 minute; it began as 2 and the owner asked for 1 on 11/30) after its last wake, not 15. It ignores the board-wide reminder clock and leaves it alone: it neither waits for that clock to open nor resets it, so a request nobody reads every minute doesn't starve the 15-minute waits of their reminder. Read, it keeps the hourly re-wake of a picked wait, unless its turn ends with no answer ([a message read and not answered reminds a minute after the turn ends](2026-12-24-0036-a-message-read-and-not-answered-reminds-a-minute-after-the-turn-ends.md)).
 
 **Stop names them.** `/api/working` also lists `unread`, each request wait with no pickup, and `hooks-plugin/hooks/watcher-stop.mjs` blocks the turn's end naming each with `board.mjs inbox read`, beside the watcher and Working-on-it checks. It blocks at most once a turn as before.
 
