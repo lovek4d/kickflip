@@ -238,7 +238,7 @@
   // for orchestrator.
   function orchestratorStatus(it) {
     if (it.working) return `<div class="line3 sub agent">${it.keptAt ? counted('working-now', 'working…', it.workingSince) : counted('thinking', 'thinking…', it.workingSince)}</div>`;
-    return `<div class="line3 sub agent${tone(it)} waiting-gray">${it.waking ? globalThis.BoardUI.wakingUp(shownWait(it).since) : counted('', 'waiting for orchestrator', shownWait(it).since, '')}</div>`;
+    return `<div class="line3 sub agent${tone(it)} waiting-gray">${it.waking ? globalThis.BoardUI.wakingUp(shownWait(it).since) : globalThis.BoardUI.grayPulse('waiting for orchestrator', shownWait(it).since)}</div>`;
   }
   // docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md
   // An unfinished land's line (land-step.mjs shownLand) in its tone: danger red, quiet grey, live in its lane's colour

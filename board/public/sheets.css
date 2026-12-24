@@ -127,7 +127,6 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .hub-links li { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); min-width: 0; }
 .hub-links li:first-child { border-top: 0; }
 .hub-links li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.hub-links .it { transform: translateY(-1px); }
 .hub-links strong, .hub-links .sub { display: block; }
 
 /* The board's other views (view-settings.js here, and the questions sheet's body, app-questions-sheet.js, in questions.css) each scope their rules by the class on their root. */

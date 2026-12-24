@@ -159,6 +159,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 #newBoardSheet .nb-line small { display: block; color: var(--muted); font-size: 13px; }
 #newBoardSheet .nb-line-red { color: var(--color-danger); }
 #newBoardSheet .nb-line > .it:has(> .it-spinner) { align-self: center; margin-right: 0; }
+#newBoardSheet .nb-line .it-spinner { width: 16px; }
 #newBoardSheet .nb-line .it-spinner::before { width: 16px; height: 16px; border-width: 2px; }
 #newBoardSheet input.nb-bad { border-color: var(--color-danger); }
 #newBoardSheet .nb-group { margin: 12px 0 0; }
@@ -265,13 +266,19 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .it-i svg { display: block; width: 12px; height: 12px; }
 .it-question svg { width: 18px; height: 18px; }
 /* An icon alone (a working dot, a thread mark) takes the line's own colour and the 5px gap after it, to the word that
-   follows it in the line; a .mark is an icon alone with none (threads.css). */
-.it-current { --it: currentColor; font-weight: inherit; vertical-align: 1px; }
+   follows it in the line; a .mark is an icon alone with none (threads.css). Its middle is the small letters'. */
+.it-current { --it: currentColor; font-weight: inherit; vertical-align: middle; }
 .it:where(:not(:has(.it-w))) { margin-right: 5px; }
 /* A counted status (ui-progress-bar.js counted) holds its icon beside its words, where the box's own gap spaces them. */
 .it .it, .it:has(> .it) { margin-right: 0; }
-.it-dot::before, .it-pulse::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--it); }
-.it-spinner::before { content: ""; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--it); border-right-color: transparent; border-radius: 50%; }
+/* A dot or spinner's box is as tall as the small letters and stands on the line's baseline, so it is centred on them at
+   any text size, in a line of text and in a flex row alike. Its circle is taken out of the flow, which keeps the box's
+   bottom as its baseline and lets the circle stand out above and below alike (docs/adr/2026-12-24-1236-a-dot-sits-on-the-middle-of-its-lines-small-letters.md). */
+.it-dot, .it-pulse, .it-spinner { position: relative; width: 8px; height: 1ex; }
+.it-spinner { width: 10px; }
+.it:has(> :is(.it-dot, .it-pulse, .it-spinner)), .it:has(> .it > :is(.it-dot, .it-pulse, .it-spinner)) { align-items: baseline; }
+.it-dot::before, .it-pulse::before { content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--it); }
+.it-spinner::before { content: ""; position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--it); border-right-color: transparent; border-radius: 50%; }
 @keyframes sb-pulse { 50% { opacity: .35; } }
 @keyframes it-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {

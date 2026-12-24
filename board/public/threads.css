@@ -224,9 +224,9 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 /* Every thread status line's leading mark, icon or dot, sits centred in one 18px box, so the text after it always starts
    at the same place; the box is 12px tall so line heights stay
    (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md). */
-.mark { display: inline-block; position: relative; width: 18px; height: 12px; margin-right: 5px; vertical-align: -1px; flex: none; }
+.mark { display: inline-block; position: relative; width: 18px; height: 12px; margin-right: 5px; vertical-align: middle; flex: none; }
 .mark > * { position: absolute; inset: 0; margin: auto; }
-.mark > .it { margin: auto; vertical-align: 0; justify-content: center; }
+.mark > .it { height: fit-content; margin: auto; justify-content: center; }
 /* An owner's message's footer: its time, the tap it came from, then where it is (sending…, waiting…, thinking…, or a
    failed send's red not sent with Retry and X at the right), each after a ·. */
 .msg .reply { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; }

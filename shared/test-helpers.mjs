@@ -459,13 +459,13 @@ export function sharedChrome() {
   after(async () => { await chrome?.stop(); });
   // Loads url at `width`px and returns the JSON the page writes into <pre id="probe">, once it is there. A page that
   // throws or rejects without reporting fails it at once with the page's error.
-  result.probe = async (url, width) => {
+  result.probe = async (url, width, deviceScaleFactor = 1) => {
     const tab = await openTab(chrome.port);
     try {
       const thrown = [];
       tab.on((m) => { if (m.method === 'Runtime.exceptionThrown') thrown.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); });
       await tab.cdp('Runtime.enable');
-      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor, mobile: false });
       await tab.cdp('Page.navigate', { url });
       let posted;
       await until(async () => {
