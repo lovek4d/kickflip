@@ -6,7 +6,7 @@ import { fixedDate } from '../shared/fixed-clock.mjs';
 import { toneOf } from '../hub/usage.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
 import { buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
-import { footerOf, threadOf } from './domain.mjs';
+import { footerOf, ownerQuestion, threadOf } from './domain.mjs';
 import { boardCss, boardSheets } from './board-css.mjs';
 
 // The one time every test here builds its data from and every renderer counts to: each sandbox's Date stands still at it
@@ -1007,6 +1007,31 @@ test("a sent question, waiting on Claude, replied to or resolved, draws as the g
   }
   assert.doesNotMatch(ui.questionCard({ ...question, state: 'resolved', resolved: 'Replaced by q9' }), /sent-line/, 'one resolved with no answer sent says nothing of sending');
   assert.equal(ui.isSent({ state: 'open' }), false);
+});
+
+// docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
+test('a Questions added line is orange exactly while the sheet lists its question as open, in each state a question can have', () => {
+  const q = { id: 'q1', topic: 'item:w/A1', question: 'Which?' };
+  const at = (hour) => `2026-11-12T${hour}:00:00Z`;
+  const event = (kind, data, more = {}) => ({ id: `${kind}-1`, ts: at(11), kind, data: { key: 'w/A1', ...data }, reply: null, ...more });
+  const resolved = { ...q, resolved: 'Settled', resolved_at: at(12) };
+  /** @type {Record<string, [object, any[]]>} */
+  const cases = {
+    open: [q, []],
+    answered: [q, [event('owner-answer', { id: 'q1', choice: 'A' })]],
+    replied: [q, [event('owner-answer', { id: 'q1', choice: 'A' }, { reply: { at: at(12), md: 'Yes.' } })]],
+    'prototype asked': [q, [event('prototype-request', { question: 'q1' })]],
+    'grill asked': [q, [event('grill-more', { question: 'q1' })]],
+    resolved: [resolved, []],
+  };
+  const lines = [{ ts: at(10), who: 'claude', kind: 'hub', line: 'questions-added', text: '1 question added', link: 'questions.html#q1', questions: ['q1'] }];
+  for (const [name, [item, events]] of Object.entries(cases)) {
+    const line = threadOf('w/A1', { lines, events, owner: { items: [item] } }).find((m) => m.line === 'questions-added');
+    const view = ownerQuestion(item, events.filter((e) => e.kind === 'owner-answer'), events.filter((e) => e.kind !== 'owner-answer'));
+    assert.equal(line.open, !ui.isSent(view), name);
+    assert.equal(line.open, name === 'open', name);
+    assert.equal(line.tone === 'orange', name === 'open', name);
+  }
 });
 
 const takeCards = (html) => html.split('<article class="take"').slice(1).map(beforeComposer);

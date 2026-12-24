@@ -3392,6 +3392,15 @@ test("a Questions added line stays in the thread, open while any of its own batc
   assert.deepEqual(opens([q('qa'), q('qb'), q('qc')], [answer('qa')]).map((m) => m[2]), [true, true]);
   assert.deepEqual(opens([q('qa'), q('qb', { resolved: 'Settled', resolved_at: '2026-11-12T11:30:00Z' }), q('qc')], [answer('qa')]).map((m) => m[2]), [false, true]);
   assert.deepEqual(opens([q('qa'), q('qb'), q('qc')], [answer('qa'), answer('qb'), answer('qc')]).map((m) => m[2]), [false, false]);
+  // A Prototype or Grill tap sends a question too, a batch with one still unsent staying open.
+  const tap = (kind, id) => ({ id: `tap-${id}`, ts: '2026-11-12T11:00:00Z', kind, data: { key: 'w/A1', question: id }, reply: null });
+  for (const kind of ['prototype-request', 'grill-more']) {
+    assert.deepEqual(opens([q('qa'), q('qb'), q('qc')], [tap(kind, 'qa')]).map((m) => m[2]), [true, true], kind);
+    assert.deepEqual(opens([q('qa'), q('qb'), q('qc')], [tap(kind, 'qa'), answer('qb')]).map((m) => m[2]), [false, true], kind);
+  }
+  // The next round resolves the old question and asks a new one in a batch of its own, which alone is open.
+  const round = [q('qa', { resolved: 'Followed by prototype round 2', resolved_at: '2026-11-12T11:30:00Z' }), q('qb'), q('qc', { round_of: 'qa' })];
+  assert.deepEqual(opens(round, [tap('prototype-request', 'qa'), answer('qb')]).map((m) => m[2]), [false, true]);
 });
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md

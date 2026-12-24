@@ -1,6 +1,8 @@
-// Owner questions, for the questions sheet (app-questions-sheet.js). Needs ui.js, draft-box.js and ui-links.js.
+// Owner questions, for the questions sheet (app-questions-sheet.js). Needs ui.js, draft-box.js, ui-links.js and ui-enums.js.
 (function () {
-  const { esc, escText, time, ago, replyBody, sentFiles, dropZone, requestRow, linkText, refText, refWords, badge, opensHere, LINK_ARROW } = globalThis.BoardUI;
+  // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md: a sent question (isSent) draws
+  // as resolvedCard, locked.
+  const { esc, escText, time, ago, replyBody, sentFiles, dropZone, requestRow, linkText, refText, refWords, badge, opensHere, LINK_ARROW, isSent } = globalThis.BoardUI;
   // ui-markdown.js loads after this file, so markdown is looked up when a question draws.
   const markdown = (src, links) => globalThis.BoardUI.markdown(src, links);
   // A short id such as A or C2 leads the label; a word id such as "inline" would repeat it.
@@ -16,11 +18,6 @@
   const choiceOf = (q, draft) => 'choice' in draft ? draft.choice : (q.answers.length ? q.answers[q.answers.length - 1].choice : q.suggested?.option ?? null);
   // A question's unsent note: its draft.
   const noteOf = (q, draft) => draft.note ?? '';
-  // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md
-  // Whether the owner has resolved a question: an answer is sent, whatever Claude has done with it since, a prototype
-  // or the grill is asked of it (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md), or Claude
-  // resolved it. A sent question draws as resolvedCard, locked.
-  const isSent = (q) => ['answered', 'replied', 'requested', 'resolved'].includes(q.state);
   // What the owner last sent on a question: the request a prototype or the grill holds it under, else its last answer.
   const lastSent = (q) => (q.state === 'requested' ? q.request : q.answers.at(-1));
   // A question's unsent {choice, note}, kept on its board's server as the draft q:<id> (board/drafts.mjs: text is the note,
@@ -303,5 +300,5 @@
   const idsOf = (m) => (m.answers ? m.answers.map((a) => a.id) : [m.id]);
   const answerBox = (sendId, id) => `send:${sendId}:${id}`;
 
-  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, getDraft, setDraft, choiceLabel, choiceOf, noteOf, isSent, lastSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, roundPill, roundSheet });
+  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, getDraft, setDraft, choiceLabel, choiceOf, noteOf, lastSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, roundPill, roundSheet });
 })();

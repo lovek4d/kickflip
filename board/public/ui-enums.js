@@ -42,5 +42,12 @@
   // The words of a builder's ask (kind builder-ask) or of its answer or deferral (builder-answer), for the thread and
   // for its Linear mirror.
   const builderTalkWords = (m) => `${m.kind === 'builder-ask' ? 'Builder asked' : m.deferred ? 'Left for you' : 'Answered the builder'}: ${m.text}`;
-  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords });
+  // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
+  // Whether the owner has resolved a question: an answer is sent, whatever Claude has done with it since, a prototype
+  // or the grill is asked of it (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md), or Claude
+  // resolved it. state is domain.mjs ownerQuestion's. The questions sheet draws a sent question as resolvedCard,
+  // locked, and a questions-added line is orange until each question it holds is sent.
+  const isSent = (q) => ['answered', 'replied', 'requested', 'resolved'].includes(q.state);
+
+  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage, builderTalkWords, isSent });
 })();

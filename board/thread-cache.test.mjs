@@ -68,6 +68,21 @@ test('a rebuild with nothing changed computes no thread, and a change to one car
   }
 });
 
+test("a Prototype or Grill tap on a question recomputes its card's thread, and its Questions added line is no longer open", () => {
+  const added = Object.freeze({ ts: at(3), who: 'claude', kind: 'hub', line: 'questions-added', text: '1 question added', link: 'questions.html#q1', questions: ['q1'] });
+  for (const kind of ['prototype-request', 'grill-more']) {
+    const build = counted();
+    const snap = () => ({ ...base(), threads: { 'w/A1': [added], 'w/B1': B_LINES } });
+    const line = (built) => built.threadViews['w/A1'].find((m) => m.line === 'questions-added');
+    assert.equal(line(build(snap()).built).open, true, kind);
+    const s = snap();
+    s.events.push({ id: 'r1', ts: at(5), kind, data: { key: 'w/A1', question: 'q1', text: '' }, reply: null });
+    const after = build(s);
+    assert.deepEqual(after.computed, ['w/A1'], kind);
+    assert.equal(line(after.built).open, false, kind);
+  }
+});
+
 test("a run's subagent count recomputes its card's thread alone, and its started line carries the new count", () => {
   const build = counted();
   const s = (subagents) => {

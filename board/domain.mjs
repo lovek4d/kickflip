@@ -31,7 +31,7 @@ import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, askedCard, authorOf, byOf, f
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
-import { REQUESTS, PAST_REQUESTS, typedText } from './requests.mjs';
+import { REQUESTS, PAST_REQUESTS, sendsAway, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { READER_JOB, investigateNext, readNext, readerOf } from './reader-waits.mjs';
 import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
@@ -68,7 +68,7 @@ const MERGED_LINE = 'card-merged';
 const enums = vm.createContext({});
 for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), enums);
 export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction, builderTalkWords } = enums.BoardUI;
-const { ASKING, laneOrder, isMessage } = enums.BoardUI;
+const { ASKING, laneOrder, isMessage, isSent } = enums.BoardUI;
 
 // The owner's requests on a card, one event each (ui-requests.js REQUESTS), and those a thread may hold from before
 // (requests.mjs PAST_REQUESTS).
@@ -1120,9 +1120,9 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
   const repliedSubmits = new Set(answers.filter((e) => e.reply).map((e) => String(e.ts)));
   const agentList = agentsOf(agents, true);
   const replies = repliedAt([...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.map((id) => index.asks.get(id))]);
-  // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: a questions-added line is
-  // open while any question it holds is, and carries their ids, which the page's sheet opens from and batches by.
-  const isOpen = (id) => asked.has(id) && ownerQuestion(asked.get(id), answers).state === 'open';
+  // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: open until each is sent.
+  const requests = (index.byKey.get(key) || []).filter(sendsAway);
+  const isOpen = (id) => asked.has(id) && !isSent(ownerQuestion(asked.get(id), answers, requests));
   // A script offer carries its state (scriptStateOf); the card's newest offer is the one that can still wait.
   const scriptEvents = index.scripts.get(key) || [];
   const liveScript = lines.filter((m) => m.script).at(-1)?.script.id;
@@ -1368,7 +1368,7 @@ export function buildBoard(snapshot) {
   const merges = [];
   const unfiled = [];
   const answerEvents = groupBy(events.filter((e) => e.kind === 'owner-answer'), (e) => e.data?.id);
-  const requestEvents = groupBy(events.filter((e) => e.kind === 'prototype-request' || e.kind === 'grill-more'), (e) => e.data?.question);
+  const requestEvents = groupBy(events.filter(sendsAway), (e) => e.data?.question);
   const reaskEvents = groupBy(events.filter((e) => e.kind === 'reask-request'), (e) => e.data?.question);
   const questions = (owner.items || []).map((q) => ownerQuestion(q, answerEvents.get(q.id) || [], requestEvents.get(q.id) || [], reaskEvents.get(q.id) || []));
   const questionById = new Map(questions.map((q) => [q.id, q]));

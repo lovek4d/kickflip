@@ -8,6 +8,9 @@ const page = vm.createContext({});
 vm.runInContext(fs.readFileSync(new URL('./public/ui-requests.js', import.meta.url), 'utf8'), page);
 export const { REQUESTS, requestBy, typedText } = page.BoardUI;
 
+// The request events that send a question to a prototype or the grill (domain.mjs ownerQuestion's requestEvents).
+export const sendsAway = (e) => e.kind === 'prototype-request' || e.kind === 'grill-more';
+
 // docs/adr/2026-12-22-1135-only-grill-prototype-and-visual-are-the-owners-buttons.md: these are the events two past
 // buttons sent, by brief, which threads from before still hold.
 export const PAST_REQUESTS = { 'review-request': 'reviewer', 'research-request': 'research' };
