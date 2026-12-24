@@ -275,18 +275,24 @@
   // (app-pane.js). rounds: the card's prototypes, oldest first, as /api/board's card prototypes.rounds lists them: its
   // questions' rounds ({n, q, url, confirm, state}) and the prototypes shown on its thread ({url, shown, title}). here is
   // the page open: a round's question id, or a shown one's page, prototype-<topic>.html. The pill names it, a round out
-  // of the newest round's number; a card with a single prototype gets none.
-  const isHere = (r, here) => (r.shown ? r.url === here : r.q === here);
+  // of the newest round's number; a card with a single prototype gets none. A visual's versions (ui-threads.js
+  // visualVersions, {v, url, title, ts}) take the same pill and sheet, found by url and called versions.
+  const isHere = (r, here) => (r.shown || r.v ? r.url === here : r.q === here);
   function roundPill(rounds, here) {
     const at = (rounds || []).find((r) => isHere(r, here));
     if (!at || rounds.length < 2) return '';
+    if (at.v) return `<button type="button" class="ps-chip" data-ps-top="rounds">Version ${at.v} of ${rounds.length}</button>`;
     const name = at.shown ? 'Shown version' : `Round ${at.n} of ${Math.max(...rounds.filter((r) => !r.shown).map((r) => r.n))}`;
     return `<button type="button" class="ps-chip" data-ps-top="rounds">${name} · earlier</button>`;
   }
   const ROUND_WORD = { open: 'open', requested: 'prototype requested' };
   function roundSheet({ ref, rounds, here }) {
-    const rows = [...rounds].reverse().map((r) => `<button type="button" data-ps-round="${esc(r.url)}"><span>${r.shown ? esc(r.title) : `Round ${r.n}${r.confirm ? ' confirm' : ''}`}${isHere(r, here) ? ' · showing' : ''}</span><span>${r.shown ? 'shown' : ROUND_WORD[r.state] || 'answered'}</span></button>`);
-    return `<div class="ps-sheet" role="dialog" aria-label="Rounds"><h3>Rounds on ${esc(ref)}</h3>${rows.join('')}</div>`;
+    // A version says its title only where that differs from the newest's.
+    const newest = rounds.at(-1);
+    const name = (r) => (r.v ? `Version ${r.v}${r.title === newest.title ? '' : ` · ${esc(r.title)}`}` : r.shown ? esc(r.title) : `Round ${r.n}${r.confirm ? ' confirm' : ''}`);
+    const rows = [...rounds].reverse().map((r) => `<button type="button" data-ps-round="${esc(r.url)}"><span>${name(r)}${isHere(r, here) ? ' · showing' : ''}</span><span>${r.v ? esc(globalThis.BoardUI.time(r.ts)) : r.shown ? 'shown' : ROUND_WORD[r.state] || 'answered'}</span></button>`);
+    const what = newest.v ? 'Versions' : 'Rounds';
+    return `<div class="ps-sheet" role="dialog" aria-label="${what}"><h3>${what} on ${esc(ref)}</h3>${rows.join('')}</div>`;
   }
 
   // The outbox changing, for the views drawing rows from it: each listener runs after the outbox is written.

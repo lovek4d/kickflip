@@ -10409,6 +10409,45 @@ test("a visual in the reader reads visual with no Publish, and in a thread's box
   b.view.unmount();
 });
 
+// [A revised visual keeps its earlier versions](../docs/adr/2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md)
+test("a visual's versions swap in place from the reader's pill and foot, and one that arrives while an older page is open changes the pill and foot, never the page", async () => {
+  const line = (n, title, replaces) => ({ ts: `2026-12-24T10:0${n}:00.000Z`, who: 'claude', kind: 'visual', text: title, link: `visuals/T1/flow-${n}.html`, ...(replaces ? { replaces: `visuals/T1/flow-${replaces}.html` } : {}) });
+  const other = { ...line(9, 'Load times'), link: 'visuals/T1/load.html' };
+  const board = boardOf([workCard('T1')]);
+  const b = boardOnDom({ open: ['w/T1'], board: { ...board, version: 'v1' }, threads: { 'w/T1': [line(1, 'The flow'), line(2, 'The flow, fixed', 1), other] }, width: 390 });
+  await b.settle();
+  const sheet = b.root.querySelector('#readerSheet');
+  const url = (n) => `https://mac.ts.net/board-a/visuals/T1/flow-${n}.html`;
+  const frame = () => sheet.querySelector('iframe.reader-frame');
+  const pill = () => sheet.querySelector('.reader-tools').textContent.trim();
+  const foot = () => (sheet.querySelector('.reader-foot').hidden ? null : sheet.querySelector('.reader-foot').textContent.trim());
+  const tap = (selector) => b.page.fire(sheet, 'click', { target: sheet.querySelector(selector), button: 0 });
+
+  b.view.B.openPage('https://mac.ts.net/board-a/visuals/T1/load.html');
+  assert.deepEqual([pill(), foot()], ['', null], 'a visual never revised opens as before');
+  tap('[data-reader="close"]');
+  b.page.runTimers();
+
+  b.view.B.openPage(url(2));
+  assert.deepEqual([pill(), foot()], ['Version 2 of 2', null], 'the newest has no foot');
+  tap('[data-ps-top="rounds"]');
+  const rows = sheet.querySelectorAll('[data-ps-round]').map((r) => r.querySelectorAll('span')[0].textContent);
+  assert.deepEqual([sheet.querySelector('.ps-sheet h3').textContent, rows], ['Versions on T1', ['Version 2 · showing', 'Version 1 · The flow']]);
+  tap('[data-ps-round="visuals/T1/flow-1.html"]');
+  assert.deepEqual([frame().getAttribute('src'), pill(), foot(), sheet.querySelector('.ps-sheet')], [url(1), 'Version 1 of 2', 'Earlier version · Open v2, the newest →', null]);
+  assert.equal(sheet.querySelectorAll('.reader-body').length, 1, 'it took the place of the newest, with no page beneath');
+
+  const reading = frame();
+  await b.change({ board: { ...board, version: 'v2' }, threads: { 'w/T1': [line(1, 'The flow'), line(2, 'The flow, fixed', 1), line(3, 'The flow, fixed', 2), other] } });
+  assert.deepEqual([frame() === reading, pill(), foot()], [true, 'Version 1 of 3', 'Earlier version · Open v3, the newest →']);
+  tap('[data-reader="newest"]');
+  assert.deepEqual([frame().getAttribute('src'), pill(), foot()], [url(3), 'Version 3 of 3', null]);
+  tap('[data-reader="close"]');
+  b.page.runTimers();
+  assert.equal(sheet.open, false, 'one ✕ leaves every version');
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-17-0306-a-sheet-opened-from-another-stacks-on-it.md
 test("a prototype or a visual opened from the questions sheet stacks on it, with no history entry; Choose this closes only the prototype, leaving the question with the take picked, and a close returns to the question", async () => {
   const round = { n: 1, q: 'q2', url: 'prototype-x2.html?q=q2', confirm: false, state: 'open' };

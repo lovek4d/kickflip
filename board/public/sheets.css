@@ -269,7 +269,10 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .reader-sheet .ps-sheet { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 2; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
 .reader-sheet .ps-sheet h3 { margin: 0 0 6px; font-size: 14px; }
 .reader-sheet .ps-sheet button { display: flex; justify-content: space-between; gap: 12px; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); padding: 10px 2px; text-align: left; }
-.reader-sheet .ps-sheet button span + span { color: var(--muted); }
+.reader-sheet .ps-sheet button span + span { flex: none; color: var(--muted); }
+/* Under an earlier version of a visual, the way to the newest (app-reader.js paintPage). */
+.build-foot.reader-foot { padding-top: 10px; }
+.reader-foot button { width: 100%; min-height: 44px; border: 0; background: var(--accent); color: var(--on-accent); white-space: normal; }
 .act-tool code, .reader-raw, .reader-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .reader-raw, .reader-text { margin: 0; padding: 2px 14px 8px; }
 /* The build sheet (app-try.js): the build's output scrolls between the head and its pair of buttons. */

@@ -202,7 +202,7 @@
     : m.began ? startedLine(m, links)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet. A reader's report opens there too (app-reader.js openRunNotes).
-    : ['visual', 'prototype', 'report'].includes(m.kind) ? statusLine(`link ${m.kind}`, statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
+    : ['visual', 'prototype', 'report'].includes(m.kind) ? statusLine(`link ${m.kind}${m.earlier ? ' earlier' : ''}`,statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
     // A request line's mark is its words' icon, or m.mark's for a line whose words vary; a Full person's names them.
     : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
@@ -399,7 +399,32 @@
       else ends.set(run.lines.at(-1), run);
     }
     const lines = all.flatMap((m) => (!folds(m) ? [m] : ends.has(m) ? [{ ...m, folded: ends.get(m) }] : starts.has(m) ? [{ ...m, began: starts.get(m) }] : []));
-    return { lines: lines.filter((m, i) => !m.began || lines[i + 1]?.folded !== m.began), live };
+    return { lines: combineVersions(lines.filter((m, i) => !m.began || lines[i + 1]?.folded !== m.began)), live };
+  }
+  // [A revised visual keeps its earlier versions](../../docs/adr/2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md)
+  // A thread's visuals by link, each with every version of it, oldest first, {v, url, title, ts}: a line's replaces names
+  // a version before it.
+  function visualVersions(msgs) {
+    const byLink = new Map();
+    for (const m of msgs) {
+      if (m.kind !== 'visual') continue;
+      const versions = byLink.get(m.replaces) || [];
+      versions.push({ v: versions.length + 1, url: m.link, title: m.text, ts: m.ts });
+      byLink.set(m.link, versions);
+    }
+    return byLink;
+  }
+  // Versions with nothing drawn between them are one line, the newest's; one with a newer version further down is earlier.
+  function combineVersions(lines) {
+    const byLink = visualVersions(lines);
+    const versionsOf = (m) => (m?.kind === 'visual' ? byLink.get(m.link) : undefined);
+    return lines.filter((m, i) => !versionsOf(m) || versionsOf(m) !== versionsOf(lines[i + 1])).map((m) => {
+      const versions = versionsOf(m);
+      if (!versions || versions.length < 2) return m;
+      const { v } = versions.find((x) => x.url === m.link);
+      const earlier = v < versions.length;
+      return { ...m, earlier, by: `v${v}${earlier ? ', earlier' : ''}` };
+    });
   }
 
   const STEP = 3;
@@ -483,5 +508,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { runsOf, runNotes, runLines, runActivity, DISMISS, pickUp, deletingLine, sendAgain, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, visualVersions, runNotes, runLines, runActivity, DISMISS, pickUp, deletingLine, sendAgain, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

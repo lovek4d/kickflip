@@ -9,3 +9,5 @@ The owner asked to be able to request a visual in a card's thread: a diagram, fl
 - **Showing.** The visual line is a plain link line, "<title> →" with its time. It opens the page in the board's reader sheet, like a prototype (gh298-show C chose full page; [prototypes and visuals open in the reader sheet](2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md) moved it). It counts as Claude's answer to the request before it.
 
 Amended by [every planner launches from the orchestrator's brief](2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md): a visual request owes the orchestrator a visual brief, the board launches the agent from it, and the agent's record is `visual-<its brief's time in ms>`.
+
+Amended by [a revised visual keeps its earlier versions](2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md): a page added as a new version of another shares its line, or dims it.

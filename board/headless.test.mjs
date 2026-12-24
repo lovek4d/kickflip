@@ -1854,6 +1854,7 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
   assert.deepEqual(b.record('V1'), build, "the build's record is untouched");
   assert.ok(visual.session?.log, 'the launch records the run');
 
+  fs.appendFileSync(path.join(b.data, 'threads', 't__V1.jsonl'), JSON.stringify({ ts: new Date().toISOString(), who: 'claude', kind: 'visual', text: 'The land queue', link: 'visuals/V1/the-land-queue.html' }) + '\n');
   await brief('V1', 'visual', 'Now the review lane.');
   assert.equal(b.runs.length, 1, 'the second waits while the first runs');
   fs.writeFileSync(path.join(b.data, 'agents', `V1@${agent}.json`), JSON.stringify({ ...b.record(`V1@${agent}`), done: new Date().toISOString() }));
@@ -1861,6 +1862,7 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
   assert.equal(b.runs.length, 2, 'the second launches once the first is done');
   assert.doesNotMatch(b.runs[1].prompt, new RegExp(`"agent":"${agent}"`));
   assert.match(b.runs[1].prompt, /Now the review lane\./);
+  assert.match(b.runs[1].prompt, /the one it revises: visuals\/V1\/the-land-queue\.html\./, "the task's visuals, for one it revises");
 });
 
 // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md

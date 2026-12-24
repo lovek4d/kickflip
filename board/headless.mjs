@@ -26,6 +26,7 @@ import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
 import { noteSkills } from './skills.mjs';
 import { launchEnded } from './start-turn.mjs';
 import { takeoverFacts } from './takeover.mjs';
+import { visualLinks } from './thread-posts.mjs';
 import { buildersCommands } from './brief-commands.mjs';
 import { adapterOf, logName, logsDir, resumes, sessionId, sessionState, skillsOf } from '../shared/run-log.mjs';
 
@@ -186,7 +187,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
   const reader = kind === READER;
   const card = { ...facts, route, tools: adapterOf(kind).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, skill, pr: facts.rebasePR, fix: facts.fixRun, rework: (await loadItem(site, key)).item.rework_run?.text, takeover: await takeoverFacts(site, key) };
   const role = visual ? 'Visual agent' : reader ? 'Reader' : skill ? 'Skill' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
-  const roleBrief = visual ? visualBrief(card) : reader ? readerBrief({ ...card, worktree: onDisk }) : skill ? skillPrompt(card) : helper ? helperBrief(card) : planner ? plannerBrief(card) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
+  const roleBrief = visual ? visualBrief({ ...card, visuals: await visualLinks(site, key) }) : reader ? readerBrief({ ...card, worktree: onDisk }) : skill ? skillPrompt(card) : helper ? helperBrief(card) : planner ? plannerBrief(card) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
   const prompt = handoff
     ? [roleBrief, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
     : roleBrief;

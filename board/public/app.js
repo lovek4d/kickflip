@@ -787,6 +787,7 @@ ${BoardNewTask.markup()}
   <div class="reader-head"><h2 id="readerTitle"></h2><span class="reader-live" title="live" hidden></span><span class="reader-ref"></span><span class="reader-tools"></span><button type="button" class="ghost" data-reader="close" aria-label="Close">✕</button></div>
   <div class="reader-body" tabindex="0"></div>
   <button type="button" class="reader-new" data-reader="end" hidden></button>
+  <div class="build-foot reader-foot" hidden><button type="button" data-reader="newest"></button></div>
 </dialog>
 <dialog id="buildSheet" class="sheet reader-sheet" aria-labelledby="buildTitle">
   <div class="reader-head"><h2 id="buildTitle">Build</h2><span class="reader-live" title="building" hidden></span><span class="reader-ref"></span><button type="button" class="ghost" data-build-close aria-label="Close">✕</button></div>

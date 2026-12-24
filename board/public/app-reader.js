@@ -18,11 +18,13 @@
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc, markdown, linkText, refWords, runActivity, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
+  const { esc, markdown, linkText, refWords, runActivity, visualVersions, fetchJSON, pageCopy, copyNote, downLanding } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
   const more = sheet.querySelector('.reader-new');
+  // Under an earlier version of a visual, the button that opens the newest.
+  const foot = sheet.querySelector('.reader-foot');
   let opened = 0;
   let modal = true;
   const dot = sheet.querySelector('.reader-live');
@@ -120,6 +122,7 @@ BoardView.part((B) => {
     sheet.querySelector('.reader-ref').textContent = view.ref;
     sheet.classList.toggle('reader-page', Boolean(page));
     drawFlowTools();
+    foot.hidden = true;
     if (page) paintPage();
     if (logFile) readLog(opened);
     if (runView && flow.live) readRun(opened);
@@ -147,6 +150,7 @@ BoardView.part((B) => {
     tools.innerHTML = '';
     more.hidden = true;
     dot.hidden = true;
+    foot.hidden = true;
     body.innerHTML = '<p class="muted">Loading…</p>';
     if (!sheet.open) modal = !BoardUI.paneShows();
     // Opened from another sheet it stacks on it; a page over the first stacks on the sheet.
@@ -351,11 +355,17 @@ BoardView.part((B) => {
   // (thread-posts.mjs addVisual).
   const here = new Set([decodeURIComponent(new URL(B.site.url(''), location.href).pathname.split('/')[1])]);
   const isCardPage = (href) => AppRouter.isCardPage(AppRouter.viewOf(href, { boards: here }), here);
-  // The page in its card's list of prototypes (ui-questions.js roundPill): its question's id, else its file name.
-  const pageHere = (url) => url.searchParams.get('q') || url.pathname.split('/').pop();
+  // A visual's link as its thread line has it, else undefined.
+  const visualAt = (url) => /\/(visuals\/[\w-]+\/[\w-]+\.html)$/.exec(url.pathname)?.[1];
+  // The page in its card's list of prototypes or a visual's of versions (ui-questions.js roundPill): a visual's link, a
+  // prototype's question's id, else its file name.
+  const pageHere = (url) => visualAt(url) || url.searchParams.get('q') || url.pathname.split('/').pop();
+  // [A revised visual keeps its earlier versions](../../docs/adr/2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md)
+  // Every version of the visual at url, oldest first, from card's thread as the page holds it.
+  const versionsAt = (url, card) => visualVersions(state.threadCache.get(card?.key) || []).get(visualAt(url)) || [];
   function cardOfPage(url) {
     const items = state.board?.items || [];
-    const visual = /\/visuals\/([\w-]+)\/[\w-]+\.html$/.exec(url.pathname)?.[1];
+    const visual = visualAt(url)?.split('/')[1];
     if (visual) return items.find((i) => i.key.split('/').pop() === visual) || null;
     const q = url.searchParams.get('q');
     if (!q) return items.find((i) => i.prototypes?.rounds?.some((r) => r.shown && r.url === pageHere(url))) || null;
@@ -366,18 +376,34 @@ BoardView.part((B) => {
     page.title = title;
     const url = new URL(page.url);
     const card = cardOfPage(url);
-    const rounds = card?.prototypes?.rounds;
-    sheet.querySelector('#readerTitle').textContent = /\/visuals\//.test(url.pathname) ? 'visual' : 'prototype';
+    const visual = Boolean(visualAt(url));
+    const rounds = visual ? versionsAt(url, card) : card?.prototypes?.rounds;
+    const newest = visual && rounds.at(-1);
+    foot.hidden = !newest || newest.url === pageHere(url);
+    if (!foot.hidden) foot.querySelector('button').textContent = `Earlier version · Open v${newest.v}, the newest →`;
+    sheet.querySelector('#readerTitle').textContent = visual ? 'visual' : 'prototype';
     sheet.querySelector('.reader-ref').textContent = [card?.ref, refWords(title, B.links(card?.key))].filter(Boolean).join(' · ');
     tools.innerHTML = BoardUI.roundPill(rounds, pageHere(url));
     sheet.querySelector('.ps-sheet')?.remove();
     if (page.rounds && rounds) body.insertAdjacentHTML('beforebegin', BoardUI.roundSheet({ ref: card.ref, rounds, here: pageHere(url) }));
+  }
+  // key's thread has changed: a visual of its card open in the sheet takes a new version into its pill and foot, and the
+  // page itself stays as it is.
+  function refreshPage(key) {
+    if (!page || !visualAt(new URL(page.url)) || cardOfPage(new URL(page.url))?.key !== key) return;
+    paintPage();
   }
   // href: the page's URL. A page already open stays put. → true, the shell's sign that the board took it (shell.js go).
   function openPage(href) {
     const url = new URL(href, location.href).href;
     if (sheet.open && !sheet.classList.contains('closing') && page?.url === url) return true;
     show('', '');
+    framePage(url);
+    return true;
+  }
+  const siteHref = (link) => new URL(B.site.url(link), location.href).href;
+  // The page at url in the sheet's body, in place of what it holds.
+  function framePage(url) {
     const shown = { url, q: new URL(url).searchParams.get('q'), rounds: false, title: '' };
     page = shown;
     sheet.classList.add('reader-page');
@@ -385,7 +411,6 @@ BoardView.part((B) => {
     const frame = body.querySelector('iframe.reader-frame');
     B.on(frame, 'load', () => framedPage(frame, shown));
     paintPage();
-    return true;
   }
   // Each load of the page: its title in the header, and its links' taps here. A page of another origin is its own, but
   // for a preview of the site's own, in an opaque origin, which sends both (preview-frame.js, previewMessage below).
@@ -516,7 +541,7 @@ BoardView.part((B) => {
   }
   B.keepSheet('reader', sheet, save, reopen);
 
-  Object.assign(B, { takeNotes, refreshNotes, notesFill, focusNotes, openPage, followCardNotes, leaveCardNotes });
+  Object.assign(B, { takeNotes, refreshNotes, refreshPage, notesFill, focusNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {
@@ -550,8 +575,11 @@ BoardView.part((B) => {
     }
     else if (act === 'source') { flow.source = !flow.source; flow.lines = null; if (runView) { const run = runOf(); if (run) paintRun(run); } else paintNotes(notesKey, drawn.md, refOf(notesKey), drawn.note); }
     else if (act === 'end') follow();
-    // A prototype's Round pill opens its card's rounds, and a round opens in the pill's place.
+    else if (act === 'newest') { const at = new URL(page.url); framePage(siteHref(versionsAt(at, cardOfPage(at)).at(-1).url)); return; }
+    // A prototype's Round pill opens its card's rounds, and a round opens in the pill's place. A visual's versions take
+    // each other's place in the sheet, so its ✕ leaves them all.
     const round = ev.target.closest('[data-ps-round]')?.dataset.psRound;
+    if (round && visualAt(new URL(page.url))) { framePage(siteHref(round)); return; }
     if (round) { openPage(B.site.url(round)); return; }
     if (page && ev.target.closest('[data-ps-top="rounds"]')) { page.rounds = !page.rounds; paintPage(); return; }
     const a = ev.target.closest('a[href]');

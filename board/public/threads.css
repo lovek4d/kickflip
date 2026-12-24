@@ -171,6 +171,8 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .status-line > summary { padding-left: 23px; text-indent: -23px; }
 .status-line > ol { text-indent: 0; }
 .status-line a { color: inherit; }
+/* A visual with a newer version further down (ui-threads.js combineVersions). */
+.status-line.earlier { color: var(--muted); }
 /* The board's own line keeps the line breaks of what it says whole, such as an error. */
 .status-line.hub { white-space: pre-line; }
 .msg.builder-status { color: var(--color-notice); }

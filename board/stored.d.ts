@@ -360,7 +360,8 @@ export interface MessagesFile {
 export interface ThreadLine {
   ts: string;
   who?: string;
-  actor?: Record<string, unknown>;
+  /** who acted (actor.mjs) */
+  actor?: { role: string; run?: { key: string; agent: string; label: string } };
   text?: string;
   kind?: string;
   command?: string;
@@ -420,6 +421,8 @@ export interface ThreadLine {
   /** a shown prototype's (prototypes.mjs showPrototype): its recorded topic, and the task's earlier prototype it replaces as the design */
   topic?: string;
   follows?: string;
+  /** a visual's (thread-posts.mjs addVisual): the link of the visual on the thread it is a new version of */
+  replaces?: string;
 }
 
 // A judgment call a builder recorded on its run.

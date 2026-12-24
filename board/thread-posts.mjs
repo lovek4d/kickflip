@@ -8,19 +8,24 @@ import { actorNow } from './actor.mjs';
 import { ANSWER, ANSWERS, READER, REPORT, VISUAL } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { fail, needSite, pageUrl, text } from './checks.mjs';
-import { appendThreadLine, cardName, loadItem, parseKey, refuseLocalPaths, refuseQuestionIds, refuseUnborn } from './cards.mjs';
+import { appendThreadLine, cardName, loadItem, parseKey, readThreadLog, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
 import { runNotesDir } from './run-notes.mjs';
 import { builderFile, readRecord } from './runs.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 
 // `visual add <file/id> --file <html> --title <t>` (or artifact add, its old name): a page that draws its answer, which
 // readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, copied to the site's
 // public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
+// replaces: the link of the page this one is a new version of, which its line stores; a visual agent's add with none
+// is a version of its run's newest page.
+// [A revised visual keeps its earlier versions](../docs/adr/2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md)
 // → {lines: [the page's site-relative link]}
-/** @param {(site: string, page: string) => Promise<void>} [readsCheck] */
-export async function addVisual(site, key, { file, title }, readsCheck = async () => {}) {
+/** @param {string} site @param {string} key @param {{file?: string, title?: string, replaces?: string}} page @param {(site: string, page: string) => Promise<void>} [readsCheck] */
+export async function addVisual(site, key, { file, title, replaces }, readsCheck = async () => {}) {
   needSite(site);
   const name = text(title, '--title');
+  const earlier = await earlierVersion(site, key, replaces);
   if (typeof file !== 'string' || !file.endsWith('.html')) fail("--file takes an .html page, which draws its answer; a written answer goes in the task's thread as a message: answer post for a skill's, thread for the orchestrator's; a reader's goes in its report, report post");
   const html = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
   if (!html.trim()) fail(`--file ${file} is empty`);
@@ -34,8 +39,23 @@ export async function addVisual(site, key, { file, title }, readsCheck = async (
   for (let n = 2; existsSync(path.join(dir, page)); n++) page = `${slug}-${n}.html`;
   await fs.writeFile(path.join(dir, page), html, { flag: 'wx' });
   const link = `visuals/${id}/${page}`;
-  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link'), ...(earlier ? { replaces: earlier } : {}) });
   return { lines: [link] };
+}
+
+const visualLines = (site, key) => sureRead("which visuals the task has isn't known", async () => (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === VISUAL));
+// The links of the visuals on card key's thread, oldest first.
+export const visualLinks = async (site, key) => (await visualLines(site, key)).map((m) => m.link);
+// The link of the page an add replaces, undefined for a visual of its own.
+async function earlierVersion(site, key, replaces) {
+  const visuals = await visualLines(site, key);
+  if (replaces !== undefined) {
+    if (visuals.some((m) => m.link === replaces)) return replaces;
+    fail(`--replaces names ${replaces}, which is no visual on ${key}; its visuals: ${visuals.map((m) => m.link).join(', ') || 'none'}`);
+  }
+  const { role, run } = actorNow();
+  if (role !== VISUAL || !run) return undefined;
+  return visuals.findLast((m) => m.actor?.run?.key === run.key && m.actor.run.agent === run.agent)?.link;
 }
 
 // docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md

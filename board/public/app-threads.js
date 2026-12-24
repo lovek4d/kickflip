@@ -379,6 +379,7 @@ BoardView.part((B) => {
     const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
     for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
     state.threadCache.set(key, msgs);
+    B.refreshPage(key);
     heldSends(key, have);
   }
 

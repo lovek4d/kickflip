@@ -310,7 +310,7 @@ const visualCall = (c, key) => c.call('visual add', { key, file: '<page.html>', 
 
 // The brief for a visual agent: one HTML page answering the owner's request in the card's thread. card as plannerBrief's, with agent its record's name and the owner's text and files when the
 // request carried them.
-export function visualBrief({ route, tools, key, ref, title, notes, thread, repo, agent, brief, rules = [], links = [], text, files = [] }) {
+export function visualBrief({ route, tools, key, ref, title, notes, thread, repo, agent, brief, visuals = [], rules = [], links = [], text, files = [] }) {
   const c = commandsFor({ route, role: 'visual', tools });
   return [
     `You are the headless visual agent for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The task's thread wants a visual: one HTML page that shows the owner data, research or a workflow, such as a diagram, a flow or a comparison, and never the product's own screens: what the product will look like is a prototype's. It is not a grill: no question, no takes. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code there, never restart the hub or a board server, and never push.`,
@@ -323,7 +323,7 @@ export function visualBrief({ route, tools, key, ref, title, notes, thread, repo
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     `3. Copy the visual shell, ${VISUAL_SHELL}, to a temporary folder outside the repo and fill it as its opening comment says: keep its <link>s and <style> block whole, write the header, and draw each diagram, chart or flow in its own captioned frame at its natural size. Draw a part of the board it points at from the shell's sample markup and the board's real classes, which its links style, and never restyle them. No board script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS, script and images inline; it may load a library such as Mermaid or D3 from a CDN.`,
     `   ${DESIGN_RULES}`,
-    `4. Place it with ${visualCall(c, key)}, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread.`,
+    `4. Place it with ${visualCall(c, key)}, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread. To fix a placed page, add it again: the first stays as its earlier version.${visuals.length ? ` When yours revises a visual already on the task, add ${c.flag('visual add', 'replaces', '<page>')}, the one it revises: ${visuals.join(', ')}.` : ''}`,
     '',
     'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',
