@@ -4290,7 +4290,7 @@ test("a changed board comes as a patch from the version on screen, a reload's an
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
 test('a tap anywhere on an asleep board, refresh included, asks the hub for nothing, and the header keeps reading the age of the data while its title says asleep, then starting until it listens', async () => {
-  const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher, claudeAt: null });
+  const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher });
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('asleep') }, threads: {} });
   await b.settle();
   const status = () => b.root.querySelector('#status').textContent;
@@ -10596,7 +10596,7 @@ test('Board settings has no Sharing, and the board opens with no shared strip', 
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
 test("the board's name opens the board menu, whose Orchestrator opens its panel: Working while a task is its topic, the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
-  const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher, claudeAt: null });
+  const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher });
   const join = { command: 'claude attach 3f9a1c7e' };
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('running'), join }, threads: {} });
   await b.settle();
@@ -10643,7 +10643,7 @@ const openPanel = (b) => {
 };
 const tapExit = (b) => b.page.fire(b.root.querySelector('#joinSheet'), 'click', { target: b.root.querySelector('[data-exit]') });
 // A board whose orchestrator runs.
-const running = () => ({ ...boardOf([workCard('A1')]), checks: { at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher: 'running', claudeAt: null }, wakingSince: null, join: { command: 'claude attach 3f9a1c7e' } });
+const running = () => ({ ...boardOf([workCard('A1')]), checks: { at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher: 'running' }, wakingSince: null, join: { command: 'claude attach 3f9a1c7e' } });
 test("the Orchestrator panel's Exit confirms in red, posts the board's own route to the hub and reads Exiting… until it answers; cancel posts nothing, and an exit shows no toast and reads Asleep, or Waking up while something waits", async () => {
   let release;
   const b = boardOnDom({ board: running(), threads: {}, exit: { answer: () => new Promise((resolve) => { release = resolve; }) } });

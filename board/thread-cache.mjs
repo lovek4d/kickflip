@@ -1,6 +1,7 @@
 // docs/adr/2026-12-09-1325-a-rebuild-recomputes-only-the-threads-that-changed.md
 // Each card's thread, threadOf's answer, kept for the board server's life and computed again only when something it
 // reads changed. buildBoard calls the cache in threadOf's place (snapshot.threadOf), with the same arguments.
+import { createHash } from 'node:crypto';
 import { threadOf as computeThread } from './domain.mjs';
 import { waitsOver } from './hub-lines.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -16,7 +17,8 @@ import { routeRecord } from '../hub/routes.mjs';
 //   script events, and the edits of its events; and of its topic's questions the fields threadOf reads (questionKey),
 //   as their other fields (a take's preview, an option's description) are most of owner.json.
 // - delivered, messages: each of those events' stamp and record, delivered.since, and whether messages.since is.
-// - cards: every card's ref, since a line may name any card; keyed once per build.
+// - cards: every card's ref, since a line may name any card; hashed once per build, so each thread's key holds the
+//   SHA-256 of their text and not the text.
 // - the rest whole: topic, actedAt, clearedAt, noReply, fromAsk, sorted, links, agents, subagents, landUnderWay, moved.
 export const THREAD_INPUTS = ['lines', 'events', 'owner', 'index', 'delivered', 'messages', 'topic', 'cards',
   'actedAt', 'clearedAt', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'landUnderWay', 'moved'];
@@ -59,7 +61,7 @@ export function threadCache(compute = computeThread) {
     if (thread.cards !== cards) {
       [last, kept] = [kept, new Map()];
       cards = thread.cards;
-      cardsKey = JSON.stringify([...cards]);
+      cardsKey = createHash('sha256').update(JSON.stringify([...cards])).digest('base64');
     }
     const shared = before?.key === key && SHARED.every((n) => before.thread[n] === thread[n]) ? before.shared : sharedKey(key, thread, cardsKey);
     before = { key, thread, shared };

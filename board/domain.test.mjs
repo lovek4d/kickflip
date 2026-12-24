@@ -1924,13 +1924,13 @@ test('the board says when GitHub was last checked, late past twice the interval 
   const now = Date.parse('2026-10-23T12:00:00Z');
   const checks = (checked, listening) => buildBoard({ now, fromWaves: false, files: [], checked, listen: listening === true ? 'listening' : listening === false ? 'deaf' : listening }).checks;
   const at = (min) => new Date(now - min * 60000).toISOString();
-  assert.deepEqual(checks(null, true), { at: null, every: 30, idle: false, late: false, watcher: 'running', claudeAt: null, requested: null });
-  assert.deepEqual(checks({ at: at(12), every: 30 }, true), { at: at(12), every: 30, idle: false, late: false, watcher: 'running', claudeAt: null, requested: null });
-  assert.deepEqual(checks({ at: at(61), every: 30 }, true), { at: at(61), every: 30, idle: false, late: true, watcher: 'running', claudeAt: null, requested: null });
-  assert.deepEqual(checks({ at: at(61), every: 60 }, false), { at: at(61), every: 60, idle: false, late: false, watcher: 'stopped', claudeAt: null, requested: null });
+  assert.deepEqual(checks(null, true), { at: null, every: 30, idle: false, late: false, watcher: 'running', requested: null });
+  assert.deepEqual(checks({ at: at(12), every: 30 }, true), { at: at(12), every: 30, idle: false, late: false, watcher: 'running', requested: null });
+  assert.deepEqual(checks({ at: at(61), every: 30 }, true), { at: at(61), every: 30, idle: false, late: true, watcher: 'running', requested: null });
+  assert.deepEqual(checks({ at: at(61), every: 60 }, false), { at: at(61), every: 60, idle: false, late: false, watcher: 'stopped', requested: null });
   assert.equal(checks({ at: at(12), every: 30 }, 'asleep').watcher, 'asleep');
   assert.equal(checks({ at: at(12), every: 30 }, 'starting').watcher, 'starting');
-  assert.deepEqual(checks({ at: at(300), every: null, idle: true }, true), { at: at(300), every: null, idle: true, late: false, watcher: 'running', claudeAt: null, requested: null });
+  assert.deepEqual(checks({ at: at(300), every: null, idle: true }, true), { at: at(300), every: null, idle: true, late: false, watcher: 'running', requested: null });
 });
 
 test("the board reads a page's GitHub check request from its event: pending until a check lands at or after it, gave-up five minutes on, and a daily wake's check-github is no request", () => {
@@ -1949,18 +1949,6 @@ test("the board reads a page's GitHub check request from its event: pending unti
   const built = buildBoard({ now, fromWaves: false, files: [], events: [ev(4)], checked: { at: at(10) } });
   assert.equal(withHub(built, { now }).checks.requested.state, 'pending');
   assert.equal(withHub(built, { now: now + 2 * 60000 }).checks.requested.state, 'gave-up', 'the shared build is read later: the five minutes run from the request');
-});
-
-test("the board dates Claude's newest write it can see: a reply, a Claude thread line, a handover's stamp, a builder record or a watcher start, not the hub's check", () => {
-  const now = Date.parse('2026-10-23T12:00:00Z');
-  const at = (min) => new Date(now - min * 60000).toISOString();
-  const claudeAt = (extra) => buildBoard({ now, fromWaves: false, checked: { at: at(1) }, watcher: { running: true, since: at(40) }, files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'A1', title: 'One' }] } }], ...extra }).checks.claudeAt;
-  assert.equal(claudeAt({}), at(40));
-  assert.equal(claudeAt({ replyAt: at(30) }), at(30));
-  assert.equal(claudeAt({ threads: { 'w/A1': [{ ts: at(20), who: 'claude', text: 'x' }, { ts: at(1), who: 'love', text: 'y' }] } }), at(20));
-  assert.equal(claudeAt({ delivered: { events: { e1: at(10) } } }), at(10));
-  assert.equal(claudeAt({ files: [{ slug: 'w', agents: { A1: { main: { started: at(5) } } }, itemFile: { items: [{ id: 'A1', title: 'One' }] } }] }), at(5));
-  assert.equal(claudeAt({ files: [{ slug: 'w', agents: { A1: { main: { started: at(30), done: at(2) } } }, itemFile: { items: [{ id: 'A1', title: 'One' }] } }] }), at(2));
 });
 
 test('try state maps web and app badges using current worktree heads, keeps lanes and installs, and omits Done', () => {

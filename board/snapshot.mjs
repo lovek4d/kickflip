@@ -106,14 +106,6 @@ const prViewOf = (s, limited) => (s ? { title: s.title, url: s.url, state: s.sta
   mergeable: s.mergeable, checks: s.checks, failing: s.failing, mergedAt: s.mergedAt, headRefName: s.headRefName, headRefOid: s.headRefOid, baseRefName: s.baseRefName, baseTip: s.baseTip, updatedAt: s.updatedAt,
   reviews: s.reviews, limited } : null);
 
-async function latestReply(site) {
-  const replies = repliesOf(site);
-  const names = await fs.readdir(replies).catch(() => []);
-  const times = await Promise.all(names.map((n) => fs.stat(path.join(replies, n)).then((st) => st.mtimeMs, () => 0)));
-  const last = Math.max(0, ...times);
-  return last ? new Date(last).toISOString() : null;
-}
-
 // The item files the board reads, each with its builder records, and for a build being started the record it is about to
 // write (start-turn.mjs startingRecord).
 export async function liveFiles(site) {
@@ -325,7 +317,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
     ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
     ...items, moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
-    checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
+    checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
     prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}),
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.

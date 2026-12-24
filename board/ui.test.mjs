@@ -224,7 +224,7 @@ test("the PR badge alone shows the PR's state, linking to the PR: a purple check
 });
 
 test('the header reads the time since the last change signal or refresh, and the In Review header when GitHub was checked, each saying when it needs a look', () => {
-  const checks = { at: ago(4 / 60), every: 30, late: false, watcher: 'running', claudeAt: ago(3) };
+  const checks = { at: ago(4 / 60), every: 30, late: false, watcher: 'running' };
   const fresh = ago(30 / 3600);
   assert.equal(text(ui.statusLine(fresh)), 'now');
   assert.match(ui.statusLine(fresh), /title="Updated [^"]*"/);

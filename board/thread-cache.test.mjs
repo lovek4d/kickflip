@@ -113,6 +113,25 @@ test("the orchestrator's topic recomputes only the threads of the cards it leave
   assert.deepEqual(build(renamed).computed, ['w/A1', 'w/B1'], 'any line may name an archived card');
 });
 
+test('a task given a ticket, or an archived one renumbered, redraws the thread that names it', () => {
+  const build = counted();
+  const naming = (card) => Object.freeze({ ts: at(3), who: 'claude', command: 'staged', card, text: 'Marked as staged' });
+  const lines = [naming('w/B1'), naming('w/Z9')];
+  const s = (/** @type {{ticket?: string, archived?: string}} */ { ticket, archived = 'Z9' } = {}) => {
+    const snap = { ...base(), tickets: { source: 'github' }, offBoard: { 'w/Z9': archived }, threads: { 'w/A1': lines, 'w/B1': B_LINES } };
+    if (ticket) snap.files[0].itemFile.items[1] = { ...card('B1'), ticket };
+    return snap;
+  };
+  const refs = (built) => built.threadViews['w/A1'].filter((m) => m.command === 'staged').map((m) => m.ref);
+  assert.deepEqual(refs(build(s()).built), ['B1', 'Z9']);
+  const ticketed = build(s({ ticket: '#5' }));
+  assert.ok(ticketed.computed.includes('w/A1'));
+  assert.deepEqual(refs(ticketed.built), ['#5', 'Z9']);
+  const renumbered = build(s({ ticket: '#5', archived: '#7' }));
+  assert.ok(renumbered.computed.includes('w/A1'));
+  assert.deepEqual(refs(renumbered.built), ['#5', '#7']);
+});
+
 test("a wait line's thread is computed again once its process ends", async () => {
   const child = spawn('sleep', ['30'], { stdio: 'ignore' });
   try {
