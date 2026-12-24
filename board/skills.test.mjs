@@ -15,6 +15,7 @@ import { launchAgent } from './agents.mjs';
 import { launchBuilder } from './headless.mjs';
 import { TOOLS, ROLES } from './mcp-tools.mjs';
 import { listSkills, noteSkills, oweSkill, probeSkills, readSkills, refuseSkill } from './skills.mjs';
+import { describeSkills } from './skill-files.mjs';
 import { ownerKind } from './sign-in-paths.mjs';
 import { closeGonePlanners, startBeside, stopSkill } from './planner-runs.mjs';
 import { board, boardWith, home, site, read, write, lines } from './board-fixture.mjs';
@@ -125,6 +126,52 @@ test('the list is kept from each run, changed only when it changes, and comes fr
   assert.deepEqual(await readSkills(dir), ['wait', 'tdd']);
   await assert.rejects(refuseSkill(dir, 'nope'), { message: '/nope not found, message not sent' });
   await refuseSkill(dir, 'tdd');
+});
+
+// docs/adr/2026-12-24-0150-typing-a-slash-and-a-letter-lists-the-skills.md
+test("each skill's description is read from its own file at every ask; a built-in one, a missing file and an unreadable one have none", async (t) => {
+  const own = tempDir('skills-home-');
+  const repo = tempDir('skills-repo-');
+  const put = (dir, file, front) => { const f = path.join(dir, file, 'SKILL.md'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `---\nname: x\n${front}\n---\n\n# Body\ndescription: not this\n`); return f; };
+  const mine = path.join('.claude', 'skills');
+  const plugin = path.join(own, 'cache', 'tools', '1.0.0');
+  const here = path.join(own, 'cache', 'here', '2.0.0');
+  const first = put(own, path.join(mine, 'plain'), 'description: Says what: it does.\nlicense: MIT');
+  put(own, path.join(mine, 'quoted'), 'description: "Say \\"hi\\", then stop."');
+  put(own, path.join(mine, 'single'), "description: 'It''s one.'");
+  put(own, path.join(mine, 'folded'), 'description: >\n  Two lines\n  in one.\n\n  And more.\nlicense: MIT');
+  put(own, path.join(mine, 'wrapped'), 'description: Goes on\n  below.');
+  put(own, path.join(mine, 'both'), 'description: Mine wins.');
+  put(own, path.join(mine, 'bare'), 'license: MIT');
+  put(own, path.join(mine, 'synced', 'bucket', 'pdf'), 'description: Reads PDFs.');
+  put(repo, path.join(mine, 'both'), 'description: The repo’s.');
+  put(repo, path.join(mine, 'deploy'), 'description: Ships it.');
+  put(plugin, path.join('skills', 'review'), 'description: Reviews.');
+  put(here, path.join('skills', 'local'), 'description: This repo’s.');
+  fs.mkdirSync(path.join(own, mine, 'folder', 'SKILL.md'), { recursive: true });
+  fs.mkdirSync(path.join(own, '.claude', 'plugins'), { recursive: true });
+  const installed = path.join(own, '.claude', 'plugins', 'installed_plugins.json');
+  fs.writeFileSync(installed, JSON.stringify({ version: 2, plugins: {
+    'tools@market': [{ scope: 'user', installPath: plugin }],
+    'here@market': [{ scope: 'project', projectPath: '/elsewhere', installPath: plugin }, { scope: 'project', projectPath: repo, installPath: here }],
+  } }));
+  const names = ['plain', 'quoted', 'single', 'folded', 'wrapped', 'both', 'bare', 'deploy', 'folder', 'loop', 'tools:review', 'here:local', 'gone:x', 'anthropic-skills:pdf'];
+  assert.deepEqual(await describeSkills(names, { home: own, repo }), {
+    plain: 'Says what: it does.', quoted: 'Say "hi", then stop.', single: "It's one.", folded: 'Two lines in one. And more.', wrapped: 'Goes on below.',
+    both: 'Mine wins.', deploy: 'Ships it.', 'tools:review': 'Reviews.', 'here:local': 'This repo’s.', 'anthropic-skills:pdf': 'Reads PDFs.',
+  });
+  fs.writeFileSync(first, '---\ndescription: Edited.\n---\n');
+  fs.writeFileSync(installed, 'not json');
+  assert.deepEqual(await describeSkills(['plain', 'tools:review'], { home: own, repo }), { plain: 'Edited.' });
+  assert.deepEqual(await describeSkills(['plain'], { home: own, repo: null }), { plain: 'Edited.' }, 'a board with no repo still has its owner’s');
+
+  // The server gives them beside the names, which data/skills.json keeps alone.
+  place({ lane: 'progress', briefs: undefined });
+  put(home, path.join(mine, 'grill-me'), 'description: A relentless interview.');
+  const { base } = await startBoard(t, { site: audit(), port: 0, launch: async (args) => ({ pid: process.pid, sessionId: 's1', log: args.log }) });
+  await noteSkills(audit(), ['grill-me', 'loop']);
+  assert.deepEqual(await (await fetch(`${base}/api/skills`)).json(), { skills: ['grill-me', 'loop'], descriptions: { 'grill-me': 'A relentless interview.' } });
+  assert.deepEqual(read(audit('data', 'skills.json')), { skills: ['grill-me', 'loop'] });
 });
 
 // A claude that prints an init event naming its arguments' skills, then stays up as a run at work does.

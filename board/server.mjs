@@ -419,7 +419,7 @@ import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
-import { boardSkills, oweSkill, refuseSkill } from './skills.mjs';
+import { describedSkills, oweSkill, refuseSkill } from './skills.mjs';
 import { refusedRequest } from './requests.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
@@ -1204,7 +1204,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/skills') {
         const copied = await copy();
         if (copied) return json(res, 409, { error: copied });
-        try { return json(res, 200, { skills: await boardSkills(here) }); }
+        try { return json(res, 200, await describedSkills(here)); }
         catch (e) { return json(res, 409, { error: e.message }); }
       }
       if (p === '/api/rules' && req.method === 'GET') return json(res, 200, { board: await readBoardRules(here), hub: readHubRules() });

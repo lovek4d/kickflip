@@ -320,11 +320,12 @@
   // A release past a third of the sheet's height, or a flick, counts as Escape: the sheet's own cancel handler runs.
   const SWIPE = { share: 0.3, flick: 0.6, minFlick: 24, slop: 8 };
   const swipeVerdict = (dy, height, ms) => (dy > height * SWIPE.share || (dy > SWIPE.minFlick && dy / Math.max(ms, 1) > SWIPE.flick) ? 'dismiss' : 'back');
-  const SWIPE_TEXT_BOX = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+  // A finger on one of these never drags the sheet: a text box, or a popup drawn over the sheet, which scrolls itself.
+  const SWIPE_NEVER = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .popup';
   // A drag may start on the sheet's header, or anywhere once every scroller between the finger and the sheet is at its top.
   const swipeMayStart = (target, sheet) => {
     if (target.closest('.sheet-head')) return true;
-    if (target.closest(SWIPE_TEXT_BOX)) return false;
+    if (target.closest(SWIPE_NEVER)) return false;
     // A finger in a same-origin frame walks up the frame's page, then on from the frame element in the sheet.
     for (let el = target; el && el !== sheet.parentElement; el = el.parentElement || el.ownerDocument?.defaultView?.frameElement) if (el.scrollTop > 0) return false;
     // The board behind the sheet scrolls on its own: only a frame's page, a document other than the sheet's, counts.
@@ -363,7 +364,7 @@
     const start = (e) => {
       // A touch on a scroller scrolled down waits (held) and starts dragging where the scroller reaches its top.
       const mayStart = e.touches.length === 1 && swipeMayStart(e.target, sheet);
-      const held = e.touches.length === 1 && !mayStart && !e.target.closest(SWIPE_TEXT_BOX);
+      const held = e.touches.length === 1 && !mayStart && !e.target.closest(SWIPE_NEVER);
       from = mayStart || held ? { x: e.touches[0].screenX, y: e.touches[0].screenY, at: e.timeStamp, held } : null;
       dragging = false;
       last = e.touches.length === 1 ? { x: e.touches[0].screenX, y: e.touches[0].screenY } : null;

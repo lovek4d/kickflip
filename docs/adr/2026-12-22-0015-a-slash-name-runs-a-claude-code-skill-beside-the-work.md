@@ -21,4 +21,4 @@ A message box read /grill, /prototype, /visual, /review and /research as five wo
 - /grill, /prototype, /visual, /review and /research in a Slack message, a handoff or a CLI ask are words now. A caller that wants one passes `--request`.
 - The Hub page's New task refuses /name: its board is picked after it is sent, and each board has its own list.
 - Denying the edit tools doesn't stop a skill's shell commands from writing; the instructions tell it not to. A skill meant to change code belongs in a build, by Start.
-- Suggesting names as the owner types is separate work.
+- Suggesting names as the owner types: [typing / and a letter lists the skills, best match next to the box](2026-12-24-0150-typing-a-slash-and-a-letter-lists-the-skills.md).

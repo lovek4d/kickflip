@@ -316,12 +316,14 @@ BoardView.part((B) => {
   // request at once, with whatever is typed. Nothing typed sends the bare request
   // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md).
   const PLACEHOLDER = 'Reply in this thread…';
-  // The board's skills, which /name at the start of a box runs (ui.js boxSkill).
-  B.skills = async () => {
+  // The board's skills and their descriptions (GET /api/skills), which the skill menu lists (skill-menu.js), and their
+  // names alone, one of which /name at the start of a box runs (ui.js boxSkill).
+  B.describedSkills = async () => {
     const { ok, body } = await fetchJSON(B.site.url('api/skills'), { limit: 0 });
     if (!ok) throw new Error(body?.error);
-    return body.skills;
+    return body;
   };
+  B.skills = async () => (await B.describedSkills()).skills;
 
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: every card's thread rides the board's sync, so the page
   // holds them all (state.threadCache, saved with the board's copy) and opening a card loads nothing. A board patch's

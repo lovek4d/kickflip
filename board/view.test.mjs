@@ -4410,7 +4410,7 @@ test("the thread's Prototype and Grill send their request at once: nothing typed
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 test("/name at the start of a thread's message sends the skill and the words after it; a name the board has no skill of, or a list it can't read, sends nothing, says so and keeps the words; anywhere else it is text", async () => {
   const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
-  b.server.skills = { skills: ['grill-me', 'tdd'] };
+  b.server.skills = { skills: ['grill-me', 'tdd'], descriptions: { tdd: 'Test first.' } };
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
   const box = () => form().querySelector('textarea');

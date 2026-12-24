@@ -119,6 +119,8 @@
   /* The thread box is as tall as the New task box: 4 rows, its 8px top padding and the 40px under the text for the
      attach row (the borders sit inside the box). It grows past that as it does elsewhere. */
   form[data-reply] .dz > textarea { font-size: 16px; min-height: calc(4lh + 48px); }
+  /* While the skill menu is open (skill-menu.js) the buttons under its box leave the room above the keyboard to it. */
+  form.picking-skill :is(.row, .note-tools, .send-actions) { display: none; }
 }
 /* The request row (ui.js requestRow): outlined words spread evenly, each with its key hint inside at the right. A thread box's row sits on its own line above Send or a pair
    (docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md). */

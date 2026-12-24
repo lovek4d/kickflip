@@ -42,6 +42,7 @@ BoardView.part((B) => {
     form.requestSubmit(button);
   });
   BoardNewTask.wire(B);
+  globalThis.BoardSkillMenu.wire(B, B.describedSkills);
 
   // An ask in the New strip carries its card's key; one the board doesn't have yet has none, and its id is its send id,
   // which the board stores the ask under.

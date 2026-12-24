@@ -1,12 +1,13 @@
 // Popup: every popup on the board and the hub opens through here
-// (docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md): a card's menu, the board menu and Main's failed-pull reason. Its owner draws it and says when it opens;
-// Popup.open(el, anchor, {align, onClose}) shows it beside the button that opened it, and Popup.close(el) hides it.
+// (docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md): a card's menu, the board menu, Main's failed-pull reason and the skill menu. Its owner draws it and says when it opens;
+// Popup.open(el, anchor, {align, over, most, onClose}) shows it beside the button or box that opened it, and Popup.close(el) hides it.
 // - It shows as a manual popover, in the browser's top layer, so it draws above every sheet and modal open under it
 //   with no z-index.
 // - It sits under its anchor, or above it when it doesn't fit below and there is more room above. Its left edge lines
 //   up with the anchor's, or with align 'end' its right edge. Then it is kept inside the visible screen
 //   (window.visualViewport, less an 8px margin or the safe-area inset, whichever is larger) on both axes, its
-//   max-height the room it has, scrolling past it.
+//   max-height the room it has, scrolling past it. With over it is always above its anchor, its foot on it however tall
+//   it is; most is the tallest it gets, in px.
 // - It places again on a resize of the window or the visual viewport, a scroll of the visual viewport and any change to
 //   the page while it is open.
 // - A tap outside it and its anchor, or Escape, closes it and only it: the Escape doesn't reach a sheet under it. So
@@ -30,17 +31,20 @@
     };
   }
   function place() {
-    const { el, anchor, align } = open;
+    const { el, anchor, align, over, most } = open;
     const box = screenBox(el);
+    const scrolled = el.scrollTop;
     el.style.maxHeight = 'none';
     el.style.maxWidth = `${box.right - box.left}px`;
     const a = anchor.getBoundingClientRect();
     const { width, height } = el.getBoundingClientRect();
     const below = box.bottom - a.bottom - GAP;
     const above = a.top - GAP - box.top;
-    const down = height <= below || below >= above;
-    const shown = Math.min(height, box.bottom - box.top, Math.max(down ? below : above, 0));
+    const down = !over && (height <= below || below >= above);
+    const shown = Math.min(height, most, box.bottom - box.top, Math.max(down ? below : above, 0));
     el.style.maxHeight = `${shown}px`;
+    // Measured whole, the element had nothing to scroll and lost its place.
+    el.scrollTop = scrolled;
     const top = down ? a.bottom + GAP : a.top - GAP - shown;
     const left = align === 'end' ? a.right - width : a.left;
     el.style.top = `${Math.max(box.top, Math.min(top, box.bottom - shown))}px`;
@@ -79,7 +83,7 @@
   }
 
   // Shows el beside anchor, or places it again when it is the one open (a repaint of the same element).
-  function show(el, anchor, { align = 'start', onClose = null } = {}) {
+  function show(el, anchor, { align = 'start', over = false, most = Infinity, onClose = null } = {}) {
     if (open && open.el !== el) stop();
     // An owner's in-place redraw (ui.js setHTML) patches the open element back to its markup, dropping the class and
     // the popover attribute, so each call sets them again and shows the element if it no longer is.
@@ -94,7 +98,7 @@
       open = { el, observer };
       for (const [target, type, fn, capture] of listeners()) target.addEventListener(type, fn, capture);
     }
-    Object.assign(open, { anchor, align, onClose });
+    Object.assign(open, { anchor, align, over, most, onClose });
     place();
   }
   // The owner closes el itself: its onClose isn't called.

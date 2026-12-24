@@ -11,6 +11,7 @@ import { READER, SKILL } from './agent-kinds.mjs';
 import { fail } from './checks.mjs';
 import { readJSON, replaceJSON } from './files.mjs';
 import { restoreBrief } from './questions.mjs';
+import { describeSkills } from './skill-files.mjs';
 import { builderRepo } from './worktree.mjs';
 
 const skillsFile = (site) => path.join(site, 'data', 'skills.json');
@@ -60,6 +61,15 @@ export async function listSkills(site, { probe }) {
 
 // listSkills, probed in the board's repo.
 export const boardSkills = (site) => listSkills(site, { probe: () => probeSkills(builderRepo(site).lands.dir) });
+
+// What the page's skill menu lists: boardSkills with each one's description (skill-files.mjs), {skills, descriptions}. A
+// board with no folder recorded still has its owner's and the plugins'.
+export async function describedSkills(site) {
+  const skills = await boardSkills(site);
+  let repo = null;
+  try { repo = builderRepo(site).lands.dir; } catch { /* no folder, so no project skills */ }
+  return { skills, descriptions: await describeSkills(skills, { repo }) };
+}
 
 // What a reader runs with, from its brief's flags (item brief --model, and --skills a,b, each one of the board's).
 // → {model?, skills?: names}, none for any other kind of agent, whose brief takes neither.
