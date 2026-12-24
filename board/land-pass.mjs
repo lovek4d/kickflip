@@ -17,7 +17,8 @@ import { landStep } from './land-step.mjs';
 import { landable } from './landable.mjs';
 import { startLander } from './lander.mjs';
 import { buildNow, fileOf, LANDERS, readLanders, saveRun, trackLaunch } from './run-files.mjs';
-import { ENDED_FIRST, openRuns, relaunchLander } from './runs.mjs';
+import { ENDED_FIRST } from './launch-attempt.mjs';
+import { openRuns, relaunchLander } from './runs.mjs';
 
 // The land steps that write the card's held line: a hold or a skip.
 const LAND_WAITS = ['held', 'rate-limited', 'blocked', 'asking', 'worktree-gone'];

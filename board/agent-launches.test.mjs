@@ -1,5 +1,6 @@
 // [An agent a failed read kept from launching stays due](../docs/adr/2026-12-23-0157-an-agent-a-failed-read-kept-from-launching-stays-due.md):
-// a planner, an agent beside the work and a helper each launch on the next check, once, and any other failure is given up.
+// a planner, an agent beside the work and a helper each launch on the next check, once. What else a launch can come to,
+// for every kind, is launch-attempt.test.mjs's.
 import { home } from '../shared/scratch-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,7 +57,6 @@ function board(item) {
     items: () => JSON.parse(fs.readFileSync(data('items.json'), 'utf8')).items,
   };
 }
-const emfile = async () => { throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE', syscall: 'open' }); };
 
 /** @type {[string, any, (b: any) => any, RegExp][]} */
 const agents = [
@@ -77,19 +77,6 @@ for (const [name, item, ask, says] of agents) {
     assert.match(b.launched[0], says);
   });
 
-  test(`${name} whose launch a failed read stopped launches on the next check, saying nothing`, async () => {
-    const b = board(item);
-    await ask(b);
-    assert.equal((await b.pass(emfile)).refused, true, "the minute's check is brought in");
-    assert.equal((await b.pass(emfile)).refused, true);
-    assert.deepEqual([b.faults(), b.records().map((r) => Boolean(r.done))], [[], [false]]);
-    await b.pass();
-    await b.pass();
-    assert.equal(b.launched.length, 1);
-    assert.match(b.launched[0], says);
-    assert.deepEqual([b.records().length, b.items()[0].briefs], [1, undefined]);
-  });
-
   test(`${name} whose process started before the read failed is launched no second time`, async () => {
     const b = board(item);
     await ask(b);
@@ -102,13 +89,6 @@ for (const [name, item, ask, says] of agents) {
     fs.chmodSync(record, 0o600);
     await b.pass();
     assert.deepEqual([b.launched.length, b.faults()], [1, []]);
-  });
-
-  test(`${name} whose launch fails any other way is given up, with its line`, async () => {
-    const b = board(item);
-    await ask(b);
-    await b.pass(async () => { throw new Error('claude: not found'); });
-    await b.pass();
-    assert.deepEqual([b.launched.length, b.faults().length, Boolean(b.records()[0].done)], [0, 1, true]);
+    assert.deepEqual([b.records().length, b.items()[0].briefs], [1, undefined]);
   });
 }

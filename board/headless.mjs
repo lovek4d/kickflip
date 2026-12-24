@@ -108,6 +108,8 @@ export const releaseLaunch = (site, key, agent = 'main') => release(claimsDir(si
 export const releaseLaunched = (site, key, agent = 'main') => releaseClaim(claimsDir(site), claimName(key, agent));
 // Whether the board launched the card's agent and that launch is under way or its process lives.
 export const launchLives = (site, key, agent = 'main') => claimed(claimsDir(site), claimName(key, agent));
+// The pid of the card's agent the board launched, while it runs, or null: none yet while its launch is under way.
+export const launchedPid = (site, key, agent = 'main') => claimOf(claimsDir(site), claimName(key, agent))?.pid ?? null;
 // The pid of the session of a lander the board launched, once a launch of it under way has spawned, or null with none: a
 // land's own process holds the same claim. A launch spawns within moments of its claim, so this waits only that long.
 export async function landerSession(site, key, { wait = 2000 } = {}) {
@@ -305,7 +307,7 @@ const withResumed = (launched, resumed) => launched && { ...launched, resumed };
 // Lands a card through its own builder: its newest session, resumed with the lander's brief (landerBrief, why saying what
 // the land hit), or with the rebase run's when the card has one open. A session recorded in another worktree than the
 // one the run works in isn't resumed. A resume whose launch fails, like a card with nothing to resume, gets today's
-// fresh lander (or rebase run). claim and launch are resumeBuilder's. → resumeBuilder's.
+// fresh lander (or rebase run), unless its session runs though a step after its spawn failed. claim and launch are resumeBuilder's. → resumeBuilder's.
 /** @param {string} site @param {any} card @param {{why?: string, fresh?: boolean, claim?: any, launch?: any}} [opts] */
 export async function landByBuilder(site, { key, kind = 'claude', model }, { why, fresh = false, claim, launch = launchAgent } = {}) {
   const found = await recordedSession(site, key);
@@ -322,7 +324,8 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
   try {
     launched = await resumeBuilder(site, { key, kind, model, session, brief, why: why && `The land hit this: ${why}.`, land: true, fresh, freshLaunch, claim, launch, agent });
   } catch (e) {
-    if (!session) throw e;
+    // Without a claim of the caller's, the fresh launch asks for one and is refused.
+    if (!session || (claim && launchedPid(site, key, agent))) throw e;
     launched = await resumeBuilder(site, { key, kind, model, session: null, brief, freshLaunch, claim, launch, agent });
   }
   if (launched && !launched.runEnded) await appendHoldEnd(site, key);

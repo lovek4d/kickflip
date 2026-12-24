@@ -1,5 +1,7 @@
 # A board-launched run lives in one runs module
 
+Extended by [one launch attempt decides what a start that didn't launch leaves](2026-12-23-1636-one-launch-attempt-decides-what-a-start-that-didnt-launch-leaves.md): `board/launch-attempt.mjs` holds the launch every pass here makes.
+
 A board-launched agent run (a builder, a planner, a visual agent or reviewer, a helper, a lander, a rebase run) was
 spread across the board server's launch passes, store.mjs's record openers and closers, headless.mjs's relaunch rule and
 two `stopBuilder`s: store.mjs's closed a record, stop.mjs's killed the process and closed it. The lander, rebase and

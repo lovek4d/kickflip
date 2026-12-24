@@ -45,13 +45,14 @@ import path from 'node:path';
 import { editJSON, itemSources, namesIn, readEvents, readJSON } from './files.mjs';
 import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, queuePlanner, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
-import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, underClaim } from './headless.mjs';
+import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
 import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plannerWord, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, stopPlanner } from './planner-runs.mjs';
-import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched, leaveDue } from './agent-launches.mjs';
+import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
+import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
 import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun } from './build-resume.mjs';
@@ -66,7 +67,7 @@ import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
 import { closeStoppedLands } from './stopped-lands.mjs';
 import { checkNextDeps } from './blockers.mjs';
-import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
+import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
@@ -81,7 +82,7 @@ import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
-import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
@@ -181,9 +182,6 @@ export async function liveLogs(site) {
 // What a start came to, for the audit log: started, bumped behind its blockers, left ready by a hold, or refused.
 export const startResult = (started) => (!started ? 'refused' : started.bumped ? 'bumped' : started.waits ? 'held' : 'started');
 
-// Why a launch answered ended (headless.mjs launchClaimed), for the audit log.
-export const ENDED_FIRST = 'Its run was stopped or closed before its agent was up.';
-
 // The record's own earlier spawn while it lives, {pid, log}, as which a launch refused its claim is tracked (a restart cut
 // the first launch off after it spawned), or null.
 async function liveSpawn(site, key) {
@@ -192,35 +190,34 @@ async function liveSpawn(site, key) {
 }
 
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
-// A build started ({key, kind, model, worktree}, startTappedBuild's) launches its builder, Claude or Codex. A
-// launch that fails puts the card back in Todo with the reason (abandonLaunch). A pause on its kind or a busy
-// host that began after the pull or the tap holds the launch, tracked with pid null; revive launches it once the hold
-// lifts. A busy Mac says so on the card (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md), and holds no bumped
-// card's launch (heldOn). A launch refused its claim, as the card's last run still exits, is tracked with pid null the
-// same way, for revive to launch once the claim is free.
+// [One launch attempt decides what a start that didn't launch leaves](../docs/adr/2026-12-23-1636-one-launch-attempt-decides-what-a-start-that-didnt-launch-leaves.md)
+// A build's launch (run, attemptLaunch's, its open answering {key, kind, model, worktree}), Claude or Codex, tracked in
+// headless-builders.json: with its process, or while it is still due with pid null, for revive to launch. Its record
+// opens before its claim, so a tap whose claim is held still opens one. One that fails puts the card back in Todo with
+// the reason (abandonLaunch). A busy Mac says so on the card (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
+/** @param {string} site @param {Omit<import('./launch-attempt.mjs').Launch, 'launch' | 'failed'>} run @param {any} io @param {any} pass */
+function launchBuild(site, run, io, pass) {
+  const { key } = run;
+  const track = ({ kind, model }, { pid, log }) => trackLaunch(site, key, { kind, model, relaunched: false, pid, log });
+  return attemptLaunch(site, {
+    launch: (started) => launchBuilder(site, started, { launch: io.launch }),
+    up: (launched, started) => track(started, launched),
+    due: async (why, started) => {
+      if (!started) return;
+      if (why === 'held' && readUsageGate({ dir: site }).machine.state === 'busy') await appendHold(site, key, 'host-busy');
+      await track(started, (why === 'claimed' && await liveSpawn(site, key)) || { pid: null, log: undefined });
+    },
+    failed: (e) => abandonLaunch(site, key, `the launch failed: ${e.message}`),
+    ...run,
+  }, io, pass);
+}
+
+// Launches the builder of a build started (startTappedBuild's), unless it was refused, bumped or held.
 async function handOff(site, started, io) {
   io.stale();
   if (!started || started.bumped || started.waits) return;
-  const entry = { kind: started.kind, model: started.model, relaunched: false };
-  try {
-    const gate = readUsageGate({ dir: site });
-    if (await heldOn(gate, site, started.key, started.kind)) {
-      io.log({ call: 'launch-held', key: started.key, result: 'held', reason: pauseReasonFor(gate, started.kind), inputs: { kind: started.kind, model: started.model ?? null, gate } });
-      if (gate.machine.state === 'busy') await appendHold(site, started.key, 'host-busy');
-      await trackLaunch(site, started.key, { ...entry, pid: null });
-    } else {
-      const launched = await launchBuilder(site, started, { launch: io.launch });
-      const inputs = { kind: started.kind, model: started.model ?? null };
-      if (launched?.runEnded) return io.log({ call: 'launch', key: started.key, result: 'ended', reason: ENDED_FIRST, inputs });
-      if (!launched) io.log({ call: 'launch', key: started.key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs });
-      const { pid, log } = launched ?? await liveSpawn(site, started.key) ?? { pid: null };
-      await trackLaunch(site, started.key, { ...entry, pid, log });
-    }
-  } catch (e) {
-    // A failed read leaves the launch due, for the minute's check.
-    if (isFailedRead(e)) await trackLaunch(site, started.key, { ...entry, pid: null });
-    else await abandonLaunch(site, started.key, `the launch failed: ${e.message}`);
-  }
+  const entry = { call: 'launch', reason: 'Its build started.', inputs: { kind: started.kind, model: started.model ?? null } };
+  await launchBuild(site, { key: started.key, entry, open: () => started }, io, {});
 }
 
 // Starts a run of kind on the card and launches it:
@@ -240,8 +237,8 @@ export async function start(site, key, kind, io) {
   }
   io.stale();
   await leaveDue(key, io, pass, async () => {
-    if (kind === 'helper') await launchHelper(site, key, io.name, io);
-    else if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io);
+    if (kind === 'helper') await launchHelper(site, key, io.name, io, pass);
+    else if (await goesBeside(site, key, kind)) await launchBeside(site, key, kind, io, pass);
     else await launchPlanner(site, key, kind, io.kept ?? null, io, pass);
   });
   return pass;
@@ -394,60 +391,44 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       pass.held = true;
       if (limited) await save({ ...run, limited });
     } else {
-      const at = new Date().toISOString();
-      try {
-        const launched = await landByBuilder(site, { key, kind: open.kind ?? 'claude', model: open.model }, { fresh: step.fresh, launch: io.launch });
-        if (!launched) { pass.refused = true; io.log({ call: 'rebase-run', key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs }); continue; }
-        if (launched.runEnded) { io.log({ call: 'rebase-run', key, result: 'ended', reason: ENDED_FIRST, inputs }); continue; }
-        await save({ conflict: run.conflict, at, pid: launched.pid, log: launched.log, relaunched: step.relaunched });
-        io.log({ call: 'rebase-run', key, result: 'relaunched', reason: 'Its rebase run exited with its record open, the first time.', inputs });
-      } catch (e) {
-        io.log({ call: 'rebase-run', key, result: 'failed', reason: `Its rebase run exited with its record open. The launch failed: ${e.message}`, inputs });
-        if (isFailedRead(e)) { pass.refused = true; continue; }
-        await appendStatus(site, key, 'rebase-launch-failed', { error: e.message });
-        await save({ conflict: run.conflict, at, pid: null, relaunched: step.relaunched });
-      }
+      const relaunched = ({ pid, log = undefined }) => save({ conflict: run.conflict, at: new Date().toISOString(), pid, log, relaunched: step.relaunched });
+      await attemptLaunch(site, {
+        key,
+        entry: { call: 'rebase-run', reason: 'Its rebase run exited with its record open, the first time.', inputs },
+        open: () => ({ key, kind: open.kind ?? 'claude', model: open.model }),
+        launch: (card) => landByBuilder(site, card, { fresh: step.fresh, launch: io.launch }),
+        up: relaunched,
+        says: () => 'relaunched',
+        failed: async (e) => {
+          await appendStatus(site, key, 'rebase-launch-failed', { error: e.message });
+          await relaunched({ pid: null });
+        },
+      }, io, pass);
     }
   }
   for (const d of due) {
     if (await heldNow(site, pass, d)) break;
     const id = d.key.split('/')[1];
     const before = (await readJSON(fileOf(site, REBASES), {}))[d.key];
-    const entry = { call: 'rebase-run', key: d.key, reason: `Its PR #${d.pr} conflicts with ${d.base}.`, inputs: { pr: d.pr, conflict: d.conflict, before: before ?? null } };
-    let won = false;
-    await underClaim(site, d.key, 'main', async (claim) => {
-      won = true;
-      const run = { conflict: d.conflict, at: new Date().toISOString(), pid: null };
-      let started, unread;
-      try {
-        started = await startRebase(site, d.key, { pr: d.pr, conflict: d.conflict, base: d.base }, () => prWorktree(site, id, d.branch));
-      } catch (e) {
-        unread = isFailedRead(e);
-        if (!unread && !(e instanceof BoardError)) throw e;
-        io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
-        if (unread) pass.refused = true;
-        else await appendStatus(site, d.key, 'rebase-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
-        return null;
-      } finally {
-        if (!unread) await saveRun(site, REBASES, d.key, before, run);
-        io.stale();
-      }
-      try {
-        const launched = await landByBuilder(site, started, { claim, launch: io.launch });
-        if (launched.runEnded) { io.log({ ...entry, result: 'ended', reason: ENDED_FIRST }); return launched; }
-        await saveRun(site, REBASES, d.key, run, { ...run, pid: launched.pid, log: launched.log });
-        io.log({ ...entry, result: 'launched' });
-        return launched;
-      } catch (e) {
-        io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-        if (isFailedRead(e)) await trackLaunch(site, d.key, { kind: started.kind, model: started.model, pid: null, relaunched: false });
-        else await appendStatus(site, d.key, 'rebase-launch-failed', { error: e.message });
-        return null;
-      }
-    });
-    if (won) continue;
-    pass.refused = true;
-    io.log({ ...entry, result: 'claimed elsewhere' });
+    const run = { conflict: d.conflict, at: new Date().toISOString(), pid: null };
+    const handled = () => saveRun(site, REBASES, d.key, before, run);
+    await attemptLaunch(site, {
+      key: d.key,
+      claimed: true,
+      entry: { call: 'rebase-run', reason: `Its PR #${d.pr} conflicts with ${d.base}.`, inputs: { pr: d.pr, conflict: d.conflict, before: before ?? null } },
+      open: () => startRebase(site, d.key, { pr: d.pr, conflict: d.conflict, base: d.base }, () => prWorktree(site, id, d.branch)),
+      opened: handled,
+      launch: (started, claim) => landByBuilder(site, started, { claim, launch: io.launch }),
+      up: ({ pid, log }) => saveRun(site, REBASES, d.key, run, { ...run, pid, log }),
+      says: () => 'launched',
+      // Its record open, it is due as a build whose launch was never made.
+      due: (_why, started) => started && trackLaunch(site, d.key, { kind: started.kind, model: started.model, pid: null, relaunched: false }),
+      refused: async (e) => {
+        await handled();
+        await appendStatus(site, d.key, 'rebase-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
+      },
+      failed: (e) => appendStatus(site, d.key, 'rebase-launch-failed', { error: e.message }),
+    }, io, pass);
   }
 }
 
@@ -460,69 +441,50 @@ async function launchFixes(site, due, io, pass) {
     if (await heldNow(site, pass, d)) break;
     const id = d.key.split('/')[1];
     const before = (await readJSON(fileOf(site, FIXES), {}))[d.key];
-    const entry = { call: 'fix-run', key: d.key, reason: `Its PR #${d.pr} has red CI.`, inputs: { pr: d.pr, fix: d.fix, before: before ?? null } };
-    let started, unread;
-    try {
-      started = await startFix(site, d.key, d, () => prWorktree(site, id, d.branch));
-    } catch (e) {
-      unread = isFailedRead(e);
-      if (!unread && !(e instanceof BoardError)) throw e;
-      io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
-      if (unread) pass.refused = true;
-      else await appendStatus(site, d.key, 'fix-run-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
-      continue;
-    } finally {
-      if (!unread) await saveRun(site, FIXES, d.key, before, d.fix);
-      io.stale();
-    }
-    io.log({ ...entry, result: 'started', inputs: { ...entry.inputs, kind: started.kind, model: started.model, worktree: started.worktree } });
-    await appendStatus(site, d.key, 'fix-run-started', { pr: await cardPRRef(site, d.key, d.pr), failing: d.failing.join(', ') || 'a check' });
-    await handOff(site, started, io);
+    const handled = () => saveRun(site, FIXES, d.key, before, d.fix);
+    await launchBuild(site, {
+      key: d.key,
+      entry: { call: 'fix-run', reason: `Its PR #${d.pr} has red CI.`, inputs: { pr: d.pr, fix: d.fix, before: before ?? null } },
+      open: () => startFix(site, d.key, d, () => prWorktree(site, id, d.branch)),
+      says: () => 'launched',
+      opened: async () => {
+        await handled();
+        await appendStatus(site, d.key, 'fix-run-started', { pr: await cardPRRef(site, d.key, d.pr), failing: d.failing.join(', ') || 'a check' });
+      },
+      refused: async (e) => {
+        await handled();
+        await appendStatus(site, d.key, 'fix-run-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
+      },
+    }, io, pass);
   }
 }
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
 // Resumes the card's build in its own session (headless.mjs resumeBuilder), tracked as a fresh launch, for a cause on its
 // record, agent's (main, or a lander's own): take takes the cause off under the launch claim (takeRerun, resumePaused), answering {undo, resumed, …} or null
-// when it is gone. brief(facts, taken) and why(taken) are resumeBuilder's. A refused claim changes nothing. A launch that
-// throws puts the cause back (undo), the thread saying so the first time, and is tried again RETRY_MS later, since the
+// when it is gone. brief(facts, taken) and why(taken) are resumeBuilder's. A refused claim changes nothing. A launch still
+// due puts the cause back (undo), unless its agent runs, and one that failed is tried again RETRY_MS later, since the
 // write back itself brings in the next tick. resumed() writes the thread's line once the launch is up.
 const RETRY_MS = 60_000;
-const failedAt = new Map();
-async function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brief, why }) {
-  const failure = `${site} ${key}`;
-  if (Date.now() - failedAt.get(failure) < RETRY_MS) { pass.refused = true; return; }
-  let won = false;
-  let taken = null;
-  try {
-    const launched = await underClaim(site, key, agent, async (claim) => {
-      won = true;
-      taken = await take();
-      if (!taken) return null;
-      io.stale();
-      try {
-        return await resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch, agent });
-      } catch (e) {
-        await taken.undo();
-        throw e;
-      }
-    });
-    if (!won) { pass.refused = true; io.log({ ...entry, result: 'claimed elsewhere' }); return; }
-    if (!taken) return;
-    failedAt.delete(failure);
-    if (launched.runEnded) { io.stale(); io.log({ ...entry, result: 'ended', reason: ENDED_FIRST }); return; }
-    await trackLaunch(site, key, { kind, model: record.model, pid: launched.pid, log: launched.log, relaunched: false });
-    await taken.resumed(launched.resumed);
-    io.stale();
-    io.log({ ...entry, result: launched.resumed ? 'resumed' : 'fresh builder' });
-  } catch (e) {
-    const first = !failedAt.has(failure);
-    failedAt.set(failure, Date.now());
-    pass.refused = true;
-    io.stale();
-    io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-    if (first) await appendStatus(site, key, 'resume-failed', { error: e.message });
-  }
+function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brief, why }) {
+  const up = async ({ pid, log = undefined, resumed = false }, taken) => {
+    await trackLaunch(site, key, { kind, model: record.model, pid, log, relaunched: false });
+    await taken.resumed(resumed);
+  };
+  return attemptLaunch(site, {
+    key,
+    agent,
+    entry,
+    kind,
+    claimed: true,
+    retries: { of: record.started, after: RETRY_MS },
+    open: take,
+    launch: (taken, claim) => resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch, agent }),
+    up,
+    says: ({ resumed }) => (resumed ? 'resumed' : 'fresh builder'),
+    due: (_why, taken, pid) => taken && (pid ? up({ pid }, taken) : taken.undo()),
+    failed: (e) => appendStatus(site, key, 'resume-failed', { error: e.message }),
+  }, io, pass);
 }
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
@@ -590,7 +552,7 @@ export async function tick(site, built, io, due) {
     () => launchFixes(site, of('fix'), io, pass),
     each('resume', (d) => resumeBuild(site, d.key, io, pass)),
     each('rerun', (d) => rerunBuild(site, d.key, io, pass)),
-    each('helper', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchHelper(site, d.key, d.name, io)); }),
+    each('helper', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchHelper(site, d.key, d.name, io, pass)); }),
     each('unlaunched', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchUnlaunched(site, d, io, pass)); }),
   ];
   for (const run of passes) {
@@ -681,20 +643,24 @@ async function reviveHeadless(site, built, io) {
       if (card.land) await landTo(site, card.key, 'failed', { reason: 'its builder exited twice' });
       await appendStatus(site, card.key, 'exited-twice');
     };
+    // One still due leaves its entry as it is, so only a launch or a failed one spends its relaunch. The next pass reads
+    // what ended one.
     const relaunch = async (card, was) => {
-      const entry = { call: 'relaunch', key: card.key, inputs: was,
-        reason: was.pid === null ? 'Its launch was held by a pause or a busy host, which has lifted, or refused its claim.' : 'Its builder exited with its record open, for the first time.' };
-      try {
-        const launched = await launchBuilder(site, card, { launch: io.launch });
-        // The next pass reads what ended it.
-        if (launched?.runEnded) { io.log({ ...entry, result: 'ended', reason: ENDED_FIRST }); return null; }
-        io.log({ ...entry, result: launched ? (was.pid === null ? 'launched' : 'relaunched') : 'claimed elsewhere' });
-        return launched ? { pid: launched.pid, log: launched.log } : await liveSpawn(site, card.key);
-      } catch (e) {
-        io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-        if (!isFailedRead(e)) await appendStatus(site, card.key, 'relaunch-failed', { error: e.message });
-        return { pid: null };
-      }
+      const { key } = card;
+      let now = null;
+      await attemptLaunch(site, {
+        key,
+        entry: { call: 'relaunch', inputs: was,
+          reason: was.pid === null ? 'Its launch was held by a pause or a busy host, which has lifted, or refused its claim.' : 'Its builder exited with its record open, for the first time.' },
+        retries: { of: (await readRecord(await builderFile(site, key)))?.started },
+        open: () => card,
+        launch: () => launchBuilder(site, card, { launch: io.launch }),
+        up: ({ pid, log }) => { now = { pid, log }; },
+        says: () => (was.pid === null ? 'launched' : 'relaunched'),
+        due: async (why) => { now = why === 'claimed' ? await liveSpawn(site, key) : why === 'failed' ? { pid: null } : null; },
+        failed: (e) => appendStatus(site, key, 'relaunch-failed', { error: e.message }),
+      }, io, {});
+      return now;
     };
     // The run the limit stopped is the same pause, resumed in its own session once the limit resets.
     const atLimit = async (card, until, was) => {
@@ -736,15 +702,16 @@ async function restartStuckBuilds(site, built, io, { home, grace }) {
   for (const d of launchesDue(items, await launchState(site, { home, grace })).filter((l) => l.run === 'restart')) {
     const { key } = d;
     if (heldFor(gate, d.kind, d.bumped, d.planner)) return;
-    const entry = { call: 'restart', key, reason: 'It was In Progress with nothing building it.', inputs: {} };
-    try {
-      const started = await startBuilder(site, key, { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(site, key.split('/')[1], opts) });
-      await appendStatus(site, key, 'builder-restarted');
-      io.log({ ...entry, result: 'restarted', inputs: { kind: started.kind, model: started.model, worktree: started.worktree } });
-      await handOff(site, { key, kind: started.kind, model: started.model, worktree: started.worktree }, io);
-    } catch (e) {
-      io.log({ ...entry, result: 'failed', reason: `${entry.reason} The restart failed: ${e.message}` });
-    }
+    await launchBuild(site, {
+      key,
+      entry: { call: 'restart', reason: 'It was In Progress with nothing building it.' },
+      open: async () => {
+        const { kind, model, worktree } = await startBuilder(site, key, { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(site, key.split('/')[1], opts) });
+        return { key, kind, model, worktree };
+      },
+      opened: () => appendStatus(site, key, 'builder-restarted'),
+      says: () => 'restarted',
+    }, io, {});
   }
 }
 

@@ -1,6 +1,6 @@
 # An agent a failed read kept from launching stays due
 
-Status: accepted, 2026-12-23 (lovek4d/kickflip#1909). Extends [work a failed read stopped is never recorded as handled](2026-12-23-0200-work-a-failed-read-stopped-is-never-recorded-as-handled.md) to the agents that aren't builds.
+Status: accepted, 2026-12-23 (lovek4d/kickflip#1909). Extends [work a failed read stopped is never recorded as handled](2026-12-23-0200-work-a-failed-read-stopped-is-never-recorded-as-handled.md) to the agents that aren't builds. Extended by [one launch attempt decides what a start that didn't launch leaves](2026-12-23-1636-one-launch-attempt-decides-what-a-start-that-didnt-launch-leaves.md).
 
 ## Context
 
