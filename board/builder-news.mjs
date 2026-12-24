@@ -137,14 +137,13 @@ export async function takeNews(site, key) {
 
 // docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md
 // builder done refuses the running build while news waits for it, the refusal delivering it, and while an owner message
-// sent since the build started waits on the orchestrator (the card's reply wait), so nothing lands past an unread stop
-// or change. The orchestrator ends that wait by relaying the message (builder resume --quote), filing it or answering it.
+// waits on the orchestrator (the card's reply wait), one sent before the pull took the card too, so nothing lands past
+// an unread stop or change. The orchestrator ends that wait by relaying the message (builder resume --quote), filing it or answering it.
 export async function refuseNews(site, key) {
   const lines = await takeNews(site, key);
   const open = await openBuild(site, key);
   const done = buildersCommands(open?.record.kind).named('builder done');
   if (lines.length) fail(`${lines.join('\n')}\nRun ${done} again once your build takes it in.`);
   const card = await shownCard(site, key);
-  const waiting = (card?.waits || []).some((w) => w?.kind === 'reply' && String(w.since) > String(open?.record.started));
-  if (waiting) fail(`An owner message since your build started waits on the orchestrator, which relays what belongs in it. Run ${done} again once it has.`);
+  if ((card?.waits || []).some((w) => w?.kind === 'reply')) fail(`An owner message waits on the orchestrator, which relays what belongs in it. Run ${done} again once it has.`);
 }

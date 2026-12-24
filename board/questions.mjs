@@ -553,20 +553,17 @@ export function readiedText(said) {
   if (words.includes('\n')) fail(`--text is the status line "${READIED_LEAD}<text>", one line; rewrite it as one`);
   return READIED_LEAD + words;
 }
-// A Reply on a ready Todo card: its words stay in the thread, and it is staged again.
-export async function stageReply(site, key) {
-  await stage(site, key);
-}
 // The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a Todo
-// card in conversation or ready moves to a planner's phase; a staged card is left as it is
-// (docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md). One that runs beside the card's
-// work (agent-kinds.mjs runsBeside) moves no phase.
+// card in conversation, staged or ready moves to a planner's phase. One beside the card's work (agent-kinds.mjs
+// runsBeside) only takes a staged or ready card back to its conversation
+// (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md).
 export async function planAgain(site, key, kind, ask = {}) {
   const card = await shownCard(site, key);
   if (card.lane === 'done') return;
+  const own = !runsBeside(kind, card);
   await editItem(site, key, (item) => {
-    if (item.phase === 'staging') return;
-    if (!runsBeside(kind, card) && [...CONVERSATION, 'ready'].includes(item.phase)) moveTodo(item, PLANNER_PHASE[kind]);
+    if (own && [...CONVERSATION, ...STAGED_PHASES].includes(item.phase)) moveTodo(item, PLANNER_PHASE[kind]);
+    else if (card.lane === 'todo' && STAGED_PHASES.includes(item.phase)) moveTodo(item, 'discussing');
     owe(item, kind, ask, undefined, true);
   });
 }
@@ -630,12 +627,12 @@ export async function restoreBrief(site, key, entry) {
 // The oldest written brief of kind on the card, left on it, or null.
 export const briefOn = async (site, key, kind) => ((await loadItem(site, key)).item.briefs || []).find((b) => b.kind === kind && b.brief) ?? null;
 export const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
-// A question published on a ready card leaves the owner something to decide, so the card is grilling until
+// A question published on a staged or ready card leaves the owner something to decide, so the card is grilling until
 // the answer's Send returns it to discussing, its Start ask waiting.
 async function grillAgain(site, key) {
   if (!(await loadItem(site, key).catch(() => null))) return;
   await editItem(site, key, (item) => {
-    if (item.phase === 'ready' && !leftTodo(item)) moveTodo(item, 'grilling');
+    if (STAGED_PHASES.includes(item.phase) && !leftTodo(item)) moveTodo(item, 'grilling');
   });
 }
 

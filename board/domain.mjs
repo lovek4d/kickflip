@@ -2009,8 +2009,7 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card
 // for none): {refuse: {status, words}}, which changes nothing, or the effects to run in order (server.mjs applyTap):
 //   {do: 'event'}                    the tap's event is recorded here; without one, none is
 //   {do: 'clearStall'}, {do: 'clearOwnerWait'}
-//   {do: 'stage', as}                staged as is (a bare Start), as a Start, or again after a Reply (reply);
-//                                    a Start stops the planners it ends
+//   {do: 'stage', as}                staged as is (a bare Start) or as a Start, which stops the planners it ends
 //   {do: 'record', nothing, stops}   the tap written to the item file (cards.mjs recordOwnerTap); one with nothing to
 //                                    write refuses with nothing; stops: the agents the write closed are stopped
 //   {do: 'resume'}                   the run a Block stopped starts again
@@ -2055,8 +2054,8 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: the message's thread line is written before the lines its tap
     // causes ("Marked as staging").
-    const stage = card.lane !== 'todo' ? null : body.intent === 'build' ? 'implement' : card.phase === 'ready' ? 'reply' : null;
-    return [...before, event, ...(stage ? [{ do: 'stage', as: stage }] : [])];
+    // docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md: only a Start stages.
+    return [...before, event, ...(card.lane === 'todo' && implement ? [{ do: 'stage', as: 'implement' }] : [])];
   }
   // A Block, Unblock, Done, Reopen or Cancel is written to the card's item file before its event, and one with nothing to
   // write is refused with why, recording nothing (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md).
@@ -2098,13 +2097,10 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request names its task, so one naming none, as from an
   // old question with no task, is refused rather than dropped.
   if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
-  // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md: a request on a staged card is
-  // refused, as its buttons are disabled. A skill moves no card, so it runs there.
   // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md: nothing launches on a Done card, so a request
   // there is refused rather than left as a line nothing follows.
   if (card && closedLane(card)) return { refuse: { status: 409, words: `${ref} is Done, so nothing can run on it. Reopen it to ask for one; nothing changed.` } };
   if (kind === SKILL_RUN) return [event, { do: 'skill', ask: { skill: body.skill, text: body.text, files: body.files } }];
-  if (card?.lane === 'todo' && card.storedPhase === 'staging') return { refuse: { status: 409, words: `${ref} is staged, so only your Cancel or my review moves it; nothing changed.` } };
   const ask = {
     ...(body.text ? { text: String(body.text) } : {}),
     ...(Array.isArray(body.files) && body.files.length ? { files: body.files } : {}),

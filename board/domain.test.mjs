@@ -3610,7 +3610,7 @@ test('tapPlan refuses a tap drawn from a version of the card it has moved from, 
   }
 });
 
-test("tapPlan stages a Start ora Reply on a Todo card by its phase, and an owner's message on any card clears what it ends", () => {
+test("tapPlan stages a Todo card on a Start alone, a message moving none, and an owner's message on any card clears what it ends", () => {
   const rows = [
     // [card, body, effects]
     // A bare Start on a Todo card, or a ready card, is staged as it is, with no event.
@@ -3620,8 +3620,9 @@ test("tapPlan stages a Start ora Reply on a Todo card by its phase, and an owner
     // A Start with words is recorded, then staged.
     [tapCard(), { intent: 'build', text: 'go' }, [EVENT, { do: 'stage', as: 'implement' }]],
     [tapCard(), { intent: 'build', files: ['a.png'] }, [EVENT, { do: 'stage', as: 'implement' }]],
-    // A Reply on a ready Todo card stages it again; one on a discussing card is a message.
-    [tapCard({ phase: 'ready', storedPhase: 'ready' }), { text: 'one more thing' }, [EVENT, { do: 'stage', as: 'reply' }]],
+    // docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md
+    [tapCard({ phase: 'ready', storedPhase: 'ready' }), { text: 'one more thing' }, [EVENT]],
+    [tapCard({ phase: 'staging', storedPhase: 'staging' }), { text: 'one more thing', intent: 'reply' }, [EVENT]],
     [tapCard(), { text: 'a thought' }, [EVENT]],
     // On a running card only the orchestrator hears it; the builder gets it by a relay.
     [tapCard({ lane: 'progress' }), { text: '  stop at the API  ' }, [EVENT]],
@@ -3674,8 +3675,8 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
     ['grill-more', { question: 'q1', choice: null, files: [] }, 'grill', { question: 'q1' }],
     ['prototype-request', { question: 'q1' }, 'prototype', { question: 'q1' }],
   ];
-  for (const [kind, body, brief, ask, ...after] of rows) {
-    assert.deepEqual(tapPlan(tapCard(), kind, { key: 'w/A1', ...body }), [EVENT, { do: 'clearOwnerWait' }, { do: 'plan', kind: brief, ask }, ...after], `${kind} ${JSON.stringify(body)}`);
+  for (const phase of ['discussing', 'staging', 'ready']) for (const [kind, body, brief, ask, ...after] of rows) {
+    assert.deepEqual(tapPlan(tapCard({ phase, storedPhase: phase }), kind, { key: 'w/A1', ...body }), [EVENT, { do: 'clearOwnerWait' }, { do: 'plan', kind: brief, ask }, ...after], `${phase} ${kind} ${JSON.stringify(body)}`);
   }
   // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
   const nowhere = { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };

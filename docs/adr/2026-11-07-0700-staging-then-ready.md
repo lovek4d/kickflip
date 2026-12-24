@@ -24,3 +24,5 @@ Checks this replaces: `implement_at` and `askImplement`, the release that starte
 Amended by [every lane has phases](2026-11-11-1200-every-lane-has-phases.md): `state` is now `phase`, and staging and ready are phase words at the end of the footer.
 
 Superseded in part by [every planner launches from the orchestrator's brief](2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md): moving a staging or ready card back to grilling or prototyping owes the orchestrator that round's brief, and the board launches the round from it; `round_at`, `roundsDue` and `launchRounds` are gone.
+
+Superseded in part by [A message never moves a staged or ready task](2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md): a Reply on a ready card stages nothing.

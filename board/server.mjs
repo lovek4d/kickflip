@@ -123,8 +123,8 @@
 //                                and stages the card for the orchestrator's review, with no event
 //                                (runs.mjs implementAsIs). One with text or files on a Todo card stages it
 //                                there, its open questions skipped and (questions.mjs stageImplement),
-//                                and appends the message. Any other message on a ready Todo card stages it again
-//                                (questions.mjs stageReply; docs/adr/2026-11-07-0700-staging-then-ready.md)
+//                                and appends the message. Any other message moves no card
+//                                (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md)
 //                                An owner-answer with a note and no take resolves its question (questions.mjs
 //                                resolveNoteAnswers), a prototype's like any other.
 //                                owner-answers {answers: [owner-answer data]} is the questions sheet's Send, one answer
@@ -373,7 +373,7 @@ import { cardName, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, 
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
-import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { stageImplement, clearOwnerWait, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
@@ -921,7 +921,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'clearOwnerWait') await clearOwnerWait(here, key);
       else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(await implementAsIs(here, key, sendId));
       else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(await stageImplement(here, key, body));
-      else if (effect.do === 'stage' && effect.as === 'reply') await stageReply(here, key);
       else if (effect.do === 'record') await recordTap(here, key, ref || key, kind, body, effect);
       else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
       else if (effect.do === 'merge' && effect.held) {

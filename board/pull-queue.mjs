@@ -2,8 +2,8 @@
 // The order the pull takes a board's ready tasks in.
 
 // A task the pull can take: ready and unstarted, nothing blocking it, the owner included, and no owner action on it.
-// Ready says the rest: it comes only from staging, and a question, a Grill or Prototype tap, or a Reply takes a task
-// out of it (docs/adr/2026-11-07-0700-staging-then-ready.md, docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md).
+// Ready says the rest: it comes only from staging, and a question, a Grill, Prototype or Visual tap, or a Cancel takes a
+// task out of it (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md, docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md).
 // A refusal on the task stays until a later line (builder pick's) clears it, so the pull doesn't retry a refused start.
 // One the orchestrator stalled (item stall) waits on the owner's message.
 export const pullableCard =(i) => i.buildable && i.phase === 'ready' && !i.blocked && !i.refusal && !i.stalled;

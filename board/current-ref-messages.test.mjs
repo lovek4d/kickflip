@@ -10,13 +10,13 @@ const card = (more = {}) => ({ key: 'w/T-1', ref: '#101', kind: 'work', lane: 't
 const cards = new Map([['w/T-1', { ref: '#101' }], ['w/T-2', { ref: '#102' }]]);
 const nothing = (plan) => plan[0].nothing;
 
-test('a refused Done, Reopen, Cancel or staged-card request names the task by its current number', () => {
+test('a refused Done, Reopen, Cancel or request on a Done card names the task by its current number', () => {
   assert.equal(nothing(tapPlan(card(), 'card-done', { key: 'w/T-1' })), '#101 is already in Done, so its item file stays as it is.');
   assert.equal(nothing(tapPlan(card(), 'card-hold', { key: 'w/T-1', hold: true })), '#101 is already in Done, so its item file stays as it is.');
   assert.equal(nothing(tapPlan(card(), 'card-reopen', { key: 'w/T-1' })), '#101 isn’t in Done, so there is nothing to reopen.');
   assert.equal(nothing(tapPlan(card(), 'card-cancel', { key: 'w/T-1' })), '#101 isn’t staged or ready, so there is no Start to cancel.');
-  const staged = /** @type {any} */ (tapPlan(card({ storedPhase: 'staging' }), 'grill-more', { key: 'w/T-1' }));
-  assert.match(staged.refuse.words, /^#101 is staged/);
+  const done = /** @type {any} */ (tapPlan(card({ lane: 'done' }), 'grill-more', { key: 'w/T-1' }));
+  assert.match(done.refuse.words, /^#101 is Done/);
 });
 
 test("a refused row tap names the other task it names by that task's current number", () => {

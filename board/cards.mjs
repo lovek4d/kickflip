@@ -687,7 +687,7 @@ function checkPhase(phase, state) {
 }
 const PHASE_OR_LATER = 'pass --phase discussing, grilling, prototyping or reading, or --blocked-until "<condition>"|<time> or --blocked-by to file it for later';
 export const FROM_ASK_PHASE = `--from-ask files a task, which reads New until it has a phase: ${PHASE_OR_LATER}`;
-export const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start or Reply";
+export const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start";
 export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `${slug}/${dep}`);
 // A dep is a card, by key or by bare id in item file slug, or one outside the board (deps.mjs). → the keys of the cards
 // on this board deps waits on

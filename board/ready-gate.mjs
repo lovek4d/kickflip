@@ -1,4 +1,4 @@
-// A build starts on a Todo task only once it reads Ready, which only the owner's Start or Reply leads to: runs.mjs
+// A build starts on a Todo task only once it reads Ready, which only the owner's Start leads to: runs.mjs
 // startBuilder asks this of every start but the owner's own tap, whatever its kind, agent or dispatch. A planner, a
 // reader and a read-only helper build nothing (agent-kinds.mjs movesCard), a lander lands what is built, and a task
 // past Todo has a build to take up again, so each of those passes.

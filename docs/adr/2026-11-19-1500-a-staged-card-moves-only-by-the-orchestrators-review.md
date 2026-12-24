@@ -1,5 +1,7 @@
 # A staged card moves only by the orchestrator's review
 
+Superseded for requests and questions by [A message never moves a staged or ready task](2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md): the owner's Grill, Prototype or Visual, or a question, takes a staged card out of staging.
+
 A staged card is locked. Only the orchestrator's review moves it, to ready or back (discussing, grilling, prototyping) with a thread line giving the reason, and the owner's own Cancel.
 
 - A typed /grill, /prototype, /visual or /review on a staged card is refused (domain.mjs tapPlan, 409), as its buttons are already disabled; `planAgain` also leaves a staged card as it is.

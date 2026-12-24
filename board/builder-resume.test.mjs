@@ -141,13 +141,28 @@ test('an owner message on a building card is no news; builder resume --quote rel
   assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the sheet')).out.includes('New on'), false, 'the builder hears nothing of it');
   const done = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--risk', 'low', '--text', 'Checked');
   assert.equal(done.code, 1);
-  assert.match(done.err, /owner message since your build started waits on the orchestrator/);
+  assert.match(done.err, /An owner message waits on the orchestrator/);
   const relay = await onOrch('builder', 'resume', 'w/A1', '--quote', 'm1', '--text', 'Drop the sheet work');
   assert.equal(relay.code, 0, relay.err);
   assert.equal(threadOf().at(-1).text, 'Passed to the builder: Owner, verbatim: "Stop at the API"\nDrop the sheet work', 'the relay keeps its line break');
   const next = await onOrch('builder', 'call', 'w/A1', 'Stopped at the API');
   assert.match(next.out, /New on w\/A1 while you build: the orchestrator wrote: Owner, verbatim: "Stop at the API"/);
   assert.doesNotMatch((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--risk', 'low', '--text', 'Checked')).err, /waits on the orchestrator/);
+});
+
+// docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md
+test('an owner message on a ready card the pull then takes holds builder done, and reaches a build whose session has not started', async () => {
+  ownerSays('m1', 'Stop at the API', new Date(Date.now() - 120_000).toISOString());
+  building();
+  const done = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--risk', 'low', '--text', 'Checked');
+  assert.match(done.err, /An owner message waits on the orchestrator/, 'one sent before the build started');
+
+  building({ dispatched: 'hub', session: undefined, started: new Date().toISOString() });
+  const relay = await onOrch('builder', 'resume', 'w/A1', '--quote', 'm1');
+  assert.equal(relay.code, 0, relay.err);
+  assert.equal(relay.out, 'A1: passed to its running builder, which reads it at its next command\n');
+  assert.equal(record().rerun, undefined, 'no second builder is asked for');
+  assert.match((await onOrch('builder', 'start', 'w/A1', '--kind', 'claude')).out, /New on w\/A1 while you build: the orchestrator wrote: Owner, verbatim: "Stop at the API"/);
 });
 
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
@@ -159,7 +174,7 @@ test("the owner's own Slack message on a building card holds builder done until 
   assert.doesNotMatch((await done()).err, /waits on the orchestrator/, "a teammate's");
   building();
   slackSays('s2', 'Stop at the API');
-  assert.match((await done()).err, /owner message since your build started waits on the orchestrator/, "the owner's own");
+  assert.match((await done()).err, /An owner message waits on the orchestrator/, "the owner's own");
   assert.equal((await onOrch('builder', 'resume', 'w/A1', '--quote', 's2', '--text', 'Drop the sheet work')).code, 0);
   assert.doesNotMatch((await done()).err, /waits on the orchestrator/);
 });

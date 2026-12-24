@@ -47,11 +47,10 @@ BoardView.part((B) => {
     const kind = sendsOf(item);
     if (at.dataset.sends !== kind) { at.insertAdjacentHTML('afterend', sends(kind, item)); at.remove(); }
     // The row is built once and a card moves lanes without a rebuild, so its words follow the card's lane here: hidden
-    // outside New and Todo (threads.css), disabled while Start or its own request sends (ui.js SENDING) and once the
-    // card is staged or ready.
+    // outside New and Todo (threads.css), disabled while Start or its own request sends (ui.js SENDING).
     el.dataset.requestWords = requestShown(item) ? 'shown' : 'hidden';
     for (const b of el.querySelectorAll('.request-row button')) {
-      b.disabled = kind.startsWith('todo-') || Boolean(item?.sending?.includes('build') || item?.sending?.includes(requestOf(b)));
+      b.disabled = Boolean(item?.sending?.includes('build') || item?.sending?.includes(requestOf(b)));
     }
   }
 

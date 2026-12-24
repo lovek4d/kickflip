@@ -698,9 +698,10 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
 });
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
-test("a Start message stages a Todo card where it is, its words left out of the notes and its open questions skipped; a Reply stages a ready card and leaves any other", async () => {
+test("a Start message stages a Todo card where it is, its words left out of the notes and its open questions skipped; a message moves no card, and a request takes a staged or ready one to its own phase", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'IMP1', title: 'Start', held: true }, { id: 'IMPR1', title: 'Reply', phase: 'grilling' }, { id: 'IMPR2', title: 'Ready reply', phase: 'ready' }, { id: 'IMPG1', title: 'Ready grill', phase: 'ready' }, { id: 'IMPP1', title: 'Staged prototype', phase: 'staging' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'IMP1', title: 'Start', held: true }, { id: 'IMPR1', title: 'Reply', phase: 'grilling' }, { id: 'IMPR2', title: 'Ready reply', phase: 'ready', held: true }, { id: 'IMPR3', title: 'Staged reply', phase: 'staging' },
+    ...['staging', 'ready'].flatMap((phase) => ['grill-more', 'prototype-request', 'visual-request'].map((kind) => ({ id: `${phase}-${kind}`, title: 'Asked', phase, held: true }))) ] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'impq1', topic: 'item:t/IMP1', question: 'Which?', options: [{ id: 'A', label: 'This' }] }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const item = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
@@ -727,17 +728,19 @@ test("a Start message stages a Todo card where it is, its words left out of the 
     const replied = await post({ kind: 'item-message', key: 't/IMPR1', text: 'Why blue?', intent: 'reply' });
     assert.deepEqual([replied.board.items.find((i) => i.id === 'IMPR1').lane, item('IMPR1').phase], ['todo', 'grilling']);
     assert.deepEqual(await footer('t/IMPR1'), [['Why blue?', undefined]]);
-    const back = await post({ kind: 'item-message', key: 't/IMPR2', text: 'Also the weekend', intent: 'reply' });
-    assert.deepEqual([back.board.items.find((i) => i.id === 'IMPR2').staging, item('IMPR2').phase], [true, 'staging']);
-    assert.equal(item('IMPR2').plan, undefined);
-    // A Grill tap takes a ready card out of it; a typed request on a staged card is refused and leaves it staged.
-    await post({ kind: 'grill-more', key: 't/IMPG1' });
-    const staged2 = item('IMPP1').staged_at;
-    for (const kind of ['prototype-request', 'grill-more', 'visual-request']) {
-      const refused = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, key: 't/IMPP1' }) });
-      assert.equal(refused.status, 409, kind);
+    // docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md: the message waits on the orchestrator.
+    for (const [id, phase] of [['IMPR2', 'ready'], ['IMPR3', 'staging']]) {
+      const { board } = await post({ kind: 'item-message', key: `t/${id}`, text: `Also the weekend, ${id}`, intent: 'reply' });
+      assert.equal(item(id).phase, phase);
+      assert.ok(board.items.find((i) => i.id === id).waits.some((w) => w?.kind === 'reply'), id);
     }
-    assert.deepEqual([item('IMPG1').phase, item('IMPP1').phase, item('IMPP1').staged_at, item('IMPP1').briefs], ['grilling', 'staging', staged2, undefined]);
+    // A request drops the staged or ready mark and owes its brief. A visual has no phase of its own: the card is back in
+    // its conversation, which reads backlog while the owner wrote nothing on it.
+    for (const from of ['staging', 'ready']) for (const [kind, phase, brief] of [['grill-more', 'grilling', 'grill'], ['prototype-request', 'prototyping', 'prototype'], ['visual-request', 'backlog', 'visual']]) {
+      const id = `${from}-${kind}`;
+      await post({ kind, key: `t/${id}` });
+      assert.deepEqual([item(id).phase, item(id).staged_at, item(id).ready_at, item(id).briefs.map((b) => [b.kind, b.tap])], [phase, undefined, undefined, [[brief, true]]], id);
+    }
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 

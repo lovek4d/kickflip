@@ -2,6 +2,8 @@
 
 Supersedes docs/adr/2026-11-15-0900-a-staged-or-ready-thread-draws-implement-disabled.md.
 
+Superseded in part by [A message never moves a staged or ready task](2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md): the request row stays live on a staged or ready task.
+
 Once Implement is tapped and the card is staged or ready, the thread's second button is no longer a disabled
 Implement but a quiet "Cancel", drawn like Block (`app-threads.js` `sends`, `todo-staged` and `todo-ready`). It acts at
 once with no confirm and sends `card-cancel {key}`. The server applies it as it does a Reopen

@@ -17,7 +17,7 @@ import { editItem } from './edit-item.mjs';
 import { rerunTriageTask } from './overnight-triage.mjs';
 import { breakOwnerCheck } from './owner-step.mjs';
 import { queuePRComment, skipPRComment } from './pr-comments.mjs';
-import { appendNotes, clearNext, clearOwnerWait, discuss, leadNotes, markWaiting, publishQuestions, resolveAnswered, settleAnswers, stageReply } from './questions.mjs';
+import { appendNotes, clearNext, clearOwnerWait, discuss, leadNotes, markWaiting, planAgain, publishQuestions, resolveAnswered, settleAnswers } from './questions.mjs';
 import { clearRecommends, dismissRecommend, recommendReply } from './recommend.mjs';
 import { abandonLaunch, clearStall, closeRecord, endFixRun, markStalled, recordRebase, stopHeldMerge, verifyCalls } from './runs.mjs';
 import { keepTicketRetry } from './task-ticket.mjs';
@@ -78,7 +78,7 @@ const SAVES = {
   "a planner's end": { of: { phase: 'grilling' }, save: () => discuss(orch(), KEY, 'grilling'), then: (it) => assert.equal(it.phase, 'discussing') },
   'its first notes': { of: { triaged: { at: TS } }, save: () => appendNotes(orch(), KEY, 'Found', 'Words.'), then: (it) => assert.deepEqual([it.plan, Boolean(it.triaged.investigated_at)], ['a1-notes.md', true]) },
   "its notes' lead": { save: () => leadNotes(orch(), KEY, { original: 'Words.' }), then: (it) => assert.equal(it.plan, 'a1-notes.md') },
-  'a Reply that stages it': { of: { phase: 'ready', ready_at: TS }, save: () => stageReply(orch(), KEY), then: (it) => assert.deepEqual([it.phase, it.ready_at], ['staging', undefined]) },
+  "a request on a ready card": { of: { lane: 'todo', phase: 'ready', ready_at: TS }, save: () => planAgain(orch(), KEY, 'grill'), then: (it) => assert.deepEqual([it.phase, it.ready_at], ['grilling', undefined]) },
   "the owner's wait ended": { of: { waits_on_owner: { on: 'implement' } }, save: () => clearOwnerWait(orch(), KEY), then: (it) => assert.equal(it.waits_on_owner, undefined) },
   "a wait on the owner's Done": { save: () => markWaiting(orch(), KEY, 'close'), then: (it) => assert.equal(it.waits_on_owner.on, 'close') },
   'a Next cleared': { of: { next: 'Old', next_at: TS }, save: () => clearNext(orch(), KEY), then: (it) => assert.equal(it.next, undefined) },
