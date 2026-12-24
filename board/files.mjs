@@ -252,8 +252,9 @@ export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Ar
 const readDays = async (base) => (await Promise.all([base, ...dayFiles(base, await namesIn(path.dirname(base))).map((f) => f.file)].map(readLog))).flat();
 // The board's events, every day kept, oldest first.
 export const readEvents = (site) => readDays(eventsLog(site));
-// [[kind, data, id?]] → their ids, every line in one append at `at` to its log's day file, which tells the board as each
-// write does.
+// [[kind, data, id?]] → their ids, every line in one append at `at` to its log's day file. An event tells the board as
+// each write does; a waits record tells none, since no build reads their log
+// ([A change to the waits tells the pages and builds nothing](../docs/adr/2026-12-24-2225-a-change-to-the-waits-tells-the-pages-and-builds-nothing.md)).
 export async function appendEvents(site, list, at = new Date()) {
   const lines = list.map(([kind, data, id = eventId(at)]) => ({ id, ts: at.toISOString(), kind, data: withSlackThreads(kind, data) }));
   await fs.mkdir(path.join(site, 'data'), { recursive: true });
@@ -262,7 +263,7 @@ export async function appendEvents(site, list, at = new Date()) {
     if (!mine.length) continue;
     const file = dayFile(base, at);
     await fs.appendFile(file, mine.map((e) => JSON.stringify(e) + '\n').join(''));
-    wrote(file);
+    if (base === eventsLog(site)) wrote(file);
   }
   return lines.map((e) => e.id);
 }

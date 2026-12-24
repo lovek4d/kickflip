@@ -6,6 +6,10 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
+import { buildBoard } from './domain.mjs';
+import { appendEvent } from './files.mjs';
+import { cardNotesOf, outsideData, readSnapshot } from './snapshot.mjs';
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
@@ -68,17 +72,38 @@ test("a tap builds the board once: its answer's build has read the tap's own lin
   assert.equal(again.status, 304);
 }));
 
-// docs/adr/2026-11-16-0328-the-board-server-drops-its-file-watch.md
-test("with no file watch, an orchestrator wait reaches the page and leaves it once the waits check's own writes signal", (t) => withBoard(t, async (ctx) => {
+// docs/adr/2026-11-16-0328-the-board-server-drops-its-file-watch.md,
+// docs/adr/2026-12-24-2225-a-change-to-the-waits-tells-the-pages-and-builds-nothing.md
+test('an orchestrator wait reaches the page and leaves it, each with the one build of the event that moved it', (t) => withBoard(t, async (ctx) => {
   const events = path.join(ctx.site, 'data', 'events.jsonl');
   const tell = async (event) => {
+    const before = { builds: ctx.count(), loads: ctx.loads.length };
     fs.appendFileSync(events, JSON.stringify({ ts: new Date().toISOString(), ...event }) + '\n');
     ctx.changed(events);
     await ctx.settled();
     const loads = await Promise.all(ctx.loads);
     await ctx.settled();
-    return loads.at(-1).orchestratorWaits.map((w) => w.key);
+    return { waits: loads.at(-1).orchestratorWaits.map((w) => w.key), signals: loads.length - before.loads, builds: ctx.count() - before.builds };
   };
-  assert.deepEqual(await tell({ id: 's1', kind: 'slack-question', data: { reviewer: 'Ann', from: 'reviewer' } }), ['s1']);
-  assert.deepEqual(await tell({ id: 'h1', kind: 'slack-handled', data: { id: 's1', by: 'answer' } }), []);
+  assert.deepEqual(await tell({ id: 's1', kind: 'slack-question', data: { reviewer: 'Ann', from: 'reviewer' } }), { waits: ['s1'], signals: 2, builds: 1 });
+  assert.deepEqual(await tell({ id: 'h1', kind: 'slack-handled', data: { id: 's1', by: 'answer' } }), { waits: [], signals: 2, builds: 1 });
+  assert.deepEqual(eventLog(ctx.site, 'waits-history.jsonl').map((e) => e.kind), ['orchestrator-waits', 'waits-history'], 'both are in the log');
+}));
+
+test('a build opens neither the waits file nor its log, so a change to them needs none', (t) => withBoard(t, async (ctx) => {
+  await appendEvent(ctx.site, 'waits-history', { opened: [], cleared: [] });
+  const isWaits = (file) => /^(orchestrator-waits|waits-history)/.test(path.basename(String(file)));
+  assert.deepEqual(fs.readdirSync(path.join(ctx.site, 'data')).filter(isWaits).length, 2, 'both are there to be opened');
+  const opened = [];
+  for (const [api, names] of /** @type {[any, string[]][]} */ ([[fsp, ['readFile', 'open']], [fs, ['readFileSync', 'openSync', 'createReadStream']]])) {
+    for (const name of names) {
+      const real = api[name];
+      t.mock.method(api, name, function (file, ...rest) { opened.push(String(file)); return real.call(this, file, ...rest); });
+    }
+  }
+  const snapshot = await readSnapshot(ctx.site, await outsideData(ctx.site), { subagents: true, home });
+  buildBoard(snapshot);
+  await cardNotesOf(snapshot.files);
+  assert.ok(opened.some((file) => path.basename(file) === 'items.json'), 'the build reads its files through what is counted');
+  assert.deepEqual(opened.filter(isWaits), []);
 }));

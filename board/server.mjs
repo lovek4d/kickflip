@@ -863,7 +863,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   // Only the hub holds a board's stream, over localhost, and hears a dead board by its socket closing, so the stream
   // sends no ping; the hub pings the pages' streams (hub/stream.mjs).
-  const broadcast = (text) => { for (const res of streams) res.write(text); };
+  const signalPages = () => { for (const res of streams) res.write(`event: change\ndata: {"at":"${now().toISOString()}"}\n\n`); };
 
   // A burst of writes, such as a rename after a temp file, sends one signal; a steady stream of them still sends one
   // every CHANGE_MAX.
@@ -894,14 +894,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       // A write made while the server starts signals once the startup passes are done (ready), so no pass reads the
       // board half-migrated.
       ready.then(() => {
-        broadcast(`event: change\ndata: ${JSON.stringify({ at: now().toISOString() })}\n\n`);
+        signalPages();
         for (const pass of [...changeChecks, checkActions, checkWaits, checkAuto]) track(pass());
         sent();
       });
     }, Math.max(0, Math.min(changeQuiet, changeFirst + CHANGE_MAX - at))));
   }
-  // The server writes through files.mjs as every process does. A data/ file the board build reads is told (changed); a
-  // file only the passes read is written with told false, since the pass that wrote it has acted on it already.
+  // A data/ file the board build reads is told (changed); a file only the passes read is written with told false, since
+  // the pass that wrote it has acted on it already.
 
   // Requests that come in while the startup passes run wait for them (ready), so none reads the board half-migrated.
   let started;
@@ -1574,9 +1574,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
   // data/orchestrator-waits.json {waits}: the cards idle on the orchestrator (wait-order.mjs) in working
   // order, the launches the board is due to make (board-steps.mjs), an unanswered triage, the events no task holds
-  // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. A check appends at
-  // most one orchestrator-waits {opened, again} event once the file is written (waitsStep's waking and again), and one
-  // record-only waits-history {opened, cleared}.
+  // (domain.mjs eventWaits) and other boards' questions; bin/wait-events.mjs prints them on every wake. Once the
+  // file is written, a check appends at most one orchestrator-waits {opened, again} and waits-history {opened,
+  // cleared}. No build reads the file or log, so a change signals only pages (waitsShown).
   const checkWaits = boardPass('Orchestrator wait check', stepWaits);
   async function stepWaits() {
     const file = path.join(data, 'orchestrator-waits.json');
@@ -1599,15 +1599,18 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, pickedUpAt({}, delivered, triage))] : []), ...unhandled.filter((w) => !w.from), ...questions];
     const turn = sessionTurn(boardAt(here));
     const step = waitsStep(previous, current, now(), turn);
-    if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous)) await replaceJSON(file, { waits: step.waits });
+    if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous)) {
+      await replaceJSON(file, { waits: step.waits }, { told: false });
+      // A signal already due brings these.
+      if (!changeTimer) signalPages();
+    }
     if (step.waking.length || step.again.length) await appendEvent('orchestrator-waits', { opened: step.waking, again: step.again });
     if (step.quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: step.quiet, cleared: step.cleared });
   }
 
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
   // Each card the build places in a lane other than its stored one moves there (domain.mjs movesOf, cards.mjs moveCard),
-  // with a thread line saying why, and each whose phase in its lane changed takes it quietly, as the server starts and after each board change. A settle asked for while one runs
-  // runs again after it.
+  // with a thread line saying why, and each whose phase in its lane changed takes it quietly, as the server starts and after each board change.
   const settleLanes = boardPass('Lane settle', async () => {
     const moves = movesOf(await wholeBoard());
     for (const m of moves) await moveCard(here, m.key, m.to, m.why, m.phase, m.from);

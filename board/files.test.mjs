@@ -263,6 +263,9 @@ test('every event append has one id scheme and tells the board it was written, b
     const hubId = await hubAppendEvent({ route: 'events', dir: site }, 'rules', { scope: 'hub' });
     assert.match(hubId, EVENT_ID);
     assert.equal(told.length, 3);
+    // docs/adr/2026-12-24-2225-a-change-to-the-waits-tells-the-pages-and-builds-nothing.md
+    await appendEvents(site, [['orchestrator-waits', {}], ['waits-history', {}]], at);
+    assert.equal(told.length, 3, 'a waits record tells no board');
     const lines = (await readEvents(site)).filter((e) => e.ts.startsWith('2026-11-17'));
     assert.deepEqual(lines.map((e) => e.kind), ['ping', 'a', 'b']);
     assert.equal(lines[1].ts, at.toISOString());

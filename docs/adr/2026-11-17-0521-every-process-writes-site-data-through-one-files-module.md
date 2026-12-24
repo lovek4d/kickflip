@@ -1,6 +1,7 @@
 # Every process writes a board's data through one files module
 
 Amended by [every change to a shared file is an edit](2026-12-22-1251-every-change-to-a-shared-file-is-an-edit.md): `editJSON` and `replaceJSON` are the ways to save, and `writeJSON` and its merge are gone ([the old way of saving is gone](2026-12-22-1502-the-old-way-of-saving-is-gone.md)).
+Amended by [a change to the waits tells the pages and builds nothing](2026-12-24-2225-a-change-to-the-waits-tells-the-pages-and-builds-nothing.md): a waits record's append tells no board.
 
 A board's `data/` files had three writers with different rules (T-596 architecture review, finding 2; the owner took
 option A). store.mjs replaced files by a rename of `${file}.${pid}.tmp` and merged a value read earlier under the
