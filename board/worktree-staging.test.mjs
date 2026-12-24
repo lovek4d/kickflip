@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { home, onHome, remoteBoard, scratchRepo, git, site, write } from './board-fixture.mjs';
-import { copies } from './node-modules-clone.mjs';
+import { holdCopy } from './held-copy.mjs';
 import { makeWorktree, prWorktree, worktreePath, worktreesDir } from './worktree.mjs';
 
 const staging = () => path.join(worktreesDir(), '.staging');
@@ -165,10 +165,11 @@ test("a PR's worktree is built aside too: a stopped copy leaves its path empty a
   const clone = path.join(home, 'clone');
   write(path.join(clone, 'node_modules', 'dep', 'index.js'), '1;\n');
   const pr = () => prWorktree(site('orch'), 'A1', 'by-hand');
-  const stop = (cp) => cp.kill();
   const stopped = async () => {
-    copies.once('copy', stop);
-    await assert.rejects(pr, /could not copy node_modules/);
+    const copying = holdCopy(t);
+    const refused = assert.rejects(pr, /could not copy node_modules/);
+    (await copying).kill();
+    await refused;
     assert.equal(fs.existsSync(worktreePath(site('orch'), 'A1')), false);
     assert.deepEqual(fs.readdirSync(staging()), []);
     return git(clone, 'branch', '--format=%(refname:short)').split('\n');

@@ -1,8 +1,8 @@
 // [Making a worktree never holds the board](../docs/adr/2026-12-22-1835-making-a-worktree-never-holds-the-board.md)
 // What the board does while a start copies the project's packages into the task's worktree: it answers, a second start
 // takes the first's build, and a start whose task or server stops meanwhile leaves nothing behind. Each test holds the
-// copy midway (node-modules-clone.mjs copies) and lets it go on, so nothing is timed. The same holds while a start asks
-// gh for your GitHub name, each such test holding gh's answer.
+// copy before it runs (held-copy.mjs), then stops it or lets it go on, so nothing is timed. The same holds while a start
+// asks gh for your GitHub name, each such test holding gh's answer.
 import { home } from '../shared/scratch-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { startBoard } from '../shared/start-board.mjs';
 import { lockWaits } from '../hub/locks.mjs';
+import { goOn, holdCopy } from './held-copy.mjs';
 import { copies } from './node-modules-clone.mjs';
 import { startBuilder, startTappedBuild } from './runs.mjs';
 import { inStartTurn } from './start-turn.mjs';
@@ -49,15 +50,6 @@ function shop() {
 }
 const NOTHING = { tree: false, staging: [], branches: ['main'], listed: 1, record: false };
 
-// Holds each copy as it starts. → a promise of the first one's cp process, stopped
-function holdCopy(t) {
-  return new Promise((resolve) => {
-    const hold = (cp) => { cp.kill('SIGSTOP'); t.after(() => cp.kill('SIGKILL')); resolve(cp); };
-    copies.once('copy', hold);
-    t.after(() => copies.off('copy', hold));
-  });
-}
-
 // The board server on shop b, its launches counted in runs.
 async function served(t, b) {
   const runs = [];
@@ -84,7 +76,7 @@ test("the board answers while a start copies the project's packages, and the bui
   const { storedLane, builder, waits } = items.find((i) => i.id === 'B1');
   assert.deepEqual([storedLane, Boolean(builder), waits.map((w) => w.kind)], ['progress', true, []], 'it reads starting');
   assert.deepEqual([fs.existsSync(b.tree), board.runs.length], [false, 0], 'the worktree is still being made');
-  cp.kill('SIGCONT');
+  goOn(cp);
   assert.equal((await tap).status, 200);
   await board.settled();
   assert.ok(fs.existsSync(path.join(b.tree, 'node_modules', 'dep', 'index.js')));
@@ -98,7 +90,7 @@ test('a task closed while its worktree is made stays closed, with no builder and
   const tap = board.send('card-build');
   const cp = await copying;
   assert.equal((await board.send('card-done')).status, 200);
-  cp.kill('SIGCONT');
+  goOn(cp);
   await tap;
   await board.settled();
   assert.equal(b.item().lane, 'done');
@@ -112,7 +104,7 @@ test('a task blocked while its worktree is made goes back to Todo, ready and blo
   const tap = board.send('card-build');
   const cp = await copying;
   assert.equal((await board.send('card-hold', { hold: true })).status, 200);
-  cp.kill('SIGCONT');
+  goOn(cp);
   await tap;
   await board.settled();
   const { lane, phase, held } = b.item();
@@ -136,7 +128,7 @@ test('a build stopped or stalled while its worktree is made goes back to Todo wi
     const cp = await copying;
     const { lines: [said] } = await stop(b.site);
     assert.match(said, what === 'stop' ? /: build stopped by orchestrator before its builder ran$/ : /stalled: Its packages are broken$/);
-    cp.kill('SIGCONT');
+    goOn(cp);
     await tap;
     await board.settled();
     const { lane, phase } = b.item();
@@ -156,7 +148,7 @@ test('a build restarted in place and stopped while its worktree is made goes to 
   const start = startBuilder(b.site, 't/B1', { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(b.site, 'B1', opts) });
   const cp = await copying;
   await stopBuild(b.site, 't/B1');
-  cp.kill('SIGCONT');
+  goOn(cp);
   await assert.rejects(start, /the orchestrator stopped it before its builder ran/);
   assert.equal(b.item().lane, 'todo');
   assert.equal(b.lines().at(-1).line, 'build-refused');
@@ -179,7 +171,6 @@ test("a server stopped while a worktree is made, its copy stopped with it, leave
   const closed = board.close();
   // The hub's signal goes to the server's whole process group, so the copy gets it too.
   cp.kill('SIGTERM');
-  cp.kill('SIGCONT');
   await closed;
   await tap;
   assert.deepEqual([b.item().lane, b.item().phase], ['todo', 'ready']);
@@ -209,7 +200,7 @@ test("two starts of one task at once make one worktree, which both name", async 
   const waiting = once(lockWaits, 'wait');
   const second = start();
   await waiting;
-  cp.kill('SIGCONT');
+  goOn(cp);
   const started = await Promise.all([first, second]);
   assert.equal(made, 1);
   assert.deepEqual(started.map((s) => 'worktree' in s && s.worktree), [b.tree, b.tree]);
