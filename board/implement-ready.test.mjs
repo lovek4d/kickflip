@@ -21,7 +21,7 @@ const card = (b) => b.items.find((i) => i.key === 'hub/T-1');
 test('a card marked ready to implement reads Action needed in Todo, with the thread as its link, and counts as a need', async () => {
   const c = card(built({ waits_on_owner: { on: 'implement', at: '2026-11-09T11:00:00Z', phase: 'discussing', lane: 'todo' } }));
   assert.deepEqual([c.lane, c.ownerWait], ['todo', 'implement']);
-  assert.deepEqual(c.action, { kind: 'implement', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Start' });
+  assert.deepEqual(c.action, { kind: 'implement', url: '#selectedCard=hub%2FT-1', label: 'Tap Start' });
   assert.deepEqual(card(built()).action, null);
   assert.equal(card(built()).ownerWait, null);
 });
@@ -30,7 +30,7 @@ test('a card marked waiting to be closed reads Action needed, Done is its orange
   const mark = { on: 'close', at: '2026-11-09T11:00:00Z', phase: 'discussing', lane: 'todo' };
   const c = card(built({ lane: 'todo', waits_on_owner: mark }));
   assert.deepEqual([c.lane, c.ownerWait, resolvedByOf(c.action)], ['todo', 'close', 'done']);
-  assert.deepEqual(c.action, { kind: 'close', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Done' });
+  assert.deepEqual(c.action, { kind: 'close', url: '#selectedCard=hub%2FT-1', label: 'Tap Done' });
   assert.equal(c.next, 'Tap Done');
   assert.equal(card(built({ lane: 'done', phase: undefined, done: '2026-11-09T11:30:00Z', waits_on_owner: mark })).action, null);
 });

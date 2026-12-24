@@ -223,13 +223,16 @@ for (const width of [390, 1280]) {
 }
 
 // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
-// A card link the owner taps lands its card's title row at the top of the screen, or leaves the page still when it is
-// on screen already, and the card stays put while the card above it grows, open or closed. A link to a Done card the
-// archive holds opens it in Done without moving Show more's cursor; a key nobody holds shows a notice. Runs in the page:
-// mounts board-a over a stub server and leaves T, the steps the test drives with real clicks.
+// A card link the owner taps lands its card's title row at the top of the screen, on screen already or not, the last
+// card on the page and a New task's row included, and the card stays put while the card above it grows, open or closed.
+// An old link ending &reply lands the same, with no text box focused. A link to a Done card the archive holds opens it in
+// Done without moving Show more's cursor; a key nobody holds shows a notice. Runs in the page: mounts board-a over a
+// stub server, with no room added to the page but the board's own, and leaves T, the steps the test drives with real
+// clicks.
 function linkScenario() {
   const card = (id, lane, sortAt) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id} with a title long enough to wrap on a phone`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [], sortAt });
-  const items = [...Array.from({ length: 40 }, (_, i) => card(`t${i}`, 'todo')), ...Array.from({ length: 25 }, (_, i) => card(`d${i}`, 'done', `2026-10-${String(30 - i).padStart(2, '0')}T00:00:00Z`))];
+  const fresh = { ...card('n1', 'todo'), isNew: true, created: '2026-10-30T09:00:00.000Z', ask: { eventId: 'n1', askedAt: '2026-10-30T09:00:00.000Z', since: '2026-10-30T09:00:00.000Z', state: 'waiting', text: 'A new task', canEdit: true } };
+  const items = [fresh, ...Array.from({ length: 40 }, (_, i) => card(`t${i}`, 'todo')), ...Array.from({ length: 25 }, (_, i) => card(`d${i}`, 'done', `2026-10-${String(30 - i).padStart(2, '0')}T00:00:00Z`))];
   const board = { title: 'A', generatedAt: '2026-10-30T10:00:00.000Z', items, files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 300 };
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   // Every GET /api/done, its query. The archive holds a0…a298 and, oldest, gone1, and pages them 100 at a time
@@ -253,11 +256,9 @@ function linkScenario() {
   };
   window.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
   window.BoardAttach = { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} };
-  document.body.style.paddingBottom = '3000px';
   const root = document.body.appendChild(document.createElement('div'));
   root.className = 'view-board';
   root.innerHTML = BoardView.markup({ title: 'A' });
-  root.querySelector('.split > main').style.paddingBottom = '3000px';
   BoardView.create(root, '/board-a', { signal: () => () => {}, streaming: () => true }).mount();
   // The links the owner taps, pinned to the screen's bottom inside the board.
   const bar = root.appendChild(document.createElement('div'));
@@ -274,10 +275,10 @@ function linkScenario() {
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   window.T = {
     ready: () => drawn(() => el('t39')),
-    // Puts a link to card id in the bar, opens card `open` first and scrolls card `at` to `y` px below the screen's
-    // top. → the link's centre, for a real click.
-    async setup({ to, open, at, y }) {
-      bar.innerHTML = `<a href="#selectedCard=${encodeURIComponent(`w/${to}`)}" style="display:inline-block;padding:8px">Link ${to}</a>`;
+    // Puts a link to card id, its hash ending in suffix, in the bar, opens card `open` first and scrolls card `at` to `y`
+    // px below the screen's top. → the link's centre, for a real click.
+    async setup({ to, open, at, y, suffix = '' }) {
+      bar.innerHTML = `<a href="#selectedCard=${encodeURIComponent(`w/${to}`)}${suffix}" style="display:inline-block;padding:8px">Link ${to}</a>`;
       if (open) { el(open).open = true; await drawn(() => el(open).querySelector('.detail')); }
       if (at) scroller().scrollBy(0, el(at).getBoundingClientRect().top - screenTop() - y);
       await settle();
@@ -290,6 +291,19 @@ function linkScenario() {
       return { top: titleTop(id), scroll: scrollNow(), lane: el(id).closest('details.lane')?.dataset.lane };
     },
     scrollNow,
+    // The last card shown on the page.
+    last: () => [...root.querySelectorAll('details.item')].filter((d) => d.getBoundingClientRect().height > 0).at(-1).dataset.key.slice(2),
+    // Where New task id's row sits below the screen's top, once it is tinted.
+    async row(id) {
+      const row = () => root.querySelector(`#newStrip .new-entry[data-key="w/${id}"]`);
+      await drawn(() => row()?.classList.contains('tint'));
+      return Math.round(row().getBoundingClientRect().top - screenTop());
+    },
+    // Whether a text box has the focus, and the address, once card id's reply box is drawn.
+    async focused(id) {
+      await drawn(() => el(id).querySelector('form[data-reply] textarea'));
+      return { box: document.activeElement.matches('textarea, input'), hash: location.hash };
+    },
     // The card just above id grows by 300px, in its body when open, else in its title row. → id's title top before and after.
     async growAbove(id) {
       const shown = [...root.querySelectorAll('details.item')].filter((d) => d.getBoundingClientRect().height > 0);
@@ -340,13 +354,23 @@ for (const width of [390, 1280]) {
           assert.equal(grew.open, Boolean(c.open), `the card above ${c.to} is ${c.open ? 'open' : 'closed'}`);
           assert.ok(Math.abs(grew.after - grew.before) <= 1, `${c.to} moved from ${grew.before} to ${grew.after} as ${grew.above} grew`);
         }
-        // Already on screen: the page stays, and the card holds as the card above it grows.
+        const atTop = (top, what) => assert.ok(top >= 0 && top <= 40, `${what} landed ${top}px below the screen's top`);
+        // Already on screen: it goes to the top all the same, and holds as the card above it grows.
         await tap({ to: 't15', at: 't15', y: 400 });
-        const scroll = await ev('T.scrollNow()');
-        const still = await ev(`T.landed('t15')`);
-        assert.ok(Math.abs(still.scroll - scroll) <= 1 && Math.abs(still.top - 400) <= 1, `a card on screen stays where it is: ${still.top}px, scroll ${scroll} → ${still.scroll}`);
+        atTop((await ev(`T.landed('t15')`)).top, 't15, on screen,');
         const held = await ev(`T.growAbove('t15')`);
         assert.ok(Math.abs(held.after - held.before) <= 1, `t15 moved from ${held.before} to ${held.after} as ${held.above} grew`);
+        // The last card on the page reaches the top.
+        const last = await ev('T.last()');
+        await tap({ to: last });
+        atTop((await ev(`T.landed('${last}')`)).top, `${last}, the last card,`);
+        // A New task's row comes to the top too.
+        await tap({ to: 'n1' });
+        atTop(await ev(`T.row('n1')`), "n1's New row");
+        // An old link ending &reply lands at the title, with no text box focused.
+        await tap({ to: 't25', suffix: '&reply' });
+        atTop((await ev(`T.landed('t25')`)).top, 't25, by a &reply link,');
+        assert.deepEqual(await ev(`T.focused('t25')`), { box: false, hash: '#selectedCard=w%2Ft25' });
         // An archived card opens in Done, which keeps its count and pages Show more from its newest card.
         const countBefore = (await ev('T.archive()')).count;
         await tap({ to: 'gone1' });
@@ -358,12 +382,100 @@ for (const width of [390, 1280]) {
         assert.ok(archive.asks.includes('?key=w%2Fgone1'), `the card came by its exact key: ${archive.asks}`);
         const pages = archive.asks.filter((q) => !q.includes('key='));
         assert.equal(pages[0], '', `Show more's first page starts at the archive's newest: ${pages}`);
+        // The last card with Done open.
+        const lastDone = await ev('T.last()');
+        await tap({ to: lastDone });
+        atTop((await ev(`T.landed('${lastDone}')`)).top, `${lastDone}, the last card with Done open,`);
         // A key nothing holds shows a notice and leaves the address.
         await tap({ to: 'nope' });
         const none = await ev('T.archive()');
         assert.match(none.dialog || '', /T-nope|w\/nope/, 'a notice names the missing task');
         assert.equal(none.hash, '', 'the address drops it');
       } finally { await tab.close(); }
+    });
+  });
+}
+
+// The address names a card before the first load: the saved copy lands it, and the first load, held until release, runs
+// the same link again, which moves a page the owner has scrolled since nowhere. Runs in the page: mounts board-a over a
+// saved copy and a stub server and leaves T.
+function loadScenario() {
+  const card = (id) => ({ key: `w/${id}`, id, kind: 'work', lane: 'todo', title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [] });
+  const boardOf = (generatedAt, ids) => ({ title: 'A', generatedAt, items: ids.map(card), files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
+  const ids = Array.from({ length: 40 }, (_, i) => `t${i}`);
+  const saved = { board: boardOf('2026-10-30T10:00:00.000Z', ids), threads: {}, notes: {}, owes: [], savedAt: '2026-10-30T10:00:00.000Z' };
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  /** @type {() => void} */
+  let release;
+  const held = new Promise((ok) => { release = () => ok(undefined); });
+  window.fetch = async (url) => {
+    const p = new URL(String(url), location.href).pathname;
+    if (p.endsWith('/api/board')) { await held; return json(boardOf('2026-10-30T10:05:00.000Z', ['added', ...ids])); }
+    if (p.endsWith('/api/thread')) return json([]);
+    if (p.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
+    return json({});
+  };
+  Object.assign(window, {
+    ClaudeSite: { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) },
+    BoardAttach: { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} },
+  });
+  window['BoardUI'].boardCopy = async () => saved;
+  const BoardView = window['BoardView'];
+  history.replaceState(null, '', '#selectedCard=w%2Ft20');
+  const root = document.body.appendChild(document.createElement('div'));
+  root.className = 'view-board';
+  root.innerHTML = BoardView.markup({ title: 'A' });
+  BoardView.create(root, '/board-a', { signal: () => () => {}, streaming: () => true }).mount();
+
+  const desk = () => innerWidth >= 900;
+  const main = () => /** @type {HTMLElement} */ (root.querySelector('.split > main'));
+  const el = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.item[data-key="w/${id}"]`));
+  /** @type {() => Promise<void>} */
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
+  window['T'] = {
+    ready: () => drawn(() => el('t20')?.open),
+    top: () => Math.round(el('t20').querySelector('summary').getBoundingClientRect().top - (desk() ? main().getBoundingClientRect().top : 0)),
+    scrollNow: () => (desk() ? main().scrollTop : scrollY),
+    settle,
+    async live() { release(); await drawn(() => el('added')); },
+  };
+}
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px a link on load lands on the saved copy, and the first load keeps it there, or leaves the page where the owner scrolled since`, { skip: !chromeInstalled }, async () => {
+    await serve(loadScenario, async (url) => {
+      for (const scrolls of [false, true]) {
+        const tab = await openTab(chrome.port);
+        try {
+          const ev = async (expr) => {
+            const r = await tab.cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+            if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
+            return r.result.value;
+          };
+          await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+          await tab.cdp('Page.enable');
+          const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
+          await tab.cdp('Page.navigate', { url });
+          await loaded;
+          await ev('T.ready()');
+          const top = await ev('T.top()');
+          assert.ok(top >= 0 && top <= 40, `the copy landed t20 ${top}px below the screen's top`);
+          const landed = await ev('T.scrollNow()');
+          if (scrolls) {
+            // Over the board's column, left of the pane on desktop.
+            await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 200, y: 450, deltaX: 0, deltaY: 300 });
+            for (let i = 0; i < 50 && (await ev('T.scrollNow()')) === landed; i++) await ev('T.settle(1)');
+            await ev('T.settle(20)');
+          }
+          const was = await ev('T.top()');
+          await ev('T.live()');
+          const now = await ev('T.top()');
+          assert.ok(Math.abs(now - was) <= 1, `${scrolls ? 'the scrolled page' : 'the landed card'} moved from ${was} to ${now} at the first load`);
+          if (scrolls) assert.ok(was < top - 100, `the wheel scrolled: ${top} → ${was}`);
+        } finally { await tab.close(); }
+      }
     });
   });
 }

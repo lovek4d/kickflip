@@ -549,7 +549,7 @@ function actionOf(it, questionById, autoMerge) {
   if (it.stalled) return { kind: ACTION_KIND.stalled, url: thread, label: `stalled: ${it.stalled}` };
   if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' };
   const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
-  if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: `${thread}&reply`, label: 'Tap Start' };
+  if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: thread, label: 'Tap Start' };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
   // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: the owner's Done waits until the card's questions settle.
   if ((it.ownerWait === 'close' || it.doneWait) && !asking(it)) return closeOf(it);
@@ -603,7 +603,7 @@ function ownerNextOf(it, autoMerge) {
 // and its code check, when it has them.
 function closeOf(it) {
   const { step, check } = it.doneWait || {};
-  return { kind: ACTION_KIND.close, url: `#selectedCard=${encodeURIComponent(it.key)}&reply`, label: step || TAP_DONE, ...(step ? { step } : {}), ...(check ? { check } : {}) };
+  return { kind: ACTION_KIND.close, url: `#selectedCard=${encodeURIComponent(it.key)}`, label: step || TAP_DONE, ...(step ? { step } : {}), ...(check ? { check } : {}) };
 }
 
 const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved' && it.questions.open > 0);

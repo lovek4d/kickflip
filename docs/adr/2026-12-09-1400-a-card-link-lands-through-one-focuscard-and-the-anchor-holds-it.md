@@ -1,5 +1,7 @@
 # A card link lands through one focusCard, and the scroll anchor holds the card
 
+Amended by [A task link always lands its task at the top](2026-12-24-0326-a-task-link-always-lands-its-task-at-the-top.md): a card on screen scrolls to the top too, `focusCard` takes no `reply`, and the first load's second run is skipped once the owner has moved.
+
 The owner: "Sometimes clicking a ticket link does not scroll to it properly, see if we can simplify the logic there and improve this".
 
 Two faults. A link to a Done card the board had archived did nothing: no card to open, no element to scroll to, and the focus cleared silently. Most card links in this hub's threads name an archived card. And a landed card drifted down: the scroll put its title 8px below the top, which left the card above with a sliver on screen, so that card stayed app-core.js's topmost anchor, and when it grew the anchor held it still and pushed the target down.

@@ -257,15 +257,14 @@ export async function sendPush(f) {
   return { lines: r.said };
 }
 
-// Where a push lands (docs/adr/2026-10-29-1639-a-push-lands-where-the-owner-answers.md). A card or ask link (#selectedCard=) gains
-// &reply, so the board opens that thread with its reply box focused. A page other than the board gains from=push, so
+// Where a push lands (docs/adr/2026-10-29-1639-a-push-lands-where-the-owner-answers.md). A card or ask link (#selectedCard=)
+// stays as it is, and the board lands its task. A page other than the board gains from=push, so
 // its back arrow goes to its own href, the card or the board, rather than back out of the app (router.js entryOf,
 // ui-page-header.js backStep), and a prototype page tied to a question (?q=) sends the owner to the card's thread
 // instead once that question has a pick.
 export function pushUrl(url) {
   if (!url || !url.startsWith('/')) return url;
   const u = new URL(url, 'http://board');
-  if (/^#(?:selectedCard|item)=[^&]+$/.test(u.hash)) u.hash = `${u.hash}&reply`;
   if (/\/[\w-]+\.html$/.test(u.pathname) && !u.pathname.endsWith('/index.html')) u.searchParams.set('from', 'push');
   return u.pathname + u.search + u.hash;
 }

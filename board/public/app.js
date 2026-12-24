@@ -330,25 +330,30 @@ window.BoardView = (function () {
 
     // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
     // #review=<PR number> opens that review in the Auto Review lane (app-lanes.js openReview), as a held review's push does.
-    // #selectedCard=<file>/<id> (or the older #item=) opens that card (focusCard); push notifications link here, with &reply to land in the thread's reply box
+    // #selectedCard=<file>/<id> (or the older #item=) opens that card (focusCard); push notifications link here
     // (docs/adr/2026-10-29-1639-a-push-lands-where-the-owner-answers.md).
     // #show=<box>,… sets the board filter to show only those boxes (app-lanes.js showOnly), as a needs-you push does, and
     // leaves the address (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
-    // What the address named before the board's first load, {review} or {key, reply}: the saved copy tries it and keeps
-    // it, and the first load runs it again and drops it.
+    // What the address named before the board's first load, {review} or {key, landedAt}: the saved copy tries it and keeps
+    // it, and the first load runs it again and drops it. landedAt is B.ownerMoves() as the copy landed the page there:
+    // the owner scrolling or pressing since leaves the page to them.
     let pending = null;
     let loaded = false;
     function readFragment() {
-      const { selectedCard, review, reply, show } = AppRouter.fragmentOf(location.hash);
+      const { selectedCard, review, show } = AppRouter.fragmentOf(location.hash);
       if (show) { B.saveFragment({}); B.showOnly(show); }
       if (review) {
         if (!loaded) pending = { review };
         if (state.board) B.openReview(review);
-      } else if (selectedCard) focusCard(selectedCard, { reply });
+      } else if (selectedCard) focusCard(selectedCard);
     }
     function runPending() {
       if (pending?.review) B.openReview(pending.review);
-      else if (pending) focusCard(pending.key, pending);
+      else if (pending && !(pending.landedAt !== undefined && pending.landedAt !== B.ownerMoves())) focusCard(pending.key);
+    }
+    function landOn(el, find) {
+      B.land(el, find);
+      if (pending) pending.landedAt = B.ownerMoves();
     }
     // A board this page left goes back to where the owner left it once it first renders, unless a fresh link, not Back,
     // names a card ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
@@ -361,29 +366,29 @@ window.BoardView = (function () {
       }
     }
     // Every way to a card goes here: a link, a push, a pick in the pane or the search, and the address on load. Opens
-    // card key, moved or not, and lands the page on it (app-core.js land), the address naming it; reply lands in its
-    // thread's reply box. A card not on the board is a Done card the archive holds, fetched by its key and opened in
+    // card key, moved or not, and lands the page on it (app-core.js land), the address naming it; inPlace opens it where
+    // it is, with no scroll. A card not on the board is a Done card the archive holds, fetched by its key and opened in
     // Done (app-lanes.js fetchArchived), else a notice says so. A task still in New goes to its New strip row
     // (docs/adr/2026-11-16-0946-a-link-onto-a-card-awaiting-a-reply-needs-that-reply-first.md); a card the filters or
     // the search hide asks to reset them. Before the first load the card is pending, and a card the saved copy lacks
     // waits for it.
-    function focusCard(key, { reply = false } = {}) {
-      if (!loaded) pending = { key, reply };
+    function focusCard(key, { inPlace = false } = {}) {
+      if (!loaded) pending = { key };
       if (!state.board) return;
       key = BoardUI.record(state.board.moved, key) || key;
       const it = [...state.board.items, ...state.archived.cards, ...state.archived.linked].find((i) => i.key === key);
-      if (it) show(it, reply);
-      else if (loaded) fromArchive(key, reply);
+      if (it) show(it, inPlace);
+      else if (loaded) fromArchive(key);
     }
-    async function fromArchive(key, reply) {
+    async function fromArchive(key) {
       let card;
       try { card = await B.fetchArchived(key); } catch (e) { failed(e); return; }
       if (!B.alive()) return;
-      if (card) { show(card, reply); return; }
+      if (card) { show(card); return; }
       B.saveFragment({ selectedCard: null });
       B.notice(`There is no task ${key} on this board, nor in its Done archive.`);
     }
-    function show(it, reply) {
+    function show(it, inPlace) {
       B.saveFragment({ selectedCard: it.key });
       if (it.isNew) {
         showNew(it);
@@ -392,7 +397,7 @@ window.BoardView = (function () {
       // The address stays until the owner answers; a no drops the card from it. The saved copy leaves the asking to
       // the first load.
       if (B.hiddenOnBoard(it)) {
-        if (loaded) showHidden(() => show(it, reply), () => B.saveFragment({ selectedCard: null }));
+        if (loaded) showHidden(() => show(it, inPlace), () => B.saveFragment({ selectedCard: null }));
         return;
       }
       state.openItems.add(it.key);
@@ -400,8 +405,7 @@ window.BoardView = (function () {
       render();
       const el = $(`details.item[data-key="${CSS.escape(it.key)}"]`);
       if (!el) { if (loaded) unshown(it); return; }
-      B.land(el);
-      if (reply) focusReply(it.key);
+      if (inPlace) B.pinCard(it.key); else landOn(el);
     }
     // A New task's row: the New strip opens first, as a shut <details> gives the row no box to scroll to; a row the
     // search keeps out of the strip asks to end the search
@@ -418,7 +422,7 @@ window.BoardView = (function () {
         store.set('lanes', { ...store.get('lanes', {}), new: true });
         shut.open = true;
       }
-      B.scrollInto(row(), { block: 'center' });
+      landOn(row(), row);
       B.highlight(row());
     }
     // A card on the board that drew nowhere: a notice says so, and the address drops it.
@@ -450,15 +454,6 @@ window.BoardView = (function () {
     async function showHidden(open, declined = () => {}) {
       if (await B.resetFilterToShow()) open(); else declined();
     }
-    // The thread loads after the card opens, so its reply box is waited for, briefly. iOS shows no keyboard for a
-    // focus that no tap started, so the box is also brought into view: one tap on it then types.
-    function focusReply(key, tries = 20) {
-      const ta = $(`form[data-reply="${CSS.escape(key)}"] textarea`);
-      if (!ta) { if (tries > 0) B.later(150, () => focusReply(key, tries - 1)); return; }
-      ta.scrollIntoView({ block: 'center' });
-      ta.focus({ preventScroll: true });
-    }
-
     // The saved copy is read beside the first load, which asks only for the changes since its number, and paints live if
     // the browser hands it over before a board lands: it may do so late, or never
     // ([The board never waits for its saved copy](../../docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md)).

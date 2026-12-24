@@ -2,6 +2,9 @@
    hub's Routed rows, the Auto Review lane and the Main row. The board's stylesheets link in one order
    (docs/adr/2026-12-19-0545-the-boards-stylesheet-is-six-files-linked-in-one-order.md). */
 
+/* Room under the lanes for a link to bring the last task to the top of the screen (app-core.js land): with main's own
+   bottom padding, about a screen below the last task's title. */
+#lanes { padding-bottom: calc(100dvh - 100px); }
 .lane { margin-bottom: 14px; }
 .lane .list { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
 .lane .empty { padding: 10px 12px; color: var(--muted); }

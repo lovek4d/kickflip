@@ -595,9 +595,10 @@ test("a board's fragment names the focused card and the filter boxes a link show
   const routerContext = vm.createContext({ Date: PageDate, URL });
   vm.runInContext(fs.readFileSync(new URL('./public/router.js', import.meta.url), 'utf8'), routerContext);
   const { fragmentOf, hashWith, viewOf } = routerContext.AppRouter;
-  const none = { selectedCard: null, review: null, reply: false, show: null };
+  const none = { selectedCard: null, review: null, show: null };
   assert.deepEqual(plain(fragmentOf('#selectedCard=w%2FA1')), { ...none, selectedCard: 'w/A1' });
-  assert.deepEqual(plain(fragmentOf('#item=w%2FA1&reply')), { ...none, selectedCard: 'w/A1', reply: true });
+  // An old link's &reply reads as no key of its own.
+  assert.deepEqual(plain(fragmentOf('#item=w%2FA1&reply')), { ...none, selectedCard: 'w/A1' });
   assert.deepEqual(plain(fragmentOf('#review=12')), { ...none, review: 12 });
   assert.deepEqual(plain(fragmentOf('#show=action,questions')), { ...none, show: ['action', 'questions'] });
   assert.deepEqual(plain(fragmentOf('')), none);

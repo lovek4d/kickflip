@@ -11909,7 +11909,7 @@ test("hovering a task link with a fine pointer shows that task's title after a d
 
 // docs/adr/2026-11-12-0000-a-topic-pill-tap-keeps-the-page-scroll.md
 for (const width of [390, 1280]) {
-  test(`at ${width}px a link onto a card whose title row is on screen leaves the scroll; one onto a card off screen scrolls it into view`, async () => {
+  test(`at ${width}px a link onto a card scrolls it to the top, whether or not its title row is on screen already`, async () => {
     const b = boardOnDom({ board: boardOf([workCard('T1'), workCard('T2')]), threads: {}, width });
     await b.settle();
     const view = flowOut(b);
@@ -11918,12 +11918,12 @@ for (const width of [390, 1280]) {
     const follow = async (hash) => { b.page.win.location.hash = hash; b.page.fire(vm.runInContext('window', b.page.win), 'hashchange'); await b.settle(); };
     view.scrollY = 0;
     await follow('#selectedCard=w%2FT1');
-    assert.deepEqual(scrolled, [], 'a card on screen does not scroll');
+    assert.deepEqual(scrolled, ['w/T1'], 'a card on screen scrolls to the top');
     // The owner scrolls away, which ends the landed card's hold.
     b.page.fire(vm.runInContext('window', b.page.win), 'wheel');
     view.scrollY = 5000;
     await follow('#selectedCard=w%2FT2');
-    assert.deepEqual(scrolled, ['w/T2'], 'a card off screen scrolls into view');
+    assert.deepEqual(scrolled, ['w/T1', 'w/T2'], 'a card off screen scrolls into view');
     b.view.unmount();
   });
 }

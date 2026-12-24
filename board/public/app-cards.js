@@ -593,7 +593,7 @@ BoardView.part((B) => {
     // The "…" menu's Add reviewer opens the card on its Reviewers row's search.
     const reviewers = ev.target.closest('button[data-card-reviewers]')?.dataset.cardReviewers;
     if (reviewers) {
-      B.focusCard(reviewers);
+      B.focusCard(reviewers, { inPlace: true });
       B.saveFragment({ selectedCard: reviewers });
       openSearch('reviewers', reviewers);
       return;

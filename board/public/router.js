@@ -148,24 +148,24 @@ globalThis.AppRouter = (function () {
     return { push: (href) => write('push', href), replace: (href) => write('replace', href) };
   }
 
-  // A board's fragment is &-joined keys: selectedCard=<key> (the focused card), review=<PR number>, a bare reply, and
-  // show=<box>,… (the board filter's boxes to show, app.js readFragment). The older #item=<key> reads as selectedCard.
-  // → {selectedCard, review, reply, show}, each null or false when absent.
+  // A board's fragment is &-joined keys: selectedCard=<key> (the focused card), review=<PR number>, and show=<box>,…
+  // (the board filter's boxes to show, app.js readFragment). The older #item=<key> reads as selectedCard, and any other
+  // key, such as an old link's &reply, reads as nothing.
+  // → {selectedCard, review, show}, each null when absent.
   function fragmentOf(hash) {
-    const out = { selectedCard: null, review: null, reply: false, show: null };
+    const out = { selectedCard: null, review: null, show: null };
     const decode = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
     for (const part of String(hash).replace(/^#/, '').split('&')) {
       const eq = part.indexOf('=');
       const [k, v] = eq < 0 ? [part, ''] : [part.slice(0, eq), part.slice(eq + 1)];
       if (k === 'selectedCard' || k === 'item') out.selectedCard = decode(v) || null;
       else if (k === 'review' && /^\d+$/.test(v)) out.review = Number(v);
-      else if (k === 'reply') out.reply = true;
       else if (k === 'show') out.show = decode(v).split(',').filter(Boolean);
     }
     return out;
   }
   // hash with the card of changes replaced (null drops it) → the new fragment, '' for none. A #review= or #show= link is
-  // alone in its fragment, so a change to the card replaces it; reply is spent once the card is shown.
+  // alone in its fragment, so a change to the card replaces it.
   function hashWith(hash, changes) {
     const next = { selectedCard: fragmentOf(hash).selectedCard, ...changes };
     return next.selectedCard ? `#selectedCard=${encodeURIComponent(next.selectedCard)}` : '';

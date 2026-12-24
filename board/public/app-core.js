@@ -79,6 +79,9 @@ BoardView.part((B) => {
   // something: a phone doesn't raise its keyboard for the refocus, and the keyboard closing resizes and scrolls the page
   // without the owner doing either. A card a link landed on (land) or the owner just acted on (pinCard) is pinned the same way.
   let pinned = null;
+  // Counts the owner's scrolls and presses, so a caller can tell whether they moved since a landing.
+  let moves = 0;
+  const ownerMoves = () => moves;
   // The anchor between repaints: the field being typed in, else the pinned one, else the topmost card on screen, wherever it goes. Taken
   // again after each steady and holdBelow, and on each scroll, so the owner's own scrolling moves it.
   function anchorNow() {
@@ -122,11 +125,11 @@ BoardView.part((B) => {
   watcher.observe($('#lanes'));
   B.atUnmount(() => watcher.disconnect());
   // Captured on the window: an element's scroll doesn't bubble, and the page's and the column's both land here.
-  B.on(window, 'scroll', () => { if (scrollNow() !== anchorY) take(anchorNow()); }, { capture: true, passive: true });
+  B.on(window, 'scroll', () => { if (scrollNow() !== anchorY) { moves++; take(anchorNow()); } }, { capture: true, passive: true });
   // A text box taking focus becomes the anchor at once, so a size change above it, outside a repaint, moves the page
   // with it. Leaving it gives the anchor back to the topmost card on screen.
   B.on(B.root, 'focusin', () => take(anchorNow()));
-  for (const type of ['pointerdown', 'wheel', 'keydown']) B.on(window, type, () => { pinned = null; }, { capture: true, passive: true });
+  for (const type of ['pointerdown', 'wheel', 'keydown']) B.on(window, type, () => { pinned = null; moves++; }, { capture: true, passive: true });
   B.on(B.root, 'focusout', () => setTimeout(() => take(anchorNow())));
   // A tapped card's, lane's or Done fold's title anchors the change its tap makes, so opening a lane above the topmost
   // card leaves the title where it was tapped, as do a thread's folds (app-threads.js). Show more holds the reply form instead (holdBelow).
@@ -221,18 +224,15 @@ BoardView.part((B) => {
   }
 
   // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
-  // Lands the page on card, as a link to it does: its title row comes to the top of the screen, a gap clear of the
-  // status bar or the header above it, unless it is on screen already
-  // (docs/adr/2026-11-12-0000-a-topic-pill-tap-keeps-the-page-scroll.md), and the card is the anchor, held through
-  // any growth above it, until the owner scrolls or presses.
-  function land(card) {
-    const r = card.querySelector('summary').getBoundingClientRect();
-    const s = screen();
-    if (!(r.bottom > r.top && r.top >= s.top && r.bottom <= s.bottom)) {
-      card.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 8px)';
-      card.scrollIntoView({ block: 'start' });
-    }
-    pinned = { find: findCard(card.dataset.key), top: topOf(card) };
+  // Lands the page on el, a card or a New task's row, as a link to it does: its top comes to the top of the screen, a
+  // gap clear of the status bar or the header above it, on screen already or not, and it is the anchor, which find
+  // finds again after a repaint, held through any growth above it, until the owner scrolls or presses. The room below
+  // the lanes (cards.css #lanes) lets the last card get there.
+  // docs/adr/2026-12-24-0326-a-task-link-always-lands-its-task-at-the-top.md
+  function land(el, find = findCard(el.dataset.key)) {
+    el.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 8px)';
+    el.scrollIntoView({ block: 'start' });
+    pinned = { find, top: topOf(el) };
     take(pinned);
   }
 
@@ -294,5 +294,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, scrollInto, pinCard, steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, ownerMoves, scrollInto, pinCard,steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

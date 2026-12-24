@@ -2583,7 +2583,7 @@ test("a card whose code landed stays in In Review on its owner step, the step as
   const merged = { ...greenDraft, isDraft: false, state: 'MERGED', mergedAt: '2026-10-23T11:00:00Z' };
   const card = (item, { pr = merged, events = [], threads = {} } = {}) => board({ pr, events, threads, item: { lane_at: '2026-10-23T11:00:00Z', closed_at: '2026-10-23T11:00:00Z', owner_step: step, ...item } }).items.find((i) => i.key === 'w/A1');
   const look = (c) => [c.lane, c.waitsOn, c.next, c.bumpable, c.action, c.finishable];
-  const waiting = ['review', 'owner', step, false, { kind: 'close', url: '#selectedCard=w%2FA1&reply', label: step, step }, true];
+  const waiting = ['review', 'owner', step, false, { kind: 'close', url: '#selectedCard=w%2FA1', label: step, step }, true];
   assert.deepEqual(look(card({})), waiting);
   assert.deepEqual(look(card({ lane: 'done' }, { pr: null })), waiting);
   assert.deepEqual(look(card({ lane: 'done', prs: [{ number: 7, merged_at: '2026-10-23T11:00:00Z' }] }, { pr: null })), waiting);
