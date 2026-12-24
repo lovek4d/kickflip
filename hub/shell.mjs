@@ -7,6 +7,7 @@
 // it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { COLORS, linkBundles, readPage, sourcesOf, versionOf } from './bundle.mjs';
 
 // A board's pages that are views of the shell, by their path under the board (board/public/router.js).
@@ -39,6 +40,14 @@ export function pageOf({ method = 'GET', pathname = '/', dest, sites = new Set()
 // The version /_hub/colors.css?v= pins for a year.
 export const colorsVersion = () => { const st = fs.statSync(COLORS); return `${Math.floor(st.mtimeMs).toString(36)}-${st.size.toString(36)}`; };
 
+const SHAPES = fileURLToPath(new URL('../board/shapes/', import.meta.url));
+
+// The saved copies' key (app.html data-shape): a hash of the names of board/shapes' entries, one file for each change
+// that makes the page read an older copy wrong, so two branches' entries both count however they merge
+// (docs/adr/2026-12-24-1146-each-change-to-a-saved-copys-shape-adds-an-entry-of-its-own.md). Read on each call, as
+// app.html is.
+export const shapeOf = (dir = SHAPES) => crypto.createHash('sha1').update(JSON.stringify(fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort())).digest('base64url').slice(0, 16);
+
 // app.html, read on each call so an edit is live on the next load, with its scripts and stylesheets linked as their
 // bundles (bundle.mjs), each by its version. sidebar is the sidebar's rows and sidebarData their data as JSON for a
 // script; a server with neither leaves the sidebar empty, and shell.js fetches /_hub/sidebar.json. touchIcon is the Home
@@ -48,6 +57,6 @@ export function shellHtml({ sidebar = '', sidebarData = 'null', touchIcon = '/_h
   const page = readPage();
   const versions = { js: versionOf(sourcesOf('js', page)), late: versionOf(sourcesOf('late', page)), css: versionOf(sourcesOf('css', page)) };
   const build = crypto.createHash('sha1').update(Object.values(versions).join(' ')).digest('base64url').slice(0, 16);
-  const fill = { sidebar, sidebarData, touchIcon, build };
-  return linkBundles(page, versions).replace(/\{\{(sidebar|sidebarData|touchIcon|build)\}\}/g, (_, k) => fill[k]);
+  const fill = { sidebar, sidebarData, touchIcon, build, shape: shapeOf() };
+  return linkBundles(page, versions).replace(/\{\{(sidebar|sidebarData|touchIcon|build|shape)\}\}/g, (_, k) => fill[k]);
 }

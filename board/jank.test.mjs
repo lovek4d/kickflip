@@ -53,7 +53,7 @@ const PAGE = `<!doctype html><html data-build="b1"><head><meta name="viewport" c
 <script>(${HELPERS})();</script><script src="/_hub/app/bundle.js"></script></body></html>`;
 
 // The app's own page on the board /orch/, no board server behind it, its build telling its posts from the other page's.
-const APP = fs.readFileSync(path.join(pub, 'app.html'), 'utf8').replace('{{build}}', 'app')
+const APP = fs.readFileSync(path.join(pub, 'app.html'), 'utf8').replace('{{build}}', 'app').replace('{{shape}}', '1')
   .replace('{{sidebarData}}', '{"sites":[{"route":"orch","title":"Orch","board":true,"icon":""}]}').replace(/\{\{\w+\}\}/g, '')
   .replace('</head>', '<style>html { min-height: 4000px; }</style></head>');
 
