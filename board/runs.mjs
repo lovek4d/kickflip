@@ -38,7 +38,6 @@
 // calls, asks, summary, done) and closing it, with the card and question writes those make through cards.mjs and
 // questions.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -81,14 +80,14 @@ import { bumpedFirst } from '../shared/turns.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
-import { BoardError, fail, needSite, optional, text } from './checks.mjs';
+import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks } from './ci-fix.mjs';
-import { runNotesDir } from './run-read.mjs';
+import { unreadNews } from './run-notes.mjs';
 import { settleRuns, trackRun } from './run-figures.mjs';
 import { readUsage } from './orchestrator-usage.mjs';
 
@@ -460,12 +459,12 @@ async function launchFixes(site, due, io, pass) {
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
 // Resumes the card's build in its own session (headless.mjs resumeBuilder), tracked as a fresh launch, for a cause on its
-// record, agent's (main, or a lander's own): take takes the cause off under the launch claim (takeRerun, resumePaused),
-// answering {undo, resumed, …} or null. brief(facts, taken) and why(taken) are resumeBuilder's. A launch still due, with
+// record, agent's (main, or a lander's own): take takes the cause under the launch claim (takeRerun, resumePaused),
+// answering {undo, resumed, …} or null. brief(facts, taken), why(taken) and tells are resumeBuilder's. A launch still due, with
 // no agent running, or ended gives the cause back (undo). A failed one is tried again RETRY_MS later, the write back
-// bringing in the next tick. resumed() writes the thread's line once it is up.
+// bringing in the next tick. resumed() takes the cause off and writes the thread's line once it is up.
 const RETRY_MS = 60_000;
-function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brief, why }) {
+function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brief, why, tells }) {
   const up = async ({ pid, log = undefined, resumed = false }, taken) => {
     await trackLaunch(site, key, { kind, model: record.model, pid, log, relaunched: false });
     await taken.resumed(resumed);
@@ -478,7 +477,7 @@ function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brie
     claimed: true,
     retries: { of: record.started, after: RETRY_MS },
     open: take,
-    launch: (taken, claim) => resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch, agent }),
+    launch: (taken, claim) => resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch, agent, tells }),
     up,
     ended: (taken) => taken.undo(),
     says: ({ resumed }) => (resumed ? 'resumed' : 'fresh builder'),
@@ -487,12 +486,15 @@ function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brie
   }, io, pass);
 }
 
+// Whether an open build of the card's has a process that may still run.
+const buildLives = async (site, key) => hasBuilder((await openRuns(site, key)).filter((r) => r.pid && builds(r)));
+
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // A paused build nothing pauses any more resumes, its pause taken off (resumePaused), when the board launched it
 // (resumeFor). A session's own builder is the orchestrator's to resume: its pause comes off and builder-resume wakes it.
 async function resumeBuild(site, key, io, pass) {
   // A builder whose hard stop got no answer from ps may still run: the pause stays until its process is gone.
-  if (hasBuilder((await openRuns(site, key)).filter((r) => r.pid && builds(r)))) return;
+  if (await buildLives(site, key)) return;
   const open = await openBuild(site, key);
   const pause = open?.record.pause;
   if (!pause?.paused) return;
@@ -510,7 +512,7 @@ async function resumeBuild(site, key, io, pass) {
     return io.event('builder-resume', { key, cleared });
   }
   await resumeFor(site, key, io, pass, { entry, take, agent: open.agent, record, kind: providerOf(record.kind) ?? 'claude',
-    brief: (facts) => resumeBrief({ ...facts, cleared }), why: () => `The board paused this build, and the pause has cleared: ${cleared}.` });
+    tells: 'pause', brief: (facts) => resumeBrief({ ...facts, cleared }), why: () => `The board paused this build, and the pause has cleared: ${cleared}.` });
 }
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
@@ -519,10 +521,11 @@ async function resumeBuild(site, key, io, pass) {
 // (takeRerun) and its builder's own session resumes with the news since (resumeFor).
 async function rerunBuild(site, key, io, pass) {
   const build = await newsBuild(site, key);
-  if (!build?.record.rerun) return;
+  // A resume the last server launched and never marked up runs: its next command takes the mark off (takeNews).
+  if (!build?.record.rerun || await buildLives(site, key)) return;
   const { record } = build;
-  const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, record.news ?? []) } };
-  await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), agent: build.agent, record, kind: 'claude',
+  const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, await unreadNews(site, record)) } };
+  await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), agent: build.agent, record, kind: 'claude', tells: null,
     brief: (facts, { news }) => rerunBrief({ ...facts, news, from: record.rerun.from, pr: record.rerun.pr }), why: ({ news }) => news.join(' ') });
 }
 
@@ -966,7 +969,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
     } else wt = kept;
     refuse();
     await keepPastRun(file, before);
-    newsReply = await writeStart(file, key, { ...record, ...(wt && { worktree: wt }) }, { dispatch, resumed, refuse });
+    newsReply = await writeStart(site, file, key, { ...record, ...(wt && { worktree: wt }) }, { dispatch, resumed, refuse });
   } catch (e) {
     await undo?.();
     // The refusal's line is written before the task moves back (start-turn.mjs sayRefusal).
@@ -1385,26 +1388,6 @@ export async function landingLine(site, key, words = 'rebasing onto main and lan
 export async function isVerified(site, key) {
   const { source, item } = await loadItem(site, key);
   return (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).some((r) => r?.verified);
-}
-
-// docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
-// Each agent run keeps a markdown notes log as it works, which the owner reads from its row in the thread (run-read.mjs
-// readRun): the run's agent keeps it in a file of its own and sends it whole with `builder notes` each time it grows. It
-// lives in the board's data/run-notes/, named for the card and the run's start, so a run that becomes a past one keeps
-// it; the record names it (notes).
-const RUN_NOTES_CAP = 200 * 1024;
-export async function builderNotes(site, key, notes, { agent = 'main' }) {
-  needSite(site, 'builder notes');
-  if (!notes.trim()) fail('builder notes needs the notes in its file; it is empty');
-  if (Buffer.byteLength(notes) > RUN_NOTES_CAP) fail(`builder notes takes ${RUN_NOTES_CAP / 1024} KiB at most; keep the log to what the owner needs`);
-  const file = await builderFile(site, key, undefined, agent);
-  const record = await readRecord(file);
-  if (!record?.started || record.done) fail(`builder notes needs an open builder record on ${key}; run builder start first`);
-  const name = `${key.replace('/', '__')}-${Date.parse(record.started)}.md`;
-  await fs.mkdir(runNotesDir(site), { recursive: true });
-  await fs.writeFile(path.join(runNotesDir(site), name), notes);
-  if (record.notes !== name) await editJSON(file, (r) => { r.notes = name; });
-  return { file, lines: [] };
 }
 
 // The session's review puts each deferred ask to the owner before it marks the calls verified. A build handed back with

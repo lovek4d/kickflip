@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fakeGh, calls } from '../shared/fake-gh.mjs';
 import { rerunBrief } from './headless.mjs';
 import * as store from './store.mjs';
-import { boardWith, home, at, site, write, read, commit, boardWorktree as worktree, launched, record, itemOf, threadOf, remoteBoard, onHome } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, commit, boardWorktree as worktree, launched, record, itemOf, threadOf, remoteBoard, onHome, newsOf } from './board-fixture.mjs';
 
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
 const setA1 = (fields) => { const file = at('waves', 'w', 'wave.json'); const w = read(file); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(file, w); };
@@ -40,12 +40,13 @@ test('builder resume on an In Review task with an open PR moves it to In Progres
   assert.deepEqual([itemOf().lane, itemOf().owner_step], ['progress', 'Flip the flag']);
   assert.ok(threadOf().some((l) => l.text === 'Moved to In Progress: its builder resumes on its open PR #100'), JSON.stringify(threadOf().slice(-3)));
   assert.deepEqual([record().rerun.text, record().rerun.pr], ['Rename the button', 100]);
-  assert.deepEqual(record().news.map((n) => [n.from, n.text]), [['orchestrator', 'Rename the button']]);
+  assert.deepEqual(newsOf(record()), [['orchestrator', 'Rename the button']]);
   assert.equal((await store.shownCard(site('orch'), 'w/A1')).lane, 'progress', 'the rerun mark reads as building, so no settle moves it back');
 
   const taken = await store.takeRerun(site('orch'), 'w/A1');
   assert.equal(taken.news[0], 'New on w/A1 while you build: the orchestrator wrote: Rename the button');
   assert.equal(record().done, undefined, 'its record is open again');
+  await taken.resumed(true);
 
   commit(worktree(), 'more.txt', 'renamed\n', 'fix: rename the button\n\nRefs: A1');
   const again = await b('builder', 'done', 'w/A1', '--summary', 'Renamed it.', '--text', 'Checked the rename.');

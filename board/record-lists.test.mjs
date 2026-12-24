@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atOnce as writeAtOnce } from '../shared/test-helpers.mjs';
-import { at, home, write, read, onHome, site } from './board-fixture.mjs';
+import { at, home, newsOf, write, read, onHome, site } from './board-fixture.mjs';
 import { takeRerun, markRerun } from './build-resume.mjs';
 import { answerBuilder } from './runs.mjs';
 import * as store from './store.mjs';
@@ -17,7 +17,8 @@ const STARTED = new Date(Date.now() - 60_000).toISOString();
 const DEAD = 2 ** 22 + 1;
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
 const record = () => read(recordFile());
-const news = (text) => ({ at: STARTED, from: 'orchestrator', text });
+// The words waiting for the run.
+const waiting = () => newsOf(record()).map(([, text]) => text).sort();
 const texts = (list = []) => list.map((n) => n.text).sort();
 const linesTexts = (lines) => lines.filter((l) => l.startsWith('New on ')).map((l) => l.split('wrote: ')[1]);
 
@@ -35,30 +36,41 @@ const atOnce = (writers, held) => writeAtOnce(recordFile(), writers, held);
 const pass = (words) => () => store.passNews(site('orch'), 'w/A1', { from: 'orchestrator', text: words });
 
 test('two pieces of news added at once are both kept', async (t) => {
-  building(t, { news: [news('first')] });
+  building(t);
+  await pass('first')();
   await atOnce([pass('blue'), pass('green')]);
-  assert.deepEqual(texts(record().news), ['blue', 'first', 'green']);
+  assert.deepEqual(waiting(), ['blue', 'first', 'green']);
 });
 
 test('two first pieces of news added at once are both kept', async (t) => {
   building(t);
   await atOnce([pass('blue'), pass('green')]);
-  assert.deepEqual(texts(record().news), ['blue', 'green']);
+  assert.deepEqual(waiting(), ['blue', 'green']);
 });
 
-test('news added as the waiting news is taken is read once', async (t) => {
-  building(t, { news: [news('first')] });
-  const [taken] = await atOnce([() => store.takeNews(site('orch'), 'w/A1'), pass('blue')]);
-  assert.deepEqual([...linesTexts(taken), ...texts(record().news)].sort(), ['blue', 'first']);
+test('news added as the waiting news is taken is read once, and two takes at once give it once', async (t) => {
+  building(t);
+  await pass('first')();
+  // A take changes only what the run was told, so the writers meet at that file's lock.
+  const told = () => site('orch', 'data', 'run-notes', record().told);
+  const take = () => store.takeNews(site('orch'), 'w/A1');
+  const [taken] = await writeAtOnce(told(), [take, pass('blue')]);
+  assert.deepEqual([...linesTexts(taken), ...waiting()].sort(), ['blue', 'first']);
+  await pass('green')();
+  const left = waiting();
+  assert.deepEqual(linesTexts((await writeAtOnce(told(), [take, take])).flat()).sort(), left);
 });
 
-test('news added as a marked build is taken up is read once, and an undone take keeps news added since', async (t) => {
-  const rerun = { at: STARTED, from: 'orchestrator', text: 'first' };
-  building(t, { done: STARTED, handed_back: true, rerun, news: [news('first')] });
+test('news added as a marked build is taken up is read once, and an undone take keeps every word', async (t) => {
+  building(t, { done: STARTED, handed_back: true });
+  await markRerun(site('orch'), 'w/A1', { agent: 'main', file: recordFile() }, { from: 'orchestrator', text: 'first' });
   const [taken] = await atOnce([() => takeRerun(site('orch'), 'w/A1'), pass('blue')]);
-  assert.deepEqual([...linesTexts(taken.news), ...texts(record().news)].sort(), ['blue', 'first']);
   await atOnce([() => taken.undo(), pass('green')]);
-  assert.deepEqual(texts(record().news), ['blue', 'first', 'green']);
+  assert.deepEqual(waiting(), ['blue', 'first', 'green']);
+  const again = await takeRerun(site('orch'), 'w/A1');
+  await pass('late')();
+  await again.resumed(true);
+  assert.deepEqual([linesTexts(again.news).sort(), waiting()], [['blue', 'first', 'green'], ['late']]);
 });
 
 test('two judgment calls recorded at once are both kept', async (t) => {
@@ -81,7 +93,7 @@ test('a run launched while its words are being marked gets no rerun mark', async
   const relaunched = () => write(recordFile(), { ...record(), session: { id: 's1', pid: process.pid, log: 's1.log', at: STARTED } });
   const [marked] = await atOnce([() => markRerun(site('orch'), 'w/A1', { agent: 'main', file: recordFile() }, { from: 'orchestrator', text: 'blue' })], relaunched);
   assert.equal(marked, false);
-  assert.deepEqual([record().rerun, texts(record().news)], [undefined, ['blue']]);
+  assert.deepEqual([record().rerun, waiting()], [undefined, ['blue']]);
 });
 
 test('words passed while a start makes its worktree are in the start\'s reply', async (t) => {
@@ -94,5 +106,5 @@ test('words passed while a start makes its worktree are in the start\'s reply', 
   };
   const { lines } = await store.startBuilder(site('orch'), 'w/A1', { kind: 'build', worktree });
   assert.deepEqual(linesTexts(lines), ['blue']);
-  assert.equal(record().news, undefined);
+  assert.deepEqual(waiting(), []);
 });

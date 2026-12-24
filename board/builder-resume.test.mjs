@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardWith, home, at, write, read, threadOf, onHome, site } from './board-fixture.mjs';
+import { boardWith, home, at, write, read, threadOf, onHome, site, newsOf } from './board-fixture.mjs';
 import * as store from './store.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
@@ -48,7 +48,7 @@ test('a notes section added while it builds reaches the builder, and builder don
   assert.match(done.err, /New on w\/A1 while you build: its notes gained the section "Separate from the page"; read it in \S+\.md/);
   assert.match(done.err, /builder done again once your build takes it in/);
   assert.equal(record().done, undefined, 'the build stays open');
-  assert.equal(record().news, undefined, 'the refusal delivered it');
+  assert.deepEqual(newsOf(record()), [], 'the refusal delivered it');
 });
 
 test('builder asks --wait returns as soon as news waits, as a pause ends the wait', async (t) => {
@@ -67,14 +67,14 @@ test('builder resume on a handed-back build marks it for the board to resume, it
   assert.equal(r.out, 'A1: the board resumes its builder in its own session\n');
   const rec = record();
   assert.equal(rec.rerun.text, 'Make it a button');
-  assert.deepEqual(rec.news.map((n) => [n.from, n.text]), [['orchestrator', 'Make it a button']]);
+  assert.deepEqual(newsOf(rec), [['orchestrator', 'Make it a button']]);
   assert.equal(fs.existsSync(pointer()), false, 'no session runs to read it');
   assert.ok(rec.done && rec.handed_back, 'it reads handed back until the board resumes it');
   // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md: a second resume joins the one waiting.
   const again = await onOrch('builder', 'resume', 'w/A1', '--text', 'And blue');
   assert.equal(again.code, 0, again.err);
   assert.equal(record().rerun.text, 'Make it a button');
-  assert.deepEqual(record().news.map((n) => n.text), ['Make it a button', 'And blue']);
+  assert.deepEqual(newsOf(record()).map(([, text]) => text), ['Make it a button', 'And blue']);
 });
 
 test('a resumed build that was a lander reads as a build again, so no land pass takes it for a finished landing', async (t) => {

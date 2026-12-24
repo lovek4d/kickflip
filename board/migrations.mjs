@@ -24,6 +24,7 @@ import { waitsToLand } from './land-records.mjs';
 import { moveLand } from './land-state.mjs';
 import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
+import { tell } from './run-notes.mjs';
 import { storeRereviews, storeState } from './stored-state-migration.mjs';
 import { repoOf, startLimit } from './test-limits.mjs';
 import { builderRepo, worktreesDir } from './worktree.mjs';
@@ -68,7 +69,26 @@ export const MIGRATIONS = [
   { id: 'drop-prototype-worktrees', scope: 'hub', run: ({ manifest }) => dropPrototypeWorktrees(manifest) },
   { id: 'reader', scope: 'board', run: ({ site }) => toReader(site) },
   { id: 'drop-arch-reviews', scope: 'board', run: ({ site }) => dropArchReviews(site) },
+  { id: 'news-to-told', scope: 'board', run: ({ site }) => newsToTold(site) },
 ];
+
+// [An agent's notes show everything it was told](../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
+// The news that waited on a run's record joins what the run was told (run-notes.mjs), still unread. → a line per record
+async function newsToTold(site) {
+  const lines = [];
+  for (const { slug, dir } of await itemSources(site)) {
+    const agents = path.join(dir, 'agents');
+    for (const name of (await fs.readdir(agents).catch(() => [])).filter((n) => n.endsWith('.json'))) {
+      if (!(await readPlain(path.join(agents, name))).news) continue;
+      await editJSON(path.join(agents, name), async (record) => {
+        for (const news of record.news) await tell(site, `${slug}/${name.slice(0, -'.json'.length).split('@')[0]}`, record, news);
+        delete record.news;
+      }, { told: false });
+      lines.push(`${name}: kept its waiting news with its notes`);
+    }
+  }
+  return lines;
+}
 
 // [An ask for the owner's Start or Done ends at the task's next move](../docs/adr/2026-12-23-1830-an-ask-for-the-owners-start-or-done-ends-at-the-tasks-next-move.md)
 // An ask held the phase and lane it was made in, and showed only while the card was in both: one whose card had moved

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { at, git, commit, scratchRepo, boardWorktree, onHome, onOrch, record, itemOf, read, write } from './board-fixture.mjs';
+import { at, git, commit, scratchRepo, boardWorktree, onHome, onOrch, record, itemOf, newsOf, read, write } from './board-fixture.mjs';
 import { testTurn } from './test-runs.mjs';
 
 // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
@@ -116,10 +116,10 @@ test("a land that fails a test the hand-back didn't run resumes the builder with
   write(at('waves', 'w', 'wave.json'), { ...wave, items: wave.items.map((i) => (i.id === 'A1' ? { ...i, lane: 'progress' } : i)) });
   const refused = await verified();
   assert.equal(refused.code, 1, refused.out);
-  const [news] = record().news;
-  assert.equal(news.from, 'land');
-  assert.match(news.text, /^tests failed in .* \(1 failing\); nothing landed\na is one\n .*shared\/lib\.test\.mjs:/);
-  const [first] = news.text.split('\n');
+  const [[from, words]] = newsOf(record());
+  assert.equal(from, 'land');
+  assert.match(words,/^tests failed in .* \(1 failing\); nothing landed\na is one\n .*shared\/lib\.test\.mjs:/);
+  const [first] = words.split('\n');
   assert.deepEqual([record().rerun.text, itemOf().land.reason], [`Its land failed: ${first}`, first]);
 });
 

@@ -57,7 +57,7 @@ const finishSteps = ({ route, key, worktree, base, fix = null }) => [
 const finishCommand = ({ route, key }) => `\`${cli(route)} builder done ${key} --text "<what you checked>"\``;
 
 // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
-// The step under an agent's builder start that keeps its run's notes log (runs.mjs builderNotes); agent is its --agent,
+// The step under an agent's builder start that keeps its run's notes log (run-notes.mjs builderNotes); agent is its --agent,
 // none for the card's main record. The lander's and the rebase run's briefs leave it out: their run's Activity, its log
 // read on its row (docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md), is their record.
 const notesStep = (b, key, agent) => `   Keep a notes log of this run as you go, markdown in a file of your own outside the repo: what you read, plan, decide and find. Send it whole with \`${b} builder notes ${key}${agent ? ` --agent ${agent}` : ''} --file <notes.md>\` after this start and each time it grows; the owner reads it live from your run's row in the thread.`;

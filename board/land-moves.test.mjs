@@ -150,7 +150,7 @@ test("the orchestrator's own words for a stopped land are new work: its builder'
   assert.deepEqual(land(), { state: 'verified' });
   await ok('builder', 'resume', 'w/A1', '--text', 'Rename the button');
   assert.deepEqual([land().state, land().from], ['fixing', 'orchestrator']);
-  assert.ok(await takeRerun(site('orch'), 'w/A1'));
+  await (await takeRerun(site('orch'), 'w/A1')).resumed(true);
   await ok('builder', 'done', 'w/A1', '--next', 'Pick a name');
   assert.equal(land(), null);
   assert.deepEqual(await toLand(), []);

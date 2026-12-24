@@ -127,8 +127,8 @@ test("the hook shows a board-launched builder the news its card holds for it, on
   write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { orch: { dir, port: 1, cmd: [process.execPath, '/skill/board/server.mjs', dir], owner: { session: 'o1' } } } });
   write(path.join(dir, 'board.json'), { title: 'Orch', items: 'data/items.json', slug: 't' });
   write(path.join(dir, 'data', 'items.json'), { items: [{ id: 'A1', title: 'feat: sheet', lane: 'progress' }] });
-  const news = [{ at: new Date(NOW).toISOString(), from: 'owner', text: 'Use the blue' }];
-  write(path.join(dir, 'data', 'agents', 'A1.json'), { started: new Date(NOW - 60_000).toISOString(), kind: 'claude', session: { id: 'b1', pid: null }, news });
+  write(path.join(dir, 'data', 'run-notes', 'told.json'), { entries: [{ id: 1, at: new Date(NOW).toISOString(), from: 'owner', text: 'Use the blue', line: 0 }] });
+  write(path.join(dir, 'data', 'agents', 'A1.json'), { started: new Date(NOW - 60_000).toISOString(), kind: 'claude', session: { id: 'b1', pid: null }, told: 'told.json' });
   write(path.join(dir, 'data', 'builder-news', 'b1.json'), { key: 't/A1' });
   const run = (input) => {
     const r = spawnSync(process.execPath, ['--import', fixedClock, hook], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', session_id: 'b1', ...input }), env: { ...process.env, HOME: home, KICKFLIP_TEST_NOW: String(NOW) }, encoding: 'utf8' });
@@ -140,7 +140,8 @@ test("the hook shows a board-launched builder the news its card holds for it, on
   assert.equal(shown.hookEventName, 'PostToolUse');
   assert.match(shown.additionalContext, /^New on t\/A1 while you build: the owner wrote: Use the blue\nTake it in before you hand back/);
   assert.equal(fs.existsSync(path.join(dir, 'data', 'builder-news', 'b1.json')), false);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'agents', 'A1.json'), 'utf8')).news, undefined);
+  const [said] = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'run-notes', 'told.json'), 'utf8')).entries;
+  assert.ok(said.read, 'kept, and marked read');
   assert.equal(run(), null);
 });
 

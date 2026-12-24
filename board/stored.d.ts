@@ -138,6 +138,8 @@ export interface Resume {
   from: string;
   /** how many lines the run's notes held then, null where the resumed part keeps none */
   notes_from: number | null;
+  /** how many entries of what it was told (Told) came before the resumed part */
+  told_from?: number;
   /** retest: its try's why and base (LandTry), and the tasks, by key, whose lands moved that base */
   why?: string;
   base?: string;
@@ -452,6 +454,19 @@ export interface OrchestratorUsage {
   sessions?: Record<string, { offset: number; last: string | null; at: string }>;
 }
 
+// One message a run was told (run-notes.mjs).
+export interface Told {
+  id: number;
+  at: string;
+  /** brief, pause (the words it resumed with once a pause cleared), orchestrator, owner, notes, land or check */
+  from: string;
+  text: string;
+  /** how many lines the run's own log held then */
+  line: number;
+  /** when its agent got it; one with none waits for it */
+  read?: string;
+}
+
 // An agent's run on a card, agents/<id>.json or agents/<id>@<agent>.json beside the item file (runs.mjs builderFile).
 export interface RunRecord {
   label: string;
@@ -472,11 +487,14 @@ export interface RunRecord {
   summary?: string;
   notes?: string;
   note?: string;
-  news?: { at: string; from: string; text: string }[];
-  pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string };
+  // The file beside the run notes that holds what the run was told (run-notes.mjs tell): {entries: Told[]}.
+  told?: string;
+  // taken: its resume is under way (build-resume.mjs resumePaused).
+  pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string; taken?: boolean };
   stopped?: { run: string; at: string };
-  // pr: the open PR an In Review task's build resumes on (resume.mjs reworkInReview).
-  rerun?: { at: string; from: string; text: string; pr?: number };
+  // pr: the open PR an In Review task's build resumes on (resume.mjs reworkInReview). taken: what came off the record as
+  // its resume began, while that is under way (build-resume.mjs takeRerun).
+  rerun?: { at: string; from: string; text: string; pr?: number; taken?: Pick<RunRecord, 'done' | 'handed_back' | 'label' | 'stopped'> };
   handed_back?: string;
   // The test or typecheck refusal a rebase run handed back with (finish.mjs testHandBack).
   failing?: string;

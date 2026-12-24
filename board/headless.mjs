@@ -17,7 +17,9 @@ import { BoardError } from './checks.mjs';
 import { claimed, claimLaunch, claimOf, release, releaseLaunched as releaseClaim } from '../shared/launch-claim.mjs';
 import { appendHoldEnd, appendStatus, loadItem } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
-import { briefFacts, recordedSession, recordSession } from './runs.mjs';
+import { editRecord } from './edit-item.mjs';
+import { markTold, tell } from './run-notes.mjs';
+import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { HELPER, LANDER_AGENT, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
 import { builderBrief, helperBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, visualBrief } from './agent-briefs.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
@@ -152,11 +154,17 @@ const ENDED = Object.freeze({ runEnded: true });
 // (start-turn.mjs launchEnded): it is read just before the spawn, and again around putting the process on the record,
 // which stops one spawned meanwhile. The record names the process and its log from the spawn, before the session id
 // arrives, so a stop, a Done or a restart in that gap finds them (sessionIdOf reads the id from the log).
+// [An agent's notes show everything it was told](../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
+// Its prompt is kept with the run's notes before the launch, as tells (run-notes.mjs: brief, or pause for a cleared
+// pause's words), and read once it is up; none for a prompt that only carries news, which is kept already. A lander's
+// goes on the build it lands, whose row its lines are in.
 // → launch's answer, null when another process holds the claim, or ENDED.
-async function launchClaimed(site, key, agent, label, launch, args, claim) {
-  if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, label, launch, args, won));
+async function launchClaimed(site, key, agent, label, launch, { tells = null, ...args }, claim) {
+  if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, label, launch, { tells, ...args }, won));
   const ended = () => launchEnded(site, key, agent);
   if (await ended()) return ENDED;
+  const file = await builderFile(site, key, undefined, agent === LANDER_AGENT ? 'main' : agent);
+  const told = tells && await editRecord(file, (record) => (record.started ? tell(site, key, record, { from: tells, text: args.prompt }) : null));
   const onRecord = async (pid) => {
     if (!await ended()) {
       await recordSession(site, key, args.resume ?? null, pid, agent, path.basename(args.log));
@@ -174,6 +182,7 @@ async function launchClaimed(site, key, agent, label, launch, args, claim) {
   } });
   if (!await atSpawn) return ENDED;
   claim.settle(launched.pid, true);
+  if (told) await markTold(site, await readRecord(file), [told.id]);
   return launched;
 }
 
@@ -216,7 +225,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent: 
   // The board's MCP tools its brief names (mcp-tools.mjs ROLES): a lander, rebase run and helper call a builder's.
   const tools = visual ? 'visual' : reader ? 'reading' : skill ? 'skill' : planner ? 'planner' : 'builder';
   const label = skill ? `/${skill}` : planner && !reader ? `${kind[0].toUpperCase()}${kind.slice(1)} planner` : role;
-  const launched = await launchClaimed(site, key, agent, label, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}), ...(skill ? { system: skillBrief(card), deny: SKILL_DENY } : {}) }, claim);
+  const launched = await launchClaimed(site, key, agent, label, launch, { tells: 'brief', kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}), ...(skill ? { system: skillBrief(card), deny: SKILL_DENY } : {}) }, claim);
   if (!launched || launched.runEnded) return launched;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
   const skills = fs.existsSync(launched.log) ? skillsOf(fs.readFileSync(launched.log, 'utf8')) : null;
@@ -232,10 +241,10 @@ export const sessionIdOf = (session) => session?.id || (session?.log ? sessionId
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // docs/adr/2026-11-09-1500-a-builder-resumes-to-land-its-own-conflict.md
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md):
-// a resumed session's notes go on under a heading of their own, the part its resumed row opens at.
-const notesHeading = (why) => `Add what you do from here to the end of your notes log under a new heading, "## Resumed: ${why}", and send it with builder notes.`;
+// a resumed session's notes go on at the end of its log, under the words it resumed with, the part its resumed row opens at.
+const NOTES_GO_ON = 'Add what you do from here to the end of your notes log, leaving what is there as it is, and send it with builder notes.';
 // The words a paused builder's own session is resumed with, once its pause cleared ("nothing blocks it").
-export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused your build of task ${ref}, and the pause has cleared: ${cleared}. Carry on where you stopped, in ${worktree}, following your brief as before. Your builder record is still open, so don't run builder start again. ${notesHeading(cleared)}`;
+export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused your build of task ${ref}, and the pause has cleared: ${cleared}. Carry on where you stopped, in ${worktree}, following your brief as before. Your builder record is still open, so don't run builder start again. ${NOTES_GO_ON}`;
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
@@ -244,7 +253,7 @@ export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused you
 // from: the rerun mark's, land or check for a failed one of the board's, else the orchestrator's; pr: the open PR an In
 // Review task's build resumes on (resume.mjs reworkInReview), which its finish pushes to.
 export const rerunBrief = ({ ref, worktree, news, from, pr }) => [
-  `${['land', 'check'].includes(from) ? `The board resumes your handed-back build of task ${ref}: its ${from} failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; ${from === 'check' ? 'the board then checks your build again' : `with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}`}. Your builder record is open again, so don't run builder start. ${notesHeading(['land', 'check'].includes(from) ? `${from} failed` : pr ? 'PR rework' : 'sent back')}`,
+  `${['land', 'check'].includes(from) ? `The board resumes your handed-back build of task ${ref}: its ${from} failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; ${from === 'check' ? 'the board then checks your build again' : `with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}`}. Your builder record is open again, so don't run builder start. ${NOTES_GO_ON}`,
   ...news,
 ].join('\n');
 
@@ -285,9 +294,9 @@ export function handoffLines({ why, commits, stat, last }) {
 // and a "Fresh builder" thread line. A build of a kind that doesn't resume (Codex), one with no session (a session's own
 // build, which the board never launched), or one the caller says to take fresh (fresh) is launched anew. freshLaunch is
 // a fresh launch's launchBuilder options. claim and launch are launchBuilder's, either way. agent is the record the
-// resumed session runs on: main, or a lander's own (LANDER_AGENT).
+// resumed session runs on: main, or a lander's own (LANDER_AGENT). tells is launchClaimed's for brief's words.
 // → launchBuilder's, with resumed, whether the session continued.
-export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, claim, launch = launchAgent, agent = 'main' }) {
+export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, claim, launch = launchAgent, agent = 'main', tells = 'brief' }) {
   if (!resumes(kind) || !session || fresh) return withResumed(await launchBuilder(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
   const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
   const choice = resumeChoice(state, { land, model });
@@ -297,7 +306,7 @@ export async function resumeBuilder(site, { key, kind = 'claude', model, session
     return withResumed(launched, false);
   }
   const facts = await briefFacts(site, key);
-  const launched = await launchClaimed(site, key, agent, land ? 'Lander' : 'Builder', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, claim);
+  const launched = await launchClaimed(site, key, agent, land ? 'Lander' : 'Builder', launch, { tells, kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, claim);
   if (!launched || launched.runEnded) return launched;
   await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, agent, path.basename(launched.log));
   return { ...launched, resumed: true };

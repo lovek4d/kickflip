@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardWith, home, at, write, read, threadOf, onHome, site } from './board-fixture.mjs';
+import { boardWith, home, at, write, read, threadOf, onHome, site, newsOf } from './board-fixture.mjs';
 import * as store from './store.mjs';
 
 const STARTED = new Date(Date.now() - 7_200_000).toISOString();
@@ -41,7 +41,7 @@ test('builder resume on an In Review task whose run is live reaches that run as 
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /the orchestrator wrote: Rebase onto the new main$/m);
   assert.match(r.out, /the orchestrator wrote: Keep both sides$/m);
-  assert.deepEqual([record().session.pid, record().done, record().rerun, record().news], [process.pid, undefined, undefined, undefined]);
+  assert.deepEqual([record().session.pid, record().done, record().rerun, newsOf(record())], [process.pid, undefined, undefined, []]);
   assert.deepEqual(await resumingWaits(), []);
 });
 
@@ -54,7 +54,7 @@ test('builder resume while the board launches the build reaches the launched run
   fs.mkdirSync(claims, { recursive: true });
   fs.writeFileSync(path.join(claims, encodeURIComponent('w/A1~main')), JSON.stringify({ owner: process.pid }));
   assert.deepEqual(await resume('And blue'), { running: true });
-  assert.deepEqual([record().rerun, record().news.map((n) => n.text)], [undefined, ['And blue']]);
+  assert.deepEqual([record().rerun, newsOf(record())], [undefined, [['orchestrator', 'And blue']]]);
 });
 
 test("an In Review task's open build whose process is gone is still marked for the board to resume", async (t) => {

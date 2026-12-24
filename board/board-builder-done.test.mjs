@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { calls } from '../shared/fake-gh.mjs';
-import { boardWith, bin, home, at, site, write, read, run, board, wave, question, git, commit, failing, finishWith, scratchRepo, stubTests, heldBoard, boardWorktree as worktree, land, onOrch, launched, record, itemOf, threadOf, tapMerge, onHome, lines } from './board-fixture.mjs';
+import { boardWith, bin, home, at, site, write, read, run, board, wave, question, git, commit, failing, finishWith, scratchRepo, stubTests, heldBoard, boardWorktree as worktree, land, onOrch, launched, record, itemOf, threadOf, tapMerge, onHome, lines, newsOf } from './board-fixture.mjs';
 import { holdingLandLock } from './land-queue.mjs';
 
 // A local board of three cards whose repo has an origin of its own. finish(id) builds the card in its worktree and
@@ -431,7 +431,7 @@ test("builder verified leaves a card handed back while one of its questions is o
   const resumes = await onOrch('builder', 'verified', 'w/A1');
   assert.equal(resumes.code, 1, resumes.out);
   assert.equal(resumes.err, `${conflict}\nThe board resumes its builder with that.\n`);
-  assert.deepEqual([record().rerun.text, record().news.map((n) => [n.from, n.text]), typeof record().verified.at], [`Its land failed: ${conflict}`, [['land', conflict]], 'string']);
+  assert.deepEqual([record().rerun.text, newsOf(record()), typeof record().verified.at], [`Its land failed: ${conflict}`, [['land', conflict]], 'string']);
 });
 
 // A verified build with nothing to land, its card In Progress as the board settled it, whose build record keeps the

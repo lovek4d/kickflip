@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-16 (#804)
 
+Amended by [an agent's notes show everything it was told](2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md): news waits with the run's notes, not on its record, and stays there once read.
+
 ## Context
 
 On T-462 the owner's note "Separate from the page" reached the card after its builder had started. Nothing carried it

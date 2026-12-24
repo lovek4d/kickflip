@@ -124,12 +124,13 @@ test("the notes link carries the row's section, and runsOf gives each row its pa
   assert.deepEqual(plain(ui.runsOf(threadOf('w/A1', { agents: build, lines: worked })).map((r) => r.notes)), [null], 'a run of one row marks none');
 });
 
-test('a resumed session is asked to head its new notes with the why its row reads', () => {
-  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'land', pr: undefined }), /under a new heading, "## Resumed: land failed", and send it with builder notes\.$/);
-  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'check', pr: undefined }), /its check failed\. .*the board then checks your build again\. .*"## Resumed: check failed"/);
-  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'orchestrator', pr: undefined }), /"## Resumed: sent back"/);
-  assert.match(rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from: 'orchestrator', pr: 7 }), /"## Resumed: PR rework"/);
-  assert.match(resumeBrief({ ref: 'A1', worktree: '/tree', cleared: 'unblocked' }), /"## Resumed: unblocked"/);
+test('a resumed session adds to the end of its notes, and writes no heading, as the board heads the words it resumed with', () => {
+  const brief = (from, pr) => rerunBrief({ ref: 'A1', worktree: '/tree', news: [], from, pr });
+  assert.match(brief('check'), /its check failed\. .*the board then checks your build again\./);
+  for (const said of [brief('land'), brief('check'), brief('orchestrator'), brief('orchestrator', 7), resumeBrief({ ref: 'A1', worktree: '/tree', cleared: 'unblocked' })]) {
+    assert.match(said, /Add what you do from here to the end of your notes log, leaving what is there as it is, and send it with builder notes\.$/);
+    assert.doesNotMatch(said, /## Resumed/);
+  }
 });
 
 test("the board's resume line stores the run, where its why comes from and the notes' length at the resume", async (t) => {
@@ -143,7 +144,7 @@ test("the board's resume line stores the run, where its why comes from and the n
   const taken = await store.takeRerun(site('orch'), 'w/A1');
   await taken.resumed(true);
   const line = threadFileOf().at(-1);
-  assert.deepEqual([line.line, line.run, line.resume], ['builder-rerun', started, { from: 'land', notes_from: 4 }]);
+  assert.deepEqual([line.line, line.run, line.resume], ['builder-rerun', started, { from: 'land', notes_from: 4, told_from: 0 }]);
   write(homeAt('waves', 'w', 'agents', 'A1.json'), { ...read(homeAt('waves', 'w', 'agents', 'A1.json')), done: now, rerun: { at: now, from: 'orchestrator', text: 'x' } });
   await (await store.takeRerun(site('orch'), 'w/A1')).resumed(false);
   assert.equal(threadFileOf().at(-1).run, undefined, 'a fresh builder in its place is a run of its own');

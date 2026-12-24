@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, read, write, commit, finishWith, passing, scratchRepo, boardWorktree as worktree, onOrch, launched, record, itemOf } from './board-fixture.mjs';
+import { at, read, write, commit, finishWith, passing, scratchRepo, boardWorktree as worktree, onOrch, launched, record, itemOf, newsOf } from './board-fixture.mjs';
 
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
 test("builder resume on a card while its land's tests run is refused, so its words are never lost, and the land goes on", async () => {
@@ -19,5 +19,5 @@ test("builder resume on a card while its land's tests run is refused, so its wor
   assert.equal(landed.code, 0, landed.err);
   assert.equal(refused.code, 1);
   assert.match(refused.err, /^A1 is landing: stop it with land stop first, or wait for it/);
-  assert.deepEqual([itemOf().lane, record().rerun, record().news], ['done', undefined, undefined]);
+  assert.deepEqual([itemOf().lane, record().rerun, newsOf(record())], ['done', undefined, []]);
 });

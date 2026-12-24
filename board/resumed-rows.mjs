@@ -46,14 +46,15 @@ export function markRunning(msgs, agentList, landUnderWay) {
 const retestWhy = ({ why, base, landed }) => `testing again, ${tryWords({ why, base })}${landed?.length ? ` (${landed.join(', ')} landed)` : ''}`;
 
 /** A resume (build-resume.mjs, a lander's start on the build's run, or a land's start or retest) as its row reads it:
- * why, by its stored from, and notesFrom, its notes' length then (null for a lander or a land, which keeps no notes).
+ * why, by its stored from, notesFrom, its notes' length then (null for a lander or a land, which keeps no notes), and
+ * toldFrom, how much it had been told by then (none on a resume from before the board kept that).
  * @param {import('./stored.d.ts').Resume} resume */
 export function resumeOf(resume) {
-  const { from, notes_from: notesFrom } = resume;
+  const { from, notes_from: notesFrom, told_from: toldFrom } = resume;
   const cleared = PAUSE_CLEARS[/** @type {keyof typeof PAUSE_CLEARS} */ (from)];
   const why = from === 'retest' ? retestWhy(resume)
     : { land: 'land failed', check: 'check failed', orchestrator: 'sent back', pr: 'PR rework', lander: 'to land', landing: 'landing' }[from] || cleared?.[1];
-  return { why, notesFrom };
+  return { why, notesFrom, ...(toldFrom === undefined ? {} : { toldFrom }) };
 }
 
 /** A run's lines from a resume point (a line with resume) open a section, the resume's time, when any other entry or a

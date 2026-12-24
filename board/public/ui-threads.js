@@ -254,8 +254,8 @@
   }
   // A thread's runs, each section of one its own, oldest first. A run of several sections gives each its part of the
   // run's one notes file, notes {from, to}: lines from where it resumed (its resume's notesFrom, 0 for the first) to
-  // where the next that keeps a notes length resumed (null: the end); null for a run of one section or a resume that
-  // keeps none.
+  // where the next that keeps a notes length resumed (null: the end), with toldFrom and toldTo the same of what it was
+  // told, where those resumes keep it; null for a run of one section or a resume that keeps none.
   function runsOf(msgs) {
     const rows = new Map();
     for (const m of msgs) if (folds(m)) rows.set(rowKey(m), [...(rows.get(rowKey(m)) || []), m]);
@@ -265,9 +265,53 @@
       const own = sections.filter((s) => s[0].run === lines[0].run);
       const later = own.slice(own.indexOf(lines) + 1);
       const from = startOf(lines);
-      return { ...runSummary(lines, { agent: own[0][0].agent, ended: later.length > 0 }),
-        notes: own.length > 1 && from !== null ? { from, to: later.map(startOf).find((start) => start !== null) ?? null } : null };
+      const next = later.find((s) => startOf(s) !== null);
+      const part = () => ({ from, to: next ? startOf(next) : null, toldFrom: lines[0].section ? lines[0].resume.toldFrom : undefined, toldTo: next?.[0].resume.toldFrom });
+      return { ...runSummary(lines, { agent: own[0][0].agent, ended: later.length > 0 }), notes: own.length > 1 && from !== null ? part() : null };
     });
+  }
+  // [An agent's notes show everything it was told](../../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
+  // Who sent each thing a run is told, by its from (run-notes.mjs).
+  const TOLD_BY = {
+    brief: 'Brief', pause: 'The board: its pause cleared', orchestrator: 'The orchestrator', owner: 'The owner',
+    notes: "The orchestrator added to the task's notes", land: 'The board: its land failed', check: 'The board: its check failed',
+  };
+  // An entry's heading: who sent it and when, and whether its agent has yet to read it. The brief that opens the notes is
+  // headed Brief alone.
+  const toldHeading = (e, first) => (first && e.from === 'brief' ? TOLD_BY.brief : `${TOLD_BY[e.from]} · ${time(e.at)}`) + (e.read ? '' : ' · not read yet');
+  // A failed land's or check's message is a command's output, shown as it was written; the rest is prose. Each is drawn
+  // apart from what is around it, so a fence one leaves open ends with it.
+  const OUTPUT = ['land', 'check'];
+  // A run's notes: md, its agent's log (null with none), with told, what it was told, each entry after as many of the
+  // log's lines as it held when that was sent. part, as runsOf gives it, marks one row's. source: as written, not drawn.
+  function runNotes(md, told, { part = null, links = null, source = false } = {}) {
+    const lines = md === null ? [] : md.split('\n');
+    const draw = (text) => (source ? esc(text) : globalThis.BoardUI.markdown(text, links));
+    const drawEntry = (e, i) => {
+      const heading = toldHeading(e, i === 0);
+      if (source) return draw(`## ${heading}\n\n${e.text}\n\n`);
+      return `<section class="told"><h2>${esc(heading)}</h2>${OUTPUT.includes(e.from) ? `<pre>${esc(e.text)}</pre>` : markdown(e.text, links)}</section>`;
+    };
+    // The log's lines from to to, with the entries first to last in their places. A log its agent has since shortened
+    // holds its later entries at its end.
+    const stretch = (from, to, first, last) => {
+      const out = [];
+      let at = from;
+      const log = (end) => { if (end > at) out.push(draw(lines.slice(at, end).join('\n') + (source && end < lines.length ? '\n' : ''))); at = Math.max(at, end); };
+      told.slice(first, last).forEach((e, i) => { log(Math.min(e.line, to)); out.push(drawEntry(e, first + i)); });
+      log(to);
+      return out.join('');
+    };
+    const end = lines.length;
+    if (source) return `<pre class="reader-raw">${stretch(0, end, 0, told.length)}</pre>`;
+    if (!part) return `<article class="plan reader-md">${stretch(0, end, 0, told.length)}</article>`;
+    // A resume from before the board kept what a run is told finds its place by its lines.
+    const byLine = (line) => { const i = told.findIndex((e) => e.line >= line); return i < 0 ? told.length : i; };
+    const from = Math.min(part.from, end);
+    const to = Math.min(part.to ?? end, end);
+    const first = part.toldFrom ?? byLine(part.from);
+    const last = part.toldTo ?? (part.to === null ? told.length : byLine(part.to));
+    return `<article class="plan reader-md">${stretch(0, from, 0, first)}<div class="reader-resumed">${stretch(from, to, first, last)}</div>${stretch(to, end, last, told.length)}</article>`;
   }
   // [A running run's row is pinned to the bottom of its thread](../../docs/adr/2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md)
   // A run's row: "<agent> · <state> · notes · <time>", the whole line coloured by its newest line's tone, else its state
@@ -424,5 +468,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { runsOf, runLines, runActivity, DISMISS, pickUp, deletingLine, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, runNotes, runLines, runActivity, DISMISS, pickUp, deletingLine, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

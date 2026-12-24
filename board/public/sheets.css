@@ -256,6 +256,11 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .reader-md h1 { font-size: 17px; margin: 10px 0 6px; }
 .reader-md h2, .reader-md h3 { font-size: 15px; }
 .reader-md pre, .reader-md code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What a run was told, in its notes: each message in a box of its own, apart from what the agent wrote, a failed command's
+   output as written. */
+.told { margin: 12px 0; padding: 2px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.reader-md .told > h2:first-child { margin: 8px 0; color: var(--muted); font-size: 13px; }
+.reader-md .told > pre { margin: 8px 0; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .reader-md li.nested { margin-left: 20px; }
 .reader-md table { display: block; max-width: 100%; overflow-x: hidden; border-collapse: collapse; }
 .reader-md :is(th, td) { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }

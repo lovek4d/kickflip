@@ -11,9 +11,9 @@ import { replaceJSON } from './files.mjs';
 export async function keepPastRun(file, before) {
   const [id, agent] = path.basename(file, '.json').split('@');
   if (!before?.started || !before.done || !file.endsWith('.json') || (agent && agent !== LANDER_AGENT)) return;
-  const { label, kind, model, started, done, session, summary, notes } = before;
+  const { label, kind, model, started, done, session, summary, notes, told } = before;
   const past = path.join(path.dirname(file), `${id}@past-${Date.parse(started)}.json`);
   // runs.mjs recordSession archived this run before the next launch stamped its session on the record.
   if (existsSync(past)) return;
-  await replaceJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}) });
+  await replaceJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}), ...(told ? { told } : {}) });
 }

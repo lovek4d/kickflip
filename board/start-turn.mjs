@@ -167,8 +167,8 @@ export async function openRecords(site, key) {
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The orchestrator's stop of the card's run (build, land), on each open build record as stopped {run, at}: the card
-// reads the stop's words, and the server relaunches neither its builder nor its lander. A pause on it goes, so nothing
-// resumes it.
+// reads the stop's words, and the server relaunches neither its builder nor its lander. A pause on it goes, and the rerun
+// mark of a resume under way, so nothing resumes it.
 export async function markStopped(site, key, run) {
   const { source } = await loadItem(site, key);
   const at = new Date().toISOString();
@@ -178,6 +178,7 @@ export async function markStopped(site, key, run) {
       if (!running(record)) return;
       record.stopped = { run, at };
       delete record.pause;
+      delete record.rerun;
     });
   }
   releaseLaunched(site, key);

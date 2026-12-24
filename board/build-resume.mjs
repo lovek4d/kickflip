@@ -1,18 +1,16 @@
 // The causes a card's build resumes for, apart from the launch passes that resume it (runs.mjs rerunBuild, resumeBuild):
 // the rerun mark a failed land or the orchestrator's builder resume leaves, a pause, from its asking until it clears, the
 // board server's take of each under its launch claim, and the resume line each writes once its session is up.
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { editRecord } from './edit-item.mjs';
 import { editJSON, remove } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
 import { settleLand } from './land-moves.mjs';
-import { liveRun, newsBuild, newsLines, newsPointer, openBuild, pointNews, withNews } from './builder-news.mjs';
+import { liveRun, newsBuild, newsLines, newsPointer, openBuild, pointNews } from './builder-news.mjs';
 import { appendStatus, readThreadLog, shownCard, threadFile } from './cards.mjs';
 import { clearNext } from './questions.mjs';
 import { readRecord } from './runs.mjs';
-import { runNotesDir } from './run-read.mjs';
+import { dropNews, logLines, markTold, tell, toldOf, unreadNews } from './run-notes.mjs';
 import { resumes } from '../shared/run-log.mjs';
 
 // Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
@@ -28,16 +26,14 @@ export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean
 export async function markRerun(site, key, { agent, file }, news, pr) {
   const failed = { land: 'Its land failed: ', check: 'Its check failed: ' }[news.from];
   const why = failed ? news.text.split('\n')[0] : news.text;
-  const marked = (record) => {
-    const rerun = record.rerun ?? { at: new Date().toISOString(), from: news.from, text: `${failed ?? ''}${why}`, ...(pr ? { pr } : {}) };
-    return withNews({ ...record, rerun }, news);
-  };
+  const mark = { at: new Date().toISOString(), from: news.from, text: `${failed ?? ''}${why}`, ...(pr ? { pr } : {}) };
   const before = await readRecord(file);
-  if (!liveRun(site, key, agent, before)) await settleLand(site, key, why, { file, record: marked(before) });
+  if (!liveRun(site, key, agent, before)) await settleLand(site, key, why, { file, record: { ...before, rerun: before.rerun ?? mark } });
   // Whether the run is live is decided in the edit that writes, so one launched meanwhile is never marked.
-  const { live, record } = await editJSON(file, (current) => {
+  const { live, record } = await editJSON(file, async (current) => {
     const live = liveRun(site, key, agent, current);
-    Object.assign(current, live ? withNews(current, news) : marked(current));
+    await tell(site, key, current, news);
+    if (!live) current.rerun ??= mark;
     return { live, record: current };
   });
   if (live) await pointNews(site, key, record);
@@ -76,58 +72,68 @@ export async function checkFailed(site, key, why) {
 export async function dropRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return;
-  await editRecord(build.file, (record) => {
+  await editRecord(build.file, async (record) => {
     if (!record.rerun) return;
     delete record.rerun;
-    delete record.news;
+    await dropNews(site, record);
   });
 }
 
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
 // A resume of record's run, as its resume line stores it: the run, why it resumed (from: land, orchestrator, pr, or the
-// pause's cause) and how many lines its notes held as it resumed, where the resumed part of its notes begins. Taken
-// before the launch, so the resumed agent's first notes fall after it.
+// pause's cause), and where the resumed part of its notes begins: how many lines its log held as it resumed, and how
+// many entries of what it was told (run-notes.mjs) came before the first it hadn't read. Taken before the launch, so the
+// words it resumes with and the resumed agent's first notes fall after it.
 async function resumeOf(site, record, from) {
-  const notes = record.notes ? await fs.readFile(path.join(runNotesDir(site), record.notes), 'utf8') : '';
-  return { run: record.started, resume: { from, notes_from: notes ? notes.replace(/\n$/, '').split('\n').length : 0 } };
+  const told = await toldOf(site, record);
+  const unread = told.findIndex((e) => !e.read);
+  return { run: record.started, resume: { from, notes_from: await logLines(site, record), told_from: unread < 0 ? told.length : unread } };
 }
 // A resume line's run and resume when the run's own session carried on (session), else none: a fresh agent in its
 // place is a run of its own.
 const resumedRun = (session, resume) => (session ? resume : {});
 
+// [An agent's notes show everything it was told](../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
 // The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens
-// again, its hand-back, rerun mark and news off it (its label back to Builder when a lander's). → {news: the news's lines
-// for the resume's brief, undo(): puts them back, without the mark on a build stopped since (start-turn.mjs),
-// resumed(session): once the resume is up, clears the card's Next and writes "Resumed: <text>", on the run when its own
-// session carried on}, or null when no build is marked
+// again, its hand-back off it (its label back to Builder when a lander's). The mark stays, holding what came off
+// (taken), until the resume is up, so one cut off partway is taken again by a later pass. → {news: the unread news's
+// lines for the resume's brief, undo(): puts the hand-back back, without the mark on a build stopped or closed since
+// (start-turn.mjs), resumed(session): once the resume is up, takes the mark off, the news read, clears the card's Next
+// and writes "Resumed: <text>", on the run when its own session carried on}, or null when no build is marked
 export async function takeRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return null;
   const { file } = build;
-  const taken = await editJSON(file, (record) => {
-    const { done, handed_back, rerun, news = [], label, stopped } = record;
-    if (!rerun) return null;
+  const taken = await editJSON(file, async (record) => {
+    if (!record.rerun) return null;
+    const { taken: before, ...rerun } = record.rerun;
+    const { done, handed_back, label, stopped } = before ?? record;
+    const news = await unreadNews(site, record);
+    const resume = await resumeOf(site, record, rerun.pr ? 'pr' : rerun.from);
+    record.rerun = { ...rerun, taken: { done, handed_back, label, stopped } };
     // The orchestrator resumes a build it stopped.
     delete record.stopped;
     delete record.done;
     delete record.handed_back;
-    delete record.rerun;
-    delete record.news;
     // A main record a lander ran on, from before landers kept their own, resumes as the build, not as a landing a land
     // pass would end.
     if (label === LANDER) record.label = 'Builder';
-    return { done, handed_back, rerun, news, label, stopped, open: { ...record } };
+    return { back: { done, handed_back, label }, stopped, rerun, news, resume };
   });
   if (!taken) return null;
-  const { done, handed_back, rerun, news, label, stopped, open } = taken;
-  const resume = await resumeOf(site, open, rerun.pr ? 'pr' : rerun.from);
+  const { back, stopped, rerun, news, resume } = taken;
   return {
     news: newsLines(key, news),
-    undo: async () => {
-      if (!(await openBuild(site, key))) return;
-      await editJSON(file, (record) => { Object.assign(record, { done, handed_back, label, news: [...news, ...(record.news ?? [])] }, record.stopped ? {} : { rerun, stopped }); });
-    },
+    undo: () => editRecord(file, (record) => {
+      delete record.rerun;
+      if (!record.done) Object.assign(record, back, record.stopped ? {} : { rerun, stopped });
+    }),
     resumed: async (session) => {
+      const record = await editRecord(file, (current) => {
+        if (current.rerun?.taken) delete current.rerun;
+        return current;
+      });
+      await markTold(site, record, news.map((e) => e.id));
       await clearNext(site, key);
       await appendStatus(site, key, 'builder-rerun', { text: rerun.text }, resumedRun(session, resume));
     },
@@ -141,13 +147,15 @@ export async function takeRerun(site, key) {
 // The builder's next progress report, call or ask is its stopping point (runs.mjs builderReply): the record reads paused
 // at its phase, and the reply tells it to commit and stop. The board server resumes it once nothing pauses it (server.mjs).
 
-// Asks the card's running build to pause for cause; one already pausing keeps its first cause. → whether it asked
+// Asks the card's running build to pause for cause; one already pausing keeps its first cause, unless that cleared and
+// its resume is under way (taken). → whether it asked
 /** @param {string} site @param {string} key @param {{cause: string, words: string, by?: string, until?: string}} asked */
 export async function requestPause(site, key, { cause, words, by, until }) {
   const open = await openBuild(site, key);
-  if (!open || open.record.pause) return false;
+  const pausing = (record) => Boolean(record.pause) && !record.pause.taken;
+  if (!open || pausing(open.record)) return false;
   return editRecord(open.file, (record) => {
-    if (record.done || record.pause) return false;
+    if (record.done || pausing(record)) return false;
     record.pause = { cause, words, at: new Date().toISOString(), ...(by ? { by } : {}), ...(until ? { until } : {}) };
     return true;
   });
@@ -170,27 +178,31 @@ export async function markPaused(site, key) {
   return now;
 }
 
-// The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause comes off
-// its record. → {undo(): puts the pause back, unless the build was stopped since, resumed(session): once the resume is
-// up, the thread says why, on the run when its own session carried on}, or null when it isn't paused
+// The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause is marked
+// taken, and stays until the resume is up, as a rerun mark does (takeRerun). → {undo(): the pause stands again, unless the
+// build was stopped or closed since, resumed(session): once the resume is up, the pause comes off and the thread says
+// why, on the run when its own session carried on}, or null when it isn't paused
 export async function resumePaused(site, key) {
   const build = await openBuild(site, key);
   if (!build?.record.pause?.paused) return null;
-  const taken = await editRecord(build.file, (record) => {
-    const { pause } = record;
-    if (!pause?.paused) return null;
-    delete record.pause;
-    return { pause, open: { ...record } };
+  const { file } = build;
+  const taken = await editRecord(file, async (record) => {
+    if (!record.pause?.paused) return null;
+    const { taken: _, ...pause } = record.pause;
+    record.pause = { ...pause, taken: true };
+    return { pause, resume: await resumeOf(site, record, pause.cause) };
   });
   if (!taken) return null;
-  const { pause, open } = taken;
-  const resume = await resumeOf(site, open, pause.cause);
+  const { pause, resume } = taken;
   return {
-    undo: async () => {
-      const now = await openBuild(site, key);
-      if (now) await editRecord(now.file, (record) => { if (!record.stopped) record.pause = pause; });
+    undo: () => editRecord(file, (record) => {
+      delete record.pause;
+      if (!record.done && !record.stopped) record.pause = pause;
+    }),
+    resumed: async (session) => {
+      await editRecord(file, (record) => { if (record.pause?.taken) delete record.pause; });
+      await appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }, resumedRun(session, resume));
     },
-    resumed: (session) => appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }, resumedRun(session, resume)),
   };
 }
 

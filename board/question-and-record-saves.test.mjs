@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atOnce } from '../shared/test-helpers.mjs';
-import { at, lines, onHome, question, read, site, wave, write } from './board-fixture.mjs';
+import { passNews } from './builder-news.mjs';
+import { at, lines, newsOf, onHome, question, read, site, wave, write } from './board-fixture.mjs';
 import { fileAsks } from './asks.mjs';
 import { dropPause, dropRerun, resumePaused } from './build-resume.mjs';
 import { archiveCards, loadItem } from './cards.mjs';
@@ -179,7 +180,7 @@ test('each change to a build record keeps a judgment call recorded meanwhile', a
   assert.equal((await withCall(recorded(), () => requestPause(orch(), 'w/A1', { cause: 'held', words: 'blocked' }))).pause.words, 'blocked');
   assert.ok((await withCall(recorded({ pause }), () => markPaused(orch(), 'w/A1'))).pause.paused);
   assert.equal((await withCall(recorded({ pause }), () => dropPause(orch(), 'w/A1'))).pause, undefined);
-  assert.equal((await withCall(recorded({ pause: { ...pause, paused: TS } }), () => resumePaused(orch(), 'w/A1'))).pause, undefined);
+  assert.equal((await withCall(recorded({ pause: { ...pause, paused: TS } }), async () => (await resumePaused(orch(), 'w/A1')).resumed(true))).pause, undefined);
   assert.equal((await withCall(recorded(), () => builderProgress(orch(), 'w/A1', 'Writing it', { phase: 'building', eta: LATER }))).eta, LATER);
   assert.equal((await withCall(recorded(), () => markStopped(orch(), 'w/A1', 'build'))).stopped.run, 'build');
   assert.equal((await withCall(recorded({ calls: [{ at: TS, text: 'One' }] }), () => recordSummary(orch(), 'w/A1', { summary: 'Built it.', calls: '1' }, {}))).summary, 'Built it.');
@@ -199,9 +200,11 @@ test('each change to a build record keeps a judgment call recorded meanwhile', a
 test('a rerun mark comes off a build beside a call recorded meanwhile', async (t) => {
   onHome(t);
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: wave().items.map((it) => ({ ...it, lane: 'progress' })) });
-  const file = recorded({ done: TS, handed_back: TS, rerun: { at: TS, from: 'land', text: 'x' }, news: [{ at: TS, from: 'land', text: 'x' }] });
-  const { rerun, news, done } = await withCall(file, () => dropRerun(orch(), 'w/A1'));
-  assert.deepEqual([rerun, news, done], [undefined, undefined, TS]);
+  const file = recorded({ done: TS, handed_back: TS, rerun: { at: TS, from: 'land', text: 'x' } });
+  await passNews(orch(), 'w/A1', { from: 'land', text: 'x' });
+  assert.equal(newsOf(read(file)).length, 1);
+  const { rerun, done } = await withCall(file, () => dropRerun(orch(), 'w/A1'));
+  assert.deepEqual([rerun, newsOf(read(file)), done], [undefined, [], TS]);
 });
 
 test("a build closed while a change to it waits stays closed, with none of the change", async (t) => {

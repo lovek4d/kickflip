@@ -9,7 +9,8 @@ import * as runs from './runs.mjs';
 import { readLanders } from './run-files.mjs';
 import { cardName } from './cards.mjs';
 import { handingBack, landingAlone } from './land-marker.mjs';
-import { asActor, ORCHESTRATOR } from './actor.mjs';
+import { passNews } from './builder-news.mjs';
+import { asActor,ORCHESTRATOR } from './actor.mjs';
 import { launchBuilder } from './headless.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
@@ -82,6 +83,8 @@ function board(items) {
 
 const readJSON = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const built = (site) => async () => buildBoard(await readSnapshot(site, await outsideData(site), { items: true })).items;
+// The news the run of record has yet to read, each [from, text].
+const waitingNews = (site, { told }) => (told ? readJSON(path.join(site, 'data', 'run-notes', told)).entries : []).filter((e) => !e.read).map((e) => [e.from, e.text]);
 const lines = (site, key) => (fs.existsSync(threadFile(site, key)) ? fs.readFileSync(threadFile(site, key), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 
 test("a build's run starts, reads alive, is relaunched once when its process dies, and is handed back the second time", async (t) => {
@@ -241,9 +244,11 @@ test('the lander command takes a land in any state whose commands name it, and r
     await runs.restartLander(b.site, 't/R1');
     assert.equal(b.land().state, 'verified', `${land.state} waits to land again`);
   }
-  const fixing = landedOn({ state: 'fixing', from: 'land', reason: 'tests failed' }, { rerun: { at: '2026-12-20T10:00:00.000Z', from: 'land', text: 'x' }, news: [{ at: '2026-12-20T10:00:00.000Z', from: 'land', text: 'x' }] });
+  const fixing = landedOn({ state: 'fixing', from: 'land', reason: 'tests failed' }, { rerun: { at: '2026-12-20T10:00:00.000Z', from: 'land', text: 'x' } });
+  await passNews(fixing.site, 't/R1', { from: 'land', text: 'x' });
+  assert.equal(waitingNews(fixing.site, fixing.record()).length, 1);
   await runs.restartLander(fixing.site, 't/R1');
-  assert.deepEqual([fixing.land().state, fixing.record().rerun, fixing.record().news], ['verified', undefined, undefined], 'its build lands as it is, its resume dropped');
+  assert.deepEqual([fixing.land().state, fixing.record().rerun, waitingNews(fixing.site, fixing.record())], ['verified', undefined, []], 'its build lands as it is, its resume dropped');
 
   const running = landedOn({ state: 'landing', run: { pid: process.pid } });
   await assert.rejects(runs.restartLander(running.site, 't/R1'), /is landing: stop it with land stop first, or wait for it/);
@@ -286,17 +291,19 @@ test("a refused land's lander runs on its own record, resuming the builder's ses
   const { launched, launch, gone } = launcher(t);
   const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, { launch });
   const lander = () => readJSON(path.join(data, 'agents', 'H1@lander.json'));
+  // The build's record without its own notes' name, which keep each lander's brief.
+  const kept = () => { const { told, ...rest } = readJSON(path.join(data, 'agents', 'H1.json')); return rest; };
 
   await tick();
   assert.deepEqual([launched.length, launched[0].resume], [1, 'sess-b'], "the land resumes the builder's own session");
   assert.equal(lander().session.pid, launched[0].pid);
-  assert.deepEqual(readJSON(path.join(data, 'agents', 'H1.json')), build);
+  assert.deepEqual(kept(), build);
 
   await gone(launched[0].pid);
   await tick();
   assert.match(launched[1].prompt, /You are the headless lander/);
   assert.equal(lander().session.pid, launched[1].pid, 'a relaunch is a fresh lander on the same record');
-  assert.deepEqual(readJSON(path.join(data, 'agents', 'H1.json')), build);
+  assert.deepEqual(kept(), build);
 });
 
 // docs/adr/2026-12-01-2300-a-busy-host-refusal-is-not-an-unfinished-lander-exit.md
@@ -471,7 +478,8 @@ test('a builder resume whose last run still lives keeps its mark, news and hand-
   assert.equal(b.launched.length, 1, 'the claim is held');
   assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'claimed elsewhere');
   assert.deepEqual(b.record(), before);
-  assert.ok(before.done && before.handed_back && before.rerun && before.news.length === 1);
+  assert.ok(before.done && before.handed_back && before.rerun);
+  assert.deepEqual(waitingNews(b.site, before), [['orchestrator', 'Make it a button']]);
   assert.equal(b.item().next, "Verify the builder's judgment calls");
   assert.deepEqual(b.resumedLines(), []);
 
@@ -480,8 +488,8 @@ test('a builder resume whose last run still lives keeps its mark, news and hand-
   assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
   assert.match(b.launched[1].prompt, /^The orchestrator resumes your handed-back build of task R1 to change it\./);
   assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
-  const { done, handed_back, rerun, news, session } = b.record();
-  assert.deepEqual([done, handed_back, rerun, news, session.pid], [undefined, undefined, undefined, undefined, b.launched[1].pid]);
+  const { done, handed_back, rerun, session } = b.record();
+  assert.deepEqual([done, handed_back, rerun, waitingNews(b.site, b.record()), session.pid], [undefined, undefined, undefined, [], b.launched[1].pid]);
   assert.equal(b.item().next, undefined);
   assert.deepEqual(b.resumedLines(), ['Resumed: Make it a button']);
   assert.equal(readJSON(path.join(b.data, 'headless-builders.json'))['t/R1'].pid, b.launched[1].pid);
@@ -533,8 +541,8 @@ test("a failed land resumes its builder with the failure, not a lander, and the 
   assert.match(b.launched[1].prompt, /^New on t\/R1 while you build: its land failed: tests failed in board\/a\.test\.mjs\na holds\n  \/wt\/board\/a\.test\.mjs:3:1\nWhere the land failed tests, rerun those files yourself until they pass, .*--file <test file>/m);
   assert.deepEqual(b.logged.filter((e) => e.call === 'lander'), []);
   assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'resumed');
-  const { done, handed_back, rerun, news, verified } = b.record();
-  assert.deepEqual([done, handed_back, rerun, news, typeof verified.at], [undefined, undefined, undefined, undefined, 'string']);
+  const { done, handed_back, rerun, verified } = b.record();
+  assert.deepEqual([done, handed_back, rerun, waitingNews(b.site, b.record()), typeof verified.at], [undefined, undefined, undefined, [], 'string']);
   assert.deepEqual(b.resumedLines(), [`Resumed: Its land failed: ${LAND_FAILED}`]);
 });
 
@@ -572,7 +580,7 @@ async function atFirstMark(b, resume) {
   let seen = null;
   const untell = tellOnWrite(b.site, (written) => {
     if (seen || written !== b.file || !b.record().rerun) return;
-    seen = { news: (b.record().news ?? []).map((n) => [n.from, n.text]), land: b.item().land?.state };
+    seen = { news: waitingNews(b.site, b.record()), land: b.item().land?.state };
   });
   try { await resume(); } finally { untell(); }
   return seen;

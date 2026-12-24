@@ -8,7 +8,7 @@ import path from 'node:path';
 import { stampEnv } from './actor.mjs';
 import { movesOf } from './domain.mjs';
 import * as store from './store.mjs';
-import { boardWith, commit, git, heldBoard, home, at, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, ticketCli, boardWorktree as worktree, write } from './board-fixture.mjs';
+import { boardWith, commit, git, heldBoard, home, at, itemOf, launched, newsOf, onHome, onOrch, read, record, scratchRepo, site, threadOf, ticketCli, boardWorktree as worktree, write } from './board-fixture.mjs';
 import { issueEdits } from '../shared/fake-gh.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
@@ -124,10 +124,12 @@ test('builder resume takes a task back from In Review with nothing landed, and i
   assert.equal(r.out, 'A1: the board resumes its builder in its own session\n');
   assert.deepEqual([itemOf().lane, itemOf().nothing_landed_at, itemOf().land], ['progress', undefined, undefined]);
   assert.equal(lastLine().text, 'Moved to In Progress: its builder resumes in its worktree');
-  assert.deepEqual([record().rerun.text, record().rerun.pr, record().news.map((n) => n.text)], ['Add the note after all', undefined, ['Add the note after all']]);
+  assert.deepEqual([record().rerun.text, record().rerun.pr, newsOf(record())], ['Add the note after all', undefined, [['orchestrator', 'Add the note after all']]]);
   await settledIn('progress');
 
-  assert.match((await store.takeRerun(site('orch'), 'w/A1')).news[0], /Add the note after all/);
+  const taken = await store.takeRerun(site('orch'), 'w/A1');
+  assert.match(taken.news[0], /Add the note after all/);
+  await taken.resumed(true);
   commit(worktree(), 'shared/notes.md', 'noted\n', 'feat: note it\n\nRefs: A1');
   await ok('builder', 'done', 'w/A1', '--summary', 'Added it.', '--text', 'Read it back.');
   assert.deepEqual([itemOf().lane, git(repo, 'show', 'main:shared/notes.md')], ['done', 'noted']);
@@ -148,7 +150,7 @@ test("builder resume takes a verified build back from waiting for the owner's Me
   assert.deepEqual([itemOf().lane, itemOf().merge_ready, itemOf().land], ['progress', undefined, undefined]);
   await settledIn('progress');
 
-  await store.takeRerun(site('orch'), 'w/A1');
+  await (await store.takeRerun(site('orch'), 'w/A1')).resumed(true);
   commit(worktree(), 'shared/notes.md', 'renamed\n', 'fix: rename\n\nRefs: A1');
   await ok('builder', 'done', 'w/A1', '--summary', 'Renamed it.', '--text', 'Checked it.');
   assert.deepEqual([itemOf().lane, Boolean(itemOf().merge_ready)], ['review', true]);

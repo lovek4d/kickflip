@@ -152,8 +152,8 @@ test("a rebase run's builder done still tests in its own command, and words pass
   assert.equal(refused.code, 1, refused.out);
   assert.equal(runningHandBack(name), false, 'a refused one reads as ended');
   assert.match(refused.err, /New on s\/L1 while you build: the orchestrator wrote: Rename the button\n/);
-  const { done: closed, handed_back, news } = b.record();
-  assert.deepEqual([closed, handed_back, news, b.item().land], [undefined, undefined, undefined, undefined]);
+  const { done: closed, handed_back } = b.record();
+  assert.deepEqual([closed, handed_back, b.item().land], [undefined, undefined, undefined]);
   assert.match(ok(await finish()), /^handed back: Next "Verify the builder's judgment calls"$/m);
   await passes(b.board);
   assert.deepEqual([b.lands.length, b.item().land, await owed(b)], [0, undefined, ['calls']]);

@@ -69,7 +69,7 @@ test('a builder resumed after its land keeps a lander off the card until it hand
   onHome(t);
   await resumedAfterLand();
   assert.deepEqual([itemOf().land.state, await landing()], ['fixing', []]);
-  assert.ok(await store.takeRerun(site('orch'), 'w/A1'));
+  await (await store.takeRerun(site('orch'), 'w/A1')).resumed(true);
   assert.deepEqual([record().done, record().started < lander().started], [undefined, true], 'the resumed record keeps its older start');
   assert.deepEqual(await landing(), [], 'no lander beside the resumed builder');
   write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: '2026-12-14T13:00:00.000Z', handed_back: '2026-12-14T13:00:00.000Z' });
@@ -80,7 +80,7 @@ test('a builder resumed after its land keeps a lander off the card until it hand
 test("a lander's builder done names the resumed builder holding the card as main, and tells it to stop while that run lives", async (t) => {
   onHome(t);
   await resumedAfterLand();
-  await store.takeRerun(site('orch'), 'w/A1');
+  await (await store.takeRerun(site('orch'), 'w/A1')).resumed(true);
   // A lander launched beside it all the same, open on its own record.
   write(at('waves', 'w', 'agents', 'A1@lander.json'), { ...lander(), started: '2026-12-14T13:00:00.000Z', done: undefined, handed_back: undefined, session: undefined });
   write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { ...record().session, pid: process.pid } });

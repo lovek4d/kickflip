@@ -12,6 +12,8 @@ import { fail, needSite, text } from './checks.mjs';
 import { BUILDER_ASK } from './domain.mjs';
 import { addCall } from './judgment-calls.mjs';
 import { CALL } from './land-records.mjs';
+import { editRecord } from './edit-item.mjs';
+import { tell } from './run-notes.mjs';
 import { builderFile, builderReply, readRecord } from './runs.mjs';
 import { boardTarget } from './settings.mjs';
 
@@ -46,8 +48,10 @@ export async function answerBuilder(site, key, id, reply, { deferred = false } =
   if (ask.answer) fail(`${id} on ${key} is already ${ask.deferred ? 'deferred' : 'answered'}`);
   const now = new Date().toISOString();
   await appendThreadLine(site, key, { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
+  const file = await builderFile(site, key, undefined, ask.agent);
+  // builder asks prints it, so it is never news.
+  await editRecord(file, (record) => (record.started ? tell(site, key, record, { from: 'orchestrator', text: `Your question: ${ask.text}\n\n${deferred ? 'Deferred to the owner: ' : ''}${said}`, at: now, read: now }) : null));
   if (deferred) {
-    const file = await builderFile(site, key, undefined, ask.agent);
     if (await readRecord(file)) await addCall(file, { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` });
   }
   return { lines: [] };

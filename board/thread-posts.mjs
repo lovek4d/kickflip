@@ -10,7 +10,7 @@ import { agentName } from './agent-names.mjs';
 import { fail, needSite, pageUrl, text } from './checks.mjs';
 import { appendThreadLine, cardName, loadItem, parseKey, refuseLocalPaths, refuseQuestionIds, refuseUnborn } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
-import { runNotesDir } from './run-read.mjs';
+import { runNotesDir } from './run-notes.mjs';
 import { builderFile, readRecord } from './runs.mjs';
 
 // `visual add <file/id> --file <html> --title <t>` (or artifact add, its old name): a page that draws its answer, which

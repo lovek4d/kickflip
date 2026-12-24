@@ -472,7 +472,9 @@ test("the server launches the builder for a tap and a pull instead of waking the
   // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md: its run's reader reads the same log by card and start.
   const { started } = JSON.parse(fs.readFileSync(path.join(data, 'agents', 'H1.json'), 'utf8'));
   fs.appendFileSync(path.join(logs, launchLog), `${JSON.stringify({ type: 'assistant', timestamp: started, parent_tool_use_id: null, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } })}\n`);
-  assert.deepEqual(await fetch(`${base}/api/run?key=t/H1&run=${encodeURIComponent(started)}`).then((r) => r.json()), { notes: null, activity: [{ at: started, tool: 'Bash', arg: 'npm test' }], activityGone: false, subagents: [] });
+  const { told, ...ran } = await fetch(`${base}/api/run?key=t/H1&run=${encodeURIComponent(started)}`).then((r) => r.json());
+  assert.deepEqual(told.map((e) => [e.from, e.text]), [['brief', built.prompt]]);
+  assert.deepEqual(ran, { notes: null, activity: [{ at: started, tool: 'Bash', arg: 'npm test' }], activityGone: false, subagents: [] });
   for (const [query, status] of [['key=t/H1', 400], [`key=t/H1&run=2020-01-01T00:00:00.000Z`, 404], [`key=nope/H1&run=${encodeURIComponent(started)}`, 404]]) assert.equal((await fetch(`${base}/api/run?${query}`)).status, status, query);
   assert.match(await fetch(`${base}/log.html`).then((r) => r.text()), /api\/log\?file=/);
   assert.deepEqual(log().filter((e) => e.kind === 'card-build'), []);
@@ -1604,7 +1606,8 @@ test("the owner's message is no news to the running builder, the orchestrator's 
   const { board, send } = await b.start();
   const { pid, id: session } = b.record('H1').session;
   await send('item-message', { key: 't/H1', text: 'Use the blue' });
-  assert.equal(b.record('H1').news, undefined, 'the message waits on the orchestrator, not on the builder record');
+  const unread = () => JSON.parse(fs.readFileSync(path.join(b.data, 'run-notes', b.record('H1').told), 'utf8')).entries.filter((e) => !e.read);
+  assert.deepEqual(unread(), [], 'the message waits on the orchestrator, not on the builder record');
   await builderResume(b.site, 't/H1', 'Owner, verbatim: "Use the blue"');
   assert.ok((await builderProgress(b.site, 't/H1', 'Writing the sheet', { phase: 'building' })).lines.includes('New on t/H1 while you build: the orchestrator wrote: Owner, verbatim: "Use the blue"'));
 
@@ -1621,7 +1624,7 @@ test("the owner's message is no news to the running builder, the orchestrator's 
   for (const said of ['the orchestrator wrote: Make it a button']) assert.ok(again.prompt.includes(`New on t/H1 while you build: ${said}`), said);
   assert.ok(!again.prompt.includes('Use the blue'), 'its session read that one already');
   const rec = b.record('H1');
-  assert.deepEqual([rec.done, rec.handed_back, rec.rerun, rec.news, rec.session.pid], [undefined, undefined, undefined, undefined, again.pid]);
+  assert.deepEqual([rec.done, rec.handed_back, rec.rerun, unread(), rec.session.pid], [undefined, undefined, undefined, [], again.pid]);
   assert.deepEqual(rec.calls.map((c) => c.text), ['Kept the sheet'], 'its calls come back with its next hand-back');
   assert.equal(b.item('H1').next, undefined, 'it reads building again');
   assert.ok(b.thread('H1').some((m) => m.text === 'Resumed: Make it a button'));

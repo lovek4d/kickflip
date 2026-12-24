@@ -28,7 +28,7 @@ BoardView.part((B) => {
   const dot = sheet.querySelector('.reader-live');
   // The script log the sheet shows, its file's name, else null.
   let logFile = null;
-  // The run the sheet shows, {key, run, view, report, markdown, activity, gone, subagents} as readRun keeps them, and lane, the
+  // The run the sheet shows, {key, run, view, report, markdown, told, activity, gone, subagents} as readRun keeps them, and lane, the
   // lane its Activity narrows to (all, main or a subagent's), else null.
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
@@ -164,14 +164,15 @@ BoardView.part((B) => {
   // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md
   // One run, opened from its line in the card's thread, in the views the tools switch between. Report, a reader's that
   // posted one: its report, opened at its top, which the report's own line opens first. Notes: the notes log its
-  // agent keeps, sent whole each time it grows, then the run's own lines from the card's thread (ui-threads.js runsOf).
+  // agent keeps, sent whole each time it grows, with everything it was told in place, its brief first (ui-threads.js
+  // runNotes), then the run's own lines from the card's thread (ui-threads.js runsOf).
   // Activity: the latest steps of its log, each tool call with its main argument and each text, newest at the bottom.
   // Its row opens it on Notes, or on Activity while its notes are empty. GET /api/run answers them all by card and start; read again
   // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
   // run: the run's start, threadOf's `run`; section: a resumed row's (threadOf's `section`), null for the run's first.
   function openRunNotes(key, run, section = null, view = null) {
     const n = show('notes', '');
-    runView = { key, run, section, view, report: null, markdown: null, activity: null, gone: false, subagents: [], lane: 'all' };
+    runView = { key, run, section, view, report: null, markdown: null, told: [], activity: null, gone: false, subagents: [], lane: 'all' };
     flow = newFlow({ source: false });
     readRun(n);
   }
@@ -186,8 +187,8 @@ BoardView.part((B) => {
     if (n !== opened) return;
     if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return; }
     if (answer) {
-      Object.assign(runView, { report: answer.report ?? null, markdown: answer.notes, activity: answer.activity, gone: answer.activityGone, subagents: answer.subagents || [] });
-      runView.view ??= answer.notes === null ? 'activity' : 'notes';
+      Object.assign(runView, { report: answer.report ?? null, markdown: answer.notes, told: answer.told ?? [], activity: answer.activity, gone: answer.activityGone, subagents: answer.subagents || [] });
+      runView.view ??= answer.notes === null && !runView.told.length ? 'activity' : 'notes';
     }
     // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again.
     if (run && runView.view) {
@@ -220,20 +221,15 @@ BoardView.part((B) => {
     const links = B.links(runView.key);
     const md = runView.markdown;
     const first = flow.lines === null;
-    const notes = md === null ? '<p class="muted reader-empty">Nothing in its notes yet.</p>'
-      : flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : `<article class="plan reader-md">${run.notes ? rowNotes(md, run.notes, links) : markdown(md, links)}</article>`;
+    const { told } = runView;
+    const notes = md === null && !told.length ? '<p class="muted reader-empty">Nothing in its notes yet.</p>'
+      : BoardUI.runNotes(md, told, { part: run.notes, links, source: flow.source });
     const end = ended ? `<p class="reader-end">${ended} · notes are complete</p>` : '';
-    drawFlow(`${notes}<div class="reader-run">${BoardUI.runLines(run.lines, links)}</div>${end}`, countLines(md || '') + run.lines.length + (end ? 1 : 0));
+    drawFlow(`${notes}<div class="reader-run">${BoardUI.runLines(run.lines, links)}</div>${end}`, countLines([md || '', ...told.map((e) => e.text)].join('\n')) + run.lines.length + (end ? 1 : 0));
     // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md):
     // a row of a resumed run opens at its own part of the notes.
     const part = first && body.querySelector('.reader-resumed');
     if (part) { body.scrollTop += part.getBoundingClientRect().top - body.getBoundingClientRect().top; flow.following = atEnd(); drawFlowTools(); }
-  }
-  // A run's notes with one row's part, lines from to to (null: to the end) as runsOf gives it, marked.
-  function rowNotes(md, { from, to }, links) {
-    const lines = md.split('\n');
-    const end = to ?? lines.length;
-    return `${markdown(lines.slice(0, from).join('\n'), links)}<div class="reader-resumed">${markdown(lines.slice(from, end).join('\n'), links)}</div>${markdown(lines.slice(end).join('\n'), links)}`;
   }
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a card's notes draw from state.notesCache, which the board's
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a

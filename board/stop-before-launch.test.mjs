@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { at, itemOf, onHome, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
+import { at, itemOf, newsOf, onHome, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { setItem } from './cards.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { landByBuilder, launchBuilder, launchLives, resumeBuilder } from './headless.mjs';
@@ -156,8 +156,12 @@ const CAUSE = 'its land hit a conflict';
 const fixing = { land: { state: 'fixing', since: TS, from: 'land', reason: CAUSE } };
 // A build handed back, or with handed false one a finish closed, marked rerun for the board server to resume.
 const waiting = (handed = true) => ({ ...ran, done: TS, ...(handed ? { handed_back: TS } : { finished: { at: TS, text: 'Checked it.' } }),
-  rerun: { at: TS, from: 'land', text: CAUSE }, news: [{ at: TS, from: 'land', text: CAUSE }] });
-const marks = () => ({ rerun: record().rerun, stopped: record().stopped?.run, closed: record().done, news: record().news?.map((n) => n.text) });
+  rerun: { at: TS, from: 'land', text: CAUSE }, told: 'told.json' });
+const boardWaiting = (t, item, run) => {
+  boardOf(t, item, run);
+  write(data('run-notes/told.json'), { entries: [{ id: 1, at: TS, from: 'land', text: CAUSE, line: 0 }] });
+};
+const marks = () => ({ rerun: record().rerun, stopped: record().stopped?.run, closed: record().done, news: newsOf(record()).map(([, text]) => text) });
 const STOPPED = { rerun: undefined, stopped: 'build', closed: TS, news: [CAUSE] };
 const passes = async (launch) => tick(orch(), await items(), { launch }, launchesDue(await items(), await launchState(orch(), { grace: 0 })));
 // What the next resume of A1 is told, after the orchestrator's builder resume.
@@ -172,7 +176,7 @@ async function resumedPrompt() {
 
 for (const [what, item, handed] of /** @type {[string, any, boolean][]} */ ([['handed-back', fixing, true], ['finished', {}, false]])) {
   test(`a stop on a ${what} build waiting to resume takes its mark off, and a later resume still prints its news`, async (t) => {
-    boardOf(t, item, waiting(handed));
+    boardWaiting(t, item, waiting(handed));
     busy('busy');
     const { lines } = await stopBuild(orch(), KEY);
     assert.deepEqual(lines, ['A1: build stopped by orchestrator']);
@@ -192,7 +196,7 @@ for (const [what, launchOf] of /** @type {[string, (t: any) => any][]} */ ([
   ['spawns its agent', (t) => agent(t, async () => { await stopBuild(orch(), KEY, { grace: Infinity }); }).launch],
 ])) {
   test(`a stop on a resume under way whose launch ${what} leaves no mark, and keeps its news`, async (t) => {
-    boardOf(t, fixing, waiting());
+    boardWaiting(t, fixing, waiting());
     await passes(launchOf(t));
     assert.deepEqual(marks(), STOPPED);
     assert.equal(itemOf('A1').land.state, 'failed');
