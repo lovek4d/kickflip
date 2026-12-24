@@ -448,10 +448,11 @@ export interface OpenRun {
 
 // data/orchestrator-usage.json (orchestrator-usage.mjs): the calls of the board's orchestrator by local day, and how far
 // each of its sessions' transcripts is read. cost is an estimate in USD of the calls whose model has a price; unpriced
-// counts the others.
+// counts the others. priced is the models that had a price when the file was last written.
 export interface OrchestratorUsage {
   days?: Record<string, { calls: number; cost: number; unpriced: number; tokens: Tokens }>;
   sessions?: Record<string, { offset: number; last: string | null; at: string }>;
+  priced?: string[];
 }
 
 // One message a run was told (run-notes.mjs).

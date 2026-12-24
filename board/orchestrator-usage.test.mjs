@@ -52,6 +52,66 @@ test('a transcript written anew counts only the calls after the last one counted
   assert.deepEqual(await days(), { '2026-12-14': [3, 3 * COST, 0], '2026-12-15': [1, COST, 0] });
 });
 
+test('a call of each model an orchestrator can run on has a price', async (t) => {
+  ownedBoard(t);
+  // 1M of each, so Haiku's prompt is past 100k tokens and takes its higher rates.
+  const costs = { 'claude-opus-5-6': COST, 'claude-sonnet-5-6': 2 + 10 + 0.1 + 1.25 + 2, 'claude-fable-5-2': 8 + 40 + 0.2 + 5 + 8,
+    'claude-haiku-5-5': 0.5 + 2.5 + 0.05 + 0.3125 + 0.5, 'claude-opus-5-5': COST, 'claude-sonnet-5-5': 2 + 10 + 0.1 + 1.25 + 2 };
+  write(transcript(), Object.keys(costs).map((model, i) => call(model, `2026-12-0${i + 1}T12:00:00`, { model })).join(''));
+  assert.deepEqual(await days(), Object.fromEntries(Object.values(costs).map((cost, i) => [`2026-12-0${i + 1}`, [1, Number(cost.toFixed(6)), 0]])));
+});
+
+test('a Haiku call is priced by how long its prompt is', async (t) => {
+  ownedBoard(t);
+  const short = JSON.stringify({ type: 'assistant', timestamp: new Date(MONDAY).toISOString(),
+    message: { id: 'm1', model: 'claude-haiku-5-5', usage: { input_tokens: 4e4, output_tokens: 1e6, cache_read_input_tokens: 6e4 } } }) + '\n';
+  write(transcript(), short);
+  assert.deepEqual(await days(), { '2026-12-14': [1, Number((0.004 + 0.5 + 0.0006).toFixed(6)), 0] });
+});
+
+// What a board kept while the calls of its transcripts had no price: each day's calls and tokens, no cost, and how far
+// each session's transcript was read.
+function keptUnpriced(sessions, dayCalls) {
+  const day = (calls) => ({ calls, cost: 0, unpriced: calls, tokens: { input: calls * 1e6, output: calls * 1e6, cache_read: calls * 1e6, cache_write: calls * 1e6 } });
+  write(site('orch', 'data', 'orchestrator-usage.json'), {
+    days: Object.fromEntries(Object.entries(dayCalls).map(([name, calls]) => [name, day(calls)])),
+    sessions: Object.fromEntries(sessions.map(([session, text]) => [session, { offset: Buffer.byteLength(text), last: null, at: new Date(TUESDAY).toISOString() }])),
+  });
+}
+const opus = { model: 'claude-opus-5-6' };
+
+test('a day with unpriced calls is counted again from every session that had them, once', async (t) => {
+  ownedBoard(t);
+  const old = call('m1', MONDAY, opus);
+  const current = call('m2', MONDAY, opus) + call('m3', TUESDAY, opus);
+  write(at('projects', '-repo', 's-old.jsonl'), old);
+  write(transcript(), current);
+  keptUnpriced([['s-old', old], ['s-orch', current]], { '2026-12-14': 2, '2026-12-15': 1 });
+  const priced = { '2026-12-14': [2, 2 * COST, 0], '2026-12-15': [1, COST, 0] };
+  assert.deepEqual(await days(), priced);
+  assert.deepEqual(await days(), priced);
+  // And the calls after it are counted on top.
+  fs.appendFileSync(transcript(), call('m4', TUESDAY, opus));
+  assert.deepEqual(await days(), { '2026-12-14': [2, 2 * COST, 0], '2026-12-15': [2, 2 * COST, 0] });
+});
+
+test('a day whose transcript is gone stays as it is', async (t) => {
+  ownedBoard(t);
+  const gone = call('m1', MONDAY, opus);
+  const current = call('m2', MONDAY, opus) + call('m3', TUESDAY, opus);
+  write(transcript(), current);
+  keptUnpriced([['s-gone', gone], ['s-orch', current]], { '2026-12-14': 2, '2026-12-15': 1 });
+  assert.deepEqual(await days(), { '2026-12-14': [2, 0, 2], '2026-12-15': [1, COST, 0] });
+});
+
+test('a day with a call of a model still unpriced says how many', async (t) => {
+  ownedBoard(t);
+  const current = call('m1', MONDAY, opus) + call('m2', MONDAY, { model: 'claude-new-9' });
+  write(transcript(), current);
+  keptUnpriced([['s-orch', current]], { '2026-12-14': 2 });
+  assert.deepEqual(await days(), { '2026-12-14': [2, COST, 1] });
+});
+
 test('a board with no orchestrator, or no transcript of its session, keeps nothing', async (t) => {
   onHome(t);
   write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, cmd: ['node', '/x/board/server.mjs'] } } });

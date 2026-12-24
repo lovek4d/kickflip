@@ -40,4 +40,4 @@ say what a week of builds cost, or how many of them crashed.
   its times.
 - A log no record names, from a run outside a task's worktree, such as an earlier planner's, isn't filled in.
 - The estimate's prices need a new line when the orchestrator moves to a new model; until then its calls show as having
-  no known price.
+  no known price, until [A day with unpriced calls is counted again when a price is added](2026-12-23-2359-a-day-with-unpriced-calls-is-counted-again-when-a-price-is-added.md).
