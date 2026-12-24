@@ -97,7 +97,10 @@ function look(selector) {
   const shows = (s) => Boolean(box.form?.querySelector(s)?.getClientRects().length);
   const at = (/** @type {Element} */ el) => { const { top, bottom, left, right } = el.getBoundingClientRect(); return { top, bottom, left, right }; };
   const zone = at(/** @type {Element} */ (box.closest('.dz')));
-  const seen = { value: box.value, caret: box.selectionStart, focused: document.activeElement === box, zone, steps: [shows('.request-row'), shows('.send-actions')], wide: document.documentElement.scrollWidth - innerWidth };
+  // The page's scroll, then that of each thing holding the box.
+  const scrolls = [/** @type {Element} */ (document.scrollingElement).scrollTop];
+  for (let el = box.parentElement; el && el !== document.documentElement; el = el.parentElement) scrolls.push(el.scrollTop);
+  const seen = { value: box.value, caret: box.selectionStart, focused: document.activeElement === box, zone, scrolls, steps: [shows('.request-row'), shows('.send-actions')], wide: document.documentElement.scrollWidth - innerWidth };
   if (!menu) return { ...seen, menu: null };
   const nameOf = (row) => row.querySelector('.add-name').firstChild.parentNode.cloneNode(true);
   const rows = [...menu.querySelectorAll('.add-hit')].map((row) => { const name = nameOf(row); const about = name.querySelector('.add-sub'); about?.remove(); return { name: name.textContent, about: about?.textContent ?? null, hot: row.classList.contains('hot') }; });
@@ -172,7 +175,8 @@ async function openPage(width, height) {
     const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(shots, `${width}x${height}-${name}.png`), Buffer.from(data, 'base64'));
   };
-  return { ev, settle, key, type, tap, drag, clear, shot, phone, see: (selector) => ev(`(${look})(${JSON.stringify(selector)})`), close: () => tab.close() };
+  const resize = async (to) => { await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: to, deviceScaleFactor: shots ? 2 : 1, mobile: phone }); await settle(); };
+  return { ev, settle, key, type, tap, drag, clear, shot, phone, resize, see: (selector) => ev(`(${look})(${JSON.stringify(selector)})`), close: () => tab.close() };
 }
 
 const REPLY = 'form[data-reply="shop/B1"] textarea';
@@ -201,7 +205,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const [name, box] 
       assert.deepEqual([r.menu.hot, r.menu.others], [[['/research', 'Investigate a question.']], 0], 'the best match alone is selected and described');
       assert.deepEqual([r.menu.atBottom, r.menu.cut, r.menu.inScreen, r.menu.onTop, r.wide <= 0], [true, false, true, true, true]);
       assert.ok(Math.abs(r.zone.top - r.menu.bottom - 4) <= 1, `the menu's foot (${r.menu.bottom}) sits on the box (${r.zone.top})`);
-      assert.deepEqual(r.steps, p.phone ? [false, false] : [true, true], 'on a phone the buttons step aside');
+      assert.deepEqual(r.steps, [true, true], 'the buttons stay');
       await p.shot(`${box === ASK ? 'new' : 'reply'}-1-r`);
 
       await p.type('ev');
@@ -266,7 +270,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const [name, box] 
       const tapped = await see();
       assert.deepEqual([tapped.value, tapped.focused, tapped.menu], ['/research ', true, null]);
 
-      // Leaving the box closes it and brings the buttons back.
+      // Leaving the box closes it.
       await p.clear(box, '/re');
       await p.ev('document.activeElement.blur()');
       await p.settle();
@@ -274,6 +278,74 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const [name, box] 
     } finally { await p.close(); }
   });
 }
+
+// The page made long enough to scroll either way, then scrolled so the box's top is `from` px down the screen. New
+// task's sheet stands on the screen's bottom, so its box stays where the sheet puts it.
+async function scrollable(p, box, from) {
+  if (box !== REPLY) return;
+  await p.ev(`(() => { document.body.style.padding = '700px 0 1200px'; const zone = document.querySelector(${JSON.stringify(box)}).closest('.dz'); scrollBy(0, zone.getBoundingClientRect().top - ${from}); })()`);
+  await p.settle();
+}
+// Moves the box as nothing popup.js listens for does: a sheet taking its keyboard padding, a box sliding on its own.
+const moveBox = (p, box, by) => p.ev(box === ASK ? `document.querySelector('#sheet').style.setProperty('--kb', '${by}px')`
+  : `document.querySelector(${JSON.stringify(box)}).closest('.dz').style.transform = 'translateY(-${by}px)'`);
+const gap = ({ zone, menu }) => Math.round(zone.top - menu.bottom);
+
+for (const [width, height] of [[390, 480], [1280, 900]]) for (const [name, box] of [['the reply box', REPLY], ['New task', ASK]]) {
+  test(`at ${width}×${height} the menu moves nothing in ${name} and keeps its foot on the box`, async () => {
+    const p = await openPage(width, height);
+    const see = () => p.see(box);
+    try {
+      await OPEN[box](p);
+      await p.clear(box);
+      await scrollable(p, box, height - 250);
+      const before = await see();
+      const still = (seen, when) => assert.deepEqual([seen.scrolls, seen.zone], [before.scrolls, before.zone], `nothing moves ${when}`);
+      await p.type('/e');
+      const open = await see();
+      still(open, 'as it opens');
+      assert.equal(gap(open), 4, 'at open');
+      await p.type('x');
+      const next = await see();
+      still(next, 'as it narrows');
+      assert.equal(gap(next), 4, 'after a letter');
+
+      await moveBox(p, box, 60);
+      await p.settle();
+      const moved = await see();
+      assert.notEqual(moved.zone.top, before.zone.top, 'the box moved');
+      assert.equal(gap(moved), 4, 'after the box moves by itself');
+      await moveBox(p, box, 0);
+      await p.settle();
+
+      await p.key('Escape');
+      still(await see(), 'as it closes');
+
+      await p.type('t');
+      await p.resize(height - 80);
+      const shorter = await see();
+      assert.equal(gap(shorter), 4, 'after the visible screen changes');
+    } finally { await p.close(); }
+  });
+}
+
+test('with less than two rows of room above the box the menu opens under it, and scrolls nothing', async () => {
+  for (const box of [REPLY, ASK]) {
+    const p = await openPage(390, 480);
+    try {
+      await OPEN[box](p);
+      await p.clear(box);
+      await scrollable(p, box, 40);
+      const { zone } = await p.see(box);
+      if (box === ASK) await p.ev(`document.querySelector(${JSON.stringify(box)}).closest('.dz').style.transform = 'translateY(-${zone.top - 40}px)'`);
+      const before = await p.see(box);
+      await p.type('/e');
+      const open = await p.see(box);
+      assert.deepEqual([open.scrolls, open.zone], [before.scrolls, before.zone], `${box}: nothing moves`);
+      assert.equal(Math.round(open.menu.top - open.zone.bottom), 4, `${box}: under the box`);
+    } finally { await p.close(); }
+  }
+});
 
 test('with a phone’s keyboard up the menu fits above the box, and its list scrolls under a finger without closing New task', async () => {
   for (const box of [REPLY, ASK]) {

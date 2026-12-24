@@ -4,10 +4,9 @@
 // task has no board, so it wires none. Its rows are the Search field's (ui-card-links.js addHits), and popup.js shows it.
 globalThis.BoardSkillMenu = (function () {
   const BOXES = '#askText, form[data-reply] textarea';
-  // The tallest and widest the menu gets, in px, and the least the page keeps free around the menu and its box.
+  // The tallest and widest the menu gets, in px.
   const MOST = 340;
   const WIDEST = 460;
-  const ROOM = 32;
 
   // The letters after a leading / up to the caret, lowercased: '' for a bare /, null once they are no skill's name
   // (ui-requests.js SKILL) or the caret is past that first word.
@@ -28,22 +27,41 @@ globalThis.BoardSkillMenu = (function () {
     let asked = null;
     // Closed by hand, until the next letter.
     let closed = false;
-    // The open menu: {box, el, typed, hits, hot}, hits best first and hot the selected one's place in them.
+    // The open menu: {box, el, typed, hits, hot, at, tall, frame}, hits best first and hot the selected one's place in
+    // them; at is where the box and the visible screen stood when it was placed, tall its height when last revealed.
     let shown = null;
 
     function hide() {
       if (!shown) return;
-      const { box, el } = shown;
+      const { el, frame } = shown;
       shown = null;
+      cancelAnimationFrame(frame);
       globalThis.Popup.close(el);
       el.remove();
-      box.form.classList.remove('picking-skill');
     }
+    function where() {
+      const { top, left, width, height } = shown.box.closest('.dz').getBoundingClientRect();
+      const v = globalThis.visualViewport;
+      return [top, left, width, height, v.offsetTop, v.offsetLeft, v.width, v.height].join();
+    }
+    // Over the box, or under it with less than two rows of room above.
     function place() {
       const { box, el } = shown;
       const over = box.closest('.dz');
+      shown.at = where();
       el.style.width = `${Math.min(over.offsetWidth, WIDEST)}px`;
-      globalThis.Popup.open(el, over, { over: true, most: MOST, onClose: () => { closed = true; hide(); } });
+      const row = el.querySelector('.add-hit');
+      const least = row ? 2 * parseFloat(getComputedStyle(row).minHeight) : el.scrollHeight;
+      globalThis.Popup.open(el, over, { over: true, least, most: MOST, onClose: () => { closed = true; hide(); } });
+    }
+    // A sheet sliding in, a keyboard's padding or a scroll moves the box with nothing popup.js hears, so while the menu
+    // is open each frame looks where the box stands.
+    function follow() {
+      // A redraw of what holds the box took the menu with it.
+      if (!shown.el.isConnected) { hide(); return; }
+      if (where() !== shown.at) place();
+      if (shown.el.clientHeight !== shown.tall) reveal();
+      shown.frame = requestAnimationFrame(follow);
     }
     // The best match is the bottom row, next to the box.
     function draw() {
@@ -59,6 +77,7 @@ globalThis.BoardSkillMenu = (function () {
     // Scrolls the list to the selected row: the best match to the list's bottom, and a row taller than the list to its name.
     function reveal() {
       const { el, hot } = shown;
+      shown.tall = el.clientHeight;
       if (hot === 0) el.scrollTop = el.scrollHeight;
       const row = el.querySelector('.hot')?.getBoundingClientRect();
       if (!row) return;
@@ -66,18 +85,6 @@ globalThis.BoardSkillMenu = (function () {
       if (row.top < top) el.scrollTop -= top - row.top;
       else if (row.bottom > bottom) el.scrollTop += Math.min(row.bottom - bottom, row.top - top);
     }
-    // Scrolls what holds the box until the menu has its room over it, as far as the screen above the keyboard allows.
-    function makeRoom() {
-      const over = shown.box.closest('.dz');
-      const { top, height } = over.getBoundingClientRect();
-      const { offsetTop, height: screen } = globalThis.visualViewport;
-      const short = Math.min(MOST, screen - height - ROOM) - (top - offsetTop);
-      if (short <= 0) return;
-      let holder = over.parentElement;
-      while (holder && !(holder.scrollTop > 0 && /auto|scroll/.test(getComputedStyle(holder).overflowY))) holder = holder.parentElement;
-      (holder ?? document.scrollingElement).scrollTop -= short;
-    }
-
     // Draws the menu for what box holds up to its caret, or hides it.
     function update(box) {
       const typed = document.activeElement === box ? typedIn(box) : null;
@@ -100,12 +107,11 @@ globalThis.BoardSkillMenu = (function () {
         el.setAttribute('role', 'listbox');
         el.setAttribute('aria-label', 'Skills');
         box.closest('.dz').append(el);
-        box.form.classList.add('picking-skill');
         shown = { box, el };
-        makeRoom();
       }
       Object.assign(shown, { typed, hits: matching(asked.skills, typed), hot: 0 });
       draw();
+      if (opening) follow();
     }
     // Puts "/name " in place of the first word, the caret after it and any words already there after the caret.
     function pick(name) {
@@ -141,9 +147,6 @@ globalThis.BoardSkillMenu = (function () {
       const row = shown?.el.contains(ev.target) && ev.target.closest('.add-hit');
       if (row) pick(row.dataset.addPick);
     });
-    // The menu keeps to its box as the page scrolls, and makes its room again as a keyboard comes up.
-    B.on(document, 'scroll', (ev) => { if (shown && !shown.el.contains(ev.target)) place(); }, { capture: true, passive: true });
-    B.on(globalThis.visualViewport, 'resize', () => { if (shown) { makeRoom(); place(); reveal(); } });
     B.atUnmount(hide);
   }
 
