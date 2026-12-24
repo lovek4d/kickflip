@@ -26,6 +26,7 @@ and [one Action needed count, and a lane's mark is its lane's colour](2026-12-21
 - **`hub/permission-hook.mjs` stays, refusing at once.** A session keeps the settings it started with, so one from before
   this still names that file. With the file missing, the session stops on a dialog, and the hub restarts a deaf session
   only while it is idle, so it would stay there. The file can go once every board session has started again.
+  That stub is now gone (lovek4d/kickflip#2001).
 - **`prompts.json` goes** by a hub migration.
 
 ## What was checked
