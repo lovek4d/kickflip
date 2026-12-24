@@ -29,7 +29,7 @@ const HOST = () => {
     '/orch/api/permissions': { permissions: [{ id: 'draftPr', name: 'Open draft PRs', allows: 'Opens drafts.', rule: 'Bash(gh pr create --draft *)', on: false }] },
     '/orch/api/description': { description: 'Sells shoes', source: 'settings', at: '2026-12-01T12:00:00Z' },
     '/orch/api/build-targets': { targets: ['ios'] },
-    '/orch/api/scripts': { repo: [], scripts: [{ name: 'build', text: 'make' }], off: [], back_on: [], to_repo: {} },
+    '/orch/api/scripts': { repo: [], repo_text: {}, scripts: [{ name: 'build', text: 'make' }], off: [], back_on: [], to_repo: {} },
     '/_hub/board-repo/orch': { github: 'o/r', branch: 'main', repo: '/clone' },
     '/_hub/close-board/orch': { title: 'Orch', prs: [], builders: [] },
     '/_hub/api/linear': { set: true, workspace: 'acme', url_key: 'acme', teams: [{ key: 'ENG', name: 'Engineering' }], projects: [{ id: 'p1', name: 'Saved project', team: 'ENG' }] },
@@ -58,6 +58,7 @@ const HOST = () => {
     '/orch/api/settings': (b) => { const s = w.api['/orch/api/settings']; s.settings = { ...s.settings, ...b }; for (const k of Object.keys(b)) if (k in auto) s.overrides[k] = b[k]; return { settings: s.settings, overrides: s.overrides, defaults: s.defaults, id: 1 }; },
     '/orch/api/rules': (b) => { w.api['/orch/api/rules'].board = b.rules.map((r, i) => ({ id: r.id ?? `new${i}`, text: r.text, by: 'owner' })); return { rules: w.api['/orch/api/rules'].board, id: 1 }; },
     '/orch/api/permissions': (b) => { for (const p of w.api['/orch/api/permissions'].permissions) if (p.id === b.id) p.on = b.on; return w.api['/orch/api/permissions']; },
+    '/orch/api/scripts': (b) => { const v = w.api['/orch/api/scripts']; v.scripts = [...v.scripts.filter((s) => s.name !== b.name), { name: b.name, text: b.text }]; return v; },
     '/orch/api/description': (b) => (w.api['/orch/api/description'] = { ...b, source: 'settings', at: '2026-12-02T12:00:00Z' }),
   };
   // beat(ms) runs each interval of that length at once.
@@ -160,7 +161,10 @@ async function settings({ width = 1000 } = {}) {
     await run(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'start', behavior: 'instant' })`);
     fs.writeFileSync(file, Buffer.from((await tab.cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   };
-  return { run, when, tap, drawn, seed, shot, close: () => tab.close() };
+  // A real press and release at a point, which a backdrop tap needs.
+  const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+  const theme = (value) => tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  return { run, when, tap, click, theme, drawn, seed, shot, close: () => tab.close() };
 }
 const skip = !chromeInstalled;
 
@@ -337,6 +341,122 @@ test('with copies that never answer, Settings still waits out a restart and draw
     }).then(() => { down = false; })`);
     await p.drawn('the live answers draw once the board is back');
     assert.equal(await p.run(`document.querySelectorAll('.copy-note').length`), 0);
+  } finally { await p.close(); }
+});
+
+// [Board Settings opens the scripts on a page of their own](../docs/adr/2026-12-24-1210-board-settings-opens-the-scripts-on-a-page-of-their-own.md)
+// Each state the Scripts page draws: only the repo's, several targets and a release in a mix of homes, one missing and
+// one whose task is filed. The first script runs to a few hundred lines, one line wider than any screen.
+const LONG = Array.from({ length: 300 }, (_, i) => `echo "step ${i + 1} ${i === 9 ? 'wide '.repeat(80) : ''}"`).join('\n');
+const HOMES = {
+  repo: { repo: ['build', 'test'], repo_text: { build: LONG, test: 'npm test\n' }, scripts: [{ name: 'build', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} },
+  mixed: { repo: ['build', 'build-watch', 'release', 'test'], repo_text: { build: 'repo build', 'build-watch': LONG, release: 'repo release', test: 'npm test' },
+    scripts: [{ name: 'build', text: LONG }, { name: 'build-ios', text: 'ios' }, { name: 'build-watch', text: LONG }, { name: 'test', text: '' }], off: ['build-watch'], back_on: ['build-ios'], to_repo: {} },
+  gaps: { repo: [], repo_text: {}, scripts: [{ name: 'build', text: '' }, { name: 'build-ios', text: 'ios' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: { 'build-ios': { key: 'orch/T-9', title: 'chore(kickflip): build-ios script into the repo for Orch' } } },
+};
+const FACTS = {
+  repo: ['Runs the repo’s', 'Runs the repo’s'],
+  mixed: ['Runs kickflip’s copy', 'Runs kickflip’s copyTurned back on', 'Runs the repo’s', 'Runs the repo’s', 'Runs the repo’s'],
+  gaps: ['Missing', 'Runs kickflip’s copyTask filed to add it to the repo', 'Missing'],
+};
+async function scriptsPage(p, state = 'mixed') {
+  await p.run(`api['/orch/api/scripts'] = ${JSON.stringify(HOMES[state])}; openSettings()`);
+  await p.when(`!document.querySelector('#scriptsOpen').disabled && document.querySelector('#scriptTarget').readOnly === false`, 'the scripts land');
+  await p.tap('#scriptsOpen');
+}
+// KICKFLIP_SETTINGS_SHOTS names a folder that keeps a shot of each state, light and dark.
+for (const width of [1280, 390]) {
+  test(`at ${width}px the Scripts page shows its list ${width > 699 ? 'beside' : 'above'} the picked script in every state, and nothing scrolls sideways`, { skip }, async () => {
+    for (const state of Object.keys(HOMES)) {
+      const p = await settings({ width });
+      try {
+        await scriptsPage(p, state);
+        assert.deepEqual(await p.run(`[...document.querySelectorAll('[data-script-facts]')].map((el) => el.textContent)`), FACTS[state], state);
+        const rows = await p.run(`[...document.querySelectorAll('[data-script-row]')].map((el) => el.dataset.scriptRow)`);
+        for (const name of rows) {
+          await p.tap(`[data-script-row="${name}"]`);
+          const seen = await p.run(`(() => {
+            const page = document.querySelector('#scriptsPage'), body = page.querySelector('.settings-body'), rows = document.querySelector('.scripts-pick').getBoundingClientRect(), list = document.querySelector('#scriptsList').getBoundingClientRect();
+            const shown = [...document.querySelectorAll('[data-script-box]')].filter((el) => el.offsetHeight);
+            return { shown: shown.map((el) => el.dataset.scriptBox), beside: list.left >= rows.right, above: list.top >= rows.bottom, code: shown[0].querySelectorAll('.script-code').length,
+              over: [document.scrollingElement, page, body, ...shown[0].querySelectorAll('*:not(.script-code)')].filter((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).display !== 'inline').map((el) => el.className || el.tagName),
+              wide: page.getBoundingClientRect().right > innerWidth || page.getBoundingClientRect().width };
+          })()`);
+          assert.deepEqual(seen, { shown: [name], beside: width > 699, above: width <= 699, code: state === 'mixed' && name === 'build-watch' ? 2 : 1, over: [], wide: width > 699 ? 1080 : 390 }, `${state} ${name}`);
+        }
+        if (process.env.KICKFLIP_SETTINGS_SHOTS) {
+          for (const theme of ['light', 'dark']) {
+            await p.theme(theme);
+            await p.tap(`[data-script-row="${state === 'mixed' ? 'build-watch' : 'build'}"]`);
+            await p.shot('#scriptsTitle', path.join(process.env.KICKFLIP_SETTINGS_SHOTS, `scripts-${state}-${width}-${theme}.png`));
+          }
+        }
+      } finally { await p.close(); }
+    }
+  });
+}
+
+test('an edit stays as the owner moves between scripts, its row says Not saved, and a save under way lands on its own script', { skip }, async () => {
+  const p = await settings();
+  try {
+    await scriptsPage(p);
+    const type = (name, text) => p.run(`(() => { const box = document.querySelector('[data-script="${name}"]'); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const facts = (name) => p.run(`text('[data-script-facts="${name}"]')`);
+    await type('build', 'edited');
+    assert.match(await facts('build'), /Not saved$/);
+    await p.tap('[data-script-row="build-ios"]');
+    await type('build-ios', 'ios edited');
+    await p.tap('[data-script-save="build-ios"]');
+    await p.tap('[data-script-row="build"]');
+    await p.when(`/^Saved\\. Pick it/.test(text('[id="script-build-iosStatus"]'))`, 'it saves');
+    assert.deepEqual([await p.run(`document.querySelector('[data-script="build"]').value`), await facts('build'), await facts('build-ios')], ['edited', 'Runs kickflip’s copyNot saved', 'Runs kickflip’s copyTurned back on']);
+    assert.deepEqual(await p.run(`[...document.querySelectorAll('[data-script-box]')].filter((el) => el.offsetHeight).map((el) => el.dataset.scriptBox)`), ['build'], 'the save leaves the picked script showing');
+  } finally { await p.close(); }
+});
+
+test('every way off the Scripts page asks about an unsaved edit: No keeps it, OK drops it, back to Board settings or, from ✕, closing both', { skip }, async () => {
+  const p = await settings({ width: 1280 });
+  const open = () => p.run(`[document.querySelector('#scriptsPage').open, document.querySelector('#boardSettingsModal').open, dismissed]`);
+  const ways = {
+    Back: () => p.tap('[data-scripts-back]'),
+    Escape: () => p.run(`document.querySelector('[data-script="build"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`),
+    'a tap outside': () => p.click(20, 350),
+    '✕': () => p.tap('[data-scripts-close]'),
+  };
+  try {
+    await scriptsPage(p);
+    for (const [way, leave] of Object.entries(ways)) {
+      await p.run(`(() => { const box = document.querySelector('[data-script="build"]'); box.value = 'edited'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await leave();
+      await p.when(`document.querySelector('.confirm-modal')`, `${way} asks`);
+      assert.match(await p.run(`text('.confirm-modal')`), /Your unsaved edits here will be lost/);
+      await p.tap('[data-confirm-no]');
+      assert.deepEqual([await open(), await p.run(`document.querySelector('[data-script="build"]').value`)], [[true, true, 0], 'edited'], `${way}, No: it stays`);
+      await leave();
+      await p.when(`document.querySelector('.confirm-modal')`, `${way} asks again`);
+      await p.tap('[data-confirm-yes]');
+      await p.when(`!document.querySelector('#scriptsPage').open`, `${way}, OK: it closes`);
+      assert.deepEqual([await open(), await p.run(`Boolean(document.querySelector('[data-dirty]'))`)], [[false, true, way === '✕' ? 1 : 0], false], way);
+      await p.tap('#scriptsOpen');
+      assert.equal(await p.run(`document.querySelector('[data-script="build"]').value`), LONG, 'the edit is gone');
+    }
+    await ways.Back();
+    assert.deepEqual([await open(), await p.run(`document.querySelectorAll('.confirm-modal').length`)], [[false, true, 1], 0], 'with nothing unsaved it asks nothing');
+  } finally { await p.close(); }
+});
+
+test('while the live answer is held the Scripts page opens and moves between scripts, changes nothing, and says why in itself', { skip }, async () => {
+  const p = await settings();
+  try {
+    await p.run(`api['/orch/api/scripts'] = ${JSON.stringify(HOMES.mixed)}`);
+    await p.seed();
+    await p.run('openSettings()');
+    await p.when(`!document.querySelector('#scriptsOpen').disabled`, 'the row draws from the copy');
+    await p.tap('#scriptsOpen');
+    await p.tap('[data-script-row="test"]');
+    await p.tap('[data-script-copy="test"]');
+    assert.equal(await p.run(`document.querySelector('[data-script="test"]')`), null);
+    assert.match(await p.run(`text('#scriptsPage .toast-stack')`), /Waiting for the host’s live answer/);
   } finally { await p.close(); }
 });
 

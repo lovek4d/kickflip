@@ -2237,13 +2237,13 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
   const save = (body) => fetch(`${base}/api/scripts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const read = async () => (await fetch(`${base}/api/scripts`)).json();
   try {
-    assert.deepEqual(await read(), { repo: [], scripts: [{ name: 'build', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
+    assert.deepEqual(await read(), { repo: [], repo_text: {}, scripts: [{ name: 'build', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
     fs.writeFileSync(path.join(folder, '.kickflip', 'build'), '#!/bin/sh\n', { mode: 0o755 });
     git('add', '.');
     git('commit', '--quiet', '-m', 'build');
     assert.deepEqual((await read()).repo, ['build']);
     const saved = await (await save({ name: 'build-web', text: '#!/bin/sh\necho web\n' })).json();
-    assert.deepEqual(saved, { repo: ['build'], scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
+    assert.deepEqual(saved, { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
     assert.equal(fs.statSync(path.join(site, 'scripts', 'build-web')).mode & 0o777, 0o700);
     assert.deepEqual(await (await fetch(`${base}/api/build-targets`)).json(), { targets: ['web'] });
     await save({ name: 'build', text: '#!/bin/sh\necho local\n' });

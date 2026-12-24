@@ -131,6 +131,15 @@ export async function listRepoScripts(repo, ref, { run = execFileAsync } = {}) {
   return out.split('\n').map((line) => /^100755 blob \S+\t(.+)$/.exec(line)?.[1]).filter(validScriptName).sort(compareAToZ);
 }
 
+// The text of each of names (listRepoScripts) in the repo's tree at ref. → {name: text}, without one git can't read
+/** @returns {Promise<Record<string, string>>} */
+export async function readRepoScripts(repo, ref, names, { run = execFileAsync } = {}) {
+  const read = await Promise.all(names.map(async (name) => {
+    try { return [[name, (await run('git', ['-C', repo, 'show', `${ref}:.kickflip/${name}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })).stdout]]; } catch { return []; }
+  }));
+  return Object.fromEntries(read.flat());
+}
+
 // The targets Board Settings offers from the repo: each executable `.kickflip/build-<target>` in its tree at ref,
 // sorted. → [target], [] when the repo or ref can't be read
 export async function listBuildTargets(repo, ref, options) {

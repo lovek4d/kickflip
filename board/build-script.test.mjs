@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildScriptError, deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, readScript, scriptFileOf, scriptHomeOf, scriptShownOf, writeScript } from './build-script.mjs';
+import { buildScriptError, deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, readRepoScripts, readScript, scriptFileOf, scriptHomeOf, scriptShownOf, writeScript } from './build-script.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
@@ -81,4 +81,9 @@ test('listRepoScripts lists each executable build, build-<target>, release and t
   assert.deepEqual(await listRepoScripts('/r', 'main', { run }), ['build', 'build-web', 'release', 'test']);
   assert.deepEqual(await listRepoScripts('/r', 'main', { run: async () => { throw new Error('not a tree'); } }), []);
   assert.deepEqual(await listRepoScripts(null, 'main', { run }), []);
+});
+
+test('readRepoScripts reads each script at ref, and leaves out one git cannot read', async () => {
+  const run = /** @type {any} */ (async (_git, args) => { if (args.at(-1) === 'main:.kickflip/test') throw new Error('gone'); return { stdout: args.at(-1) }; });
+  assert.deepEqual(await readRepoScripts('/r', 'main', ['build', 'test'], { run }), { build: 'main:.kickflip/build' });
 });

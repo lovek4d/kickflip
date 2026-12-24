@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BoardError } from './checks.mjs';
-import { checkName, deleteScript, kickflipScripts, listRepoScripts, readScriptsHome, scriptHomeOf, scriptsDirOf, scriptsHomeFile, writeScript } from './build-script.mjs';
+import { checkName, deleteScript, kickflipScripts, listRepoScripts, readRepoScripts, readScriptsHome, scriptHomeOf, scriptsDirOf, scriptsHomeFile, writeScript } from './build-script.mjs';
 import { appendEvents, editJSON, eventId } from './files.mjs';
 import { fileAsk } from './asks.mjs';
 import { askCardOf, loadItemFile, parseKey } from './cards.mjs';
@@ -74,14 +74,14 @@ export async function addToRepo(site, name, repo, board) {
   return key;
 }
 
-// GET api/scripts: {repo: [name], scripts: [{name, text}], off: [name], back_on: [name], to_repo: {name: {key, title}}}.
-// Each script main lost while kickflip's copy was off is turned back on first, and back_on is said once: reading it
-// clears it.
-async function scriptsView(site, repo) {
+// GET api/scripts: {repo: [name], repo_text: {name: text}, scripts: [{name, text}], off: [name], back_on: [name],
+// to_repo: {name: {key, title}}}. repo_text is the repo's scripts at ref in folder, without one git can't read. Each
+// script main lost while kickflip's copy was off is turned back on first, and back_on is said once: reading it clears it.
+async function scriptsView(site, repo, folder, ref) {
   await turnBackOn(site, repo);
   const state = readScriptsHome(site);
   if (state.back_on?.length) await editJSON(scriptsHomeFile(site), (s) => { delete s.back_on; });
-  return { repo, scripts: kickflipScripts(site), off: state.off || [], back_on: state.back_on || [], to_repo: await openToRepo(site, state.to_repo) };
+  return { repo, repo_text: await readRepoScripts(folder, ref, repo), scripts: kickflipScripts(site), off: state.off || [], back_on: state.back_on || [], to_repo: await openToRepo(site, state.to_repo) };
 }
 
 // GET and POST api/scripts for the board in site, whose repo checkout is folder and main ref: body, a POST's, is
@@ -106,5 +106,5 @@ export async function scriptsRequest(site, { folder, ref, board, body, afterHome
     else writeScript(site, name, body.text);
     await afterHome(from);
   }
-  return scriptsView(site, repo);
+  return scriptsView(site, repo, folder, ref);
 }

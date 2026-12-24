@@ -16,9 +16,11 @@
   // close's attributes (an id or a data- hook) let its sheet find. title is HTML, escaped by the caller. focus: the title
   // takes the focus as the sheet opens (focusIn), for a sheet whose first field would bring up a phone's keyboard.
   // sub: a muted line under the title (the settings modals' owner of the setting). label: the ✕'s accessible name.
-  const sheetHead = ({ id, title, sub, close, label = 'Close', focus = false }) => {
+  // back: the attributes of a ghost ‹ before the title, for a page opened from another sheet that its ✕ closes too;
+  // backLabel: its accessible name.
+  const sheetHead = ({ id, title, sub, close, label = 'Close', back = '', backLabel = 'Back', focus = false }) => {
     const h2 = `<h2 id="${id}"${focus ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`;
-    return `<div class="sheet-head">${sub === undefined ? h2 : `<div>${h2}<p class="muted small">${sub}</p></div>`}`
+    return `<div class="sheet-head">${back ? `<button type="button" class="ghost" ${back} aria-label="${backLabel}">‹</button>` : ''}${sub === undefined ? h2 : `<div>${h2}<p class="muted small">${sub}</p></div>`}`
       + `<button type="button" class="ghost" ${close} aria-label="${label}">✕</button></div>`;
   };
 

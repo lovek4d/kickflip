@@ -546,7 +546,7 @@ function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return s.confirmAnswer; };
   page.win.BoardDialogs.choose = async (...args) => { s.chosen.push(args); return s.chooseAnswer; };
   page.win.fetch = async (url, opts = {}) => {
-    let body = url.endsWith('/api/board') ? board : Object.entries({ '/api/scripts': { repo: [], scripts: [], off: [], back_on: [], to_repo: {} }, ...routes }).find(([end]) => url.endsWith(end))?.[1] ?? {};
+    let body = url.endsWith('/api/board') ? board : Object.entries({ '/api/scripts': { repo: [], repo_text: {}, scripts: [], off: [], back_on: [], to_repo: {} }, ...routes }).find(([end]) => url.endsWith(end))?.[1] ?? {};
     if (url.endsWith('/api/description')) {
       if (opts.method === 'POST') {
         s.descriptionPosts.push(JSON.parse(opts.body));
@@ -767,7 +767,7 @@ function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo
   s.backOn = [...back_on];
   s.scriptPosts = [];
   s.reads = { targets: 0, permissions: 0 };
-  const view = () => ({ repo, scripts: [...new Set(['build', ...Object.keys(s.scripts).filter((n) => n !== 'release').sort(), ...('release' in s.scripts ? ['release'] : []), 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
+  const view = () => ({ repo, repo_text: Object.fromEntries(repo.map((name) => [name, `#!/bin/sh\necho repo ${name}\n`])), scripts: [...new Set(['build', ...Object.keys(s.scripts).filter((n) => n !== 'release').sort(), ...('release' in s.scripts ? ['release'] : []), 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
     off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo });
   const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   const base = s.page.win.fetch;
@@ -786,6 +786,8 @@ function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo
   };
   s.$ = (sel) => s.root.querySelector(sel);
   s.boxes = () => s.root.querySelectorAll('#scriptsList textarea').map((t) => [t.id, t.value]);
+  s.listed = () => s.root.querySelectorAll('[data-script-row]').map((r) => r.dataset.scriptRow);
+  s.tap = async (sel) => { const el = s.$(sel); s.page.fire(el.closest('#scriptsList') ?? el.closest('#scriptRows') ?? el.closest('#scriptsPage') ?? el, 'click', { target: el }); await tick(); await tick(); };
   s.home = (name) => s.$(`[data-script-home="${name}"]`).innerHTML;
   s.save = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-save="${name}"]`) }); await tick(); await tick(); };
   s.remove = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-delete="${name}"]`) }); await tick(); await tick(); };
@@ -808,8 +810,11 @@ test("Board Settings' Scripts: Use kickflip's copy is ticked on each kickflip bo
     'Runs kickflip’s copy. The repo has none.',
     'Runs kickflip’s copy. The repo has none.',
     'Runs kickflip’s copy. The repo has none.',
-    'Runs the repo’s <code>.kickflip/test</code>. A save here overrides it.',
+    'Runs the repo’s <code>.kickflip/test</code>, read only here.',
   ]);
+  assert.match(s.$('#scriptsNames').textContent, /Turned back on: Release$/, 'the row says it, as the read that answers it is the only one that does');
+  assert.deepEqual(names.map((n) => s.$(`[data-script-repo="${n}"]`)?.textContent ?? null), [null, '#!/bin/sh\necho repo build-ios\n', null, null, null, '#!/bin/sh\necho repo test\n'], 'the repo’s text shows for each script that runs from the repo');
+  assert.equal(s.$('#script-build-ios').value, '#!/bin/sh\necho ios\n', 'kickflip’s copy, off, stays in its own box');
   assert.deepEqual(names.map((n) => s.own(n) && [s.own(n).checked, s.own(n).disabled]), [[true, false], [false, false], [true, true], [true, true], [true, true], null], 'the checkbox: ticked unless off, disabled with no repo copy, none on a repo-only box');
   assert.match(s.$('[for="own-build"]').textContent, /Use kickflip’s copy/);
   assert.deepEqual(names.map((n) => [Boolean(s.$(`[data-script-delete="${n}"]`)), Boolean(s.$(`[data-script-to-repo="${n}"]`))]),
@@ -847,12 +852,12 @@ test("Board Settings' Scripts: Use kickflip's copy is ticked on each kickflip bo
 test("Board Settings' Scripts names each script's home, kickflip's copy over the repo's, offers Delete only on a copy the repo has its own of, and a Delete runs the repo's again", async () => {
   const s = await scriptsPage({ repo: ['build-web', 'release', 'test'], kickflip: { build: '#!/bin/sh\necho kickflip\n', release: '#!/bin/sh\necho mine\n' } }).mount();
   await tick();
-  assert.deepEqual(s.boxes().map(([id]) => id), ['script-build', 'script-build-web', 'script-release', 'script-test'], "the repo's build targets are listed too");
+  assert.deepEqual(s.listed(), ['build', 'build-web', 'release', 'test'], "the repo's build targets are listed too");
   assert.deepEqual(['build', 'build-web', 'release', 'test'].map(s.home), [
     'Runs kickflip’s copy. The repo has none.',
-    'Runs the repo’s <code>.kickflip/build-web</code>. A save here overrides it.',
+    'Runs the repo’s <code>.kickflip/build-web</code>, read only here.',
     'Runs kickflip’s copy, over the repo’s <code>.kickflip/release</code>.',
-    'Runs the repo’s <code>.kickflip/test</code>. A save here overrides it.',
+    'Runs the repo’s <code>.kickflip/test</code>, read only here.',
   ]);
   assert.deepEqual(['build', 'build-web', 'release', 'test'].map((n) => Boolean(s.$(`[data-script-delete="${n}"]`))), [false, false, true, false]);
   assert.match(s.$('#buildTargetSub').innerHTML, /kickflip’s <code>build<\/code>/, 'Build target names the home that runs');
@@ -860,8 +865,8 @@ test("Board Settings' Scripts names each script's home, kickflip's copy over the
   const reads = { ...s.reads };
   await s.remove('release');
   assert.deepEqual(s.scriptPosts.at(-1), { name: 'release', delete: true });
-  assert.deepEqual([s.home('release'), s.$('#script-release').value, s.$('#script-releaseStatus').textContent, Boolean(s.$('[data-script-delete="release"]'))],
-    ['Runs the repo’s <code>.kickflip/release</code>. A save here overrides it.', '', 'Deleted. The repo’s .kickflip/release runs again.', false]);
+  assert.deepEqual([s.home('release'), s.$('[data-script-repo="release"]').textContent, s.$('#script-releaseStatus').textContent, Boolean(s.$('[data-script-delete="release"]'))],
+    ['Runs the repo’s <code>.kickflip/release</code>, read only here.', '#!/bin/sh\necho repo release\n', 'Deleted. The repo’s .kickflip/release runs again.', false]);
   assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true], 'the targets and Run release script follow the scripts');
   s.view.unmount();
 
@@ -870,13 +875,32 @@ test("Board Settings' Scripts names each script's home, kickflip's copy over the
   assert.equal(none.home('test'), 'None yet, in the repo or here.');
   assert.match(none.$('#buildTargetSub').innerHTML, /<code>\.kickflip\/build<\/code> from each task’s branch/);
   assert.deepEqual(none.boxes().map(([id]) => id), ['script-build', 'script-test'], 'no release script, no word of one');
-  assert.doesNotMatch(none.$('#scriptsList').innerHTML, /release/i);
+  assert.doesNotMatch(none.$('#scriptsList').innerHTML + none.$('#scriptRows').innerHTML + none.$('#scriptsNames').innerHTML, /release/i);
+  assert.equal(none.$('#scriptsNames').textContent, 'Build, Test2 missing', 'the row names the scripts and counts the missing');
+  assert.equal(none.$('[data-script-facts="test"]').textContent, 'Missing');
   none.view.unmount();
 
   const repoOnly = await scriptsPage({ repo: ['release'] }).mount();
   await tick();
-  assert.deepEqual(repoOnly.boxes().map(([id]) => id), ['script-build', 'script-release', 'script-test'], "the repo's release script has its box");
+  assert.deepEqual(repoOnly.listed(), ['build', 'release', 'test'], "the repo's release script is listed");
   repoOnly.view.unmount();
+});
+
+// [Board Settings opens the scripts on a page of their own](../docs/adr/2026-12-24-1210-board-settings-opens-the-scripts-on-a-page-of-their-own.md)
+test("a script that runs from the repo has no box until Make a copy for kickflip, which starts from the repo's text, and Cancel takes it back", async () => {
+  const s = await scriptsPage({ repo: ['build', 'test'] }).mount();
+  await tick();
+  assert.deepEqual([s.boxes(), s.$('[data-script-repo="build"]').textContent], [[], '#!/bin/sh\necho repo build\n']);
+  await s.tap('[data-script-copy="build"]');
+  assert.deepEqual(s.boxes(), [['script-build', '#!/bin/sh\necho repo build\n']]);
+  assert.deepEqual([s.home('build'), s.$('[data-script-save="build"]').disabled, s.$('[data-script-facts="build"]').textContent, s.$('#scriptsList').hasAttribute('data-dirty')],
+    ['Runs the repo’s <code>.kickflip/build</code>. A save here overrides it.', false, 'Runs the repo’sNot saved', true]);
+  await s.tap('[data-script-drop="build"]');
+  assert.deepEqual([s.boxes(), s.$('#scriptsList').hasAttribute('data-dirty'), s.scriptPosts], [[], false, []]);
+  await s.tap('[data-script-copy="build"]');
+  await s.save('build');
+  assert.deepEqual([s.scriptPosts, s.home('build')], [[{ name: 'build', text: '#!/bin/sh\necho repo build\n' }], 'Runs kickflip’s copy, over the repo’s <code>.kickflip/build</code>.']);
+  s.view.unmount();
 });
 
 test("Board Settings' Scripts code box shows each kickflip script, Save sends an edit and marks it saved, a refusal keeps the edit, and Add build target opens a new box", async () => {
@@ -913,7 +937,7 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   s.type('build-ios', '#!/bin/sh\necho ios\n');
   await s.save('build-ios');
   assert.deepEqual(s.scriptPosts.at(-1), { name: 'build-ios', text: '#!/bin/sh\necho ios\n' });
-  assert.equal(s.$('#script-build-iosStatus').textContent, 'Saved. Pick it under Build target to run it.');
+  assert.equal(s.$('#script-build-iosStatus').textContent, 'Saved. Pick it under Build target, in Board settings, to run it.');
   assert.equal(s.$('#scriptsList').hasAttribute('data-dirty'), false);
   s.type('test', '#!/bin/sh\nnpm test\n');
   await s.save('test');

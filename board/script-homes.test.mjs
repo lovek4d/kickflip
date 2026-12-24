@@ -54,7 +54,7 @@ test('Add to repo files its task once, the scripts view links it while open, and
   const here = site('audit');
   writeScript(here, 'release', '#!/bin/sh\necho ship\n');
   const ask = (body) => scriptsRequest(here, { folder: d, ref: 'main', board: 'Audit', body });
-  assert.deepEqual(await ask(null), { repo: ['build'], scripts: [{ name: 'build', text: '' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
+  assert.deepEqual(await ask(null), { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
   const view = await ask({ name: 'release', to_repo: true });
   const title = toRepoTitle('release', 'Audit');
   assert.equal(title, 'chore(kickflip): release script into the repo for Audit');

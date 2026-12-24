@@ -8,10 +8,10 @@
 // board answers; a part with no copy waits out a restart, then the body shows the landing
 // (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md).
 //
-// Load it after ui-snapshot.js, toasts.js and hub-kit.js. mount(B, {modal, body, reload}) → {load, get, send, keep}.
-(globalThis.BoardAnswers ||= {}).mount = (B, { modal, body, reload }) => {
+// Load it after ui-snapshot.js, toasts.js and hub-kit.js. mount(B, {body, reload}) → {load, get, send, keep}.
+(globalThis.BoardAnswers ||= {}).mount = (B, { body, reload }) => {
   const { root, site } = B;
-  const { fetchJSON, pageCopy, copyNote, downLanding } = globalThis.BoardUI;
+  const { fetchJSON, pageCopy, copyNote, downLanding, openSheets } = globalThis.BoardUI;
   const shape = document.documentElement.dataset.shape;
 
   let readOnly = false;
@@ -34,9 +34,13 @@
   const held = (el) => [...out].some(({ holds }) => holds && el.closest?.(holds));
   // A held text box takes no typing, and looks the same.
   const lock = () => { for (const el of root.querySelectorAll('textarea, input')) el.readOnly = held(el); };
-  // A page's own toast would show under the modal.
-  let toasts = null;
-  const toast = (text) => (toasts ||= globalThis.BoardToasts.create(modal)).toast(text);
+  // The toasts sit in the top sheet, Settings or the Scripts page over it: one beneath would hide them.
+  let toasts = null, under = null;
+  const toast = (text) => {
+    const top = openSheets().at(-1);
+    if (top !== under) { toasts?.destroy(); toasts = globalThis.BoardToasts.create(top); under = top; }
+    toasts.toast(text);
+  };
   B.atUnmount(() => toasts?.destroy());
   globalThis.HubKit.holdUntilLive({ ...B, toast }, held);
   // A select opens before its click, so a held one's pick goes back to the option it was drawn with.

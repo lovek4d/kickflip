@@ -44,11 +44,7 @@
     <select id="buildTarget" disabled><option value="">Default</option></select></label>
   <p class="muted small" id="buildTargetStatus" role="status"></p>
   <h2>Scripts</h2>
-  <p class="muted small">Each script runs from the repo’s <code>.kickflip/</code>, from each task’s branch, unless kickflip keeps its own copy here: one copy for every task and main, which overrides the repo’s while Use kickflip’s copy is ticked.</p>
-  <p class="muted small" id="scriptsStatus" role="status"></p>
-  <div id="scriptsList"></div>
-  <form id="scriptAdd" class="row script-add"><label class="muted small" for="scriptTarget">build-</label><input id="scriptTarget" placeholder="target" autocomplete="off" spellcheck="false"><button type="submit">Add build target</button></form>
-  <p class="muted small" id="scriptAddStatus" role="status"></p>
+  <button type="button" class="who repo-row" id="scriptsOpen" aria-haspopup="dialog" disabled><span>Scripts<span class="muted small sub" id="scriptsNames" role="status">Loading…</span></span><span class="muted" aria-hidden="true">›</span></button>
   <h2>External tickets</h2>
   <p class="muted small">Every task on this board is a board task, T-1, T-2…, whatever is picked. External tickets gives each one a Linear or GitHub issue as well.</p>
   <form id="ticketsForm" class="tk-section"><div id="boardTickets">Loading…</div></form>
@@ -119,14 +115,14 @@
       <div class="row sheet-actions"><button type="button" id="closeBoardCancel">Cancel</button><button type="button" class="danger close-hold" id="closeBoardConfirm"><span class="hold-fill" aria-hidden="true"></span><span>Close board</span></button></div>
     </form>
   </dialog>
-</div><div class="settings-footer"><button type="button" data-settings-dismiss>Done</button></div></dialog>`,
+</div><div class="settings-footer"><button type="button" data-settings-dismiss>Done</button></div></dialog>${globalThis.BoardScripts.markup()}`,
 
   create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {
     const { $, site } = B;
     const { esc, restartNotice } = BoardUI;
     const modal = $('#boardSettingsModal');
     // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
-    const answers = globalThis.BoardAnswers.mount(B, { modal, body: $('.settings-body'), reload: () => ctx.reload() });
+    const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
     const waitIn = (sel) => () => { $(sel).innerHTML = restartNotice(); };
     const previous = document.activeElement;
     const unfitModal = BoardDialogs.fitSheet(modal);
@@ -575,8 +571,8 @@
     const buildInKickflip = (target) => scripts.runsKickflip(buildNameOf(target));
     const buildScriptOf = (target) => (buildInKickflip(target) ? `kickflip’s ${buildNameOf(target)}` : `.kickflip/${buildNameOf(target)}`);
     const buildTargetSub = (target) => (buildInKickflip(target)
-      ? `The hub runs kickflip’s <code>${esc(buildNameOf(target))}</code> for each task and for main. Edit it under Scripts.`
-      : `The hub runs <code>${esc(buildScriptOf(target))}</code> from each task’s branch and from main. Claude wrote it when it set up this board; if builds break, file a task.`);
+      ? `The hub runs kickflip’s <code>${esc(buildNameOf(target))}</code> for each task and for main. Edit it under Scripts, below.`
+      : `The hub runs <code>${esc(buildScriptOf(target))}</code> from each task’s branch and from main. Read it under Scripts, below. Claude wrote it when it set up this board; if builds break, file a task.`);
     const showBuildTargets = () => {
       if (buildTarget === null || buildTargets === null) return;
       const select = $('#buildTarget');
@@ -609,11 +605,11 @@
       }
     });
 
-    // Scripts (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
+    // Scripts' row and page (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
     // switch again, since both follow the scripts.
     const permissionsURL = site.url('api/permissions');
     const reloadPermissions = () => answers.get(permissionsURL).then(({ ok, body }) => { if (ok && B.alive()) drawPermissions(body); }, () => {});
-    const scripts = globalThis.BoardScripts.mount(B, { answers, buildTarget: () => buildTarget, showBuildTargets, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
+    const scripts = globalThis.BoardScripts.mount(B, { answers, buildTarget: () => buildTarget, showBuildTargets, closeSettings: close, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
 
     // Description saves on blur, with no Save or Cancel; an empty one is refused and the saved text comes back. The
     // source line says how it was last set (store.mjs readBoardDescription).
