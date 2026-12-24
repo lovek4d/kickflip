@@ -4,6 +4,7 @@ import path from 'node:path';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { FOREVER } from './duration.mjs';
 import { isoOf, lastMatch, lastRateLimit, launchedAt, logsDir } from '../shared/run-log.mjs';
+import { saveClaudeUsage, usageFile } from '../shared/usage-file.mjs';
 
 const CODEX_FILES = 6;
 const CLAUDE_LOGS = 12;
@@ -31,43 +32,36 @@ function eventWindows(info) {
   return { five_hour: window('five_hour'), seven_day: window('seven_day') };
 }
 
-// The logs in dir named with a launch time (shared/run-log.mjs launchedAt), newest written first: the CLAUDE_LOGS
-// newest, each with its newest rate_limit_event's windows. A file is read again only once its size or mtime changes.
-function runLogs(dir, seen) {
+// The logs in dir named with a launch time (shared/run-log.mjs launchedAt), {file, mtime}: the CLAUDE_LOGS written last,
+// newest first. No folder has no logs.
+function newestLogs(dir) {
   let names;
-  try { names = fs.readdirSync(dir); } catch { return []; }
+  try { names = fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
   const files = [];
   for (const name of names) {
     if (Number.isNaN(launchedAt(name))) continue;
-    try { const st = fs.statSync(path.join(dir, name)); files.push({ file: path.join(dir, name), mtime: st.mtimeMs, size: st.size }); } catch {}
+    const file = path.join(dir, name);
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (stat) files.push({ file, mtime: stat.mtimeMs });
   }
-  return files.sort((a, b) => b.mtime - a.mtime).slice(0, CLAUDE_LOGS).map((f) => {
-    const key = `${f.size}:${f.mtime}`;
-    let parsed = seen.get(f.file);
-    if (parsed?.key !== key) {
-      const info = f.size ? lastRateLimit(f.file) : null;
-      parsed = { key, windows: info ? eventWindows(info) : null };
-      seen.set(f.file, parsed);
-    }
-    return { ...f, windows: parsed.windows };
-  });
+  return files.sort((a, b) => b.mtime - a.mtime).slice(0, CLAUDE_LOGS);
 }
 
-// Claude's reading from the status line's usage.json (saved, its own {at, five_hour, seven_day}) and the run logs: per
-// window the highest in the newest window, as scanCodex does, at the newest reading's time. Each log's reading is at its
-// mtime. → a raw reading for readingOf, or null with none.
-function claudeReading(saved, logs) {
-  const readings = logs.filter((l) => l.windows).map((l) => ({ at: new Date(l.mtime).toISOString(), ...l.windows }));
-  if (saved && typeof saved === 'object' && !Array.isArray(saved)) readings.push(saved);
-  if (!readings.length) return null;
-  const window = (key) => {
-    const ws = readings.map((r) => r[key] && win(r[key].used_percentage, r[key].resets_at)).filter((w) => w?.used_percentage != null);
-    const current = Math.max(...ws.map((w) => (w.resets_at ? Date.parse(w.resets_at) : -Infinity)));
-    const same = ws.filter((w) => (w.resets_at ? Math.abs(Date.parse(w.resets_at) - current) <= SAME_WINDOW_S * 1000 : current === -Infinity));
-    return same.reduce((best, w) => (!best || w.used_percentage > best.used_percentage ? w : best), null);
-  };
-  const ats = readings.map((r) => isoOf(r.at)).filter(Boolean).sort();
-  return { at: ats.at(-1) ?? null, five_hour: window('five_hour'), seven_day: window('seven_day') };
+// docs/adr/2026-12-24-2140-the-hub-reads-usage-first-each-beat-and-everything-else-reads-that-figure.md
+// The first thing each beat of the hub's clock does, and nothing else does: saves the run logs' usage in usage.json
+// (shared/usage-file.mjs), which every reader takes. The figure is the last in the log written last, passing over a log
+// with none in a window still open. It is dated by its own event, never by its log, which a tool's result moves too; one
+// whose event has no time is undated, at its log's last write.
+export function saveRunUsage({ home = os.homedir(), now = Date.now() } = {}) {
+  const open = (w) => w && (!w.resets_at || Date.parse(w.resets_at) > now);
+  for (const { file, mtime } of newestLogs(logsDir(home))) {
+    const event = lastRateLimit(file);
+    const windows = event && eventWindows(event.rate_limit_info);
+    if (!windows || !(open(windows.five_hour) || open(windows.seven_day))) continue;
+    const written = isoOf(event.written_at);
+    saveClaudeUsage({ ...windows, at: written ?? new Date(mtime).toISOString(), dated: Boolean(written) }, { home });
+    return;
+  }
 }
 
 function newestRollouts(sessions) {
@@ -130,19 +124,14 @@ function readingOf(reading, now, line) {
 
 // codexShare: the setting in effect (push.mjs readCodexShare), which is Off while Codex isn't usable. pauseAt: the pause
 // line each window's tone follows (toneOf).
-// Claude's reading is the status line's usage.json and every headless run's log together; Codex's scan is kept for
-// cacheMs. A window that has reset reads 0%, and one read longer ago than its own length reads stale.
+// Claude's reading is usage.json's alone, whatever wrote it (shared/usage-file.mjs); Codex's scan is kept for cacheMs. A window that has reset reads 0%, and one read longer ago than its own length reads stale.
 export function usageReader({ home = os.homedir(), now = Date.now, cacheMs = 60_000 } = {}) {
   const sessions = path.join(home, '.codex', 'sessions');
-  const logDir = logsDir(home);
-  const seen = new Map();
   let cached = null;
   let checked = -Infinity;
   return ({ codexShare = 'off', pauseAt = DEFAULT_PAUSE_AT } = {}) => {
     const time = now();
-    const saved = readJson(path.join(home, '.claude', 'kickflip', 'usage.json'))?.claude;
-    const logs = runLogs(logDir, seen);
-    const claude = readingOf(claudeReading(saved, logs), time, pauseAt);
+    const claude = readingOf(readJson(usageFile(home))?.claude, time, pauseAt);
     if (codexShare === 'off') return { claude, codex: null };
     if (time - checked >= cacheMs) {
       cached = scanCodex(sessions);
@@ -187,4 +176,18 @@ export async function checkUsagePause({ gate, home = os.homedir(), resume }) {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(gate) + '\n');
   fs.renameSync(tmp, file);
+}
+
+// check(), which runs checkUsagePause on the gate readGate gives, one at a time. A call while one runs waits for it, then
+// for one more check that reads the gate afresh, so a pause-line save always reaches usage-gate-state.json; calls made
+// meanwhile share that one.
+export function usagePauseChecks({ readGate, resume }) {
+  let running = null;
+  let next = null;
+  const check = () => {
+    if (running) return next ??= running.catch(() => {}).then(() => { next = null; return check(); });
+    running = (async () => checkUsagePause({ gate: readGate(), resume }))().finally(() => { running = null; });
+    return running;
+  };
+  return check;
 }

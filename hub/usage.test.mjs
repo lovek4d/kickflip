@@ -6,7 +6,8 @@ import path from 'node:path';
 import { readAudit } from '../shared/audit.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { usageReader, checkUsagePause, contextReading, toneOf } from './usage.mjs';
+import { usageReader, saveRunUsage, checkUsagePause, contextReading, toneOf } from './usage.mjs';
+import { readUsageGate } from '../shared/usage-gate.mjs';
 import { runLimit } from '../shared/run-log.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -141,9 +142,10 @@ test('Codex readings become stale per window after their rollout mtime', (t) => 
 
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
 const stamp = (time) => iso(time).replace(/[:.]/g, '-');
+// Each event was written at its own at, the log's mtime by default; at null leaves its time out, as older logs do.
 function runLog(f, role, start, { events = [], mtime = start, codex = false } = {}) {
   const target = f.file('.claude', 'kickflip', 'logs', `${role}-GH-1-${stamp(start)}.log`);
-  const event = ({ five = 0.5, seven = 0.3, status = 'allowed', fiveStatus = 'allowed', reset = NOW + HOUR, type = 'five_hour' }) => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: {
+  const event = ({ five = 0.5, seven = 0.3, status = 'allowed', fiveStatus = 'allowed', reset = NOW + HOUR, type = 'five_hour', at = mtime }) => JSON.stringify({ type: 'rate_limit_event', ...(at && { written_at: iso(at) }), rate_limit_info: {
     status, rateLimitType: type, resetsAt: (type === 'seven_day' ? NOW + 24 * HOUR : reset) / 1000,
     unifiedWindows: { five_hour: { utilization: five, resetsAt: reset / 1000, status: fiveStatus }, seven_day: { utilization: seven, resetsAt: (NOW + 24 * HOUR) / 1000, status: 'allowed' } },
   } });
@@ -152,24 +154,128 @@ function runLog(f, role, start, { events = [], mtime = start, codex = false } = 
   return target;
 }
 
-test("Claude also reads the newest rate_limit_event in the headless agents' run logs, the highest in the newest window", (t) => {
+// docs/adr/2026-12-24-2140-the-hub-reads-usage-first-each-beat-and-everything-else-reads-that-figure.md
+const MIN = 60_000;
+// The hub's reading at time, then what every reader reads.
+const beat = (f, time = NOW) => { saveRunUsage({ home: f.home, now: time }); return f.read().claude; };
+
+test("the hub saves the last usage of the run log written last, and every reader takes it from usage.json", (t) => {
   const f = fixture(t);
-  f.claude({ at: iso(NOW - 30 * 60_000), five_hour: { used_percentage: 42, resets_at: iso(NOW + HOUR) } });
-  runLog(f, 'builder', NOW - 20 * 60_000, { events: [{ five: 0.6 }, { five: 0.87, seven: 0.52 }], mtime: NOW - 60_000 });
-  runLog(f, 'planner', NOW - 10 * 60_000, { events: [{ five: 0.81 }], mtime: NOW - 120_000 });
-  runLog(f, 'builder', NOW - 3 * HOUR, { events: [{ five: 0.99, reset: NOW - HOUR }], mtime: NOW - 2 * HOUR });
+  f.claude({ at: iso(NOW - 30 * MIN), five_hour: { used_percentage: 42, resets_at: iso(NOW + HOUR) } });
+  runLog(f, 'builder', NOW - 20 * MIN, { events: [{ five: 0.6 }, { five: 0.81, seven: 0.52 }], mtime: NOW - MIN });
+  runLog(f, 'planner', NOW - 10 * MIN, { events: [{ five: 0.87 }], mtime: NOW - 2 * MIN });
   write(f.file('.claude', 'kickflip', 'logs', 'hub-orchestrator.log'), JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 1, resetsAt: (NOW + HOUR) / 1000 } } } }) + '\n');
-  assert.deepEqual(f.read().claude, {
-    at: iso(NOW - 60_000),
-    five_hour: { used_percentage: 87, resets_at: iso(NOW + HOUR), state: 'live', tone: 'high' },
-    seven_day: { used_percentage: 75, resets_at: iso(NOW + 24 * HOUR), state: 'live', tone: 'ok' },
+  assert.equal(f.read().claude.five_hour.used_percentage, 42, 'a reader never opens a log');
+  assert.deepEqual(beat(f), {
+    at: iso(NOW - MIN),
+    five_hour: { used_percentage: 81, resets_at: iso(NOW + HOUR), state: 'live', tone: 'high' },
+    seven_day: { used_percentage: 52, resets_at: iso(NOW + 24 * HOUR), state: 'live', tone: 'ok' },
   });
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.file('.claude', 'kickflip', 'usage.json'), 'utf8')).codex, { five_hour: { used_percentage: 99 } }, 'the rest of the file is kept');
+});
+
+test('a log with no usage, or none in a window still open, falls to the next one', (t) => {
+  const f = fixture(t);
+  runLog(f, 'lander', NOW - MIN, { mtime: NOW });
+  runLog(f, 'builder', NOW - 2 * MIN, { codex: true });
+  runLog(f, 'planner', NOW - 5 * MIN, { events: [{ five: 0.7 }], mtime: NOW - 3 * MIN });
+  assert.equal(beat(f).five_hour.used_percentage, 70);
+  const g = fixture(t);
+  runLog(g, 'builder', NOW - 2 * HOUR, { events: [{ five: 0.99 }] });
+  saveRunUsage({ home: g.home, now: NOW + 25 * HOUR });
+  assert.equal(g.read().claude, null);
+});
+
+test("a figure written after the saved one replaces it, up or down, and one written before a status line's only raises it", (t) => {
+  const f = fixture(t);
+  const log = (five, at) => runLog(f, 'builder', NOW - HOUR, { events: [{ five, at }], mtime: NOW });
+  f.claude({ at: iso(NOW - 5 * MIN) });
+  log(0.3, NOW - 6 * MIN);
+  assert.equal(beat(f).five_hour.used_percentage, 42);
+  log(0.3, NOW - 4 * MIN);
+  assert.equal(beat(f).five_hour.used_percentage, 30);
+  assert.equal(f.read().claude.at, iso(NOW - 4 * MIN));
+  f.claude({ at: iso(NOW) });
+  log(0.5, NOW - MIN);
+  assert.equal(beat(f).five_hour.used_percentage, 50);
+  assert.equal(f.read().claude.at, iso(NOW), 'and the time never goes back');
+});
+
+test("a run last told 89% doesn't lower another's later 90% by logging a tool's result, nor raise a later lower figure", (t) => {
+  const f = fixture(t);
+  const builder = (role, five, at, mtime) => runLog(f, role, NOW - HOUR, { events: [{ five, at }], mtime });
+  builder('builder', 0.89, NOW - 3 * MIN, NOW - 3 * MIN);
+  builder('planner', 0.9, NOW - 2 * MIN, NOW - 2 * MIN);
+  assert.equal(beat(f).five_hour.used_percentage, 90);
+  builder('builder', 0.89, NOW - 3 * MIN, NOW - MIN);
+  assert.equal(beat(f).five_hour.used_percentage, 90);
+  assert.equal(f.read().claude.at, iso(NOW - 2 * MIN));
+  builder('planner', 0.1, NOW - 2 * MIN + 1, NOW - MIN + 1);
+  assert.equal(beat(f).five_hour.used_percentage, 10);
+  builder('builder', 0.89, NOW - 3 * MIN, NOW);
+  assert.equal(beat(f).five_hour.used_percentage, 10);
+});
+
+test('a newer figure in an earlier window replaces, as after a change of Claude account', (t) => {
+  const f = fixture(t);
+  runLog(f, 'builder', NOW - HOUR, { events: [{ five: 0.95, reset: NOW + 4 * HOUR }], mtime: NOW - 2 * MIN });
+  assert.equal(beat(f).five_hour.used_percentage, 95);
+  runLog(f, 'planner', NOW - HOUR, { events: [{ five: 0.05 }], mtime: NOW - MIN });
+  assert.deepEqual([beat(f).five_hour.used_percentage, f.read().claude.five_hour.resets_at], [5, iso(NOW + HOUR)]);
+  runLog(f, 'builder', NOW - HOUR, { events: [{ five: 0.95, reset: NOW + 4 * HOUR, at: NOW - 2 * MIN }], mtime: NOW });
+  assert.equal(beat(f).five_hour.used_percentage, 5, "the old account's log, written again, doesn't bring it back");
+});
+
+test('a figure whose event has no time never lowers, but raises and opens a later window', (t) => {
+  const f = fixture(t);
+  const log = (five, reset = NOW + HOUR) => runLog(f, 'builder', NOW - HOUR, { events: [{ five, reset, at: null }], mtime: NOW });
+  f.claude({ at: iso(NOW - 5 * MIN) });
+  log(0.3);
+  assert.equal(beat(f).five_hour.used_percentage, 42);
+  log(0.99, NOW + HOUR / 2);
+  assert.equal(beat(f).five_hour.used_percentage, 42, 'an earlier window');
+  log(0.43);
+  assert.equal(beat(f).five_hour.used_percentage, 43);
+  log(0.02, NOW + 5 * HOUR);
+  assert.equal(beat(f).five_hour.used_percentage, 2);
+});
+
+test("after a window resets, the new window replaces the old whatever its figure, and a log's older one never comes back", (t) => {
+  const f = fixture(t);
+  f.claude({ five_hour: { used_percentage: 95, resets_at: iso(NOW - MIN) } });
+  assert.equal(beat(f).five_hour.used_percentage, 0);
+  runLog(f, 'builder', NOW - HOUR, { events: [{ five: 0.02, reset: NOW + 5 * HOUR }], mtime: NOW - 2 * MIN });
+  assert.deepEqual([beat(f).five_hour.used_percentage, f.read().claude.five_hour.resets_at], [2, iso(NOW + 5 * HOUR)]);
+  runLog(f, 'planner', NOW - HOUR, { events: [{ five: 0.96, reset: NOW - MIN, at: NOW - 3 * MIN }], mtime: NOW });
+  assert.equal(beat(f).five_hour.used_percentage, 2);
+});
+
+test('a reading that fails throws and keeps the saved figure', (t) => {
+  const f = fixture(t);
+  f.claude();
+  write(f.file('.claude', 'kickflip', 'logs'), 'not a folder');
+  assert.throws(() => saveRunUsage({ home: f.home, now: NOW }), { code: 'ENOTDIR' });
+  assert.equal(f.read().claude.five_hour.used_percentage, 42);
+});
+
+test('reading the gate opens no run log and lists no folder of them', (t) => {
+  const f = fixture(t);
+  f.claude({ five_hour: { used_percentage: 91, resets_at: iso(NOW + HOUR) } });
+  const logs = path.dirname(runLog(f, 'builder', NOW, { events: [{ five: 0.5 }] }));
+  const touched = [];
+  for (const name of /** @type {const} */ (['readdirSync', 'statSync', 'openSync', 'readFileSync'])) {
+    const real = fs[name];
+    t.mock.method(fs, name, (...args) => { touched.push(String(args[0])); return Reflect.apply(real, fs, args); });
+  }
+  assert.equal(readUsageGate({ home: f.home, now: NOW }).state, 'paused');
+  assert.ok(touched.some((file) => file.endsWith('usage.json')));
+  assert.deepEqual(touched.filter((file) => file.startsWith(logs)), []);
 });
 
 test('a run the limit rejected reads 100% for that window, and the run logs alone make a reading', (t) => {
   const f = fixture(t);
   runLog(f, 'builder', NOW - 20 * 60_000, { events: [{ five: 0.97 }, { five: 0.98, status: 'rejected', fiveStatus: 'rejected' }] });
-  const r = f.read().claude;
+  const r = beat(f);
   assert.equal(r.five_hour.used_percentage, 100);
   assert.equal(r.seven_day.used_percentage, 30);
   assert.equal(r.at, iso(NOW - 20 * 60_000));

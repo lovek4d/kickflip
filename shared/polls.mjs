@@ -17,6 +17,10 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** @type {ReadonlyArray<{id: string, where: string, clock?: string, times?: number}>} */
 export const POLLS = Object.freeze([
+  // The usage reading, first on its clock: the hub runs a tick's jobs in this order, and the rest read the figure it saves
+  // (docs/adr/2026-12-24-2140-the-hub-reads-usage-first-each-beat-and-everything-else-reads-that-figure.md).
+  { id: 'usage-reading', ...on('quarter', 1), where: 'hub/hub.mjs' },
+
   // GitHub and PRs
   { id: 'github-poll', where: 'hub/hub.mjs' },
   // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)

@@ -17,7 +17,7 @@ const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const OWN_WRITERS = {
   'bin/export.mjs': "the bundle's export.json",
   'bin/install.mjs': "Claude's settings.json",
-  'bin/statusline.mjs': "the host's usage reading and each session's context reading",
+  'bin/statusline.mjs': "each session's context reading",
   'bin/wait-events.mjs': "the watcher's own watcher.json, cursor and shown lines, which it also writes as a signal ends it",
   'board/build-turns.mjs': "the host's build turns",
   'board/land-marker.mjs': "the host's landing markers",
@@ -57,6 +57,7 @@ const OWN_WRITERS = {
   'shared/machine-gate.mjs': "the host's machine reading",
   'shared/owner-sign-in.mjs': "the hub's signed-in devices and PINs",
   'shared/reviewer-list.mjs': "the hub's reviewers",
+  'shared/usage-file.mjs': "the host's usage reading",
   'tickets/subscriptions.mjs': "the hub's ticket subscriptions and each session's read marks",
 };
 

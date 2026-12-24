@@ -280,9 +280,10 @@ export function lastMatch(file, needle, pick) {
 export const lastResult = (file) => lastMatch(file, '"type":"result"', (e) => (e?.type === 'result' ? e : null));
 
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
-// A run's newest rate_limit_event's info, one on each Claude turn: {status, rateLimitType, resetsAt, unifiedWindows:
-// {five_hour: {utilization 0..1, resetsAt, status}, seven_day}}, status allowed, allowed_warning or rejected. null with none.
-export const lastRateLimit = (file) => lastMatch(file, '"rate_limit_event"', (e) => (e?.type === 'rate_limit_event' && e.rate_limit_info ? e.rate_limit_info : null));
+// A run's newest rate_limit_event, {written_at, rate_limit_info: {status, rateLimitType, resetsAt, unifiedWindows:
+// {five_hour: {utilization 0..1, resetsAt, status}, seven_day}}}, status allowed, allowed_warning or rejected; written_at
+// is when Claude Code wrote it, absent in older logs. null with none.
+export const lastRateLimit = (file) => lastMatch(file, '"rate_limit_event"', (e) => (e?.type === 'rate_limit_event' && e.rate_limit_info ? e : null));
 
 // A time a log gives, epoch seconds or ms or a date string, as ISO, else null.
 export const isoOf = (v) => {
@@ -298,7 +299,7 @@ export const isoOf = (v) => {
 // a stop, and neither is any rejection in a run whose last result is a clean one, as a run that handed back ends.
 // → an ISO time or null.
 export function runLimit(file, now = Date.now()) {
-  const info = lastRateLimit(file);
+  const info = lastRateLimit(file)?.rate_limit_info;
   if (info?.status !== 'rejected' || info.overageInUse || info.isUsingOverage) return null;
   const ended = lastResult(file);
   if (ended && !ended.is_error) return null;

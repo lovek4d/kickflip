@@ -46,11 +46,16 @@ test('entries are unique, and hold only their id and file, with a clock job’s 
 test('the hub runs on one 15 s clock, each job every so many of its ticks', () => {
   assert.deepEqual(CLOCKS, { quarter: 15_000 });
   const jobs = (clock, n) => dueOn(clock, n).map((p) => p.id).sort();
-  assert.deepEqual(jobs('quarter', 1), ['hung-check', 'linear-comments', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
-  assert.deepEqual(jobs('quarter', 2), ['hung-check', 'linear-comments', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
-  assert.deepEqual(jobs('quarter', 4), ['hung-check', 'linear-comments', 'move-boards', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
-  assert.deepEqual(jobs('quarter', 60), ['hung-check', 'linear-comments', 'move-boards', 'nightly-suite', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
+  assert.deepEqual(jobs('quarter', 1), ['hung-check', 'linear-comments', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick', 'usage-reading']);
+  assert.deepEqual(jobs('quarter', 2), ['hung-check', 'linear-comments', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick', 'usage-reading']);
+  assert.deepEqual(jobs('quarter', 4), ['hung-check', 'linear-comments', 'move-boards', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick', 'usage-reading']);
+  assert.deepEqual(jobs('quarter', 60), ['hung-check', 'linear-comments', 'move-boards', 'nightly-suite', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick', 'usage-reading']);
   assert.ok(jobs('quarter', 5760).includes('leftovers-sweep'), 'the sweep runs once a day');
   assert.ok(!jobs('quarter', 5759).includes('leftovers-sweep'));
   assert.equal(POLLS.some((p) => p.id === 'stream-reconnect'), false, 'the stream reconnects on the reconcile job');
+});
+
+// docs/adr/2026-12-24-2140-the-hub-reads-usage-first-each-beat-and-everything-else-reads-that-figure.md
+test('the usage reading is the first job of every tick, so the rest of the tick reads its figure', () => {
+  for (const n of [1, 4, 60, 5760]) assert.equal(dueOn('quarter', n)[0].id, 'usage-reading');
 });

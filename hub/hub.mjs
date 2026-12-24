@@ -264,7 +264,7 @@ import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
 import { colorsVersion, destOf, pageOf, shellHtml } from './shell.mjs';
 import { hubStream } from './stream.mjs';
-import { usageReader, checkUsagePause, contextReading } from './usage.mjs';
+import { usageReader, usagePauseChecks, saveRunUsage, contextReading } from './usage.mjs';
 import { readUsageGate, setPauseAt, setKeepGoing, setHubPause } from '../shared/usage-gate.mjs';
 import { checkMachine, readMachine as readMac } from '../shared/machine-gate.mjs';
 import { logHostLoad } from './host-load-log.mjs';
@@ -874,18 +874,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     } catch (e) { log(`permissions: could not note /${board.route}'s denial: ${e.message}`); return null; }
   }
 
-  // One check runs at a time. A call while one runs waits for it, then for one more check that reads the gate afresh, so a
-  // pause-line save always reaches usage-gate-state.json; calls made meanwhile share that one.
-  let usageCheck = null;
-  let usageRecheck = null;
-  async function checkUsageGate() {
-    if (usageCheck) return usageRecheck ??= usageCheck.catch(() => {}).then(() => { usageRecheck = null; return checkUsageGate(); });
-    usageCheck = (async () => checkUsagePause({ gate: readUsageGate(), resume: async (window) => {
-      const out = await sendToBoards(listBoards(loadManifest()), 'usage-resumed', { window });
-      for (const failed of out.failed) log(failed);
-    } }))().finally(() => { usageCheck = null; });
-    return usageCheck;
-  }
+  const checkUsageGate = usagePauseChecks({ readGate: () => readUsageGate(), resume: async (window) => {
+    const out = await sendToBoards(listBoards(loadManifest()), 'usage-resumed', { window });
+    for (const failed of out.failed) log(failed);
+  } });
+  const readRunUsage = () => { try { saveRunUsage(); } catch (e) { log('usage reading failed, so the last one stands:', e.message); } };
 
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: routes the requests that waited
   // out a usage pause or a failed call, one drain at a time, then has Haiku answer the asks every board passed
@@ -1831,12 +1824,14 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   PORT = server.address().port;
   readiness.listenOn(PORT);
   log(`hub on http://127.0.0.1:${PORT}/ (manifest ${MANIFEST})`);
+  readRunUsage();
   reconcileLogged();
   if (ticks) { runSweep(); moveBoards(); }
   // The hub's clock (shared/polls.mjs CLOCKS): each job runs every so many ticks of its clock, as its registry
   // entry says (docs/adr/2026-11-17-0330-every-poll-is-in-one-registry-and-the-hub-runs-on-two-clocks.md).
   let reminding = null;
   const jobs = {
+    'usage-reading': readRunUsage, // poll: usage-reading
     reconcile: () => { reconcileLogged(); stream.reconcile(); }, // poll: reconcile
     'sidebar-refresh': () => stream.look(), // poll: sidebar-refresh
     tick, // poll: tick

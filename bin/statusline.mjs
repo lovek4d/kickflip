@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { saveClaudeUsage } from '../shared/usage-file.mjs';
 
 // Each git call has 500 ms, so a slow repo drops the branch rather than hold up the redraw
 // (docs/adr/2026-11-13-2234-a-limit-a-person-sees-stays-and-its-test-passes-the-runner.md). → stdout; throws when git fails
@@ -54,26 +55,12 @@ function windowOf(window) {
 function saveUsage(input) {
   const limits = input.rate_limits;
   if (!limits || typeof limits !== 'object' || Array.isArray(limits)) return;
-  const file = path.join(os.homedir(), '.claude', 'kickflip', 'usage.json');
-  let previous = {};
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) previous = parsed;
-  } catch {}
-  const claude = {
+  saveClaudeUsage({
     five_hour: windowOf(limits.five_hour),
     seven_day: windowOf(limits.seven_day),
     at: new Date().toISOString(),
     ...(input.session_id ? { session: input.session_id } : {}),
-  };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify({ ...previous, claude }, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } finally {
-    try { fs.unlinkSync(tmp); } catch {}
-  }
+  });
 }
 
 // One file per session, so parallel sessions never overwrite each other's reading. percent is Claude Code's own, against

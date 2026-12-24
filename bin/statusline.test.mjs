@@ -116,15 +116,36 @@ test('bad stdin and filesystem failures are silent and always exit zero', () => 
   assert.equal(fs.readFileSync(path.join(home, '.claude'), 'utf8'), 'blocks the usage directory');
 });
 
-test('usage tolerates corrupt old data and invalid percentages and reset timestamps', () => {
+test('usage replaces corrupt old data, tolerates an invalid reset timestamp, and saves no invalid percentage', () => {
   fs.mkdirSync(path.dirname(usageFile()), { recursive: true });
   for (const old of ['{bad', 'null', '[]']) {
     fs.writeFileSync(usageFile(), old);
-    run({ rate_limits: { five_hour: { used_percentage: 'bad', resets_at: 'invalid' }, seven_day: { used_percentage: '', resets_at: 1e30 } } });
+    run({ rate_limits: { five_hour: { used_percentage: 12, resets_at: 'invalid' }, seven_day: { used_percentage: '', resets_at: 1e30 } } });
     const { claude } = JSON.parse(fs.readFileSync(usageFile(), 'utf8'));
-    assert.deepEqual(claude.five_hour, { used_percentage: null, resets_at: null, resets_at_raw: 'invalid' });
-    assert.deepEqual(claude.seven_day, { used_percentage: null, resets_at: null, resets_at_raw: 1e30 });
+    assert.deepEqual(claude.five_hour, { used_percentage: 12, resets_at: null, resets_at_raw: 'invalid' });
+    assert.equal(claude.seven_day, null);
   }
+});
+
+// docs/adr/2026-12-24-2140-the-hub-reads-usage-first-each-beat-and-everything-else-reads-that-figure.md
+test("an idle session's redraw never lowers the saved usage or its time, and a higher figure or a later window replaces it", () => {
+  const reset = '2026-11-07T17:00:00.000Z';
+  const later = '2026-11-07T22:00:00.000Z';
+  const saved = { five_hour: { used_percentage: 60, resets_at: reset }, seven_day: { used_percentage: 30, resets_at: '2026-11-12T17:00:00.000Z' }, at: '2026-11-07T14:00:00.000Z' };
+  fs.mkdirSync(path.dirname(usageFile()), { recursive: true });
+  fs.writeFileSync(usageFile(), JSON.stringify({ claude: saved }));
+  const draw = (five, resets_at = reset) => {
+    run({ rate_limits: { five_hour: { used_percentage: five, resets_at }, seven_day: { used_percentage: 30, resets_at: saved.seven_day.resets_at } } });
+    return JSON.parse(fs.readFileSync(usageFile(), 'utf8')).claude;
+  };
+  assert.deepEqual(draw(41), saved);
+  assert.deepEqual(draw(60), saved);
+  const raised = draw(61);
+  assert.equal(raised.five_hour.used_percentage, 61);
+  assert.deepEqual(raised.seven_day, saved.seven_day);
+  assert.ok(raised.at > saved.at);
+  assert.equal(draw(2, later).five_hour.used_percentage, 2);
+  assert.equal(draw(99).five_hour.used_percentage, 2, 'the window before it never comes back');
 });
 
 test('status line flushes output before attempting a blocked usage read', async () => {

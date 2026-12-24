@@ -15,3 +15,5 @@ Superseded in part by [a card pause stops its builder at its next stopping point
 Superseded in part by [near the usage line, tasks in progress drop to half the cap](2026-11-16-0300-near-the-usage-line-tasks-in-progress-drop-to-half-the-cap.md): Near the line, the wait on a first reading and the banner wording.
 
 Amended by [a run that ended well or ran on overage isn't a limit stop](2026-12-10-1356-a-run-that-ended-well-or-ran-on-overage-isnt-a-limit-stop.md): a rejected event on overage, or a run that ended well, isn't a limit stop, and Keep going covers one that is.
+
+Amended by [the hub reads usage first each beat, and everything else reads that figure](2026-12-24-2140-the-hub-reads-usage-first-each-beat-and-everything-else-reads-that-figure.md): the hub alone reads the run logs, from the newest to the first with a figure, and saves it in `usage.json`, which every other reader takes.
