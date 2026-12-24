@@ -40,8 +40,8 @@ export function beginOutput(log, at = Date.now()) {
   try { fs.writeSync(fd, record(0, at), 0, RECORD, 0); } finally { fs.closeSync(fd); }
 }
 
-// Adds a chunk to log. Its place and whether it starts a line are read from the file itself, since a script's two pipes,
-// and main's old server beside its new build, write to one log. ownLine starts it on a line of its own.
+// Adds a chunk to log. Its place and whether it starts a line are read from the file itself, since a script's two pipes
+// and the hub's own lines write to one log. ownLine starts it on a line of its own.
 /** @param {string} log @param {string | Buffer} chunk @param {{at?: number, ownLine?: boolean}} [options] */
 export function addOutput(log, chunk, { at = Date.now(), ownLine = false } = {}) {
   let bytes = Buffer.from(chunk);

@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, manager, manifest, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { written } from '../shared/test-helpers.mjs';
 
 const mainDir = (side) => path.join(home, '.claude/kickflip/try', `orch-main-${side}`);
 const mainPortScript = (port) => setScript(`console.log('port ${port}'); setInterval(() => {}, 1000);`, repo);
@@ -157,6 +158,47 @@ test('a main serve that is refused beside the old one stops the old serve and se
   assert.deepEqual([state().main.state, state().main.sha], ['failed', broken]);
   assert.equal(state().main.serving.sha, second);
   assert.equal(logs.filter((line) => line.includes('refused to run beside the old one')).length, 1);
+});
+
+// The old server prints each time it is poked, more than a pipe holds, and says when all of it has gone out.
+const pokeFiles = `const fs = require('node:fs');
+const poke = require('node:path').join(process.env.HOME, 'poke'), poked = poke + 'd';`;
+
+test('the old main server’s output stays out of its successor’s log, which holds that build’s own lines and reason', async (t) => {
+  fakeRelays(t);
+  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
+  setScript(`${pokeFiles}
+console.log('port 32123');
+setInterval(() => {
+  if (!fs.existsSync(poke)) return;
+  fs.unlinkSync(poke);
+  process.stderr.write('old server stderr\\n');
+  process.stdout.write('old server stdout\\n'.repeat(20000), () => fs.writeFileSync(poked, ''));
+}, 10);`, repo);
+  const first = mainCommit('first');
+  await tick();
+  await manager.settled();
+  assert.equal(state().main.state, 'ready');
+  setScript(`${pokeFiles}
+fs.writeFileSync(poke, '');
+setInterval(() => {
+  if (!fs.existsSync(poked)) return;
+  console.log('broken');
+  process.exit(3);
+}, 10);`, repo);
+  mainCommit('broken');
+  await tick();
+  await manager.settled();
+  const log = () => fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8');
+  const own = 'broken\nThe build script exited with code 3.\n';
+  assert.equal(log(), own);
+  assert.deepEqual([state().main.state, state().main.error, state().main.serving.sha], ['failed', 'The build script exited with code 3.', first]);
+  // It goes on serving, and printing, beside the failed build.
+  const poked = path.join(process.env.HOME, 'poked');
+  fs.unlinkSync(poked);
+  fs.writeFileSync(path.join(process.env.HOME, 'poke'), '');
+  await written(poked);
+  assert.equal(log(), own);
 });
 
 test("a local board's main builds the tip of its recorded branch in its folder, not a branch called main", async () => {

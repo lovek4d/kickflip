@@ -383,7 +383,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const mainWaits = (board) => kindOf(board) === 'web' ? ports.mainWaits(board.dir) : undefined;
   async function failure(run, code, signal, error) {
     const { board, key } = run;
-    // Every run's failure names one reason: at the end of its log, where a script that exits silently would leave its own
+    // Every run's failure names one reason: at the end of its log, where a silent exit would leave a script's own
     // last line looking like the cause, in hub.log, on its try.json entry and on the thread's line, over the log's end.
     const { reason, logged, why, whole } = await buildFailure(run.logFile, { code, signal, error });
     if (!logged) addOutput(run.logFile, `${reason}\n`, { ownLine: true });
@@ -392,7 +392,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (!isCard(key)) return;
     await appendStatus(board.dir, key, 'run-failed', { code: code ?? 1, why, whole });
   }
-  // A run still waiting its turn has no process: it leaves the line.
+  // A run waiting its turn has no process: it leaves the line.
   function terminate(run) {
     if (!run.child) return run.left.abort();
     if (run.ending) return run.ending;
@@ -413,7 +413,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     return recent.length < RESTARTS;
   }
   // Throws once the card builds on every board reach the hub's cap (hub-settings.mjs readServes).
-  // A card whose build is up takes no new slot, and an app board's builds, which keep no server up, none at all.
+  // A card whose build is up takes no new slot, and an app board's builds, which serve nothing, none at all.
   function refusePastCap(board, id) {
     if (runs.has(id) || stateOf(board).state.kind === 'app') return;
     const cap = readServes();
@@ -501,7 +501,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     let failed;
     const fail = (message) => { failed ||= new Error(message); terminate(run); };
     child.on('error', (e) => { spawnError = e; });
-    for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (chunk) => addOutput(logFile, chunk));
+    for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (chunk) => run.quiet || addOutput(logFile, chunk));
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     lines.on('line', (line) => {
       const match = /^port (\d{1,5})$/.exec(line);
@@ -602,7 +602,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     });
     log(`build /${board.route} ${key}: started; log ${logFile}`);
   }
-  // Stops Main's old run: once its successor holds the port, or before a successor that printed the old run's port.
+  // Stops Main's old run: once its successor holds the port, or before a successor that printed that port.
   async function retire(board) {
     const old = serving.get(board.dir);
     if (!old) return;
@@ -610,7 +610,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     update(board, 'main', { serving: undefined });
     await halt(old);
   }
-  // A Main serve's log names the old run's worktree when the tool refused to share the project with it; a serve that
+  // A Main serve's log names the old run's worktree when the tool refused to run beside it; a serve that
   // exits for its own reasons leaves the old run serving.
   function refusedByOld(board, run) {
     const old = serving.get(board.dir);
@@ -634,8 +634,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     persist(board);
   }
   // Main builds each new tip in the other of two worktrees, <route>-main-a and -b, so a serving Main keeps its own
-  // worktree while its successor builds; its old run moves to `serving` until the successor answers. A tip that comes
-  // while the last one still waits its turn takes its place in the line.
+  // worktree while its successor builds; its old run moves to `serving`, its output dropped, until the successor
+  // answers. A newer tip takes a waiting one's place in the line.
   async function launchMain(board, repo, metadata) {
     const id = runKey(board, 'main');
     if (starting.has(id)) throw new BuildError('A build is already running for main.', 409);
@@ -645,6 +645,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       if (current?.ready && !current.ending) {
         runs.delete(id);
         serving.set(board.dir, current);
+        current.quiet = true;
       } else if (current) await stopRun(current, true);
       const old = serving.get(board.dir);
       if (old) metadata = { ...metadata, serving: { sha: old.sha, at: old.at, https: old.https } };
