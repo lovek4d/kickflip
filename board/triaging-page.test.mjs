@@ -174,6 +174,9 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
         [keys.builder]: "triaging · From B1's builder", [keys.session]: `triaging · From External session · ${LABEL}`,
       });
       assert.deepEqual(rest.strip, { open: true, count: '2', entries: [keys.owner, keys.slack] });
+      // The owner's ask has its Start left of its trash, the glyph drawn at the trash's size; a Slack ask has none.
+      const actions = await ev(`[...document.querySelectorAll('#newStrip .new-entry')].map((row) => [...row.querySelectorAll('.ask-actions button')].map((b) => { const r = b.querySelector('svg').getBoundingClientRect(); return [b.getAttribute('aria-label'), r.width, r.height]; }))`);
+      assert.deepEqual(actions, [[['Start', 18, 18], ['Delete', 18, 18]], [['Delete', 18, 18]]]);
       if (width >= 900) {
         assert.equal(await ev("document.querySelector('#glance-lane-todo .glance-detail').textContent"), '4 triaging · 1 discussing');
         // An empty lane's name and count look as a lane with tasks does, the count reading 0.

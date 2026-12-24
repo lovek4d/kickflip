@@ -6335,6 +6335,109 @@ test("a New task deleted before the board has it sends its withdrawal under its 
   b.view.unmount();
 });
 
+// [A new ask has a Start while it waits](../docs/adr/2026-12-23-2347-a-new-ask-has-a-start-while-it-waits.md)
+const askStartOf = (row) => row.querySelector('button.ask-start');
+const startShows = (row) => { const b = askStartOf(row); return b && [b.classList.contains('owner-done') ? 'orange' : 'gray', b.getAttribute('aria-label'), b.disabled]; };
+const GRAY = ['gray', 'Start', false];
+const SENT = ['orange', 'Start', true];
+const GIVEN = ['orange', 'Start given', false];
+const stripRow = (b, id) => b.root.querySelector(`#newStrip .new-entry[data-new="${id}"]`);
+
+test("a waiting ask has a gray Start left of its trash: a tap confirms, sends the owner's Start on the ask and turns it orange, and only the board's stored start keeps it orange; Cancel sends nothing", async () => {
+  const a1 = newAsk('a1', '2026-10-30T09:00:00.000Z');
+  a1.ask.start = false;
+  const sends = heldSends();
+  const b = boardOnDom({ board: boardOf([a1]), threads: {}, send: sends.send, confirm: false });
+  await b.settle();
+  const row = () => stripRow(b, 'a1');
+  assert.deepEqual(row().querySelectorAll('.ask-actions button').map((el) => el.getAttribute('aria-label')), ['Start', 'Delete']);
+  assert.deepEqual(startShows(row()), GRAY);
+  const tap = async () => { b.page.fire(b.root, 'click', { target: askStartOf(row()) }); await b.settle(); };
+  await tap();
+  assert.deepEqual([b.confirms, b.sent], [['Start this task? Claude takes it from here and stages it for the orchestrator\'s review.'], []]);
+  b.answers.confirm = true;
+  await tap();
+  assert.deepEqual(startShows(row()), SENT);
+  assert.deepEqual(sentNoIds(b), [['item-message', { intent: 'build', key: 'ask:a1' }]]);
+  b.server.board = boardOf([{ ...a1, ask: { ...a1.ask, start: true } }]);
+  sends.answer();
+  await b.settle();
+  assert.deepEqual(startShows(row()), GIVEN);
+  assert.equal(askStartOf(row()).getAttribute('aria-disabled'), 'true');
+  const asked = b.confirms.length;
+  await tap();
+  assert.deepEqual([b.confirms.length, b.sent.length], [asked, 1]);
+  b.view.unmount();
+});
+
+test("a Start that doesn't go through reads not started with Retry and X, its icon gray again; a New task sent with Start is orange from the first, and a Start tapped while it still sends goes behind it and is kept for its Retry", async () => {
+  const a1 = newAsk('a1', '2026-10-30T09:00:00.000Z');
+  a1.ask.start = false;
+  const sends = heldSends();
+  const b = boardOnDom({ board: boardOf([a1]), threads: {}, send: sends.send, confirm: true });
+  await b.settle();
+  const row = () => stripRow(b, 'a1');
+  const tap = async (el) => { b.page.fire(b.root, 'click', { target: el }); await b.settle(); };
+  await tap(askStartOf(row()));
+  sends.answer(false, 'The board server is restarting.');
+  await b.settle();
+  assert.deepEqual([askFoot(row()).slice(1).join(' · '), startShows(row())], ['not started', GRAY]);
+  const [{ sendId }] = JSON.parse(b.storage.get(OUTBOX));
+  await tap(row().querySelector(`button[data-resend="${sendId}"]`));
+  assert.deepEqual([b.confirms.at(-1), startShows(row())], ['Start this task again?', SENT]);
+  sends.answer(false, 'still down');
+  await b.settle();
+  await tap(row().querySelector(`button[data-unsend="${sendId}"]`));
+  assert.deepEqual([b.confirms.at(-1), startShows(row()), JSON.parse(b.storage.get(OUTBOX))], ['Dismiss the Start? The task stays.', GRAY, []]);
+  b.sent.length = 0;
+
+  await askTap(b, 'Dark mode', 'quick');
+  const quick = JSON.parse(b.storage.get(OUTBOX)).at(-1).sendId;
+  assert.deepEqual(startShows(stripRow(b, quick)), GIVEN);
+  await askTap(b, 'Fix the header', 'discuss');
+  const id = JSON.parse(b.storage.get(OUTBOX)).at(-1).sendId;
+  assert.deepEqual(startShows(stripRow(b, id)), GRAY);
+  await tap(askStartOf(stripRow(b, id)));
+  assert.deepEqual(startShows(stripRow(b, id)), SENT);
+  sends.answer();
+  await b.settle();
+  // The ask's send fails: its row reads not sent, and the Start waits for it rather than going ahead.
+  sends.answer(false, 'The board server is restarting.');
+  await b.settle();
+  assert.deepEqual(sentNoIds(b).map(([kind]) => kind), ['ask', 'ask']);
+  await tap(stripRow(b, id).querySelector(`button[data-resend="${id}"]`));
+  sends.answer();
+  await b.settle();
+  assert.deepEqual(sentNoIds(b).map(([kind]) => kind), ['ask', 'ask', 'ask', 'item-message']);
+  assert.equal(sentNoIds(b).at(-1)[1].key, `ask:${id}`);
+  b.view.unmount();
+});
+
+test("a Ticket created row has the Start left of its X: a tap asks with the task's own words and sends the task's own Start, keeping the row; it is orange once the task is staged, ready or past Todo, and a Done task's row and an Added to row have none", async () => {
+  const made = (n, extra) => ({ ...askCard(`a${n}`, 'todo'), id: `T-${n}`, key: `w/T-${n}`, ref: `T-${n}`, storedPhase: 'discussing', version: 'todo/discussing', created: `2026-10-30T08:0${n}:00.000Z`, ingested: { at: '2026-10-30T09:20:00.000Z', text: `Ask ${n}` }, ...extra });
+  const into = workCard('T-9', { title: 'Header polish' });
+  const merges = [{ key: 'w/T-9', ref: 'T-9', at: '2026-10-30T09:30:00.000Z', id: 'a8', askedAt: '2026-10-30T08:30:00.000Z', message: 'Also' }];
+  const cards = [made(1), made(2, { storedPhase: 'staging' }), made(3, { storedPhase: 'ready' }), made(4, { lane: 'progress' }), made(5, { lane: 'done' })];
+  const sends = heldSends();
+  const b = boardOnDom({ board: { ...boardOf([...cards, into]), merges }, threads: {}, send: sends.send, confirm: true });
+  await b.settle();
+  const row = (n) => stripRow(b, `a${n}`);
+  assert.deepEqual(row(1).querySelectorAll('.ask-actions button').map((el) => el.getAttribute('aria-label')), ['Start', 'Dismiss']);
+  assert.deepEqual([1, 2, 3, 4].map((n) => startShows(row(n))), [GRAY, GIVEN, GIVEN, GIVEN]);
+  assert.deepEqual([askStartOf(row(5)), askStartOf(row(8))], [null, null]);
+  b.page.fire(b.root, 'click', { target: askStartOf(row(1)) });
+  await b.settle();
+  assert.match(b.confirms.at(-1), /^Start T-1\? Claude takes it from here/);
+  assert.deepEqual(sentNoIds(b), [['item-message', { key: 'w/T-1', text: '', intent: 'build', version: 'todo/discussing' }]]);
+  assert.deepEqual([startShows(row(1)), Boolean(row(1).querySelector('a.new-link'))], [SENT, true]);
+  b.server.board = { ...boardOf([made(1, { storedPhase: 'staging' }), ...cards.slice(1), into]), merges };
+  sends.answer();
+  await b.settle();
+  assert.deepEqual(startShows(row(1)), GIVEN);
+  assert.deepEqual(b.posts, [], 'the row is not dismissed');
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md: each tap on a card's face or action row, the
 // card it sits on, the event it sends, and its line while unsent: a card tap's in its thread, a bump's in the New strip.
 // Each one's button waiting while it sends is SENDING_TAPS's.

@@ -384,7 +384,8 @@ import { settleMerges, tapPRMerge } from './merge-card.mjs';
 import { stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
-import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
+import { heldReview, applyReviewAnswer, dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
+import { askTapRefused } from './ask-tap.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
@@ -1080,8 +1081,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         let release;
         if (heldId) sendsInFlight.set(heldId, new Promise((r) => { release = () => { sendsInFlight.delete(heldId); r(); }; }));
         try {
+          // Before the send is looked up: a late Start on an ask is its task's, under the task's key.
+          const stopped = await askTapRefused(here, kind, body);
           const recorded = await recordedSend(sendId ?? body.answers?.[0]?.sendId, String(body.key || ''));
           if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
+          if (stopped) return json(res, 400, { error: stopped });
           const gone = refusedRequest(kind, body, owner);
           if (gone) return json(res, 400, { error: gone });
           if (kind === 'skill-run' || body.skill !== undefined) {
@@ -1174,12 +1178,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
               if (e instanceof BoardError) return json(res, 400, { error: e.message });
               throw e;
             }
-          }
-          // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md: a Delete once its task's build has
-          // started records nothing, and the page reads not deleted.
-          if (kind === 'ask-withdrawn') {
-            const refused = await withdrawRefused(here, String(body.id || ''));
-            if (refused) return json(res, 400, { error: refused });
           }
           // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a new task's card is filed
           // before its event is written, so the watcher's line names the card. An ask from the page is stored under its

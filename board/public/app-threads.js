@@ -113,7 +113,12 @@ BoardView.part((B) => {
   // An entry's box as the drawing helpers read it (BoardUI.sentFiles), drawn from the box's files as they are now.
   const uploadsOf = (m) => ({ box: sendBox(m), list: BoardAttach.list(sendBox(m), B.site.root) });
   const queuedFor = (key) => outbox().filter((m) => m.key === key);
-  const unfailed = (key) => queuedFor(key).find((m) => !m.failed);
+  // The Start on a New strip ask (app-asks.js) is the one item-message tied to no card. It names the ask in its
+  // fields.key, and one whose ask is still in the outbox, not sent, waits for that ask's Retry.
+  const startsAsk = (m) => !m.key && m.kind === 'item-message';
+  const askSends = (m) => `ask:${m.sendId}`;
+  const awaitsAsk = (m) => startsAsk(m) && outbox().some((o) => m.fields.key === askSends(o));
+  const unfailed = (key) => queuedFor(key).find((m) => !m.failed && !awaitsAsk(m));
   const setOutbox = (list) => { store.set('outbox', list); BoardUI.outboxChanged(); };
   const eventOf = (m) => m.kind || 'item-message';
   const typed = (m) => typedText({ skill: m.fields?.skill, text: m.text });
@@ -130,10 +135,17 @@ BoardView.part((B) => {
   // words (status), as the card it becomes reads them.
   function unsentAsks(d) {
     const have = new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean));
-    return queuedFor(undefined).filter((m) => !have.has(m.sendId) && m.kind !== 'ask-withdrawn')
+    return queuedFor(undefined).filter((m) => !have.has(m.sendId) && m.kind !== 'ask-withdrawn' && !startsAsk(m))
       .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? typed(m), files: m.files, unsent: { sendId: m.sendId, state: pendingOf(m) }, task: m.kind === 'ask',
         ...(m.kind === 'ask' && m.fields?.request ? { status: requestBy('brief', m.fields.request)?.words } : {}),
-        ...(m.kind === 'ask' && !m.failed ? { withdraw: true } : {}), ...(m.uploads ? { uploads: uploadsOf(m) } : {}) }));
+        ...(m.kind === 'ask' && !m.failed ? { withdraw: true, quick: Boolean(m.fields?.quick) } : {}), ...(m.uploads ? { uploads: uploadsOf(m) } : {}) }));
+  }
+  // → a New strip row's Start the board doesn't have yet, {sendId, state}, or null: the ask's own, else on a Ticket
+  // created row the task's, a bare Start from anywhere on the page.
+  function startingOf(e) {
+    const m = outbox().find((o) => startsAsk(o) && o.fields.key === `ask:${e.id}`)
+      || (e.made ? queuedFor(e.key).find((o) => o.intent === 'build' && !o.text && !o.files.length) : null);
+    return m ? { sendId: m.sendId, state: pendingOf(m) } : null;
   }
   // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
   // The asks whose Delete the board has, by ask id: each reads deleting… until the board d no longer lists it as new,
@@ -548,7 +560,9 @@ BoardView.part((B) => {
     const tapped = outbox().find((o) => o.sendId === sendId);
     const words = tapped && (tapped.said || tapOf(tapped).words);
     // A Delete's X gives its ask's row its Delete back.
-    const ask = tapped?.kind === 'ask-withdrawn' ? (retry ? 'Delete this task again?' : 'Dismiss the Delete? The task stays.')
+    const start = (tapped && startsAsk(tapped)) || (tapped?.intent === 'build' && !tapped.text && Boolean(b.closest('#newStrip')));
+    const ask = start ? (retry ? 'Start this task again?' : 'Dismiss the Start? The task stays.')
+      : tapped?.kind === 'ask-withdrawn' ? (retry ? 'Delete this task again?' : 'Dismiss the Delete? The task stays.')
       : tapped?.kind === 'ask' && !tapped.said ? (retry ? 'Send this task again?' : 'Dismiss this task? Its text and files go back in the New task box.')
       : words ? (retry ? `Send “${words}” again?` : `Dismiss “${words}”?`) : retry ? 'Send this message again?' : 'Dismiss this message? Its text goes back in the box.';
     if (!(await B.confirm(refWords(ask, B.links()))) || !B.alive()) return;
@@ -559,8 +573,8 @@ BoardView.part((B) => {
       setOutbox(outbox().map((o) => (o.sendId === sendId ? { ...o, failed: false } : o)));
       if (m.uploads) BoardAttach.retryFailed(sendBox(m), B.site.root);
     } else {
-      // A New task's X takes its Delete with it, which would name an ask the board never gets.
-      setOutbox(outbox().filter((o) => o.sendId !== sendId && !(m.kind === 'ask' && o.kind === 'ask-withdrawn' && o.fields.id === sendId)));
+      // A New task's X takes its Delete and Start with it, which would name an ask the board never gets.
+      setOutbox(outbox().filter((o) => o.sendId !== sendId && !(m.kind === 'ask' && ((o.kind === 'ask-withdrawn' && o.fields.id === sendId) || (startsAsk(o) && o.fields.key === askSends(m))))));
       if (!m.key) { if (m.kind === 'ask') B.reopenAsk(m); } else boxBack(m);
     }
     if (retry) ownerTapped.add(sendId);
@@ -666,7 +680,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,
+    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },
   });

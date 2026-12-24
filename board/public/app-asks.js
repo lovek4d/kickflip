@@ -14,7 +14,8 @@ BoardView.part((B) => {
     const unsent = B.unsentAsks(d);
     $('#compose').classList.toggle('pulsing', BoardUI.noOpenTasks(d, unsent));
     const entries = [...BoardUI.newEntries(d, seen), ...unsent]
-      .map((e) => ((e.ask || e.withdraw) && deleting(e.id) ? { ...e, deleting: deleting(e.id) } : e));
+      .map((e) => ((e.ask || e.withdraw) && deleting(e.id) ? { ...e, deleting: deleting(e.id) } : e))
+      .map((e) => ({ ...e, tap: B.startingOf(e) }));
     const el = $('#newStrip');
     el.hidden = !entries.length;
     BoardUI.setHTML(el, entries.length ? BoardUI.newStrip(entries, { open: B.store.get('lanes', {}), words: B.searchWords(), links: B.links() }) : '');
@@ -57,6 +58,15 @@ BoardView.part((B) => {
     // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md,
     // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md).
     B.enqueue(undefined, { kind: 'ask-withdrawn', fields: { id: del.dataset.withdraw, ...(key ? { key } : {}) } });
+  });
+  // [A new ask has a Start while it waits](../../docs/adr/2026-12-23-2347-a-new-ask-has-a-start-while-it-waits.md): the
+  // gray Start of a waiting ask's row. A Ticket created row's is the task's own, its data-confirm app-cards.js's.
+  B.on(B.root, 'click', async (ev) => {
+    const b = ev.target.closest('button[data-ask-start]');
+    if (!b) return;
+    ev.preventDefault();
+    if (!(await B.confirm('Start this task? Claude takes it from here and stages it for the orchestrator\'s review.')) || !B.alive()) return;
+    B.enqueue(undefined, { kind: 'item-message', intent: 'build', fields: { key: `ask:${b.dataset.askStart}` } });
   });
   Object.assign(B, { renderNew });
 });

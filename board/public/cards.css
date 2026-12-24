@@ -80,6 +80,8 @@
 .ask-actions .icon.card-bell, .ask-actions .icon.card-bump { color: var(--color-info); display: inline-flex; align-items: center; gap: 4px; }
 .ask-actions .icon.card-bump, .ask-actions .icon.owner-done { color: var(--color-notice); }
 .ask-actions .icon .it-i svg { width: 18px; height: 18px; }
+/* A New strip row's orange Start says Start was given, and a tap on it does nothing. */
+.ask-actions .icon.ask-start[aria-disabled] { cursor: default; }
 .ask-actions .icon.card-bell svg { fill: currentColor; }
 .card-bell-label { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .ask-actions .icon.card-more[aria-expanded="true"] { background: var(--chip); color: var(--text); }

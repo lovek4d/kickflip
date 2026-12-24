@@ -2,11 +2,11 @@
   "bin/kickflip-commands.mjs": 52955,
   "board/asks.mjs": 56673,
   "board/cards.mjs": 137708,
-  "board/domain.mjs": 216825,
+  "board/domain.mjs": 216262,
   "board/public/view-settings.js": 53585,
   "board/questions.mjs": 61909,
   "board/runs.mjs": 114158,
-  "board/server.mjs": 140972,
+  "board/server.mjs": 140838,
   "hub/hub.mjs": 135166,
   "hub/try.mjs": 56703
 }

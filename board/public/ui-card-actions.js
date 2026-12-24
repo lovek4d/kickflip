@@ -93,5 +93,27 @@
     return `<div class="ask-actions">${buttons}</div>`;
   }
 
-  Object.assign(globalThis.BoardUI, { linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK });
+  // [A new ask has a Start while it waits](../../docs/adr/2026-12-23-2347-a-new-ask-has-a-start-while-it-waits.md)
+  // The Start of a New strip row (ui-cards.js newEntry), → {button, line}: the header's glyph, left of the row's trash
+  // or X, gray until the task has its Start and orange from the tap on, and the state words a Start on its way adds.
+  // Given is stored: a waiting ask's ask.start, an unsent New task's quick, a created row's task staged, ready or past
+  // Todo. e.tap is the outbox's Start for the row, {sendId, state} (app-threads.js startingOf). A row whose entry
+  // carries none of these, a Slack ask's, a hub's, another board's question, has no button.
+  const ASK_START = START.replace('<svg width="16" height="16"', '<svg width="18" height="18"');
+  const startedOn = (it) => it.lane !== 'todo' || ['staging', 'ready'].includes(it.storedPhase);
+  function askStart(e) {
+    const it = e.made;
+    const given = it ? startedOn(it) : e.unsent ? e.quick : e.ask?.start;
+    const failed = e.tap?.state === 'failed' && !given;
+    const line = failed ? `<span class="not-sent">not started</span>${globalThis.BoardUI.sendAgain(e.tap.sendId, 'Dismiss, the task stays')}`
+      : e.tap?.state === 'held' && !e.unsent ? '<span class="held">waiting for the host</span>' : '';
+    if (e.deleting || it?.lane === 'done' || given === undefined) return { button: '', line: e.into ? line : '' };
+    const sending = e.tap && e.tap.state !== 'failed';
+    const on = given || sending;
+    const label = given && !sending ? 'Start given' : 'Start';
+    const tap = on ? (sending ? SENDING : ' aria-disabled="true"') : it ? ` data-confirm="implement" data-key="${esc(e.key)}"` : ` data-ask-start="${esc(e.id)}"`;
+    return { button: `<button type="button" class="ghost icon ask-start${on ? ' owner-done' : ''}"${tap} aria-label="${label}" title="${label}">${ASK_START}</button>`, line };
+  }
+
+  Object.assign(globalThis.BoardUI, { linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK, askStart });
 })();

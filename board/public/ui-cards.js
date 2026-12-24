@@ -404,9 +404,10 @@
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.
     const deleting = e.deleting && globalThis.BoardUI.deletingLine(e.deleting);
+    const start = globalThis.BoardUI.askStart(e);
     if (e.unsent) {
       const files = globalThis.BoardUI.sentFiles(e.files, e.uploads);
-      const trash = e.withdraw && !deleting ? `<div class="ask-actions">${withdrawButton(e.id)}</div>` : '';
+      const trash = e.withdraw && !deleting ? `<div class="ask-actions">${start.button}${withdrawButton(e.id)}</div>` : '';
       const status = e.status && `<span class="foot-status">${globalThis.BoardUI.statusMark(e.status)}${esc(e.status)}</span>`;
       return `<div class="new-entry" data-new="${esc(e.id)}" data-send="${esc(e.id)}">${trash}${newMsg(e.text, words, links)}${files}<div class="new-line sub">${[newTime(e.sent), status, deleting || globalThis.BoardUI.pickUp(e.unsent)].filter(Boolean).join(' · ')}</div></div>`;
     }
@@ -415,9 +416,9 @@
       : deleting ? '' : withdrawButton(e.id);
     const line = e.made ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Ticket created: <b>${esc(e.made.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
       : e.into ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Added to <b>${esc(e.into.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
-      : deleting || askLine(e.ask);
+      : deleting || start.line || askLine(e.ask);
     const body = `${newMsg(e.text, words, links)}${e.note ? `<blockquote class="quote new-note">${linkText(e.note, links || {})}</blockquote>` : ''}${globalThis.BoardUI.attachments(e.files)}`;
-    return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${actions}</div>${body}<div class="new-line sub">${[newTime(e.sent), line].filter(Boolean).join(' · ')}</div></div>`;
+    return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${start.button}${actions}</div>${body}<div class="new-line sub">${[newTime(e.sent), line, done && start.line].filter(Boolean).join(' · ')}</div></div>`;
   }
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
   // A hub Routed row (hub/router.mjs routedRows), drawn as a New entry: a blue link to the card it
