@@ -2,6 +2,8 @@
 
 Amended by [a status line shows its full text](2026-12-22-1828-a-status-line-shows-its-full-text.md): the limit holds only for words an author writes, and the lines the board words itself are never cut or refused for their length.
 
+Amended by [a message between agents shows its summary, and a status line's length is asked for, not enforced](2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md): no status line is refused for its length, and `lineFault` is gone. A question's text keeps its limit.
+
 The owner (T-138, filed as T-247) saw two status lines lose their point at the ellipsis. "Marked as ready · <check>" cut the orchestrator's `--text` at 100 characters. "Couldn't start implementing" quoted T-138's whole title first, so `fit` cut the line before it reached the reason. The owner asked for one shared helper that every status line goes through, and for text that runs too long to be rewritten to fit, not cut.
 
 - **One rule, `lineFault(words, room)`** in `board/hub-lines.mjs`, beside `fit`. It returns why the words run past their room ("runs to N characters, past R"), or null. The room is `BRIEF_LINE_LIMIT`, less whatever a line's fixed lead takes. `hubText` checks every kind's words with it, and the store checks `builder progress` details (room 80, which leaves 20 for the "Codex checking: " head), question text and the readied check.

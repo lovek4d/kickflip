@@ -2,6 +2,7 @@
 // The board commands of the host's one line for heavy work. turn.mjs runs them.
 import { UsageError } from './command-flags.mjs';
 import { on, path as file, value, words } from './command-record.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 
 const ID = { ...value("the entry's short id, as turn lists it"), name: 'id' };
 
@@ -50,9 +51,9 @@ export const TURN_COMMANDS = {
   },
   'turn stop': {
     says: "Stops the turn command that holds the host's turn, any board's, with every process under it, for an orchestrator; its task's thread says who and why, and the next in line starts. For a land, a check or a build it stops nothing and names that run's own stop.",
-    flags: { text: words('why, in a few words', { required: true }) },
+    flags: { text: words(`why, ${LINE_WORDS}`, { required: true }) },
     run: async (_, __, f) => {
-      if (f.text === undefined) throw new UsageError('turn stop takes --text: why, in a few words');
+      if (f.text === undefined) throw new UsageError(`turn stop takes --text: why, ${LINE_WORDS}`);
       return (await import('./turn.mjs')).stopHolder(f.text);
     },
   },

@@ -1,5 +1,7 @@
 # A builder status line is a phase and a short detail
 
+Amended by [a message between agents shows its summary, and a status line's length is asked for, not enforced](2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md): the detail is asked for in 100 characters or fewer, and a longer one is taken and shown whole.
+
 A builder reports progress as `board.mjs builder progress <key> --phase <phase> "<detail>"` (`board/store.mjs` `progressLine`). `builder start --phase <phase> --progress "<detail>"` takes the same two.
 
 - **The phase** is one of five: **reading** (the code or plan, reproducing, finding the cause), **building** (writing code, fixing review findings), **testing** (red and green, suites), **checking** (screenshots, a live check, its own diff review) and **landing** (commit, rebase, hand back). The CLI refuses a line with no phase or one off the list. There is no waiting phase: a wait on a lock or a Codex limit goes in the detail.

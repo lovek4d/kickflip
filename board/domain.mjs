@@ -55,6 +55,8 @@ import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { agentOfLine, markRunning, resumeOf, reviewerRun, sectionOf, sectionRuns } from './resumed-rows.mjs';
 import { needsAnswer } from './needs.mjs';
+import { askNext, relayTo, resumeWith, UNBLOCKED_RESTART } from './builder-message-next.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
 import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
@@ -1141,7 +1143,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
     ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
-      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask, ...(m.deferred ? { deferred: true } : {}) } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
+      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask, ...(m.deferred ? { deferred: true } : {}), ...(m.summary ? { summary: m.summary } : {}) } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, for "by"; a line
       // older than the field has none.
       ...(m.actor ? { actedBy: actorWord(m.actor, key), byRun: !!m.actor.run } : {}) })),
@@ -1877,7 +1879,7 @@ const candidatesLine = (cards) => (cards.length ? ` Likely related (check them, 
 const UNCHECKED_CLAIM = (key) => `If it rests on a claim nobody has checked (a number from a log line, a premise taken as fact), the next step is a reader brief (item_brief ${key} --kind ${READER}), before any plan or reply that rests on it.`;
 const filedByAgent = (e) => ['builder', 'planner'].includes(e.data?.asked?.by);
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
-const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move ${e.id} --next "<why, 76 characters at most>". ` : '');
+const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move ${e.id} --next "<why, ${LINE_WORDS}>". ` : '');
 // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the overnight triage's own task is sorted as it is titled.
 const TRIAGE_TASK_NEXT = (key, e) => `The overnight triage of ${e.data.asked.date} filed this as its task: item triage ${key} --title "${e.data.text}" --phase discussing ${TRIAGE_SUMMARY}, then run the overnight triage, its questions on ${key}.`;
 const INTAKE_NEXT = {
@@ -2159,11 +2161,10 @@ export function ownerActions(built) {
 const STALL_NEXT = "item stall it with the reason when it can't go on";
 // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: the board restarts the card's builder in place itself.
 const UNOWNED_NEXT = (key) => `Nothing builds it, and the board restarts its builder in place within minutes; if it hasn't, read why in audit ${key}, fix what refused it, or set its Next`;
-const UNBLOCKED_RESTART = (key) => `Its block ended and its builder isn't running: restart the build with builder resume ${key} --text "<what to carry on with>", or set its Next; a thread line ends the wait`;
 // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
-const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
+const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with ${resumeWith(key, 'what to change')}; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
 const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap) as a round of its own; each round is one version to show, unless the brief names a real choice in how it looks or behaves, which gets several, each the whole design with only that part differing';
 const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
@@ -2203,7 +2204,7 @@ function owedFrom(it, facts, kind, since) {
 // (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md).
 function replyNext(it) {
   const next = "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it";
-  if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with builder resume ${it.key} --quote <its event id>, or answer it`;
+  if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with ${relayTo(it.key)}, or answer it`;
   return next;
 }
 function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, workingSince }) {
@@ -2227,7 +2228,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     ? { kind: 'unblocked', since: facts.unblockedAt, next: `${facts.unblockCheck} closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait` }
     : (it.lane === 'todo' ? facts.unblockTimed && !STAGED_PHASES.includes(it.storedPhase) : !landing && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
   const waits = [
-    facts.ask && { kind: 'ask', since: facts.ask.at, next: `Answer the builder's ask: ${facts.ask.text}: builder answer ${it.key} ${facts.ask.id} --text "<answer>" from the task's notes, thread and the owner's words, or builder defer ${it.key} ${facts.ask.id} --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build` },
+    facts.ask && { kind: 'ask', since: facts.ask.at, next: askNext(it.key, facts.ask) },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
     // Open until the board server takes the mark (build-resume.mjs takeRerun); a busy host holding the launch has it in hand.
     resumeAt && !it.blocked && { kind: 'resuming', since: resumeAt, ...(it.busyHold ? { owed: null } : {}), next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },

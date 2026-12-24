@@ -101,6 +101,11 @@ export interface TestLimit {
   changed?: { at: string; from: number; why: 'raised' | 'lowered' | 'moved'; seconds?: number; reason?: string; site?: string; key?: string | null };
 }
 
+// What a refused land or check hit (checks.mjs landRefusal), kept where it is refused: the files a rebase onto base
+// conflicts in, the names of the failing tests, or why a run that names no test failed.
+export type LandHit = { base: string; files: string[]; tests?: undefined; error?: undefined }
+  | { tests: string[]; files?: undefined; error?: undefined } | { error: string; files?: undefined; tests?: undefined };
+
 // A test run past its repo's limit, as it stood at the limit.
 export interface PastRun {
   repo: string;
@@ -121,7 +126,8 @@ export interface PastRun {
   at: string;
   /** the process running the tests */
   pid: number;
-  answer?: { choice: string; reason: string; at: string };
+  /** fix: a stop's, what the builder should fix, for the refusal it gets */
+  answer?: { choice: string; reason: string; fix?: string; at: string };
   /** it passed before anybody answered, so it can still be called normal */
   ended?: TimedRun;
 }
@@ -398,6 +404,8 @@ export interface ThreadLine {
   inputs?: Record<string, unknown>;
   ask?: string;
   deferred?: boolean;
+  // A builder's ask or its answer: what the thread shows of text (builder-asks.mjs).
+  summary?: string;
   fault?: boolean;
   findings?: unknown[];
   intake?: Record<string, unknown>;
@@ -476,7 +484,7 @@ export interface OrchestratorUsage {
 export interface Told {
   id: number;
   at: string;
-  /** brief, pause (the words it resumed with once a pause cleared), orchestrator, owner, notes, land or check */
+  /** brief, pause (the words it resumed with once a pause cleared), ask (its own question), orchestrator, owner, notes, land or check */
   from: string;
   text: string;
   /** how many lines the run's own log held then */
@@ -513,8 +521,8 @@ export interface RunRecord {
   pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string; taken?: boolean };
   stopped?: { run: string; at: string };
   // pr: the open PR an In Review task's build resumes on (resume.mjs reworkInReview). taken: what came off the record as
-  // its resume began, while that is under way (build-resume.mjs takeRerun).
-  rerun?: { at: string; from: string; text: string; pr?: number; taken?: Pick<RunRecord, 'done' | 'handed_back' | 'label' | 'stopped'> };
+  // its resume began, while that is under way (build-resume.mjs takeRerun). summary: the orchestrator's of its words.
+  rerun?: { at: string; from: string; text: string; summary?: string; hit?: LandHit; pr?: number; taken?: Pick<RunRecord, 'done' | 'handed_back' | 'label' | 'stopped'> };
   // The earlier build, by its started, whose place this one takes, until its own builder start; pr: the open PR it goes
   // on with (takeover.mjs takeOver).
   takes_over?: { run: string; pr?: number };

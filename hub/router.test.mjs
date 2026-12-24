@@ -281,7 +281,6 @@ test("a board passes a routed ask on to the next board in Haiku's ranking; past 
   const { routed: [entry] } = await queueAndDrain({ text: 'keep my Mac awake', fields: { quick: true }, from: { via: 'slack', by: 'Maya', slack } }, { manifest, ask: ranked('a', 'b'), paused: () => false });
   const [first] = events(a[1].dir);
   await assert.rejects(passAsk(a[1].dir, first.id, '', { boards }), /--next needs/);
-  await assert.rejects(passAsk(a[1].dir, first.id, 'x'.repeat(77), { boards }), /past 76/);
   await passAsk(a[1].dir, first.id, 'not this repo', { boards });
   const [second] = events(b[1].dir);
   assert.equal(second.data.text, 'keep my Mac awake');

@@ -6,15 +6,6 @@ import { appendEvent } from '../hub/boards.mjs';
 import { appendStatus, loadItem, setItem } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { editItem } from './edit-item.mjs';
-import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
-
-const WAITS = 'After it lands it waits for you: ';
-
-// Refuses a task going ready whose step its thread line couldn't hold whole.
-export function checkStepLine(step) {
-  const long = lineFault(step.trim(), BRIEF_LINE_LIMIT - WAITS.length);
-  if (long) fail(`--owner-step ${long}: the thread line naming it as the task goes ready holds ${BRIEF_LINE_LIMIT}; rewrite it to fit`);
-}
 
 // --check's text → its stored form, or refuses it (shared/owner-check.mjs parseCheck).
 export function checkSpec(value) {

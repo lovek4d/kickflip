@@ -7,7 +7,7 @@ import { editJSON, readJSON } from './files.mjs';
 import { liveRun } from './builder-news.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builds } from './agent-kinds.mjs';
-import { fail, needSite, text } from './checks.mjs';
+import { fail, needSite, optional, text } from './checks.mjs';
 import { appendStatus, cardName, loadItem, moveCard, parseKey, shownCard } from './cards.mjs';
 import { settledLand } from './land-moves.mjs';
 import { dropLand, LAND_STATES, readLand } from './land-state.mjs';
@@ -29,12 +29,14 @@ async function ownerQuote(site, key, id) {
 // marked (an earlier resume, a failed land: landFailed) keeps its mark, and the text joins the news it resumes with.
 // A build with no session of its own to resume gets a new one in its place (takeover.mjs takeOver).
 // An In Review task goes back to building (reworkInReview). A Done task, or a reopened one nothing has built since, gets
-// a new build (rework.mjs restartReopened). ctx is reopenTicket's. → {running, restarted?, anew?}
-/** @param {any} site @param {string} key @param {string} [said] @param {string} [quote] @param {any} [ctx]
+// a new build (rework.mjs restartReopened). summary is what the thread's line shows of the words. ctx is reopenTicket's.
+// → {running, restarted?, anew?}
+/** @param {any} site @param {string} key @param {string} [said] @param {{quote?: string, summary?: string}} [f] @param {any} [ctx]
  * @returns {Promise<{running: boolean, restarted?: boolean, anew?: boolean}>} */
-export async function builderResume(site, key, said, quote, ctx) {
+export async function builderResume(site, key, said, { quote, summary } = {}, ctx) {
   needSite(site);
-  const words = quote === undefined ? text(said, '--text') : [await ownerQuote(site, key, quote), said === undefined ? '' : text(said, '--text')].filter(Boolean).join('\n');
+  const whole = quote === undefined ? text(said, '--text') : [await ownerQuote(site, key, quote), said === undefined ? '' : text(said, '--text')].filter(Boolean).join('\n');
+  const words = { text: whole, summary: optional(summary, (v) => text(v, '--summary')) };
   const { item } = await loadItem(site, key);
   const name = await cardName(site, key);
   if (await reopenedForWork(site, key, item)) {
@@ -59,12 +61,12 @@ export async function builderResume(site, key, said, quote, ctx) {
   return resumeOrTell(site, key, { agent: 'main', file, record: await readRecord(file) }, words);
 }
 
-// The build {agent, file, record} gets words: marked for the board server to resume (pr as markRerun's), or, its run
+// The build {agent, file, record} gets words, {text, summary}: marked for the board server to resume (pr as markRerun's), or, its run
 // live, as news with a thread line saying so. → {running: whether a live run got them, anew?: whether a new build starts
 // in place of one with no session to resume}
 async function resumeOrTell(site, key, build, words, pr) {
-  if (await markRerun(site, key, build, { from: 'orchestrator', text: words }, pr)) return { running: false, ...(resumable(build.record) ? {} : { anew: true }) };
-  await appendStatus(site, key, 'builder-told', { text: words });
+  if (await markRerun(site, key, build, { from: 'orchestrator', ...words }, pr)) return { running: false, ...(resumable(build.record) ? {} : { anew: true }) };
+  await appendStatus(site, key, 'builder-told', words);
   return { running: true };
 }
 

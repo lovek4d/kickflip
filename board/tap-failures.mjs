@@ -6,7 +6,7 @@ const UNKEYED = ['location', 'duration_ms', 'stack'];
 // failure that carries the file's exitCode is the file's own, thrown outside any test, so its tests never ran
 // (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
 const SETUP_FAILURES = ['hookFailed', 'cancelledByParent'];
-// Each failing test of a TAP run in dir: {text, the name, location and error excerpt a refusal shows; location; key,
+// Each failing test of a TAP run in dir: {name, after its parents' ("parent > test"); text, the name, location and error excerpt a refusal shows; location; key,
 // its name and diagnostic without the location, duration and stack, and dir read as ".", so the same failure in another
 // checkout of the repo has the same key; setup, whether it failed before its checks ran}.
 export function tapFailures(tap, dir) {
@@ -54,6 +54,7 @@ export function tapFailures(tap, dir) {
       if (!dropping) kept.push(line.slice(indent + 2));
     }
     failures.push({
+      name,
       setup: SETUP_FAILURES.includes(scalar(field('failureType') ?? '')) || field('exitCode') !== undefined,
       text: `${name}\n  ${location ? scalar(location) : 'file not reported by test runner'}${excerpt.length ? '\n' + excerpt.slice(0, 3).map((line) => `  ${line}`).join('\n') : ''}`,
       location: location && scalar(location),

@@ -23,7 +23,7 @@ function lastActiveAt(site) {
 
 /** @typedef {{stop: () => void, output: () => string, running: () => string[], times: () => Record<string, number>}} Part
  *  a process of the run: what kills it, its output so far, what of it still runs, and its test files' seconds */
-/** @typedef {{attach: (part: Part) => void, covers: (files: string[] | null, of: number) => void, stopped: () => {after: string, why: string} | null, signal?: AbortSignal}} Watch
+/** @typedef {{attach: (part: Part) => void, covers: (files: string[] | null, of: number) => void, stopped: () => {after: string, why: string, fix?: string} | null, signal?: AbortSignal}} Watch
  *  signal is withinLimit's: a run it stopped throws its reason, and has no result */
 /** @typedef {{site: string, key?: string | null, name: string, suite?: 'land' | 'nightly', clock?: any, lastActive?: () => number | null}} Whose */
 
@@ -61,14 +61,15 @@ export async function withinLimit(dir, whose, fn, passed, signal) {
     asked = clock.now();
     if (key) line = (await appendStatus(site, key, 'tests-past-limit', { minutes }, { pid: process.pid })).line.ts;
   };
-  const stop = (why) => {
-    stopped = { after: `${minutes} minute${minutes === 1 ? '' : 's'}`, why };
+  /** @param {string} why @param {string} [fix] */
+  const stop = (why, fix) => {
+    stopped = { after: `${minutes} minute${minutes === 1 ? '' : 's'}`, why, ...(fix ? { fix } : {}) };
     parts.at(-1)?.stop();
   };
   const look = async () => {
     const answer = pastRun(id)?.answer;
     if (answer) {
-      if (answer.choice === 'stop') stop(answer.reason);
+      if (answer.choice === 'stop') stop(answer.reason, answer.fix);
       return;
     }
     if (clock.now() - Math.max(asked, lastActive() ?? 0) < ANSWER_MS) return;
@@ -114,11 +115,13 @@ export async function withinLimit(dir, whose, fn, passed, signal) {
   }
 }
 
-// The orchestrator's answer to a run past its limit (`test answer`), target its task's key or the run's id.
-/** @param {string} site @param {string} target @param {string} choice @param {string} reason */
-export async function answerTests(site, target, choice, reason) {
+// The orchestrator's answer to a run past its limit (`test answer`), target its task's key or the run's id: reason is
+// the thread line's, and a stop's fix, what the builder should fix, goes in the refusal the builder gets, which its notes keep.
+/** @param {string} site @param {string} target @param {string} choice @param {string} reason @param {string} [fix] */
+export async function answerTests(site, target, choice, reason, fix) {
   if (!CHOICES.includes(choice)) throw new UsageError(`"${choice}" is no answer to a run past its limit: normal, leave or stop`);
-  const run = await answerRun(site, target, choice, reason);
+  if (fix !== undefined && choice !== 'stop') throw new UsageError('--fix goes with stop: only a stopped run has something for its builder to fix');
+  const run = await answerRun(site, target, choice, reason, fix);
   if (run.key) await appendStatus(site, run.key, choice === 'stop' ? 'tests-stopped' : `tests-${choice}`, { why: reason });
   const done = {
     normal: run.ended ? 'its limit follows its length' : 'its limit follows its length once it ends',

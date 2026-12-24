@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HUB_LINES, TONES, asDrawn, keptDetail, keptInputs, oneLineOf, reasonOf, saysSame, hubLineOf, hubLine, hubText, detailOf, lineFault, lineOf, ranFor } from './hub-lines.mjs';
+import { HUB_LINES, TONES, asDrawn, keptDetail, keptInputs, oneLineOf, reasonOf, saysSame, hubLineOf, hubLine, hubText, detailOf, lineOf, ranFor } from './hub-lines.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { boardCss as css } from './board-css.mjs';
@@ -173,11 +173,26 @@ test('a run that died reads "ended after", how long it ran, and a launch that ne
   assert.deepEqual([ranFor(40000), ranFor(180000), ranFor(3900000)], ['40 s', '3 m', '1 h 5 m']);
 });
 
-test('lineFault is the one length rule of words an author writes: they fit their room, BRIEF_LINE_LIMIT unless a lead takes part of it, else it names their length and the room', () => {
-  assert.equal(lineFault('x'.repeat(100)), null);
-  assert.equal(lineFault('x'.repeat(101)), 'runs to 101 characters, past 100');
-  assert.equal(lineFault('x'.repeat(80), 80), null);
-  assert.equal(lineFault('x'.repeat(81), 80), 'runs to 81 characters, past 80');
+// [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+test('a resumed build says who sent it back, or what its land or check hit, from the stored fields', () => {
+  const resumed = (inputs) => hubText('builder-rerun', { text: 'Its land failed: the words', ...inputs });
+  assert.equal(resumed({ from: 'orchestrator', text: 'Make it a button' }), 'Resumed: sent back by the orchestrator');
+  assert.equal(resumed({ from: 'land', hit: { base: 'main', files: ['board/runs.mjs'] } }), 'Resumed: its land conflicts with main in runs.mjs');
+  assert.equal(resumed({ from: 'land', hit: { base: 'main', files: ['board/runs.mjs', 'hub/hub.mjs'] } }), 'Resumed: its land conflicts with main in runs.mjs, hub.mjs');
+  assert.equal(resumed({ from: 'check', hit: { tests: ['a holds'] } }), 'Resumed: its check failed on 1 test: a holds');
+  assert.equal(resumed({ from: 'land', hit: { tests: ['a holds', 'b holds'] } }), 'Resumed: its land failed on 2 tests: a holds; b holds');
+  assert.equal(resumed({ from: 'check', hit: { error: 'exit 1' } }), 'Resumed: its check failed: exit 1');
+  assert.equal(resumed({ from: 'land' }), 'Resumed: Its land failed: the words', 'a refusal that keeps none says its words');
+});
+
+test('words passed to a builder show their summary whole, short or long, over the whole message, and with none the message', () => {
+  const text = 'Use the button design.\n\nThe sheet is gone.';
+  for (const summary of ['Use the button', 'y'.repeat(300)]) {
+    assert.equal(hubText('builder-told', { text, summary }), `Passed to the builder: ${summary}`);
+    assert.deepEqual(keptDetail('builder-told', { text, summary }), { detail: text, fold: true });
+  }
+  assert.equal(hubText('builder-told', { text }), `Passed to the builder: ${text}`);
+  assert.deepEqual(keptDetail('builder-told', { text }), { detail: text, fold: false });
 });
 
 test('a land that left the owner’s folder behind says why, plainly that the hub runs older code when it runs from there, and its detail names every file whatever their number', () => {

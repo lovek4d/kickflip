@@ -40,8 +40,8 @@
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
   // [A builder's question and its answer are status lines](../../docs/adr/2026-12-23-1840-a-builders-question-and-its-answer-are-status-lines.md)
   // The words of a builder's ask (kind builder-ask) or of its answer or deferral (builder-answer), for the thread and
-  // for its Linear mirror.
-  const builderTalkWords = (m) => `${m.kind === 'builder-ask' ? 'Builder asked' : m.deferred ? 'Left for you' : 'Answered the builder'}: ${m.text}`;
+  // for its Linear mirror: its writer's summary, or the whole message where it gave none.
+  const builderTalkWords = (m) => `${m.kind === 'builder-ask' ? 'Builder asked' : m.deferred ? 'Left for you' : 'Answered the builder'}: ${m.summary ?? m.text}`;
   // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
   // Whether the owner has resolved a question: an answer is sent, whatever Claude has done with it since, a prototype
   // or the grill is asked of it (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md), or Claude

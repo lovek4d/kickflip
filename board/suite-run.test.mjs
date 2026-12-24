@@ -442,6 +442,17 @@ test('a failing run names the files that failed before their checks: a throw out
   assert.deepEqual(r.setupFiles, ['hook.test.mjs', 'top.test.mjs']);
 });
 
+// [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+test('a failing run names its failing tests, a subtest under its parent and not the parent too, and its refusal keeps them, or why a run that names none failed', async (t) => {
+  const dir = home(t);
+  fs.writeFileSync(path.join(dir, 'names.test.mjs'), "import test from 'node:test';\ntest('good', () => {});\ntest('alone', () => { throw new Error('x'); });\ntest('outer', async (t) => { await t.test('inner', () => { throw new Error('x'); }); });\n");
+  const refused = (runTests) => passTests(dir, { say: () => {}, runTests, outcome: 'nothing landed' }).catch((e) => e);
+  const named = await refused((d) => nodeTests(d, { files: ['names.test.mjs'] }));
+  assert.deepEqual([named.refusal, named.hit], ['tests', { tests: ['alone', 'outer > inner'] }]);
+  const unnamed = await refused(async () => ({ ok: false, fail: 0, failures: ['exit 1'], error: 'exit 1' }));
+  assert.deepEqual([unnamed.refusal, unnamed.hit], ['tests', { error: 'exit 1' }]);
+});
+
 test("a land isn't excused by a file that fails on the base before its checks: it refuses as the change's own failure", async (t) => {
   home(t);
   const run = (setupFiles = []) => () => ({ ok: false, fail: 1, failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, setupFiles, touched: ['x.test.mjs'], failures: ['x'] });

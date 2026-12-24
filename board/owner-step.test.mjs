@@ -50,12 +50,12 @@ test('a step set before the task is readied is named as it goes ready, and a tas
   assert.equal(thread().at(-1), 'Marked as ready · Nothing overlaps it.');
 });
 
-test("a step too long for the ready line's room refuses the ready, so it is never cut", async () => {
+test('a step and a ready check past the length asked for are taken, and their lines say them whole', async () => {
   items();
-  const r = await ready('--owner-step', 'x'.repeat(90));
-  assert.equal(r.code, 1);
-  assert.match(r.err, /^--owner-step runs to 90 characters, past \d+/);
-  assert.deepEqual([stored().phase, stored().owner_step], ['staging', undefined]);
+  const [step, check] = ['x'.repeat(190), 'y'.repeat(190)];
+  const r = await set('--phase', 'ready', '--text', check, '--owner-step', step);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(thread().slice(-2), [`Marked as ready · ${check}`, `After it lands it waits for you: ${step}`]);
 });
 
 test('an empty --owner-step takes the step and its check off, and the task then closes at its land', async () => {

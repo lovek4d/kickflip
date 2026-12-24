@@ -201,7 +201,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
     if (resume && e.limited) return waitOutLimit(site, key, e.limited, text);
     const why = e.message.split('\n')[0];
     const refused = resume && e instanceof BoardError;
-    if (refused && await landFailed(site, key, e.message)) e.resumes = true;
+    if (refused && await landFailed(site, key, e.message, e.hit)) e.resumes = true;
     else if (e.pushFailed) await landTo(site, key, 'unpushed', { base, error: e.pushFailed });
     else if (refused && !blockWordsOf(await shownCard(site, key))) {
       await settleLand(site, key, why, { refused: why });

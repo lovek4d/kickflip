@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-12-22 (lovek4d/kickflip#1891). Amends [a status line too long is refused at write, through one length rule](2026-11-12-2350-a-status-line-too-long-is-refused-at-write-through-one-length-rule.md): the lines the board words itself have no limit. Replaces [a long status line clamps at four lines](2026-12-10-1125-a-long-status-line-clamps-at-four-lines.md).
 
+Amended by [a message between agents shows its summary, and a status line's length is asked for, not enforced](2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md): words an author writes are no longer refused past a limit, a question's text aside, and a message between agents folds under its summary.
+
 ## Context
 
 The owner: "Status lines in threads should never truncate, always show full text."

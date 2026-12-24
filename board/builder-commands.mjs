@@ -6,6 +6,7 @@ import { UsageError, readInput, refsWith } from './command-flags.mjs';
 import { AGENT, KEY, MINUTES, REF, on, oneOf, path, value, words } from './command-record.mjs';
 import { card, onCard, runs, store, worktrees } from './command-store.mjs';
 import { CALL } from './land-records.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 
 const done = () => import('./builder-done.mjs');
 const builderOf = (f) => (f.agent === undefined || f.agent === 'main' ? 'builder' : `builder ${f.agent}`);
@@ -14,6 +15,8 @@ const DIR = path("an item file's folder off the board", { value: '<dir>', more: 
 const ETA = value('an ISO time the agent expects to finish', { value: '<ISO time>', more: "It shows as a line under the task's live status." });
 /** @type {import('./command-record.mjs').Arg} */
 const ASK = { ...value("the ask's id"), name: 'ask' };
+// A message to another agent: its line in the thread, over the whole message.
+const SUMMARY = words(`the message in ${LINE_WORDS}, which its thread line shows; a tap on it opens the whole message`, { to: 'owner', more: "The agent's notes keep the message whole. Without it the line shows the whole message." });
 const HELPER = value("the helper's name", { required: true, value: '<name>' });
 
 /** @type {Record<string, import('./command-record.mjs').Command>} */
@@ -60,7 +63,7 @@ export const BUILDER_COMMANDS = {
     args: [KEY, { ...value('the text, in place of --text'), name: 'words', label: 'text', rest: true, optional: true, tool: false }],
     flags: {
       phase: oneOf(['reading', 'building', 'checking', 'landing'], 'the board adds this word to the line, so the text never starts with it', { required: true }),
-      text: words('present tense, plain words, 80 characters or fewer: no hashes, test counts or file names', { required: true, more: 'A longer one is refused with its length. The rest goes in the hand-back.' }),
+      text: words(`present tense, plain words, ${LINE_WORDS}: no hashes, test counts or file names`, { required: true, more: 'The rest goes in the hand-back.' }),
       agent: AGENT,
       eta: ETA,
       'clear-eta': on('drop the ETA'),
@@ -107,9 +110,9 @@ export const BUILDER_COMMANDS = {
   },
   'builder ask': {
     says: "A running builder's one-line question to the board's orchestrator, only when blocked (every way forward would likely be thrown away). Prints its id; then call builder asks with wait.",
-    more: 'It is a status line in the thread ("Builder asked: …"), never unread, and a builder-ask {key, ask, agent, text} event. The id is ask<n>. Needs --site and an open builder record.',
-    args: [KEY, { ...value('the question'), name: 'text', label: 'question', rest: true }],
-    flags: { agent: AGENT },
+    more: 'It is a status line in the thread ("Builder asked: <summary>"), never unread, and a builder-ask {key, ask, agent, text} event with the whole question. The id is ask<n>. Needs --site and an open builder record.',
+    args: [KEY, { ...value('the question, whole'), name: 'text', label: 'question', rest: true }],
+    flags: { summary: SUMMARY, agent: AGENT },
     said: async (site, [key], f, { id }) => `${await card(site, key)}: asked the orchestrator, ${id}`,
     run: (site, [key, question], f) => store.askOrchestrator(site, key, question, f),
   },
@@ -124,19 +127,19 @@ export const BUILDER_COMMANDS = {
     says: "Answers a builder's ask, as a status line in the thread.",
     more: 'The line leaves the task quiet.',
     args: [KEY, ASK],
-    flags: { text: words('the answer', { required: true, to: 'owner' }) },
+    flags: { text: words('the answer, whole', { required: true, to: 'owner' }), summary: SUMMARY },
     acts: onCard,
     said: async (site, [key, id]) => `${await card(site, key)}: ${id} answered`,
-    run: (site, [key, id], f) => store.answerBuilder(site, key, id, f.text),
+    run: (site, [key, id], f) => store.answerBuilder(site, key, id, f.text, { summary: f.summary }),
   },
   'builder defer': {
     says: "Defers a builder's ask you can't answer confidently to the owner: a thread line and a Question call on its record, which you then put to the owner as a task question; builder verified refuses until then.",
     more: 'The call reads "<ask> (deferred to the owner)" and is on the asking agent\'s record. After your review, ask it with "ask": "<ask>" in question add\'s file.',
     args: [KEY, ASK],
-    flags: { text: words('why it goes to the owner', { required: true }) },
+    flags: { text: words('why it goes to the owner', { required: true }), summary: SUMMARY },
     acts: onCard,
     said: async (site, [key, id]) => `${await card(site, key)}: ${id} deferred to the owner`,
-    run: (site, [key, id], f) => store.answerBuilder(site, key, id, f.text, { deferred: true }),
+    run: (site, [key, id], f) => store.answerBuilder(site, key, id, f.text, { deferred: true, summary: f.summary }),
   },
   'builder done': {
     says: "Ends the agent's record. With unverified calls it hands the build off and returns, running no test: the board then runs the change's own tests and the repo-wide checks (a repo's own test script whole), and the full suite when the task lands, and brings the builder back if a test fails. A rebase or CI fix run's done runs its tests itself before it hands back or pushes. With none, the main build's done leaves it ready to land and returns, and the board lands it or opens the draft PR. A refusal says why and leaves the record open. One still running its tests after 45 seconds runs on as its own process and the call says so: call it again to wait on it. A helper's done takes text, its hand-back; a grill's or prototype's takes none.",
@@ -163,7 +166,7 @@ export const BUILDER_COMMANDS = {
         more: "A land with no PR takes its Summary section, or all of it with none, in place of the first commit's detail. It has no length cap, and the board keeps it until a finish puts it on the task's PR, so a hand-back's verify opens the PR with it. On a task whose PR is open it replaces that PR's body; without it a new PR's body is --text and an open one's stays. Refused empty, with --dir, or on a helper's done.",
       }),
       next: words('stops a build without finishing it, with this as its Next', { more: 'Refused on a hand-off.' }),
-      'owner-step': value('a step only the owner can do once the code lands', {
+      'owner-step': value(`a step only the owner can do once the code lands, ${LINE_WORDS}`, {
         value: '<step>',
         more: "The task then waits in In Review with it as its Next, its ticket open, until the owner's Done; refused on a task already done.",
       }),
@@ -185,17 +188,19 @@ export const BUILDER_COMMANDS = {
   },
   'builder resume': {
     says: "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, with nothing landed or waiting for its Merge, goes back In Progress and resumes its own session with them and later news, or, with no session to resume (a Codex build), a new builder of the kind builder pick names starts in its worktree with them in its brief. On a Done task, or a reopened one nothing has built since, it reopens it and a new builder starts on a new branch with them in its brief. Refuses an unreopened task whose build landed or merged, or a worktree that is gone or holds unlanded work.",
-    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal; a board test it runs stops for them, with no result. The thread reads "Passed to the builder: <text>". A build resumed from In Review is In Progress until its done pushes to its PR or lands, and an In Review task with no open PR stops waiting for the owner\'s Done or Merge. Refuses one landing. Owner messages and item notes reach a running builder as news by themselves.',
+    more: 'A running builder prints them as "New on <key> while you build: …" on its next progress, call, ask or asks --wait, by its hook or in its done\'s refusal; a board test it runs stops for them, with no result. The thread reads "Passed to the builder: <summary>". A build resumed from In Review is In Progress until its done pushes to its PR or lands, and an In Review task with no open PR stops waiting for the owner\'s Done or Merge. Refuses one landing. Owner messages and item notes reach a running builder as news by themselves.',
     args: [KEY],
     flags: {
-      text: words('the words', { more: 'Optional with --quote.' }),
+      text: words('the words, whole', { more: 'Optional with --quote.' }),
+      summary: SUMMARY,
       quote: value("an owner message's event id, put on the task word for word ahead of them", { value: '<event id>' }),
       ref: REF,
     },
     acts: onCard,
     run: async (site, [key], f, options) => {
-      const refs = refsWith(f, [f.text]);
-      const { running, restarted, anew } = await (await import('./resume.mjs')).builderResume(site, key, f.text === undefined ? undefined : fillRefs(f.text, refs), f.quote, options);
+      const refs = refsWith(f, [f.text, f.summary]);
+      const filled = (said) => (said === undefined ? undefined : fillRefs(said, refs));
+      const { running, restarted, anew } = await (await import('./resume.mjs')).builderResume(site, key, filled(f.text), { quote: f.quote, summary: filled(f.summary) }, options);
       const did = restarted ? 'reopened, the board starts a new builder on a new branch'
         : running ? 'passed to its running builder, which reads it at its next command'
           : anew ? 'its build has no session to resume, so the board starts a new builder in its worktree' : 'the board resumes its builder in its own session';

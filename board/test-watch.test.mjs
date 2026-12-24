@@ -102,6 +102,29 @@ test('stop ends the run within a look, naming why', async () => {
   assert.deepEqual(pastRunsOf(site('orch')), []);
 });
 
+// [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+test("a stop's fix is in the refusal its builder gets, and not on the thread's line, which says its reason whole", async () => {
+  const why = 'a.test.mjs waits on a timer '.repeat(8).trim();
+  const clock = manualClock();
+  let start;
+  const started = new Promise((resolve) => { start = resolve; });
+  const runTests = (_, { watch }) => new Promise((resolve) => {
+    watch.attach({ stop: () => resolve({ ok: false, hung: { ...watch.stopped(), files: ['a.test.mjs'] }, failedFiles: ['a.test.mjs'] }), output: () => '', running: () => ['a.test.mjs'], times: () => ({}) });
+    start();
+  });
+  const land = passTests(home, { say: () => {}, runTests, outcome: 'nothing landed', whose: { site: site('orch'), key: 'w/A1', name: 'A1', clock, lastActive: () => null } }).catch((e) => e);
+  await started;
+  const asked = clock.timerSet();
+  clock.advance(5 * MINUTE);
+  await asked;
+  assert.match((await answer('w/A1', 'leave', '--text', 'busy', '--fix', 'x')).err, /--fix goes with stop/);
+  const said = await answer('w/A1', 'stop', '--text', why, '--fix', 'Move the clock by hand in a.test.mjs.');
+  assert.equal(said.code, 0, said.err);
+  clock.advance(LOOK_MS);
+  assert.match((await land).message, /\nThe orchestrator says what to fix: Move the clock by hand in a\.test\.mjs\.$/);
+  assert.deepEqual((await hubLines()).at(-1), ['tests-stopped', `Stopped its tests past their limit: ${why}`]);
+});
+
 test("the owner's Stop ends the run, and says who", async () => {
   const r = run();
   await r.after(5 * MINUTE);

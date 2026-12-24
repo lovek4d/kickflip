@@ -218,6 +218,8 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .msg.fault-detail[open] summary .mark .it-i { transform: rotate(90deg); }
 /* The whole error of a fault line, monospace, wrapping at any width. */
 .fault-error { margin: 4px 0 4px 23px; padding: 8px; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: 6px; color: var(--fg, inherit); }
+/* The whole of a message between agents, under the line that says its summary. */
+.line-message { margin: 4px 0 4px 23px; padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: 6px; color: var(--fg, inherit); }
 .msg.calls ol { margin: 4px 0; padding-left: 23px; }
 /* Every thread status line's leading mark, icon or dot, sits centred in one 18px box, so the text after it always starts
    at the same place; the box is 12px tall so line heights stay

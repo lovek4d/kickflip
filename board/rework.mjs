@@ -16,7 +16,7 @@ import { boardWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs
 const MOVED = ['lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'owner_closed', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at'];
 
 // The task's build starts over in this process, for the board server to launch (its headless-builders.json entry with no
-// pid), with words in its brief (rework_run). A landed build's worktree goes first, and the new one is on a new branch
+// pid), with words, {text, summary}, their text in its brief (rework_run). A landed build's worktree goes first, and the new one is on a new branch
 // from the base; a build that never landed keeps its own. A start that refuses changes nothing but that removed worktree.
 // ctx is reopenTicket's.
 export async function restartReopened(site, key, name, words, ctx) {
@@ -42,7 +42,7 @@ export async function restartReopened(site, key, name, words, ctx) {
     // A reopen counts the rework as it moves the card out of Done (markRework); a card with no count gets one here.
     if (wasDone || !it.reworks) countRework(it);
     // The start reads this and the count: the new branch's name and the brief.
-    it.rework_run = { at, text: words };
+    it.rework_run = { at, text: words.text };
     placeIn(it, 'progress', at);
     // The earlier build's push, wait for the owner and Merge end with it.
     delete it.pushed;
@@ -61,7 +61,7 @@ export async function restartReopened(site, key, name, words, ctx) {
   // A start stopped or closed once its record was written has nothing to launch, and its card has said so.
   if (!await launchEnded(site, key, 'main')) {
     await appendThreadLine(site, key, { ts: at, who: 'claude', kind: MOVE, text: `Moved to ${LANES.progress}: reopened, its builder starts${landed ? ' on a new branch' : ''}` });
-    await appendStatus(site, key, 'builder-told', { text: words });
+    await appendStatus(site, key, 'builder-told', words);
     await trackLaunch(site, key, { kind: started.kind, ...(started.model ? { model: started.model } : {}), pid: null, relaunched: false });
   }
   await reopenCardTicket(site, key, ctx, 'restart');

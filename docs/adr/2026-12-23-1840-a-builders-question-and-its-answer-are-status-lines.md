@@ -1,5 +1,7 @@
 # A builder's question and its answer are status lines
 
+Amended by [a message between agents shows its summary, and a status line's length is asked for, not enforced](2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md): each line says its writer's summary, over the whole message.
+
 A builder's ask of the orchestrator, and the orchestrator's answer or deferral of it, draw in the task's thread as status lines with their words whole: "Builder asked: …", "Answered the builder: …" and, for a deferred one, "Left for you: …". They take the mark and the orange of "Passed to the builder: …", a builder's line. This replaces the normal messages of [a builder asks the orchestrator mid-build](2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md), whose other rules stay.
 
 The owner, on the repo's issue 1944: "i see these as status lines sometimes, those are fine. but this time i saw it as a regular message". The answer was headed Orchestrator, exactly like a message to the owner, so it read as one written to them.

@@ -502,13 +502,11 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
 // here, an ask-moved line linking to it, and its unstarted cards dropped, as moveAsk does. With no board left in the
 // ranking (or none still in the manifest) it goes back to the hub, its line reading "Moved to the hub.", where Haiku
 // answers it (hub/router.mjs answerUnplaced). Either way the hub's routed log follows it (notePassed).
-const PASS_REASON_LIMIT = 76;
 export async function passAsk(site, eventId, reason, { boards = listBoards() } = {}) {
   needSite(site);
   domId(eventId, 'the event id');
   const why = String(reason || '').replace(/\s+/g, ' ').trim();
   if (!why) fail('ask move --next needs "<why this board passes>"; the next board and the hub page show it');
-  if (why.length > PASS_REASON_LIMIT) fail(`--next runs to ${why.length} characters, past ${PASS_REASON_LIMIT}`);
   const events = await readEvents(site);
   const ask = events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   const routed = ask.data?.routed;

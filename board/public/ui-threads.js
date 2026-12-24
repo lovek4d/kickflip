@@ -122,6 +122,9 @@
   // A line's detail as its fold's body, or none, and the line draws unfolded: threadOf gives one only where it says more
   // than the words (hub-lines.mjs asDrawn).
   const faultFold = (m) => (m.detail ? `<pre class="fault-error">${esc(m.detail)}</pre>` : undefined);
+  // [A message between agents shows its summary, and a status line's length is asked for, not enforced](../../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+  // The whole of a message between agents, the fold under the line that says its summary.
+  const messageFold = (text, links) => `<div class="line-message md">${markdown(text, links)}</div>`;
   // A ticket line (hub-lines.mjs ticket-*) stored before refs, its ticket id in its words: that id links to its issue,
   // the rest reads as text. A ticket line with stored refs draws through linkText like any other line.
   const ticketLine = (m, links) => { const at = m.text.indexOf(m.ticket.id); return `${linkText(m.text.slice(0, at), links)}${anyLink(m.ticket.url, m.ticket.id)}${linkText(m.text.slice(at + m.ticket.id.length), links)}`; };
@@ -208,10 +211,10 @@
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault. One that tells of an open wait on the orchestrator carries
     // where that stands (domain.mjs markWaitStarts).
-    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: PICK_UP[m.state]?.(m), rest: faultFold(m) })
+    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: PICK_UP[m.state]?.(m), rest: m.line === 'builder-told' ? messageFold(m.detail, links) : faultFold(m) })
     : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m, links) : m.link ? linked(m.link, refText(m.text, links)) : m.ticket && !m.refs ? ticketLine(m, links) : linkText(m.text, links)), m.ts, { by: byOf(m, links, folded), after: testsOpen(m) ? STOP_TESTS : PICK_UP[m.state]?.(m) })
     // A builder's question and its answer, in the look of the board's "Passed to the builder" line.
-    : isBuilderTalk(m) ? statusLine('request hub tone-orange', statusMark('Implementation requested') + linkText(builderTalkWords(m), links), m.ts, { by: byOf(m, links, folded) })
+    : isBuilderTalk(m) ? statusLine(`request hub tone-orange${m.summary ? ' fault-detail' : ''}`, statusMark('Implementation requested') + linkText(builderTalkWords(m), links), m.ts, { by: byOf(m, links, folded), rest: m.summary && messageFold(m.text, links) })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + linkText(m.text, links), m.ts, { by: byOf(m, links, folded) })
     // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark, and
@@ -280,7 +283,7 @@
   // [An agent's notes show everything it was told](../../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
   // Who sent each thing a run is told, by its from (run-notes.mjs).
   const TOLD_BY = {
-    brief: 'Brief', pause: 'The board: its pause cleared', orchestrator: 'The orchestrator', owner: 'The owner',
+    brief: 'Brief', pause: 'The board: its pause cleared', ask: 'Its question to the orchestrator', orchestrator: 'The orchestrator', owner: 'The owner',
     notes: "The orchestrator added to the task's notes", land: 'The board: its land failed', check: 'The board: its check failed',
   };
   // An entry's heading: who sent it and when, and whether its agent has yet to read it. The brief that opens the notes is

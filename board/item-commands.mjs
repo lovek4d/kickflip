@@ -5,6 +5,7 @@ import { UsageError, intoParts, readInput, refsGiven, refsWith, titleWith } from
 import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
 import { ITEM_SET, NOTES_FILE_FLAGS, refuseNotesFile } from './item-set-command.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 
 const stop = () => import('./stop.mjs');
 const moves = () => import('./lane-moves.mjs');
@@ -189,7 +190,7 @@ export const ITEM_COMMANDS = {
     args: [EVENT],
     flags: {
       to: value("the board's route", { value: '<route>', more: "A New task there has the owner's text, attachments and \"From /<this board>\", which wakes its session; here the task the ask became is dropped, leaving a line in the ask's thread linking to that task. Refuses a route that isn't another board in the hub's manifest." }),
-      next: words("why it doesn't fit this board, 76 characters at most", { value: '<why>', more: "The New task there reads \"Passed on by /<this board>: <why>\". Past the last board it goes back to the hub, where Haiku answers it. Refuses an ask the router didn't file." }),
+      next: words(`why it doesn't fit this board, ${LINE_WORDS}`, { value: '<why>', more: "The New task there reads \"Passed on by /<this board>: <why>\". Past the last board it goes back to the hub, where Haiku answers it. Refuses an ask the router didn't file." }),
     },
     said: (site, [id], f) => (f.next !== undefined ? `task ${id} passed on` : `task ${id} moved to /${f.to}`),
     run: (site, [id], f) => {
@@ -236,7 +237,7 @@ export const ITEM_COMMANDS = {
     says: "Takes a Done task back to In Review, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. To restart its work, use builder resume instead. Refuses a task not in Done, or whose every PR closed unmerged.",
     more: 'The line reads "Moved to In Review: reopened, <why>". builder resume takes a Done task straight to In Progress with a new builder on a new branch.',
     args: [KEY],
-    flags: { text: words('why it reopens, which the line gives', { required: true, to: 'owner' }), ref: REF },
+    flags: { text: words(`why it reopens, which the line gives, ${LINE_WORDS}`, { required: true, to: 'owner' }), ref: REF },
     acts: onCard,
     run: async (site, [key], f, options) => {
       await (await moves()).reopenItem(site, key, plainText(f), options);
@@ -247,7 +248,7 @@ export const ITEM_COMMANDS = {
     says: "Sends an In Progress task with no builder running to In Review, yours to do with no switch, where it waits for the owner's Done; a thread line says why, and its worktree stays for builder resume. Refuses while a build runs, is handed back or waits to land, or the task has a PR.",
     more: "The line reads \"Moved to In Review: sent to review, <why>\". It clears the task's Next and closes the record of a build you stopped. Refuses too while a build is about to resume, or the task has a pushed branch.",
     args: [KEY],
-    flags: { text: words('why it goes to review, which the line gives', { required: true, to: 'owner' }), ref: REF },
+    flags: { text: words(`why it goes to review, which the line gives, ${LINE_WORDS}`, { required: true, to: 'owner' }), ref: REF },
     acts: onCard,
     run: async (site, [key], f) => {
       await (await moves()).sendToReview(site, key, plainText(f));
@@ -258,7 +259,7 @@ export const ITEM_COMMANDS = {
     says: "Flags a stale task you can't restart: it reads red stalled, an Action needed with one push, its run stopped and its worktree kept. A wait for a condition is item set's blocked-until instead, which this refuses.",
     more: 'The task stays in its lane and keeps its slot, waiting on nobody else, its Action needed "stalled: <why>" and its thread "stalled by orchestrator: <why>". Its run stops as builder stop stops it (nothing to stop when it is gone), its record open and stopped; one whose builder never ran goes back to Todo, and isn\'t pulled while stalled. A message on the task clears it. The reasons refused name a wait (waiting for, until, once the host is quiet): --blocked-until waits on nobody and lights no Reply.',
     args: [KEY],
-    flags: { reason: words('why it is stalled', { required: true, value: '"<why>"' }) },
+    flags: { reason: words(`why it is stalled, ${LINE_WORDS}`, { required: true, value: '"<why>"' }) },
     needsSite: true,
     acts: onCard,
     run: async (site, [key], f, { ps, grace }) => (await stop()).stallCard(site, key, f.reason, { ps, grace }),

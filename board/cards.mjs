@@ -510,11 +510,11 @@ export async function readThread(site, key) {
   // The orchestrator's read here hands the owner's words over, as inbox read does: a line written after it answers them.
   // Any other agent's hands nothing over.
   if (actorNow().role === 'orchestrator') await handOver(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
-  return entriesOf(thread).map((m) => `${m.ts} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}: ${m.text}`);
+  return entriesOf(thread).map((m) => `${m.ts} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}: ${m.whole ?? m.text}`);
 }
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
-// The card's thread in order as readThread reads it, {ts, who, via, text} each, handing nothing over: what the hub's
-// Linear mirror copies (tickets/linear-comments.mjs).
+// The card's thread in order (ask-from.mjs entriesOf), handing nothing over: what the hub's Linear mirror copies
+// (tickets/linear-comments.mjs).
 export const threadEntries = async (site, key) => entriesOf(await cardThread(site, key));
 
 // docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md

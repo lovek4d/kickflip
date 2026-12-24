@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { BoardError } from './checks.mjs';
 import { git } from './git.mjs';
 import { alive } from './land-queue.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 import { boardAt, readJSON, samePath, saveJSON } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -127,13 +128,13 @@ export const pastRunsOf = (site, limits = readLimits()) => Object.entries(limits
 // Answers the newest run past its limit named by target, a task's key or a run's id: choice is one of CHOICES. A run
 // still going reads its answer itself (test-watch.mjs) and can be answered again; one that ended is settled here.
 // → the run as it was before the answer
-/** @param {string} site @param {string} target @param {string} choice @param {string} reason */
-export const answerRun = (site, target, choice, reason) => change((limits) => {
+/** @param {string} site @param {string} target @param {string} choice @param {string} reason @param {string} [fix] a stop's, what its builder should fix */
+export const answerRun = (site, target, choice, reason, fix) => change((limits) => {
   const run = pastRunsOf(site, limits).findLast((r) => r.key === target || r.id === target);
   if (!run) fail(`${target} has no tests past their time limit`);
   if (run.answer?.choice === 'stop') fail(`${run.name}'s tests are being stopped already`);
   if (!run.ended) {
-    limits.past[run.id].answer = { choice, reason, at: new Date().toISOString() };
+    limits.past[run.id].answer = { choice, reason, ...(fix ? { fix } : {}), at: new Date().toISOString() };
     return run;
   }
   if (choice === 'stop') fail(`${run.name}'s tests ended already; answer normal or leave`);
@@ -175,8 +176,8 @@ function nextOf(run) {
     !run.ended && run.tail && `output ends: ${run.tail}`,
   ].filter(Boolean).join('. ');
   return `${facts}. Look for a bad pattern in what grew (a timer wait, a server each test starts that they could share) and file a task for one you find. `
-    + `Then answer with test answer ${target} <choice> --text "<why>": normal when it is only slow, so the limit becomes its length plus 25%, `
-    + (run.ended ? 'or leave to keep the limit as it is' : 'leave to let this run go on and keep the limit, or stop to end it. With no answer it is stopped once you have been idle 15 minutes');
+    + `Then answer with test answer ${target} <choice> --text "<why, ${LINE_WORDS}>": normal when it is only slow, so the limit becomes its length plus 25%, `
+    + (run.ended ? 'or leave to keep the limit as it is' : 'leave to let this run go on and keep the limit, or stop to end it, with --fix "<what the builder should fix>". With no answer it is stopped once you have been idle 15 minutes');
 }
 // The board's runs past their limit that nobody answered, as waits on the orchestrator, ahead of every other but the
 // owner's words and the messages from outside the board (wait-order.mjs): such a run holds the host's test turn. items are the built board's.

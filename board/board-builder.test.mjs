@@ -253,6 +253,28 @@ test('builder ask posts to the thread as the builder and wakes the orchestrator,
   assert.equal((await orch('builder', 'verified', 'w/A1')).code, 0);
 });
 
+// [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+test("a builder's question, its answer and its deferral each keep the whole message and its summary, short or long", async () => {
+  const orch = (...args) => board('--site', 'orch', ...args);
+  launched('orch', 'w/A1');
+  assert.equal((await orch('builder', 'start', 'w/A1', '--kind', 'claude', '--model', 'opus')).code, 0);
+  for (const summary of ['Stay orange?', 'y'.repeat(300)]) {
+    const said = async (...args) => {
+      const r = await orch(...args, '--summary', summary);
+      assert.equal(r.code, 0, r.err);
+      const line = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.ask).at(-1);
+      assert.equal(line.summary, summary);
+      return [line.ask, line.text];
+    };
+    const [id, asked] = await said('builder', 'ask', 'w/A1', 'Should Start stay orange while its build waits for a slot?');
+    assert.equal(asked, 'Should Start stay orange while its build waits for a slot?');
+    assert.equal(eventLog(site('orch')).at(-1).data.text, asked, 'the orchestrator is woken with the whole question');
+    assert.deepEqual(await said('builder', 'answer', 'w/A1', id, '--text', 'Go quiet, as a paused one does.'), [id, 'Go quiet, as a paused one does.']);
+    const [next] = await said('builder', 'ask', 'w/A1', 'Fold Done on a new device?');
+    assert.deepEqual(await said('builder', 'defer', 'w/A1', next, '--text', 'Carry on with folded.'), [next, 'Carry on with folded.']);
+  }
+});
+
 // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md
 test("a build's builder start on a board takes up a launch: it refuses with none, and starts on a live launch, a dispatched record, a handed-back build or its own --dispatch", async () => {
   const main = at('waves', 'w', 'agents', 'A1.json');
@@ -630,15 +652,12 @@ test("a status line drops a detail's repeat of its own phase label", async () =>
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Landing: x', 'Landing: rebase', 'Claude Opus landing: y']);
 });
 
-test('builder progress and start --progress refuse a missing or unknown phase and a detail over 80 characters, writing nothing', async () => {
-  const long = 'x'.repeat(81);
+test('builder progress and start --progress refuse a missing or unknown phase, writing nothing, and show a detail whole at any length', async () => {
   for (const [args, err] of [
     [['builder', 'progress', 'w/A1', 'the plan', '--phase', 'waiting', '--site', 'orch'], /^--phase takes reading, building, checking or landing, not "waiting"$/],
     [['builder', 'progress', 'w/A1', 'the suite', '--phase', 'testing', '--site', 'orch'], /^--phase takes reading, building, checking or landing, not "testing"$/],
-    [['builder', 'progress', 'w/A1', long, '--phase', 'checking', '--site', 'orch'], /^builder progress runs to 81 characters, past 80\. Say it shorter\.$/],
     [['builder', 'start', 'w/A1', '--site', 'orch', '--progress', 'the plan'], /^--progress needs --phase reading, building, checking or landing$/],
     [['builder', 'start', 'w/A1', '--site', 'orch', '--phase', 'reading'], /^--phase goes with --progress "<detail>"$/],
-    [['builder', 'start', 'w/A1', '--site', 'orch', '--phase', 'reading', '--progress', long], /^--progress runs to 81 characters, past 80\. Say it shorter\.$/],
   ]) {
     const r = await board(...args);
     assert.equal(r.code, 1, args.join(' '));
@@ -649,7 +668,10 @@ test('builder progress and start --progress refuse a missing or unknown phase an
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
   const bare = await board('builder', 'progress', 'w/A1', 'the plan', '--site', 'orch');
   assert.deepEqual([bare.code, bare.err.trim()], [1, 'builder progress needs --phase reading, building, checking or landing']);
-  assert.equal((await board('builder', 'progress', 'w/A1', 'x'.repeat(80), '--phase', 'landing', '--site', 'orch')).code, 0);
+  for (const detail of ['the plan', 'x'.repeat(300)]) {
+    assert.equal((await board('builder', 'progress', 'w/A1', detail, '--phase', 'landing', '--site', 'orch')).code, 0);
+    assert.equal(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).at(-1).text, `Landing: ${detail}`);
+  }
 });
 
 // What the builder start of the open record w/<id> printed.

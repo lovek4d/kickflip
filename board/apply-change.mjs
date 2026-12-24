@@ -11,7 +11,6 @@ import { readJSON } from './files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { addPRs, dropPR } from './card-pr.mjs';
 import { landAsWritten } from './land-state.mjs';
-import { checkStepLine } from './owner-step.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
 import { changeDeps } from './blockers.mjs';
@@ -201,7 +200,6 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
     if (open.length) fail(`${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')}; it is ready once the owner has answered ${open.length === 1 ? 'it' : 'them'}`);
     checkSizeAndNotes(key, item);
-    if (item.owner_step && item.phase !== 'ready') checkStepLine(item.owner_step);
     // A title builder start would refuse is caught here, not at the pull.
     const untitled = startTitleFault(key, item);
     if (untitled) fail(untitled);

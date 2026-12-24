@@ -10,6 +10,9 @@ export class BoardError extends Error {
   /** @type {string | undefined} */
   whole;
 
+  /** @type {import('./stored.d.ts').LandHit | undefined} */
+  hit;
+
   constructor(message, brief) {
     super(message);
     this.brief = brief;
@@ -20,8 +23,9 @@ export const fail = (msg, brief) => { throw new BoardError(msg, brief); };
 // made to have one, and the card waits for the owner's Done (finish.mjs waitUnlanded).
 export const nothingToLand = (msg) => { throw Object.assign(new BoardError(msg), { nothingToLand: true }); };
 // A land refused over what its builder can fix, kind saying which: 'conflicts', the rebase onto its base conflicts, or
-// 'tests', its tests fail. A tapped Merge hands it to a lander (finish.mjs landHeld).
-/** @param {'conflicts' | 'tests'} kind @param {string} msg @param {object} [fields] @returns {never} */
+// 'tests', its tests fail. A tapped Merge hands it to a lander (finish.mjs landHeld). hit, among the fields, is what it
+// hit, which the line of the build it resumes names.
+/** @param {'conflicts' | 'tests'} kind @param {string} msg @param {{hit: import('./stored.d.ts').LandHit, [field: string]: unknown}} fields @returns {never} */
 export const landRefusal = (kind, msg, fields) => { throw Object.assign(new BoardError(msg), { refusal: kind, ...fields }); };
 
 export const needSite = (site) => site || fail('this command needs --site <route>');

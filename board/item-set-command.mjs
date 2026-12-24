@@ -3,6 +3,7 @@
 import { UsageError, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board names a card's notes file, so neither item
 // set nor item add takes one.
@@ -28,7 +29,7 @@ const FLAGS = {
     said: () => 'done',
     more: "The text is its closing line, then come a line naming the Close switch and a record on the task (audit <key>). Only the orchestrator, while the Close switch is on (Board settings' Overrides, else Hub settings' Autonomous). Refused on a task already Done, one the owner reopened, one with an open question, one waiting on the owner's step or a release, and while an agent runs on it.",
   }),
-  text: words("with done, its closing line; with phase ready on a re-check, what you re-checked; with from-ask, the item's first line", { to: 'owner' }),
+  text: words(`with done, its closing line; with phase ready on a re-check, what you re-checked, ${LINE_WORDS}; with from-ask, the item's first line`, { to: 'owner' }),
   ref: REF,
   next: words('its Next, a few words starting with a verb; "" clears it. On a landed task, what is left: it waits In Review on it', {
     said: (f) => (f.next.trim() ? 'next line set' : 'next line cleared'),
@@ -100,7 +101,7 @@ const FLAGS = {
   model: value('opus or sonnet; "" clears it', { value: 'opus|sonnet', said: (f) => `model ${f.model}`, more: 'It wins over --size.' }),
   ticket: value("links a ticket in the board's source", { value: '<id>', said: (f) => `ticket ${f.ticket}`, more: "The key stays. A ticket is one open task's, so one another open task holds is refused." }),
   'new-ticket': on('make a ticket from its title and notes', { said: () => 'ticket made', more: 'On a task sharing its ticket it gives it one of its own, part of the shared one.' }),
-  'owner-step': value('a step only the owner can do once it lands; "" takes it off', {
+  'owner-step': value(`a step only the owner can do once it lands, ${LINE_WORDS}; "" takes it off`, {
     value: '"<step>"', said: (f) => `owner step ${f['owner-step'].trim()}`,
     more: 'The task then waits on it in In Review; a task going ready says so in its thread. "" takes its check off too, and closes a landed task it held.',
   }),

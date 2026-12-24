@@ -5,10 +5,13 @@
 // Orchestrator; neither line is unread, pushed or answers the owner, so the card stays quiet. A deferral is also a
 // "Question: …" call on the asking agent's record, so the build hands back and the review puts it to
 // the owner as a question naming the ask ("ask": "ask<n>") before `builder verified`.
+// [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+// Each line's text is the whole message, and summary, when its writer gave one, what the thread shows of it. The asking
+// agent's notes keep both messages whole, each as it is sent.
 import { appendEvent } from '../hub/boards.mjs';
 import { modelName } from './agent-names.mjs';
 import { appendThreadLine, readThreadLog, threadFile } from './cards.mjs';
-import { fail, needSite, text } from './checks.mjs';
+import { fail, needSite, optional, text } from './checks.mjs';
 import { BUILDER_ASK } from './domain.mjs';
 import { addCall } from './judgment-calls.mjs';
 import { CALL } from './land-records.mjs';
@@ -17,40 +20,48 @@ import { tell } from './run-notes.mjs';
 import { builderFile, builderReply, readRecord } from './runs.mjs';
 import { boardTarget } from './settings.mjs';
 
-// → [{id, agent, text, at, answer: {text, at} | null, deferred}], oldest first.
+const summaryOf = (v) => optional(v, (s) => text(s, '--summary'));
+
+// → [{id, agent, text, summary?, at, answer: {text, at} | null, deferred}], oldest first.
 export async function builderAsks(site, key) {
   const thread = await readThreadLog(threadFile(site, key));
   const replies = new Map(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => [m.ask, m]));
   return thread.filter((m) => m.kind === BUILDER_ASK.ask).map((m) => {
     const reply = replies.get(m.ask);
-    return { id: m.ask, agent: m.agent || 'main', text: m.text, at: m.ts, answer: reply ? { text: reply.text, at: reply.ts } : null, deferred: Boolean(reply?.deferred) };
+    return { id: m.ask, agent: m.agent || 'main', text: m.text, summary: m.summary, at: m.ts, answer: reply ? { text: reply.text, at: reply.ts } : null, deferred: Boolean(reply?.deferred) };
   });
 }
 
-export async function askOrchestrator(site, key, question, { agent = 'main' }) {
+/** @param {any} site @param {string} key @param {string} question @param {{agent?: string, summary?: string}} f */
+export async function askOrchestrator(site, key, question, { agent = 'main', summary: given }) {
   needSite(site);
   const words = text(question, 'builder ask');
   if (/\n/.test(words)) fail('builder ask takes one line; ask each question on its own');
-  const record = await readRecord(await builderFile(site, key, undefined, agent));
+  const summary = summaryOf(given);
+  const file = await builderFile(site, key, undefined, agent);
+  const record = await readRecord(file);
   if (!record?.started || record.done) fail(`builder ask needs an open builder record on ${key}; run builder start first`);
   const id = `ask${(await builderAsks(site, key)).length + 1}`;
   const at = new Date().toISOString();
-  await appendThreadLine(site, key, { ts: at, who: `${modelName(/** @type {any} */ (record)) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
+  await appendThreadLine(site, key, { ts: at, who: `${modelName(/** @type {any} */ (record)) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, ...(summary ? { summary } : {}), text: words });
+  await editRecord(file, (current) => tell(site, key, current, { from: 'ask', text: words, at, read: at }));
   await appendEvent(boardTarget(site), 'builder-ask', { key, ask: id, agent, text: words, at });
   return { id, lines: await builderReply(site, key, { agent }) };
 }
 
 // The session's reply to a builder's ask: an answer, or with deferred its deferral to the owner.
-export async function answerBuilder(site, key, id, reply, { deferred = false } = {}) {
+/** @param {any} site @param {string} key @param {string} id @param {string} reply @param {{deferred?: boolean, summary?: string}} [f] */
+export async function answerBuilder(site, key, id, reply, { deferred = false, summary: given } = {}) {
   needSite(site);
   const said = text(reply, '--text');
+  const summary = summaryOf(given);
   const ask = (await builderAsks(site, key)).find((a) => a.id === id) || fail(`no ask "${id}" on ${key}; builder asks ${key} lists them`);
   if (ask.answer) fail(`${id} on ${key} is already ${ask.deferred ? 'deferred' : 'answered'}`);
   const now = new Date().toISOString();
-  await appendThreadLine(site, key, { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
+  await appendThreadLine(site, key, { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), ...(summary ? { summary } : {}), text: said });
   const file = await builderFile(site, key, undefined, ask.agent);
   // builder asks prints it, so it is never news.
-  await editRecord(file, (record) => (record.started ? tell(site, key, record, { from: 'orchestrator', text: `Your question: ${ask.text}\n\n${deferred ? 'Deferred to the owner: ' : ''}${said}`, at: now, read: now }) : null));
+  await editRecord(file, (record) => (record.started ? tell(site, key, record, { from: 'orchestrator', text: `Your question: ${ask.summary ?? ask.text}\n\n${deferred ? 'Deferred to the owner: ' : ''}${said}`, at: now, read: now }) : null));
   if (deferred) {
     if (await readRecord(file)) await addCall(file, { at: now, kind: CALL.question, text: `Question: ${ask.text} (deferred to the owner)` });
   }

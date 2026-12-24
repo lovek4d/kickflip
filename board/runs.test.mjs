@@ -491,7 +491,7 @@ test('a builder resume whose last run still lives keeps its mark, news and hand-
   const { done, handed_back, rerun, session } = b.record();
   assert.deepEqual([done, handed_back, rerun, waitingNews(b.site, b.record()), session.pid], [undefined, undefined, undefined, [], b.launched[1].pid]);
   assert.equal(b.item().next, undefined);
-  assert.deepEqual(b.resumedLines(), ['Resumed: Make it a button']);
+  assert.deepEqual(b.resumedLines(), ['Resumed: sent back by the orchestrator']);
   assert.equal(readJSON(path.join(b.data, 'headless-builders.json'))['t/R1'].pid, b.launched[1].pid);
 });
 
@@ -515,7 +515,7 @@ test('a builder resume whose spawn throws puts its mark, news and hand-back back
   t.mock.timers.tick(60_000);
   await b.tick();
   assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
-  assert.deepEqual(b.resumedLines(), ['Resumed: Make it a button']);
+  assert.deepEqual(b.resumedLines(), ['Resumed: sent back by the orchestrator']);
 });
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
@@ -527,7 +527,7 @@ async function failedLand(t) {
   await handBackCalls(b.site, 't/R1', {});
   await verifyCalls(b.site, 't/R1', {});
   await b.gone(b.pid);
-  assert.equal(await runs.landFailed(b.site, 't/R1', `${LAND_FAILED}\na holds\n  /wt/board/a.test.mjs:3:1`), true);
+  assert.equal(await runs.landFailed(b.site, 't/R1', `${LAND_FAILED}\na holds\n  /wt/board/a.test.mjs:3:1`, { tests: ['a holds'] }), true);
   return b;
 }
 
@@ -543,7 +543,7 @@ test("a failed land resumes its builder with the failure, not a lander, and the 
   assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'resumed');
   const { done, handed_back, rerun, verified } = b.record();
   assert.deepEqual([done, handed_back, rerun, waitingNews(b.site, b.record()), typeof verified.at], [undefined, undefined, undefined, [], 'string']);
-  assert.deepEqual(b.resumedLines(), [`Resumed: Its land failed: ${LAND_FAILED}`]);
+  assert.deepEqual(b.resumedLines(), ['Resumed: its land failed on 1 test: a holds']);
 });
 
 test("the orchestrator's builder resume after a failed land joins its words to the builder's resume, in the same tick", async (t) => {

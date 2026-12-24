@@ -4,7 +4,7 @@
 // agent follows, built from the card: its notes file, the hub's and board's rules, and the board's commands, named as
 // the agent runs them (brief-commands.mjs): its tools, or with tools false the shell's.
 import { fileURLToPath } from 'node:url';
-import { BRIEF_LINE_LIMIT } from './hub-lines.mjs';
+import { LINE_LENGTH, LINE_WORDS } from './line-length.mjs';
 import { guideWords } from './pr-guide.mjs';
 import { standardWords } from './commit-message.mjs';
 import { READER } from './agent-kinds.mjs';
@@ -16,7 +16,7 @@ import { DESIGN_RULES } from './design-rules.mjs';
 // What the summary a build's done owes says (hand-back-calls.mjs recordSummary).
 export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 // A progress line's text, as each brief asks for it.
-const PLAIN = '<plain, 80 characters or fewer>';
+const PLAIN = `<plain, ${LINE_WORDS}>`;
 // docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md: said in each brief
 // whose run has the worktree's allow rules and guard.
 const EDITS = 'Change files only with the Edit and Write tools (apply_patch in Codex), which your worktree allows: never with python, node, sd, cat, tee, cp or mv in the shell, and stage no script in /tmp; to move code between files, Read it, then Write or Edit each. The shell guard refuses such a write. On that refusal, or an auto mode denial, redo the step with Edit or Write. Record a call only when no allowed route exists, and say which step.';
@@ -104,7 +104,7 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     '   - building: the tests, the code, the ADR and docs, their commit, then the runs of the tests you write or change.',
     "   - checking: your own review of the diff before you hand back; the Orchestrator's review of your calls continues on the same bar.",
     '   - landing: set by the finish step itself; you never report it.',
-    `3. Decide, record the call (step 4) and carry on: the orchestrator reviews your calls after the build. Ask it only when you are blocked, meaning every way forward would likely be thrown away: the spec contradicts itself or the code, a rule needs the owner's go before code is written, or the answer is a fact only the orchestrator has. Then run ${c.call('builder ask', { key, text: '<question>' })}, do any work the answer can't change, and wait with ${c.call('builder asks', { key, wait: true })}, which returns within 10 minutes, so run it again while it says still waiting. If no answer comes in 30 minutes, record the question with ${c.call('builder call', { key, text: '<question>', kind: 'question' })} and hand back.`,
+    `3. Decide, record the call (step 4) and carry on: the orchestrator reviews your calls after the build. Ask it only when you are blocked, meaning every way forward would likely be thrown away: the spec contradicts itself or the code, a rule needs the owner's go before code is written, or the answer is a fact only the orchestrator has. Then run ${c.call('builder ask', { key, text: '<question>', summary: `<it in ${LINE_WORDS}>` })}, do any work the answer can't change, and wait with ${c.call('builder asks', { key, wait: true })}, which returns within 10 minutes, so run it again while it says still waiting. If no answer comes in 30 minutes, record the question with ${c.call('builder call', { key, text: '<question>', kind: 'question' })} and hand back.`,
     `4. Record each judgment call the notes leave open with ${c.call('builder call', { key, text: '<call>' })} instead of guessing silently or asking. A problem you find outside your task is a call "Found: <what>" for the orchestrator to file at review; ask about it at once only when it stalls other tasks' builds or lands. A bug you fix that comes from a broader design problem (how the code reached the broken state, and what else can reach it the same way) is fixed anyway, and is a call "Design: <the problem>, <your recommendation>" for the orchestrator to put to the owner on the task.`,
     ...helperSteps(c, key),
     '',
@@ -255,7 +255,7 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
     ...(grill && text ? [`   The owner asked for this grill, writing: "${text}"`] : []),
     ...(grill && files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     ...(!grill && asks.length ? ["   The owner's requests, one round each:", ...asks.map(requestLine)] : []),
-    `5. Record what you learned in the task's notes, naming each answered question's id: write it in ${DRAFT}, then run ${c.call('item notes', { key, heading: `${grill ? 'Grill' : 'Prototype'} (<MM/DD>)`, file: '<draft.md>' })}, which appends it as a section. The notes file is read-only; never write into it. Notes hold what you found and decided, never quotes of the owner's words: they stay in the thread. Anything you leave open becomes a question with ${add}, never only a line in the notes, so the task can't go ready past it. A question's text is one line of at most ${BRIEF_LINE_LIMIT} characters (${add} refuses a longer one); put the detail in its context and the options' details, which take markdown.`,
+    `5. Record what you learned in the task's notes, naming each answered question's id: write it in ${DRAFT}, then run ${c.call('item notes', { key, heading: `${grill ? 'Grill' : 'Prototype'} (<MM/DD>)`, file: '<draft.md>' })}, which appends it as a section. The notes file is read-only; never write into it. Notes hold what you found and decided, never quotes of the owner's words: they stay in the thread. Anything you leave open becomes a question with ${add}, never only a line in the notes, so the task can't go ready past it. A question's text is one line of at most ${LINE_LENGTH} characters (${add} refuses a longer one); put the detail in its context and the options' details, which take markdown.`,
     ...(grill && !own ? [
       `6. Where the owner asked for prototypes, or a rule here wants a UI prototype first, end the task ${c.call('item set', { key, phase: 'prototyping' })} instead and skip the Start ask. Otherwise ${prototype === 'yes' ? 'the board' : "the owner's Start tap"} is what moves the task on: never set it ready yourself, and never leave a Next that asks the owner to mark it ready.`,
     ] : []),

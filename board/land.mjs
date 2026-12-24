@@ -84,7 +84,7 @@ function landUpstreamMerge(dir, repo, onto, branch, { base, commit }) {
   const merged = git(repo, 'merge-tree', '--write-tree', '--name-only', '--no-messages', onto, branch);
   if (!merged.ok) {
     const [, ...conflicted] = merged.out.split('\n').filter(Boolean);
-    fail(`merging ${branch} with ${base} conflicts in ${conflicted.join(', ') || merged.err}; resolve it in ${dir} and land again`);
+    throw Object.assign(new BoardError(`merging ${branch} with ${base} conflicts in ${conflicted.join(', ') || merged.err}; resolve it in ${dir} and land again`), conflicted.length ? { hit: { base, files: conflicted } } : {});
   }
   const made = git(dir, 'commit-tree', merged.out.split('\n')[0], '-p', baseCommit, '-p', tagged, '-m', message);
   if (!made.ok) fail(`making ${branch}'s merge commit failed: ${made.err}`);
@@ -102,7 +102,7 @@ export function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, a
     const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
     git(dir, 'rebase', '--abort');
     if (!conflicted.length) fail(`rebasing ${branch} onto ${base} failed: ${rebased.err}`);
-    landRefusal('conflicts', `rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and ${again}`);
+    landRefusal('conflicts', `rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and ${again}`, { hit: { base, files: conflicted } });
   }
   resetCeilings(dir, onto);
   say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);

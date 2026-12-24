@@ -16,7 +16,9 @@ import { resumes } from '../shared/run-log.mjs';
 // Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
 export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean(sessionIdOf(record.session));
 
-// Gives the card's build, agent's record at file, news {from, text}. One that isn't running is marked rerun {at, from, text, pr?}
+// Gives the card's build, agent's record at file, news {from, text, summary?, hit?}: summary the orchestrator's of its
+// words, hit what a failed land or check hit (checks.mjs landRefusal), which the resume's line says (hub-lines.mjs
+// resumedWhy). One that isn't running is marked rerun {at, from, text, summary?, hit?, pr?}
 // for the board server to resume (takeRerun), unless a mark already waits, whose resume the news joins; pr is the open
 // PR an In Review task's build resumes on (resume.mjs reworkInReview). A land the card has is then being fixed. A live
 // run (liveRun) reads the news itself and is never marked. A failed land's or check's news is its whole refusal, of which
@@ -26,7 +28,7 @@ export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean
 export async function markRerun(site, key, { agent, file }, news, pr) {
   const failed = { land: 'Its land failed: ', check: 'Its check failed: ' }[news.from];
   const why = failed ? news.text.split('\n')[0] : news.text;
-  const mark = { at: new Date().toISOString(), from: news.from, text: `${failed ?? ''}${why}`, ...(pr ? { pr } : {}) };
+  const mark = { at: new Date().toISOString(), from: news.from, text: `${failed ?? ''}${why}`, ...(news.summary ? { summary: news.summary } : {}), ...(news.hit ? { hit: news.hit } : {}), ...(pr ? { pr } : {}) };
   const before = await readRecord(file);
   if (!liveRun(site, key, agent, before)) await settleLand(site, key, why, { file, record: { ...before, rerun: before.rerun ?? mark } });
   // Whether the run is live is decided in the edit that writes, so one launched meanwhile is never marked.
@@ -47,23 +49,25 @@ export async function markRerun(site, key, { agent, file }, news, pr) {
 // whole refusal, its failing tests named: the build's own builder resumes with it (markRerun), joining any words the
 // orchestrator queued, and keeps its verification, so its builder done makes it ready again; its land reads fixing meanwhile, so no lander takes
 // it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
-// (no Claude session it launched) is left to the land pass. → whether its builder resumes
-export async function landFailed(site, key, why) {
+// (no Claude session it launched) is left to the land pass. hit is the refusal's. → whether its builder resumes
+/** @param {any} site @param {string} key @param {string} why @param {import('./stored.d.ts').LandHit} [hit] */
+export async function landFailed(site, key, why, hit) {
   if (blockWordsOf(await shownCard(site, key))) return false;
   const build = await newsBuild(site, key);
   if (!build?.record.done || !resumable(build.record)) return false;
-  await markRerun(site, key, build, { from: 'land', text: why });
+  await markRerun(site, key, build, { from: 'land', text: why, hit });
   return true;
 }
 
 // [A builder hands off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md)
 // The check of the card's handed-off build failed (build-check.mjs checkBuild), why the whole refusal: its builder
 // resumes with it. On a blocked card the mark waits for the block to end, as every resume does. → whether it resumes:
-// not when the board didn't launch it
-export async function checkFailed(site, key, why) {
+// not when the board didn't launch it. hit is the refusal's.
+/** @param {any} site @param {string} key @param {string} why @param {import('./stored.d.ts').LandHit} [hit] */
+export async function checkFailed(site, key, why, hit) {
   const build = await newsBuild(site, key);
   if (!build || !resumable(build.record)) return false;
-  await markRerun(site, key, build, { from: 'check', text: why });
+  await markRerun(site, key, build, { from: 'check', text: why, hit });
   return true;
 }
 
@@ -99,7 +103,7 @@ const resumedRun = (session, resume) => (session ? resume : {});
 // (taken), until the resume is up, so one cut off partway is taken again by a later pass. → {news: the unread news's
 // lines for the resume's brief, undo(): puts the hand-back back, without the mark on a build stopped or closed since
 // (start-turn.mjs), resumed(session): once the resume is up, takes the mark off, the news read, clears the card's Next
-// and writes "Resumed: <text>", on the run when its own session carried on}, or null when no build is marked
+// and writes "Resumed: <why>", on the run when its own session carried on}, or null when no build is marked
 export async function takeRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return null;
@@ -135,7 +139,7 @@ export async function takeRerun(site, key) {
       });
       await markTold(site, record, news.map((e) => e.id));
       await clearNext(site, key);
-      await appendStatus(site, key, 'builder-rerun', { text: rerun.text }, resumedRun(session, resume));
+      await appendStatus(site, key, 'builder-rerun', { from: rerun.from, hit: rerun.hit, text: rerun.text }, resumedRun(session, resume));
     },
   };
 }

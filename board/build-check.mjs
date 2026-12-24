@@ -28,7 +28,7 @@ export async function checkBuild(site, key, { check: handOff }) {
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
     if (!await check.stands(tip())) return dropped;
-    if (await checkFailed(site, key, e.message)) throw new BoardError(`${e.message}\nThe board resumes its builder with that.`);
+    if (await checkFailed(site, key, e.message, e.hit)) throw new BoardError(`${e.message}\nThe board resumes its builder with that.`);
     const reason = e.message.split('\n')[0];
     await landTo(site, key, 'failed', { reason, check: handOff });
     await appendStatus(site, key, 'check-failed', { why: e.message });

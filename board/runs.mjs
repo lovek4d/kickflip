@@ -79,7 +79,7 @@ import { storedPRs } from '../shared/card-prs.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
-import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
+import { ranFor } from './hub-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
@@ -748,9 +748,9 @@ export async function builderFile(site, key, dir, agent = 'main') {
 export const readRecord = (file) => readJSON(file, null);
 const isoTime = (v, name) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : fail(`${name} takes an ISO time such as 2026-10-23T16:30:00-07:00`));
 
-// A progress line is a phase and a detail of at most DETAIL_CAP characters (hub-lines.mjs); a longer one is refused by
-// lineFault, never cut (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md). The phases
-// are In Progress's (domain.mjs PHASES).
+// A progress line is a phase and a detail, whole at any length
+// (docs/adr/2026-11-03-0128-a-builder-status-line-is-a-phase-and-a-short-detail.md). The phases are In Progress's
+// (domain.mjs PHASES).
 const BUILD_PHASES = PHASES.progress;
 const PHASE_LIST = 'reading, building, checking or landing';
 // A planner's line takes no phase: it reads its kind's word, and a --phase passed for one is dropped
@@ -758,10 +758,7 @@ const PHASE_LIST = 'reading, building, checking or landing';
 function progressLine(site, phase, detail, name) {
   if (!site) fail(`${name} needs --site, since the line goes to the item's thread`);
   if (phase !== undefined && !BUILD_PHASES.includes(phase)) fail(`--phase takes ${PHASE_LIST}, not "${phase}"`);
-  const words = text(detail, name);
-  const long = lineFault(words, DETAIL_CAP);
-  if (long) fail(`${name} ${long}. Say it shorter.`);
-  return { phase, detail: words };
+  return { phase, detail: text(detail, name) };
 }
 const forAgent = (line, planner, name) => {
   if (planner) return { detail: line.detail };

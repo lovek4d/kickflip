@@ -6,25 +6,16 @@
 //
 // [A status line shows its full text](../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)
 // A line the board writes says its inputs whole, at any length, line breaks kept, but a fault's error, whose first line
-// it says over the whole (failed). Words an author writes (item set
-// --phase ready --text, builder progress, a question's text) are held to BRIEF_LINE_LIMIT by lineFault, which refuses
-// longer ones and never cuts them, and a message to MESSAGE_LIMIT. Each kind's longest names the most its bounded inputs
-// can hold (a planner kind, a card's ref); any other input, such as an error or a path, is unbounded.
+// it says over the whole (failed). An agent is asked to keep its words for a line to line-length.mjs's length, and a
+// message is held to MESSAGE_LIMIT. Each kind's longest names the most its bounded inputs can hold (a planner kind, a
+// card's ref); any other input, such as an error or a path, is unbounded.
 // hub-lines.test.mjs runs every kind at those lengths.
 import os from 'node:os';
+import path from 'node:path';
 import { firstLine } from '../shared/failure.mjs';
 import { fillRefs, isRef } from '../shared/refs.mjs';
 
-export const BRIEF_LINE_LIMIT = 100;
 export const MESSAGE_LIMIT = 2000;
-// The most a progress line's detail runs to: the room a status line leaves once its head ("Codex checking: ") takes
-// its part.
-export const DETAIL_CAP = BRIEF_LINE_LIMIT - 20;
-
-// The one length rule of the words an author writes for a status line: → why words run past room, the part of
-// BRIEF_LINE_LIMIT a line's fixed lead leaves them ("Marked as ready · <text>"), naming their length and the room, or
-// null when they fit.
-export const lineFault = (words, room = BRIEF_LINE_LIMIT) => (words.length > room ? `runs to ${words.length} characters, past ${room}` : null);
 
 // prefix, free and suffix as one line, free's paths read from ~ in place of the home folder.
 const say = (prefix, free, suffix = '') => prefix + String(free ?? '').split(os.homedir()).join('~').trim() + suffix;
@@ -42,6 +33,14 @@ const failed = (head, input = 'error') => ({
   more: (inputs) => !reasonIn(inputs[input]).includes(unpunctuated(inputs.whole ?? inputs[input])),
   text: (inputs) => say(typeof head === 'string' ? head : head(inputs), reasonIn(inputs[input])),
 });
+
+// Why a build resumed, from its rerun mark (build-resume.mjs markRerun): from, who or what sent it back; hit, what its
+// land or check hit, by the refusal's own fields (checks.mjs landRefusal), files by name alone as its notes hold their
+// paths; text, the mark's words, for a refusal that keeps none.
+const resumedWhy = ({ from, hit, text }) => (from === 'orchestrator' ? 'sent back by the orchestrator'
+  : hit?.files ? `its ${from} conflicts with ${hit.base} in ${hit.files.map((f) => path.basename(f)).join(', ')}`
+    : hit?.tests ? `its ${from} failed on ${hit.tests.length} test${hit.tests.length === 1 ? '' : 's'}: ${hit.tests.join('; ')}`
+      : hit?.error ? `its ${from} failed: ${hit.error}` : text);
 
 // A denied call, whole: a Bash command as written, a board MCP tool as its command's words, its task and its flags, or
 // any other tool with its input.
@@ -300,9 +299,10 @@ export const HUB_LINES = {
   // a request GitHub refused (hub/review-requests.mjs).
   'review-request-refused': { mark: FAULT, fault: true, wait: null, ...failed(({ who, pr }) => `Couldn't ask ${who} to review PR ${pr}: `), longest: { pr: PR } },
   // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md: the orchestrator's
-  // builder resume, to a running builder (told) or a handed-back one the board resumed (rerun).
-  'builder-told': { tone: 'orange', mark: BUILD, ...led('Passed to the builder: ', 'text') },
-  'builder-rerun': { tone: 'orange', mark: BUILD, ...led('Resumed: ', 'text') },
+  // builder resume, to a running builder (told), its summary over the whole message, or a handed-back one the board
+  // resumed (rerun).
+  'builder-told': { tone: 'orange', mark: BUILD, ...led('Passed to the builder: ', 'text'), more: ({ summary }) => Boolean(summary), text: ({ text, summary }) => say('Passed to the builder: ', summary ?? text) },
+  'builder-rerun': { tone: 'orange', mark: BUILD, ...led('Resumed: ', 'text'), text: (inputs) => say('Resumed: ', resumedWhy(inputs)) },
   // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md: cap, in thousands of tokens.
   'fresh-builder': { tone: 'orange', mark: BUILD, text: ({ cap }) => `Fresh builder: its session was over ${cap}k`, longest: { cap: 1000 } },
   // Faults.

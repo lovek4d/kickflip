@@ -134,11 +134,12 @@ test('a land rebased onto a main that moved keeps a message line starting with "
   assert.equal(git(repo, 'rev-parse', 'main~1'), moved);
 });
 
-test('a land refuses a rebase that conflicts, naming the files, with the rebase undone', async (t) => {
-  const { repo, refuses } = built(t);
+test('a land refuses a rebase that conflicts, naming the files, and keeping them on the refusal, with the rebase undone', async (t) => {
+  const { repo, refuses, land } = built(t);
   commit(worktree(), 'shared/notes.md', 'branch\n', 'feat: work');
   commit(repo, 'shared/notes.md', 'main\n');
   await refuses(`rebasing A1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again`);
+  await assert.rejects(land(), { refusal: 'conflicts', hit: { base: 'main', files: ['shared/notes.md'] } });
   assert.equal(git(worktree(), 'status', '--porcelain'), '');
   assert.equal(fs.readFileSync(path.join(worktree(), 'shared', 'notes.md'), 'utf8'), 'branch\n');
 });

@@ -35,14 +35,14 @@ test("a Start ask's intake wait asks for the same checks a staged task gets befo
 test("a builder's ask names the answer and defer commands with its id, and never the owner", () => {
   const ask = { ts: at(5), who: 'Claude Opus builder', kind: 'builder-ask', ask: 'ask1', agent: 'main', text: 'Which file?' };
   const next = wait('ask', { items: [card({ lane: 'progress' })], agents: { A1: { main: { kind: 'claude', started: at(1) } } }, threads: { 'w/A1': [ask] } });
-  assert.match(next, /^Answer the builder's ask: Which file\?: builder answer w\/A1 ask1 --text "<answer>" from the task's notes, thread and the owner's words, or builder defer w\/A1 ask1 --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build$/);
+  assert.match(next, /^Answer the builder's ask: Which file\?: builder answer w\/A1 ask1 --text "<answer>" --summary "<100 characters or fewer>" from the task's notes, thread and the owner's words, or builder defer w\/A1 ask1 --text "<what to carry on with>" --summary "<100 characters or fewer>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build$/);
 });
 
 test("a hand-back's calls wait says how to check, send back and verify them", () => {
   const handed = { A1: { main: { kind: 'claude', started: at(1), done: at(5), handed_back: at(5), calls: [{ at: at(3), text: 'x' }] } } };
   const next = wait('calls', { items: [card({ lane: 'progress', next: "Verify the builder's judgment calls" })], agents: handed });
   assert.match(next, /^Verify the builder's judgment calls: read each with builder calls w\/A1 against the task's notes, the owner's words and the other tasks;/);
-  assert.match(next, /builder resume w\/A1 --text "<what to change>"/);
+  assert.match(next, /builder resume w\/A1 --text "<what to change>" --summary "<100 characters or fewer>"/);
   assert.match(next, /to the owner as a question on the task/);
   assert.match(next, /then builder verified w\/A1 --note "<what you checked>"; never redo it yourself or with an Agent$/);
 });
@@ -75,7 +75,7 @@ test("a routed ask's intake wait says to pass it on down the Router's ranking wh
     events: [{ id: 'a1', ts: at(1), kind: 'ask', data: { text: 'Fix the basket', routed }, reply: null }],
     items: [card({ id: 'T-1', title: 'Fix the basket', from_ask: 'a1' })],
   });
-  assert.match(next, /^The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move a1 --next "<why, 76 characters at most>"\. Triage/);
+  assert.match(next, /^The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move a1 --next "<why, 100 characters or fewer>"\. Triage/);
   const plain = wait('intake', { events: [{ id: 'a1', ts: at(1), kind: 'ask', data: { text: 'Fix the basket' }, reply: null }], items: [card({ id: 'T-1', title: 'Fix the basket', from_ask: 'a1' })] });
   assert.doesNotMatch(plain, /ask move/);
 });
@@ -90,7 +90,7 @@ test("a posted report's run wait says a task whose work is the read ends on its 
 test("the owner's word on a building task says its builder never sees it until relayed with --quote", () => {
   const said = { id: 'm5', ts: at(5), kind: 'item-message', data: { key: 'w/A1', text: 'Use red' }, reply: null };
   const next = wait('reply', { items: [card({ lane: 'progress' })], agents: { A1: { main: { kind: 'claude', started: at(1) } } }, events: [said] });
-  assert.match(next, /Its builder never sees the owner's words: relay what belongs in the build with builder resume w\/A1 --quote <its event id>, or answer it$/);
+  assert.match(next, /Its builder never sees the owner's words: relay what belongs in the build with builder resume w\/A1 --quote <its event id> --summary "<100 characters or fewer>", or answer it$/);
 });
 
 test("a hand-back's calls wait says to file a Found call, retry a rebase run once, and record an owner step", () => {

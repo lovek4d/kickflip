@@ -2,6 +2,7 @@
 // one runs.
 import { UsageError } from './command-flags.mjs';
 import { KEY, on, oneOf, path, value, words } from './command-record.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 
 const prComments = async (name, ...args) => (await import('./pr-comments.mjs'))[name](...args);
 
@@ -74,7 +75,7 @@ export const PR_COMMANDS = {
     says: 'Clears a waiting PR comment handled with no words back (a question for the owner, or nothing; a pushed fix is pr fixed), with a thread line saying what was done.',
     more: "A review's inline comment goes by its own id; the review's id clears it whole.",
     args: [KEY, COMMENT],
-    flags: { why: value('what you did, or why it needs nothing', { required: true, value: '<text>' }) },
+    flags: { why: value(`what you did, or why it needs nothing, ${LINE_WORDS}`, { required: true, value: '<text>' }) },
     run: (site, [key, id], f) => {
       if (f.why === undefined) throw new UsageError('pr skip needs --why "<why the comment needs no answer>"');
       return prComments('skipPRComment', site, key, id, f.why);

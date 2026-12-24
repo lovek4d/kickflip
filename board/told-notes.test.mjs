@@ -152,12 +152,18 @@ test("a stop on a resume the server stopped partway ends it: nothing resumes unt
   assert.match((await laterPasses(t))[0], /Make it blue[^]*Carry on/);
 });
 
-test('an answer to an ask shows in the notes of the agent that asked, and is not given again', async (t) => {
+// [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+test('a question is in the notes of its agent, whole, as it is asked, and its answer after it; neither is given to the agent as news', async (t) => {
   boardOf(t, ran);
-  const { id } = await store.askOrchestrator(orch(), KEY, 'Sheet or page?', {});
-  await store.answerBuilder(orch(), KEY, id, 'A sheet');
-  assert.deepEqual(await told(), [['orchestrator', 'Your question: Sheet or page?\n\nA sheet']]);
+  const { id, lines } = await store.askOrchestrator(orch(), KEY, 'Does the sheet open over the page, or in its place?', { summary: 'Sheet or page?' });
+  assert.deepEqual(await told(), [['ask', 'Does the sheet open over the page, or in its place?']]);
+  assert.doesNotMatch(lines.join('\n'), /New on/);
+  await store.answerBuilder(orch(), KEY, id, 'A sheet, over the page', { summary: 'A sheet' });
+  assert.deepEqual((await told()).at(-1), ['orchestrator', 'Your question: Sheet or page?\n\nA sheet, over the page']);
   assert.deepEqual(await store.takeNews(orch(), KEY), []);
+  const { id: second } = await store.askOrchestrator(orch(), KEY, 'Which colour?', {});
+  await store.answerBuilder(orch(), KEY, second, 'Blue');
+  assert.deepEqual((await told()).slice(-2), [['ask', 'Which colour?'], ['orchestrator', 'Your question: Which colour?\n\nBlue']]);
 });
 
 test('the words waiting on a record from before are moved beside its notes, still unread', async (t) => {
@@ -183,6 +189,25 @@ const log = 'one\n\ntwo\n\nthree\n';
 test('notes draw each message where it came, headed by who sent it and when, with the brief at the top', () => {
   const words = textOf(runNotes(log, [entry(0, 'brief', 'Build it.'), entry(2, 'orchestrator', 'Make it blue'), entry(9, 'notes', 'the section "Blue"', {})]));
   assert.match(words, /^Brief Build it\. one The orchestrator · .*\d\d? ?[ap]m Make it blue two three The orchestrator added to the task's notes · .* · not read yet the section "Blue"$/i);
+});
+
+test("an agent's own question is headed as its question, and the thread folds the whole of a message under its summary", () => {
+  assert.match(textOf(runNotes(log, [entry(2, 'ask', 'Sheet or page?')])), /one Its question to the orchestrator · .* Sheet or page\? two three$/);
+  const drawn = (m) => context.BoardUI.threadMessages([{ ts: TS, who: 'claude', ...m }]);
+  for (const summary of ['Use a sheet', 'y'.repeat(300)]) {
+    for (const [lead, m] of /** @type {[string, any][]} */ ([
+      ['Builder asked', { kind: 'builder-ask', ask: 'ask1', text: 'The **whole** of it', summary }],
+      ['Answered the builder', { kind: 'builder-answer', ask: 'ask1', text: 'The **whole** of it', summary }],
+      ['Passed to the builder', { kind: 'hub', line: 'builder-told', text: `Passed to the builder: ${summary}`, detail: 'The **whole** of it', fold: true }],
+    ])) {
+      const html = drawn(m);
+      const [head, whole] = html.split('</summary>');
+      assert.ok(textOf(head).includes(`${lead}: ${summary}`), lead);
+      assert.doesNotMatch(textOf(head), /whole/, lead);
+      assert.match(whole, /<div class="line-message md">[^]*<strong>whole<\/strong>/, lead);
+    }
+  }
+  assert.doesNotMatch(drawn({ kind: 'builder-ask', ask: 'ask1', text: 'Sheet?' }), /<details|line-message/, 'one with no summary is its line alone');
 });
 
 test("a failure's output shows as it was written, and a fence it leaves open swallows nothing after it", () => {

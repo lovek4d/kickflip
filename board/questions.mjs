@@ -15,7 +15,7 @@ import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readEvents, readJSON, replace } from './files.mjs';
 import { CONVERSATION, talk } from './lane-of.mjs';
 import { builtCards } from './snapshot.mjs';
-import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
+import { LINE_LENGTH } from './line-length.mjs';
 import { hasPR } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, PROTOTYPE_PAGE, VISUAL_PAGE } from './checks.mjs';
 import { checkOptions, checkSuggested } from './question-options.mjs';
@@ -81,8 +81,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
     else fail(`${name}.topic "${q.topic}" is not a task's; every question sits on a task: item:<file>/<id>`);
     text(q.question, `${name}.question`);
-    const long = lineFault(q.question);
-    if (long) fail(`${name}.question ${long}; keep the question to one line and move the detail into context or the option details, which take markdown`);
+    if (q.question.length > LINE_LENGTH) fail(`${name}.question runs to ${q.question.length} characters, past ${LINE_LENGTH}; keep the question to one line and move the detail into context or the option details, which take markdown`);
     for (const k of ['source', 'context']) optional(q[k], (v) => text(v, `${name}.${k}`));
     optional(q.url, (v) => pageUrl(v, `${name}.url`));
     // A prototype url is checked against the recorded prototypes below.
@@ -547,15 +546,11 @@ export function refuseImplementOwed(key, item) {
   const had = hadImplement(item);
   if (had) fail(`${key} is already ${had}, so it owes no Start: write in its thread without --implement`);
 }
-// The readied line's words: "Marked as ready · " and the orchestrator's check whole, which item set refuses when the
-// line can't hold it (lineFault), for the orchestrator to rewrite; it is never cut.
+// The readied line's words: "Marked as ready · " and the orchestrator's check whole, one line at any length.
 const READIED_LEAD = `${COMMANDS.readied} · `;
 export function readiedText(said) {
   const words = said.trim();
-  const shape = `the status line "${READIED_LEAD}<text>"`;
-  if (words.includes('\n')) fail(`--text is ${shape}, one line; rewrite it as one`);
-  const long = lineFault(words, BRIEF_LINE_LIMIT - READIED_LEAD.length);
-  if (long) fail(`--text ${long}: it is ${shape}, which holds ${BRIEF_LINE_LIMIT}; rewrite it to fit`);
+  if (words.includes('\n')) fail(`--text is the status line "${READIED_LEAD}<text>", one line; rewrite it as one`);
   return READIED_LEAD + words;
 }
 // A Reply on a ready Todo card: its words stay in the thread, and it is staged again.

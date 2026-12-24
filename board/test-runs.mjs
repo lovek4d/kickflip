@@ -115,6 +115,8 @@ export function nodeTests(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileL
     const children = left?.filter((line) => Number.parseInt(line, 10) !== run.pid);
     if (left) result.hung = { ...watch.stopped(), files: files.filter((f) => children.some((p) => p.includes(f))).map((f) => path.relative(dir, f)) };
     result.failures = failed.map((f) => f.text);
+    // The failing tests' names, without a parent that failed over its own subtests.
+    result.failedTests = failed.map((f) => f.name).filter((name, _, names) => !names.some((n) => n.startsWith(`${name} > `)));
     // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys.
     result.failedFiles = files.map((f) => path.relative(dir, f)).filter((rel) => failed.some((f) => f.location?.includes(`/${rel}:`)));
     result.signatures = Object.fromEntries(result.failedFiles.map((rel) => [rel, failed.filter((f) => f.location?.includes(`/${rel}:`)).map((f) => f.key)]));
@@ -381,7 +383,7 @@ export function testTurn(card, fn, { say = console.log, report, onWait, outside 
 }
 
 // What became of a run stopped past its time limit, in a refusal's and the nightly's words, from its result's hung.
-/** @param {{after: string, why: string, files: string[]}} hung */
+/** @param {{after: string, why: string, fix?: string, files: string[]}} hung */
 export const stoppedTests = ({ after, why, files }) => `tests stopped past their time limit of ${after} in ${files.join(', ') || 'the test runner'} (${why})`;
 
 // Runs the worktree's tests (runTests, else the full suite) at once, the caller having waited for its turn (testTurn)
@@ -433,12 +435,15 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
     return { failingOnBase: excused };
   }
   const log = tests.log ? [`Full test output: ${tests.log}`] : tests.logError ? [tests.logError] : [];
-  if (tests.hung) fail([`${stoppedTests(tests.hung)}; ${outcome}`, ...log].join('\n'));
+  if (tests.hung) fail([`${stoppedTests(tests.hung)}; ${outcome}`, ...(tests.hung.fix ? [`The orchestrator says what to fix: ${tests.hung.fix}`] : []), ...log].join('\n'));
   if (!tests.ok) landRefusal('tests', [
     `tests failed in ${dir}${tests.fail ? ` (${tests.fail} failing)` : ''}; ${outcome}`,
     ...(tests.failures?.length ? tests.failures : [tests.error || 'test runner failed without test diagnostics']),
     ...unchecked.map((f) => `${f} fails on the base too, but before its checks ran, so it doesn't excuse the change`),
     ...log,
-  ].join('\n'), failsOnBase ? { failsOnBase, log: tests.log } : {});
+  ].join('\n'), {
+    hit: tests.failedTests?.length ? { tests: tests.failedTests } : { error: tests.error || 'the test runner gave no reason' },
+    ...(failsOnBase ? { failsOnBase, log: tests.log } : {}),
+  });
   say(tests.passed ?? `tests passed: ${tests.pass}`);
 }

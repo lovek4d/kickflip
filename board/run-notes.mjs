@@ -4,8 +4,8 @@
 // - its log, markdown its agent keeps in a file of its own and sends whole with `builder notes` each time it grows
 //   (record.notes names it);
 // - what it was told, which the board alone writes (record.told names it): {entries: [{id, at, from, text, line, read?}]},
-//   oldest first. from: brief, pause (the words it resumed with once a pause cleared), or a piece of news
-//   (builder-news.mjs NEWS_FROM). line: how many lines its log held then, so the page draws the entry there
+//   oldest first. from: brief, pause (the words it resumed with once a pause cleared), ask (its own question to the
+//   orchestrator, kept as it asks), or a piece of news (builder-news.mjs NEWS_FROM). line: how many lines its log held then, so the page draws the entry there
 //   (ui-threads.js runNotes). read: when its agent got it; an entry with none waits for it.
 // Both are named for the card and the run's start, and a run that becomes a past one keeps them.
 import fs from 'node:fs/promises';
@@ -48,8 +48,9 @@ export async function logLines(site, record) {
 export const toldOf = async (site, record) => (record.told ? (await readJSON(toldFile(site, record.told), {})).entries ?? [] : []);
 
 // Whether an entry is news, which the agent's next command or resume gives it; a brief and a cleared pause's words are
-// the prompt of the launch they are written for.
-const isNews = (entry) => !['brief', 'pause'].includes(entry.from);
+// the prompt of the launch they are written for, and an ask is the agent's own.
+const isPrompt = (entry) => ['brief', 'pause'].includes(entry.from);
+const isNews = (entry) => !isPrompt(entry) && entry.from !== 'ask';
 
 // The news waiting for the run's agent.
 export const unreadNews = async (site, record) => (await toldOf(site, record)).filter((e) => !e.read && isNews(e));
@@ -64,7 +65,7 @@ export async function tell(site, key, record, { from, text, at = new Date().toIS
   record.told ??= `${nameOf(key, record)}.told.json`;
   const line = await logLines(site, record);
   return editJSON(toldFile(site, record.told), (told) => {
-    const kept = (told.entries ?? []).filter((e) => isNews({ from }) || isNews(e) || e.read);
+    const kept = (told.entries ?? []).filter((e) => !isPrompt({ from }) || !isPrompt(e) || e.read);
     const entry = { id: Math.max(0, ...kept.map((e) => e.id)) + 1, at, from, text, line, ...(read ? { read } : {}) };
     told.entries = [...kept, entry];
     return entry;

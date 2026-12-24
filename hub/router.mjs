@@ -28,6 +28,7 @@ import { claudeEnv } from './claude-login.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { authorOf, sortedPhase } from '../board/ask-from.mjs';
 import { refOf } from '../board/domain.mjs';
+import { LINE_WORDS } from '../board/line-length.mjs';
 import { copyUpload } from '../board/uploads.mjs';
 import { eventsLog } from '../board/files.mjs';
 import { dayFilesOf } from '../shared/retention.mjs';
@@ -48,8 +49,6 @@ export const ROUTED_DISMISSED = path.join(WEB, 'routed-dismissed.json');
 const KEEP_DISMISSED = 500;
 export const ROUTE_TRIES = 3;
 const RECENT = 15;
-// The length the router is asked to keep each reason to, as the routed status line says it; a longer one is kept whole.
-const REASON_LIMIT = 76;
 // Haiku's answer to an ask no board took: a short reply on the hub's New row and in a Slack thread.
 const ANSWER_LIMIT = 700;
 // Why a placed ask is on its board, on its routed line.
@@ -83,7 +82,7 @@ The request:
 ${text}
 </request>
 
-Rank the boards the request could belong to, best fit first: each board's orchestrator in turn takes it or passes it to the next. Leave out a board it clearly doesn't belong to, but always rank at least one. Give each its route, without its slash, and a reason of at most ${REASON_LIMIT} characters a person reads to see why it went there.`;
+Rank the boards the request could belong to, best fit first: each board's orchestrator in turn takes it or passes it to the next. Leave out a board it clearly doesn't belong to, but always rank at least one. Give each its route, without its slash, and a reason, ${LINE_WORDS}, a person reads to see why it went there.`;
 }
 
 const RANKING = { type: 'object', properties: { ranking: { type: 'array', items: { type: 'object', properties: { route: { type: 'string' }, reason: { type: 'string' } }, required: ['route', 'reason'], additionalProperties: false } } }, required: ['ranking'], additionalProperties: false };

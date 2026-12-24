@@ -54,17 +54,15 @@ test("staging to ready needs the orchestrator's judgment as --text, which goes i
   assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'x', '--text', 'y')).err, /--text goes with --from-ask or --phase ready on a staging task/);
 });
 
-// The readied line is "Marked as ready · <--text>", a status line: a --text too long for it is refused, never cut.
-test('staging to ready refuses a --text the readied line can\'t hold whole, naming the limit and the length, and changes nothing', async () => {
+// The readied line is "Marked as ready · <--text>", a status line: one line, whole at any length.
+test('staging to ready refuses a --text of several lines and changes nothing, and the readied line says a long one whole', async () => {
   write(at('waves', 'w', 'a1.md'), '# A1\n');
   setState({ plan: 'a1.md', phase: 'staging', staged_at: '2026-11-06T10:00:00.000Z', size: 'small' });
   const set = (said) => board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', '--text', said);
-  const room = 100 - 'Marked as ready · '.length;
-  assert.deepEqual(await set('x'.repeat(room + 1)), { code: 1, out: '', err: `--text runs to ${room + 1} characters, past ${room}: it is the status line "Marked as ready · <text>", which holds 100; rewrite it to fit\n` });
   assert.deepEqual(await set('Checked.\nAnd more.'), { code: 1, out: '', err: '--text is the status line "Marked as ready · <text>", one line; rewrite it as one\n' });
   assert.deepEqual([item().phase, fs.readFileSync(at('waves', 'w', 'a1.md'), 'utf8')], ['staging', '# A1\n']);
-  assert.equal((await set('x'.repeat(room))).code, 0);
-  assert.equal(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).at(-1).text, `Marked as ready · ${'x'.repeat(room)}`);
+  assert.equal((await set('x'.repeat(300))).code, 0);
+  assert.equal(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).at(-1).text, `Marked as ready · ${'x'.repeat(300)}`);
 });
 
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a filing goes ready from no phase, and a Quick build

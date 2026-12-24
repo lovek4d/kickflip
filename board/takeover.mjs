@@ -28,7 +28,7 @@ export async function takeOver(site, key, { file, record }) {
   if (!rerun) return null;
   const started = await startInPlace(site, key);
   await editRecord(file, (current) => { current.takes_over = { run: record.started, ...(rerun.pr ? { pr: rerun.pr } : {}) }; });
-  await appendStatus(site, key, 'builder-told', { text: rerun.text });
+  await appendStatus(site, key, 'builder-told', { text: rerun.text, summary: rerun.summary });
   return started;
 }
 
@@ -39,5 +39,5 @@ export async function takeoverFacts(site, key) {
   if (!record?.takes_over) return null;
   const { run, pr } = record.takes_over;
   const since = (await threadEntries(site, key)).filter((m) => String(m.ts) >= run);
-  return { pr, news: newsLines(key, await unreadNews(site, record), record.kind), lines: since.map((m) => `${m.ts} ${m.who}: ${m.text}`) };
+  return { pr, news: newsLines(key, await unreadNews(site, record), record.kind), lines: since.map((m) => `${m.ts} ${m.who}: ${m.whole ?? m.text}`) };
 }

@@ -1656,7 +1656,7 @@ test("the owner's message is no news to the running builder, the orchestrator's 
   assert.deepEqual([rec.done, rec.handed_back, rec.rerun, unread(), rec.session.pid], [undefined, undefined, undefined, [], again.pid]);
   assert.deepEqual(rec.calls.map((c) => c.text), ['Kept the sheet'], 'its calls come back with its next hand-back');
   assert.equal(b.item('H1').next, undefined, 'it reads building again');
-  assert.ok(b.thread('H1').some((m) => m.text === 'Resumed: Make it a button'));
+  assert.ok(b.thread('H1').some((m) => m.text === 'Resumed: sent back by the orchestrator'));
 });
 
 // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md

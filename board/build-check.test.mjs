@@ -63,7 +63,7 @@ test('a check that fails resumes the builder once with the failing tests, and wa
   assert.match(b.launches[0].prompt, /its check failed\. Carry on in /);
   assert.match(b.launches[0].prompt, /its check failed: tests failed in /);
   assert.deepEqual([b.item().land.state, b.item().land.from, b.record().done, b.record().verified], ['fixing', 'check', undefined, undefined]);
-  assert.deepEqual(b.thread().filter((m) => m.line === 'builder-rerun').map((m) => /^Its check failed: tests failed in /.test(m.detail)), [true]);
+  assert.deepEqual(b.thread().filter((m) => m.line === 'builder-rerun').map((m) => /^Resumed: its check failed: \S/.test(m.text)), [true], "the repo's own test script names no test, so its line says why it failed");
   assert.deepEqual(await owed(b), []);
 });
 

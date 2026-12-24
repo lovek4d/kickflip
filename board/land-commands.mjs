@@ -4,6 +4,7 @@ import { BoardError } from './checks.mjs';
 import { UsageError } from './command-flags.mjs';
 import { KEY, oneOf, path as file, value, words } from './command-record.mjs';
 import { card, runs, store, worktrees } from './command-store.mjs';
+import { LINE_WORDS } from './line-length.mjs';
 
 const readyLands = () => import('./ready-land.mjs');
 const stop = () => import('./stop.mjs');
@@ -18,7 +19,7 @@ export const LAND_COMMANDS = {
       text: words('what was checked: the closing line', { required: true }),
       repo: file('the repo, when the builder record keeps no worktree', { value: '<dir>', more: 'The worktree is then ~/.claude/kickflip/worktrees/<id>.' }),
       dir: file('the worktree', { value: '<dir>', more: "Naming the task's own is the same as leaving it out. An item file's folder off the board also goes here: its builder record names the worktree." }),
-      'owner-step': value('a step only the owner can do once it lands; the task waits In Review on it', { value: '<step>', more: "It waits until the owner's Done, or until its --check passes, as builder done takes both." }),
+      'owner-step': value(`a step only the owner can do once it lands, ${LINE_WORDS}; the task waits In Review on it`, { value: '<step>', more: "It waits until the owner's Done, or until its --check passes, as builder done takes both." }),
       check: value('with owner-step: the read-only check that closes the task once the step is done', { value: '"<name> <args>"' }),
     },
     refusesCopy: true,
@@ -106,11 +107,14 @@ export const LAND_COMMANDS = {
       { ...value('the task, <file>/<id>, or the run id the wait names'), name: 'run', label: 'file/id|run-id' },
       { ...oneOf(['normal', 'leave', 'stop'], 'your answer'), name: 'choice', label: 'normal|leave|stop' },
     ],
-    flags: { text: words('why, in a few words', { required: true }) },
+    flags: {
+      text: words(`why, ${LINE_WORDS}: the thread's line`, { required: true }),
+      fix: words('with stop: what the builder should fix, whole', { more: 'It goes in the refusal the builder gets, which its notes keep, and not on the line.' }),
+    },
     needsSite: true,
     run: async (site, [target, choice], f) => {
-      if (f.text === undefined) throw new UsageError('test answer takes --text: why, in a few words');
-      return (await import('./test-watch.mjs')).answerTests(site, target, choice, f.text);
+      if (f.text === undefined) throw new UsageError(`test answer takes --text: why, ${LINE_WORDS}`);
+      return (await import('./test-watch.mjs')).answerTests(site, target, choice, f.text, f.fix);
     },
   },
   build: {

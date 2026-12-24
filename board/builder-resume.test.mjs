@@ -38,6 +38,18 @@ test("builder resume passes the orchestrator's words to a running builder, whose
   assert.doesNotMatch((await onOrch('builder', 'call', 'w/A1', 'Kept the sheet')).out, /New on/, 'once only');
 });
 
+// [A message between agents shows its summary, and a status line's length is asked for, not enforced](../docs/adr/2026-12-24-1230-a-message-between-agents-shows-its-summary-and-a-lines-length-is-asked-for.md)
+test("builder resume --summary is the thread's line, short or long, and the builder and its notes get the whole message", async () => {
+  for (const summary of ['Use a button', 'y'.repeat(300)]) {
+    building();
+    const r = await onOrch('builder', 'resume', 'w/A1', '--text', 'Use the button design, as the notes say', '--summary', summary);
+    assert.equal(r.code, 0, r.err);
+    const line = threadOf().at(-1);
+    assert.deepEqual([line.text, line.detail, line.fold], [`Passed to the builder: ${summary}`, 'Use the button design, as the notes say', true]);
+    assert.deepEqual(newsOf(record()), [['orchestrator', 'Use the button design, as the notes say']]);
+  }
+});
+
 test('a notes section added while it builds reaches the builder, and builder done refuses until it has', async () => {
   building();
   const draft = path.join(home, 'draft.md');

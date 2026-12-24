@@ -104,7 +104,7 @@ test("a run past its limit waits on its own board's orchestrator, naming what ru
   const [wait] = pastLimitWaits('/sites/a', [{ key: 'w/A1', ref: '#12', title: 'feat: one', bumpedAt: '' }]);
   assert.deepEqual([wait.key, wait.ref, wait.title, wait.kind, wait.picked], ['w/A1', '#12', 'feat: one', 'tests', null]);
   assert.match(wait.next, /past their 5 minute limit and still running: a\.test\.mjs\. last runs: 1m 40s, 3m 20s\. grew the most: a\.test\.mjs under 1s → 1m 1s, b\.test\.mjs 2s → 5s\. output ends: ok 3 - x\./);
-  assert.match(wait.next, /file a task for one you find\. Then answer with test answer w\/A1 <choice> --text "<why>": normal .* leave .* stop /);
+  assert.match(wait.next, /file a task for one you find\. Then answer with test answer w\/A1 <choice> --text "<why, 100 characters or fewer>": normal .* leave .* stop to end it, with --fix "<what the builder should fix>"/);
 });
 
 test("the nightly's run waits by its own id, as it has no task", async () => {
