@@ -3,8 +3,8 @@
 // wait, the topic, the Stop hook and handoffs alike. data/messages.json (messages.mjs) holds each one's record.
 import { kindNow } from './agent-kinds.mjs';
 import { OUTSIDE, outsideOf } from './ask-from.mjs';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, ITEM_EVENTS, REQUEST_COMMANDS } from './domain.mjs';
 import { answersOwner, orchestratorLine } from './orchestrator-words.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, ITEM_EVENTS, REQUEST_COMMANDS } from './thread-words.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 
 // [Every message in a thread keeps its state in one record](../docs/adr/2026-12-24-0040-every-message-in-a-thread-keeps-its-state-in-one-record.md)

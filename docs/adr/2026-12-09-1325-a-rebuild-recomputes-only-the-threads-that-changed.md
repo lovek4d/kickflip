@@ -2,6 +2,8 @@
 
 #1565. [The board server counts its rebuilds](2026-12-09-2100-the-board-server-counts-its-rebuilds.md) to aim the cuts that follow it. Inside a build, `threadOf` (board/domain.mjs) leads the compute: `buildBoard` runs it twice for every card (once for the card's waits and once for the thread the page shows), and every build ran it again for every card, though most cards' threads had not changed.
 
+Amended by [a task's thread is one module that knows no lane](2026-12-24-2230-a-tasks-thread-is-one-module-that-knows-no-lane.md): a build makes one thread of a task, with no topic in it, and a run's record is keyed by identity as a line is.
+
 ## Decision
 
 - **A cache per board, for the process's life.** `board/thread-cache.mjs` `threadCache()` stands in for `threadOf`. `readSnapshot` passes each board's cache as `snapshot.threadOf`, which `buildBoard` calls in `threadOf`'s place. The board server keeps it for its life; a CLI command's build fills a cache it throws away on exit.

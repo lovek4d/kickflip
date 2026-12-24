@@ -1,11 +1,11 @@
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
-// How domain.mjs threadOf gives a card's lines their runs, says which runs still go, and splits a run's lines into rows
+// How thread.mjs threadOf gives a card's lines their runs, says which runs still go, and splits a run's lines into rows
 // at its resumes.
 import { builds, plans, REVIEWER } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
-import { LANDER, PAUSE_CLEARS } from './domain.mjs';
 import { newestBuild } from './land-records.mjs';
 import { tryWords } from './land-state.mjs';
+import { LANDER, PAUSE_CLEARS } from './thread-words.mjs';
 
 // The agent a status line belongs to, and its run: the line's own run id (the started time of the agent record it was
 // written under) names it. A line with no run id, from before lines carried one, falls to the agents of its kind of work

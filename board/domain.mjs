@@ -12,40 +12,37 @@
 
 import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
-import fs from 'node:fs';
-import { ticketBadge, ticketIn } from '../tickets/tickets.mjs';
+import { add, groupBy } from '../shared/group.mjs';
+import { ticketBadge } from '../tickets/tickets.mjs';
 import { prLinks, reviewersOn, reviewTime } from './review.mjs';
 import { ROW_TAPS } from './row-taps.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
-import vm from 'node:vm';
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, HUB_LINES, WAIT_LINES, asDrawn, faultOf, hubLineOf, hubText, oneLineOf, timeWords, timedUntil, waitsOver } from './hub-lines.mjs';
+import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timeWords, timedUntil, waitsOver } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { bumpedFirst } from '../shared/turns.mjs';
-import { actorWord } from './actor.mjs';
-import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, askedCard, authorOf, byOf, fromPerson, handedLine, intakeFrom, outsideOf, routedLine, sortedPhase, sourceOf } from './ask-from.mjs';
+import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, fromPerson, intakeFrom, outsideOf } from './ask-from.mjs';
 import { startTitleFault } from './commit-message.mjs';
-import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { blockSaid } from './block-words.mjs';
 import { newBoardAsks } from './board-asks.mjs';
 import { saying, spoken, withRefs } from '../shared/refs.mjs';
-import { REQUESTS, PAST_REQUESTS, sendsAway, typedText } from './requests.mjs';
+import { sendsAway } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { READER_JOB, investigateNext, readNext, readerOf } from './reader-waits.mjs';
-import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, REPORT, RESEARCH, REVIEWER, SKILL, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
-import { PICK_URL, PROTOTYPE_LINE, prototypesOf, roundState } from './prototype-rounds.mjs';
+import { ANSWER, BRIEF_KINDS, BRIEF_WORD, HELPER, READER, VISUAL, beside, builds, inPhaseOf, kindNow, movesCard, ownsBuild, plannerOfPhase, plannerWord, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
 import { briefsDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { implementAsk, startOf } from './ask-start.mjs';
 export { implementAsk };
-import { checkingSince, handedBackAt, landRests, landRound, landUnderWay, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { checkingSince, closedAt, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf } from './landing-line.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
@@ -55,8 +52,6 @@ import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-wai
 import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './task-build.mjs';
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
-import { recommendStates } from './recommend-state.mjs';
-import { agentOfLine, markRunning, resumeOf, reviewerRun, sectionOf, sectionRuns } from './resumed-rows.mjs';
 import { needsAnswer } from './needs.mjs';
 import { askNext, relayTo, resumeWith, UNBLOCKED_RESTART } from './builder-message-next.mjs';
 import { LINE_WORDS } from './line-length.mjs';
@@ -70,64 +65,29 @@ import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQui
 import { busyHolds, heldRestarts } from './launch-holds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
-import { ACT, REPLY, WORDS, endsOn, handedAt, markKept, ownerWordOf, pendingState, pickedUpAt, recordOf, textReadAt } from './message-state.mjs';
+import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
+import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, builderTalkWords, isMessage, laneOrder, needsAction, resolvedByOf } from './page-enums.mjs';
+import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
+import { closeBound, onTopic, owesReply, repliedAt, runWaits, stateEntries, threadsOf } from './thread.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, REQUEST_BRIEFS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf } from './thread-words.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
-// Page scripts with no exports, which the page loads as is, so node runs them the same way.
-const enums = vm.createContext({});
-for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), enums);
-export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction, builderTalkWords } = enums.BoardUI;
-const { ASKING, laneOrder, isMessage, isSent } = enums.BoardUI;
+export { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf, needsAction, builderTalkWords };
+export * from './thread-words.mjs';
+export { RESOLVED_AS, ownerQuestion };
+export { RUN_WAITS_FROM, closeBound, scriptStateOf, stateEntries, threadOf } from './thread.mjs';
 
-// The owner's requests on a card, one event each (ui-requests.js REQUESTS), and those a thread may hold from before
-// (requests.mjs PAST_REQUESTS).
-const REQUEST_EVENTS = [...REQUESTS.map((r) => r.event), ...Object.keys(PAST_REQUESTS)];
-// docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md: the owner's /name on a card.
-const SKILL_RUN = 'skill-run';
-export const ITEM_EVENTS = ['item-message', 'mark-ready', SKILL_RUN, ...REQUEST_EVENTS, 'reask-request'];
-// docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
-// The events of a script offer on a card, each {key, id}: the owner's Run (with the script's sha), its result (exit,
-// output, timedOut, log, ms), written when the run ends, and the owner's Decline.
-export const SCRIPT_EVENTS = Object.freeze({ run: 'script-run', result: 'script-result', decline: 'script-decline' });
-const SCRIPT_VALUES = Object.values(SCRIPT_EVENTS);
-// An offer's state from its events and the newest offer on its card (live): finished or failed once its result is in,
-// declined, running from the Run tap, waiting while it is the card's newest offer, else replaced by a newer one.
-// → {state, since?, exit?, output?, timedOut?, log?, ms?}
-export function scriptStateOf(offer, events, live) {
-  const mine = events.filter((e) => e.data?.id === offer.id);
-  const result = mine.find((e) => e.kind === SCRIPT_EVENTS.result);
-  if (result) {
-    const { exit, output, timedOut, died, log, ms } = result.data;
-    return { state: exit === 0 ? 'finished' : 'failed', exit, output: output ?? '', timedOut: Boolean(timedOut), died: Boolean(died), log: log ?? null, ms: ms ?? null };
-  }
-  if (mine.some((e) => e.kind === SCRIPT_EVENTS.decline)) return { state: 'declined' };
-  const ran = mine.find((e) => e.kind === SCRIPT_EVENTS.run);
-  if (ran) return { state: 'running', since: ran.ts, log: scriptLogName(offer.id) };
-  return { state: offer.id === live ? 'waiting' : 'replaced' };
-}
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // The lanes a card is stored in (its item file entry's `lane`, which cards.mjs placeIn alone writes), and their names in a
 // move's thread line.
 export const LANES = Object.freeze({ todo: 'Todo', progress: 'In Progress', review: 'In Review', done: 'Done' });
-// The thread line kind of a card's move from one lane to another (cards.mjs moveCard).
-export const MOVE = 'move';
 // The status line kind (hub-lines.mjs) for a Build tap the board server refused (runs.mjs startTappedBuild).
 export const BUILD_REFUSED = 'build-refused';
-// The thread line kinds of a builder's ask and the orchestrator's answer or deferral of it (builder-asks.mjs).
-export const BUILDER_ASK = Object.freeze({ ask: 'builder-ask', answer: 'builder-answer' });
 // Done holds closed work cards and answered asks (docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md).
 const closedLane = (i) => i.lane === 'done';
 // A finished item file's Done cards fold under a row of their own, which board/public/app-lanes.js reads back by this id.
 
-// A card reads as its ticket when the ticket is from the board's source (#n or TEAM-n), else by its id, T-<n> for a
-// task; its key keeps the stored id (docs/adr/2026-11-02-2100-a-card-is-named-by-its-boards-ticket-source.md).
-export const refOf = (itemFile, item, tickets) => (ticketIn(tickets, item.ticket) ? item.ticket
-  : String(item.id));
-// docs/adr/2026-11-25-1616-a-key-reads-by-its-ref-live-or-archived.md
-// A card's ref by its key from cards ({key: {ref}}, the live cards' and the archived ones a text names, cards.mjs
-// refsOf), else its stored id, read as refOf reads it: a text that names a card never shows its <file>/<id> key.
-export const keyRef = (key, cards) => cards.get(key)?.ref ?? key.slice(key.indexOf('/') + 1);
 // A text's words that name a card: a <file>/<id> key, or a bare id (letters, then a number: T-12, A1, ENG-3) of a
 // card in file, the board file the text belongs to. → [{at, word, key}], each word with the key it names, for refsIn.
 const CARD_WORD = /(?<![\w./#-])(?:([\w-]+)\/)?([A-Za-z]+-?\d+)(?![\w-])/g;
@@ -148,8 +108,6 @@ export function refsIn(text, cards, file) {
 // (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md).
 const ticketOf = (tickets, stored, at) => ticketBadge(tickets, stored, at) || (stored ? { id: String(stored), url: null, source: null } : null);
 
-// The label a lander's builder record carries (headless.mjs landerBrief): it lands a verified build.
-export const LANDER = 'Lander';
 // docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md
 // Whether a build agent's run can change the card's code: not an install run, which builds the app from the branch,
 // nor a lander, unless builder resume marked the lander's record rerun: it resumes as the build (build-resume.mjs takeRerun)
@@ -437,14 +395,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   };
 }
 
-// docs/adr/2026-11-28-1200-a-close-leaves-an-unanswered-message-waiting.md
-// Closes from this time on leave an unanswered message waiting; an earlier close keeps answering every message before it.
-const CLOSE_KEEPS_WAITS_FROM = '2026-11-29T00:00:00.000Z';
-// The time before which a card's closing answers its messages: a close from CLOSE_KEEPS_WAITS_FROM on answers those from
-// before the card's previous close (its last reopen, its stored last_reopened_at once Done again, none if never reopened);
-// an earlier close answers every message before it.
-export const closeBound = (closedAt, reopenedAt) => (!closedAt ? '' : String(closedAt) >= CLOSE_KEEPS_WAITS_FROM ? String(reopenedAt || '') : String(closedAt));
-
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
 // A card's Slack messages (threadOf's, via slack) the orchestrator hasn't handled: waiting or working, since only a
 // reply, a no-reply mark or the card's close ends one (SLACK_NEXT), and kickflip when it names the codeword.
@@ -505,7 +455,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
       .filter(Boolean).map(String).sort().pop() || null,
     unverified: unverifiedOf(it, agents),
     // The newest planner run still waiting on the orchestrator's answer (runWaits).
-    run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), report: a.report })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
+    run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), report: a.report })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
     // The line of an ask item triage folded into it is no reply. A task triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
     triagedAt: it.triaged && !it.triaged.investigated_at && it.triaged.phase === it.phase && it.phase !== 'staging'
@@ -612,8 +562,6 @@ const holdsSlot = (it) => it.lane === 'progress' && !it.blocked && !asking(it);
 // On a card an unfinished dep blocks, the tap bumps it (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
 const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.action;
 
-// A resolved question's resolved_as: by the owner's Send (questions.mjs resolveSentAnswers) or their Start tap.
-export const RESOLVED_AS = { sent: 'sent', implement: 'implement' };
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
 // The prototype the owner asked for on one of card key's questions (ownerQuestion views) that isn't drawn yet, which
 // keeps the card from going ready: its round, or the owner's Start, resolves the question. No answer holds the card.
@@ -709,23 +657,6 @@ export function owesNext(item, records) {
   return !agents.some((r) => !r.done && !beside(r)) && started(item.lane, agents);
 }
 
-// docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
-// A planner run that ended from this time on waits on the orchestrator until it answers the run's output; one that ended
-// before waits on nobody, as it did.
-export const RUN_WAITS_FROM = '2026-12-07T01:00:00.000Z';
-// Whether raw thread line m answers an agent run that ended before it: the orchestrator's own message, a command it ran,
-// its answer to a builder's ask, or the questions it published. No agent's, board's or owner's does.
-const answersRun = (m) => orchestratorLine(m) && (m.command ? true : !m.kind || m.kind === BUILDER_ASK.answer || m.line === 'questions-added');
-// When the orchestrator replied to the card's events (reply <event id>), which live on the events, not in the thread.
-const repliedAt = (events) => events.flatMap((e) => [e?.reply, ...(e?.replies || [])]).map((r) => r?.at).filter(Boolean).map(String);
-// Whether planner run a, among the card's agents, waits on the orchestrator: ended since RUN_WAITS_FROM with no answering
-// line (answersRun), reply (repliedAt) or other agent's start after its end. A build's hand-back has its own waits (calls,
-// checking), and a skill's end has none: its answer is the owner's.
-const unanswered = (end, agents, lines, replies) => !lines.some((m) => String(m.ts) > String(end) && answersRun(m))
-  && !replies.some((t) => t > String(end))
-  && !agents.some((x) => x.kind !== SKILL && x.started && String(x.started) > String(end));
-const runWaits = (a, agents, lines, replies) => plans(a) && a.kind !== SKILL && Boolean(a.done) && String(a.done) >= RUN_WAITS_FROM && unanswered(a.done, agents, lines, replies);
-
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The words for what the orchestrator did to a card's run (build, land), as its status line and thread line read:
 // "land stopped by orchestrator".
@@ -805,17 +736,6 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
     ...(pause ? { pause: { cause: pause.cause, words: pause.words, paused: Boolean(pause.paused) } } : {}) };
 }
 
-// docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-// What each cause of a card pause says once the builder has stopped ("It resumes once …") and when it resumes
-// ("Resumed: …"). A bump-out (bumped) was a pause a bump past the cap made before the implementer limit counted cards
-// In Progress; a record left with one resumes on the next pass
-// (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
-export const PAUSE_CLEARS = {
-  blocked: ['nothing blocks it', 'nothing blocks it'],
-  held: ['you unblock it', 'unblocked'],
-  usage: ['the usage pause lifts', 'the usage pause lifted'],
-  bumped: ['a slot frees', 'a slot freed'],
-};
 // How long a build asked to pause may run on without reaching a stopping point before the board stops it.
 export const PAUSE_HARD_STOP = 15 * 60_000;
 // The card's open build, main's or its lander's, that a pause rides on, or null.
@@ -868,42 +788,6 @@ export function confirmedDrops(drops, fresh, opts) {
   return drops.filter((key) => again.includes(key));
 }
 
-// docs/adr/2026-11-03-1313-an-answer-stops-waiting-once-its-acted-on.md
-// Whether an owner answer at ts is acted on by its question's resolution: resolved, at or after ts when it records when.
-const resolvedSince = (q, ts) => Boolean(q.resolved) && (!q.resolved_at || String(q.resolved_at) >= String(ts));
-// Whether the orchestrator acted on an owner answer at ts by resolving its question. Send's resolution is not its act: the
-// answer waits until its next thread line (docs/adr/2026-11-15-1200-an-answered-question-folds-on-send.md).
-const actedBy = (q, ts) => resolvedSince(q, ts) && q.resolved_as !== RESOLVED_AS.sent;
-// A question's state: open (no answer yet), answered (waiting for Claude), replied (Claude answered), requested (a
-// prototype was asked for it), resolved (owner.json sets `resolved` and `resolved_at`). An answer newer than
-// `resolved_at` reopens it; without `resolved_at` it stays resolved. Each answer is acted on once the question's
-// resolution covers it. request is the owner's newest prototype-request or grill-more for it after its last answer: the
-// question reads requested until a question naming it in round_of (a prototype's) or the grill's next questions on its
-// card (a grill-more's) resolve it
-// (docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md,
-// docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md). answerEvents and requestEvents (those two
-// kinds) come oldest first.
-// reask is the owner's newest reask-request for a resolved question while it is newer than `resolved_at`: question add
-// with reask_of resolves the question again once the session asks it again.
-export function ownerQuestion(q, answerEvents, requestEvents = [], reaskEvents = []) {
-  const answers = answerEvents.filter((e) => e.data?.id === q.id);
-  const last = answers[answers.length - 1] || null;
-  const after = (e, ...times) => Boolean(e) && times.every((t) => String(e.ts) > String(t || ''));
-  const answeredAgain = Boolean(q.resolved && q.resolved_at && last && String(last.ts) > q.resolved_at);
-  const req = requestEvents.filter((e) => e.data?.question === q.id && after(e, last?.ts)).at(-1);
-  const resolved = q.resolved && !answeredAgain;
-  const reask = resolved ? reaskEvents.filter((e) => e.data?.question === q.id && String(e.ts) > String(q.resolved_at || '')).at(-1) : null;
-  const state = resolved ? 'resolved' : req ? 'requested' : !last ? 'open' : last.reply ? 'replied' : 'answered';
-  const key = q.topic?.startsWith('item:') ? q.topic.slice(5) : undefined;
-  const by = (actor) => (actor ? actorWord(actor, key) : undefined);
-  return { ...q, askedBy: by(q.asked_by), resolvedBy: by(q.resolved_by), state, request: req ? { id: req.id, kind: req.kind, ts: req.ts, note: req.data.note || '', choice: req.data.choice || null } : null, reask: reask ? { id: reask.id, ts: reask.ts } : null,
-    answers: answers.map((e) => ({ ts: e.ts, choice: e.data.choice || null, note: e.data.note || '', files: e.data.files || [], reply: e.reply, replies: e.replies, acted: resolvedSince(q, e.ts) })) };
-}
-
-const add = (map, key, value) => { const list = map.get(key); if (list) list.push(value); else map.set(key, [value]); };
-// list grouped by keyOf, each group in the list's order. → Map
-const groupBy = (list, keyOf) => { const map = new Map(); for (const x of list) add(map, keyOf(x), x); return map; };
-
 // A topic is resolved once every question in it is; questions without a known topic share "Other".
 // A card's questions use topic `item:<file>/<id>`.
 // The board supplies its title when owner.json has none, and names the card as card, so the page's board can leave the
@@ -924,306 +808,16 @@ function ownerTopics(topics, questions, closed = new Set()) {
   }).filter((t) => t.questions.length);
 }
 
-// An item's thread: Claude's and GitHub's lines, the owner's messages, taps and answers, oldest first.
-// Each owner message has a state: replied (Claude replied to its event), answered (a Claude line, or the reply to
-// the thread's ask, came after it), working (read, neither yet) or waiting. An item-message still working or
-// waiting can be deleted or edited, and shows its latest ask-edited text (docs/adr/2026-10-29-1639-a-pending-ask-can-be-deleted-or-bumped.md)
-// with the files each edit sent after its own. An ask's thread
-// (key ask:<event id>), and a work item's whose fromAsk names an ask, opens with that ask. links [{key, ref, became}] are the
-// work items an ask's thread links to: each adds a link line after the ask, and a linked ask counts as answered.
-// moved lists the asks folded into this work item (data/ask-links.json): each shows at its own time, marked moved and
-// answered. A work item's thread also takes the owner's messages from its asks' threads; the caller adds their lines.
-// agents is the item's builder records by agent name: each adds a line when it started and one when it finished,
-// which, like status lines, answer no message.
-// docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
-// A button with no text box, or with nothing typed in it, posts a status line in the thread and never a message: a
-// muted request entry carrying its command key, whose words are COMMANDS[command] (ui.js MARK_ICONS holds each one's
-// icon). The orchestrator reads the key when the card has no clearly defined next step.
-// A Grill, Prototype or Visual tap with nothing typed, or a resolved question's re-ask, is such an entry from its event;
-// the session builds the planner's prompt from the event (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
-// A bare Start, a Block, Unblock or Done, and a New task sent with Start are such lines from the thread file or ask.
-// A request with text, a question's prototype, grill or visual request (its question, pick and note), a New task sent
-// with a request and an answer are the owner's messages, with the tap's words as their footer's status
-// (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
-export const COMMANDS = {
-  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', reader: 'Reader requested', [REVIEWER]: 'Review requested', [RESEARCH]: 'Research requested',
-  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Visual started', 'reader-started': 'Reader started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
-  reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Start',
-  discussing: 'Marked as discussing', staged: 'Marked as staged', readied: 'Marked as ready',
-  related: 'Related to', unrelated: 'Unrelated from', followup: 'Follow-up', 'followup-of': 'Follow-up of', filed: 'Filed',
-  created: 'Created ticket', 'created-from': 'Created from', 'blocked-by': 'Blocked by', unblocks: 'Unblocks',
-  // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: the owner's taps that record no
-  // line of their own otherwise: a Bump or Unbump, a held card's Merge, a Build or Kill the hub took, a script's Run or Decline.
-  bumped: 'Bumped to top of lane', unbumped: 'Unbumped', merge: 'Merge requested', served: 'Build started', killed: 'Build killed',
-  'script-ran': 'Ran the script', 'script-declined': 'Declined the script',
-  // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag put on or taken off, its line naming the tag.
-  tagged: 'Tagged', untagged: 'Untagged',
-  // An extra reviewer put on or taken off (card-reviewers.mjs), its line naming them.
-  'reviewer-added': 'Added reviewer', 'reviewer-removed': 'Removed reviewer',
-  // docs/adr/2026-12-02-0800-a-tag-archive-tap-records-its-send-id-in-the-thread-of-the-card-it-came-from.md
-  'tag-archived': 'Archived tag', 'tag-restored': 'Restored tag',
-  belled: 'Bell on', unbelled: 'Bell off',
-  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker taken off by hand, the line on the
-  // blocker's own card, and a condition set or cleared, its line naming it.
-  'blocker-removed': 'Removed blocker', 'blocks-removed': 'No longer blocks', 'blocked-until': 'Blocked until', 'until-cleared': 'Cleared blocked until',
-  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: a recommended
-  // reply the owner's own message at its source cleared, or their Dismiss; each line names which.
-  'recommend-cleared': 'Recommended reply cleared', 'recommend-dismissed': 'Dismissed the recommended reply',
-};
-// Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's lines.
-export const COMMAND_TONES = {
-  prototype: 'blue', grill: 'blue', visual: 'blue', reader: 'blue', [REVIEWER]: 'blue', [RESEARCH]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', 'reader-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
-  discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
-  created: 'blue', 'created-from': 'blue', 'blocked-by': 'blue', unblocks: 'blue',
-  bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
-  tagged: 'grey', untagged: 'grey', 'reviewer-added': 'grey', 'reviewer-removed': 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
-  'blocker-removed': 'blue', 'blocks-removed': 'blue', 'blocked-until': 'blue', 'until-cleared': 'blue', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
-};
-// A tap that asks for a planner, and the brief it owes.
-const REQUEST_BRIEFS = Object.fromEntries(REQUESTS.map((r) => [r.event, r.brief]));
-export const REQUEST_COMMANDS = { ...REQUEST_BRIEFS, ...PAST_REQUESTS, 'reask-request': 'reask' };
-export const ACTION_LABELS = { 'mark-ready': 'Mark ready', ...Object.fromEntries(Object.entries(REQUEST_COMMANDS).map(([kind, key]) => [kind, COMMANDS[key]])) };
-export const ANSWERS_SUBMITTED = 'answers submitted';
-// docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-// A Todo card's thread box sends with Reply (intent: 'reply') or Start (intent: 'build'), and its message's footer
-// names that button. A bare Start records no event: the board server writes its status line. A one-button box's
-// message carries no intent and has no footer.
-export const INTENT_LABELS = { build: 'Start' };
-const intentLabel = (e) => INTENT_LABELS[e.data.intent];
-const actionText = (e, asked) => {
-  if (e.kind === SKILL_RUN) return typedText(e.data);
-  if (!REQUEST_EVENTS.includes(e.kind) || !asked.has(e.data.question)) return e.data.text || (e.data.files?.length ? '' : routeRecord(ACTION_LABELS, e.kind)) || '';
-  const q = asked.get(e.data.question);
-  const o = (q.options || []).find((x) => x.id === e.data.choice);
-  return [numbered(asked, q), o && `${o.id}. ${o.label}`, e.data.note].filter(Boolean).join('\n→ ');
-};
-// docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md
-// A question's number on its card: its place among the card's questions in owner.json, which only appends, so a new
-// round's questions number on after the earlier ones. asked: the card's questions by id, in owner.json order.
-const numberOf = (asked, id) => [...asked.keys()].indexOf(id) + 1;
-const numbered = (asked, q) => `Question ${numberOf(asked, q.id)} · ${q.question}`;
-// A Grill or Prototype request: bare (the request line) or carrying the owner's text, files or question (a message with
-// its status); a thread message has its button's label as its status (intentLabel).
-// An ask no person sent, from its event's asked {by, key?, ref?}: who asked, by name, under its message, and a blue From
-// line a moment before it, linked to the task whose builder, planner or land asked (ask-item.mjs askItem).
-// A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}, and a new board's first
-// tasks (onboarding.mjs) {by: 'onboarding'}. The overnight triage's task (overnight-triage.mjs checkTriage) is {by: 'triage', date}.
-// An orchestrator's ask sent from another board (asked.route, set by handoff and carried by moveAsk) is that board's.
-// An attached session's request the hub's router filed is asked {by: 'external'}
-// ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
 export { askedBy, NOT_THE_OWNER };
-function askedLine(e, cards) {
-  const asked = e.data?.asked;
-  // A handed ask's Handed from line already names its source.
-  if (!asked || asked.route) return [];
-  const base = { ts: new Date(Date.parse(e.ts) - 1).toISOString(), who: 'claude', kind: HUB, line: 'asked-from' };
-  // A task's card is named as a line naming a card is (namedLine), so its ref is the one it has when the line shows;
-  // a task's builder, planner or land follows it: From <ref>'s builder.
-  const named = askedCard(e);
-  if (named) {
-    const after = asked.by === 'orchestrator' ? '' : `'s ${asked.by}`;
-    const m = naming({ ...base, text: '' }, asked.by === 'orchestrator' ? 'Filed from' : 'From', named, cards);
-    return [{ ...m, ...hubLineOf(m), text: m.text + after, ...(after ? { after } : {}), html: null, via: null }];
-  }
-  // A schedule's fire links its last fire's task.
-  const from = asked.by === 'schedule' ? e.data.links?.related?.[0] : null;
-  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : asked.by === 'triage' ? 'Filed by the overnight triage' : asked.by === 'onboarding' ? 'Filed by onboarding' : asked.by === 'external' ? 'Filed by an external session' : 'Filed by the orchestrator' }) };
-  return [{ ...m, ...hubLineOf(m), html: null, link: from ? `#selectedCard=${encodeURIComponent(from)}` : null, via: null }];
-}
-// docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md: a message from outside the
-// board (outsideOf) reads under its sender's name (the owner's own without one), via its source, linking to it.
-const viaOf = (e) => {
-  const outside = outsideOf(e);
-  return outside ? { via: outside.source, link: outside.link, ...(outside.by ? { by: outside.by } : {}) } : {};
-};
-// docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
-// A line that names a card carries its key (card) and the words before it (words); board/public/ui-links.js cardRef
-// draws the reference when the line shows, at the ref the card has then, linked, with its lane ring. Its text and ref
-// read the same words and the card's ref (keyRef), for a card the page no longer has.
-const naming = (m, words, key, cards) => ({ ...m, card: key, words, ref: keyRef(key, cards), text: `${words} ${keyRef(key, cards)}`, link: `#selectedCard=${encodeURIComponent(key)}` });
-// The keys a card's thread names (threadOf over these lines and events), its own for its Created ticket line: the keys
-// whose refs its cards map needs.
-export const threadNames = (key, lines, events) => [key, ...lines.map((m) => m.card), ...events.map(askedCard)].filter(Boolean);
-// A link's line (cards.mjs postLinkLines) names the other card by its stored key, under the command's words. A card's
-// Created ticket line (hub-lines.mjs ticket-made) names the card itself, so it reads the ticket the card has now, unless it
-// keeps its issue's url (m.ticket), which the page links as every ticket line does.
-const namedLine = (m, key, cards) => (m.card ? naming(m, COMMANDS[m.command], m.card, cards)
-  : m.kind === HUB && m.line === 'ticket-made' && !m.ticket ? naming(m, hubLineOf(m).mark, key, cards) : m);
-// A thread line a button wrote: its words can vary (Blocked until a time), so it names its mark.
-// docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md: a tag the orchestrator put on reads by Orchestrator.
-const commandLine = (command, who = 'claude') => ({ kind: 'command', command, request: true, mark: COMMANDS[command], tone: COMMAND_TONES[command],
-  ...(command === 'tagged' && who === 'claude' ? { by: 'Orchestrator' } : {}) });
-const requestOf = (e, asked) => {
-  if (e.kind === 'item-message') return INTENT_LABELS[e.data.intent] ? { status: intentLabel(e) } : {};
-  const command = { request: true, command: REQUEST_COMMANDS[e.kind] };
-  if (!REQUEST_EVENTS.includes(e.kind)) return e.kind === 'reask-request' ? command : {};
-  return (e.data.question ? asked.has(e.data.question) : String(e.data.text || '').trim() || e.data.files?.length) ? { status: ACTION_LABELS[e.kind] } : command;
-};
-// docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
-// The event log and owner questions grouped once per build, so each card's thread picks its own instead of scanning
-// them all: byKey the item events by card key, answers the owner-answer events by their question's topic, asks the
-// ask events by id, edits each ask-edited event's text and editFiles their files by the event they edit, questions
-// owner.json's questions by topic, and order each event's place in the log. Each list keeps the log's order.
-function threadIndex(events, owner = {}) {
-  const questions = new Map();
-  const topicOf = new Map();
-  for (const q of owner.items || []) { add(questions, q.topic, q); topicOf.set(q.id, q.topic); }
-  const byKey = new Map(), answers = new Map(), asks = new Map(), edits = new Map(), editFiles = new Map(), order = new Map(), scripts = new Map();
-  events.forEach((e, i) => {
-    order.set(e, i);
-    if (e.data?.key && ITEM_EVENTS.includes(e.kind)) add(byKey, e.data.key, e);
-    if (e.data?.key && SCRIPT_VALUES.includes(e.kind)) add(scripts, e.data.key, e);
-    if (e.kind === 'owner-answer' && topicOf.has(e.data?.id)) add(answers, topicOf.get(e.data.id), e);
-    if (e.kind === 'ask') asks.set(e.id, e);
-  });
-  for (const e of events.filter((x) => x.kind === 'ask-edited').sort((a, b) => String(a.ts).localeCompare(String(b.ts)))) {
-    edits.set(e.data?.id, e.data?.text);
-    for (const f of e.data?.files || []) add(editFiles, e.data?.id, f);
-  }
-  return { byKey, answers, asks, edits, editFiles, questions, order, scripts };
-}
-// The events of several of an index's lists in the log's order.
-const inLogOrder = (index, lists) => {
-  const found = lists.filter((l) => l?.length);
-  return found.length > 1 ? found.flat().sort((a, b) => index.order.get(a) - index.order.get(b)) : [...(found[0] || [])];
-};
 // The waking event whose plain line (bin/event-lines.mjs) asks the session to write nothing on the card: a bump with no
 // waits.
 const WRITES_NOTHING = ['card-bump'];
-// On a tie in threadOf a message sorts above the status line it causes.
-const isStatusLine = (m) => Boolean(m.request) || [MOVE, HUB, 'status', 'ask-link'].includes(m.kind);
 // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md
 // The session's current turn, from data/watcher.json {since, woke_at, exited_at}: while its watcher listens, from the
 // watcher's start; once the watcher has exited, from its wake (woke_at, written before the wake's delivery stamps), or from
 // its exit when no event woke it. A board with no watcher record has no bound ('').
 export const turnOf = (watcher) => (!watcher ? '' : String(watcher.exited_at ? watcher.woke_at || watcher.exited_at : watcher.since));
 export const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
-const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(a.skill && { skill: a.skill }) } : {});
-export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), topic = undefined, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
-  // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
-  const waitsEnded = waitsOver(lines);
-  const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
-  const keys = [...new Set([key, ...askIds.map((id) => `ask:${id}`)])];
-  const asked = new Map((index.questions.get(`item:${key}`) || []).map((q) => [q.id, q]));
-  const answers = index.answers.get(`item:${key}`) || [];
-  // An answer is acted on, and waits on Claude no more, once its question is resolved after it, a later prototype
-  // round names its question (round_of), or a build starts on the card after it. Send's own resolution
-  // (questions.mjs resolveSentAnswers) acts on nothing: the answer waits until the orchestrator's next line, as a reply does.
-  const rounded = new Set([...asked.values()].map((q) => q.round_of).filter(Boolean));
-  const buildsFrom = agentsOf(agents, true).filter(builds).map((a) => String(a.started || '')).filter(Boolean);
-  const acted = new Set(answers
-    .filter((e) => actedBy(asked.get(e.data.id), e.ts) || rounded.has(e.data.id) || buildsFrom.some((s) => s > String(e.ts))).map((e) => e.id));
-  // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a submission from
-  // ANSWERS_WAIT_FOR_REPLY_FROM on is answered only by a reply under it, to any of its answers (they share a ts).
-  const repliedSubmits = new Set(answers.filter((e) => e.reply).map((e) => String(e.ts)));
-  const agentList = agentsOf(agents, true);
-  const replies = repliedAt([...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.map((id) => index.asks.get(id))]);
-  // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: open until each is sent.
-  const requests = (index.byKey.get(key) || []).filter(sendsAway);
-  const isOpen = (id) => asked.has(id) && !isSent(ownerQuestion(asked.get(id), answers, requests));
-  // A script offer carries its state (scriptStateOf); the card's newest offer is the one that can still wait.
-  const scriptEvents = index.scripts.get(key) || [];
-  const liveScript = lines.filter((m) => m.script).at(-1)?.script.id;
-  const scriptView = (s) => ({ id: s.id, body: s.body, sha: s.sha, host: s.host, user: s.user, ...scriptStateOf(s, scriptEvents, liveScript) });
-  const msgs = [
-    // First, so a start sorts above the status line `builder start` writes at the same moment.
-    // A planner's lines are marked planner, which the thread draws in the owner's blue; a past reviewer's carry what it
-    // reviewed instead, drawn grey (docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md).
-    ...agentList.flatMap((a) => [
-      // Its started line carries its subagents' tally (snapshot.mjs subagentCounts); its finished line, whether it waits
-      // on the orchestrator (runWaits).
-      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(subagents[a.started] && { subagents: subagents[a.started] }),
-        // A lander's start on the build's run resumes it.
-        ...(sectionOf(agentList, a) !== a.started && { resume: resumeOf({ from: 'lander', notes_from: null }) }) }] : []),
-      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies), eta: null, ...voiceOf(a) }] : []),
-      // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
-      // Builder's message at its finish, directly above its judgment calls.
-      ...(a.done && a.summary ? [{ ts: a.done, who: 'builder', kind: 'builder-summary', text: a.summary, run: sectionOf(agentList, a) }] : []),
-      // Its judgment calls, one entry under its lines: at its finish, or at its newest call while it runs
-      // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
-      ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
-    ]),
-    ...lines.filter((m) => !m.live).map(asDrawn).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}), ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...([ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, MOVE].includes(m.kind) ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) && !agentList.some((a) => a.skill && a.started === m.run) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
-      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask, ...(m.deferred ? { deferred: true } : {}), ...(m.summary ? { summary: m.summary } : {}) } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.replaces ? { replaces: m.replaces } : {}), ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
-      // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: for "by"; an older line has none.
-      ...(m.actor ? { actedBy: actorWord(m.actor, key), byRun: !!m.actor.run } : {}) })),
-    ...inLogOrder(index, keys.map((k) => index.byKey.get(k)))
-      // An event the orchestrator wrote (who: claude, as its visual requests before item brief did) is Claude's; others are the owner's.
-      .map((e) => ({ ts: e.ts, who: e.data.who === 'claude' ? 'claude' : 'love', via: 'site', kind: e.kind, text: actionText(e, asked), files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies,
-        ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...requestOf(e, asked), ...byOf(e), ...viaOf(e) })),
-    ...answers.map((e) => {
-      const answer = [e.data.label || e.data.choice, e.data.note].filter(Boolean).join(' · ');
-      return { ts: e.ts, who: 'love', via: 'questions', kind: e.kind, text: `${numbered(asked, asked.get(e.data.id))}\n→ ${answer}`, files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies, status: ANSWERS_SUBMITTED,
-        notes: e.data.note ? [{ id: e.data.id, question: asked.get(e.data.id).question, note: e.data.note }] : [],
-        ...(PICK_URL.test(asked.get(e.data.id).url || '') ? { leans: true } : {}), ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...byOf(e) };
-    }),
-    ...inLogOrder(index, [...new Set(askIds)].map((id) => (index.asks.has(id) ? [index.asks.get(id)] : [])))
-      // The message is under its author (ask-from.mjs authorOf), an asked one below its From line.
-      .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, via: 'ask', kind: e.kind, text: typedText(e.data ?? {}), files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...authorOf(e), ...viaOf(e),
-        ...(sourceOf(e) ? { from: sourceOf(e) } : {}), ...(typeof e.data?.note === 'string' ? { note: e.data.note } : {}), ...(e.data?.request ? { status: COMMANDS[e.data.request] } : {}) },
-        ...links.map((l) => naming({ ts: e.ts, who: 'claude', kind: 'ask-link', html: null, via: null }, l.folded ? 'Moved to' : l.became ? 'Became' : 'Added to', l.key, new Map([[l.key, l]])))]),
-  ].sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || isStatusLine(a) - isStatusLine(b));
-  // A message's state is its stored record's (message-state.mjs), by what ends it (rule), once the board keeps them.
-  // Before that it is the older stamps': the last action on the card (actedAt) ends the working of a message handed over
-  // before it (handedAt), as a later Claude line does.
-  const rules = new Map([...keys.flatMap((k) => index.byKey.get(k) || []), ...answers, ...askIds.flatMap((id) => index.asks.get(id) || [])].map((e) => [e.id, endsOn(e)]));
-  const lastClaude = [claudeAtOf(msgs), String(actedAt || '')].sort().pop();
-  const { edits, editFiles } = index;
-  for (const m of msgs) {
-    if (!m.eventId) continue;
-    if ((m.kind === 'ask' || m.kind === 'item-message') && typeof edits.get(m.eventId) === 'string') {
-      Object.assign(m, { text: edits.get(m.eventId), edited: true, files: [...m.files, ...(editFiles.get(m.eventId) || [])] });
-    }
-    const rule = rules.get(m.eventId);
-    const linked = m.kind === 'ask' && (links.length > 0 || Boolean(m.moved));
-    const closed = String(clearedAt || '') > String(m.ts);
-    const sortedAsk = sorted && m.eventId === fromAsk;
-    const replied = owesReply(m) ? repliedSubmits.has(String(m.ts)) : Boolean(m.reply);
-    // What ends it beside its record: an ask's fold, an agent's ask sorted, a skill run, and the card's close.
-    // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: a Slack message ends at its reply, its
-    // no-reply mark (noReply, the card's no_reply) or the close alone, and a submission of answers at its reply.
-    const cleared = m.via === 'slack' ? Boolean(routeRecord(noReply, m.eventId)) || closed
-      : rule !== REPLY && (linked || closed || m.kind === SKILL_RUN || (rule === ACT && sortedAsk));
-    const record = recordOf(messages.messages, delivered, m.eventId, rule);
-    m.handed = record.read || handedAt(delivered, m.eventId, m.ts);
-    // Where it draws: when it was taken up, else its handover.
-    m.placed = record.taken || m.handed;
-    // A message words end carries its record, for the reply wait (ownerWordOf).
-    if (messages.since) Object.assign(m, rule === WORDS && { record }, pendingState({ replied, cleared: cleared || Boolean(record.answered), picked: record.read, topic }));
-    else {
-      Object.assign(m, pendingState({ replied, cleared: cleared || (rule !== REPLY && (sortedAsk || acted.has(m.eventId))), ...(rule !== REPLY && { handed: m.handed, answeredAt: lastClaude }),
-        picked: record.read, topic }));
-    }
-  }
-  return foldSubmits(sectionRuns(markRunning(msgs, agentList, landUnderWay), replies));
-}
-// docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
-// One submit of several answers is one write, so its owner-answer events share a ts: they fold into one message at the
-// first answer's place, with each answer's block in submit order, its first event id, and answers listing every member
-// {eventId, state, reply}. The message is as pending as its most pending member.
-const STATE_ORDER = ['waiting', 'working', 'answered', 'replied'];
-function foldSubmits(msgs) {
-  const submits = new Map();
-  for (const m of msgs) if (m.kind === 'owner-answer') submits.set(m.ts, [...(submits.get(m.ts) || []), m]);
-  return msgs.flatMap((m) => {
-    if (m.kind !== 'owner-answer') return [m];
-    const group = submits.get(m.ts);
-    if (group.length === 1) return [m];
-    if (group[0] !== m) return [];
-    return [{ ...m, text: group.map((a) => a.text).join('\n\n'), files: group.flatMap((a) => a.files),
-      state: group.map((a) => a.state).sort((a, b) => STATE_ORDER.indexOf(a) - STATE_ORDER.indexOf(b))[0],
-      reply: undefined, notes: group.flatMap((a) => a.notes), ...(group.some((a) => a.leans) ? { leans: true } : {}), answers: group.map((a) => ({ eventId: a.eventId, state: a.state, reply: a.reply, replies: a.replies, text: a.text })) }];
-  });
-}
-// docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
-// Answers submitted from this time on wait for the orchestrator's reply under them; earlier ones end at its next write on
-// the card, as they did.
-export const ANSWERS_WAIT_FOR_REPLY_FROM = '2026-12-04T20:00:00.000Z';
-// Whether thread message m is a submission of the owner's answers that only a reply under it answers.
-const owesReply = (m) => m.kind === 'owner-answer' && String(m.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM;
-// The states of the events a message stands for: each answer of a folded submit, else the message itself.
-export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).map((a) => [a.eventId, a.state]);
-
 
 // snapshot: {files: [{slug, itemFile, agents: {<id>: {<agent>: record}}}], fromWaves,
 //   prs: {"<repo>#<n>": pr}, threads: {<key>: [line]}, events: [event with reply, hidden ones left out],
@@ -1242,13 +836,15 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 // moved maps ask:<event id> to the work item whose thread holds that ask.
 // An event picked up needs its reply loaded, or it counts as still working.
 export function buildBoard(snapshot) {
-  const { owner = {}, events = [], threads = {}, prs = {}, delivered = {}, messages = {}, actedOn = {}, threadOf: threadView = threadOf } = snapshot;
+  const { owner = {}, events = [], threads = {}, prs = {}, delivered = {}, messages = {}, actedOn = {} } = snapshot;
   const now = snapshot.now ?? Date.now();
   const turn = turnOf(snapshot.watcher);
   const topicFor = (key) => (snapshot.topic?.key === key ? snapshot.topic : null);
   // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
   const archivedTags = new Set((snapshot.archivedTags || []).map((t) => t.toLowerCase()));
-  const index = threadIndex(events, owner);
+  // The cards' threads (thread.mjs), and cards, every work card's ref by key with the archived cards' the board's texts
+  // name (snapshot.mjs offBoard), for the lines that name a card.
+  const { index, cards, read: readThread } = threadsOf(snapshot);
   const withdrawn = new Set(events.filter((e) => e.kind === 'ask-withdrawn').map((e) => e.data?.id));
   const asks = new Map(events.filter((e) => e.kind === 'ask' && !withdrawn.has(e.id)).map((e) => [e.id, e]));
   const latest = (kind, field) => new Map(events.filter((e) => e.kind === kind).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((e) => [e.data?.[field], e.ts]));
@@ -1260,19 +856,12 @@ export function buildBoard(snapshot) {
   const tickets = snapshot.tickets;
   const cardHolds = new Map(events.filter((e) => e.kind === 'card-hold').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((e) => [e.data?.key, e]));
   const madeFrom = new Map();
-  // Every work card's ref by key, the archived ones' (cards.mjs archivedRefs) among them, for the lines that
-  // name a card.
-  const cards = new Map([...Object.entries(snapshot.offBoard || {}).map(([key, ref]) => [key, { ref }]),
-    ...snapshot.files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => [`${slug}/${it.id}`, { ref: refOf(itemFile, it, tickets) }]))]);
   const askLinks = snapshot.askLinks || {};
-  // The asks folded into each work item (docs/adr/2026-10-29-1639-the-plus-makes-a-new-card.md).
-  const foldedInto = new Map();
-  for (const [id, key] of Object.entries(askLinks)) if (asks.has(id)) foldedInto.set(key, [...(foldedInto.get(key) || []), id]);
 
   const items = [];
   const threadStates = new Map();
-  // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: each card's thread as a page shows it, its builders' lines
-  // included (threadOf with agents), by key: GET /api/thread's answer, and what the board's sync carries.
+  // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: each card's thread by key, which the page's topic and waits
+  // are drawn on last, below: GET /api/thread's answer, and what the board's sync carries.
   const threadViews = {};
   // By card key: when Claude last answered in its thread, and when a Done work card closed.
   const claudeAt = new Map();
@@ -1284,44 +873,42 @@ export function buildBoard(snapshot) {
     const repo = snapshot.github || itemFile.repo || null;
     itemFile.items.forEach((it, order) => {
       const key = `${slug}/${it.id}`;
-      // An archived card's own ask is linked to it as well (cards.mjs archiveCards), and counts once, as its from_ask.
-      const folded = (foldedInto.get(key) || []).filter((id) => id !== it.from_ask);
-      const askIds = [it.from_ask, ...folded].filter((id) => asks.has(id));
-      const askKeys = new Set(askIds.map((id) => `ask:${id}`));
-      const lines = recommendStates([...(routeRecord(threads, key) || []), ...askIds.flatMap((id) => routeRecord(threads, `ask:${id}`) || [])], it.recommends);
+      const { thread: msgs, lines, events: ownEvents } = readThread(key);
+      threadViews[key] = msgs;
       if (it.from_ask) madeFrom.set(it.from_ask, [...(madeFrom.get(it.from_ask) || []), { key, ref: refOf(itemFile, it, tickets), became: true }]);
-      const clearedAt = closeBound([it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop(), it.reopened_at ?? it.last_reopened_at);
-      const thread = { lines, events, owner, delivered, messages, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: sortedPhase(it.phase), moved: folded, cards, index };
-      const msgs = threadView(key, thread);
-      // The thread the page shows reads thinking only on the topic; msgs, which date each wait's pickup, read no topic.
-      threadViews[key] = threadView(key, { ...thread, agents: routeRecord(records, it.id) || {}, subagents: routeRecord(snapshot.subagents, key) || {}, landUnderWay: landUnderWay(it), topic: topicFor(key) });
       for (const m of msgs) for (const [id, state] of stateEntries(m)) threadStates.set(id, state);
       claudeAt.set(key, claudeAtOf(msgs));
-      items.push(workItem({
+      const runs = routeRecord(records, it.id) || {};
+      const draw = (drawn) => workItem({
         slug, itemFile, it, order, repo, remote, base: snapshot.branch || 'main',
         prs: cardPRs(it, repo).map((p) => ({ ...p, gh: ghOf(p, routeRecord(prs, prKeyOf(p))) })),
-        ...((agents, reads) => ({ agents, builder: builderOf(agents, readLand(it), routeRecord(threads, key), now, reads), quiet: quietBeside(agents, routeRecord(threads, key) || [], now, reads), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(routeRecord(records, it.id)), {
+        ...((agents, reads) => ({ agents, builder: builderOf(agents, readLand(it), routeRecord(threads, key), now, reads), quiet: quietBeside(agents, routeRecord(threads, key) || [], now, reads), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(drawn), {
           alive: routeRecord(snapshot.alive, key) ?? null, loggedOut: Boolean(routeRecord(snapshot.loggedOut, key)), sessions: snapshot.sessions, inLine: Boolean(routeRecord(snapshot.inLine, key)),
-          movedAt: snapshot.moved?.[worktreeOf(routeRecord(records, it.id))] ?? null, landerLog: routeRecord(snapshot.landers, key)?.log }),
-        allRuns: agentsOf(routeRecord(records, it.id), true),
-        worktree: worktreeOf(routeRecord(records, it.id)) ?? it.worktree?.path ?? null,
+          movedAt: snapshot.moved?.[worktreeOf(drawn)] ?? null, landerLog: routeRecord(snapshot.landers, key)?.log }),
+        allRuns: agentsOf(runs, true),
+        worktree: worktreeOf(drawn) ?? it.worktree?.path ?? null,
         // Whether the card's own latest status line is the finish step's landing line.
         landing: (routeRecord(threads, key) || []).filter((m) => m.kind === 'status').pop()?.phase === 'landing',
         thread: lines,
         scriptEvents: index.scripts.get(key) || [],
-        events: [...inLogOrder(index, [key, ...askKeys].map((k) => index.byKey.get(k))), ...askIds.map((id) => asks.get(id))],
+        events: ownEvents,
         working: msgs.some((m) => stateEntries(m).some(([, state]) => state === 'working')),
         said: msgs.filter((m) => m.who === 'love' && !(m.via === 'slack' && m.by) && (m.kind === 'item-message' || m.kind === 'owner-answer')),
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
         prSlack: snapshot.prSlack || {}, ...reviewersOn(it, snapshot.reviewers, snapshot.hubReviewers), now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
         autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landSession: Boolean(snapshot.landSessions?.[key]), plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
-      }));
-      const card = items[items.length - 1];
+      });
+      // [A task's thread is one module that knows no lane](../docs/adr/2026-12-24-2230-a-tasks-thread-is-one-module-that-knows-no-lane.md)
+      // A card in Done has no agents, so nothing on it runs or waits: they are in its thread. A card stored in Done that
+      // still owes something, as an owner's step, is drawn out of it, and has them.
+      const closed = it.lane === 'done' ? draw({}) : null;
+      const card = closed?.lane === 'done' ? closed : draw(runs);
+      items.push(card);
       // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it, not held
       // by the owner and owing a Next (owesNext), is stuck since the later of its move in and its last record's close,
       // which launchesDue's restart reads.
-      const recs = Object.values(routeRecord(records, it.id) || {});
+      const recs = Object.values(runs);
       card.stuckSince = it.lane === 'progress' && !it.held && it.lane_at && owesNext(it, recs)
         ? [String(it.lane_at), ...recs.map((r) => r?.done).filter(Boolean).map(String)].sort().at(-1) : null;
       // An offered script waits on the owner's Run or Decline (actionOf).
@@ -1568,7 +1155,7 @@ export function buildBoard(snapshot) {
     const keptAt = held?.kept_at;
     Object.assign(it, { working: Boolean(held), workingSince: keptAt || held?.since || null, ...(keptAt && { keptAt }) });
     if (it.ask?.state === 'working' && !held) it.ask = ASK_WAITS(it.ask);
-    if (it.kind === 'work') threadViews[it.key] = markKept(markWaitStarts(threadViews[it.key], it.waits, topic), keptAt);
+    if (it.kind === 'work') threadViews[it.key] = markKept(markWaitStarts(onTopic(threadViews[it.key], topic), it.waits, topic), keptAt);
   }
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);

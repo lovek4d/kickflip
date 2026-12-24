@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, refOf, keyRef, threadNames, implementAsk, liveTags, nextLeft, stateOf } from './domain.mjs';
+import { COMMANDS, LANES, MOVE, PHASES, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, refOf, keyRef, implementAsk, liveTags, nextLeft, stateOf } from './domain.mjs';
 import { endsAsk } from './owner-ask.mjs';
 import { entriesOf, filedFromOf } from './ask-from.mjs';
 import { builds, HELPER } from './agent-kinds.mjs';
@@ -23,8 +23,8 @@ import { fillRefs, isRef, longForm, placed, refLink, refsFault, saying, ticketRe
 import { blockSaid } from './block-words.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, editJSON, itemSources, keptJSON, namesIn, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
-import { builtCards, shownEvents, withReply } from './snapshot.mjs';
+import { appendLine, boardConfig, editJSON, itemSources, keptJSON, namesIn, readEvents, readJSON, readKept, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
+import { builtCards, storedThread, storedThreads } from './snapshot.mjs';
 import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
@@ -130,7 +130,7 @@ export async function replyFilesOf(dir, eventId) {
 /** @returns {Promise<Record<string, Record<string, RunRecord>>>} */
 export async function readAgents(dir, ids) {
   const files = (await namesIn(dir)).filter((f) => f.endsWith('.json') && ids.has(path.basename(f, '.json').split('@')[0]));
-  const records = await Promise.all(files.map((f) => readJSON(path.join(dir, f), null)));
+  const records = await Promise.all(files.map((f) => readKept(path.join(dir, f))));
   const out = Object.create(null);
   files.forEach((f, i) => {
     if (!records[i]) return;
@@ -488,22 +488,14 @@ export async function unlinkAsk(site, ask) {
 }
 
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
-// A card's thread as the page shows it, read from the board's files: the card's thread lines with the owner's messages
-// and answers, and the asks it came from or folded in (domain.mjs threadOf). The owner's words live in the events log
-// and are copied nowhere else.
+// A card's thread as the page shows it (snapshot.mjs storedThread), without the entries its run records make: when each
+// agent started and finished, its summary and its judgment calls, which audit <key> prints. Refuses a key with no card on
+// the board.
+const RECORD_ENTRIES = ['agent', 'builder-summary', 'calls'];
+const withoutRecords = (thread) => thread.filter((m) => !RECORD_ENTRIES.includes(m.kind));
 async function cardThread(site, key) {
-  const { item } = await loadItem(site, key);
-  const links = await readAskLinks(site);
-  const moved = Object.entries(links).filter(([, k]) => k === key).map(([id]) => id);
-  const askIds = [item.from_ask, ...moved].filter(Boolean);
-  const keys = new Set([key, ...askIds.map((id) => `ask:${id}`)]);
-  const owner = await readOwner(site, { items: [] });
-  const asked = new Set((owner.items || []).filter((q) => q.topic === `item:${key}`).map((q) => q.id));
-  const events = (await shownEvents(site)).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind))
-    || (e.kind === 'owner-answer' && asked.has(e.data?.id)) || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
-  const lines = (await Promise.all([...keys].map((k) => readThreadLog(threadFile(site, k))))).flat();
-  return threadOf(key, { lines, events: await Promise.all(events.map((e) => withReply(site, e))), owner, noReply: item.no_reply || {}, fromAsk: item.from_ask || null, moved,
-    cards: await refsOf(site, threadNames(key, lines, events)) });
+  await loadItem(site, key);
+  return withoutRecords(await storedThread(site, key));
 }
 // The card's thread in order, one "<time> <who>: <text>" line per message and reply, the owner's own with its event id
 // after who, "love (<id>)", which owner-words.mjs ownerMessage takes.
@@ -514,10 +506,12 @@ export async function readThread(site, key) {
   if (actorNow().role === 'orchestrator') await handOver(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
   return entriesOf(thread).map((m) => `${m.ts} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}: ${m.whole ?? m.text}`);
 }
-// [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
-// The card's thread in order (ask-from.mjs entriesOf), handing nothing over: what the hub's Linear mirror copies
-// (tickets/linear-comments.mjs).
+// The card's thread in order (ask-from.mjs entriesOf), handing nothing over.
 export const threadEntries = async (site, key) => entriesOf(await cardThread(site, key));
+// [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
+// Those of each of the board's cards in keys, by key, from one read of the files they share (snapshot.mjs storedThreads):
+// what one pass of the hub's Linear mirror copies (tickets/linear-comments.mjs).
+export const threadsEntries = async (site, keys) => new Map([...await storedThreads(site, keys)].map(([key, thread]) => [key, entriesOf(withoutRecords(thread))]));
 
 // docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
 // The words of card key's ask and thread: its messages and the replies to them, without the lines the board writes
@@ -607,14 +601,14 @@ export async function checkAsk(site, eventId, name = '--from-ask') {
 // A card's stored lane (todo, progress, review, done), written only here, with lane_at. A move to Done writes closed_at,
 // drops the briefs owed and clears the ready state; one out of it writes reopened_at, which the next close clears.
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md: its phase is written with the lane (setPhase), the one given, else:
-// back in Todo the phase it left (todo_phase), staying there its own, a build's start reading, a close merged when a PR
+// back in Todo the phase it left (todo_phase, which every card leaving Todo keeps), staying there its own, a build's start reading, a close merged when a PR
 // of its merged or it landed (landed), else closed; In Review's waits for the settle pass (domain.mjs movesOf).
 // → the lane it left, undefined for a card never placed.
 export function placeIn(item, to, now = new Date().toISOString(), phase = movedPhase(item, to)) {
   if (!LANES[to]) throw new Error(`no lane "${to}"`);
   const from = item.lane;
   if (to === 'todo') delete item.todo_phase;
-  else if (!leftTodo(item) && item.phase) item.todo_phase = item.phase;
+  else if (!leftTodo(item)) item.todo_phase = item.phase ?? backInTodo(item);
   setPhase(item, to, phase);
   item.lane = to;
   item.lane_at = now;

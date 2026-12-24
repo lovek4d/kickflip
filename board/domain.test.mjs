@@ -5,6 +5,7 @@ import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
 import { footerOf, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, undrawnPrototype, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT,pauseWork, orchestratorWaits, waitsStep, owedSince, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { onTopic } from './thread.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { landStep } from './land-step.mjs';
 import { prototypeWaits } from './prototype-waits.mjs';
@@ -889,15 +890,16 @@ test('a message handed over shows working on its thread and card until Claude re
 });
 
 // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md
-// A message picked up reads working when its card's topic reading isn't named (the build's own reading), waiting when
-// its card isn't the topic, and working from the topic's since on it.
+// A message picked up reads working in the thread; drawn (onTopic), it reads waiting when its card isn't the topic, and
+// working from the topic's since on it.
 test('a message handed over reads waiting off the topic, and from when the topic was taken on it', () => {
   const msg = { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'm1' }, reply: null };
   const delivered = { events: { m1: '2026-10-23T10:01:00Z' } };
-  assert.deepEqual(threadOf('w/A1', { events: [msg], delivered }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:01:00Z']]);
-  assert.deepEqual(threadOf('w/A1', { events: [msg], delivered, topic: { since: '2026-10-23T10:02:00Z' } }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:02:00Z']]);
-  assert.deepEqual(threadOf('w/A1', { events: [msg], delivered, topic: null }).map(({ state, since }) => [state, since]), [['waiting', undefined]]);
-  const answered = threadOf('w/A1', { events: [msg], delivered, topic: null, clearedAt: '2026-10-23T10:05:00Z' });
+  const thread = threadOf('w/A1', { events: [msg], delivered });
+  assert.deepEqual(thread.map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:01:00Z']]);
+  assert.deepEqual(onTopic(thread, { since: '2026-10-23T10:02:00Z' }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:02:00Z']]);
+  assert.deepEqual(onTopic(thread, null).map(({ state, since }) => [state, since]), [['waiting', undefined]]);
+  const answered = onTopic(threadOf('w/A1', { events: [msg], delivered, clearedAt: '2026-10-23T10:05:00Z' }), null);
   assert.equal(answered[0].state, 'answered');
 });
 

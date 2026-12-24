@@ -16,5 +16,5 @@ Amends [a run's reader shows its notes and its activity](2026-12-09-1154-a-runs-
 ## Consequences
 
 - The row's count changes when the board rebuilds, on any of the card's writes such as a progress line, not on each line of the log.
-- A Done card's records aren't read into the board's snapshot, so a Done card's run rows don't count subagents. Its Activity still lists them.
+- A Done or archived task's run rows count their subagents as any task's do ([A task's thread is one module that knows no lane](2026-12-24-2230-a-tasks-thread-is-one-module-that-knows-no-lane.md)).
 - A subagent the Agent tool starts inside another subagent is a lane of its own, read the same way. None was seen on this host.

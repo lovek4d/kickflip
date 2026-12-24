@@ -95,17 +95,15 @@ test("a run's subagent count recomputes its card's thread alone, and its started
   assert.deepEqual(build(s({ 'w/A1': { [at(7)]: { count: 1, running: 1, failed: 0 } } })).computed, [], 'nothing changed');
 });
 
-test("the orchestrator's topic recomputes only the threads of the cards it leaves and takes, and a card's new ref every thread", () => {
+test("the orchestrator's topic recomputes no thread, and a card's new ref every thread", () => {
   const build = counted();
   const marked = () => ({ ...base(), delivered: { since: at(0), events: { e1: at(3) } } });
   build({ ...marked(), watcher: { since: at(1) } });
   const taken = build({ ...marked(), watcher: { since: at(1) }, topic: { key: 'w/A1', since: at(4) } });
-  assert.deepEqual(taken.computed, ['w/A1'], 'the card taken');
+  assert.deepEqual(taken.computed, [], 'the card taken');
   assert.equal(taken.built.threadViews['w/A1'].find((m) => m.eventId === 'e1').state, 'working');
-  assert.deepEqual(build({ ...marked(), watcher: { since: at(2) }, topic: { key: 'w/A1', since: at(4) } }).computed, [], 'a new turn that still holds it');
-  assert.deepEqual(build({ ...marked(), watcher: { since: at(5) }, topic: { key: 'w/A1', since: at(4) } }).computed, [], 'the turn that took it ended');
   const moved = build({ ...marked(), watcher: { since: at(5) }, topic: { key: 'w/B1', since: at(6) } });
-  assert.deepEqual(moved.computed, ['w/A1', 'w/B1'], 'another card taken');
+  assert.deepEqual(moved.computed, [], 'another card taken');
   assert.equal(moved.built.threadViews['w/A1'].find((m) => m.eventId === 'e1').state, 'waiting');
   const renamed = base();
   renamed.offBoard = { 'w/Z9': 'Z9' };

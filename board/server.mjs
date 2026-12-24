@@ -323,9 +323,8 @@
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
 import { pickedUpAt } from './message-state.mjs';
-import { readMessages } from './messages.mjs';
 import { unansweredTopic } from './topic.mjs';
-import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
+import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, storedThread, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
 import { moveQueuedLand } from './land-queue.mjs';
@@ -348,7 +347,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { leftThisTurn } from './left-idle.mjs';
-import { unreadRequest, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS,slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, threadOf, closeBound, itemRefs, refsIn } from './domain.mjs';
+import { unreadRequest, TAP_KINDS, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, itemRefs, refsIn } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
 import { tapPlanSaying } from './tap-say.mjs';
@@ -368,10 +367,9 @@ import { BOARD_CLI, pidAlive, stopAgents, stopAll } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
-import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
-import { cardName, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readAskLinks, readMarks, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
@@ -385,7 +383,7 @@ import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clea
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { recordEvents } from './talked.mjs';
-import { boardConfig, eventId, itemSources, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
+import { boardConfig, eventId, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, sessionTurn, linksOf, samePath, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
@@ -759,55 +757,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return { ...(patch || (asked.has('first') ? firstBoard(b) : b)), onHost };
   }
 
-  // A card's item file entry and builder records, else its archive entry's (cards.mjs readArchive), whose questions its
-  // thread reads beside owner.json's.
-  async function itemOf(key) {
-    const [slug, id] = key.split('/');
-    const source = (await itemSources(here)).find((s) => s.slug === slug);
-    const itemFile = source ? await readJSON(source.file, null) : null;
-    const archived = !itemFile?.items?.some((it) => it.id === id) && (await readArchive(here)).find((a) => a.key === key);
-    const item = (Array.isArray(itemFile?.items) && itemFile.items.find((it) => it.id === id)) || archived?.item || null;
-    return { item, questions: archived?.questions || [], agents: item && source ? routeRecord(await readAgents(path.join(source.dir, 'agents'), new Set([id])), id) || {} : {} };
-  }
-
-  // The work items an ask became (their from_ask) or was related to (data/ask-links.json), as domain.mjs threadOf's links.
-  async function askLinksOf(askId) {
-    const related = routeRecord(await readAskLinks(here), askId);
-    const { tickets } = settingsOf(await config());
-    const links = [];
-    for (const s of await itemSources(here)) {
-      const itemFile = await readJSON(s.file, null);
-      for (const it of Array.isArray(itemFile?.items) ? itemFile.items : []) {
-        const key = `${s.slug}/${it.id}`;
-        if (it.from_ask === askId) links.unshift({ key, ref: refOf(itemFile, it, tickets), became: true });
-        else if (key === related) links.push({ key, ref: refOf(itemFile, it, tickets), became: false });
-      }
-    }
-    return links;
-  }
-
   // A card's thread: a card in an item file has the one the board build made (domain.mjs buildBoard threadViews), the
   // thread the board's sync carries (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md); an archived card's or an
-  // ask's is made here, and is no topic (topic.mjs), which only a card on the board is.
-  async function thread(key) {
-    const built = (await heardBoard()).built.threadViews[key];
-    if (built) return built;
-    const { item, agents, questions } = key.startsWith('ask:') ? { item: null, agents: {}, questions: [] } : await itemOf(key);
-    const stored = await readJSON(path.join(data, 'owner.json'), { items: [] });
-    const owner = { ...stored, items: [...(stored.items || []), ...questions] };
-    const asked = new Set(owner.items.filter((q) => q.topic === `item:${key}`).map((q) => q.id));
-    const own = key.startsWith('ask:');
-    const askId = own ? key.slice(4) : item?.from_ask || null;
-    // A work item's thread holds the asks it came from or that were folded into it, with their threads (domain.mjs threadOf).
-    const moved = own ? [] : Object.entries(await readAskLinks(here)).filter(([, k]) => k === key).map(([id]) => id);
-    const askIds = [askId, ...moved].filter(Boolean);
-    const keys = new Set([key, ...askIds.map((id) => `ask:${id}`)]);
-    const mine = (await shownEvents()).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind)) || (e.kind === 'owner-answer' && asked.has(e.data?.id))      || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
-    const lines = recommendStates((await Promise.all([...keys].map((k) => readThreadLog(threadFile(k))))).flat(), item?.recommends);
-    const clearedAt = item?.lane === 'done' ? closeBound(item.closed_at, item.last_reopened_at) : '';
-    return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, delivered: await readDelivered(here), messages: await readMessages(here), actedAt: routeRecord(await readActedOn(here), key) || '', topic: null, clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
-      links: own ? await askLinksOf(askId) : [], agents, moved, cards: await refsOf(here, threadNames(key, lines, mine)) });
-  }
+  // ask's is read by itself.
+  const thread = async (key) => (await heardBoard()).built.threadViews[key] ?? storedThread(here, key, { subagents: true, home });
 
   // → {file: its real path, own: whether it's the site's}
   async function staticFile(rel) {
@@ -1414,7 +1367,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (stopping || await copy()) return;
     // Before the board is read, so a gone planner's line lands now and the card's next brief launches in this pass.
     await runs.closeGone(here, runIo);
-    for (const key of Object.keys(await loggedOutCards(await liveFiles(here), home))) await noteLoggedOut(here, key);
+    for (const key of Object.keys(await loggedOutCards(await liveFiles(here, (it) => it.lane !== 'done'), home))) await noteLoggedOut(here, key);
     const log = await readEvents(here);
     const { items, reviews } = await wholeBoard();
     const hold = await triageHold(log);

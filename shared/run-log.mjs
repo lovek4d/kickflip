@@ -111,6 +111,7 @@ function subagentEvent(e) {
 // latest progress while it runs, its totals once it ends. A log only grows, so each is read from where the last read
 // of it ended, kept by file while its size does not shrink; [] for a log that is gone or holds none.
 const subagentReads = new Map();
+const SUBAGENT_LINE = Buffer.from('"subtype":"task_');
 export function subagentsOf(file, { over = false } = {}) {
   let read = subagentReads.get(file);
   let size;
@@ -122,9 +123,11 @@ export function subagentsOf(file, { over = false } = {}) {
     try { fs.readSync(fd, buf, 0, buf.length, read.offset); } finally { fs.closeSync(fd); }
     const whole = buf.lastIndexOf(10) + 1;
     read.offset += whole;
-    for (const line of buf.subarray(0, whole).toString('utf8').split('\n')) {
-      if (!line.includes('"subtype":"task_')) continue;
-      const e = parse(line);
+    // Only the lines that hold SUBAGENT_LINE are made text: a log is megabytes, and few of its lines do.
+    for (let hit = buf.indexOf(SUBAGENT_LINE); hit >= 0 && hit < whole;) {
+      const end = buf.indexOf(10, hit);
+      const e = parse(buf.subarray(buf.lastIndexOf(10, hit) + 1, end).toString('utf8'));
+      hit = buf.indexOf(SUBAGENT_LINE, end);
       const sub = e?.type === 'system' ? subagentEvent(e) : null;
       if (!sub) continue;
       if (sub.start !== undefined) {

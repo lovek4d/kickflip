@@ -24,7 +24,7 @@ import { linearWorks, savedClient } from './linear.mjs';
 import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { linearProject, openIssueTasks } from './issue-pull.mjs';
-import { appendMessage, threadEntries } from '../board/cards.mjs';
+import { appendMessage, threadsEntries } from '../board/cards.mjs';
 import { BUILDER_ASK, builderTalkWords } from '../board/domain.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, markLinearHeard, markLinearPosted, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
@@ -143,11 +143,14 @@ async function mirrorThreads(board, failed, now) {
   if (!board.linearMirror) { if (mirror) await markMirrorSince(board.dir, null); return; }
   if (!mirror) { await markMirrorSince(board.dir, now); return; }
   const linear = savedClient();
-  for (const task of linearTasks(board)) {
+  const tasks = linearTasks(board);
+  if (!tasks.length) return;
+  let threads;
+  try { threads = await threadsEntries(board.dir, tasks.map((t) => t.key)); }
+  catch (e) { failed.push(`${board.route}: could not read its tasks' threads for Linear (${e.message})`); return; }
+  for (const task of tasks) {
     const cursor = { at: mirror.at[task.key] ?? mirror.since, from: mirror.from?.[task.key], ids: mirror.ids?.[task.key] };
-    let lines;
-    try { lines = (await threadEntries(board.dir, task.key)).filter((m) => unread(cursor, lineId(m), String(m.ts)) && m.via !== 'linear' && m.text); }
-    catch (e) { failed.push(`${board.route}: could not read ${task.key}'s thread for Linear (${e.message})`); continue; }
+    const lines = threads.get(task.key).filter((m) => unread(cursor, lineId(m), String(m.ts)) && m.via !== 'linear' && m.text);
     if (!lines.length) continue;
     const post = { key: task.key, source: 'linear', what: "the thread's new lines", ticket: ticketRef(task.ticket) };
     let comment;

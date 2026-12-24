@@ -2,8 +2,8 @@
 // Which of a card's thread lines are the orchestrator's, for what only its words do, such as picking a wait up and
 // answering the owner. A line is read by the actor it stores, or as a page draws it, by actedBy; one older than the
 // field reads as the orchestrator's.
-import { BUILDER_ASK, MOVE } from './domain.mjs';
 import { HUB } from './hub-lines.mjs';
+import { BUILDER_ASK, MOVE } from './thread-words.mjs';
 
 const byOrchestrator = (m) => (m.actor?.role ?? m.actedBy ?? 'orchestrator') === 'orchestrator';
 // Whether line m is in the orchestrator's voice and by it: agents and the board write as claude too.

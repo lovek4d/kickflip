@@ -263,9 +263,8 @@ const KNOWN = {
   'board/cards.mjs restoreArchived': 'an archived task and its questions back, with the ticket they had',
   'board/domain.mjs buildBoard': 'the board view, read only',
   'board/review-overlap.mjs reviewOverlap': "the board's tasks with their worktrees, read only, for a PR's overlap",
-  'board/server.mjs thread': "an archived task's questions read beside owner.json's, read only",
   'board/snapshot.mjs withArchived': 'archived tasks read beside their wave files to build a Done page, read only',
-  'board/snapshot.mjs readSnapshot': "archived tasks' questions read beside owner.json's to build a Done page, read only",
+  'board/snapshot.mjs questionsWith': "archived tasks' questions read beside owner.json's, for a Done page or a thread, read only",
   'board/task-times.mjs tasksBySource': 'archived tasks read beside their wave files for the figures, read only',
   'bin/doctor.mjs doctorReport': "doctor's report rows",};
 // The shipped modules: test files, and the test-only modules package.json leaves out of the package, are skipped.

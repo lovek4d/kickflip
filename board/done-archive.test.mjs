@@ -43,7 +43,6 @@ test('a card made from an ask that the archive also linked to it counts the ask 
 test('a slim Done card keeps what the page draws and leaves the rest out', () => {
   const built = buildBoard({ ...snapshotOf(3), files: [{ slug: 't', itemFile: waveOf(3), agents: { D0: { main: { started: at(30), done: at(5), kind: 'claude' } } } }] });
   const card = built.items.find((i) => i.key === 't/D0');
-  assert.ok(card.agents.length);
   const slim = slimDone(card);
   assert.equal(slim.agents, undefined);
   assert.equal(slim.created, undefined);

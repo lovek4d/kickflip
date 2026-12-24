@@ -93,6 +93,22 @@ const frozen = (v) => {
   return v;
 };
 const parseLines = (text) => text.split('\n').filter(Boolean).map((l) => frozen(JSON.parse(l)));
+
+// [A task's thread is one module that knows no lane](../docs/adr/2026-12-24-2230-a-tasks-thread-is-one-module-that-knows-no-lane.md)
+// f's JSON value, or null as readJSON gives for one it can't read, parsed again only when its stamp (inode, size, mtime)
+// moves: for the many files that seldom change, a run's record above all. The value is frozen and the same object until
+// then, so no caller changes what another reads, and the same object is the same content.
+const values = new Map();
+export async function readKept(f) {
+  let st;
+  try { st = await fs.stat(f); } catch (e) { values.delete(f); failedRead(f, e); return null; }
+  const kept = values.get(f);
+  if (kept && kept.ino === st.ino && kept.size === st.size && kept.mtimeMs === st.mtimeMs) return kept.value;
+  const value = frozen(await readJSON(f, null));
+  if (value) values.set(f, { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, value });
+  else values.delete(f);
+  return value;
+}
 export async function readLog(file) {
   let st;
   try { st = await fs.stat(file); } catch (e) { logs.delete(file); failedRead(file, e); return []; }

@@ -11,6 +11,7 @@ import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
 import { heedingReads, notingReads } from '../shared/sure-read.mjs';
 import { outsideTasks } from './outside-deps.mjs';
 import { tasksDrawn } from './task-ref.mjs';
+import { askedCard } from './ask-from.mjs';
 import { buildBoard, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
@@ -22,7 +23,7 @@ import { startingRecord } from './start-turn.mjs';
 import { cardsInLine } from './turn-line.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
 import { BoardError } from './checks.mjs';
-import { archivedRefs, cardName, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
+import { archivedRefs, cardName, readArchive, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { readActedOn, readDelivered } from './marks.mjs';
 import { readMessages } from './messages.mjs';
 import { readTopic } from './topic.mjs';
@@ -37,6 +38,7 @@ import { launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-g
 import { readMachineHold } from '../shared/machine-gate.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
 import { ADAPTERS, adapterOf, logsDir } from '../shared/run-log.mjs';
+import { inThreads, onTopic, threadKeys, threadsOf } from './thread.mjs';
 import { threadCache } from './thread-cache.mjs';
 import { ownLog } from './run-read.mjs';
 import { readOutput } from './build-output.mjs';
@@ -105,18 +107,16 @@ const prViewOf = (s, limited) => (s ? { title: s.title, url: s.url, state: s.sta
   mergeable: s.mergeable, checks: s.checks, failing: s.failing, mergedAt: s.mergedAt, headRefName: s.headRefName, headRefOid: s.headRefOid, baseRefName: s.baseRefName, baseTip: s.baseTip, updatedAt: s.updatedAt,
   reviews: s.reviews, limited } : null);
 
-// The item files the board reads, each with its builder records, and for a build being started the record it is about to
-// write (start-turn.mjs startingRecord).
-export async function liveFiles(site) {
+// The item files the board reads, each with the builder records of its items that wants takes ((item, slug) => boolean),
+// and for a build being started the record it is about to write (start-turn.mjs startingRecord).
+export async function liveFiles(site, wants = (_it, _slug) => true) {
   return (await Promise.all((await itemSources(site)).map(async (s) => {
     const itemFile = await readJSON(s.file, null);
     if (!itemFile || !Array.isArray(itemFile.items)) return null;
-    // A Done card's builders are finished, so the board's build reads only the other cards' records, and none of an
-    // archived card, which the item file no longer holds.
-    const open = new Set(itemFile.items.filter((it) => it.lane !== 'done').map((it) => it.id));
+    const wanted = itemFile.items.filter((it) => wants(it, s.slug));
     const dir = path.join(s.dir, 'agents');
-    const agents = await readAgents(dir, open);
-    for (const { id } of itemFile.items.filter((it) => it.lane === 'progress')) {
+    const agents = await readAgents(dir, new Set(wanted.map((it) => it.id)));
+    for (const { id } of wanted.filter((it) => it.lane === 'progress')) {
       const main = agents[id]?.main;
       const starting = (!main?.started || main.done) && startingRecord(path.join(dir, `${id}.json`));
       if (starting) agents[id] = { ...agents[id], main: starting };
@@ -187,8 +187,7 @@ export async function cardNotesOf(files) {
 
 // The item files with archive entries' items (cards.mjs readArchive) back among their cards, so an archived card links
 // to the live cards it names and that name it, as it did on the board, with their builder records.
-async function withArchived(site, entries) {
-  const files = await liveFiles(site);
+async function withArchived(files, entries) {
   for (const a of entries) {
     const into = files.find((w) => w.slug === a.file);
     if (into) into.itemFile.items.push(a.item);
@@ -201,6 +200,57 @@ async function withArchived(site, entries) {
   return files;
 }
 
+// Each card in the item files, files liveFiles', with its entry there: [[key, item]].
+const cardsIn = (files) => files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => [`${slug}/${it.id}`, it]));
+
+// The stored lines of the threads of keys, by key, each naming other boards' tasks as they go now (task-ref.mjs
+// tasksDrawn). A card's records of the calls that named it (cards.mjs appendRecord) are data the board never reads as a line.
+async function threadLines(site, keys) {
+  const drawn = tasksDrawn(site);
+  const out = Object.create(null);
+  await Promise.all(keys.map(async (key) => { out[key] = (await readThreadLog(threadFile(site, key))).map(drawn.line); }));
+  return out;
+}
+// What says where each message stands (message-state.mjs).
+const threadMarks = async (site) => ({ delivered: await readDelivered(site), messages: await readMessages(site), actedOn: await readActedOn(site) });
+
+// The page's events that wants takes, with Claude's replies.
+async function pageEvents(site, wants = (_e) => true) {
+  const [replyIndex, drawn] = [await readReplyIndex(repliesOf(site)), tasksDrawn(site)];
+  return Promise.all((await shownEvents(site)).filter(wants).map((e) => withReply(site, drawn.event(e), replyIndex)));
+}
+// The owner's questions, with the archive entries' among them.
+async function questionsWith(site, archived) {
+  const owner = await readJSON(path.join(dataOf(site), 'owner.json'), { items: [] });
+  return { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] };
+}
+
+// docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
+// The threads of keys, by key, each a card's, on the board or archived, or an ask's (ask:<event id>), read from the
+// board's files without building the board, as a page draws them off the orchestrator's topic (topic.mjs). The files the
+// threads share are read once for them all, and of the rest only what these threads hold. The owner's words live in the
+// events log and are copied nowhere else. subagents and home as readSnapshot takes them.
+export async function storedThreads(site, keys, { subagents = false, home = os.homedir() } = {}) {
+  const here = path.resolve(site);
+  const { tickets } = settingsOf(await boardConfig(here));
+  const wanted = new Set(keys);
+  const live = await liveFiles(here, (it, slug) => wanted.has(`${slug}/${it.id}`));
+  const onBoard = new Set(cardsIn(live).map(([key]) => key));
+  const away = new Set(keys.filter((key) => !key.startsWith('ask:') && !onBoard.has(key)));
+  const archived = away.size ? (await readArchive(here)).filter((a) => away.has(a.key)) : [];
+  const files = archived.length ? await withArchived(live, archived) : live;
+  const cards = new Map(cardsIn(files));
+  const [askLinks, owner] = [await readAskLinks(here), await questionsWith(here, archived)];
+  const held = threadKeys(keys.map((key) => [key, cards.get(key)]), askLinks);
+  const [threads, events] = [await threadLines(here, held), await pageEvents(here, inThreads(held, owner))];
+  // The archive is read for its cards' refs only when a line or an ask names a card that isn't on the board.
+  const named = [...Object.values(threads).flat().map((m) => m.card), ...events.map(askedCard)];
+  const offBoard = named.some((key) => key && !cards.has(key)) ? await archivedRefs(here, tickets) : {};
+  const { read } = threadsOf({ files, threads, tickets, askLinks, events, owner, offBoard, ...await threadMarks(here), ...(subagents ? { subagents: subagentCounts(files, home) } : {}) });
+  return new Map(keys.map((key) => [key, onTopic(read(key).thread, null)]));
+}
+export const storedThread = async (site, key, options) => (await storedThreads(site, [key], options)).get(key);
+
 // The item files, their threads and the board's settings: what buildBoard needs for the cards alone. A board that
 // opens no PRs has no reviewers on its cards; its picks stay in board.json
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). The others' are its picks from the hub's reviewer list,
@@ -208,19 +258,15 @@ async function withArchived(site, entries) {
 async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, files) {
   const data = dataOf(site);
   files ??= await liveFiles(site);
+  const threads = await threadLines(site, cardsIn(files).map(([key]) => key));
   const drawn = tasksDrawn(site);
-  const threadLines = Object.create(null);
-  // A card's records of the calls that named it (cards.mjs appendRecord) are data the board never reads as a line.
-  await Promise.all(files.flatMap(({ slug, itemFile }) => itemFile.items.map(async (it) => {
-    threadLines[`${slug}/${it.id}`] = (await readThreadLog(threadFile(site, `${slug}/${it.id}`))).map(drawn.line);
-  })));
   // Another board's file that can't be read leaves its task named as the dep names it: this board's cards still build.
   const tasks = Object.entries(await notingReads([], () => outsideTasks(files))).map(([dep, ref]) => [dep, drawn.ref(ref)]);
   const settings = settingsOf(cfg);
   const hubReviewers = opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? readReviewerList() : null;
   return { github, remote, branch, reviewers: hubReviewers ? pickedReviewers(cfg, hubReviewers) : [], hubReviewers, fromWaves: cfg.items === 'waves',
-    autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads: threadLines, outsideTasks: Object.fromEntries(tasks),
-    delivered: await readDelivered(site), messages: await readMessages(site), actedOn: await readActedOn(site), topic: await readTopic(site), autoReview: settings.auto_review,
+    autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads, outsideTasks: Object.fromEntries(tasks),
+    ...await threadMarks(site), topic: await readTopic(site), autoReview: settings.auto_review,
     incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };
 }
 
@@ -240,12 +286,13 @@ export async function keptInLine(site, alive) {
 //   owner.json's, and no PR state for them: their badges draw what they kept (cards.mjs keptPRs).
 // - items: true reads the item files, their threads and settings alone, enough for the cards' builders.
 // - subagents: true reads each run's subagents from its log (subagentCounts), which the server's threads count.
+/** @returns {Promise<Record<string, any>>} */
 export async function readSnapshot(site, outside, { archived = [], items: itemsOnly = false, subagents = false, home = os.homedir() } = {}) {
   const here = path.resolve(site);
   const data = dataOf(here);
-  const items = await itemSnapshot(here, outside, archived.length ? await withArchived(here, archived) : undefined);
+  const items = await itemSnapshot(here, outside, archived.length ? await withArchived(await liveFiles(here), archived) : undefined);
   if (itemsOnly) return items;
-  const { files, threads: threadLines } = items;
+  const { files, threads } = items;
   const prs = Object.create(null);
   const archivedKeys = new Set(archived.map((a) => a.key));
   const checked = (await readJSON(githubStateFile(), {})).prs || {};
@@ -256,13 +303,10 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
       for (const p of cardPRs(it, repo)) prs[prKeyOf(p)] = archivedKeys.has(`${slug}/${it.id}`) ? null : prViewOf(routeRecord(checked, prKeyOf(p)), limited);
     }
   }
-  const replyIndex = await readReplyIndex(repliesOf(here));
-  const drawn = tasksDrawn(here);
-  const pageEvents = await Promise.all((await shownEvents(here)).map((e) => withReply(here, drawn.event(e), replyIndex)));
-  await Promise.all(pageEvents.filter((e) => e.kind === 'ask').map(async (e) => {
-    const lines = await readThreadLog(threadFile(here, `ask:${e.id}`));
-    if (lines.length) threadLines[`ask:${e.id}`] = lines.map(drawn.line);
-  }));
+  // The threads of the asks: those in the events log, and those of the cards here.
+  const [askLinks, events] = [await readAskLinks(here), await pageEvents(here)];
+  const asks = new Set([...threadKeys(cardsIn(files), askLinks).filter((key) => key.startsWith('ask:')), ...events.filter((e) => e.kind === 'ask').map((e) => `ask:${e.id}`)]);
+  for (const [key, lines] of Object.entries(await threadLines(here, [...asks]))) if (lines.length) threads[key] = lines;
 
   const moved = Object.create(null);
   for (const { agents } of files) {
@@ -283,7 +327,6 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const landSkips = Object.fromEntries(lands.filter((c) => c.skip).map((c) => [c.key, c.skip]));
   const landSessions = Object.fromEntries(lands.filter((c) => c.session).map((c) => [c.key, true]));
 
-  const owner = await readJSON(path.join(data, 'owner.json'), { items: [] });
   // unread: the file is there and can't be read, so what the board's builds are isn't known.
   let triesUnread = false;
   const read = await heedingReads(() => { triesUnread = true; }, () => readJSON(path.join(data, 'try.json'), null));
@@ -291,9 +334,8 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   return {
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
     ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
-    ...items, moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
+    ...items, events, askLinks, owner: await questionsWith(here, archived), moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null),
-    owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] },
     // [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):
     // for buildBoard's cards map and the page's linkContext, whichever text names one.
     offBoard: await archivedRefs(here, items.tickets),

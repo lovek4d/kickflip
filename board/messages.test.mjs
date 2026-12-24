@@ -210,7 +210,7 @@ test("the fill leaves each thread's drawn states as they were, answers nothing a
   );
   const wave = at('waves', 'w', 'wave.json');
   write(wave, { ...read(wave), items: [...read(wave).items,
-    { id: 'T-1', title: 'Sorted', from_ask: 'sorted', lane: 'todo', phase: 'discussing', created: ts(12) },
+    { id: 'T-1', title: 'Sorted', from_ask: 'sorted', lane: 'todo', phase: 'discussing', sorted_at: ts(13), created: ts(12) },
     { id: 'T-2', title: 'Fresh', from_ask: 'fresh', lane: 'todo', created: ts(26) }] });
   write(orch('delivered.json'), { since: ts(5), events: { lined: ts(11), replied: ts(12), open: ts(21), slack: ts(21), acted: ts(11), sorted: ts(13), fresh: ts(27) }, taken: { lined: ts(12), open: ts(22), fresh: null } });
   write(orch('working.json'), { events: { open: ts(21), marked: ts(31), fresh: ts(27) } });

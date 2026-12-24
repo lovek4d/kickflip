@@ -57,12 +57,17 @@ export const inProgress = (item, records, done) => !hasPR(item) && !item.pushed 
 export const landRests = (item, records) => Boolean(openLand(item)) && !waitsOnMerge(item, records) && !records.some((r) => r?.started && !r.done && isBuild(r));
 const waitsOnMerge = ({ merge_ready: held }, records) => Boolean(held) && [held.at, held.tapped, held.stopped].some((at) => at && !(landRound(records) > String(at)));
 
+// When the card closed, or null while it is open: a reopen stores reopened_at, which its next close takes off
+// (cards.mjs placeIn).
+/** @param {{closed_at?: string, reopened_at?: string}} item */
+export const closedAt = (item) => (item.reopened_at ? null : item.closed_at ?? null);
+
 // [The board says whether a run's row is still running](../docs/adr/2026-12-22-0700-the-board-says-whether-a-runs-row-is-still-running.md)
 // Whether the card's land is under way: its build is being checked, the land runs, its builder is fixing what either hit,
 // or its verified build waits its turn.
-// A verified build held for the owner's Merge waits on them, and a failed or unpushed land is over. A Done card has none.
+// A verified build held for the owner's Merge waits on them, and a failed or unpushed land is over. A closed card has none.
 export function landUnderWay(item) {
-  if (item.lane === 'done') return false;
+  if (closedAt(item)) return false;
   const state = openLand(item)?.state;
   return ['checking', 'landing', 'fixing'].includes(state) || (state === 'verified' && !item.merge_ready);
 }

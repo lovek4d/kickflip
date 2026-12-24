@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBoard, orchestratorWaits, threadOf } from './domain.mjs';
+import { onTopic } from './thread.mjs';
 
 const at = (minute) => `2026-11-15T10:${String(minute).padStart(2, '0')}:00.000Z`;
 // The board keeps delivery stamps from minute 1: a message sent before then counts as handed when it was sent.
@@ -54,7 +55,7 @@ test("a card reads thinking only while it is the orchestrator's topic, whatever 
 });
 
 test("an owner message's thread view reads thinking from the topic's take", () => {
-  const msgs = threadOf('w/A1', { events: [said(5)], delivered: stamps({ m5: at(7) }), topic: { key: 'w/A1', since: at(8) } });
-  assert.deepEqual(msgs.map((m) => [m.state, m.since]), [['working', at(8)]]);
-  assert.deepEqual(threadOf('w/A1', { events: [said(5)], delivered: stamps({ m5: at(7) }), topic: null }).map((m) => m.state), ['waiting'], 'not the topic');
+  const thread = threadOf('w/A1', { events: [said(5)], delivered: stamps({ m5: at(7) }) });
+  assert.deepEqual(onTopic(thread, { key: 'w/A1', since: at(8) }).map((m) => [m.state, m.since]), [['working', at(8)]]);
+  assert.deepEqual(onTopic(thread, null).map((m) => m.state), ['waiting'], 'not the topic');
 });
