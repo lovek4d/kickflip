@@ -45,7 +45,7 @@ export async function freePort(m) {
 
 // The board template's files in dir: board.json with its title, its home stamp, this HOME unless it has one
 // (docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: joining a copy keeps it inert), items ("waves" or an item file, made when missing with
-// the onboarding tasks in Todo, board/onboarding.mjs onboardingItems) and, when given, tickets. repo and ref are where main's test, build and release scripts, glossary and ADRs are looked for;
+// the onboarding tasks in Todo, board/onboarding.mjs onboardingItems) and, when given, tickets. repo and ref are where main's test and build scripts, glossary and ADRs are looked for;
 // dir's scripts/ holds the board's own in kickflip. A new board with one build target starts on it.
 // → the board server's cmd for dir, its server named as storedPath stores it, so the hub and a session that runs
 // kickflip through its link write the same command and the hub never restarts the server between them

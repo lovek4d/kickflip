@@ -15,3 +15,5 @@ Considered:
 - Filing only after a local land: rejected, as a PR merged on GitHub or a pull moves main with no land; one watcher of main, the hub's tick, sees every move.
 - Counting a repo's node test files as its test script, so no test task is filed: left out; the test task's grill sees them and can write a script that runs them.
 - A Delete for a script the repo lacks: refused, as the board would go without it.
+
+Amended by [the release script is set up only when a release is asked for](2026-12-24-0900-the-release-script-is-set-up-only-when-a-release-is-asked-for.md): no task is filed for a missing release script.

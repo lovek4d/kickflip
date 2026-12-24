@@ -114,8 +114,10 @@ const unavailable = (folder, site, permission) => {
   return `No ${releaseShownOf(site)} in this repo, and none in kickflip`;
 };
 
-// GET and POST /api/permissions's answer: each switch with its state and unavailable, why it can't be turned on.
+// GET and POST /api/permissions's answer: each switch with its state and unavailable, why it can't be turned on. One
+// that can't be turned on is listed only while it is on, so a board with no release script sees no word of one.
 export async function permissionsView(folder, site) {
   const on = await readPermissions(folder, site);
-  return { file: settingsFile(folder), permissions: PERMISSIONS.map(({ needsReleaseScript, ...p }) => ({ ...p, rule: ruleOf({ needsReleaseScript, rule: p.rule }, site), on: on[p.id], unavailable: unavailable(folder, site, { needsReleaseScript }) })) };
+  const switches = PERMISSIONS.map(({ needsReleaseScript, ...p }) => ({ ...p, rule: ruleOf({ needsReleaseScript, rule: p.rule }, site), on: on[p.id], unavailable: unavailable(folder, site, { needsReleaseScript }) }));
+  return { file: settingsFile(folder), permissions: switches.filter((p) => p.on || !p.unavailable) };
 }

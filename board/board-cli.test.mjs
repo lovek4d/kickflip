@@ -65,6 +65,15 @@ test('settings set --help names only ticket sources the board accepts', () => {
   assert.equal(ticketSource({ source: 'none' }), null);
 });
 
+// docs/adr/2026-12-24-0900-the-release-script-is-set-up-only-when-a-release-is-asked-for.md: no setup task carries the
+// release script's contract, so the command that saves one does.
+test("script set --help carries the release script's contract", () => {
+  const help = words('script', 'set');
+  assert.match(help, /<release> check <version> <commit>.*before landing/);
+  assert.match(help, /<release> ship <version> <commit>.*once main reached origin, while Run release script is on/);
+  assert.match(help, /<release> status <version> <commit>.*settings set release-status on/);
+});
+
 test('item set --help says what a block, ready, a planner phase and a New task do', () => {
   const help = words('item', 'set');
   assert.match(help, /A block on a task In Progress keeps it there and asks its running build to pause at its next stopping point/);

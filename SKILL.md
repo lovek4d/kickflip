@@ -7,15 +7,15 @@ description: Hand work to a board, serve a page, or run a board on the kickflip 
 
 A hub serves sites under `/<route>/`; a site with an owning session wakes it by events. [CONTEXT.md](CONTEXT.md) is the glossary, and [docs/reference.md](docs/reference.md) holds install, the prefix rule and internals.
 
-`KF=~/.claude/skills/kickflip/bin/kickflip.mjs`, run with `node`. `node $KF help` and `kickflip board --site <route> --help` list every command; read a command's `--help` before its first use.
+`KF=~/.claude/skills/kickflip/bin/kickflip.mjs`. `node $KF help` and `kickflip board --site <route> --help` list commands; read a command's `--help` before first use.
 
 ## Hand off
 
-Write the objective briefly (purpose, what is done and left, files and links). `node $KF handoff` prints the boards; run `node $KF handoff <route> --file <objective> --label <label>` and give the owner its link.
+Write the objective briefly (purpose, done, left, files, links). `node $KF handoff` prints the boards; run `node $KF handoff <route> --file <objective> --label <label>` and give the owner its link.
 
 ## Join a page
 
-For a page needing no answer: `node $KF page <route> --port <n>` (your server) or `--dir <folder>` (plain files; add `--cmd` for a server the hub runs), and give the owner its `url`.
+No answer needed: `node $KF page <route> --port <n>` (your server) or `--dir <folder>` (plain files; add `--cmd` for a server the hub runs), and give the owner its `url`.
 
 ## Steps
 
@@ -35,14 +35,15 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Written answers go in the thread; brief a visual (`visual add`) only where findings read better drawn. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
 - Work pending an outcome or time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed. With `auto-close` on, `item set --done` what owes the owner nothing.
 - Every lane move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume`.
-- When an ask belongs on another board, add a question "Move to <board>" first; on Move run `handoff`.
-- Hand long builds or investigations to a builder, and mark your own `item set --working`; start what waits (CI, suites, hubs, screenshots) in the background.
+- An ask for another board gets a question "Move to <board>" first; on Move run `handoff`.
+- Release asked, no release script: offer a task writing it (`script set --help`), which the release waits for.
+- Hand long builds or investigations to a builder, mark your own `item set --working`, and background what waits (CI, suites, hubs, screenshots).
 - Append dated notes as things settle; later ones override.
 - Every write: its MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`, never by hand.
 - Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`, never a command in prose.
 - Stop a board run with `builder stop` or `land stop`, never kill.
 - Switch no branch: yours or the shared copy's.
-- Only on the owner's word: board settings, `gh pr ready` (adding a missing reviewer with `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
+- Only on the owner's word: board settings, `gh pr ready` (missing reviewers: `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
 - The owner's words set standing work: "codify" is `rules add --by claude`, a cadence is `schedule add` written for a builder starting fresh, "let me know when" is `remind <key> --when`, "remind me at" is `node $KF remind --at`. Push only reminders the owner asked for.
 - Answer a rules change with what you'll do differently.
 - A question stands alone: no code, label or path to look up.

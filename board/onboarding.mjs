@@ -45,28 +45,14 @@ What this task does:
 - If it has no tests, ask the owner whether to write a stub that exits 0 with a last line saying so, so the first land isn't refused.
 `;
 
-const RELEASE_PART = `### Release script
-
-A release task is one whose commit subject is \`chore(release): <version>\`. When the board has a release script, the board's \`release\` in kickflip, which overrides the repo's \`.kickflip/release\`, land runs it for each release task, with no shell (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md):
-- \`<release> check <version> <commit>\` before landing: a non-zero exit refuses the land, and what it printed goes in the land's line.
-- \`<release> ship <version> <commit>\` once main reached origin, while the board's Run release script box is on: a non-zero exit says the release didn't ship, and the land stands.
-- \`<release> status <version> <commit>\` on each of the hub's checks until the release is published, in the checkout ship ran in: it only reads, within 60 seconds, and prints one JSON line, \`{"state": "publishing" | "published" | "failed", "url"?, "failure"?}\`, the url a web address to follow it at and the failure why it failed. A non-zero exit leaves the task as it is. The hub runs it only while the board's release-status setting is on, \`board.mjs settings set release-status on\`, run once the script with status is on main or saved in kickflip; off, the default, it reads the tag's push runs on GitHub, and npm for a repo with a package.json name (docs/adr/2026-12-21-0720-a-release-script-reports-its-releases-state.md).
-- Like the build script, the file is a regular file, executable, writable by no one but its owner.
-
-What this task does:
-- Look at how the repo releases: a tag CI publishes from, a package registry, an app store, a deploy.
-- If it releases, write \`release\` whose check confirms the version is ready (the version in the repo's manifest at <commit>, the tag or release not taken) and whose ship does the release (for example, tags <commit> and pushes the tag).
-- If no GitHub workflow runs on the tag's push, give it status too, and have the orchestrator turn release-status on once it is in: without both the release task reads publishing for good.
-- If it has no release, say so and write no release script.
-`;
-
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
-// Each script a board runs, in the order a land meets them. A script missing from both homes, the repo's .kickflip/ and
-// the board's site in kickflip, gets a chore(kickflip) task writing kickflip's copy; nothing is asked first.
+// Each script a board is set up with, in the order a land meets them. One missing from both homes, the repo's .kickflip/
+// and the board's site in kickflip, gets a chore(kickflip) task writing kickflip's copy; nothing is asked first. The
+// release script is set up only when a release is asked for
+// (docs/adr/2026-12-24-0900-the-release-script-is-set-up-only-when-a-release-is-asked-for.md).
 const SCRIPTS = [
   { name: 'test', part: TEST_PART, without: "lands run the repo's node test files, and a repo with none refuses to land" },
   { name: 'build', part: BUILD_PART, without: "the board builds no task's version of the repo" },
-  { name: 'release', part: RELEASE_PART, without: 'the board runs no release check or ship, and refuses a release task' },
 ];
 
 // Each task's onboarding says which it is, kept on its card and its ask: a script's name, target or docs.
@@ -101,8 +87,8 @@ const CONTEXT_PART = `- Write CONTEXT.md at the repo root: a glossary of the ter
 const ADR_PART = `- Write the first ADR in docs/adr/, named docs/adr/YYYY-MM-DD-HHMM-<slug>.md, for the biggest decision the repo's shape shows: what was chosen and what was considered.
 `;
 
-// The cards a repo still needs, given what main already holds (has: test, build, targets, release, glossary, adr, and
-// kickflip: {test, build, targets, release}, what the board's site holds): a task per script missing from both homes,
+// The cards a repo still needs, given what main already holds (has: test, build, targets, glossary, adr, and
+// kickflip: {test, build, targets}, what the board's site holds): a task per script missing from both homes,
 // one to pick the build target when there are several and no plain build, and the glossary and ADR card for only the
 // missing parts.
 function cardsFor(has, board) {
@@ -120,12 +106,12 @@ function cardsFor(has, board) {
   return cards;
 }
 
-// The scripts .kickflip/ of ref's tree in repo holds, read with ls. → {test, build, targets, release}: build a plain
-// build, targets each build-<target>, sorted
+// The scripts .kickflip/ of ref's tree in repo holds, read with ls. → {test, build, targets}: build a plain build,
+// targets each build-<target>, sorted
 const scriptsIn = (lines) => {
   const names = lines.split('\n').map((line) => /^100755 blob \S+\t(.+)$/.exec(line)?.[1]).filter(Boolean);
   return { test: names.includes('test'), build: names.includes('build'),
-    targets: names.filter((n) => /^build-./.test(n)).map((n) => n.slice(6)).sort(), release: names.includes('release') };
+    targets: names.filter((n) => /^build-./.test(n)).map((n) => n.slice(6)).sort() };
 };
 // What ref's tree in repo already holds: its executable .kickflip/ scripts (scriptsIn), its glossary and a docs/adr
 // directory.
@@ -138,15 +124,15 @@ export function repoHas(repo, ref) {
   };
 }
 
-// What the board in site already holds in kickflip: an executable scripts/test, scripts/build, each
-// scripts/build-<target>, and scripts/release.
+// What the board in site already holds in kickflip: an executable scripts/test, scripts/build and each
+// scripts/build-<target>.
 export function kickflipHas(site) {
   const ok = (name) => !buildScriptError(path.join(scriptsDirOf(site), name));
-  return { test: ok('test'), build: ok('build'), targets: listKickflipTargets(site), release: ok('release') };
+  return { test: ok('test'), build: ok('build'), targets: listKickflipTargets(site) };
 }
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
-// After a land moved main from before to after in repo: each script, test, build or release, whose .kickflip/ copy
+// After a land moved main from before to after in repo: each script, test or build, whose .kickflip/ copy
 // after no longer has and kickflip holds none of, so the board goes without it. → [name], in SCRIPTS' order
 export function droppedScripts(repo, before, after, site) {
   const [was, now, kickflip] = [scriptsIn(lsTree(repo, before, '.kickflip')), scriptsIn(lsTree(repo, after, '.kickflip')), kickflipHas(site)];

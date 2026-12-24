@@ -102,12 +102,13 @@ export function deleteScript(site, name, repo) {
   try { fs.unlinkSync(path.join(scriptsDirOf(site), name)); } catch (e) { if (e.code === 'ENOENT') throw new BoardError(`this board has no ${name} script in kickflip`); throw e; }
 }
 
-// Board Settings' Scripts code boxes: build, each build-<target> in the site's scripts folder, sorted, then release and
-// test. → [{name, text}], text '' for a build, release or test not written yet
+// Board Settings' Scripts code boxes: build, each build-<target> in the site's scripts folder, sorted, release once the
+// site holds it, and test. → [{name, text}], text '' for a build or test not written yet
 export function kickflipScripts(site) {
   let names = [];
   try { names = fs.readdirSync(scriptsDirOf(site)).filter((name) => validScriptName(name) && name.startsWith('build-')).sort(compareAToZ); } catch {}
-  return ['build', ...names, 'release', 'test'].map((name) => {
+  const release = fs.existsSync(path.join(scriptsDirOf(site), 'release')) ? ['release'] : [];
+  return ['build', ...names, ...release, 'test'].map((name) => {
     try { return { name, text: fs.readFileSync(path.join(scriptsDirOf(site), name), 'utf8') }; } catch (e) { if (e.code === 'ENOENT') return { name, text: '' }; throw e; }
   });
 }

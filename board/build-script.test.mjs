@@ -62,10 +62,10 @@ test('listBuildTargets lists none when git cannot read the tree, or the board ha
   assert.deepEqual(await listBuildTargets(null, 'main', { run: async () => { throw new Error('never run'); } }), []);
 });
 
-// Board Settings' Scripts: a code box for each kickflip-held script, build, release and test always, and each build-<target>.
-test('kickflipScripts lists build, each build-<target> sorted, release and test with their text, build, release and test empty while missing', () => {
+// Board Settings' Scripts: a code box for build and test always, each build-<target>, and release once kickflip holds it.
+test('kickflipScripts lists build, each build-<target> sorted, release and test with their text, build and test empty while missing and release left out', () => {
   const site = tempDir('scripts-site-');
-  assert.deepEqual(kickflipScripts(site), [{ name: 'build', text: '' }, { name: 'release', text: '' }, { name: 'test', text: '' }]);
+  assert.deepEqual(kickflipScripts(site), [{ name: 'build', text: '' }, { name: 'test', text: '' }]);
   writeScript(site, 'build-web', '#!/bin/sh\necho web\n');
   writeScript(site, 'build-iOS', '#!/bin/sh\necho ios\n');
   writeScript(site, 'release', '#!/bin/sh\necho ship\n');

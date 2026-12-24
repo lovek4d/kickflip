@@ -13,3 +13,5 @@ Considered:
 - Hiding Repo even while it is the source: rejected, as the switch would then show neither choice pressed.
 
 Amended by [onboarding files a task per script missing from both homes](2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md): the Repo | Kickflip switch is gone; each script is a code box naming its home, with Delete on kickflip's copy while the repo has its own.
+
+Amended by [the release script is set up only when a release is asked for](2026-12-24-0900-the-release-script-is-set-up-only-when-a-release-is-asked-for.md): the release box shows only where the board has a release script.

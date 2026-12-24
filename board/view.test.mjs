@@ -766,7 +766,7 @@ function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo
   s.backOn = [...back_on];
   s.scriptPosts = [];
   s.reads = { targets: 0, permissions: 0 };
-  const view = () => ({ repo, scripts: [...new Set(['build', ...Object.keys(s.scripts).sort(), 'release', 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
+  const view = () => ({ repo, scripts: [...new Set(['build', ...Object.keys(s.scripts).filter((n) => n !== 'release').sort(), ...('release' in s.scripts ? ['release'] : []), 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
     off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo });
   const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   const base = s.page.win.fetch;
@@ -868,13 +868,20 @@ test("Board Settings' Scripts names each script's home, kickflip's copy over the
   await tick();
   assert.equal(none.home('test'), 'None yet, in the repo or here.');
   assert.match(none.$('#buildTargetSub').innerHTML, /<code>\.kickflip\/build<\/code> from each task’s branch/);
+  assert.deepEqual(none.boxes().map(([id]) => id), ['script-build', 'script-test'], 'no release script, no word of one');
+  assert.doesNotMatch(none.$('#scriptsList').innerHTML, /release/i);
   none.view.unmount();
+
+  const repoOnly = await scriptsPage({ repo: ['release'] }).mount();
+  await tick();
+  assert.deepEqual(repoOnly.boxes().map(([id]) => id), ['script-build', 'script-release', 'script-test'], "the repo's release script has its box");
+  repoOnly.view.unmount();
 });
 
 test("Board Settings' Scripts code box shows each kickflip script, Save sends an edit and marks it saved, a refusal keeps the edit, and Add build target opens a new box", async () => {
-  const s = await scriptsPage({ kickflip: { 'build-web': '#!/bin/sh\necho web\n' } }).mount();
+  const s = await scriptsPage({ kickflip: { 'build-web': '#!/bin/sh\necho web\n', release: '#!/bin/sh\necho ship\n' } }).mount();
   await tick();
-  assert.deepEqual(s.boxes(), [['script-build', ''], ['script-build-web', '#!/bin/sh\necho web\n'], ['script-release', ''], ['script-test', '']]);
+  assert.deepEqual(s.boxes(), [['script-build', ''], ['script-build-web', '#!/bin/sh\necho web\n'], ['script-release', '#!/bin/sh\necho ship\n'], ['script-test', '']]);
   const save = (name) => s.$(`[data-script-save="${name}"]`);
   assert.equal(save('build').disabled, true, 'nothing to save yet');
   s.type('build', '#!/bin/sh\necho build\n');
@@ -891,7 +898,7 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   await s.save('release');
   assert.deepEqual([s.$('#script-release').value, s.$('#script-releaseStatus').textContent, s.$('#scriptsList').hasAttribute('data-dirty')], ['  ', 'script set release needs the script’s text', true]);
   s.refuse = '';
-  s.type('release', '');
+  s.type('release', '#!/bin/sh\necho ship\n');
 
   s.$('#scriptTarget').value = 'a b';
   s.page.fire(s.$('#scriptAdd'), 'submit');
@@ -8792,10 +8799,6 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
   assert.equal(on.root.querySelector('#perm-runRelease').disabled, false, 'a switch that is on can still be turned off');
   assert.match(on.root.querySelectorAll('#permissions label.who')[1].innerHTML, /No \.kickflip\/release in this repo\. Allows runRelease\./);
   on.v.unmount();
-  state.runRelease = false;
-  const off = await mount();
-  assert.equal(off.root.querySelector('#perm-runRelease').disabled, true);
-  off.v.unmount();
 });
 
 // docs/adr/2026-11-04-2345-a-builders-log-and-notes-open-in-a-sheet.md

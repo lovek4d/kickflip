@@ -83,7 +83,7 @@ export function checkRelease(repo, dir, commit, site) {
   if (!version) return;
   const shown = scriptShownOf(site, 'release');
   if (!hasReleaseScript(repo, commit, site)) {
-    fail(`land: "${subject}" is a release. This board has no ${shown} in the repo and none in kickflip, so land can't ship it; add one, or write kickflip's with board.mjs script set release, and land again`);
+    fail(`land: "${subject}" is a release. This board has no ${shown} in the repo and none in kickflip, so land can't ship it. Offer the owner a task that writes one (board.mjs script set release), block this task on it, and land again`);
   }
   const checked = runScript(site, dir, 'check', version, commit);
   if (!checked.ok) fail(`land: "${subject}" is a release, and ${shown} check refused it:\n${checked.output}`);

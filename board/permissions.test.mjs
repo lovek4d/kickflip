@@ -127,7 +127,7 @@ test('a refused board CLI call is recorded as boardCli, a compound command holdi
 });
 
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md
-test("Run release script can't be turned on in a repo with no .kickflip/release, and says so; it can still be turned off", async () => {
+test('Run release script is listed only once a release script exists, or while it is on so it can be turned off', async () => {
   const { root, folder, site } = scratch();
   try {
     fs.mkdirSync(path.join(folder, '.claude'));
@@ -136,6 +136,7 @@ test("Run release script can't be turned on in a repo with no .kickflip/release,
     assert.deepEqual([(await row()).on, (await row()).unavailable], [true, 'No .kickflip/release in this repo, and none in kickflip']);
     assert.equal('needsReleaseScript' in (await row()), false);
     assert.deepEqual(await setPermission(folder, site, 'runRelease', false), {runRelease: false, draftPr: false, approvePr: false, updatePrBranch: false });
+    assert.equal(await row(), undefined, 'off with no release script: not listed');
     await assert.rejects(setPermission(folder, site, 'runRelease', true), /No \.kickflip\/release in this repo, and none in kickflip, so Run release script stays off\.$/);
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [] } });
     releaseScriptIn(folder);
@@ -150,7 +151,7 @@ test("Run release script names kickflip's scripts/release once the site holds on
   try {
     const kickflipRule = `Bash(${path.join(site, 'scripts', 'release')} *)`;
     const row = async () => (await permissionsView(folder, site)).permissions.find((p) => p.id === 'runRelease');
-    assert.deepEqual([(await row()).unavailable, (await row()).rule], ['No .kickflip/release in this repo, and none in kickflip', 'Bash(.kickflip/release *)']);
+    assert.equal(await row(), undefined);
     await assert.rejects(setPermission(folder, site, 'runRelease', true), /in this repo, and none in kickflip, so Run release script stays off\.$/);
     writeScript(site, 'release', '#!/bin/sh\n');
     assert.deepEqual([(await row()).unavailable, (await row()).rule], [null, kickflipRule], 'kickflip’s copy is enough, with none in the repo');

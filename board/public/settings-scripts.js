@@ -21,7 +21,9 @@
   const names = () => {
     const added = [...drafts.keys()].filter((name) => !view.scripts.some((s) => s.name === name));
     const builds = [...view.scripts.map((s) => s.name), ...view.repo, ...added].filter((name) => name.startsWith('build-')).sort(order.compare);
-    return ['build', ...new Set(builds), 'release', 'test'];
+    // A board with no release script, here or in the repo, has no box for one.
+    const release = view.scripts.some((s) => s.name === 'release') || view.repo.includes('release') ? ['release'] : [];
+    return ['build', ...new Set(builds), ...release, 'test'];
   };
   const homeLine = (name) => {
     const inRepo = view.repo.includes(name);

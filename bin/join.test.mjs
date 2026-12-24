@@ -258,8 +258,7 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   assert.deepEqual(onboardingOf('my-app').map((it) => [it.id, it.title, it.lane, it.phase, it.briefs.map((b) => b.kind)]), [
     ['T-1', 'chore(kickflip): test script for My app', 'todo', 'grilling', ['grill']],
     ['T-2', 'chore(kickflip): build script for My app', 'todo', 'grilling', ['grill']],
-    ['T-3', 'chore(kickflip): release script for My app', 'todo', 'grilling', ['grill']],
-    ['T-4', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'todo', 'grilling', ['grill']],
+    ['T-3', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'todo', 'grilling', ['grill']],
   ]);
   assert.deepEqual(eventLog(path.join(state, 'sites', 'my-app')), [], 'no ask waits on triage');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeConfig, '.claude.json'), 'utf8')), { theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true } } });
@@ -286,7 +285,7 @@ test("a board for a repo whose main has one build target starts on it, with no t
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'build');
   const r = await cliIn(repo, ['join', '--name', 'Built app']);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(onboardingOf('built-app').map((it) => it.title), ['chore(kickflip): test script for Built app', 'chore(kickflip): release script for Built app', 'chore(repo): write the CONTEXT.md glossary and the first ADR']);
+  assert.deepEqual(onboardingOf('built-app').map((it) => it.title), ['chore(kickflip): test script for Built app', 'chore(repo): write the CONTEXT.md glossary and the first ADR']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'built-app', 'board.json'), 'utf8')).build_target, 'web');
 });
 

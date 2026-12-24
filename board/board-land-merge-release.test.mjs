@@ -172,7 +172,7 @@ test('land refuses a release task in a repo with no .kickflip/release, landing a
   commit(at('kickflip', 'worktrees', 'orch', 'A1'), 'package.json', JSON.stringify({ name: 'x', version: '0.2.0' }) + '\n', 'chore(release): 0.2.0\n\nRefs: A1');
   const refused = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(refused.code, 1);
-  assert.match(refused.err, /^land: "chore\(release\): 0\.2\.0" is a release\. This board has no \.kickflip\/release in the repo and none in kickflip, so land can't ship it; add one, or write kickflip's with board\.mjs script set release, and land again\n/);
+  assert.match(refused.err, /^land: "chore\(release\): 0\.2\.0" is a release\. This board has no \.kickflip\/release in the repo and none in kickflip, so land can't ship it\. Offer the owner a task that writes one \(board\.mjs script set release\), block this task on it, and land again\n/);
   assert.equal(git(repo, 'rev-parse', 'main'), main, 'nothing landed');
   assert.equal(git(repo, 'tag', '--list'), '', 'land makes no tag of its own');
 });
