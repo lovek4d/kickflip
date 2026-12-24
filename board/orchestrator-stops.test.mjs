@@ -192,24 +192,29 @@ test("land stop on a headless builder's land stops that builder, and refuses a l
 test('a bump orders the land queue: a bumped land goes ahead of the ones asked before it, the bumped in ask order, and a running land is never stopped', async (t) => {
   const old = process.env.HOME;
   process.env.HOME = home;
-  t.after(() => { process.env.HOME = old; });
   const order = [];
   // #1 holds the lock until the bump is made, however long a loaded host takes to queue the rest.
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  const hold = holdingLandLock('#1', () => held.then(() => order.push('#1')));
-  const queued = [];
+  const lands = [holdingLandLock('#1', () => held.then(() => order.push('#1')))];
+  // A failed assertion still lets every land through, so none is left waiting.
+  t.after(async () => {
+    release();
+    await Promise.all(lands);
+    process.env.HOME = old;
+  });
   for (const card of ['#2', '#3', '#4', '#5']) {
-    queued.push(holdingLandLock(card, async () => { order.push(card); }, { site: '/s', key: `w/${card.slice(1)}`, first: ['#3', '#5'].includes(card) }));
+    lands.push(holdingLandLock(card, async () => { order.push(card); }, { site: '/s', key: `w/${card.slice(1)}`, first: ['#3', '#5'].includes(card) }));
   }
   await until(() => landQueue().length === 5, 'every land is queued');
-  assert.deepEqual(landQueue().map((q) => [q.card, q.running, Boolean(q.first)]), [['#1', true, false], ['#3', false, true], ['#5', false, true], ['#2', false, false], ['#4', false, false]]);
+  // Read outside any board, each queued land names its board.
+  assert.deepEqual(landQueue().map((q) => [q.card, q.running, Boolean(q.first)]), [['#1', true, false], ['s #3', false, true], ['s #5', false, true], ['s #2', false, false], ['s #4', false, false]]);
   // The orchestrator's bump of a land already waiting moves it ahead of the unbumped, among the bumped by when it was
   // asked for; #1 keeps running.
   assert.equal(moveQueuedLand('/s', 'w/4', true), 1);
   assert.equal(moveQueuedLand('/s', 'w/9', true), 0);
   release();
-  await Promise.all([hold, ...queued]);
+  await Promise.all(lands);
   assert.deepEqual(order, ['#1', '#3', '#4', '#5', '#2']);
 });
 

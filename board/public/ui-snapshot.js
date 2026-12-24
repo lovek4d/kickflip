@@ -181,18 +181,15 @@
       const card = byKey.get(other);
       return on && card ? [...kept, { key: other, ref: card.ref, lane: card.lane }] : kept;
     };
-    // A blocker as the Blocked by row draws it: a PR or another board's task linking where board/deps.mjs outsideLink
-    // does, else a card, with its lane when it is among items.
-    const blockerOf = (dep) => {
-      const pr = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(dep);
-      const task = /^([\w-]+):(.+)$/.exec(dep);
-      if (pr) return { key: dep, ref: dep, url: `https://github.com/${pr[1]}/pull/${pr[2]}` };
-      if (task) return { key: dep, ref: dep, url: `/${task[1]}/#selectedCard=${encodeURIComponent(task[2])}` };
+    // A picked blocker as the Blocked by row draws it: a PR or another board's task as the board's check named and linked
+    // it (app-cards.js pickHit), else a card, with its lane when it is among items.
+    const blockerOf = ({ dep, ref, url }) => {
+      if (url !== undefined) return { key: dep, ref, url };
       const card = byKey.get(dep);
       return card ? { key: dep, ref: card.ref, lane: card.lane } : { key: dep, ref: dep.slice(dep.indexOf('/') + 1) };
     };
-    const reblocked = ({ blockers, condition }, { dep, until, on }) => (until !== undefined ? { blockers, condition: on ? until.trim() : null }
-      : { blockers: [...blockers.filter((b) => b.key !== dep), ...(on ? [blockerOf(dep)] : [])], condition });
+    const reblocked = ({ blockers, condition }, pick) => (pick.until !== undefined ? { blockers, condition: pick.on ? pick.until.trim() : null }
+      : { blockers: [...blockers.filter((b) => b.key !== pick.dep), ...(pick.on ? [blockerOf(pick)] : [])], condition });
     return items.map((item) => {
       const it = failed.has(item.key) ? { ...item, notSent: true } : item;
       const acts = sending.get(it.key);

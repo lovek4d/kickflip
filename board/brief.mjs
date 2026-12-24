@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { git } from './git.mjs';
 import { ownerWrote } from './owner-words.mjs';
+import { spoken } from '../shared/refs.mjs';
 
 const DAY = 24 * 60 * 60_000;
 const clip = (s, n = 300) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -27,10 +28,10 @@ export function memoryFile(repo, { home = os.homedir(), real = mainCheckout } = 
 // A card in progress as the brief says it: its land's line, handed back (with calls to verify, or checked), else its
 // builder's line.
 function progressOf(c) {
-  if (c.landLine) return c.landLine.words;
+  if (c.landLine) return spoken(c.landLine.words);
   if (c.waitsOn === 'checking') return c.waits?.[0]?.kind === 'calls' ? 'handed back with judgment calls to verify' : `handed back, checked: ${c.next || 'land it'}`;
-  if (!c.builder) return c.next || `waits on ${c.waitsOn}`;
-  return `${c.builder.words || c.builder.phase || 'building'}${c.builder.stopped ? ` (stopped: ${c.builder.stopped})` : c.builder.stale ? ' (stale)' : ''}`;
+  if (!c.builder) return spoken(c.next || `waits on ${c.waitsOn}`);
+  return `${spoken(c.builder.words || c.builder.phase || 'building')}${c.builder.stopped ? ` (stopped: ${c.builder.stopped})` : c.builder.stale ? ' (stale)' : ''}`;
 }
 
 // The owner's own words: their thread messages, the asks they wrote (not one the orchestrator filed, another board

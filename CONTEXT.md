@@ -472,7 +472,7 @@ Text that leaves the board: a commit message, a PR's title and body, a PR or rev
 _Avoid_: T-N in a PR or commit, citing a task with no ticket, PR or commit
 
 **Ref**:
-One PR, issue or Linear ticket an agent's words name, the object `{type, project, id}`: type `pr`, `issue` or `linear`, project the GitHub owner/repo or the Linear team key. Agents pass each with `--ref` and write `{refN}` where it goes; its long form is `owner/repo#N` or `TEAM-N`. A task key (T-N) is no ref and stays as written ([agents pass each PR, issue or ticket as a ref object](docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md)).
+One PR, issue or Linear ticket an agent's words name, the object `{type, project, id}`: type `pr`, `issue` or `linear`, project the GitHub owner/repo or the Linear team key. Agents pass each with `--ref` and write `{refN}` where it goes; its long form is `owner/repo#N` or `TEAM-N`. A task key (T-N) is no ref and stays as written ([agents pass each PR, issue or ticket as a ref object](docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md)). The board itself stores one more kind, `task`, for another board's task, which reads as that board's name and the task's number there ("Hub #1987") and links to it ([another board's task is always drawn from a stored ref](docs/adr/2026-12-24-2040-another-boards-task-is-always-drawn-from-a-stored-ref.md)).
 _Avoid_: a bare #N, repo#N or owner/repo#N in an agent's words
 
 **Release task**:

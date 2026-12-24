@@ -49,7 +49,7 @@ import { boardAt, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
-import { fillRefs } from '../shared/refs.mjs';
+import { fillRefs, placed, saying } from '../shared/refs.mjs';
 import { runDir } from '../shared/run-dir.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
@@ -264,19 +264,20 @@ async function waitUnlanded(site, key, text) {
 // over() (hub-lines.mjs WAIT_OVER): when its wait is over, whether the land got its turn or stopped. A test wait after
 // the card's land failed its tests reads as the land's retry (hub-lines.mjs landRetry). A test wait is one line however
 // often its place moves: each move is a live status line of report, the land's testReport (landing-line.mjs atLastPlace).
-function waitLines(site, key, kind, report) {
+export function waitLines(site, key, kind, report) {
   let open = null;
   const over = async () => {
     const of = open;
     open = null;
     if (of) await appendWaitOver(site, key, of);
   };
-  // place: where a test wait stands in the host's line (turn-line.mjs placeWords), which says who is ahead.
+  // place: where a test wait stands in the host's line (turn-line.mjs placeWords), which says who is ahead. Either may
+  // hold a ref (shared/refs.mjs Said), which the line keeps, waitFor naming its place in the words.
   const onWait = async (card, place) => {
-    if (open && place) return report.update(`waiting: ${place}`, { busy: true, waitFor: place });
+    if (open && place) return report.update(saying(place, (at) => `waiting: ${at}`), { busy: true, waitFor: placed(place).text });
     await over();
     const retry = kind === 'test-waiting' && landRetry(await readThreadLog(threadFile(site, key)));
-    open = (await appendStatus(site, key, kind, { card, place, retry }, { pid: process.pid, wait: { for: place ?? card, retry } })).line.ts;
+    open = (await appendStatus(site, key, kind, { card, place, retry }, { pid: process.pid, wait: { for: placed(place ?? card).text, retry } })).line.ts;
   };
   return { onWait, over };
 }

@@ -31,6 +31,9 @@ import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, askedCard, authorOf, byOf, f
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
+import { blockSaid } from './block-words.mjs';
+import { newBoardAsks } from './board-asks.mjs';
+import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { REQUESTS, PAST_REQUESTS, sendsAway, typedText } from './requests.mjs';
 import { agentName } from './agent-names.mjs';
 import { READER_JOB, investigateNext, readNext, readerOf } from './reader-waits.mjs';
@@ -335,8 +338,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const merging = lane !== 'done' && Boolean(it.merging) || waitsOn === 'merge' && Boolean(tappedAt) && tappedAt > lastClaudeAt;
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a tap queued behind another land says so in a status line.
   const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts) && !isMove(m)).sort(byTime).at(-1);
-  const waits = WAIT_LINES.includes(lastStatus?.line) && atLastPlace(lastStatus, thread).text;
-  const mergingNext = waits ? `${OWNER_WORDS.merging} · ${waits[0].toLowerCase()}${waits.slice(1)}` : OWNER_WORDS.merging;
+  const waits = WAIT_LINES.includes(lastStatus?.line) && atLastPlace(lastStatus, thread);
+  const mergingNext = waits ? withRefs(`${OWNER_WORDS.merging} · ${waits.text[0].toLowerCase()}${waits.text.slice(1)}`, waits.refs) : OWNER_WORDS.merging;
   // A refused Build tap: its reason stays on a Todo card while its line is newest
   // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A hold is no refusal
   // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
@@ -649,24 +652,19 @@ export function footerOf(it) {
     if (it.blockedBy.length || tail) footer.push({ kind: 'blocked', lead: 'blocked by ', deps: it.blockedBy, tail });
   }
   if (!it.stalled && it.stale) footer.push({ kind: 'stale', words: 'stale' });
-  if (pause) footer.push({ kind: 'pause', paused: Boolean(pause.paused), words: `${pause.paused ? 'paused' : 'pausing'} · ${pause.words}` });
+  if (pause) footer.push({ kind: 'pause', paused: Boolean(pause.paused), words: saying(pause.words, (why) => `${pause.paused ? 'paused' : 'pausing'} · ${why}`) });
   return footer;
 }
-// docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
-// The one block check: what blocks built card it as words after "blocked": "by the owner", "by #53, #54" and "until
-// <condition>", joined with "and", or '' when nothing does (it.blocked). Every transition a block holds reads it: the
-// pull, a build's start, restart and resume, the PR opening and leaving draft, review links, the Merge and the land.
-export const blockWordsOf = (it) => [it.ownerBlock && 'by the owner', it.blockedBy?.length && `by ${it.blockedBy.map((d) => d.ref).join(', ')}`, it.blockedUntil && `until ${it.blockedUntil}`].filter(Boolean).join(' and ');
-const mergeBlockedWords = (it) => `Blocked ${blockWordsOf(it)}`;
+export { blockWordsOf } from './block-words.mjs';
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md: what a verified built card's land skips for, given
 // landable.mjs's skip: a gone worktree, which a block can't hide, else what blocks the card, else landable's.
 export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
-  : it.blocked ? { step: 'blocked', blocked: blockWordsOf(it) } : skip ?? null);
+  : it.blocked ? { step: 'blocked', blocked: blockSaid(it) } : skip ?? null);
 // The words of a land step that holds a land on the card's status line, as the held and skip lines on its thread read them.
 export const landWordsOf = (step) => LAND_HOLDS[step.step].card(step);
 function placeOwnerWait(it, questionById, autoMerge) {
   it.action = actionOf(it, questionById, autoMerge);
-  it.mergeBlocked = it.action?.kind === ACTION_KIND.merge && it.blocked ? mergeBlockedWords(it) : null;
+  it.mergeBlocked = it.action?.kind === ACTION_KIND.merge && it.blocked ? saying(blockSaid(it), (by) => `Blocked ${by}`) : null;
   if (it.mergeBlocked) Object.assign(it, { action: null, next: MERGE_BLOCKED_NEXT });
   // A builder's deferred asks are no action, so the Done the card waits on stays its action.
   if (it.action?.kind === ACTION_KIND.questions && it.questions.fromAsks) {
@@ -790,7 +788,7 @@ function builderOf(agents, stored, lines = [], now, movedAt = null, alive = null
   const quiet = line?.ts || since;
   const silentSince = stop ? stop.at : movedAt !== null && movedAt > Date.parse(quiet) ? new Date(movedAt).toISOString() : quiet;
   const land = planner ? null : landingOf(lines, line, stored);
-  const progress = land ? land.words : line ? (line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null) : planner ? plannerWord(kind) : null;
+  const progress = land ? land.words : line ? withRefs(line.phase || line.planner ? line.text.replace(': ', ' · ') : line.text || null, line.refs) : planner ? plannerWord(kind) : null;
   const silent = now - Date.parse(silentSince);
   // Once a build asked to pause has paused it is neither live nor stale, since the board
   // resumes it when its cause clears (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md).
@@ -798,8 +796,8 @@ function builderOf(agents, stored, lines = [], now, movedAt = null, alive = null
   const held = !planner && !stop && (alive === 'held' || Boolean(pause?.paused));
   const live = planner || held ? null : stop ? false : alive;
   const stale = held ? false : live === null ? silent >= BUILDER_STALE_AFTER : !live;
-  // The builder line's words, before its age: a stop's words, else stopped (a gone process) then the progress line, or starting until the first one.
-  const words = loggedOut ? LOGGED_OUT_WORDS : stop ? stoppedWords(stop.run) : [live === false && 'stopped', progress || (live === false ? null : 'starting')].filter(Boolean).join(' · ');
+  // The builder line's words (a Said), before its age: a stop's words, else stopped (a gone process) then the progress line, or starting until the first one.
+  const words = loggedOut ? LOGGED_OUT_WORDS : stop ? stoppedWords(stop.run) : live === false ? (progress ? saying(progress, (at) => `stopped · ${at}`) : 'stopped') : progress || 'starting';
   return { progress, words, ...(loggedOut ? { loggedOut } : {}), phase: stepOf(line?.phase) || null, at: land?.at ?? quiet, ...(land ? { word: land.word } : {}), ...(land?.failed ? { failed: true } : {}), kind, planner, silentSince, stale, alive: live, held, stopped: stop ? stoppedWords(stop.run) : null,
     ...(pause ? { pause: { cause: pause.cause, words: pause.words, paused: Boolean(pause.paused) } } : {}) };
 }
@@ -1096,7 +1094,7 @@ const isStatusLine = (m) => Boolean(m.request) || [MOVE, HUB, 'status', 'ask-lin
 // watcher's start; once the watcher has exited, from its wake (woke_at, written before the wake's delivery stamps), or from
 // its exit when no event woke it. A board with no watcher record has no bound ('').
 export const turnOf = (watcher) => (!watcher ? '' : String(watcher.exited_at ? watcher.woke_at || watcher.exited_at : watcher.since));
-const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
+export const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
 const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(a.skill && { skill: a.skill }) } : {});
 export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), topic = undefined, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
@@ -1426,7 +1424,7 @@ export function buildBoard(snapshot) {
     // A dep outside the board, another board's task or a PR (deps.mjs), follows the board's own, and waits until its end
     // is recorded on the card (depsEnded).
     const deps = [...depKeys].map((k) => byKey.get(k)).filter(Boolean).sort(byAge);
-    const outsideDeps = parsed.filter((d) => d.kind !== 'card').map((d) => ({ link: outsideLink(d), ended: Boolean(it.depsEnded[d.name]) }));
+    const outsideDeps = parsed.filter((d) => d.kind !== 'card').map((d) => ({ link: outsideLink(d, snapshot.outsideTasks?.[d.name]), ended: Boolean(it.depsEnded[d.name]) }));
     it.blockers = it.kind === 'work' ? [...deps.map(linkOf), ...outsideDeps.map((d) => d.link)] : [];
     it.blockedBy = open ? [...deps.filter((d) => !d.finished).map(linkOf), ...outsideDeps.filter((d) => !d.ended).map((d) => d.link)] : [];
     // condition: the stored blocked-until on any lane, which the open card's Blocked by row draws as a chip
@@ -1609,10 +1607,10 @@ function linkCards(items, byKey, stored, refs) {
     for (const r of links.related) if (r !== key) { add(related, key, r); add(related, r, key); }
   }
   for (const it of items) {
-    // A dep outside the board (its url) has no card here to block, and no lane.
-    for (const d of (it.blockers || []).filter((b) => !b.url)) add(blocks, d.key, it.key);
+    // A dep outside the board has no card here to block, and no lane.
+    for (const d of (it.blockers || []).filter((b) => !outside(b.key))) add(blocks, d.key, it.key);
     // A dep's lane as the board ends it: a card later in the build loop may have moved from Todo to In Progress.
-    for (const d of [...(it.blockers || []), ...(it.blockedBy || [])].filter((b) => !b.url)) d.lane = byKey.get(d.key).lane;
+    for (const d of [...(it.blockers || []), ...(it.blockedBy || [])].filter((b) => !outside(b.key))) d.lane = byKey.get(d.key).lane;
   }
   const cards = (keys = []) => [...new Set(keys)].map((k) => byKey.get(k)).filter(Boolean).sort(byAge).map(linkOf);
   for (const it of items) {
@@ -1987,7 +1985,7 @@ export function movesOf(built) {
 function moveWhy(i, to) {
   if (to === 'todo') return i.blocked ? 'it is blocked' : 'nothing builds it';
   if (to === 'progress') return i.waitsOn === 'checking' ? 'its build handed back for a check' : i.builder ? 'a build started' : 'Claude acts next';
-  return i.next || 'it waits on review';
+  return spoken(i.next || 'it waits on review');
 }
 
 // Where a card is that has had its Start, in words: its phase in Todo, else its lane.
@@ -2080,7 +2078,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
       return body.on ? [record, event] : [record];
     }
     const dep = String(body.dep || '').trim();
-    const named = outside(dep) ? dep : keyRef(dep, cards);
+    const named = card?.blockers?.find((b) => b.key === dep)?.ref ?? (outside(dep) ? dep : keyRef(dep, cards));
     return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
   }
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
@@ -2322,34 +2320,7 @@ export function eventWaits(events, { incoming = null, reviews = {} } = {}) {
   });
 }
 
-// docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
-// The questions other boards asked this one (asks.mjs askBoard), each from its board-ask event {text, from {route,
-// title, key?, ref?}}, with the answer its board-ask-answered event {id, text} holds (asks.mjs answerBoardAsk).
-// → [{id, at, text, from, answer: {text, at} | null}], in asked order.
-export function boardAsksOf(events) {
-  const answers = new Map(events.filter((e) => e.kind === 'board-ask-answered').map((e) => [e.data?.id, { text: String(e.data?.text || ''), at: String(e.ts) }]));
-  return events.filter((e) => e.kind === 'board-ask').map((e) => ({ id: e.id, at: String(e.ts), text: String(e.data?.text || ''), from: e.data?.from || {}, answer: answers.get(e.id) || null }));
-}
-const askingBoard = (from) => `/${from.route}`;
-const askedFrom = (from) => `${askingBoard(from)}${from.ref ? ` · ${from.ref}` : ''}`;
-// Each unanswered question as an orchestrator wait, as an overnight triage is one: not tied to a card, key the event id
-// answer names, picked when the watcher handed the event over (delivered, data/delivered.json).
-export const boardAskWaits = (events, delivered = {}) => boardAsksOf(events).filter((a) => !a.answer).map((a) => ({
-  key: a.id, ref: askedFrom(a.from), title: a.text, kind: 'ask', since: a.at, picked: routeRecord(delivered.events || {}, a.id) || null,
-  next: `Answer ${askingBoard(a.from)}'s question: ${a.text}: answer ${a.id} --text "<the answer, with links>" from what this board knows`,
-}));
-// The New strip's entries for the unanswered questions (ui-cards.js newEntries): who asked, linking the asking card
-// when there is one, and waiting, or working once the watcher handed the event over in the session's current turn, as a
-// New task's ask reads.
-function newBoardAsks(events, delivered, turn = '') {
-  return boardAsksOf(events).filter((a) => !a.answer).map((a) => {
-    const at = routeRecord(delivered.events || {}, a.id);
-    const since = inTurn(turn, at) && at;
-    const link = `/${a.from.route}/${a.from.key ? `#selectedCard=${encodeURIComponent(a.from.key)}` : ''}`;
-    return { id: a.id, sent: a.at, text: a.text, from: { words: askedFrom(a.from), link }, ...(since ? { state: 'working', since } : { state: 'waiting' }) };
-  });
-}
-
+export { boardAskWaits, boardAsksOf } from './board-asks.mjs';
 export { orchestratorWaits };
 export { ownerWordEnds, pendingState };
 export * from './wait-step.mjs';

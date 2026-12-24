@@ -56,7 +56,7 @@ test('answer clears the wait, posts the answer on the asking card as the answeri
   setUp();
   const { id } = await asked('--from', 'w/A1');
   const waits = (route) => boardAskWaits(events(route));
-  assert.deepEqual(waits('audit').map(({ key, ref, kind, picked }) => ({ key, ref, kind, picked })), [{ key: id, ref: '/orch · A1', kind: 'ask', picked: null }]);
+  assert.deepEqual(waits('audit').map(({ key, ref, kind, picked }) => ({ key, ref, kind, picked })), [{ key: id, ref: 'Orch A1', kind: 'ask', picked: null }]);
   assert.match(waits('audit')[0].next, new RegExp(`^Answer /orch's question: ${QUESTION.replace('?', '\\?')}: answer ${id} --text`));
   const answer = 'It rebases so the tests run on what lands: https://example.com/adr';
   const r = await board('answer', id, '--text', answer, '--site', 'audit');
@@ -120,7 +120,7 @@ test('the answering board draws each unanswered question as a New strip entry fr
   const all = [e, answered, { id: 'x', ts: '2026-11-15T00:32:00.000Z', kind: 'board-ask-answered', data: { id: 'q2', text: 'Yes' } }];
   assert.deepEqual(boardAsksOf(all).map((a) => [a.id, a.answer?.text ?? null]), [['q1', null], ['q2', 'Yes']]);
   const built = buildBoard({ files: [], events: all, delivered: { events: { q1: '2026-11-15T00:40:00.000Z' } } });
-  assert.deepEqual(built.boardAsks, [{ id: 'q1', sent: e.ts, text: QUESTION, from: { words: '/orch · A1', link: '/orch/#selectedCard=w%2FA1' }, state: 'working', since: '2026-11-15T00:40:00.000Z' }]);
+  assert.deepEqual(built.boardAsks, [{ id: 'q1', sent: e.ts, text: QUESTION, from: { words: 'Orch A1', link: '/orch/#selectedCard=w%2FA1' }, state: 'working', since: '2026-11-15T00:40:00.000Z' }]);
   // A session that stopped listening reads it waiting, as a New task's ask does.
   assert.equal(withHub(built, { listen: 'deaf' }).boardAsks[0].state, 'waiting');
 
@@ -131,7 +131,10 @@ test('the answering board draws each unanswered question as a New strip entry fr
   assert.deepEqual([...entries.map((x) => x.id)], ['q1']);
   const html = ui.newStrip(entries);
   assert.match(html, /<div class="new-msg md"><p>Why does land rebase first\?<\/p><\/div>/);
-  assert.match(html, /<a class="new-source" href="\/orch\/#selectedCard=w%2FA1">Asked from \/orch · A1<\/a>/);
+  assert.match(html, /<a class="new-source" href="\/orch\/#selectedCard=w%2FA1">Asked from Orch A1<\/a>/);
+  // The question stays once the board that asked it is gone, naming its task with nowhere to open it.
+  const gone = buildBoard({ files: [], events: [{ ...e, data: { ...e.data, from: { ...e.data.from, gone: true } } }], delivered: {} });
+  assert.match(ui.newStrip(ui.newEntries({ items: [], merges: [], boardAsks: gone.boardAsks }, {})), /<span class="new-source">Asked from Orch A1<\/span>/);
   assert.match(html, /waiting…/);
   // The orchestrator answers it; the owner neither edits nor deletes another board's question.
   assert.doesNotMatch(html, /data-edit=|data-withdraw=/);

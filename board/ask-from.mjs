@@ -1,7 +1,8 @@
 // Who an ask is from, and the lines its thread opens with: the router's, a move's from another board, and the author its
 // message is drawn under.
-import { HUB, hubLineOf, hubText } from './hub-lines.mjs';
-import { fillRefs } from '../shared/refs.mjs';
+import { HUB, hubLine, hubLineOf, hubText } from './hub-lines.mjs';
+import { drawnRef } from './task-ref.mjs';
+import { TASK, fillRefs, spoken } from '../shared/refs.mjs';
 
 // docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md: the routes a Claude session files
 // by, `kickflip handoff` and the hub's MCP request tool. Its ask's author is neither the owner nor the orchestrator.
@@ -68,19 +69,25 @@ export function routedLine(e) {
   return [{ ...m, ...hubLineOf(m), html: null, link: r.link || null, via: null }];
 }
 // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
-// A handed ask's source, from its event's `from {route, key?, ref?, id?}` (handoff.mjs, asks.mjs moveAsk): its words,
-// "/<route> · <ref>" or "/<route>" for a moved ask, and a link to the card it came from there; or null.
-export function sourceOf(e) {
-  const from = e.data?.from;
-  if (typeof from?.route !== 'string') return null;
-  return { words: `/${from.route}${from.ref ? ` · ${from.ref}` : ''}`, link: `/${from.route}/#selectedCard=${encodeURIComponent(from.key || `ask:${from.id}`)}` };
+// Where another board's event came from, its from {route, title, key?, ref?, id?} (handoff.mjs, asks.mjs moveAsk and
+// askBoard): the task there, a ref with its board's title then, or "/<route>" for one that names no task.
+/** @param {any} from @returns {import('../shared/refs.mjs').Said} */
+const sourceSaid = (from) => (from.ref ? { type: TASK, route: from.route, key: from.key, ref: from.ref, board: from.title || from.route } : `/${from.route}`);
+// The same as {words, link}: link is its task, a moved ask's old card or else its board, null when the board is gone
+// (task-ref.mjs tasksDrawn).
+export function sourceView(from) {
+  const card = from.key || (from.id && `ask:${from.id}`);
+  return { words: spoken(sourceSaid(from)), link: from.gone ? null : `/${from.route}/${card ? `#selectedCard=${encodeURIComponent(card)}` : ''}` };
 }
+// A handed ask's source as {words, link}, or null.
+export const sourceOf = (e) => (typeof e.data?.from?.route === 'string' ? sourceView(e.data.from) : null);
 // A handed ask's Handed from line, a moment before the ask so it opens the thread.
 export function handedLine(e) {
   const source = sourceOf(e);
   if (!source) return [];
-  const m = { ts: new Date(Date.parse(e.ts) - 1).toISOString(), who: 'claude', kind: HUB, line: 'handed-from', text: hubText('handed-from', { source: source.words }) };
-  return [{ ...m, ...hubLineOf(m), html: null, link: source.link, via: null }];
+  const { text, refs } = hubLine('handed-from', { source: sourceSaid(e.data.from) });
+  const m = { ts: new Date(Date.parse(e.ts) - 1).toISOString(), who: 'claude', kind: HUB, line: 'handed-from', text, ...(refs.length ? { refs: refs.map((r) => drawnRef(r, e.data.from.gone)) } : {}) };
+  return [{ ...m, ...hubLineOf(m), html: null, link: refs.length ? null : source.link, via: null }];
 }
 
 // [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):

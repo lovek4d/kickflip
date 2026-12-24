@@ -5,10 +5,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { home, at, site, lines, read, write, boardWith, wave } from './board-fixture.mjs';
+import { home, at, site, lines, read, write, boardsManifest, boardWith, wave } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { tapPlan } from './domain.mjs';
-import { recordOwnerTap, checkBlocker } from './cards.mjs';
+import { recordOwnerTap } from './cards.mjs';
+import { checkBlocker } from './outside-deps.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 import { EVENT_KINDS, recordOnly } from '../bin/event-lines.mjs';
 
 const itemsFile = () => site('audit', 'data', 'items.json');
@@ -20,7 +22,7 @@ const thread = (id) => {
 const events = () => eventLog(site('audit'));
 const cards = (...list) => write(itemsFile(), { ...read(itemsFile()), items: [...read(itemsFile()).items, ...list.map(([id, extra]) => ({ id, title: `feat: ${id}`, ...extra }))] });
 const block = (id, fields, sendId) => recordOwnerTap(site('audit'), 'card-block', { key: `audit/${id}`, ...fields, ...(sendId ? { sendId } : {}) });
-const owners = (id) => thread(id).filter((m) => m.who === 'love').map((m) => [m.command, m.text, m.card, m.sendId]);
+const owners = (id) => thread(id).filter((m) => m.who === 'love').map((m) => [m.command, fillRefs(m.text, m.refs), m.card, m.sendId]);
 const asHome = (t) => { const old = process.env.HOME; process.env.HOME = home; t.after(() => { process.env.HOME = old; }); };
 const DONE = { lane: 'done', closed_at: '2026-11-20T00:00:00.000Z', lane_at: '2026-11-20T00:00:00.000Z' };
 
@@ -61,7 +63,7 @@ test("another board's task that already ended is recorded ended and blocks nothi
   assert.ok(await block('C1', { dep: 'orch:w/A1', on: true }, 'o1'));
   assert.deepEqual(item('C1').deps, ['orch:w/A1']);
   assert.equal(item('C1').deps_ended['orch:w/A1'].how, 'closed');
-  assert.deepEqual(owners('C1'), [['blocked-by', 'Blocked by orch:w/A1', undefined, 'o1']]);
+  assert.deepEqual(owners('C1'), [['blocked-by', 'Blocked by Orch A1', undefined, 'o1']]);
   assert.ok(await block('C1', { until: '  Apple approves build 214 ', on: true }, 'u1'));
   assert.equal(item('C1').blocked_until, 'Apple approves build 214');
   assert.equal(await block('C1', { until: 'Apple approves build 214', on: true }), null, 'the same condition changes nothing');
@@ -114,7 +116,8 @@ test('a card-block tap is written to the item file; only a condition put on reco
 test("the page's check of a typed outside blocker answers its stored name and whether it already ended, or why it can't be one", async (t) => {
   asHome(t);
   cards(['K1']);
-  assert.deepEqual(await checkBlocker(site('audit'), 'audit/K1', ' orch:w/A1 '), { name: 'orch:w/A1', kind: 'task', route: 'orch', ended: null });
+  boardsManifest();
+  assert.deepEqual(await checkBlocker(site('audit'), 'audit/K1', ' orch:w/A1 '), { name: 'orch:w/A1', ref: 'Orch A1', url: '/orch/#selectedCard=w%2FA1', kind: 'task', route: 'orch', ended: null });
   const fault = (typed) => checkBlocker(site('audit'), 'audit/K1', typed).then(() => null, (e) => e.message);
   assert.equal(await fault('nowhere:w/A1'), 'nowhere:w/A1: no board at route nowhere');
   assert.equal(await fault('audit:audit/K1'), 'audit:audit/K1 names this board; pass audit/K1');

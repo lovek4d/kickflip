@@ -1092,12 +1092,13 @@ test("a handed ticket's thread opens with a blue line naming its source board an
   const msgs = threadOf('w/T-1', { events: [arrived], fromAsk: 'b1' });
   const link = '/paddock-web/#selectedCard=pad%2FPAD-3359';
   assert.deepEqual(msgs.map(({ who, kind, line, text, link: l, ts, note }) => [who, kind, line, text, l, ts, note]), [
-    ['claude', 'hub', 'handed-from', 'Handed from /paddock-web · PAD-3359', link, '2026-10-23T09:39:59.999Z', undefined],
+    ['claude', 'hub', 'handed-from', 'Handed from {ref1}', null, '2026-10-23T09:39:59.999Z', undefined],
     ['love', 'ask', undefined, 'fix: checkout 500s', undefined, '2026-10-23T09:40:00Z', 'Yours: the hub owns checkout'],
   ]);
+  assert.deepEqual(msgs[0].refs, [{ type: 'task', route: 'paddock-web', key: 'pad/PAD-3359', ref: 'PAD-3359', board: 'Paddock Web', shown: 'Paddock Web PAD-3359', url: link }]);
   assert.equal(msgs[0].mark, 'ask-link');
   const card = buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'fix: checkout 500s', from_ask: 'b1' }] } }], events: [arrived] }).items[0];
-  assert.deepEqual([card.ask.from, card.ask.note], [{ words: '/paddock-web · PAD-3359', link }, 'Yours: the hub owns checkout']);
+  assert.deepEqual([card.ask.from, card.ask.note], [{ words: 'Paddock Web PAD-3359', link }, 'Yours: the hub owns checkout']);
 });
 
 // docs/adr/2026-11-21-1700-a-replys-route-follows-the-message-it-names.md

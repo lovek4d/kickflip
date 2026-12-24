@@ -33,7 +33,8 @@ import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, eachBoard, appendEvent, prKey, readState, saveJSON } from './boards.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
-import { appendMessage, appendRecord, appendStatus, setItem, shownCard, endOutsideDep, prsInputs } from '../board/cards.mjs';
+import { appendMessage, appendRecord, appendStatus, setItem, shownCard, prsInputs } from '../board/cards.mjs';
+import { endOutsideDep } from '../board/outside-deps.mjs';
 import { queuePRComment } from '../board/pr-comments.mjs';
 import { mergeCard } from '../board/merge-card.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
@@ -264,7 +265,7 @@ export async function checkGitHub({ every, manifest }) {
 }
 
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR a card is blocked by (boards.mjs
-// depPRsOf) that has merged or closed ends on the card (board/cards.mjs endOutsideDep), which unblocks it with a line
+// depPRsOf) that has merged or closed ends on the card (board/outside-deps.mjs endOutsideDep), which unblocks it with a line
 // once nothing else blocks it.
 async function endDepPRs(boards, raw, failed) {
   for (const board of boards) {

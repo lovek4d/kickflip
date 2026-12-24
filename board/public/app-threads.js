@@ -183,7 +183,7 @@ BoardView.part((B) => {
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
     'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}`,
     'card-block': (m) => (m.fields.until !== undefined ? (m.fields.on ? `Blocked until ${m.fields.until.trim()}` : 'Cleared blocked until')
-      : `${m.fields.on ? 'Blocked by' : 'Removed blocker'} ${state.board?.items.find((i) => i.key === m.fields.dep)?.ref || m.fields.dep}`) };
+      : `${m.fields.on ? 'Blocked by' : 'Removed blocker'} ${m.fields.ref || state.board?.items.find((i) => i.key === m.fields.dep)?.ref || m.fields.dep}`) };
   function tapOf(m) {
     if (m.text || m.files.length || m.uploads || m.fields?.skill) return { status: requested(m) || (m.intent === 'build' ? 'Start' : null), waits: !m.fields?.skill };
     return { words: requested(m) || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(requested(m)) };

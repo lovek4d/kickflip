@@ -47,8 +47,8 @@ import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
 import { modelName } from './agent-names.mjs';
 import { builderAsks } from './builder-asks.mjs';
-import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, LOGGED_OUT_WORDS, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
-import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plannerWord, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
+import { blockWordsOf, BUILD_REFUSED, bumpIn, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep } from './domain.mjs';
+import { beside, BRIEF_KINDS, PLANNER_PHASE, builds, byLatestRun, HELPER, kindNow, LANDER_AGENT, ownsBuild, plans, READER, SKILL, VISUAL } from './agent-kinds.mjs';
 import { closeGonePlanners, restoreHeldBeside, stopPlanner } from './planner-runs.mjs';
 import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, launchQueuedPlanners, launchUnlaunched } from './agent-launches.mjs';
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
@@ -69,6 +69,7 @@ import { closeStoppedLands } from './stopped-lands.mjs';
 import { checkNextDeps } from './blockers.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
+import { spoken } from '../shared/refs.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
 import { heldStarts, holdError, refuseHeld, stoppedByHold } from './held-starts.mjs';
@@ -80,6 +81,8 @@ import { bumpedFirst } from '../shared/turns.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { ranFor } from './hub-lines.mjs';
+import { newestBuild, statusToThread } from './run-lines.mjs';
+export { noteLoggedOut, testReport } from './run-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
@@ -766,58 +769,6 @@ const forAgent = (line, planner, name) => {
   return line;
 };
 
-// A status line lives only in the item's thread, as {kind: 'status'} (domain.mjs builderOf reads it). A progress line
-// keeps its phase and reads "Building: <detail>", or "Codex building: <detail>" for an agent other than main, named by
-// its kind, or by its name for a helper ("Tests building: <detail>"). A line that repeats the thread's last status line is skipped.
-// A planner's line is marked planner and led by its kind's word, whichever agent it runs as ("Prototyping: …")
-// (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md,
-// docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
-async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed, waitFor } = /** @type {any} */ ({})) {
-  const planner = plans(builder);
-  const who = planner || ownsBuild(agent) ? '' : builder.kind === HELPER ? agent : modelName(builder) || builder.kind || agent;
-  const head = planner ? plannerWord(builder.kind) : [who, phase].filter(Boolean).join(' ');
-  const repeat = new RegExp(`^(?:${head}|${phase ?? head})\\s*:?\\s+`, 'i');
-  const body = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${detail.replace(repeat, '')}` : detail;
-  if ((await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.text === body) return;
-  await appendThreadLine(site, key, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), ...(waitFor ? { waitFor } : {}), text: body });
-}
-
-// The thread's status line for a card whose open run ended on Claude's login error: LOGGED_OUT_WORDS, once until another
-// status line follows it (statusToThread skips a repeat of the last one).
-export async function noteLoggedOut(site, key) {
-  const { source } = await loadItem(site, key);
-  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
-  const run = records.filter((r) => r?.started && !r.done && r.session?.log).sort((a, b) => Number(builds(b)) - Number(builds(a)))[0];
-  if (run) await statusToThread(site, key, 'main', run, { detail: LOGGED_OUT_WORDS }, new Date().toISOString());
-}
-
-// The card's newest build record, a lander's included: a lander's run folds into the build it lands (sectionOf),
-// and after a failed land its record is the card's only live one. A status line written with no run while a record is
-// open would draw loose, so that is an error; with no record open there is no run to keep (a card never built).
-async function newestBuild(site, key) {
-  const { source } = await loadItem(site, key);
-  const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)))).filter((r) => r?.started);
-  const build = records.filter(builds).sort(byLatestRun).at(-1);
-  if (!build && records.some((r) => !r.done)) fail(`${key} has an open run but no build to keep a status line's run`);
-  return build ?? {};
-}
-
-// docs/adr/2026-11-13-2030-a-test-run-reports-live-lines-the-thread-does-not-show.md
-// A test run's words for a card, under phase (a builder's building, a land's landing): {start, update, end}, each
-// writing words as the card's newest status line, on the run of agent, else its newest build. The
-// start and result stay in the thread; an update is a live line, which keeps a running build from reading stale but
-// isn't shown there.
-/** @param {any} site @param {string} key @param {{phase?: string, agent?: string}} of */
-export async function testReport(site, key, { phase, agent }) {
-  const record = agent ? await readRecord(await builderFile(site, key, '', agent)) : await newestBuild(site, key);
-  // Each line keeps its part of the run (test), the result how many failed and a land's wait its place (waitFor), for
-  // the live line (domain.mjs builderOf); a wait's update (busy) is no part of the run.
-  const say = (test) => async (words, { failed, busy = false, waitFor } = /** @type {any} */ ({})) => {
-    await statusToThread(site, key, agent, record, { phase, detail: words }, new Date().toISOString(), { live: test === 'update', test: busy ? undefined : test, failed, waitFor });
-  };
-  return { start: say('start'), update: say('update'), end: say('end') };
-}
-
 // The key of the card whose open build keeps the worktree at dir, or null.
 export async function cardOfWorktree(site, dir) {
   for (const source of await itemSources(site)) {
@@ -1143,7 +1094,7 @@ export async function builderReply(site, key, { dir, agent = 'main' }) {
   if (!site || dir || !ownsBuild(agent)) return [];
   const news = await takeNews(site, key);
   const pause = await markPaused(site, key);
-  return [...news, ...(pause ? [`Paused: ${pause.words}. Commit what you have now with \`git -c core.commentChar=';' commit -F <file>\`, then stop: end your turn and run nothing else. The board resumes this session, telling it so, once the pause clears.`] : [])];
+  return [...news, ...(pause ? [`Paused: ${spoken(pause.words)}. Commit what you have now with \`git -c core.commentChar=';' commit -F <file>\`, then stop: end your turn and run nothing else. The board resumes this session, telling it so, once the pause clears.`] : [])];
 }
 
 // News for the card's running build is builder-news.mjs's.

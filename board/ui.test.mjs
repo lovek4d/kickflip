@@ -3534,15 +3534,15 @@ test("the Blocked by search groups tasks, then a typed pull request or other boa
   const checking = read('o/r#7');
   assert.deepEqual([checking.picks, checking.hot, checking.groups], [[''], null, ['Pull request or other board']]);
   assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="it it-current"><span class="it-i it-spinner" aria-hidden="true"><\/span><\/span><span class="add-name">Checking o\/r#7…<\/span><\/button>/);
-  answers['o/r#7'] = { name: 'o/r#7', kind: 'pr', ended: null };
+  answers['o/r#7'] = { name: 'o/r#7', ref: 'o/r#7', kind: 'pr', ended: null };
   assert.deepEqual([read('o/r#7').picks, read('o/r#7').hot], [['o/r#7'], 'o/r#7']);
   assert.match(read('o/r#7').html, /o\/r#7<span class="add-sub">Open pull request. Blocks until it merges or closes<\/span>/);
-  answers['ios:hub/T-5'] = { name: 'ios:hub/T-5', kind: 'task', route: 'ios', ended: 'done' };
-  assert.match(read('ios:hub/T-5').html, /Task on ios, done already: it adds as a chip and blocks nothing/);
+  answers['ios:hub/T-5'] = { name: 'ios:hub/T-5', ref: 'iOS #5', kind: 'task', route: 'ios', ended: 'done' };
+  assert.match(read('ios:hub/T-5').html, /<span class="add-name">iOS #5<span class="add-sub">Task on ios, done already: it adds as a chip and blocks nothing/);
   answers['nowhere:w/A1'] = { error: 'nowhere:w/A1: no board at route nowhere' };
   assert.deepEqual([read('nowhere:w/A1').picks, read('nowhere:w/A1').note, read('nowhere:w/A1').fault], [[], 'nowhere:w/A1: no board at route nowhere', true]);
   // A lone number lists tasks, then the PR it names, and Enter takes the task.
-  answers['#12'] = { name: 'o/r#12', kind: 'pr', ended: 'merged' };
+  answers['#12'] = { name: 'o/r#12', ref: 'o/r#12', kind: 'pr', ended: 'merged' };
   const twelve = read('12');
   assert.deepEqual([twelve.picks, twelve.hot, twelve.groups], [['w/T-12', 'o/r#12'], 'w/T-12', ['Tasks', 'Pull request or other board']]);
   assert.equal(read('12', { blockers: [{ key: 'o/r#12', ref: 'o/r#12', url: 'x' }] }).note, 'o/r#12 is already on this task.');
@@ -3557,8 +3557,9 @@ test("a blocker's or a condition's pick or × in the outbox draws on its card at
   const tap = (fields, extra = {}) => ({ kind: 'card-block', key: 'w/A1', fields, ...extra });
   const drawn = (outbox) => plain(ui.tapped(items, outbox)[0]);
   assert.deepEqual(drawn([tap({ dep: 'w/B1', on: true }), tap({ dep: 'w/C1', on: false })]).blockers, [{ key: 'w/B1', ref: 'B1', lane: 'review' }]);
-  assert.deepEqual(drawn([tap({ dep: 'o/r#12', on: true }), tap({ dep: 'ios:hub/T-5', on: true })]).blockers.slice(1), [
-    { key: 'o/r#12', ref: 'o/r#12', url: 'https://github.com/o/r/pull/12' }, { key: 'ios:hub/T-5', ref: 'ios:hub/T-5', url: '/ios/#selectedCard=hub%2FT-5' }]);
+  // A PR and another board's task carry the name and link the board's check gave them.
+  const [pr, task] = [{ ref: 'o/r#12', url: 'https://github.com/o/r/pull/12' }, { ref: 'iOS #5', url: '/ios/#selectedCard=hub%2FT-5' }];
+  assert.deepEqual(drawn([tap({ dep: 'o/r#12', ...pr, on: true }), tap({ dep: 'ios:hub/T-5', ...task, on: true })]).blockers.slice(1), [{ key: 'o/r#12', ...pr }, { key: 'ios:hub/T-5', ...task }]);
   assert.equal(drawn([tap({ until: ' The API ships ', on: true })]).condition, 'The API ships');
   assert.equal(ui.tapped([{ ...items[0], condition: 'x' }], [tap({ until: '', on: false })])[0].condition, null);
   assert.deepEqual(drawn([tap({ dep: 'w/B1', on: true }, { failed: true })]).blockers, [{ key: 'w/C1', ref: 'C1', lane: 'done' }]);

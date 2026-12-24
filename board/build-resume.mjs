@@ -147,7 +147,7 @@ export async function takeRerun(site, key) {
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // A card pause rides on the card's running build record (builder-news.mjs openBuild) as pause {cause, words, at, by?, until?, paused?, phase?}:
 // cause blocked, held, usage or bumped (domain.mjs PAUSE_CLEARS), words what the card reads after "pausing · "
-// ("blocked by #61"), by the card a bump-out made room for, until the reset of the usage limit that stopped the run.
+// ("blocked by #61", a Said: shared/refs.mjs), by the card a bump-out made room for, until the reset of the usage limit that stopped the run.
 // The builder's next progress report, call or ask is its stopping point (runs.mjs builderReply): the record reads paused
 // at its phase, and the reply tells it to commit and stop. The board server resumes it once nothing pauses it (server.mjs).
 

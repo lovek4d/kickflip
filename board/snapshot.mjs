@@ -7,7 +7,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
-import { heedingReads } from '../shared/sure-read.mjs';
+import { heedingReads, notingReads } from '../shared/sure-read.mjs';
+import { outsideTasks } from './outside-deps.mjs';
+import { tasksDrawn } from './task-ref.mjs';
 import { askedCard } from './ask-from.mjs';
 import { buildBoard, cardWords, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
@@ -200,15 +202,18 @@ async function withArchived(site, entries) {
 async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, files) {
   const data = dataOf(site);
   files ??= await liveFiles(site);
+  const drawn = tasksDrawn(site);
   const threadLines = Object.create(null);
   // A card's records of the calls that named it (cards.mjs appendRecord) are data the board never reads as a line.
   await Promise.all(files.flatMap(({ slug, itemFile }) => itemFile.items.map(async (it) => {
-    threadLines[`${slug}/${it.id}`] = await readThreadLog(threadFile(site, `${slug}/${it.id}`));
+    threadLines[`${slug}/${it.id}`] = (await readThreadLog(threadFile(site, `${slug}/${it.id}`))).map(drawn.line);
   })));
+  // Another board's file that can't be read leaves its task named as the dep names it: this board's cards still build.
+  const tasks = Object.entries(await notingReads([], () => outsideTasks(files))).map(([dep, ref]) => [dep, drawn.ref(ref)]);
   const settings = settingsOf(cfg);
   const hubReviewers = opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? readReviewerList() : null;
   return { github, remote, branch, reviewers: hubReviewers ? pickedReviewers(cfg, hubReviewers) : [], hubReviewers, fromWaves: cfg.items === 'waves',
-    autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads: threadLines,
+    autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads: threadLines, outsideTasks: Object.fromEntries(tasks),
     delivered: await readDelivered(site), messages: await readMessages(site), actedOn: await readActedOn(site), topic: await readTopic(site), autoReview: settings.auto_review,
     incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };
 }
@@ -261,10 +266,11 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     }
   }
   const replyIndex = await readReplyIndex(repliesOf(here));
-  const pageEvents = await Promise.all((await shownEvents(here)).map((e) => withReply(here, e, replyIndex)));
+  const drawn = tasksDrawn(here);
+  const pageEvents = await Promise.all((await shownEvents(here)).map((e) => withReply(here, drawn.event(e), replyIndex)));
   await Promise.all(pageEvents.filter((e) => e.kind === 'ask').map(async (e) => {
     const lines = await readThreadLog(threadFile(here, `ask:${e.id}`));
-    if (lines.length) threadLines[`ask:${e.id}`] = lines;
+    if (lines.length) threadLines[`ask:${e.id}`] = lines.map(drawn.line);
   }));
 
   const moved = Object.create(null);

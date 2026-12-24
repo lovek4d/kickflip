@@ -5,6 +5,7 @@
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { askedBy, OUTSIDE, outsideOf, owedSince, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
+import { sourceOf } from '../board/ask-from.mjs';
 import { longWaitsLine } from '../board/waits-audit.mjs';
 import { READER, kindNow } from '../board/agent-kinds.mjs';
 import { readDelivered } from '../board/marks.mjs';
@@ -181,7 +182,7 @@ export const EVENT_KINDS = {
 
   // Other boards, the hub and the repo.
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
-  'board-ask': { wakes: true, opens: ['ask'], line: (e) => `question ${e.id} from /${e.data?.from?.route}${e.data?.from?.ref ? ` · ${e.data.from.ref}` : ''}: ${e.data?.text} (answer it from what this board knows, links welcome: answer ${e.id} --text "<answer>")` },
+  'board-ask': { wakes: true, opens: ['ask'], line: (e) => `question ${e.id} from ${sourceOf(e)?.words}: ${e.data?.text} (answer it from what this board knows, links welcome: answer ${e.id} --text "<answer>")` },
   'board-answer': { wakes: true, line: (e) => `/${e.data?.from?.route} answered ${e.data?.key ? `on ${e.data.key}` : 'this board\'s'} question "${e.data?.question}": ${e.data?.text} (carry on from it${e.data?.key ? '; it is in that task\'s thread' : ''})` },
   'board-ask-answered': { wakes: false },
   rules: { wakes: true, line: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: the rule lines below are the new ones; follow them from now` },

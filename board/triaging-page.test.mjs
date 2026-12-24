@@ -170,7 +170,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
       await load(url);
       const rest = await look('1-new-and-triaging');
       assert.deepEqual(rest.footers, {
-        'shop/B1': 'discussing', [keys.nightly]: 'triaging · From Nightly suite', [keys.handoff]: `triaging · From /${ROUTE} · T-8`,
+        'shop/B1': 'discussing', [keys.nightly]: 'triaging · From Nightly suite', [keys.handoff]: `triaging · From ${ROUTE} T-8`,
         [keys.builder]: "triaging · From B1's builder", [keys.session]: `triaging · From External session · ${LABEL}`,
       });
       assert.deepEqual(rest.strip, { open: true, count: '2', entries: [keys.owner, keys.slack] });

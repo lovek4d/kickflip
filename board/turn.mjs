@@ -11,9 +11,10 @@ import { BoardError } from './checks.mjs';
 import { orchestratorDid } from './domain.mjs';
 import { isBumped, pidLines, startsBy } from './runs.mjs';
 import { lengthWords } from './test-limits.mjs';
-import { BENCHMARK, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
+import { BENCHMARK, holderOf, holdingTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
 import { STOPPED, watchWords } from './words-watch.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
+import { saying, spoken } from '../shared/refs.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 
@@ -82,7 +83,8 @@ export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now 
   const task = await taskOf(site, checkout);
   const words = task.key ? watchWords(site, task.key, checkout) : null;
   const signal = words?.signal;
-  const say = async (line) => { await task.say?.(line); console.error(line); };
+  /** @param {import('../shared/refs.mjs').Said} line */
+  const say = async (line) => { await task.say?.(line); console.error(spoken(line)); };
   let facts;
   try {
     const { code, began, ended } = await holdingTurn(task.name, async (turn) => {
@@ -91,7 +93,7 @@ export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now 
       return ran;
     }, {
       site, key: task.key, first: task.first, check: true, kind: quiet ? BENCHMARK : 'command', now, command: argv.join(' '), dir, signal,
-      onWait: (_, place) => say(`waiting: ${place}`), onTurn: () => (signal?.aborted ? undefined : say('its turn came, running its command')),
+      onWait: (_, place) => say(saying(place, (at) => `waiting: ${at}`)), onTurn: () => (signal?.aborted ? undefined : say('its turn came, running its command')),
     });
     signal?.throwIfAborted();
     if (facts.stopped) throw failWith(`stopped by ${facts.stopped.by}: ${facts.stopped.why}`, code || 1);
@@ -106,7 +108,9 @@ export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now 
   } finally { await words?.end(); }
 }
 
-const boardOf = ({ site }) => (site ? ` on /${path.basename(site)}` : '');
+// The board of an entry whose name says none: one of a board's that is no task's.
+/** @param {{site?: any, key?: any, board?: string}} entry */
+const boardOf = ({ site, key, board }) => (site && !(key && board) ? ` on /${path.basename(site)}` : '');
 /** @param {{command?: string | null}} entry */
 const commandWords = ({ command }) =>(command ? `: ${command}` : '');
 // `turn` alone: what holds the turn and since when, what runs beside it, then the line in its order.
@@ -142,16 +146,16 @@ export async function moveEntry(id, { first = false, before }) {
     placeEntry(moving, ahead);
     return [moving, ahead];
   });
-  const to = target ? `before ${nameOf(target)}` : 'first in line';
-  await tell(entry, 'land-moved-first', orchestratorDid(nameOf(entry), `moved ${to}`));
-  return { lines: [`${nameOf(entry)} moved ${to}`, ...lineLines()] };
+  const to = (home) => (target ? saying(sayEntry(target, home), (name) => `before ${name}`) : 'first in line');
+  await tell(entry, 'land-moved-first', saying(to(entry.site), (where) => orchestratorDid(nameOf(entry, entry.site), `moved ${where}`)));
+  return { lines: [`${nameOf(entry)} moved ${spoken(to(null))}`, ...lineLines()] };
 }
 
 // `turn now <id>`
 export async function startEntry(id) {
   orchestratorOnly('turn now');
   const entry = await onWaiting(id, (starting) => { startNow(starting); return starting; });
-  await tell(entry, 'land-moved-first', orchestratorDid(nameOf(entry), 'started now, beside the line,'));
+  await tell(entry, 'land-moved-first', orchestratorDid(nameOf(entry, entry.site), 'started now, beside the line,'));
   return { lines: [`${nameOf(entry)} starts now, beside whatever holds the turn`] };
 }
 
@@ -181,9 +185,9 @@ export async function stopHolder(why, runner = {}) {
     return entry;
   });
   const processes = await stopAll([holder.leader.pid], runner);
-  const words = `${orchestratorDid(nameOf(holder), 'stopped')}: ${why}`;
-  await tell(holder, 'run-stopped', words);
-  return { lines: [words, ...pidLines(processes)] };
+  const words = (home) => `${orchestratorDid(nameOf(holder, home), 'stopped')}: ${why}`;
+  await tell(holder, 'run-stopped', words(holder.site));
+  return { lines: [words(null), ...pidLines(processes)] };
 }
 
 // How much of spans, each [from, to] in ms, any covers, counted once where they overlap.

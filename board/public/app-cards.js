@@ -541,6 +541,8 @@ BoardView.part((B) => {
   // condition a card-block {key, dep or until, on}, each through the card's outbox, drawn at once (ui-snapshot.js
   // tapped). An archived tag's hit opens its banner, where Restore is.
   const drawnItems = () => BoardUI.tapped(state.board.items, store.get('outbox', []));
+  // What a card-block carries of an outside blocker for the page to draw while it sends: its name and link.
+  const outsideName = (b) => (b?.url === undefined ? {} : { ref: b.ref, url: b.url });
   const extraOn = (key, id) => menuCard(key).extraReviewers.find((r) => r.id === id);
   const ADD_ROWS = {
     tags: {
@@ -567,12 +569,12 @@ BoardView.part((B) => {
     // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
     blocked: {
       hits: (it, typed) => BoardUI.blockHits(it, drawnItems(), typed, checkedBlocker, links(it.key)),
-      pick: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value.startsWith(BoardUI.UNTIL) ? { until: value.slice(BoardUI.UNTIL.length), on: true } : { dep: value, on: true } }),
+      pick: (key, value, checked) => B.enqueue(key, { kind: 'card-block', fields: value.startsWith(BoardUI.UNTIL) ? { until: value.slice(BoardUI.UNTIL.length), on: true } : { dep: value, ...outsideName(checked), on: true } }),
       asks: (key, value) => {
         const it = menuCard(key);
         return `${value === BoardUI.UNTIL ? `Clear “until ${refWords(it.condition, links(key))}” on ${it.ref}?` : `Remove ${it.blockers.find((b) => b.key === value).ref} from what blocks ${it.ref}?`} If nothing else blocks it, a paused build resumes when a slot is free.`;
       },
-      remove: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value === BoardUI.UNTIL ? { until: '', on: false } : { dep: value, on: false } }),
+      remove: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value === BoardUI.UNTIL ? { until: '', on: false } : { dep: value, ...outsideName(menuCard(key).blockers.find((b) => b.key === value)), on: false } }),
     },
     // "key blocks other" is other's blocker key, so a pick or × here is other's card-block.
     blocks: {
@@ -582,8 +584,8 @@ BoardView.part((B) => {
       remove: (key, other) => B.enqueue(other, { kind: 'card-block', fields: { dep: key, on: false }, pin: key }),
     },
   };
-  // The board's answers to the PRs and other boards' tasks typed in the open Blocked by search (GET api/blocker, cards.mjs
-  // checkBlocker), by ref as typed: {name, kind, route?, ended} or {error}, null while asked. A ref is asked once typing
+  // The board's answers to the PRs and other boards' tasks typed in the open Blocked by search (GET api/blocker, outside-deps.mjs
+  // checkBlocker), by ref as typed: {name, ref, url, kind, route?, ended} or {error}, null while asked. A ref is asked once typing
   // has rested CHECK_WAIT ms, and once per open search, so a board that didn't answer is asked again by reopening it;
   // its answer redraws the hits.
   const CHECK_WAIT = 300;
@@ -624,8 +626,10 @@ BoardView.part((B) => {
   }
   function pickHit(value) {
     const { row, key } = addSearch;
+    // The board's answer for a picked outside blocker, which closing the search drops.
+    const checked = [...blockerChecks.values()].find((a) => a?.name === value);
     closeSearch();
-    ADD_ROWS[row].pick(key, value);
+    ADD_ROWS[row].pick(key, value, checked);
   }
   async function removeChip(row, key, value) {
     if (!(await B.confirm(ADD_ROWS[row].asks(key, value))) || !B.alive()) return;

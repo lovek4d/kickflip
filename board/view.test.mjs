@@ -5887,7 +5887,7 @@ test("an open card's + Add blocker, on any lane, takes a task, a typed pull requ
   };
   const b = boardOnDom({ open: ['w/T1', 'w/D4'], board: boardOf(cards), threads: {}, confirm: true, send });
   const checked = [];
-  b.server.blocker = (params) => { checked.push([params.get('key'), params.get('dep')]); return { name: 'o/r#7', kind: 'pr', ended: null }; };
+  b.server.blocker = (params) => { checked.push([params.get('key'), params.get('dep')]); return { name: 'orch:w/A7', ref: 'Orch #7', url: '/orch/#selectedCard=w%2FA7', kind: 'task', route: 'orch', ended: null }; };
   await b.settle();
   const detail = (key = 'w/T1') => b.root.querySelector(`details.item[data-key="${key}"] .detail`);
   const field = () => detail().querySelector('[data-add-field="blocked"]');
@@ -5917,16 +5917,17 @@ test("an open card's + Add blocker, on any lane, takes a task, a typed pull requ
   assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T1', until: 'the API ships', on: true }], 'Enter takes words that match no task as the condition');
   assert.match(detail().querySelector('.add-chip.cond').textContent, /until the API ships/);
   open();
-  type('o/r#7');
+  type('orch:w/A7');
   assert.equal(detail().querySelector('[data-add-pick=""]').hasAttribute('disabled'), true, 'checking');
   await enter();
   assert.equal(sentNoIds(b).length, 4, 'Enter does nothing while it is checked');
   b.page.runTimers(300);
   await b.settle();
-  assert.deepEqual(checked, [['w/T1', 'o/r#7']], 'asked once typing rests');
-  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-add-pick="o/r#7"]') });
+  assert.deepEqual(checked, [['w/T1', 'orch:w/A7']], 'asked once typing rests');
+  assert.match(detail().querySelector('[data-add-pick="orch:w/A7"]').textContent, /^Orch #7/, "another board's task reads by its board's name and number");
+  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-add-pick="orch:w/A7"]') });
   await b.settle();
-  assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T1', dep: 'o/r#7', on: true }]);
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T1', dep: 'orch:w/A7', ref: 'Orch #7', url: '/orch/#selectedCard=w%2FA7', on: true }], 'the pick carries the name and link its chip draws while it sends');
   assert.equal(field(), null, 'a pick closes the field');
 });
 

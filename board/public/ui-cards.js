@@ -372,10 +372,11 @@
   // with-hub.mjs), counting up from when it was asked. Only the owner's own (mine) waits with the pulsing dot.
   const pickupWait = (askedAt, state, mine = true) => (state === 'starting' ? globalThis.BoardUI.wakingUp(askedAt, 'pickup-wait')
     : mine ? globalThis.BoardUI.grayPulse('waiting…', askedAt, 'pickup-wait') : counted('pickup-wait', 'waiting…', askedAt, ''));
-  // A handed ask's source line links the card it came from
-  // (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md).
+  // A handed ask's source line links the card it came from, a question's the one that asked, and neither once that board
+  // is gone (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md).
+  const sourceLink = (from, lead) => (from.link ? `<a class="new-source" href="${esc(from.link)}">${lead} ${esc(from.words)}</a>` : `<span class="new-source">${lead} ${esc(from.words)}</span>`);
   const askWait = (ask) => ['waiting', 'starting'].includes(ask.state) && pickupWait(ask.askedAt, ask.state);
-  const askLine = (ask) => [ask.from && `<a class="new-source" href="${esc(ask.from.link)}">From ${esc(ask.from.words)}</a>`, ask.edited && 'Edited', ask.state === 'working' ? thinking(ask.since) : askWait(ask)].filter(Boolean).join(' · ');
+  const askLine = (ask) => [ask.from && sourceLink(ask.from, 'From'), ask.edited && 'Edited', ask.state === 'working' ? thinking(ask.since) : askWait(ask)].filter(Boolean).join(' · ');
   // An entry waiting or thinking deletes its ask; an ingested one links to its card, the link blue in its grey footer,
   // and dismisses with no confirm. The link and Dismiss both read the card up to the ingest (app-asks.js), so following
   // the link clears the entry too.
@@ -396,11 +397,10 @@
   // (docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md).
   function newEntry(e, words = [], links = null) {
     // Another board's question: who asked, linking the asking task, then waiting… or thinking… as an ask reads; no
-    // delete, as the orchestrator answers it. A task on another of the owner's hubs opens in a tab of its own.
+    // delete, as the orchestrator answers it.
     if (e.question) {
       const q = e.question;
-      const away = /^https:/.test(q.from.link) ? ' target="_blank" rel="noopener"' : '';
-      const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : pickupWait(e.sent, q.state, false)].join(' · ');
+      const line = [sourceLink(q.from, 'Asked from'), q.state === 'working' ? thinking(q.since) : pickupWait(e.sent, q.state, false)].join(' · ');
       return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words, links)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.

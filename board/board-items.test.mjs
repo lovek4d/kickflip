@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, until } from '../shared/test-helpers.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 import { home, at, site, write, read, lines, run, runAsync, board, closeCard, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents } from './board-fixture.mjs';
 
 test('item add records creation on a card placed in Todo, and refuses a taken id, an unknown dep, or a --summary', async () => {
@@ -912,7 +913,7 @@ test('handoff files a ticket on another board as a New task naming its source wi
   assert.equal(made.title, 'feat: shared header');
   const link = `/audit/#selectedCard=${encodeURIComponent(`audit/${made.id}`)}`;
   assert.match(r.out, new RegExp(`handed to ${link.replace(/[/#%]/g, '\\$&')}`));
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'handed-to', text: `Handed to /audit · ${made.id}`, link, actor: { role: 'orchestrator' } }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'handed-to', text: 'Handed to {ref1}', refs: [{ type: 'task', route: 'audit', key: `audit/${made.id}`, ref: made.id, board: 'Audit' }], actor: { role: 'orchestrator' } }]);
   assert.deepEqual(read(at('waves', 'w', 'wave.json')).items.map((i) => [i.id, i.lane]), [['A1', 'todo']]);
 });
 
@@ -929,7 +930,7 @@ test('a handoff leaves the ticket open with only its Handed to line, and handoff
   assert.equal(item.lane, 'todo');
   const thread = lines(site('orch', 'data', 'threads', 'w__A1.jsonl'));
   assert.deepEqual(thread.map((m) => m.line), ['handed-to']);
-  assert.match(thread[0].text, /^Handed to \/audit · T-\d+$/);
+  assert.match(fillRefs(thread[0].text, thread[0].refs), /^Handed to Audit T-\d+$/);
 });
 
 test('handoff of a New ask, by its event id or by its card, moves it as ask move does, with the note', async () => {

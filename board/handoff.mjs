@@ -8,6 +8,8 @@ import { appendEvent } from '../hub/boards.mjs';
 import { editItem } from './edit-item.mjs';
 import { boardConfig, readEvents } from './files.mjs';
 import { needSite } from './checks.mjs';
+import { taskRef } from './task-ref.mjs';
+import { refUrl } from '../shared/refs.mjs';
 import { handedSlackThreads, handSlackThread, isSlackAsk, slackThreadId } from './slack-handed.mjs';
 
 // Hands ref, a card's key or an ask's event id, to the board at route. A New ask, or a card still New from one, moves as
@@ -40,10 +42,9 @@ export async function handoff(site, ref, { to, note } = {}) {
   await fileAsk(target.dir, id);
   const made = await askCardOf(target.dir, id);
   if (slack) await passThread(site, ref, slack, { route: to, dir: target.dir });
-  const handed = { route: to, ref: await cardName(target.dir, made.key) };
-  const link = `/${to}/#selectedCard=${encodeURIComponent(made.key)}`;
-  await appendStatus(site, ref, 'handed-to', handed, { link });
-  return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`handed to ${link}`] };
+  const task = taskRef(target.dir, made.key, await cardName(target.dir, made.key));
+  await appendStatus(site, ref, 'handed-to', { task });
+  return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`handed to ${refUrl(task)}`] };
 }
 
 // Hands the thread of card key's Slack request slack to the board to. Its messages there nobody has answered are marked

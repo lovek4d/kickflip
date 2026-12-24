@@ -17,6 +17,7 @@ import { stopAll } from '../shared/process-tree.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { besideTheLine, holdingTurn, turnEnv } from './turn-line.mjs';
+import { saying, spoken } from '../shared/refs.mjs';
 import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { withinLimit } from './test-watch.mjs';
@@ -379,7 +380,10 @@ export async function untilHostEases({ say = console.log, report, wait = sleep, 
 /** @param {string} card @param {() => any} fn
  *  @param {{say?: any, report?: any, onWait?: any, onTurn?: any, asked?: number, site?: any, key?: any, first?: any, check?: boolean, blocked?: boolean, kind?: string, outside?: boolean, signal?: AbortSignal}} [opts] */
 export function testTurn(card, fn, { say = console.log, report, onWait, outside = false, ...ask } = {}) {
-  const tell = (_, words) => Promise.all([say(`waiting: ${words}`), report?.update(`waiting: ${words}`, { busy: true })]);
+  const tell = (_, place) => {
+    const words = saying(place, (at) => `waiting: ${at}`);
+    return Promise.all([say(spoken(words)), report?.update(words, { busy: true })]);
+  };
   return (outside ? besideTheLine : holdingTurn)(card, fn, { onWait: onWait ?? tell, ...ask });
 }
 

@@ -9,6 +9,11 @@ const GITHUB_PROJECT = /^[\w.-]+\/[\w.-]+$/;
 const LINEAR_TEAM = /^[A-Z][A-Z0-9]*$/;
 const EXAMPLE = '{"type":"pr","project":"owner/repo","id":12}';
 
+// [Another board's task is always drawn from a stored ref](../docs/adr/2026-12-24-2040-another-boards-task-is-always-drawn-from-a-stored-ref.md)
+// A task on a board of this hub, a ref only the board itself writes: {type: 'task', route, key, ref, board}, its board's
+// route, its key, what it goes by there and its board's title, both as they were when it was written.
+export const TASK = 'task';
+
 export class RefError extends Error {}
 const refuse = (why) => { throw new RefError(why); };
 
@@ -32,7 +37,7 @@ export function parseRef(value) {
 }
 
 // Whether value is a ref object, as a status line's inputs hold one (board/hub-lines.mjs hubLine).
-export const isRef = (value) => Boolean(value) && typeof value === 'object' && REF_TYPES.includes(value.type);
+export const isRef = (value) => Boolean(value) && typeof value === 'object' && (value.type === TASK || REF_TYPES.includes(value.type));
 
 // A card's stored ticket as a ref: #N an issue in repo, the card's GitHub repo, and TEAM-N a Linear ticket; null for a
 // #N with no repo, which names no issue anyone can open, or for no ticket.
@@ -43,12 +48,14 @@ export function ticketRef(ticket, repo) {
   return linear ? { type: 'linear', project: linear[1], id: Number(linear[2]) } : null;
 }
 
-// The ref written out: owner/repo#N for a PR or issue, TEAM-N for a Linear ticket.
-export const longForm = (ref) => (ref.type === 'linear' ? `${ref.project}-${ref.id}` : `${ref.project}#${ref.id}`);
+// The ref written out: owner/repo#N for a PR or issue, TEAM-N for a Linear ticket, and a task by its board's name, then
+// its number.
+export const longForm = (ref) => (ref.type === TASK ? `${ref.board} ${ref.ref}` : ref.type === 'linear' ? `${ref.project}-${ref.id}` : `${ref.project}#${ref.id}`);
 
 // Where the ref opens: its GitHub PR or issue page, or its Linear ticket's in workspace linear (the workspace's URL
-// key), null for a Linear ticket with no workspace given.
+// key), null for a Linear ticket with no workspace given, or its task on its board's page.
 export function refUrl(ref, { linear } = {}) {
+  if (ref.type === TASK) return `/${ref.route}/#selectedCard=${encodeURIComponent(ref.key)}`;
   if (ref.type === 'pr') return `https://github.com/${ref.project}/pull/${ref.id}`;
   if (ref.type === 'issue') return `https://github.com/${ref.project}/issues/${ref.id}`;
   return linear ? `https://linear.app/${linear}/issue/${longForm(ref)}` : null;
@@ -65,6 +72,24 @@ const PLACEHOLDER = /\{ref([1-9]\d*)\}/g;
 
 // text with each {refN} written as form(refs[N-1]), the long form by default; a placeholder with no ref stays.
 export const fillRefs = (text, refs = [], form = longForm) => String(text ?? '').replace(PLACEHOLDER, (whole, n) => (refs[n - 1] ? form(refs[n - 1]) : whole));
+
+// What a status line says of something, before it is stored: plain words, a ref, or words that place refs, {text, refs},
+// text holding a {refN} for each. → {text, refs}, refs [] for plain words
+/** @typedef {string | {type: string, [field: string]: any} | {text: string, refs: any[]}} Said */
+/** @param {any} said @returns {{text: string, refs: any[]}} */
+export const placed = (said) => (isRef(said) ? { text: '{ref1}', refs: [said] } : Array.isArray(said?.refs) ? said : { text: String(said ?? ''), refs: [] });
+// text and the refs it places as one Said, plain words when it places none.
+/** @param {string} text @param {any[]} [refs] @returns {any} */
+export const withRefs = (text, refs) => (refs?.length ? { text, refs } : text);
+// said put into more words by write(text): plain words stay plain.
+/** @param {any} said @param {(text: string) => string} write @returns {any} */
+export function saying(said, write) {
+  const { text, refs } = placed(said);
+  return withRefs(write(text), refs);
+}
+// said as plain words, each ref written out.
+/** @param {any} said */
+export const spoken = (said) => { const { text, refs } = placed(said); return fillRefs(text, refs); };
 
 // Fenced code and URLs, whose #N is no ref: blanked before the words are searched.
 const FENCED = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))/gm;

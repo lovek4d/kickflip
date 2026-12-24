@@ -11,7 +11,7 @@
 // and its tests wait their own turn ([Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)),
 // and limited whether the entry's run ended on the usage limit, which spends no relaunch. skip is what
 // landable.mjs skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
-// {step: 'blocked', blocked: blockWordsOf's words}, {step: 'asking'} (a question on it is open) or {step: 'running'} (a
+// {step: 'blocked', blocked: block-words.mjs blockSaid}, {step: 'asking'} (a question on it is open) or {step: 'running'} (a
 // land of it runs).
 // running: the lander launched for this verification lives. fault: the land failed, or a relaunched lander exited
 // without landing too, which launchLanders stores as failed. A skip: no lander launches while it stands. rate-limited:
@@ -21,6 +21,7 @@
 // → {step, relaunched, fresh?, held?, blocked?, until?, words?}, relaunched the count the entry records with a launch now,
 // words the limit's, with its reset's day read from now.
 import { limitWords } from '../shared/gh.mjs';
+import { saying, spoken } from '../shared/refs.mjs';
 import { LAND_STATES, STEPS } from './land-state.mjs';
 
 export function landStep({ land = null, verified, entry, alive = false, held = null, session = false, limited = false, skip = null, now = Date.now() }) {
@@ -42,14 +43,14 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
 export const LAND_HOLDS = {
   running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
   held: { tone: 'quiet', card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
-  blocked: { tone: 'quiet', card: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${blocked}`, next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${blocked}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
+  blocked: { tone: 'quiet', card: ({ blocked, check }) => saying(blocked, (by) => `${check ? 'Check' : 'Landing'} blocked ${by}`), next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${spoken(blocked)}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
   'rate-limited': { tone: 'quiet', card: ({ words }) => `Landing held: ${words}`, next: ({ words }) => `Landing held: ${words}; the board lands it after that` },
   asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
   'worktree-gone': { tone: 'danger', card: () => "Can't land: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
 };
 
 // A built card's unfinished stored land as its surfaces read it: land with hold, the step that keeps the land pass from
-// it ({step, held?, blocked?}) or null; and landLine, what the card's status line draws, {words, since, tone}, or null
+// it ({step, held?, blocked?}) or null; and landLine, what the card's status line draws, {words (a Said), since, tone}, or null
 // while a run of the card's says more. from is landStep's inputs with heldAt, the thread's newest hold line, and rests,
 // whether the land is in the board's hands (land-records.mjs landRests). An unpushed land keeps its own words under a
 // hold: origin still lacks its commit. A check's own run holds nothing: its state says it.

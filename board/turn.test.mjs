@@ -204,7 +204,7 @@ test("an orchestrator moves any board's entry or starts it now, a builder is ref
   assert.deepEqual(waitingNow().map((e) => e.card), ['T-2', 'T-3', 'T-1']);
   const listed = lineLines();
   assert.match(listed[0], /^running: T-0's tests \(\w{4}\), since /);
-  assert.match(listed[1], /^1\. T-2's command \(\w{4}\) on \/orch, waiting \d+s, placed by hand$/);
+  assert.match(listed[1], /^1\. Orch T-2's command \(\w{4}\), waiting \d+s, placed by hand$/);
   const gone = id('T-1');
   await orchestrator(() => startEntry(gone));
   await runs[0];

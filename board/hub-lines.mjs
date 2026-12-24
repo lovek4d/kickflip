@@ -202,7 +202,7 @@ export const HUB_LINES = {
   // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md: on a handed ticket's
   // thread, grey, linking the task it became on the other board (handoff.mjs); and drawn from a handed ask's own
   // event (domain.mjs threadOf), never written, above the ask on the receiving board; blue, as created.
-  'handed-to': { tone: 'grey', mark: MOVE, text: ({ route, ref }) => say('Handed to ', `/${route} · ${ref}`) },
+  'handed-to': { tone: 'grey', mark: MOVE, text: ({ task }) => say('Handed to ', task) },
   'handed-from': { tone: 'blue', mark: 'ask-link', text: ({ source }) => say('Handed from ', source) },
   // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md: drawn from an ask the
   // orchestrator filed (domain.mjs askedLine), never written, above the ask; blue, as created.
@@ -367,14 +367,15 @@ export function ranFor(ms) {
 // becomes its {refN} after.
 const SLOT = 0xe000;
 const SLOTS = /([-])/g;
-const sameRef = (a, b) => a.type === b.type && a.project === b.project && a.id === b.id;
+const sameRef = (a, b) => a.type === b.type && a.project === b.project && a.id === b.id && a.route === b.route && a.key === b.key;
 export function lineOf(kind, inputs = {}) {
   const refs = [];
   const slot = (ref) => {
     const at = refs.findIndex((r) => sameRef(r, ref));
     return String.fromCharCode(SLOT + (at < 0 ? refs.push(ref) - 1 : at));
   };
-  const value = (v) => (isRef(v) ? slot(v) : Array.isArray(v) && v.some(isRef) ? v.map((e) => (isRef(e) ? slot(e) : e)).join(', ') : v);
+  // An input may be words that place refs of their own (shared/refs.mjs Said).
+  const value = (v) => (isRef(v) ? slot(v) : v?.refs ? fillRefs(v.text, v.refs, slot) : Array.isArray(v) && v.some(isRef) ? v.map((e) => (isRef(e) ? slot(e) : e)).join(', ') : v);
   const words = kind.text(new Proxy(inputs, { get: (t, k) => value(Reflect.get(t, k)) }));
   return { text: words.replace(SLOTS, (c) =>`{ref${c.charCodeAt(0) - SLOT + 1}}`), refs };
 }
@@ -428,7 +429,7 @@ export const AUDIT = 'audit';
 export const RECORDS = [WAIT_OVER, AUDIT];
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
 // Whether a land's test wait on thread, a card's stored lines, is a retry: the newest test result there
-// (runs.mjs testReport's {test: 'end', failed}) is a land's, and it failed.
+// (run-lines.mjs testReport's {test: 'end', failed}) is a land's, and it failed.
 export function landRetry(thread) {
   const end = thread.filter((m) => m.kind === 'status' && m.test === 'end').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).pop();
   return end?.phase === 'landing' && end.failed > 0;

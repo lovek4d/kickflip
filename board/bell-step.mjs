@@ -1,6 +1,7 @@
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
 import { itemRefs, needsOrchestrator, pushTag, refsIn } from './domain.mjs';
 import { standingOf } from './left-idle.mjs';
+import { spoken } from '../shared/refs.mjs';
 
 /**
  * A belled task at the last check. busyAt: when work on it was last under way, a wait on the orchestrator opened or its
@@ -45,7 +46,7 @@ export function bellStep(items, actions, seen, { at, out = false }) {
     if (!summary && !out) { next[it.key] = stage; continue; }
     const title = refsIn(it.title, refs, it.file);
     const card = `#selectedCard=${encodeURIComponent(it.key)}`;
-    const action = actions.find((a) => a.tag === pushTag(it.key)) ?? { title: `${it.ref}: ${it.next}`, body: title, url: card };
+    const action = actions.find((a) => a.tag === pushTag(it.key)) ?? { title: `${it.ref}: ${spoken(it.next)}`, body: title, url: card };
     pushes.push(done ? { key: it.key, stage: standing, title: `${it.ref} ${it.commit ? 'landed' : 'is done'}`, body: summary ?? title, url: card, unseen: true }
       : { key: it.key, stage: standing, title: action.title, body: summary ?? action.body, url: action.url, unseen: false });
     if (!done) next[it.key] = { busyAt: at, idle: standing, told: true };

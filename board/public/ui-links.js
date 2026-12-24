@@ -99,8 +99,9 @@
   const laneRing = (lane) => (lane ? `<span class="status link-lane ${esc(lane)}"></span>` : '');
   // Every task reference is this: a link to its card, ending with its lane ring, after any lead words
   // (docs/adr/2026-11-13-1120-every-task-reference-links-and-shows-its-lane-ring.md).
-  // A dep outside the board (deps.mjs outsideLink: another board's task or a PR) carries its own url, and opens in a new tab.
-  const taskLink = (key, ref, lane, { base = '', cls = '', lead = '', title = '', attrs = '', url = '' } = {}) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(url || `${base}#selectedCard=${encodeURIComponent(key)}`)}"${url ? ' target="_blank" rel="noopener"' : ''}${title ? ` title="${esc(title)}"` : ''}${attrs}>${esc(lead)}${esc(ref)}${laneRing(lane)}</a>`;
+  // A dep outside the board (deps.mjs outsideLink: another board's task or a PR) carries its own url, and opens in a new
+  // tab; one whose board is gone, its url null, opens nothing.
+  const taskLink = (key, ref, lane, { base = '', cls = '', lead = '', title = '', attrs = '', url = '' } = {}) => url === null ? `<span${cls ? ` class="${cls}"` : ''}>${esc(lead)}${esc(ref)}</span>` : `<a${cls ? ` class="${cls}"` : ''} href="${esc(url || `${base}#selectedCard=${encodeURIComponent(key)}`)}"${url ? ' target="_blank" rel="noopener"' : ''}${title ? ` title="${esc(title)}"` : ''}${attrs}>${esc(lead)}${esc(ref)}${laneRing(lane)}</a>`;
   // The keys of the cards html names (taskLink's #selectedCard=<key>, refText's data-task), and the lane and ref a
   // context has for each in that order: what a surface compares to know a name it drew has gone stale.
   const ringKeys = (html) => [...new Set([...html.matchAll(/(?:#selectedCard=|data-task=")([^"&]+)/g)].map((m) => decodeURIComponent(m[1])))];
@@ -144,7 +145,11 @@
   // lane ring, as a typed #N does; any other, the drawn card's own ticket among them, links to its PR, issue or Linear
   // page, and a Linear ticket of a team the board has no workspace for stays text
   // (docs/adr/2026-12-10-1440-a-cards-own-ticket-on-its-thread-links-to-its-page.md).
+  // A task's ref comes named by the server (board/task-ref.mjs tasksDrawn): another board's its words (shown), linking to
+  // it there while that board is on the hub (url), and one of this board (here) its card
+  // ([Another board's task is always drawn from a stored ref](docs/adr/2026-12-24-2040-another-boards-task-is-always-drawn-from-a-stored-ref.md)).
   function storedRef(ref, ctx) {
+    if (ref.type === 'task') return ref.here ? { key: ref.key, was: ref.ref } : ref.url ? { href: ref.url, shown: ref.shown } : ref.shown;
     const linear = ref.type === 'linear';
     const long = linear ? `${ref.project}-${ref.id}` : `${ref.project}#${ref.id}`;
     const shown = !linear && ref.project === ctx.repo ? `#${ref.id}` : long;
@@ -158,7 +163,9 @@
   // A bare #n that reads as a hex colour stays text.
   const colour = (n) => n.startsWith('0') || n.length === 6 || n.length === 8;
 
+  // text is plain, or {text, refs}, words that place stored refs of their own (shared/refs.mjs Said).
   function partsOf(text, ctx) {
+    if (text?.refs) return partsOf(text.text, { ...ctx, stored: text.refs });
     const s = String(text ?? '');
     const parts = [];
     let at = 0;

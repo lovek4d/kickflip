@@ -18,7 +18,7 @@ const addEvents = (...events) => fs.appendFileSync(site('audit', 'data', 'events
 // Files ask e on the audit board as its server does. → its card's key
 const file1 = (e) => { process.env.HOME = home; addEvents(e); return fileAsk(site('audit'), e.id); };
 
-const HANDOFF = { asked: { by: 'orchestrator', route: 'orch' }, from: { route: 'orch', key: 'w/A1', ref: 'A1' } };
+const HANDOFF = { asked: { by: 'orchestrator', route: 'orch' }, from: { route: 'orch', title: 'Orch', key: 'w/A1', ref: 'A1' } };
 const NIGHTLY = { asked: { by: 'nightly' } };
 const routed = (via) => ({ routed: { reason: 'r', via, by: 'Maya', at: AT } });
 const NOT_A_PERSON = {
@@ -44,7 +44,7 @@ test('a handoff and a nightly failure are Todo rows naming who filed them, never
   const reads = (id) => [card(id).lane, card(id).phase, card(id).isNew, card(id).waits.map((w) => w.kind)];
   assert.deepEqual(reads('handoff'), ['todo', 'triaging', false, ['intake']]);
   assert.deepEqual(reads('nightly'), ['todo', 'triaging', false, ['intake']]);
-  assert.deepEqual([card('handoff').ask.by, card('handoff').ask.from.words, card('nightly').ask.by], ["/orch's orchestrator", '/orch · A1', 'Nightly suite']);
+  assert.deepEqual([card('handoff').ask.by, card('handoff').ask.from.words, card('nightly').ask.by], ["/orch's orchestrator", 'Orch A1', 'Nightly suite']);
   assert.deepEqual([reads('owner'), reads('slack')], [['todo', 'new', true, ['intake']], ['todo', 'new', true, ['intake']]]);
 });
 

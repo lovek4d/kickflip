@@ -233,8 +233,8 @@ const PLAIN = {
   'ui.js': ["esc(p.error || 'Upload failed')"],
   // A refused blocker.
   'ui-card-links.js': ['esc(answer.error)'],
-  // A pick's chip, another board's session, and the hub page's routed asks.
-  'ui-cards.js': ['esc(c.label)', 'esc(ask.from.words)', 'esc(q.from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
+  // A pick's chip, the other board's task or session an ask came from, already named, and the hub page's routed asks.
+  'ui-cards.js': ['esc(c.label)', 'esc(ask.from.words)', 'esc(from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
   'ui-header.js': ['esc(show.words)'],
   'ui-hub.js': null,
   // And a shown prototype's title in the viewer's rounds sheet, which names the design, not a task.

@@ -3,7 +3,9 @@
 import { ghFailure } from '../shared/failure.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, subjectFault, withTicket } from './commit-message.mjs';
-import { blockWordsOf, PR_STATE } from './domain.mjs';
+import { PR_STATE } from './domain.mjs';
+import { blockSaid } from './block-words.mjs';
+import { spoken } from '../shared/refs.mjs';
 import { mergeAnywayOf, mergeBlockers } from './merge-wait.mjs';
 import { fetchPR, reportOf } from '../hub/pr-report.mjs';
 import { allLanded, cardPRs, hasPR, prNames } from '../shared/card-prs.mjs';
@@ -42,10 +44,10 @@ async function checkMergeable(site, key, tapped) {
   // A reopened task's merged PRs are an earlier round's, and a merge of them alone would close it.
   if (card.reopened && card.prs.every((p) => p.status === PR_STATE.merged)) fail(`${key} has no open PR`);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: auto-merge's refusal too.
-  const blocked = blockWordsOf(card);
+  const blocked = blockSaid(card);
   if (blocked) {
     if (tapped) await appendStatus(site, key, 'merge-blocked', { blocked });
-    notMerged(`blocked ${blocked}`);
+    notMerged(`blocked ${spoken(blocked)}`);
   }
   if (!cardPRs(item, boardRepoOf(site, itemFile)).length) fail(`${key} has no repo`);
 }

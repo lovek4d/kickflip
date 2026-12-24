@@ -3,7 +3,9 @@
 // (announceBlockers): item set --blocked-by, the owner's pick, item add, a split's close and a New card dropped
 // (rewireWaiters) all come through here, and board/blocker-lines.test.mjs fails any other write to item.deps.
 import { COMMANDS, refOf } from './domain.mjs';
-import { outside } from './deps.mjs';
+import { outside, parseDep } from './deps.mjs';
+import { depSaid } from './outside-deps.mjs';
+import { saying } from '../shared/refs.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { editItem } from './edit-item.mjs';
@@ -60,7 +62,8 @@ export async function announceBlockers(site, key, { added, removed }, { by = /**
   for (const [command, other, deps] of [['blocker-removed', 'blocks-removed', removed], ['blocked-by', 'unblocks', added]]) {
     for (const dep of deps) {
       if (outside(dep)) {
-        await appendCommand(site, key, { command, text: `${COMMANDS[command]} ${dep}`, ...by });
+        const said = await depSaid(parseDep(dep, parseKey(key).file));
+        await appendCommand(site, key, { command, text: saying(said, (name) => `${COMMANDS[command]} ${name}`), ...by });
         continue;
       }
       await appendCommand(site, key, { command, card: dep, ...by });

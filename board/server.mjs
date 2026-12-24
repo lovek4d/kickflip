@@ -82,9 +82,8 @@
 //                                docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md)
 //   GET  /api/questions?topic=<id>
 //                                {questions}: that topic's resolved questions, as /api/board's owner would list them
-//   GET  /api/blocker?key=<card>&dep=<typed>  {name, kind, route?, ended}: an outside blocker typed in the card's Blocked by
-//                                search as it would be stored, and how it already ended or null; one it can't be → 400 {error}
-//                                (cards.mjs checkBlocker)
+//   GET  /api/blocker?key=<card>&dep=<typed>  a typed outside blocker as the card would store and draw it (outside-deps.mjs
+//                                checkBlocker); one it can't be → 400 {error}
 //   GET  /api/working            {working: [{id, kind, card, since}]}: each event picked up with no answer yet,
 //                                card its work card's ref or null, and unread: [{key, ref, kind, since}], each owner request
 //                                (a reply, a New task's intake) no inbox read has picked up, and topic: the {key, ref} that
@@ -373,7 +372,8 @@ import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readAskLinks, readMarks, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { checkBlocker } from './outside-deps.mjs';
+import { cardName, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readAskLinks, readMarks, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';

@@ -7,7 +7,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
-import { gh } from '../shared/gh.mjs';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, blockWordsOf, threadOf, refOf, keyRef, threadNames, implementAsk, liveTags, nextLeft, stateOf } from './domain.mjs';
 import { endsAsk } from './owner-ask.mjs';
@@ -20,7 +19,8 @@ import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { ticketIn, ticketNamed, moveTicket, ticketInputs } from '../tickets/tickets.mjs';
 import { citeFault, shortRefFault } from './cites.mjs';
-import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
+import { fillRefs, isRef, longForm, placed, refLink, refsFault, saying, ticketRef } from '../shared/refs.mjs';
+import { blockSaid } from './block-words.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, editJSON, itemSources, namesIn, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
@@ -42,6 +42,7 @@ import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, kep
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
+import { endOnOtherBoards, prEnd, taskEnd } from './outside-deps.mjs';
 import { checkSpec } from './owner-step.mjs';
 export { checkSpec, passOwnerCheck, breakOwnerCheck } from './owner-step.mjs';
 import { actorNow } from './actor.mjs';
@@ -463,10 +464,11 @@ export function messageText(body) {
 /**
  * @param {string} site
  * @param {string} key
- * @param {{command: string, text?: string, who?: string, card?: string, sendId?: string, ts?: string}} line
+ * @param {{command: string, text?: any, who?: string, card?: string, sendId?: string, ts?: string}} line text may place refs (shared/refs.mjs Said)
  */
-export async function appendCommand(site, key, { command, text: words = COMMANDS[command], who = 'claude', card, sendId, ts = new Date().toISOString() }) {
-  const line = { ts, who, command, text: words, ...(sendId ? { sendId } : {}), ...(card ? { card } : {}) };
+export async function appendCommand(site, key, { command, text: said = COMMANDS[command], who = 'claude', card, sendId, ts = new Date().toISOString() }) {
+  const { text: words, refs } = placed(said);
+  const line = { ts, who, command, text: words, ...(refs.length ? { refs } : {}), ...(sendId ? { sendId } : {}), ...(card ? { card } : {}) };
   await appendThreadLine(site, key, line);
 }
 
@@ -871,7 +873,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const blocking = (deps !== undefined || blockedUntil) && !done;
   // The card as drawn after this write, for what a block or its end does.
   const after = touchesBlock ? await shownCard(site, key) : null;
-  const blocked = blocking && inProgress(item, records, after.lane === 'done') ? blockWordsOf(after) : '';
+  const blocked = blocking && inProgress(item, records, after.lane === 'done') ? blockSaid(after) : '';
   await writeReply();
   await announceBlockers(site, key, changed, { by });
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(tickets, item.ticket, repo));
@@ -884,7 +886,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // The line and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
   if (phase === 'staging') await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
   if (blocked) {
-    const pausing = site && !(await isLanding(site, key)) && await requestPause(site, key, { cause: 'blocked', words: `blocked ${blocked}` });
+    const pausing = site && !(await isLanding(site, key)) && await requestPause(site, key, { cause: 'blocked', words: saying(blocked, (by) => `blocked ${by}`) });
     await appendStatus(site, key, pausing ? 'blocked-pausing' : 'blocked-stays', { blocked });
   }
   if (unlink) await unlink();
@@ -1321,88 +1323,6 @@ export async function refuseCircles(site, key, adding) {
       if (seen.has(at) || !open.has(at)) continue;
       seen.add(at);
       for (const next of waitsOn.get(at) || []) paths.push([...chain, next]);
-    }
-  }
-}
-
-// docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
-// The page's check of an outside blocker typed in the open card's Blocked by search, for card key: blockerList's reading
-// of it, with its refusal's words. → {name: as deps would store it, kind: 'task' or 'pr', route (a task's), ended: how
-// it already ended, or null}
-export async function checkBlocker(site, key, typed) {
-  const word = String(typed).trim();
-  if (!outside(word)) fail(`"${word}" names no pull request or other board’s task`);
-  const slug = parseKey(key).file;
-  let read;
-  try { read = await blockerList(site, slug, word); } catch (e) { if (e instanceof BoardError) fail(e.message.replace(/^--blocked-by /, '')); throw e; }
-  const [name] = read.list;
-  const dep = parseDep(name, slug);
-  return { name, kind: dep.kind, ...(dep.kind === 'task' ? { route: dep.route } : {}), ended: read.ended[name]?.how || null };
-}
-
-// Another board's task {route, key, name} → its end when it has finished ({at, how: 'done' or 'closed'}), else null.
-async function taskEnd(site, dep) {
-  const other = path.join(sitesDir(), dep.route);
-  if (!existsSync(path.join(other, 'board.json'))) fail(`--blocked-by ${dep.name}: no board at route ${dep.route}`);
-  if (site && samePath(other, site)) fail(`--blocked-by ${dep.name} names this board; pass ${dep.key}`);
-  const card = await shownCard(other, dep.key).catch((e) => { if (e instanceof BoardError) fail(`--blocked-by ${dep.name}: ${e.message}`); throw e; });
-  if (!card.finished) return null;
-  const { item } = await loadItem(other, dep.key);
-  return { at: new Date().toISOString(), how: landedAt(item) ? 'done' : 'closed' };
-}
-// Whether a closed card landed: a land's commit or a merged PR.
-const landedAt = (item) => Boolean(item.landed_sha) || storedPRs(item).some((p) => p.merged_at);
-// A PR {repo, number, name} → its end when it has merged or closed ({at, how: 'merged' or 'closed'}), else null.
-async function prEnd(dep) {
-  if (!dep.repo) fail(`--blocked-by ${dep.name}: this board has no GitHub repo, so name the PR as owner/repo#${dep.number}`);
-  const read = await gh(['pr', 'view', String(dep.number), '--repo', dep.repo, '--json', 'state,mergedAt,closedAt']);
-  if (read.status !== 0) fail(`--blocked-by ${dep.name}: GitHub has no such PR, or gh couldn't read it (${read.stderr.trim().split('\n')[0]})`);
-  const view = JSON.parse(read.stdout);
-  if (view.state === 'MERGED') return { at: view.mergedAt || new Date().toISOString(), how: 'merged' };
-  if (view.state === 'CLOSED') return { at: view.closedAt || new Date().toISOString(), how: 'closed' };
-  return null;
-}
-
-// The line an outside dep's end writes on a card it unblocks, by how it ended.
-const END_LINES = { task: { done: 'unblocked-done', closed: 'unblocked-closed' }, pr: { merged: 'unblocked-merged', closed: 'unblocked-pr-closed' } };
-
-// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
-// Outside dep name ended {how}: card key on the board at site records it in deps_ended, once. If nothing blocks the
-// card then, a line names how it ended and its block ends (blockEnded); one that closed without landing or merging
-// leaves the check that the task still applies. → whether this call recorded it
-export async function endOutsideDep(site, key, name, how) {
-  const was = await shownCard(site, key);
-  const recorded = await editItem(site, key, (item) => {
-    if (!(item.deps || []).includes(name) || item.deps_ended?.[name]) return false;
-    item.deps_ended = { ...item.deps_ended, [name]: { at: new Date().toISOString(), how } };
-    return true;
-  });
-  if (!recorded) return false;
-  const now = await shownCard(site, key);
-  if (was.blocked && !now.blocked && now.lane !== 'done') {
-    const dep = parseDep(name, parseKey(key).file);
-    // A PR it waited on is named by its ref; another board's task by its route and key.
-    const card = dep.kind === 'pr' && dep.repo ? prRefOf(dep, null) : name;
-    const { line } = await appendStatus(site, key, END_LINES[dep.kind][how], { card });
-    await blockEnded(site, key, line.ts, { closedBy: how === 'closed' ? name : null });
-  }
-  return true;
-}
-
-// Card key on the board at site closed, landed or not: each open card on another board waiting on it as
-// <route>:<key> records its end (endOutsideDep). A waves board shares its item files, so each file is read once.
-async function endOnOtherBoards(site, key, landed) {
-  const name = `${path.basename(site)}:${key}`;
-  const seen = new Set();
-  for (const route of await fs.readdir(sitesDir()).catch(() => [])) {
-    const other = path.join(sitesDir(), route);
-    if (samePath(other, site) || !existsSync(path.join(other, 'board.json'))) continue;
-    for (const s of await itemSources(other)) {
-      if (seen.has(s.file)) continue;
-      seen.add(s.file);
-      for (const it of (await readJSON(s.file, null))?.items || []) {
-        if (it.lane !== 'done' && (it.deps || []).includes(name)) await endOutsideDep(other, `${s.slug}/${it.id}`, name, landed ? 'done' : 'closed');
-      }
     }
   }
 }

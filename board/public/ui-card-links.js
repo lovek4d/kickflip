@@ -6,7 +6,7 @@
   // One chip {html, value?, remove?, cls?}. With remove, its label, it has a × that takes value off the row at names.
   const chipHtml = ({ html, value, remove, cls }, at) => `<span class="add-chip${cls ? ` ${cls}` : ''}">${html}${remove ? `<button type="button" data-chip-remove="${esc(value)}" data-add-row=${at} aria-label="${esc(remove)}">×</button>` : ''}</span>`;
   // A linked task's chip, opening it with its lane ring; another board's task or a PR links out and wraps.
-  const linkChip = (l, remove) => ({ value: l.key, cls: l.url ? 'outside' : '', html: taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url }), remove });
+  const linkChip = (l, remove) => ({ value: l.key, cls: l.url !== undefined ? 'outside' : '', html: taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url }), remove });
   // Parent's and Children's row: those links are set elsewhere, so a chip only opens its task.
   const linkRow = (links) => links.map((l) => chipHtml(linkChip(l))).join(' ');
   // SearchAddChip: each chip, then + <add>, or, while the row's search is open (search: {typed, hits}), its field in the
@@ -118,13 +118,13 @@
   const waitersOf = (key, open) => chain(key, (at) => open.filter((c) => (c.blockers || []).some((b) => at.includes(b.key))).map((c) => c.key));
   // What key waits on: it can block none of them.
   const waitsOn = (key, open) => chain(key, (at) => open.filter((c) => at.includes(c.key)).flatMap((c) => (c.blockers || []).map((b) => b.key)));
-  // How an outside blocker the board checked (cards.mjs checkBlocker) reads under its name.
+  // How an outside blocker the board checked (outside-deps.mjs checkBlocker) reads under its name.
   const outsideWords = ({ kind, route, ended }) => (kind === 'pr'
     ? (ended ? `Pull request, ${ended} already: it adds as a chip and blocks nothing` : 'Open pull request. Blocks until it merges or closes')
     : (ended ? `Task on ${route}, ${ended} already: it adds as a chip and blocks nothing` : `Task on ${route}. Blocks until it closes`));
   // The Blocked by search's hits for the words typed, grouped: Tasks, leaving out the card, its blockers and the cards
   // that wait on it; then a PR or another board's task typed whole (a lone number is #<n>), as checked(ref) has the
-  // board's answer ({name, kind, route?, ended} or {error}), or null while it is asked; then, for any other words, the
+  // board's answer ({name, ref, kind, route?, ended} or {error}), or null while it is asked; then, for any other words, the
   // condition, last. Enter takes the first task; a found outside blocker only when no task matches; a condition only for
   // two or more words that match no task and replace no condition. A ref, whole or half typed, offers no condition.
   function blockHits(it, items, typed, checked, links = {}) {
@@ -139,8 +139,8 @@
       const answer = checked(ref);
       if (!answer) return { hits: [...hits, { value: '', group, off: true, html: `${globalThis.BoardUI.iconText('spinner', 'current', '')}<span class="add-name">Checking ${esc(ref)}…</span>` }] };
       if (answer.error) return { hits, note: esc(answer.error), fault: true };
-      if ((it.blockers || []).some((b) => b.key === answer.name)) return { hits, note: `${esc(answer.name)} is already on this task.` };
-      return { hits: [...hits, { value: answer.name, group, html: `<span class="add-name">${esc(answer.name)}<span class="add-sub">${esc(outsideWords(answer))}</span></span>` }] };
+      if ((it.blockers || []).some((b) => b.key === answer.name)) return { hits, note: `${esc(answer.ref)} is already on this task.` };
+      return { hits: [...hits, { value: answer.name, group, html: `<span class="add-name">${esc(answer.ref)}<span class="add-sub">${esc(outsideWords(answer))}</span></span>` }] };
     }
     if (halfRef(text)) return { hits, note: 'Finish it as #12, owner/repo#12 or route:file/T-5.' };
     const has = it.condition;
