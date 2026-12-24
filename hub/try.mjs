@@ -514,15 +514,17 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       clearTimeout(run.deadline);
       let until;
       let probing = false;
+      // Whether nothing is left to probe for: a failed run's process may take a while to end.
+      const over = () => run.stopped || failed || child.exitCode !== null || child.signalCode !== null;
       const check = async () => {
-        if (probing || run.stopped || run.ready || child.exitCode !== null || child.signalCode !== null) return;
+        if (probing || run.ready || over()) return;
         probing = true;
         try {
           if (await answers(port, Math.max(1, until - now()))) {
-            if (run.stopped || failed || child.exitCode !== null || child.signalCode !== null) return;
+            if (over()) return;
             run.opening = openPort(run);
             await run.opening;
-            if (run.stopped || failed || child.exitCode !== null || child.signalCode !== null) return;
+            if (over()) return;
             run.ready = true;
             await run.turn.release();
             state.kind = 'web';

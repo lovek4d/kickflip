@@ -61,6 +61,8 @@ import { placeInQueue, pullableCard, pullQueue } from './pull-queue.mjs';
 import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
 import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
+import { RESUME_GRACE } from './wait-step.mjs';
+import { busyHolds, ENDED_BY_RESTART, heldRestarts } from './launch-holds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
 import { ACT, REPLY, WORDS, endsOn, handedAt, markKept, ownerWordEnds, ownerWordOf, pendingState, pickedUpAt, recordOf, textReadAt } from './message-state.mjs';
@@ -147,8 +149,6 @@ const ticketOf = (tickets, stored, at) => ticketBadge(tickets, stored, at) || (s
 
 // The label a lander's builder record carries (headless.mjs landerBrief): it lands a verified build.
 export const LANDER = 'Lander';
-// How long a builder resume's rerun mark may wait for the board server to take it before it waits on the orchestrator.
-export const RESUME_GRACE = 5 * 60000;
 // docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md
 // Whether a build agent's run can change the card's code: not an install run, which builds the app from the branch,
 // nor a lander, unless builder resume marked the lander's record rerun: it resumes as the build (build-resume.mjs takeRerun)
@@ -1479,7 +1479,9 @@ export function buildBoard(snapshot) {
     if (it.kind === 'work') it.footer = footerOf(it);
   }
   linkCards(items, byKey, storedLinks, cards);
-  busyHolds(items, { hostHold: snapshot.hostHold, due: launchesDue(items, { ...snapshot.launch, now }) });
+  const due = launchesDue(items, { ...snapshot.launch, now });
+  busyHolds(items, { hostHold: snapshot.hostHold, due });
+  const restartsHeld = heldRestarts(due, snapshot.landHeld);
   // An event picked up works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
   // card's ask, a later orchestrator command on its card (actedOn), its ask becoming or folding into a card, or its card
   // leaving the board or closing after the pickup. An event on no card works until its reply. Working is display only: it
@@ -1541,7 +1543,7 @@ export function buildBoard(snapshot) {
     // A builder resume's rerun mark the board server hasn't taken within RESUME_GRACE, in any lane it can bounce to.
     const rerunAt = it.agents.find((a) => a.name === 'main' && a.rerun)?.rerun.at;
     const resumeAt = it.lane !== 'done' && rerunAt && now - Date.parse(rerunAt) >= RESUME_GRACE ? rerunAt : null;
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (resumeAt || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, resumeAt, workingSince: pickupSince.get(it.key) })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (resumeAt || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, resumeAt, restartHeld: restartsHeld.has(it.key), workingSince: pickupSince.get(it.key) })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1656,24 +1658,6 @@ function needsOf(items, topics, questions) {
 const oldestFirst = (a, b) => (a.since && b.since ? a.since.localeCompare(b.since) : Boolean(b.since) - Boolean(a.since));
 
 export { needsAnswer };
-
-// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
-const BUSY_CAUSES = { load: 'load', memory: 'memory', both: 'load and memory' };
-const busyWords = (cause) => `Held: this Mac is busy (${BUSY_CAUSES[cause]}). Starts when it's normal.`;
-// Gives each card with a launch due (launchesDue) that only the busy host holds its busyHold {words, since}, which the
-// card draws as its live status line: a launch of a kind hostHold.kinds names (no pause would hold it once the host
-// eases), neither a bumped card's nor a planner's, which a busy host lets through. since is when that launch's wait
-// began, or when the host turned busy if later. A red fault keeps the line. hostHold is snapshot.mjs outsideData's.
-function busyHolds(items, { hostHold, due }) {
-  if (!hostHold) return;
-  const byKey = new Map(items.map((i) => [i.key, i]));
-  for (const d of due) {
-    const it = byKey.get(d.key);
-    if (it.busyHold || d.bumped || d.planner || !hostHold.kinds.includes(d.kind)) continue;
-    if (it.builder?.loggedOut || it.builder?.failed || it.landLine?.tone === 'danger') continue;
-    it.busyHold = { words: busyWords(hostHold.cause), since: [hostHold.since, d.from].filter(Boolean).sort().at(-1) };
-  }
-}
 
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // What the board server does with a tracked headless build (runs.mjs headless-builders.json's entry, with alive whether
@@ -2191,7 +2175,7 @@ const HELD_BY_BLOCK = new Set(['unplanned', 'unblocked', 'calls', 'checking', 'l
 // hands: the one place the rule lives, which orchestratorWaitsOf stamps on each card wait as owed and every timing of a
 // wait as the orchestrator's reads through owedSince. Words waiting on a reply (the owner's, a Slack message's, a PR
 // comment's) are owed from their since, whoever holds the card. Any other wait is in another's hands while the card's
-// build is paused; a land's wait says itself whose it is (land-step.mjs landWait). Otherwise it is owed from the latest
+// build is paused, or while a hold keeps the launch that ends it (launch-holds.mjs heldRestarts); a land's wait says itself whose it is (land-step.mjs landWait). Otherwise it is owed from the latest
 // of its since, the build's last resume from a pause (resumedAt), and, for a wait a block holds (HELD_BY_BLOCK, and a stale build, which reads stale only on a card nothing
 // blocks), its block's end (blockEndedAt).
 const BLOCK_HOLDS = new Set([...HELD_BY_BLOCK, 'stale']);
@@ -2207,7 +2191,7 @@ function replyNext(it) {
   if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with ${relayTo(it.key)}, or answer it`;
   return next;
 }
-function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, workingSince }) {
+function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, restartHeld, workingSince }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
   const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === READER && !b.brief) ?? null;
@@ -2230,8 +2214,8 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: askNext(it.key, facts.ask) },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
-    // Open until the board server takes the mark (build-resume.mjs takeRerun); a busy host holding the launch has it in hand.
-    resumeAt && !it.blocked && { kind: 'resuming', since: resumeAt, ...(it.busyHold ? { owed: null } : {}), next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },
+    // Open until the board server takes the mark (build-resume.mjs takeRerun).
+    resumeAt && !it.blocked && { kind: 'resuming', since: resumeAt, next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
     ...facts.answers.map((s) => ({ kind: 'answer', from: 'board', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
     facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: investigateNext(it.key) },
@@ -2285,12 +2269,15 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
   return (open.length > 1 ? open.filter((wait) => !waitKind(wait.kind).alone) : open).map((wait) => {
     const blockEnded = HELD_BY_BLOCK.has(wait.kind) && facts.unblockedAt && String(facts.unblockedAt) > String(wait.since);
     const since = String(blockEnded ? facts.unblockedAt : wait.since);
-    const owed = 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since);
+    // docs/adr/2026-12-24-1221-a-wait-on-a-launch-a-hold-keeps-is-the-boards.md: the board starts its build again once
+    // the hold ends. A blocker closed without landing still asks if the task applies.
+    const held = restartHeld && ENDED_BY_RESTART.has(wait.kind) && !(wait.kind === 'unblocked' && facts.unblockCheck);
+    const owed = held ? null : 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since);
     // A pickup from before the wait was owed is another wait's, as is the Resumed line that made it owed.
     const from = owed ?? since;
     const pickups = [facts.writes.find((t) => t > from), workingSince].filter((t) => t && String(t) >= from);
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
-    return { kind: wait.kind, since, owed, picked, next: wait.next, ...(wait.from ? { from: wait.from } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
+    return { kind: wait.kind, since, owed, picked, next: wait.next, ...(held ? { held } : {}), ...(wait.from ? { from: wait.from } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
 }
 

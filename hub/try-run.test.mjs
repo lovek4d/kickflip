@@ -236,10 +236,10 @@ function slowPage(t, delay) {
   return limits;
 }
 
-async function serveSlowPage(t, delay) {
+async function serveSlowPage(t, delay, options = {}) {
   fakeRelays(t);
   const limits = slowPage(t, delay);
-  setManager(tryManager({ now: () => clock, log() {}, lingers: async () => false }));
+  setManager(tryManager({ now: () => clock, log() {}, lingers: async () => false, ...options }));
   setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
   commit(worktree);
   await start();
@@ -254,7 +254,10 @@ test('a page that takes 1.5 seconds to start every response is served', async (t
 });
 
 test('a page that accepts and never answers fails at the end of the 60 seconds, after one probe', async (t) => {
-  const limits = await serveSlowPage(t, Infinity);
+  // The manager asks for the process table as it stops the failed script, which still runs: its next probe comes due then.
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const ps = async () => { await null; t.mock.timers.tick(250); return null; };
+  const limits = await serveSlowPage(t, Infinity, { ps });
   assert.deepEqual([state().cards['w/A1'].state, state().cards['w/A1'].error], ['failed', 'Nothing answered on the build script’s port within 60 seconds.']);
   assert.deepEqual(limits, [60_000]);
 });

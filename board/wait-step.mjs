@@ -17,6 +17,9 @@ export const needsOrchestrator = (w) => Object.hasOwn(WAIT_KINDS, w.kind) && isO
 // How long a wait nobody picked up goes between wakes, and how long a picked-up one that stays open goes, from its pickup.
 export const REWAKE_AFTER = 15 * 60000;
 export const PICKED_REWAKE_AFTER = 60 * 60000;
+// How long the board server has to start a build again before its wait is the orchestrator's: from a builder resume's
+// rerun mark, or from the end of the hold that kept the launch.
+export const RESUME_GRACE = 5 * 60000;
 // docs/adr/2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-1-minute-and-stop-names-it.md
 // Whether wait w holds an owner's request (WAIT_KINDS request) nobody has read (inbox read stamps it picked), and how
 // long such a one goes between wakes.
@@ -38,7 +41,16 @@ export function waitTone(wait, now) {
 // Wait w as this check times it. One on a step the board could take now (board-steps.mjs free, its Next once owed) keeps
 // since when in the stored list (freeSince, was's), and is owed REWAKE_AFTER after that, a pickup from before then being
 // none of this wait's.
+// [A wait on a launch a hold keeps is the board's until the hold ends](../docs/adr/2026-12-24-1221-a-wait-on-a-launch-a-hold-keeps-is-the-boards.md)
+// One a hold keeps carries held (launch-holds.mjs). The stored list keeps when the hold ended (heldUntil), and the wait
+// is owed from then, once the board has had RESUME_GRACE to start the launch.
 function timed(w, was, now) {
+  const heldUntil = w.held ? null : was?.held ? now.toISOString() : was?.heldUntil;
+  if (heldUntil && isOwed(w)) {
+    if (now.getTime() - Date.parse(heldUntil) < RESUME_GRACE) return { ...w, owed: null, heldUntil };
+    const owed = [heldUntil, String(owedSince(w))].sort()[1];
+    return { ...w, owed, picked: w.picked >= owed ? w.picked : null, heldUntil };
+  }
   if (!w.free) return w;
   const { free, ...wait } = w;
   const freeSince = was?.freeSince ?? now.toISOString();

@@ -42,9 +42,10 @@ const repliesOf = (site) => path.join(dataOf(site), 'replies');
 // What the board reads from outside data/ and the item files' folder, whose writes signal changes: board.json, this
 // board's entry in the hub's manifest (its GitHub repo, git remote and branch) and the Slack bridge's topic items.
 // landHeld {<kind>: words or null, bumped: {<kind>: words or null}}: what holds the server's launches of each
-// kind, and of a bumped card's, which a verified card's land step reads (land-step.mjs landStep). hostHold: while the host
+// kind, and of a bumped card's, which a verified card's land step reads (land-step.mjs landStep), and a wait on a held
+// launch (launch-holds.mjs heldRestarts). hostHold: while the host
 // is busy, {cause: load | memory | both, since: when it turned busy, kinds: the kinds of build it alone holds}, else null,
-// which a held card's status line reads (domain.mjs busyHolds).
+// which a held card's status line reads (launch-holds.mjs busyHolds).
 export async function outsideData(site) {
   const here = path.resolve(site);
   const self = boardAt(here);

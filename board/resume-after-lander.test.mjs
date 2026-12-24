@@ -15,9 +15,9 @@ const landerMarked = (more = {}) => ({
   kind: 'claude', label: 'Lander', started: at(-30), done: at(-10), verified: { at: at(-40) }, session: { id: 's1', pid: 52912, log: 's1.log' },
   rerun: { at: at(0), from: 'orchestrator', text: 'Rename the button', pr: 1 }, ...more,
 });
-const board = (main, { now = at(1), item = {}, hostHold = null } = {}) => {
+const board = (main, { now = at(1), item = {} } = {}) => {
   const built = buildBoard({
-    now: Date.parse(now), owner: {}, events: [], threads: {}, working: {}, hostHold,
+    now: Date.parse(now), owner: {}, events: [], threads: {}, working: {},
     files: [{ slug: 'w', agents: { A1: { main } }, itemFile: { internal: true, repo: 'o/r', items: [{ id: 'A1', title: 'feat: A1', lane: 'progress', prs: [{ number: 1 }], ...item }] } }],
     prs: { 'o/r#1': openPR },
   });
@@ -52,9 +52,6 @@ test('a resume no builder takes within its grace opens a resuming wait on the or
   // Taken (runs.mjs takeRerun): the mark is off and the record open again, so the wait ends.
   const { rerun: _, done: __, ...taken } = landerMarked({ label: 'Builder' });
   assert.deepEqual(resuming(taken, { now: at(grace + 1) }), []);
-  // A busy host holding the launch has it in hand: the wait shows, owed by no one.
-  const held = resuming(landerMarked(), { now: at(grace + 1), hostHold: { cause: 'load', since: at(-60), kinds: ['claude'] } });
-  assert.equal(held[0].owed, null);
 });
 
 test('a resume dropped while its card read In Review still opens the wait', () => {
