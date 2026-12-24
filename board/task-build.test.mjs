@@ -10,9 +10,9 @@ const at = (m) => new Date(Date.parse('2026-12-23T10:00:00Z') + m * 60000).toISO
 const failedRun = { state: 'failed', at: at(0), since: at(-5), sha: 'abcdef1', head: 'abcdef123', ahead: 1, script: true };
 // The line the hub posts as the build fails, just after its run is stored.
 const failedLine = { ts: at(0.1), who: 'claude', kind: 'hub', line: 'run-failed', text: 'Build failed (exit 7)', fault: true, actor: { role: 'hub' } };
-/** @param {{kind?: string, run?: any, thread?: any[], item?: any, agents?: any, events?: any[], working?: any}} [on] @returns {any[]} */
-function waits({ kind = 'web', run = failedRun, thread = [failedLine], item = {}, agents = {}, events = [], working = {} } = {}) {
-  const board = buildBoard({ now: Date.parse(at(60)), owner: {}, events, threads: { 'w/A1': thread }, working, try: { kind, cards: { 'w/A1': run } },
+/** @param {{kind?: string, run?: any, thread?: any[], item?: any, agents?: any, events?: any[]}} [on] @returns {any[]} */
+function waits({ kind = 'web', run = failedRun, thread = [failedLine], item = {}, agents = {}, events = [] } = {}) {
+  const board = buildBoard({ now: Date.parse(at(60)), owner: {}, events, threads: { 'w/A1': thread }, try: { kind, cards: { 'w/A1': run } },
     files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'progress', ...item }] } }] });
   return orchestratorWaits(board).filter((w) => w.kind === 'build-failed');
 }

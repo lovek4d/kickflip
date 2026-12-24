@@ -336,11 +336,13 @@ export interface OwnerFile {
 }
 
 // data/messages.json (messages.mjs): each message in a thread the orchestrator read, by its event's id, and when the board
-// began to keep them. by is the command that answered it, null on one answered before then.
+// began to keep them. by is the command that answered it, null on one answered before then. text_read is when the
+// orchestrator was last handed an edited ask's text.
 export interface MessageRecord {
   read: string | null;
   taken: string | null;
   answered: { at: string; by: string | null } | null;
+  text_read?: string;
 }
 export interface MessagesFile {
   since?: string;

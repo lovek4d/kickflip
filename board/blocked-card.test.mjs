@@ -25,8 +25,8 @@ test('a blocked Todo card owing Start or Done keeps its action', () => {
 // docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md,
 // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block holds the unplanned and past-Todo unblocked waits, never
 // a staged card's staging wait.
-const waitsOf = (item, { threads = {}, events = [], working = {} } = {}) => orchestratorWaits(buildBoard({ now: Date.parse(at(59)), owner: {}, events, threads,
-  working, prs: {}, files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card(item)] } }] }));
+const waitsOf = (item, { threads = {}, events = [], delivered = {} } = {}) => orchestratorWaits(buildBoard({ now: Date.parse(at(59)), owner: {}, events, threads,
+  delivered, prs: {}, files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card(item)] } }] }));
 const held = [['unplanned', { phase: 'grilling' }], ['unblocked', { lane: 'review', unblocked_at: at(3) }]];
 
 test('an unplanned or past-Todo unblocked wait drops while its card is blocked', () => {
@@ -58,7 +58,7 @@ test("a staging wait stays open while its card is blocked, its pickup kept throu
   const after = waitsOf({ ...item, unblocked_at: at(30) }, { threads: pickup }).find((w) => w.kind === 'staging');
   assert.deepEqual([after.since, after.picked], [at(3), at(4)], 'the unblock changes nothing');
   const events = [{ id: 'e1', ts: at(4), kind: 'card-unblocked', data: { key: 'w/A1' }, reply: null }];
-  assert.equal(waitsOf({ ...item, unblocked_at: at(30) }, { events, working: { e1: at(5) } }).find((w) => w.kind === 'staging').picked, at(5), 'a working mark stands');
+  assert.equal(waitsOf({ ...item, unblocked_at: at(30) }, { events, delivered: { events: { e1: at(5) } } }).find((w) => w.kind === 'staging').picked, at(5), "an event's handover stands");
 });
 
 test("a card's blocked words, the owner's block and a task's, carry the info colour", () => {

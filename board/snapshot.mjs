@@ -18,7 +18,7 @@ import { alive as runAlive, launchState } from './runs.mjs';
 import { startingRecord } from './start-turn.mjs';
 import { BoardError } from './checks.mjs';
 import { archivedRefs, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
-import { readActedOn, readDelivered, readWorking } from './marks.mjs';
+import { readActedOn, readDelivered } from './marks.mjs';
 import { readMessages } from './messages.mjs';
 import { readTopic } from './topic.mjs';
 import { itemNotes } from './questions.mjs';
@@ -217,7 +217,7 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
   const hubReviewers = opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? readReviewerList() : null;
   return { github, remote, branch, reviewers: hubReviewers ? pickedReviewers(cfg, hubReviewers) : [], hubReviewers, fromWaves: cfg.items === 'waves',
     autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, tickets: settings.tickets, files, threads: threadLines,
-    working: await readWorking(site), delivered: await readDelivered(site), messages: await readMessages(site), actedOn: await readActedOn(site), topic: await readTopic(site), autoReview: settings.auto_review,
+    delivered: await readDelivered(site), messages: await readMessages(site), actedOn: await readActedOn(site), topic: await readTopic(site), autoReview: settings.auto_review,
     incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };
 }
 

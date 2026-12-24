@@ -60,7 +60,7 @@ import { orchestratorWaits, WRITTEN } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
-import { ACT, REPLY, WORDS, endsOn, handedAt, ownerWordEnds, ownerWordOf, pendingState, recordOf } from './message-state.mjs';
+import { ACT, REPLY, WORDS, endsOn, handedAt, ownerWordEnds, ownerWordOf, pendingState, pickedUpAt, recordOf, textReadAt } from './message-state.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -927,9 +927,9 @@ function ownerTopics(topics, questions, closed = new Set()) {
   }).filter((t) => t.questions.length);
 }
 
-// An item's thread: Claude's and GitHub's lines, the owner's messages, taps and answers, oldest first. working maps the event ids marked working in data/working.json (bin/wait-events.mjs writes them).
+// An item's thread: Claude's and GitHub's lines, the owner's messages, taps and answers, oldest first.
 // Each owner message has a state: replied (Claude replied to its event), answered (a Claude line, or the reply to
-// the thread's ask, came after it), working (marked, neither yet) or waiting. An item-message still working or
+// the thread's ask, came after it), working (read, neither yet) or waiting. An item-message still working or
 // waiting can be deleted or edited, and shows its latest ask-edited text (docs/adr/2026-10-29-1639-a-pending-ask-can-be-deleted-or-bumped.md)
 // with the files each edit sent after its own. An ask's thread
 // (key ask:<event id>), and a work item's whose fromAsk names an ask, opens with that ask. links [{key, ref, became}] are the
@@ -1102,7 +1102,7 @@ const isStatusLine = (m) => Boolean(m.request) || [MOVE, HUB, 'status', 'ask-lin
 export const turnOf = (watcher) => (!watcher ? '' : String(watcher.exited_at ? watcher.woke_at || watcher.exited_at : watcher.since));
 const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
 const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true, ...(a.skill && { skill: a.skill }) } : {});
-export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), topic = undefined, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
+export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), topic = undefined, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(lines);
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
@@ -1189,14 +1189,14 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     const cleared = m.via === 'slack' ? Boolean(routeRecord(noReply, m.eventId)) || closed
       : rule !== REPLY && (linked || closed || m.kind === SKILL_RUN || (rule === ACT && sortedAsk));
     const record = recordOf(messages.messages, delivered, m.eventId, rule);
-    m.handed = record.read || handedAt(delivered, working, m.eventId, m.ts);
+    m.handed = record.read || handedAt(delivered, m.eventId, m.ts);
     // Where it draws: when it was taken up, else its handover.
     m.placed = record.taken || m.handed;
     // A message words end carries its record, for the reply wait (ownerWordOf).
     if (messages.since) Object.assign(m, rule === WORDS && { record }, pendingState({ replied, cleared: cleared || Boolean(record.answered), picked: record.read, topic }));
     else {
       Object.assign(m, pendingState({ replied, cleared: cleared || (rule !== REPLY && (sortedAsk || acted.has(m.eventId))), ...(rule !== REPLY && { handed: m.handed, answeredAt: lastClaude }),
-        picked: routeRecord(working, m.eventId) || routeRecord(delivered.events || {}, m.eventId), topic }));
+        picked: record.read, topic }));
     }
   }
   return foldSubmits(sectionRuns(markRunning(msgs, agentList, landUnderWay), replies));
@@ -1231,7 +1231,7 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 
 // snapshot: {files: [{slug, itemFile, agents: {<id>: {<agent>: record}}}], fromWaves,
 //   prs: {"<repo>#<n>": pr}, threads: {<key>: [line]}, events: [event with reply, hidden ones left out],
-//   working: {<event id>: ts}, messages: data/messages.json (messages.mjs),
+//   delivered: data/delivered.json (marks.mjs), messages: data/messages.json (messages.mjs),
 //   actedOn: {<file>/<id>: ts} (data/acted-on.json, the orchestrator's last command on each card),
 //   topic: {key, since, text?} or null (data/topic.json, the orchestrator's topic, topic.mjs),
 //   checked: data/checked.json, listen, watcher: data/watcher.json, askLinks: {<ask event id>: <file>/<id>},
@@ -1244,9 +1244,9 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 //   prSlack: data/pr-slack.json, now: ms,
 //   threadOf: a thread-cache.mjs cache}
 // moved maps ask:<event id> to the work item whose thread holds that ask.
-// An event marked working needs its reply loaded, or it counts as still working.
+// An event picked up needs its reply loaded, or it counts as still working.
 export function buildBoard(snapshot) {
-  const { owner = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, messages = {}, actedOn = {}, threadOf: threadView = threadOf } = snapshot;
+  const { owner = {}, events = [], threads = {}, prs = {}, delivered = {}, messages = {}, actedOn = {}, threadOf: threadView = threadOf } = snapshot;
   const now = snapshot.now ?? Date.now();
   const turn = turnOf(snapshot.watcher);
   const topicFor = (key) => (snapshot.topic?.key === key ? snapshot.topic : null);
@@ -1295,7 +1295,7 @@ export function buildBoard(snapshot) {
       const lines = recommendStates([...(routeRecord(threads, key) || []), ...askIds.flatMap((id) => routeRecord(threads, `ask:${id}`) || [])], it.recommends);
       if (it.from_ask) madeFrom.set(it.from_ask, [...(madeFrom.get(it.from_ask) || []), { key, ref: refOf(itemFile, it, tickets), became: true }]);
       const clearedAt = closeBound([it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop(), it.reopened_at ?? it.last_reopened_at);
-      const thread = { lines, events, owner, working, delivered, messages, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: sortedPhase(it.phase), moved: folded, cards, index };
+      const thread = { lines, events, owner, delivered, messages, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: sortedPhase(it.phase), moved: folded, cards, index };
       const msgs = threadView(key, thread);
       // The thread the page shows reads thinking only on the topic; msgs, which date each wait's pickup, read no topic.
       threadViews[key] = threadView(key, { ...thread, agents: routeRecord(records, it.id) || {}, subagents: routeRecord(snapshot.subagents, key) || {}, landUnderWay: landUnderWay(it), topic: topicFor(key) });
@@ -1484,9 +1484,9 @@ export function buildBoard(snapshot) {
   }
   linkCards(items, byKey, storedLinks, cards);
   busyHolds(items, { hostHold: snapshot.hostHold, due: launchesDue(items, { ...snapshot.launch, now }) });
-  // A marked event works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
+  // An event picked up works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
   // card's ask, a later orchestrator command on its card (actedOn), its ask becoming or folding into a card, or its card
-  // leaving the board or closing after the mark. An event on no card works until its reply. Working is display only: it
+  // leaving the board or closing after the pickup. An event on no card works until its reply. Working is display only: it
   // gates no pull, arrival or idle check (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md).
   const topicOf = new Map((owner.items || []).map((q) => [q.id, q.topic]));
   const ownCardOf = (e) => {
@@ -1499,11 +1499,11 @@ export function buildBoard(snapshot) {
   const boardAnswered = new Set(events.filter((x) => x.kind === 'board-ask-answered').map((x) => x.data?.id));
   // A message words end works from its read until its record is answered, a Done card's too.
   const stored = (e) => Boolean(messages.since) && endsOn(e) === WORDS;
-  const pickedAt = (e) => (stored(e) ? recordOf(messages.messages, delivered, e.id).read : routeRecord(working, e.id));
+  const pickedAt = (e) => pickedUpAt(messages.messages, delivered, e);
   const unanswered = (e) => {
     const card = cardOf(e);
     if (card === null) return !e.reply && !(e.kind === 'board-ask' && boardAnswered.has(e.id));
-    if (!byKey.has(card) || !(stored(e) || closedAt(card) < String(routeRecord(working, e.id)))) return false;
+    if (!byKey.has(card) || !(stored(e) || closedAt(card) < String(pickedAt(e)))) return false;
     if (threadStates.has(e.id)) return threadStates.get(e.id) === 'working';
     return !e.reply && !moved.has(ownCardOf(e)) && !([claudeAt.get(card), routeRecord(actedOn, card)].some((t) => String(t || '') > String(e.ts)));
   };
@@ -1556,7 +1556,7 @@ export function buildBoard(snapshot) {
     it.leftIdle = leftIdleAt(it, { at: it.waitFacts.wroteLast, questioned });
     delete it.waitFacts;
   }
-  intakeWaits(items, events, working, moved, snapshot.archivedTags);
+  intakeWaits(items, events, { delivered, messages }, moved, snapshot.archivedTags);
   // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: the topic alone reads
   // thinking…, from when it was taken, or working… <text> when the orchestrator said what it does. Every other card
   // reads its wait, or nothing, and a New task's ask picked up reads thinking only on it.
@@ -1585,7 +1585,7 @@ export function buildBoard(snapshot) {
   for (const t of topicList) if (inProgress.has(t.id)) t.progress = true;
   merges.sort((a, b) => b.at.localeCompare(a.at));
   // unfiled: the asks with no card yet, for the board server to file (asks.mjs fileAsks).
-  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, working, turn), owner: questions, ownerTopics: topicList, reviews, needs, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
+  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, items, moved: Object.fromEntries(moved), merges, unfiled,boardAsks: newBoardAsks(events, delivered, turn), owner: questions, ownerTopics: topicList, reviews, needs, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
 }
 export { withHub };
 
@@ -1787,7 +1787,7 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
     && !(a.waits && agents.some((h) => h.name === a.waits && !h.done));
   const busy = open.some((i) => !i.stalled && (i.agents || []).some((a, _, all) => running(a, all)));
   // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a card whose title its PR can't take waits to be retitled.
-  // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: a card's phase alone decides its pull, not a working mark.
+  // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: a card's phase alone decides its pull, not whether it is worked on.
   const ready = pullQueue(open).filter(pullableCard);
   const retitle = ready.filter((i) => startTitleFault(i.key, i)).map((i) => i.key);
   const pullable = ready.map((i) => i.key).filter((k) => !retitle.includes(k));
@@ -1892,8 +1892,8 @@ const INTAKE_NEXT = {
   'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${hints}`,
 };
 // The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
-// its oldest such event, picked up once the watcher marked that event working (working, data/working.json).
-function intakeWaits(items, events, working, moved, archivedTags) {
+// its oldest such event, an ask's picked up when the orchestrator last read its text (message-state.mjs textReadAt).
+function intakeWaits(items, events, { delivered, messages }, moved, archivedTags) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const waited = new Set();
   for (const e of events) {
@@ -1901,7 +1901,7 @@ function intakeWaits(items, events, working, moved, archivedTags) {
     if (!key || waited.has(key) || !unsorted(byKey, e, key)) continue;
     waited.add(key);
     const it = byKey.get(key);
-    waitFirst(it, { kind: 'intake', since: String(e.ts), from: intakeFrom(e), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: routeRecord(working, e.id) || null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
+    waitFirst(it, { kind: 'intake', since: String(e.ts), from: intakeFrom(e), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? textReadAt(messages.messages, delivered, e.id) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
@@ -2158,7 +2158,7 @@ export function ownerActions(built) {
 // (checking); a builder silent past the stale limit, or stopped (stale); a grill or prototype asked for with no planner
 // of that kind running; a refusal by the pull; or a started
 // card with no live builder and nothing else placing it (unowned). since is when it began to wait, and picked when the
-// session first wrote on the card after that (waitFactsOf), or the watcher marked one of its events working, which paces
+// session first wrote on the card after that (waitFactsOf), or was handed one of its events, which paces
 // its wakes (waitsStep) and never clears; buildBoard adds held, its pickup in the session's current turn, which the card
 // reads as thinking. → [{kind, since, picked, next}], next saying what it waits for.
 const STALL_NEXT = "item stall it with the reason when it can't go on";
@@ -2299,7 +2299,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
 }
 
 // An overnight triage the session hasn't replied to, as an orchestrator wait: key is the event id the reply names,
-// picked when the watcher marked the event working. Not tied to a card, so it sits after the cards' waits.
+// picked when the watcher handed the event over. Not tied to a card, so it sits after the cards' waits.
 // Its Next is the triage's steps (docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md,
 // docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md), and the description check it carries
 // (docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md).
@@ -2314,8 +2314,7 @@ export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: eve
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md
 // The events no task holds that wait on the orchestrator until the command that acts on each runs, as orchestrator
 // waits in event order, each keyed by its event id, with link, the board page's hash the owner's push opens. None is
-// picked: the watcher marks none of these working, since a mark on an event no task holds reads working until a reply
-// (buildBoard workingOn), and these clear by their own commands instead:
+// picked: these clear by their own commands, never a reply, so none counts as worked on (message-state.mjs pickedUpAt):
 //   pr-review, until review post or review record records the PR again (auto-review.mjs pendingReviewAsks, from
 //   incoming, data/incoming.json, and reviews, data/reviews.json), and review-failed, the server's failed Post it or
 //   Skip on a held review, until the PR is recorded again (failedReviewAnswers);
@@ -2352,17 +2351,18 @@ export function boardAsksOf(events) {
 const askingBoard = (from) => `/${from.route}`;
 const askedFrom = (from) => `${askingBoard(from)}${from.ref ? ` · ${from.ref}` : ''}`;
 // Each unanswered question as an orchestrator wait, as an overnight triage is one: not tied to a card, key the event id
-// answer names, picked when the watcher marked the event working (working, data/working.json's events).
-export const boardAskWaits = (events, working = {}) => boardAsksOf(events).filter((a) => !a.answer).map((a) => ({
-  key: a.id, ref: askedFrom(a.from), title: a.text, kind: 'ask', since: a.at, picked: routeRecord(working, a.id) || null,
+// answer names, picked when the watcher handed the event over (delivered, data/delivered.json).
+export const boardAskWaits = (events, delivered = {}) => boardAsksOf(events).filter((a) => !a.answer).map((a) => ({
+  key: a.id, ref: askedFrom(a.from), title: a.text, kind: 'ask', since: a.at, picked: routeRecord(delivered.events || {}, a.id) || null,
   next: `Answer ${askingBoard(a.from)}'s question: ${a.text}: answer ${a.id} --text "<the answer, with links>" from what this board knows`,
 }));
 // The New strip's entries for the unanswered questions (ui-cards.js newEntries): who asked, linking the asking card
-// when there is one, and waiting, or working once the watcher picked the event up in the session's current turn, as a
+// when there is one, and waiting, or working once the watcher handed the event over in the session's current turn, as a
 // New task's ask reads.
-function newBoardAsks(events, working, turn = '') {
+function newBoardAsks(events, delivered, turn = '') {
   return boardAsksOf(events).filter((a) => !a.answer).map((a) => {
-    const since = inTurn(turn, routeRecord(working, a.id)) && routeRecord(working, a.id);
+    const at = routeRecord(delivered.events || {}, a.id);
+    const since = inTurn(turn, at) && at;
     const link = `/${a.from.route}/${a.from.key ? `#selectedCard=${encodeURIComponent(a.from.key)}` : ''}`;
     return { id: a.id, sent: a.at, text: a.text, from: { words: askedFrom(a.from), link }, ...(since ? { state: 'working', since } : { state: 'waiting' }) };
   });

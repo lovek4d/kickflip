@@ -31,20 +31,33 @@ export function askedRun(e) {
   return kindNow(e.kind === 'ask' ? e.data?.request : routeRecord(REQUEST_COMMANDS, e.kind)) ?? null;
 }
 
-// When event id, sent at ts, was handed to the session: its stamp in data/delivered.json (marks.mjs markDelivered), else
-// its working mark. An event sent before the board kept stamps (delivered.since) counts as handed when sent; a later one
-// with neither is not handed yet (null).
-export const handedAt = (delivered, working, id, ts) => routeRecord(delivered.events || {}, id) || routeRecord(working, id)
+// When event id, sent at ts, was handed to the session: its stamp in data/delivered.json (marks.mjs markDelivered). An
+// event sent before the board kept stamps (delivered.since) counts as handed when sent; a later one with no stamp is not
+// handed yet (null).
+export const handedAt = (delivered, id, ts) => routeRecord(delivered.events || {}, id)
   || (!delivered.since || String(ts) < delivered.since ? String(ts) : null);
 
-// Message id's record: {read, taken, answered: {at, by} | null}, read when the orchestrator read it, taken when its task
-// was taken up with it, answered the start and name of the command that answered it. stored is data/messages.json's
-// messages. A message read with no record was answered: its record went with its task (messages.mjs handOver), or it was
-// answered before the board kept them. One only a reply ends (rule, its endsOn) is owed it all the same, so its wait is
-// never lost.
+// Message id's record: {read, taken, answered: {at, by} | null, text_read?}, read when the orchestrator read it, taken
+// when its task was taken up with it, answered the start and name of the command that answered it, text_read when the
+// orchestrator was last handed an edited ask's text. stored is data/messages.json's messages. A message read with no
+// record was answered: its record went with its task (messages.mjs handOver), or it was answered before the board kept
+// them. One only a reply ends (rule, its endsOn) is owed it all the same, so its wait is never lost.
+/** @returns {import('./stored.d.ts').MessageRecord} */
 export function recordOf(stored, delivered, id, rule) {
   const read = routeRecord(delivered.events || {}, id) || null;
-  return routeRecord(stored || {}, id) || { read, taken: routeRecord(delivered.taken || {}, id) || null, answered: read && rule !== REPLY ? { at: read, by: null } : null };
+  return routeRecord(stored || {}, id) || { read, taken: null, answered: read && rule !== REPLY ? { at: read, by: null } : null };
+}
+
+// docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md
+// The kinds of event the session is at work on from its handover until it answers.
+const WORKED_ON = ['ask', 'item-message', 'overnight-triage', 'board-ask'];
+// When event e was picked up: when the orchestrator read it as a message, or was handed any other of WORKED_ON; null
+// until then, and for every other kind.
+export const pickedUpAt = (stored, delivered, e) => (WORKED_ON.includes(e.kind) ? recordOf(stored, delivered, e.id).read : null);
+// When the orchestrator last read ask id's text, its edits among them, or null.
+export function textReadAt(stored, delivered, id) {
+  const { read, text_read: edited } = recordOf(stored, delivered, id);
+  return edited || read;
 }
 
 // What each of the orchestrator's commands does to its card's messages that words end:

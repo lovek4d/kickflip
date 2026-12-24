@@ -378,12 +378,10 @@ test('record-only events and pings do not wake the session: a ping is acked at o
   assert.ok(at('main-pulled') >= 0 && at('main-pulled') < at('settings') && at('settings') < at('reviewers-removed') && at('reviewers-removed') < at('reviewers-added') && at('reviewers-added') < at('repo-changed') && at('repo-changed') < at('ping') && at('ping') < at('card-hold'));
   assert.ok(lines.includes('ping p1 from the hub answered'));
   assert.equal(JSON.parse(fs.readFileSync(cursor, 'utf8')).$quietHeld, undefined);
-  // Only the event printed in full reads Working on it: the owner's message is only signalled, and turns thinking at
-  // its inbox read (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
-  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'working.json'), 'utf8')).events), ['w2']);
   // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md: the event
-  // printed in full is stamped delivered at the wake; the record-only lines and the signalled message aren't. The
-  // board's first stamp is the watcher's start, so the message reads waiting until it is read.
+  // printed in full is stamped delivered at the wake; the record-only lines aren't, nor is the owner's message, which is
+  // only signalled and turns thinking at its inbox read
+  // (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md). The board's first stamp is the watcher's start, so the message reads waiting until it is read.
   const delivered = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'delivered.json'), 'utf8'));
   assert.deepEqual(Object.keys(delivered.events), ['w2']);
   assert.ok(delivered.since < delivered.events.w2);
@@ -403,7 +401,7 @@ test('on a board a new task wakes the session with its signal and reads waiting 
   const stdout = w.out();
   assert.ok(stdout.split('\n').includes('new ask on task a1: inbox read'), stdout);
   assert.doesNotMatch(stdout, /New task/);
-  assert.equal(fs.existsSync(path.join(dir, 'data', 'working.json')), false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'delivered.json'), 'utf8')).events ?? {}, {});
 });
 
 // docs/adr/2026-11-10-1056-the-owners-words-reach-the-orchestrator-after-its-next-tool-call.md
@@ -420,17 +418,17 @@ test('a wake signals a message read mid-task again, tagged already read', async 
 });
 
 // docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md
-test('a wake that signals an ask edit leaves the ask\'s working mark for its inbox read to move', async (t) => {
+test('a wake that signals an ask edit leaves its text unread until its inbox read', async (t) => {
   const { home, dir } = shop(t);
   write(path.join(dir, 'board.json'), { title: 'Shop' });
-  write(path.join(dir, 'data', 'working.json'), { events: { a1: '2026-11-12T09:38:03.000Z', m0: '2026-11-12T09:00:00.000Z' } });
+  const messages = { since: '2026-11-12T09:00:00.000Z', messages: { a1: { read: '2026-11-12T09:38:03.000Z', taken: null, answered: null } } };
+  write(path.join(dir, 'data', 'messages.json'), messages);
   write(path.join(dir, 'data', 'delivered.json'), { since: '2026-11-12T09:00:00.000Z', events: { a1: '2026-11-12T09:38:03.000Z' } });
   fs.appendFileSync(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'x1', kind: 'ask-edited', ts: new Date().toISOString(), data: { id: 'a1', text: 'Edited' } }) + '\n');
   const w = inProcess(t, home, { pid: 900001 });
   assert.equal(await w.run(), 0);
   assert.match(w.out(), /^ask edited on task a1: inbox read$/m);
-  const marks = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'working.json'), 'utf8')).events;
-  assert.deepEqual(marks, { a1: '2026-11-12T09:38:03.000Z', m0: '2026-11-12T09:00:00.000Z' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'messages.json'), 'utf8')), messages);
 });
 
 test('a wait prints in full once, then a repeat collapses into one still-waiting line naming every key until its line changes', async (t) => {

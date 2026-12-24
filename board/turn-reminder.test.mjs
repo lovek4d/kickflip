@@ -38,7 +38,6 @@ test('the board reminds of a new ask and a reply read and not answered a minute 
     later = min;
     board.changed(data('messages.json'));
     board.changed(data('delivered.json'));
-    board.changed(data('working.json'));
     await board.settled();
   };
 

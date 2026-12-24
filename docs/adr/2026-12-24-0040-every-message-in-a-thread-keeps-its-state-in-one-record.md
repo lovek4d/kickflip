@@ -22,7 +22,7 @@ Every message a thread draws keeps its record in data/messages.json, and `messag
 - **A message only a reply ends is never answered for lack of a record.** Any other one read with no record was answered. A Slack message or a submission is owed its reply until it has one, so a lost record can't lose its wait.
 - **The orchestrator's `item thread` takes its task** when it handed over words of the owner's there, as `inbox read` of that task does. One that handed over none takes nothing, and neither does one of another task while a topic is held, since it is also how the orchestrator looks at another task.
 
-A second fill, `stored-kinds`, writes these kinds' records from what each thread drew before it. delivered.json's `taken` is written no more, and is read only for the place of a message from before. acted-on.json paces waits. A board not filled yet still reads the older stamps, which is what the fills read.
+A second fill, `stored-kinds`, writes these kinds' records from what each thread drew before it. delivered.json's `taken` is written no more, and is read only for the place of a message from before. Amended by [the working marks go, and a handover has one stamp](2026-12-24-0135-the-working-marks-go-and-a-handover-has-one-stamp.md): `taken` is gone, and so is working.json. acted-on.json paces waits. A board not filled yet still reads the older stamps, which is what the fills read.
 
 ## Considered
 

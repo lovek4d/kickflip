@@ -1,5 +1,7 @@
 # Requests arrive as a signal, and inbox read hands over the words
 
+Amended by [the working marks go, and a handover has one stamp](2026-12-24-0135-the-working-marks-go-and-a-handover-has-one-stamp.md): a read writes the message's record and delivered.json, and no working mark.
+
 On T-558 an ask read picked up (processing…) for 4 minutes while the orchestrator never opened the watcher's output: the watcher stamped it when it printed the ask, not when anyone read it. The stamp marked the print. The owner asked for a seam instead: signal the new item only, and hand the words over through one command that marks it thinking… (T-561, T-697).
 
 **The owner's words arrive as a signal.** The owner's own words are the kinds `bin/event-lines.mjs` `ownerWords` names: a thread message (`item-message`, a Slack-copied one included), an ask, and an ask edit, never an ask an orchestrator filed. On a board the watcher (`bin/wait-events.mjs`) prints each as one line, `new reply on <task>: inbox read <key>` (or `new ask`, `ask edited`, `Implement asked`, `new reply from <name> via Slack`; `signalLine`), never the words or the event line, and stamps nothing for it. The PostToolUse hook (`hooks-plugin/hooks/board-messages.mjs`) does the same mid-turn: it signals each one past the watcher's cursor it hasn't signalled and no read has handed over, and stamps nothing.

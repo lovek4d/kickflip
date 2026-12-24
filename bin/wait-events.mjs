@@ -12,8 +12,7 @@
 // Prints and exits on:
 //   event <file> <line>       each new matching line, followed by one plain line saying
 //                             what came in, on which card and what to do (plainLine, from ./event-lines.mjs); on a board
-//                             it marks each WORKING_KINDS one working in data/working.json, stamps each event it woke for
-//                             delivered, a message's record read with it (board/messages.mjs handOver), and answers a ping for the
+//                             it stamps each event it woke for delivered, a message's record read with it (board/messages.mjs handOver), and answers a ping for the
 //                             session (board/settings.mjs ackPing). The owner's own words (./event-lines.mjs ownerWords)
 //                             print instead as one signal line each, those on the orchestrator's topic first
 //                             (board/topic.mjs), then `read first: …`, never the words and with no stamp:
@@ -67,7 +66,7 @@ import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { replace } from '../board/files.mjs';
-import { ackPing, markDelivered, markWorking, readBoardSettings, readDelivered, settingsLines, WORKING_KINDS } from '../board/store.mjs';
+import { ackPing, markDelivered, readBoardSettings, readDelivered, settingsLines } from '../board/store.mjs';
 import { handOver } from '../board/messages.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
@@ -292,7 +291,6 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       // A second reading before anything prints: a session that died just now leaves its events for the next watcher.
       if ((goneBy = sessionGone())) return 0;
       const held = Object.create(null);
-      const started = [];
       const delivered = [];
       const heard = new Set(Object.values(base.$quietHeld || {}).flat());
       const pings = [];
@@ -320,17 +318,13 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
           log(`event ${f} ${line}`);
           const plain = await plainLine(s.dir, line);
           if (plain) log(plain);
-          if (e && WORKING_KINDS.includes(e.kind) && typeof e.id === 'string') started.push(e.id);
           if (!recordOnly(line) && typeof e?.id === 'string') delivered.push(e.id);
         }
       }
-      // The wake starts the session's turn: woke_at, written before the working and delivery stamps below, bounds it
+      // The wake starts the session's turn: woke_at, written before the delivery stamps below, bounds it
       // (board/domain.mjs turnOf).
       try { writeAtomic(watcherFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(watcherFile, 'utf8')), woke_at: new Date().toISOString() })); } catch {}
-      // The session takes each one it is handed in full, so its page reads "Working on it" from now
-      // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md).
-      if (board) await markWorking(s.dir, started).catch((e) => log(`working marks not written (${e.message})`));
-      // Each such event is stamped delivered, so its card reads thinking from now until the session writes on it; a
+      // Each event printed in full is stamped delivered, so its waits read picked up from now; a
       // record-only line asks nothing of the session, so it isn't
       // (docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md).
       if (board) await handOver(s.dir, delivered).catch((e) => log(`delivery stamps not written (${e.message})`));

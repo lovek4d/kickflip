@@ -73,9 +73,62 @@ export const MIGRATIONS = [
   { id: 'reader', scope: 'board', run: ({ site }) => toReader(site) },
   { id: 'drop-arch-reviews', scope: 'board', run: ({ site }) => dropArchReviews(site) },
   { id: 'news-to-told', scope: 'board', run: ({ site }) => newsToTold(site) },
+  // Ahead of the two that read the stamps, and the last after them, since it drops what they read.
+  { id: 'working-to-delivered', scope: 'board', run: ({ site }) => stampWorking(site) },
   { id: 'stored-messages', scope: 'board', run: ({ site }) => storeMessages(site, [WORDS]) },
   { id: 'stored-kinds', scope: 'board', run: ({ site }) => storeMessages(site, [ACT, REPLY]) },
+  { id: 'drop-working', scope: 'board', run: ({ site }) => dropWorking(site) },
 ];
+
+// [The working marks go, and a handover has one stamp](../docs/adr/2026-12-24-0135-the-working-marks-go-and-a-handover-has-one-stamp.md)
+const workingFile = (site) => path.join(site, 'data', 'working.json');
+const deliveredFile = (site) => path.join(site, 'data', 'delivered.json');
+// data/working.json's marks, {<event id>: ts}, or null once the file is gone.
+const workingMarks = (site) => readPlain(workingFile(site)).then((file) => file.events || {}, (e) => { if (e.code === 'ENOENT') return null; throw e; });
+
+// Each event marked working with no handover stamp, as a board marked them before it kept stamps, is stamped handed over
+// when it was marked. → one line when any was
+async function stampWorking(site) {
+  const marks = Object.entries(await workingMarks(site) || {});
+  if (!marks.length) return [];
+  const stamped = await editJSON(deliveredFile(site), (file) => {
+    const events = file.events ||= {};
+    const missing = marks.filter(([id]) => !routeRecord(events, id));
+    for (const [id, at] of missing) events[id] = at;
+    return missing.length;
+  }, { told: false, strict: true });
+  return stamped ? [`delivered.json: stamped ${stamped} event${stamped === 1 ? '' : 's'} marked working`] : [];
+}
+
+// What only working.json and delivered.json's taken still say moves, and both go. An edited ask's mark, which moved to
+// when its new text was read, is its record's text_read. A message taken up before it had a record draws where it was
+// taken up, so its handover stamp takes that time. → a line for each that was there
+async function dropWorking(site) {
+  const lines = [];
+  const marks = await workingMarks(site);
+  if (marks) {
+    const events = await readEvents(site);
+    const edited = new Set(events.filter((e) => e.kind === 'ask-edited').map((e) => e.data?.id));
+    const delivered = await readPlain(deliveredFile(site)).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+    await editMessages(site, (messages) => {
+      for (const e of events) {
+        const mark = edited.has(e.id) && routeRecord(marks, e.id);
+        if (mark) messages[e.id] = { text_read: mark, ...recordOf(messages, delivered, e.id, endsOn(e)) };
+      }
+    });
+    await fs.unlink(workingFile(site));
+    lines.push('working.json: removed');
+  }
+  const { taken } = await readPlain(deliveredFile(site)).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+  if (taken) {
+    await editJSON(deliveredFile(site), (file) => {
+      file.events = { ...file.events, ...Object.fromEntries(Object.entries(taken).filter(([, at]) => at)) };
+      delete file.taken;
+    }, { told: false, strict: true });
+    lines.push('delivered.json: dropped taken');
+  }
+  return lines;
+}
 
 // [Each message keeps one stored state until it is answered](../docs/adr/2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)
 // data/messages.json starts with the state each message on the board that one of rules ends (message-state.mjs endsOn)
@@ -84,14 +137,14 @@ export const MIGRATIONS = [
 async function storeMessages(site, rules) {
   const snapshot = await readSnapshot(site, await outsideData(site));
   const { threadViews } = buildBoard({ ...snapshot, messages: {} });
-  const { events, delivered, working } = snapshot;
+  const { events, delivered } = snapshot;
   const kept = new Map(events.map((e) => [e.id, endsOn(e)]).filter(([, rule]) => rules.includes(rule)));
   const records = Object.values(threadViews).flat().flatMap((m) => stateEntries(m).map(([id, state]) => ({ id, state, ts: m.ts }))).filter(({ id }) => kept.has(id)).flatMap(({ id, state, ts }) => {
     const record = recordOf({}, delivered, id, kept.get(id));
-    const read = record.read ?? routeRecord(working, id);
+    const { read } = record;
     const answered = ['answered', 'replied'].includes(state);
     if (answered ? record.answered || kept.get(id) === REPLY : !read) return [];
-    return [[id, { read: read ?? ts, taken: record.taken, answered: answered ? { at: read ?? ts, by: null } : null }]];
+    return [[id, { read: read ?? ts, taken: routeRecord(delivered.taken || {}, id) || null, answered: answered ? { at: read ?? ts, by: null } : null }]];
   });
   await editMessages(site, (messages, file) => {
     for (const [id, record] of records) messages[id] ??= record;

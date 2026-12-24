@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard } from './domain.mjs';
 import { ITEM_SET } from './item-set-command.mjs';
+import { editMessages, readMessages } from './messages.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
 
 const ask = { id: 'a1', ts: '2026-11-09T10:00:00Z', kind: 'ask', data: { text: 'Fix the header\nIt jumps on scroll' } };
-function built({ item = {}, events = [], threads = {}, askLinks = {}, working = {}, extra = [], topic = null } = {}) {
+function built({ item = {}, events = [], threads = {}, askLinks = {}, delivered = {}, extra = [], topic = null } = {}) {
   return buildBoard({
-    now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks, working, topic,
+    now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks, delivered, topic,
     files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix the header', created: '2026-11-09T10:00:01Z', lane: 'todo', from_ask: 'a1', ...item }, ...extra] } }],
     prs: {}, owner: {}, events: [ask, ...events],
   });
@@ -30,8 +31,8 @@ test('a card an ask became reads New with its ask state until it is sorted, and 
   assert.match(c.waits[0].next, /reply hub\/T-1/);
   // Picked up as the orchestrator's topic, it reads working (docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md);
   // picked up in a batch, waiting; sorted, it reads as a task.
-  assert.equal(card(built({ working: { a1: '2026-11-09T10:01:00Z' }, topic: { key: 'hub/T-1', since: '2026-11-09T10:01:00Z' } })).ask.state, 'working');
-  assert.equal(card(built({ working: { a1: '2026-11-09T10:01:00Z' } })).ask.state, 'waiting');
+  assert.equal(card(built({ delivered: { events: { a1: '2026-11-09T10:01:00Z' } }, topic: { key: 'hub/T-1', since: '2026-11-09T10:01:00Z' } })).ask.state, 'working');
+  assert.equal(card(built({ delivered: { events: { a1: '2026-11-09T10:01:00Z' } } })).ask.state, 'waiting');
   const sorted = card(built({ item: { phase: 'grilling' } }));
   assert.deepEqual([Boolean(sorted.isNew), sorted.ask ?? null, sorted.unsorted], [false, null, false]);
 });
@@ -256,7 +257,7 @@ test('every flag item set takes is named in the line it prints, or is one that o
 });
 
 // docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md
-test('every sorting command refuses an ask edited after its working mark, printing the new text, and the rerun goes through', async () => {
+test('every sorting command refuses an ask edited after it was read, printing the new text, and the rerun goes through', async () => {
   const s = await store();
   const notes = path.join(home, 'n.md');
   fs.writeFileSync(notes, 'Pin the header.');
@@ -268,15 +269,18 @@ test('every sorting command refuses an ask edited after its working mark, printi
     const id = `r${n}`;
     auditEvents({ id, ts: '2026-11-12T09:38:00.000Z', kind: 'ask', data: { text: 'Completed asks go straight to Done' } });
     const key = await s.fileAsk(audit(), id);
-    write(audit('data', 'working.json'), { events: { ...(fs.existsSync(audit('data', 'working.json')) ? read(audit('data', 'working.json')).events : {}), [id]: '2026-11-12T09:38:03.000Z' } });
+    const record = { read: '2026-11-12T09:38:03.000Z', taken: null, answered: null };
+    await editMessages(audit(), (messages) => { messages[id] = record; });
     auditEvents({ id: `x${n}`, ts: '2026-11-12T09:38:14.000Z', kind: 'ask-edited', data: { id, key, text: 'Completed asks wait in In Review for my Done' } });
     const item = () => read(audit('data', 'items.json')).items.find((i) => i.from_ask === id);
     const refused = await board(...args(key, id), '--site', 'audit');
     assert.equal(refused.code, 1, name);
     assert.match(refused.err, new RegExp(`task ${id} was edited at 2026-11-12T09:38:14.000Z, after you read it\\. Its text now:\\nCompleted asks wait in In Review for my Done\\nRead it, then run this again, or change the command if the edit changes the plan\\.`), name);
     assert.deepEqual([item().phase, item().title], [undefined, 'Completed asks go straight to Done'], name);
-    // The refusal printed the new text, so the ask's mark moves to now and the rerun goes through.
-    assert.ok(Date.parse(read(audit('data', 'working.json')).events[id]) > Date.parse('2026-11-12T09:38:14.000Z'), name);
+    // The refusal printed the new text, so its record reads it from now, its state unchanged, and the rerun goes through.
+    const { text_read: readAt, ...state } = (await readMessages(audit())).messages[id];
+    assert.ok(Date.parse(readAt) > Date.parse('2026-11-12T09:38:14.000Z'), name);
+    assert.deepEqual(state, record);
     const rerun = await board(...args(key, id), '--site', 'audit');
     assert.deepEqual([rerun.code, rerun.err], [0, ''], name);
     assert.ok(sorted(item()), name);
@@ -287,18 +291,17 @@ test('an ask edited before its hand-over sorts at once; an edited ask never hand
   const s = await store();
   auditEvents(ask, { id: 'x1', ts: '2026-11-09T10:00:30Z', kind: 'ask-edited', data: { id: 'a1', text: 'Fix the header, edited' } });
   await s.fileAsk(audit(), 'a1');
-  write(audit('data', 'working.json'), { events: { a1: '2026-11-09T10:01:00Z' } });
+  write(audit('data', 'delivered.json'), { since: '2026-11-09T09:00:00Z', events: { a1: '2026-11-09T10:01:00Z' } });
   auditEvents({ id: 'm1', ts: '2026-11-09T10:02:00Z', kind: 'item-message', data: { key: 'audit/T-1', text: 'Also the footer' } });
   assert.deepEqual((await triage('audit/T-1', 'grilling')).code, 0);
 
   auditEvents({ ...ask, id: 'a2' }, { id: 'x2', ts: '2026-11-09T10:00:30Z', kind: 'ask-edited', data: { id: 'a2', text: 'Fix the footer' } });
   await s.fileAsk(audit(), 'a2');
   for (const flags of [['--ticket', '41'], []]) {
-    write(audit('data', 'working.json'), { events: { a1: '2026-11-09T10:01:00Z' } });
+    await editMessages(audit(), (messages) => { delete messages.a2; });
     assert.match((await board('item', 'triage', 'audit/T-2', '--title', 'fix(board): the footer', '--phase', 'discussing', ...flags, '--site', 'audit')).err, /task a2 was edited at 2026-11-09T10:00:30Z, after you read it\. Its text now:\nFix the footer\n/, flags[0]);
   }
   // Asks with no edit are untouched.
-  write(audit('data', 'working.json'), { events: {} });
   auditEvents({ ...ask, id: 'a3' });
   await s.fileAsk(audit(), 'a3');
   assert.equal((await triage('audit/T-3', 'grilling')).code, 0);

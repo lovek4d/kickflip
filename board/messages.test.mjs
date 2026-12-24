@@ -9,7 +9,8 @@ import { addEvents, at, boardTurn, home, itemOf, onHome, question, read, site, w
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { orchestratorWaits } from './domain.mjs';
 import { ANSWERS, ENDS, TAKES, effectOf, recordOf } from './message-state.mjs';
-import { unansweredOn } from './messages.mjs';
+import { refuseUnreadEdit } from './cards.mjs';
+import { handOver, unansweredOn } from './messages.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { topicAfter, unansweredTopic } from './topic.mjs';
@@ -218,8 +219,12 @@ test("the fill leaves each thread's drawn states as they were, answers nothing a
   write(orch('replies', 'replied.md'), 'Yes.');
   write(orch('topic.json'), { key: 'w/A1', since: ts(22) });
 
-  const drawn = async () => Object.fromEntries(Object.values((await builtBoard(site('orch'))).threadViews).flat().filter((m) => m.eventId).map((m) => [m.eventId, [m.state, m.since, m.placed]]));
-  const migrate = () => MIGRATIONS.find((m) => m.id === 'stored-messages').run({ site: site('orch') });
+  const views = async () => Object.values((await builtBoard(site('orch'))).threadViews).flat().filter((m) => m.eventId);
+  const drawn = async () => Object.fromEntries((await views()).map((m) => [m.eventId, [m.state, m.since]]));
+  const runs = (id) => MIGRATIONS.find((m) => m.id === id).run({ site: site('orch') });
+  const migrate = () => runs('stored-messages');
+  assert.deepEqual(await runs('working-to-delivered'), ['delivered.json: stamped 1 event marked working']);
+  assert.deepEqual([read(orch('delivered.json')).events.marked, read(orch('delivered.json')).events.open], [ts(31), ts(21)]);
   const before = await drawn();
   assert.deepEqual(['before', 'lined', 'replied', 'open', 'unread', 'acted', 'marked', 'sorted', 'fresh'].map((id) => before[id][0]),
     ['answered', 'answered', 'replied', 'working', 'waiting', 'answered', 'waiting', 'answered', 'waiting']);
@@ -229,4 +234,39 @@ test("the fill leaves each thread's drawn states as they were, answers nothing a
   const file = fs.readFileSync(orch('messages.json'), 'utf8');
   await migrate();
   assert.equal(fs.readFileSync(orch('messages.json'), 'utf8'), file);
+
+  assert.deepEqual(await runs('drop-working'), ['working.json: removed', 'delivered.json: dropped taken']);
+  assert.equal(fs.existsSync(orch('working.json')), false);
+  assert.deepEqual(await drawn(), before);
+  const placed = Object.fromEntries((await views()).map((m) => [m.eventId, m.placed]));
+  assert.deepEqual([placed.lined, placed.open, placed.marked, placed.replied], [ts(12), ts(22), ts(31), ts(12)], 'each where it was taken up, else handed over');
+  assert.deepEqual(await runs('drop-working'), []);
+});
+
+// docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md
+test("an edited ask's old mark becomes when its text was read, so a read edit sorts and an unread one is still refused", async (t) => {
+  start(t);
+  const ts = (minute) => new Date(Date.parse('2026-12-20T10:00:00.000Z') + minute * 60000).toISOString();
+  for (const id of ['seen', 'missed', 'plain']) addEvents({ id, ts: ts(0), kind: 'ask', data: { text: id } });
+  for (const id of ['seen', 'missed']) addEvents({ id: `${id}-edit`, ts: ts(5), kind: 'ask-edited', data: { id, text: `${id}, edited` } });
+  write(orch('delivered.json'), { since: ts(-1), events: { seen: ts(1), missed: ts(1), plain: ts(1) } });
+  write(orch('working.json'), { events: { seen: ts(6), missed: ts(1), plain: ts(1) } });
+  await MIGRATIONS.find((m) => m.id === 'drop-working').run({ site: site('orch') });
+  assert.deepEqual([stored('seen'), stored('plain')], [{ read: ts(1), taken: null, answered: { at: ts(1), by: null }, text_read: ts(6) }, undefined]);
+  await refuseUnreadEdit(site('orch'), 'seen');
+  await assert.rejects(refuseUnreadEdit(site('orch'), 'missed'), /missed, edited/);
+  await refuseUnreadEdit(site('orch'), 'missed');
+});
+
+test('an unread ask whose edit a refusal printed is still unread, and its read keeps when the text was', async (t) => {
+  start(t);
+  addEvents({ id: 'a7', ts: new Date().toISOString(), kind: 'ask', data: { text: 'Seven' } });
+  addEvents({ id: 'x7', ts: new Date().toISOString(), kind: 'ask-edited', data: { id: 'a7', text: 'Seven, edited' } });
+  await assert.rejects(refuseUnreadEdit(site('orch'), 'a7'), /Seven, edited/);
+  const { text_read: printed, ...state } = stored('a7');
+  assert.ok(printed);
+  assert.deepEqual(state, { read: null, taken: null, answered: null });
+  await handOver(site('orch'), ['a7']);
+  assert.ok(stored('a7').read);
+  assert.deepEqual([stored('a7').answered, stored('a7').text_read], [null, printed]);
 });

@@ -329,16 +329,16 @@ test("a reply to an answer or an ask is on its question's or its task's card: it
 
 const at = (minute) => new Date(Date.parse('2026-12-10T10:00:00.000Z') + minute * 60000).toISOString();
 const ITEMS = [{ id: 'A1', title: 'One', created: at(0), lane: 'progress', phase: 'ready' }, { id: 'A2', title: 'Two', created: at(0), lane: 'review' }];
-/** @param {{topic?: object, watcher?: object, events?: object[], working?: object, delivered?: object}} o */
-const built = ({ topic: held = null, watcher = { since: at(0) }, events = [], working = {}, delivered = {} } = {}) => buildBoard({
-  now: Date.parse(at(30)), owner: {}, events, threads: {}, working, delivered, actedOn: {}, topic: held, watcher,
+/** @param {{topic?: object, watcher?: object, events?: object[], delivered?: object}} o */
+const built = ({ topic: held = null, watcher = { since: at(0) }, events = [], delivered = {} } = {}) => buildBoard({
+  now: Date.parse(at(30)), owner: {}, events, threads: {}, delivered, actedOn: {}, topic: held, watcher,
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: ITEMS } }],
 });
 const live = (/** @type {any} */ b) => Object.fromEntries(b.items.map((/** @type {any} */ i) => [i.key, i.working ? { since: i.workingSince, ...(i.workingWord ? { word: i.workingWord } : {}) } : null]));
 
 test('only the topic reads thinking, from when it was taken, and a card with no topic reads none whatever it was handed', () => {
   const message = { id: 'm1', ts: at(1), kind: 'item-message', data: { key: 'w/A2', text: 'Look?' } };
-  const handed = { events: [message], working: { m1: at(2) }, delivered: { since: at(0), events: { m1: at(2) } } };
+  const handed = { events: [message], delivered: { since: at(0), events: { m1: at(2) } } };
   assert.deepEqual(live(built(handed)), { 'w/A1': null, 'w/A2': null }, 'a handover alone reads no thinking');
   assert.deepEqual(live(built({ ...handed, topic: { key: 'w/A1', since: at(3) } })), { 'w/A1': { since: at(3) }, 'w/A2': null });
   assert.deepEqual(live(built({ topic: { key: 'w/A1', since: at(3), text: 'Drafting' } }))['w/A1'], { since: at(3), word: 'working… Drafting' });
@@ -346,12 +346,12 @@ test('only the topic reads thinking, from when it was taken, and a card with no 
 
 test("the owner's handed message reads thinking in the thread only while its card is the topic", () => {
   const message = { id: 'm1', ts: at(1), kind: 'item-message', data: { key: 'w/A2', text: 'Look?' } };
-  const handed = { events: [message], working: { m1: at(2) }, delivered: { since: at(0), events: { m1: at(2) } } };
+  const handed = { events: [message], delivered: { since: at(0), events: { m1: at(2) } } };
   const state = (/** @type {any} */ b) => b.threadViews['w/A2'].find((/** @type {any} */ m) => m.eventId === 'm1');
   assert.equal(state(built(handed)).state, 'waiting', 'handed but not the topic');
   assert.deepEqual([state(built({ ...handed, topic: { key: 'w/A2', since: at(3) } })).state, state(built({ ...handed, topic: { key: 'w/A2', since: at(3) } })).since], ['working', at(3)]);
   assert.equal(state(built({ ...handed, topic: { key: 'w/A1', since: at(3) } })).state, 'waiting', 'another card is the topic');
-  assert.equal(state(built({ ...handed, topic: { key: 'w/A2', since: at(0) }, working: {}, delivered: { since: at(5) } })).state, 'waiting', 'a message not yet handed over reads waiting on the topic too');
+  assert.equal(state(built({ ...handed, topic: { key: 'w/A2', since: at(0) }, delivered: { since: at(5) } })).state, 'waiting', 'a message not yet handed over reads waiting on the topic too');
   const idle = state(withHub(built({ ...handed, topic: { key: 'w/A2', since: at(3) } }), { listen: 'listening', busy: false }));
   assert.deepEqual([idle.state, idle.since], ['waiting', undefined], 'an idle session thinks about nothing, so the message reads waiting');
 });

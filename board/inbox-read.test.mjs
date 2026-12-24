@@ -9,6 +9,7 @@ import { board, site, write, read } from './board-fixture.mjs';
 const events = () => site('orch', 'data', 'events.jsonl');
 const add = (id, kind, data, ts = new Date().toISOString()) => fs.appendFileSync(events(), JSON.stringify({ id, ts, kind, data }) + '\n');
 const stamps = (file) => (fs.existsSync(site('orch', 'data', file)) ? read(site('orch', 'data', file)).events : {});
+const record = (id) => read(site('orch', 'data', 'messages.json')).messages[id];
 
 test("inbox read prints the owner's unread words on a card, or all of them, and stamps each picked up as it prints it", async () => {
   write(site('orch', 'data', 'delivered.json'), { since: '2026-10-23T09:00:00.000Z', events: {} });
@@ -29,9 +30,9 @@ test("inbox read prints the owner's unread words on a card, or all of them, and 
   assert.match(lines[3], /^sent \S+Z, just now: Pete wrote in A1's Slack thread, copied into its thread: /);
   assert.match(lines[4], /^event data\/events\.jsonl \{"id":"m2"/);
   assert.equal(lines.length, 5);
-  // Each is picked up from the read: working for the New strip and the waits, delivered for the thread and the card.
+  // Each is picked up from the read, with a record of its own.
   for (const id of ['m1', 'm2']) {
-    assert.ok(Date.parse(stamps('working.json')[id]) >= before, id);
+    assert.ok(Date.parse(record(id).read) >= before, id);
     assert.ok(Date.parse(stamps('delivered.json')[id]) >= before, id);
   }
   assert.equal(stamps('delivered.json').e1, undefined, 'the ask on another card stays unread');
@@ -43,18 +44,20 @@ test("inbox read prints the owner's unread words on a card, or all of them, and 
   assert.equal(all.code, 0, all.err);
   assert.match(all.out, /^sent 2026-10-23T10:00:00Z, \d+ h \d+ min ago: new task e1 received as task e1: triage it first/);
   assert.match(all.out, /\nevent data\/events\.jsonl \{"id":"e1"[^\n]*\n$/);
-  assert.ok(stamps('working.json').e1);
+  assert.ok(record('e1').read);
 
   assert.deepEqual(await board('--site', 'orch', 'inbox', 'read'), { code: 0, err: '', out: 'nothing unread\n' });
   assert.deepEqual(await board('--site', 'orch', 'inbox', 'read', 'w/A1'), { code: 0, err: '', out: 'nothing unread on A1\n' });
 
-  // An edit hands the ask's new text over, so the ask's mark moves to the read.
-  write(site('orch', 'data', 'working.json'), { events: { ...stamps('working.json'), e1: '2026-10-23T10:05:00.000Z' } });
+  // An edit hands the ask's new text over, so its record reads the text from now, its state unchanged.
+  const e1 = record('e1');
+  assert.equal(e1.text_read, undefined);
   add('x1', 'ask-edited', { id: 'e1', text: 'New task, edited' });
   const edited = Date.now();
   assert.match((await board('--site', 'orch', 'inbox', 'read')).out, /^sent \S+, just now: task e1 edited: use the new text/);
-  assert.ok(Date.parse(stamps('working.json').e1) >= edited);
-  assert.equal(stamps('working.json').x1, undefined);
+  const { text_read: readAt, ...state } = record('e1');
+  assert.ok(Date.parse(readAt) >= edited);
+  assert.deepEqual([state, record('x1')], [e1, undefined]);
 });
 
 test('inbox read needs a site, and an event sent before the board kept stamps is no request', async () => {

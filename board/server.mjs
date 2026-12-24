@@ -85,7 +85,7 @@
 //   GET  /api/blocker?key=<card>&dep=<typed>  {name, kind, route?, ended}: an outside blocker typed in the card's Blocked by
 //                                search as it would be stored, and how it already ended or null; one it can't be → 400 {error}
 //                                (cards.mjs checkBlocker)
-//   GET  /api/working            {working: [{id, kind, card, since}]}: each event marked Working on it with no answer yet,
+//   GET  /api/working            {working: [{id, kind, card, since}]}: each event picked up with no answer yet,
 //                                card its work card's ref or null, and unread: [{key, ref, kind, since}], each owner request
 //                                (a reply, a New task's intake) no inbox read has picked up, and topic: the {key, ref} that
 //                                still owes an answer (topic.mjs), or null, and leftIdle: [{key, ref}], each Todo task the
@@ -329,6 +329,7 @@
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing (403 plain text).
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
+import { pickedUpAt } from './message-state.mjs';
 import { readMessages } from './messages.mjs';
 import { unansweredTopic } from './topic.mjs';
 import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
@@ -376,7 +377,7 @@ import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readAskLinks, readMarks, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
@@ -598,12 +599,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const withReply = (e) => eventWithReply(here, e);
 
   async function listEvents(kind, limit) {
-    const working = await readWorking(here);
+    const delivered = await readDelivered(here);
     let lines = await shownEvents();
     if (kind) lines = lines.filter((e) => e.kind === kind);
     return Promise.all(lines.reverse().slice(0, limit).map(async (e) => {
       const withR = await withReply(e);
-      return withR.reply || !routeRecord(working, e.id) ? withR : { ...withR, working: routeRecord(working, e.id) };
+      const working = !withR.reply && pickedUpAt({}, delivered, e);
+      return working ? { ...withR, working } : withR;
     }));
   }
 
@@ -656,7 +658,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   async function sharedBoard() {
     const outside = await outsideData();
     // A reply is a new file in data/replies, so the folder's own stamp moves with it: one whose change signal was lost
-    // still ends its event's Working mark here.
+    // still ends its wait here.
     // Each of MARK_FILES is replaced by rename, so its stamp moves with a write whose signal was lost
     // (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
     // watcher's start and wake (watcher.json) bound the session's turn (domain.mjs turnOf): shared-build.mjs.
@@ -815,7 +817,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const mine = (await shownEvents()).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind)) || (e.kind === 'owner-answer' && asked.has(e.data?.id))      || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
     const lines = recommendStates((await Promise.all([...keys].map((k) => readThreadLog(threadFile(k))))).flat(), item?.recommends);
     const clearedAt = item?.lane === 'done' ? closeBound(item.closed_at, item.last_reopened_at) : '';
-    return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, working: await readWorking(here), delivered: await readDelivered(here), messages: await readMessages(here), actedAt: routeRecord(await readActedOn(here), key) || '', topic: null, clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
+    return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, delivered: await readDelivered(here), messages: await readMessages(here), actedAt: routeRecord(await readActedOn(here), key) || '', topic: null, clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
       links: own ? await askLinksOf(askId) : [], agents, moved, cards: await refsOf(here, threadNames(key, lines, mine)) });
   }
 
@@ -1608,10 +1610,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const previous = stored?.waits || [];
     const log = await readEvents(here);
     const triage = await unansweredTriage(log);
-    const working = await readWorking(here);
+    const delivered = await readDelivered(here);
     // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: each question another board
     // asked, last.
-    const questions = boardAskWaits(log, working);
+    const questions = boardAskWaits(log, delivered);
     const built = await wholeBoard();
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage; one with a from goes with the outside messages.
@@ -1620,7 +1622,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const ordered = orchestratorWaits(built, { pastLimit: lineWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
-    const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled.filter((w) => !w.from), ...questions];
+    const current = [...cardWaits, ...summaryWaits(built.items, await readBellStages(here)), ...passed, ...(triage ? [triageWaitOf(triage, pickedUpAt({}, delivered, triage))] : []), ...unhandled.filter((w) => !w.from), ...questions];
     const turn = sessionTurn(boardAt(here));
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null, turn && { ...turn, owing: built.workingOn.map((w) => w.key) });
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each

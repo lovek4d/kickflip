@@ -24,7 +24,7 @@ test('one message to a board whose orchestrator is not running reads waking up u
     assert.equal(b.items.find((i) => i.key === 'w/T-1').waking, true);
     assert.deepEqual(row(b), waking(at(0)), JSON.stringify(hub));
   }
-  const taken = withHub(board(events, { working: { m1: at(1) }, topic: { key: 'w/T-1', since: at(1) } }), { listen: 'listening', busy: true });
+  const taken = withHub(board(events, { delivered: { events: { m1: at(1) } }, topic: { key: 'w/T-1', since: at(1) } }), { listen: 'listening', busy: true });
   assert.equal(footer(taken, 'm1'), 'working');
   assert.equal(row(taken).word, 'thinking');
 });
@@ -47,7 +47,7 @@ test('of two messages to an asleep board the first wakes it and the second waits
     assert.deepEqual(b.items.filter((i) => i.waking).map((i) => i.key), ['w/T-1']);
   }
   const awake = { listen: 'listening', busy: true };
-  const first = withHub(board(events, { working: { m1: at(2) }, topic: { key: 'w/T-1', since: at(2) } }), awake);
+  const first = withHub(board(events, { delivered: { events: { m1: at(2) } }, topic: { key: 'w/T-1', since: at(2) } }), awake);
   assert.deepEqual([both(first), row(first).word], [['working', 'waiting'], 'thinking']);
 });
 
@@ -94,7 +94,7 @@ test('a board nothing waits on reads idle, a ready task a pause holds and the ba
 });
 
 test('a message thought about before the orchestrator went down reads waking up while it boots again', () => {
-  const picked = board([says('m1', 'T-1', 0)], { working: { m1: at(1) }, topic: { key: 'w/T-1', since: at(2) } });
+  const picked = board([says('m1', 'T-1', 0)], { delivered: { events: { m1: at(1) } }, topic: { key: 'w/T-1', since: at(2) } });
   assert.equal(footer(picked, 'm1'), 'working');
   assert.equal(footer(withHub(picked, { listen: 'starting' }), 'm1'), 'starting');
 });

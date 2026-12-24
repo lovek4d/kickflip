@@ -16,8 +16,8 @@ const line = (minute) => ({ ts: at(minute), who: 'claude', text: 'On it.' });
 const stamps = (ids, minute) => ({ since: at(1), events: Object.fromEntries(ids.map((id) => [id, at(minute)])) });
 // The card is the orchestrator's topic from minute 6 (topic.test.mjs reads a card that isn't).
 const topic = { key: 'w/A1', since: at(6) };
-const thread = ({ events, delivered = { since: at(1), events: {} }, threads = [], resolution }) =>
-  buildBoard({ now: Date.parse(at(59)), owner: owner(resolution), events, threads: { 'w/A1': threads }, working: {}, delivered, topic,
+const thread = ({ events, delivered = { since: at(1), events: {} }, messages = {}, threads = [], resolution }) =>
+  buildBoard({ now: Date.parse(at(59)), owner: owner(resolution), events, threads: { 'w/A1': threads }, delivered, messages, topic,
     files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card] } }] }).threadViews['w/A1'];
 // Each message of the owner's on the card: [kind, state], a folded submit once.
 const states = (snapshot) => thread(snapshot).filter((m) => m.eventId).map((m) => [m.kind, m.state]);
@@ -60,7 +60,7 @@ test('the seam decides every pending state from the same inputs', () => {
 
 test("a builder's unverified judgment calls read the calls wait: waiting, then thinking while the card is the topic, and no state once verified", () => {
   const build = (verified = null) => ({ A1: { main: { kind: 'claude', started: at(2), done: at(3), handed_back: at(3), calls: [{ at: at(3), text: 'Kept the name' }], verified } } });
-  const calls = (agents, held = null) => buildBoard({ now: Date.parse(at(59)), owner: owner(), events: [], threads: { 'w/A1': [] }, working: {}, delivered: { since: at(1), events: {} }, topic: held,
+  const calls = (agents, held = null) => buildBoard({ now: Date.parse(at(59)), owner: owner(), events: [], threads: { 'w/A1': [] }, delivered: { since: at(1), events: {} }, topic: held,
     files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ ...card, lane: 'progress' }] } }] }).threadViews['w/A1'].find((m) => m.kind === 'calls');
   assert.equal(calls(build()).state, 'waiting');
   assert.deepEqual([calls(build(), { key: 'w/A1', since: at(4) }).state, calls(build(), { key: 'w/A1', since: at(4) }).since], ['working', at(4)], 'thinking from when the orchestrator took the card');
@@ -68,15 +68,15 @@ test("a builder's unverified judgment calls read the calls wait: waiting, then t
 });
 
 // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
-test('a message is placed when its card was taken up, the same while thinking and once answered, and one with no such stamp at its handover', () => {
+test('a message is placed when its card was taken up, the same while thinking and once answered, and one with no record at its handover', () => {
   const placed = (snapshot) => thread(snapshot).filter((m) => m.eventId).map((m) => [m.state, m.placed]);
   const handed = stamps([reply.id], 6);
-  const taken = { ...handed, taken: { [reply.id]: at(9) } };
+  const records = (ids, answered) => ({ since: at(1), messages: Object.fromEntries(ids.map((id) => [id, { read: at(6), taken: at(9), answered }])) });
+  const answered = { at: at(10), by: 'thread' };
   assert.deepEqual(placed({ events: [reply] }), [['waiting', null]]);
-  assert.deepEqual(placed({ events: [reply], delivered: taken }), [['working', at(9)]]);
-  assert.deepEqual(placed({ events: [reply], delivered: taken, threads: [line(10)] }), [['answered', at(9)]]);
-  assert.deepEqual(placed({ events: [reply], delivered: handed, threads: [line(10)] }), [['answered', at(6)]], 'handed over before the board kept the stamp');
-  const submit = [answer('q1'), answer('q2')];
-  const both = stamps(submit.map((e) => e.id), 6);
-  assert.deepEqual(placed({ events: submit, delivered: { ...both, taken: { 'a-q1': at(8), 'a-q2': at(8) } }, threads: [line(9)] }), [['answered', at(8)]], 'a folded submit');
+  assert.deepEqual(placed({ events: [reply], delivered: handed, messages: records([reply.id], null) }), [['working', at(9)]]);
+  assert.deepEqual(placed({ events: [reply], delivered: handed, messages: records([reply.id], answered), threads: [line(10)] }), [['answered', at(9)]]);
+  assert.deepEqual(placed({ events: [reply], delivered: handed, messages: { since: at(1), messages: {} }, threads: [line(10)] }), [['answered', at(6)]], 'its record went with its task');
+  const submit = ['q1', 'q2'].map(answer);
+  assert.deepEqual(placed({ events: submit, delivered: stamps(['a-q1', 'a-q2'], 6), messages: records(['a-q1', 'a-q2'], answered), threads: [line(10)] }), [['answered', at(9)]], 'a folded submit');
 });

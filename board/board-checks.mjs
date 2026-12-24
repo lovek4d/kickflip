@@ -7,12 +7,12 @@ export const requestedAt = (requested, now) => (requested?.state === 'pending' &
 
 // checked is data/checked.json {at, every (minutes), idle?}, watcher data/watcher.json {since} or null, replyAt the newest reply file's time
 // (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md). claudeAt is the newest write of Claude's the
-// board can see: a reply, a Claude thread line, a working mark, a builder record or a watcher start. checked.json
+// board can see: a reply, a Claude thread line, a handover's stamp, a builder record or a watcher start. checked.json
 // doesn't count, since the hub writes it on every poll (hub/github.mjs).
-export function checksOf({ checked, watcher, replyAt, threads = {}, working = {}, files = [], events = [] }, now) {
+export function checksOf({ checked, watcher, replyAt, threads = {}, delivered = /** @type {any} */ ({}), files = [], events = [] }, now) {
   const every = Number(checked?.every) || 30;
   const writes = [
-    replyAt, watcher?.since, ...Object.values(working),
+    replyAt, watcher?.since, ...Object.values(delivered.events || {}),
     ...Object.values(threads).flat().filter((l) => l.who === 'claude').map((l) => l.ts),
     ...files.flatMap((w) => Object.values(w.agents || {}).flatMap((byAgent) => Object.values(byAgent || {})).map((r) => r?.done || r?.started)),
   ].filter((t) => typeof t === 'string' && !Number.isNaN(Date.parse(t)));

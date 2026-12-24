@@ -87,9 +87,8 @@ test('an ask stays queued while no orchestrator listens on the other board, and 
   assert.equal((await board('asks', '--site', 'orch')).out, `${id} /audit: ${QUESTION}\n  queued: /audit's orchestrator isn't listening\n`);
   // The event sits in the other board's log, so its orchestrator's first wake lists the wait.
   assert.equal(boardAskWaits(events('audit')).length, 1);
-  // The watcher's working mark on the event is the wait's pickup.
-  write(site('audit', 'data', 'working.json'), { events: { [id]: '2026-11-15T01:00:00.000Z' } });
-  assert.equal(boardAskWaits(events('audit'), read(site('audit', 'data', 'working.json')).events)[0].picked, '2026-11-15T01:00:00.000Z');
+  // The watcher's handover of the event is the wait's pickup.
+  assert.equal(boardAskWaits(events('audit'), { events: { [id]: '2026-11-15T01:00:00.000Z' } })[0].picked, '2026-11-15T01:00:00.000Z');
 });
 
 test('asks --wait returns once the other board answers', async (t) => {
@@ -120,7 +119,7 @@ test('the answering board draws each unanswered question as a New strip entry fr
   const answered = { id: 'q2', ts: '2026-11-15T00:31:00.000Z', kind: 'board-ask', data: { text: 'Old?', from: { route: 'orch', title: 'Orch' } } };
   const all = [e, answered, { id: 'x', ts: '2026-11-15T00:32:00.000Z', kind: 'board-ask-answered', data: { id: 'q2', text: 'Yes' } }];
   assert.deepEqual(boardAsksOf(all).map((a) => [a.id, a.answer?.text ?? null]), [['q1', null], ['q2', 'Yes']]);
-  const built = buildBoard({ files: [], events: all, working: { q1: '2026-11-15T00:40:00.000Z' } });
+  const built = buildBoard({ files: [], events: all, delivered: { events: { q1: '2026-11-15T00:40:00.000Z' } } });
   assert.deepEqual(built.boardAsks, [{ id: 'q1', sent: e.ts, text: QUESTION, from: { words: '/orch · A1', link: '/orch/#selectedCard=w%2FA1' }, state: 'working', since: '2026-11-15T00:40:00.000Z' }]);
   // A session that stopped listening reads it waiting, as a New task's ask does.
   assert.equal(withHub(built, { listen: 'deaf' }).boardAsks[0].state, 'waiting');
@@ -138,11 +137,11 @@ test('the answering board draws each unanswered question as a New strip entry fr
   assert.doesNotMatch(html, /data-edit=|data-withdraw=/);
 });
 
-test('a board-ask marked working stops reading working once its answer is written', () => {
+test('a board-ask handed over stops reading working once its answer is written', () => {
   const q = (id) => ({ id, ts: '2026-11-15T00:31:00.000Z', kind: 'board-ask', data: { text: 'Old?', from: { route: 'orch', title: 'Orch' } } });
-  const marks = { q1: '2026-11-15T00:32:00.000Z', q2: '2026-11-15T00:32:00.000Z' };
+  const delivered = { events: { q1: '2026-11-15T00:32:00.000Z', q2: '2026-11-15T00:32:00.000Z' } };
   const answer = { id: 'x', ts: '2026-11-15T00:33:00.000Z', kind: 'board-ask-answered', data: { id: 'q2', text: 'Yes' } };
-  const built = buildBoard({ files: [], events: [q('q1'), q('q2'), answer], working: marks });
+  const built = buildBoard({ files: [], events: [q('q1'), q('q2'), answer], delivered });
   assert.deepEqual(built.workingOn.map((w) => w.id), ['q1']);
 });
 
@@ -167,7 +166,7 @@ test("the asking card draws the answer as an ordinary message named for the answ
 
 // docs/adr/2026-11-15-1500-a-new-tasks-thread-starts-with-the-owners-message-alone.md
 test('an owner\'s unanswered message reads thinking only while the session is busy, and waiting while it is idle', () => {
-  const built = buildBoard({ files: [], events: [{ id: 'q1', ts: '2026-11-15T00:30:00Z', kind: 'board-ask', data: { text: QUESTION, from: { route: 'orch', title: 'Orch', key: 'w/A1', ref: 'A1' } } }], working: { q1: '2026-11-15T00:40:00.000Z' } });
+  const built = buildBoard({ files: [], events: [{ id: 'q1', ts: '2026-11-15T00:30:00Z', kind: 'board-ask', data: { text: QUESTION, from: { route: 'orch', title: 'Orch', key: 'w/A1', ref: 'A1' } } }], delivered: { events: { q1: '2026-11-15T00:40:00.000Z' } } });
   assert.equal(withHub(built, { listen: 'listening', busy: true }).boardAsks[0].state, 'working');
   assert.equal(withHub(built, { listen: 'listening', busy: false }).boardAsks[0].state, 'waiting');
   assert.equal(withHub(built, { listen: 'listening' }).boardAsks[0].state, 'working', 'a build that names no busy is left as built');

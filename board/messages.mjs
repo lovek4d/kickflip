@@ -1,7 +1,8 @@
 // [Each message keeps one stored state until it is answered](../docs/adr/2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)
-// data/messages.json {since, messages: {<event id>: {read, taken, answered: {at, by} | null}}}: the stored state of each
-// message a thread draws (message-state.mjs endsOn), whose recordOf and pendingState read it. handOver, takeUp and answer
-// write it, as the orchestrator is handed it, takes it up and answers, and endAsked, as a run starts. A no-reply mark, a
+// data/messages.json {since, messages: {<event id>: {read, taken, answered: {at, by} | null, text_read?}}}: the stored
+// state of each message a thread draws (message-state.mjs endsOn), whose recordOf and pendingState read it. handOver,
+// takeUp and answer write it, as the orchestrator is handed it, takes it up and answers, endAsked, as a run starts, and
+// readText, as it is handed an ask's edited text. A no-reply mark, a
 // fold and a close end a message too, and are read from its card. since is when the board began to keep it
 // (migrations.mjs storeMessages); a board without it reads its messages from the older stamps.
 import path from 'node:path';
@@ -39,8 +40,20 @@ export async function eventCards(site) {
   return { items, cardOf, folded: (e) => e.kind === 'ask' && items.get(cardOf(e))?.from_ask !== e.id && Object.hasOwn(links, e.id) };
 }
 
-// The events ids handed to the orchestrator now, by its read or its watcher's print: each message among them is read, and
-// every one is stamped in data/delivered.json. The records of messages whose event or card left the board go. The records
+// Ask id's latest text was read at `at`: kept in its record, beside whatever state it is in.
+function markTextRead(messages, delivered, ask, at) {
+  messages[ask.id] = { ...recordOf(messages, delivered, ask.id, endsOn(ask)), text_read: at };
+}
+// The orchestrator was handed ask id's edited text now, by a refusal that printed it.
+export async function readText(site, id) {
+  const ask = (await readEvents(site)).find((e) => e.id === id);
+  if (!ask) return;
+  const delivered = await readDelivered(site);
+  await editMessages(site, (messages) => markTextRead(messages, delivered, ask, new Date().toISOString()));
+}
+
+// The events ids handed to the orchestrator now, by its read or its watcher's print: each message among them is read, as
+// is the text of each ask an edit among them changed, and every one is stamped in data/delivered.json. The records of messages whose event or card left the board go. The records
 // are written first: a message stamped with none reads answered.
 export async function handOver(site, ids) {
   if (!ids.length) return;
@@ -54,7 +67,11 @@ export async function handOver(site, ids) {
       if (!key || (!key.startsWith('ask:') && !items.has(key))) delete messages[id];
     }
     const mine = ids.filter((id) => events.has(id) && endsOn(events.get(id)));
-    for (const id of mine) if (!messages[id] && !recordOf(messages, delivered, id).read) messages[id] = { read: at, taken: null, answered: null };
+    for (const id of mine) if (!recordOf(messages, delivered, id).read) messages[id] = { ...messages[id], read: at, taken: null, answered: null };
+    for (const id of ids) {
+      const ask = events.get(id)?.kind === 'ask-edited' && events.get(events.get(id).data?.id);
+      if (ask) markTextRead(messages, delivered, ask, at);
+    }
   });
   await markDelivered(site, ids);
 }
@@ -141,9 +158,9 @@ async function markAnswered(site, events, { at, by }, { unread = false } = {}) {
   await editMessages(site, (messages) => {
     for (const e of events) {
       const { answered } = recordOf(messages, delivered, e.id, endsOn(e));
-      const read = messages[e.id]?.read || handedAt(delivered, {}, e.id, e.ts) || (unread ? at : null);
+      const read = messages[e.id]?.read || handedAt(delivered, e.id, e.ts) || (unread ? at : null);
       if (answered || !read || read > at) continue;
-      messages[e.id] = { read, taken: messages[e.id]?.taken || read, answered: { at, by } };
+      messages[e.id] = { ...messages[e.id], read, taken: messages[e.id]?.taken || read, answered: { at, by } };
     }
   });
 }

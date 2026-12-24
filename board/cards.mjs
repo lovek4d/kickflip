@@ -33,9 +33,10 @@ import { applyChange, copyGates, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { inProgress } from './land-records.mjs';
-import { readWorking, restampWorking } from './marks.mjs';
-import { answer, handOver } from './messages.mjs';
-export { readActedOn, readDelivered, readWorking } from './marks.mjs';
+import { readDelivered } from './marks.mjs';
+import { answer, handOver, readMessages, readText } from './messages.mjs';
+import { textReadAt } from './message-state.mjs';
+export { readActedOn, readDelivered } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
 import { marked } from '../hub/pr-report.mjs';
@@ -211,13 +212,10 @@ export async function questionCards(site, ids) {
   return (owner.items || []).filter((q) => ids.includes(q.id)).map((q) => cardOfTopic(q.topic)).filter(Boolean);
 }
 
-// The asks the ask-edited events among events edit.
-export const editedAsks = (events) => [...new Set(events.filter((e) => e?.kind === 'ask-edited' && typeof e.data?.id === 'string').map((e) => e.data.id))];
-
 // docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md
 // Refuses a command that sorts the ask ref is or became (an ask's event id, or the card key it became) when the owner
-// edited the ask after its working mark, or it has an edit and no mark: the session hasn't read that text. The refusal
-// prints the new text, which re-stamps the mark, so a rerun goes through. Any other event or card passes.
+// edited the ask after the orchestrator last read its text (message-state.mjs textReadAt), or it has an edit and was never
+// read. The refusal prints the new text, which reads it, so a rerun goes through. Any other event or card passes.
 export async function refuseUnreadEdit(site, ref) {
   needSite(site);
   const id = ref.includes('/') ? (await loadItem(site, ref)).item.from_ask : ref;
@@ -226,9 +224,9 @@ export async function refuseUnreadEdit(site, ref) {
     .filter((e) => e.kind === 'ask-edited' && e.data?.id === id && typeof e.data?.text === 'string')
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   if (!edit) return;
-  const mark = routeRecord(await readWorking(site), id);
-  if (mark && Date.parse(mark) >= Date.parse(edit.ts)) return;
-  await restampWorking(site, [id]);
+  const read = textReadAt((await readMessages(site)).messages, await readDelivered(site), id);
+  if (read && Date.parse(read) >= Date.parse(edit.ts)) return;
+  await readText(site, id);
   fail(`task ${id} was edited at ${edit.ts}, after you read it. Its text now:\n${edit.data.text}\nRead it, then run this again, or change the command if the edit changes the plan.`);
 }
 

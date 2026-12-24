@@ -7,7 +7,7 @@ import path from 'node:path';
 import { askedBy, OUTSIDE, outsideOf, owedSince, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
 import { longWaitsLine } from '../board/waits-audit.mjs';
 import { READER, kindNow } from '../board/agent-kinds.mjs';
-import { markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/marks.mjs';
+import { readDelivered } from '../board/marks.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { logParts } from '../shared/retention.mjs';
@@ -286,16 +286,12 @@ export async function unreadWords(dir, key = null) {
   return unread;
 }
 // board.mjs inbox read [<key>]: the owner's unread words, on card key or on every card, each as its sent time, age and
-// plain line, then its event line; each is stamped picked up before they print, as working (the New strip, the waits)
-// and read (board/messages.mjs handOver, which reads thinking… on the orchestrator's topic: board/topic.mjs), and an edit
-// moves its ask's mark to now.
+// plain line, then its event line; each is stamped read before they print (board/messages.mjs handOver), which picks up
+// its waits and reads thinking… on the orchestrator's topic (board/topic.mjs), an edit's as its ask's text read now.
 export async function readInbox(dir, key = null, now = Date.now()) {
   const unread = await unreadWords(dir, key);
   if (!unread.length) return { lines: [`nothing unread${key ? ` on ${await cardName(dir, key)}` : ''}`] };
-  const events = unread.map(({ e }) => e);
-  await markWorking(dir, events.filter((e) => WORKING_KINDS.includes(e.kind)).map((e) => e.id));
-  await (await import('../board/messages.mjs')).handOver(dir, events.map((e) => e.id));
-  await restampWorking(dir, (await cards()).editedAsks(events));
+  await (await import('../board/messages.mjs')).handOver(dir, unread.map(({ e }) => e.id));
   const lines = [];
   for (const { line, e } of unread) {
     // An ask from outside is one a Slack @kickflip filed; a teammate's message from outside (one with a sender's name)

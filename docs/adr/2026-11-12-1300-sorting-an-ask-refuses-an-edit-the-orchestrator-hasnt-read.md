@@ -1,5 +1,7 @@
 # Sorting an ask refuses an edit the orchestrator hasn't read
 
+Amended by [the working marks go, and a handover has one stamp](2026-12-24-0135-the-working-marks-go-and-a-handover-has-one-stamp.md): when the ask's text was read is its message record's, not a working mark.
+
 On T-201 (#582) the owner edited an ask 11 seconds after the watcher handed it over, while the orchestrator was writing notes from the first text. Its `item set --phase ready` went through, and the pull started a builder on the old notes 2 seconds later. The watcher showed the edit only on its next wake (#585).
 
 **The stamp is the ask's working mark.** The watcher (`bin/wait-events.mjs`) and the PostToolUse hook (`hooks-plugin/hooks/board-messages.mjs`) write the ask's Working-on-it mark in `data/working.json` as they hand it over. That time is when the orchestrator read the ask's text; no new stamp is kept.

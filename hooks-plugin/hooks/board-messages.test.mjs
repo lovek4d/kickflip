@@ -56,7 +56,7 @@ test("the PostToolUse hook signals the owner's new thread messages, asks and ask
   ]);
   // The words wait for the read, and so does the pickup: nothing reads thinking yet.
   assert.doesNotMatch(shown.additionalContext, /Use the blue|A new task|card-bump|Already woken for/);
-  assert.equal(fs.existsSync(path.join(dir, 'data', 'working.json')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'data', 'messages.json')), false);
   assert.equal(fs.existsSync(path.join(dir, 'data', 'delivered.json')), false);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', '.shown-s1.json'), 'utf8')).ids, ['e1', 'e3', 'e4']);
 

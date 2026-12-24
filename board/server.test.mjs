@@ -14,7 +14,7 @@ import { eventLog, eventLogText, freePorts, until, boardListening, untilTestEnds
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh } from '../shared/fake-gh.mjs';
 import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from './store.mjs';
-import { appendEvents } from './files.mjs';
+import { appendEvents, editJSON } from './files.mjs';
 import { editMessages } from './messages.mjs';
 import { buildLogFile } from './build-script.mjs';
 
@@ -537,18 +537,17 @@ test('only stored uploads are served, never other files under data', async () =>
   }
 });
 
-test('a card with a message marked working or a prototype recorded for it stays in Todo with its Build', async () => {
+test('a card with a message read or a prototype recorded for it stays in Todo with its Build', async () => {
   await putWave(JSON.stringify({ items: [{ id: 'W1', title: 'Messaged' }, { id: 'W2', title: 'Prototyped' }] }));
   const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const { id } = await post('/_claude/events', { kind: 'item-message', key: 't/W1', text: 'Fix it' });
   const lanes = async () => (await (await fetch(`${base}/api/board`)).json()).items.filter((i) => i.id === 'W1' || i.id === 'W2').map((i) => [i.id, i.lane, i.buildable]).sort();
   assert.deepEqual(await lanes(), [['W1', 'todo', true], ['W2', 'todo', true]]);
-  fs.writeFileSync(path.join(site, 'data', 'working.json'), JSON.stringify({ events: { [id]: new Date().toISOString() } }));
+  await editMessages(site, (messages) => { messages[id] = { read: new Date().toISOString(), taken: null, answered: null }; });
   fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'w2', topic: 'w2', title: 'W2', card: 't/W2', takes: [{ key: 'A', label: 'One' }] }] }));
   try {
     assert.deepEqual(await lanes(), [['W1', 'todo', true], ['W2', 'todo', true]]);
   } finally {
-    fs.rmSync(path.join(site, 'data', 'working.json'));
     fs.rmSync(path.join(site, 'data', 'prototypes.json'));
   }
 });
@@ -1985,14 +1984,13 @@ test('the watcher prints the hub rules, then the board rules, the board settings
   try {
     const lines = await watch('rules1');
     // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md: the owner's message
-    // is signalled, and inbox read hands it over and marks it working.
+    // is signalled, and inbox read hands it over.
     assert.equal(lines[0], 'new reply on A1: inbox read t/A1');
     const asked = eventLog(site).findLast((e) => e.kind === 'item-message').id;
     const read = await readInbox(site, 't/A1');
     assert.ok(read.lines.some((l) => l.startsWith(`event data/events.jsonl {"id":"${asked}"`)), read.lines.join('\n'));
-    assert.ok(Date.parse(JSON.parse(fs.readFileSync(path.join(site, 'data', 'working.json'), 'utf8')).events[asked]));
-    // The read marks it working from outside the server, which sees the mark once it hears the write.
-    await heard(path.join(site, 'data', 'working.json'));
+    // The read is recorded from outside the server, which sees it once it hears the write.
+    await heard(path.join(site, 'data', 'messages.json'), path.join(site, 'data', 'delivered.json'));
     const workingOn = async () => (await (await fetch(`${base}/api/working`)).json()).working.filter((w) => w.id === asked).map(({ since, ...w }) => w);
     assert.deepEqual(await workingOn(), [{ id: asked, kind: 'item-message', card: 'A1' }]);
     assert.match(lines.at(-1), /^quiet .*AskUserQuestion/);
@@ -2018,23 +2016,23 @@ test('the watcher prints the hub rules, then the board rules, the board settings
     // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
     const triage = () => appendEvents(site, [['overnight-triage', { date: '2026-11-03', task: 'w/T-9', cards: ['w/A1', 'w/A2'] }, 'tt1']]);
     assert.equal((await watch('triage', triage))[1], 'Overnight triage 2026-11-03 asks Claude to reply: 2 tasks wait on open questions; run the triage on w/T-9, then board.mjs reply tt1');
-    assert.ok(Date.parse(JSON.parse(fs.readFileSync(path.join(site, 'data', 'working.json'), 'utf8')).events.tt1));
+    assert.ok(Date.parse(JSON.parse(fs.readFileSync(path.join(site, 'data', 'delivered.json'), 'utf8')).events.tt1));
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
     fs.rmSync(path.join(web, 'settings.json'), { force: true });
   }
 });
 
-test('a reply written after an event\'s Working mark clears it for /api/working and the card, even when its change signal never arrived', async () => {
-  // The marks are backdated so the replies are newer than them at their own time.
+test('a reply written after an event\'s handover clears it for /api/working and the card, even when its change signal never arrived', async () => {
+  // The handovers are backdated so the replies are newer than them at their own time.
   const at = new Date(Date.now() - 60000).toISOString();
   await putWave(JSON.stringify({ internal: true, items: [{ id: 'R1', title: 'Reply', lane: 'progress' }] }));
   const sent = await (await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/R1', text: 'Question' }) })).json();
   const triage = 'tt-reply';
   fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: triage, ts: at, kind: 'overnight-triage', data: { date: '2026-11-03', task: 't/T-1', cards: [] } }) + '\n');
   await editMessages(site, (messages) => { messages[sent.id] = { read: at, taken: null, answered: null }; });
-  fs.writeFileSync(path.join(site, 'data', 'working.json'), JSON.stringify({ events: { [triage]: at } }));
-  await heard(path.join(site, 'data', 'events.jsonl'), path.join(site, 'data', 'working.json'), path.join(site, 'data', 'messages.json'));
+  await editJSON(path.join(site, 'data', 'delivered.json'), (file) => { file.events = { [triage]: at }; });
+  await heard(path.join(site, 'data', 'events.jsonl'), path.join(site, 'data', 'delivered.json'), path.join(site, 'data', 'messages.json'));
   const ids = async () => (await (await fetch(`${base}/api/working`)).json()).working.map((w) => w.id);
   assert.deepEqual((await ids()).sort(), [sent.id, triage].sort());
   for (const id of [sent.id, triage]) {

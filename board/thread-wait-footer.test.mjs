@@ -4,7 +4,7 @@ import { buildBoard } from './domain.mjs';
 
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
 const NOW = Date.parse('2026-11-16T03:00:00Z');
-const board = ({ item, threads, working = {} }) => buildBoard({ now: NOW, owner: {}, events: [], threads: { 'w/A1': threads }, working,
+const board = ({ item, threads }) => buildBoard({ now: NOW, owner: {}, events: [], threads: { 'w/A1': threads },
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', ...item }] } }] });
 const tap = (ts, command, text) => ({ ts, who: 'claude', command, text });
 const foot = (b) => b.threadViews['w/A1'].filter((m) => m.command).map((m) => [m.command, m.state ?? null]);

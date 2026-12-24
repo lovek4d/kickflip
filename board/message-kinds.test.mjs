@@ -202,10 +202,18 @@ test("the second fill leaves each kind's drawn state and place as they were, and
   const migrate = () => MIGRATIONS.find((m) => m.id === 'stored-kinds').run({ site: site('orch') });
   await migrate();
   const { m1, ...after } = await drawn();
-  assert.deepEqual(after, before);
+  const states = (all) => Object.fromEntries(Object.entries(all).map(([id, [state]]) => [id, state]));
+  assert.deepEqual(states(after), states(before));
   assert.equal(m1[0], 'answered', 'a message with its record keeps it');
   assert.equal(stored('open').answered, null);
   const kept = fs.readFileSync(orch('messages.json'), 'utf8');
   await migrate();
   assert.equal(fs.readFileSync(orch('messages.json'), 'utf8'), kept);
+
+  // delivered.json's taken goes last, and each message draws where it was taken up, with a record or none.
+  assert.deepEqual(await MIGRATIONS.find((m) => m.id === 'drop-working').run({ site: site('orch') }), ['delivered.json: dropped taken']);
+  assert.equal(read(orch('delivered.json')).taken, undefined);
+  const { m1: _m1, ...last } = await drawn();
+  assert.deepEqual(states(last), states(before));
+  assert.deepEqual(['done', 'owed', 'a1'].map((id) => last[id][1]), [ts(13), ts(14), ts(14)]);
 });

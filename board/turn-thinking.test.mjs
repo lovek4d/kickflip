@@ -20,12 +20,12 @@ test('the turn runs from the watcher\'s start while it listens, and from its wak
 
 test("another board's question reads thinking only when picked up in this turn, and a New task's ask only while its card is the topic", () => {
   const question = { id: 'q1', ts: at(5), kind: 'board-ask', data: { text: 'Which port?', from: { route: 'orch', title: 'Orch', key: 'o/A1', ref: 'A1' } } };
-  const asked = (watcher, markedAt) => buildBoard({ files: [], events: [question], working: { q1: at(markedAt) }, watcher }).boardAsks[0].state;
+  const asked = (watcher, markedAt) => buildBoard({ files: [], events: [question], delivered: { events: { q1: at(markedAt) } }, watcher }).boardAsks[0].state;
   assert.equal(asked(woken, 11), 'working');
   assert.equal(asked(woken, 6), 'waiting', 'marked in an earlier turn');
   assert.equal(asked(listening, 6), 'waiting', 'marked before the watcher started');
   const ask = { id: 'a1', ts: at(5), kind: 'ask', data: { text: 'Fix it' }, reply: null };
-  const newAsk = (topic) => buildBoard({ fromWaves: false, events: [ask], working: { a1: at(11) }, watcher: woken, topic,
+  const newAsk = (topic) => buildBoard({ fromWaves: false, events: [ask], delivered: { events: { a1: at(11) } }, watcher: woken, topic,
     files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix it', from_ask: 'a1' }] } }] }).items.find((i) => i.ask);
   assert.deepEqual([newAsk({ key: 'w/T-1', since: at(11) }).ask.state, newAsk({ key: 'w/T-1', since: at(11) }).working], ['working', true]);
   assert.deepEqual([newAsk(null).ask.state, newAsk(null).working], ['waiting', false], 'picked up, but not the topic');

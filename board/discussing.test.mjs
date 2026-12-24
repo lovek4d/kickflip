@@ -9,9 +9,9 @@ import { board, home, site, read, write, lines } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 
 const ask = { id: 'a1', ts: '2026-11-09T10:00:00Z', kind: 'ask', data: { text: 'Rethink the footer' } };
-function built({ item = {}, events = [], threads = {}, working = {} } = {}) {
+function built({ item = {}, events = [], threads = {} } = {}) {
   return buildBoard({
-    now: Date.parse('2026-11-09T12:00:00Z'), threads, working,
+    now: Date.parse('2026-11-09T12:00:00Z'), threads,
     files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Rethink the footer', created: '2026-11-09T10:00:01Z', lane: 'todo', from_ask: 'a1', ...item }] } }],
     prs: {}, owner: {}, events: [ask, ...events],
   });
