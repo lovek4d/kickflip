@@ -176,7 +176,7 @@ BoardView.part((B) => {
   // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
   // The board filter: the unchecked boxes (ui-cards.js FILTER_BOXES), none until the owner picks what to show from the
-  // board menu's Show row (app-header.js). With any box unchecked only the cards matching a checked box show, in every
+  // board menu's Filters row (app-header.js). With any box unchecked only the cards matching a checked box show, in every
   // lane (a card no box matches hides), and an orange line under the board's name and a banner (app-banner.js
   // renderFilterBanner) say so. The unchecked boxes are kept until reload (state.boardFilter, which the board's place
   // carries to another board and back).
@@ -187,7 +187,7 @@ BoardView.part((B) => {
     state.boardFilter = off;
     if (state.board) B.render();
   }
-  // Shows only what the boxes ids name: the Show row's choices, a needs-you push (#show=), a questions link of no card
+  // Shows only what the boxes ids name: the Filters row's choices, a needs-you push (#show=), a questions link of no card
   // and the pane's chips set it.
   const showOnly = (ids) => setFilter(BoardUI.filterOnly(ids));
   const clearFilter = () => setFilter([]);

@@ -53,7 +53,7 @@
 //                                (../hub/boards.mjs linksOf), null when the manifest has no board here; setup:
 //                                {events, github} while the join handshake's checklist shows, else null
 //                                orchestratorWaits: data/orchestrator-waits.json's waits in its order, each {key, ref,
-//                                title, kind, since, step, tone…}, for the board menu's Active waits (waitsShown)
+//                                title, kind, since, step, tone…}, for the board menu's Waits (waitsShown)
 //                                onHost: whether this request's browser runs on the hub's machine (on-host.mjs fromHost),
 //                                beside the board, so it moves no change number;
 //                                a work card's worktree is its builder's worktree path while that folder exists, else null.
@@ -689,13 +689,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const { self, listen, built } = await heardBoard();
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
     const links = self ? linksOf(self, { listen }) : null;
-    // The board menu's Join in terminal (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
+    // The Orchestrator panel's join command (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
     const join = self ? joinOf(self) : null;
     return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(here, links),
       holdChoices: HOLD_CHOICES, orchestratorWaits: await waitsShown() };
   }
   // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
-  // What waits on the orchestrator as the board menu's Active waits counts and lists it: data/orchestrator-waits.json's waits in its
+  // What waits on the orchestrator as the board menu's Waits counts and lists it: data/orchestrator-waits.json's waits in its
   // order, leaving out the wake bookkeeping that moves while the wait stays.
   const waitsShown = async () => ((await readJSON(path.join(data, 'orchestrator-waits.json'), null))?.waits || [])
     .map(({ picked, next, bumped, ...shown }) => shown);

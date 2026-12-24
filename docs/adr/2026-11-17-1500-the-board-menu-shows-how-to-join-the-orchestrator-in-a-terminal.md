@@ -1,5 +1,7 @@
 # The board menu shows how to join the orchestrator in a terminal
 
+Superseded in part by [one Orchestrator row holds its state, joining it and Restart](2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md): the row is Orchestrator, and its panel holds the command among the rest.
+
 The owner asked for a command to join a board's Claude Code session from a terminal and chat with it directly, shown even while the board's server isn't answering (T-467).
 
 - **Attach only, the orchestrator only.** The command opens the running orchestrator session live, and leaving it leaves the session running. Builders, planners and landers get nothing: they run as one-shot `claude -p` processes that can't be attached to, and a take-over (stop, resume interactively, hand back) was dropped by the owner.

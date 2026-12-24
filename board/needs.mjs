@@ -15,7 +15,7 @@ export function needsSummary(needs) {
 }
 
 // [One Action needed count, and a lane's mark is its lane's colour](../docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md)
-// The board's Action needed count, which the pane's chip, the board menu's Show row, the sidebar's chip and the Home
+// The board's Action needed count, which the pane's chip, the board menu's Filters row, the sidebar's chip and the Home
 // Screen badge all show: the open tasks the filter's Action needed box matches (ui-enums.js needsAction) and
 // the held PR reviews. An open question never counts.
 export function actionNeeded(items, reviews) {

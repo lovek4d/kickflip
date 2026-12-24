@@ -49,7 +49,7 @@
   };
   // A task matches on its title (ui-links.js searchText), key and ticket. links: what the title is drawn with.
   const cardMatches = (it, words, links = {}) => !words.length || matchesWords(words, [searchText(it.title, links), it.ref, it.id, it.ticket?.id]);
-  // The board filter's boxes, in the Show menu's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
+  // The board filter's boxes, in the Filters row's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
   // The pane's chips use the same list and names. A card may match several boxes or none: Action needed, an owner action
   // other than its questions; Open questions; Ready, a Todo card by its phase; Blocked. tone colours its chip.
@@ -72,7 +72,7 @@
     const want = filterOnly([id]);
     return off.length === want.length && want.every((x) => off.includes(x));
   };
-  // What off shows, in the words the board menu's Show row, the line under the board's name and the banner read: All
+  // What off shows, in the words the board menu's Filters row, the line under the board's name and the banner read: All
   // with no box unchecked, else the shown boxes' names in order, or nothing with every box unchecked.
   const filterWords = (off) => (!off.length ? 'All' : FILTER_BOXES.filter((box) => !off.includes(box.id)).map((box) => box.name).join(', ') || 'nothing');
   // text through escape (escText by default), each place a word appears wrapped in <mark>.

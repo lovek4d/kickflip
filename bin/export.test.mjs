@@ -72,6 +72,7 @@ function fixtureHub(home) {
     write(path.join(dir, 'public', 'visuals', 'T-1', 'page.html'), '<p>x</p>');
     // Not the board's own: this host's watcher, a lock, a write in flight, a script beside the board, a link out.
     write(path.join(dir, 'data', '.watch-cursor-s-1.json'), { n: 1 });
+    write(path.join(dir, 'data', '.watch-start.json'), { n: 1 });
     write(path.join(dir, 'data', 'watcher.json'), { pid: 1 });
     write(path.join(dir, 'data', 'items.json.lock', 'pid'), '1');
     write(path.join(dir, 'data', 'items.json.abc.tmp'), '{');

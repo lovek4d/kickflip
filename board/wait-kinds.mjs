@@ -1,6 +1,6 @@
 // [One table says which waits and events wake the orchestrator](../docs/adr/2026-12-23-0900-one-table-says-which-waits-and-events-wake-the-orchestrator.md)
 // Every kind of wait on the orchestrator, one row each, which wait-step.mjs times a wait by.
-// step: what the orchestrator owes, in the words Active waits draws (public/ui-waits.js).
+// step: what the orchestrator owes, in the words the Waits sheet draws (public/ui-waits.js).
 // wakes: 'at once', the wait wakes the session as it opens, or 'if it lasts', it opens quietly and joins the 15-minute
 // reminder.
 // request: it holds an owner's request, so while nobody has read it its reminder comes every minute

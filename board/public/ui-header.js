@@ -95,17 +95,24 @@
   };
 
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-  // Join in terminal, in the board menu the board's name opens. join is /api/board's (hub/sessions.mjs joinOf),
-  // {command} or null, which the saved copy holds too. Its state: 'down' while the server doesn't answer (link
-  // offline), else by the session's watcher (checks.watcher): 'awake' running, 'asleep', 'starting' (the hub starting
-  // or resuming it for a wait), 'none' with no session yet, else 'deaf', not listening.
-  const joinState = (join, { watcher, link = 'online' } = {}) => (!join ? 'none'
+  // [One Orchestrator row holds its state, joining it and Restart](../../docs/adr/2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md)
+  // The orchestrator's state, on the board menu's Orchestrator row and in the panel it opens. join is /api/board's
+  // (hub/sessions.mjs joinOf), {command} or null with no session recorded, which the saved copy holds too. 'restarting'
+  // while this page's restart request is out; 'down' while the server doesn't answer (link offline); 'none' with no
+  // session; else by the session's watcher (checks.watcher): 'working' or 'awake' while it runs, by whether it is on a
+  // task (working: a card's own mark, which only the topic sets), 'asleep', 'starting' (the hub starting or resuming it
+  // for a wait), else 'deaf', not listening.
+  const joinState = (join, { watcher, link = 'online', working = false, restarting = false } = {}) => (restarting ? 'restarting'
     : link === 'offline' ? 'down'
+    : !join ? 'none'
     : watcher === 'starting' ? 'starting'
     : watcher === 'asleep' ? 'asleep'
-    : watcher === 'running' ? 'awake' : 'deaf');
+    : watcher !== 'running' ? 'deaf'
+    : working ? 'working' : 'awake');
   // Each state's dot colour and word, the menu row's word where it differs (AGENTS.md colour priority).
   const JOIN_STATES = Object.freeze({
+    restarting: { colour: 'orange', word: 'Restarting…' },
+    working: { colour: 'orange', word: 'Working' },
     awake: { colour: 'green', word: 'Running' },
     asleep: { colour: 'grey', word: 'Asleep' },
     starting: { colour: 'orange', word: 'Starting' },
@@ -118,34 +125,41 @@
   const RESTART = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
   const HOURGLASS ='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>';
   const SLIDERS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h12"/><circle cx="18" cy="18" r="2"/></svg>';
-  // The board menu's rows, in order: Active waits, its count on its right in the strongest tone (ui-waits.js waitsTone), at 0
-  // a plain 0 that opens nothing; Show, with show {words, on}: what the board filter shows (ui-cards.js filterWords) on
-  // its right, orange while on, opening the second level (boardShowMenu; docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md); Join in terminal with the session's state on its right;
-  // Restart, with restart {busy}, for a board whose server the hub runs: busy while its request is out.
-  // Settings is last: the link the shell opens as Board Settings (aria-disabled until `settings`, the header's controls, is on).
-  const boardMenu = (state, { waits = { count: 0 }, show = { words: 'All', on: false }, settings = true, restart = null } = {}) => {
+  // The board menu's rows, in order: Filters, with show {words, on}: what the board filter shows (ui-cards.js filterWords)
+  // on its right, orange while on, opening the second level (boardShowMenu; docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md);
+  // Waits, its count on its right in the strongest tone (ui-waits.js waitsTone), at 0 a plain 0 that opens nothing;
+  // Orchestrator, its state (joinState) on its right, opening its panel (joinSheet); and Settings, the link the shell opens
+  // as Board Settings (aria-disabled until `settings`, the header's controls, is on).
+  const boardMenu = (state, { waits = { count: 0 }, show = { words: 'All', on: false }, settings = true } = {}) => {
     const { iconText, GEAR } = globalThis.BoardUI;
     const s = JOIN_STATES[state];
     const row = (attrs, icon, name, right, tag = 'button') => `<${tag} role="menuitem" class="board-menu-item" ${attrs}>${icon}<span>${name}</span>${right}</${tag}>`;
-    const rows = [row(`type="button" data-waits aria-haspopup="dialog"${waits.count ? '' : ' aria-disabled="true" disabled'}`, HOURGLASS, 'Active waits', `<span class="menu-count${waits.count ? ` tone-${waits.tone}` : ''}">${waits.count}</span>`),
-      row('type="button" data-show-open aria-haspopup="menu"', SLIDERS, 'Show', `<span class="show-val${show.on ? ' on' : ''}"><span>${esc(show.words)}</span><span class="show-chev" aria-hidden="true">›</span></span>`),
-      row('type="button" data-join-open', TERMINAL, 'Join in terminal', iconText('dot', s.colour, s.row || s.word))];
-    if (restart) rows.push(row(`type="button" data-restart-board${restart.busy ? ' aria-disabled="true" disabled' : ''}`, RESTART, restart.busy ? 'Restarting…' : 'Restart', ''));
-    rows.push(row(`href="settings.html" id="settingsLink" aria-haspopup="dialog"${settings ? '' : ' aria-disabled="true" tabindex="-1"'}`, GEAR, 'Settings', '', 'a'));
-    return rows.join('');
+    return row('type="button" data-show-open aria-haspopup="menu"', SLIDERS, 'Filters', `<span class="show-val${show.on ? ' on' : ''}"><span>${esc(show.words)}</span><span class="show-chev" aria-hidden="true">›</span></span>`)
+      + row(`type="button" data-waits aria-haspopup="dialog"${waits.count ? '' : ' aria-disabled="true" disabled'}`, HOURGLASS, 'Waits', `<span class="menu-count${waits.count ? ` tone-${waits.tone}` : ''}">${waits.count}</span>`)
+      + row('type="button" data-join-open aria-haspopup="dialog"', TERMINAL, 'Orchestrator', iconText('dot', s.colour, s.row || s.word))
+      + row(`href="settings.html" id="settingsLink" aria-haspopup="dialog"${settings ? '' : ' aria-disabled="true" tabindex="-1"'}`, GEAR, 'Settings', '', 'a');
   };
-  // The Show row's second level, in the board menu in place of its rows: a back row to them, then one choice per row,
+  // The Filters row's second level, in the board menu in place of its rows: a back row to them, then one choice per row,
   // choices [{id, name, count, tone, on}] in order (All, then the filter's boxes), each count in its box's tone and the
   // one shown ticked; with several boxes shown none is.
-  const boardShowMenu = (choices) => '<button type="button" role="menuitem" class="board-menu-item show-back" data-show-back aria-label="Back to the board menu"><span class="show-chev big" aria-hidden="true">‹</span><span>Show</span></button><div class="show-hr" role="separator"></div>'
+  const boardShowMenu = (choices) => '<button type="button" role="menuitem" class="board-menu-item show-back" data-show-back aria-label="Back to the board menu"><span class="show-chev big" aria-hidden="true">‹</span><span>Filters</span></button><div class="show-hr" role="separator"></div>'
     + choices.map(({ id, name, count, tone, on }) => `<button type="button" role="menuitemradio" class="board-menu-item show-opt" data-show-pick="${id}" aria-checked="${on}"><span class="show-radio"></span><span>${esc(name)}</span><span class="show-n${tone ? ` ${tone}` : ''}">${count}</span></button>`).join('');
-  // The sheet's inside: the state, the command with Copy (greyed with no Copy while asleep, a spinner with no text while
-  // waking), how to leave it running, and what /exit does. Only a wait starts the orchestrator
-  // (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
-  const joinSheet = (join, state) => {
+  // The Orchestrator panel's inside: its state; how full its context window is (context: ui-sidebar.js contextLine), while
+  // a session holds one; how to join it; and Restart, with restart, for a board whose server the hub runs.
+  const joinSheet = (join, state, { context = '', restart = false } = {}) => {
     const s = JOIN_STATES[state];
-    const head = `<p class="join-state">${globalThis.BoardUI.iconText('dot', s.colour, s.word)}</p>`;
-    if (state === 'none') return `${head}<p>This board has no orchestrator session yet, so there is nothing to join.</p><p class="muted small">The hub starts one when something first waits on it; the command appears here then.</p>`;
+    const busy = state === 'restarting';
+    const held = join && !busy && state !== 'starting';
+    return `<p class="join-state">${globalThis.BoardUI.iconText('dot', s.colour, s.word)}</p>${held ? context : ''}<div class="orch-join">${joining(join, state)}</div>`
+      + (restart ? `<div class="orch-restart"><p class="small muted">Restarting stops the work under way.</p><button type="button" data-restart-board${busy ? ' disabled' : ''}>${RESTART}<span>${busy ? 'Restarting…' : 'Restart'}</span></button></div>` : '');
+  };
+  // The command with Copy (greyed with no Copy while asleep, a spinner with no text while waking), how to leave the session
+  // running, and what /exit does. While a restart runs, the old command alone, greyed; with no session recorded, a restart's
+  // answer included, none. Only a wait starts the orchestrator
+  // (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
+  const joining = (join, state) => {
+    if (state === 'restarting') return join ? `<div class="join-cmd asleep"><code>${esc(join.command)}</code></div>` : '';
+    if (!join) return '<p>A new session starts when something next waits on it.</p><p class="muted small">The command to join it appears here then.</p>';
     const copy = `<button type="button" class="join-copy" data-join-copy aria-label="Copy the command">${COPY}<span>Copy</span></button>`;
     const button = state === 'asleep' ? ''
       : state === 'starting' ? '<button type="button" class="join-wake" aria-busy="true" aria-label="Starting" disabled></button>' : copy;
@@ -154,7 +168,7 @@
       : state === 'starting' ? 'The hub is starting the orchestrator. The command works once it runs.'
       : state === 'down' ? 'From the saved copy, while the server doesn’t answer.'
       : state === 'deaf' ? 'Its session isn’t listening for the board’s events. The command opens it while it runs.' : '';
-    return `${head}<div class="join-cmd${greyed ? ' asleep' : ''}"><code>${esc(join.command)}</code>${button}</div>`
+    return `<p>To join, run this in a terminal on the Mac that runs the hub:</p><div class="join-cmd${greyed ? ' asleep' : ''}"><code>${esc(join.command)}</code>${button}</div>`
       + `${note ? `<p class="muted small">${note}</p>` : ''}<p class="small"><kbd>←</kbd> (agent view) or <kbd>Ctrl+Z</kbd> (shell) leaves it running.</p><p class="muted small">/exit ends the session; the hub starts one when something next waits on it.</p>`;
   };
 

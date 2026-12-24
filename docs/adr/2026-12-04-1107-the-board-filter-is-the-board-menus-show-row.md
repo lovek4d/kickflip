@@ -1,5 +1,7 @@
 # The board filter is the board menu's Show row
 
+Superseded in part by [one Orchestrator row holds its state, joining it and Restart](2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md): the row reads Filters and is the menu's first.
+
 Supersedes the header funnel of [one board filter replaces Waiting on you](2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md) and [the board filter shows only checked boxes and has a banner](2026-11-18-2200-the-board-filter-shows-only-checked-boxes-and-has-a-banner.md); what the filter matches, the banner, `#show=` and the pane's chips stay as they were.
 
 #1380. The owner asked for a header of only search and refresh, a magnifier that lines up with refresh, and a filter that picks what to show instead of unchecking boxes. Of the prototyped takes they picked a Show row in the board menu that opens a second level of the same list.

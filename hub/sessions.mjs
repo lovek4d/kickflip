@@ -369,7 +369,7 @@ async function moveOwner(route, { from, to, mark = null, label, repo }) {
 // such as one the owner picked in New board), for which the hub joins the board, so the session's one step is its
 // watcher. Before the spawn: the board's files (board-join.mjs setUpBoard), its owner record without a session, so the
 // new session's watcher never reads the old one as the owner, and the start mark its first watcher starts from
-// (boards.mjs markStart: rec's cursor wound back to mark). After it: the new session recorded as the owner (moveOwner),
+// (boards.mjs markStart: rec's cursor, or with no rec the start mark already there, wound back to mark). After it: the new session recorded as the owner (moveOwner),
 // the start mark made its cursor unless its watcher took it first (claimStart), the join handshake, and poll(route), the
 // hub's GitHub poll, not waited on.
 async function freshBackground(route, site, rec, { live, run, mark, poll }) {

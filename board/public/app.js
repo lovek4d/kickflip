@@ -188,7 +188,7 @@ window.BoardView = (function () {
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
     // returning: a reload, or Back or forward to a board this page kept, returns the owner to it, so its address opens
     // no card (readFragment).
-    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, restart: opts.restart, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place && (opts.popped || place.returns)) });
+    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, restart: opts.restart, context: opts.context, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place && (opts.popped || place.returns)) });
 
     function mount() {
       if (B.alive()) return;
@@ -801,7 +801,7 @@ ${BoardQuestionsSheet.markup(' id="questionsSheet" aria-label="questions"')}
 </dialog>
 <dialog id="joinSheet" class="sheet join-sheet" aria-labelledby="joinTitle">
   <div class="sheet-body">
-    ${globalThis.BoardUI.sheetHead({ id: 'joinTitle', title: 'Join in terminal', close: 'id="joinClose"' })}
+    ${globalThis.BoardUI.sheetHead({ id: 'joinTitle', title: 'Orchestrator', close: 'id="joinClose"' })}
     <div id="joinBody"></div>
   </div>
 </dialog>

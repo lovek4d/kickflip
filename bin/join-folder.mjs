@@ -107,7 +107,7 @@ async function restartFolderBoard(io, route, site, branch) {
     });
     out(`Its branch is now ${branch}${site.branch ? ` (it was ${site.branch})` : ''}.`);
   }
-  if (!canAsk()) fail(site.hub === true ? 'Open its session with kickflip hub.' : 'Run kickflip join in a terminal to restart its session, or tap Restart on its row of the Hub page. kickflip join --name "<Board name>" adds another board on this folder.');
+  if (!canAsk()) fail(site.hub === true ? 'Open its session with kickflip hub.' : 'Run kickflip join in a terminal to restart its session, or tap its name on its page, then Orchestrator, then Restart. kickflip join --name "<Board name>" adds another board on this folder.');
   const answer = (await ask('Restart its session? (Y/n) ')).toLowerCase();
   if (answer && !'yes'.startsWith(answer)) return;
   if (!site.owner.session) {

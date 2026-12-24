@@ -114,7 +114,7 @@ test("Restart stops a board's session, the hub board's too, restarts its server 
     assert.equal(sleeper.exitCode ?? sleeper.signalCode, 'SIGTERM');
     const manifest = JSON.parse(fs.readFileSync(path.join(web, 'manifest.json'), 'utf8'));
     assert.equal(typeof manifest.sites.shop.restart_at, 'number');
-    assert.equal(manifest.sites.shop.owner.session, id);
+    assert.deepEqual(manifest.sites.shop.owner, { repo }, 'its stopped session is off its record');
     assert.equal(manifest.sites['hub-orchestrator'].restart_at, undefined);
     assert.ok((await fetch(`${base}/shop/_claude/health`)).ok);
 
@@ -166,7 +166,7 @@ test("a server whose port never answers within the limit is reported still start
     now: () => t,
     sleep: async (ms) => { t += ms; },
     onStarting() {},
-  }), (e) => e.status === 504 && /The Shop’s server is still starting after 2 minutes\. See kickflip logs shop\./.test(e.message));
+  }), (e) => e.status === 504 && e.stopped === true && /The Shop’s server is still starting after 2 minutes\. See kickflip logs shop\./.test(e.message));
   assert.ok(t >= 120_000 && t < 130_000, `waited ${t}ms`);
   assert.deepEqual(steps, ['stop']);
 });
@@ -188,4 +188,74 @@ test('a board with no session gets Restart too: its server restarts, and nothing
   const { steps, opts } = unitRun(running);
   const result = await restartBoard('shop', { ...opts, serverUp: async () => true, portUp: async () => true });
   assert.deepEqual([result, steps], [{ route: 'shop', title: 'The Shop' }, []]);
+});
+
+// [A restart always starts a new session](../docs/adr/2026-12-24-1302-a-restart-always-starts-a-new-session.md)
+const readManifestFile = () => JSON.parse(fs.readFileSync(path.join(web, 'manifest.json'), 'utf8'));
+const NEW = 'aaaaaaaa-1111-4111-8111-111111111111';
+const justNow = () => Date.now();
+// A claude for startOrchestrator: a start comes up as the session NEW, a resume as the one resumed, and fail names an error.
+function startRun(started, fail = null) {
+  write(path.join(scratch, '.claude', 'sessions', 'restarted.json'), { pid: 4242, sessionId: NEW, jobId: NEW.slice(0, 8) });
+  return async (argv) => {
+    if (argv[0] === 'agents') return { status: 0, stdout: '[]', stderr: '' };
+    started.push(argv);
+    if (fail) return { status: 1, stdout: '', stderr: fail };
+    return { status: 0, stdout: argv[0] === '--resume' ? '' : `backgrounded · ${NEW.slice(0, 8)} · Shop`, stderr: '' };
+  };
+}
+
+test('after a restart within the hour the next start is a new session, on a retry of a failed start too, and it hears what came since the restart began', async () => {
+  const { startOrchestrator } = await import('./sessions.mjs');
+  const running = setupShop(4321);
+  const m = readManifestFile();
+  m.sites.shop.watch = ['data/events.jsonl'];
+  // The session's join hasn't been cleared from `starting` yet.
+  m.starting = { shop: { session: id, repo: m.sites.shop.owner.repo, joined_at: new Date().toISOString() } };
+  write(path.join(web, 'manifest.json'), m);
+  const data = path.join(m.sites.shop.dir, 'data');
+  fs.rmSync(path.join(data, '.watch-start.json'), { force: true });
+  write(path.join(data, 'events.jsonl'), '{"id":"heard"}\n');
+  write(path.join(data, `.watch-cursor-${id}.json`), { 'data/events.jsonl': 1 });
+  const { opts } = unitRun(running);
+  // The stopped session's watcher prints one more line to nobody as the session goes.
+  const stop = async () => {
+    fs.appendFileSync(path.join(data, 'events.jsonl'), '{"id":"between"}\n');
+    write(path.join(data, `.watch-cursor-${id}.json`), { 'data/events.jsonl': 2 });
+    running.value = new Map();
+  };
+  await restartBoard('shop', { ...opts, stop, serverUp: async () => true });
+  assert.equal(readManifestFile().starting.shop, undefined);
+  const started = [];
+  const live = () => new Map();
+  await assert.rejects(startOrchestrator('shop', { live, lastTurn: justNow, run: startRun(started, 'Not signed in') }), /Not signed in/);
+  const r = await startOrchestrator('shop', { live, lastTurn: justNow, run: startRun(started), mark: { 'data/events.jsonl': 2 } });
+  assert.deepEqual([r.session, r.fresh], [NEW, true]);
+  assert.deepEqual(started.map((argv) => argv[0]), ['--bg', '--bg'], 'never a resume');
+  assert.ok(started[1].includes('--settings') && started[1].includes('--model'), "on today's settings");
+  assert.equal(readManifestFile().sites.shop.owner.session, NEW);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, `.watch-cursor-${NEW}.json`), 'utf8'))['data/events.jsonl'], 1, 'the line sent in between is still unheard');
+});
+
+test('a session that crashed within the hour is still resumed', async () => {
+  const { startOrchestrator } = await import('./sessions.mjs');
+  setupShop(4321);
+  const started = [];
+  const r = await startOrchestrator('shop', { live: () => new Map(), lastTurn: justNow, run: startRun(started) });
+  assert.deepEqual([r.session, r.fresh, started[0].slice(0, 2)], [id, false, ['--resume', id]]);
+});
+
+test("a stop that fails leaves the session recorded, and what a restarted board hadn't heard is read from its start mark", async () => {
+  const { boardAt, watcherCursor } = await import('./boards.mjs');
+  const running = setupShop(4321);
+  const { opts } = unitRun(running);
+  await assert.rejects(restartBoard('shop', { ...opts, stop: async () => { throw new Error('claude stop failed'); }, serverUp: async () => true }), (e) => /claude stop failed/.test(e.message) && !e.stopped);
+  assert.equal(readManifestFile().sites.shop.owner.session, id);
+  const m = readManifestFile();
+  m.sites.shop.watch = ['data/events.jsonl'];
+  write(path.join(web, 'manifest.json'), m);
+  write(path.join(m.sites.shop.dir, 'data', 'events.jsonl'), '{"id":"a"}\n{"id":"b"}\n');
+  write(path.join(m.sites.shop.dir, 'data', `.watch-cursor-${id}.json`), { 'data/events.jsonl': 1 });
+  await restartBoard('shop', { ...opts, serverUp: async () => true });
+  assert.equal(watcherCursor(boardAt(m.sites.shop.dir, readManifestFile()))['data/events.jsonl'], 1);
 });

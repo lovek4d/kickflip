@@ -1,4 +1,4 @@
-// What waits on the orchestrator, as the board menu's Active waits row counts it and its sheet lists it
+// What waits on the orchestrator, as the board menu's Waits row counts it and its sheet lists it
 // (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md): the sheet's rows from
 // /api/board's orchestratorWaits (waitsRows), the tone their count takes in the row (ui-header.js boardMenu; docs/adr/2026-12-02-0616-active-waits-is-the-board-menus-first-row.md), and the sheet's list of them. The count
 // and each row take their colour from the tone the server sends on each wait (domain.mjs waitTone; AGENTS.md's colour

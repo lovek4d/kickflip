@@ -10480,7 +10480,7 @@ test("at every width the board header ends in search and the pane toggle, which 
     await b.settle();
     const nav = b.root.querySelector('.top .nav');
     assert.deepEqual(nav.querySelectorAll('#searchOpen, #paneToggle').map((el) => el.id), ['searchOpen', 'paneToggle']);
-    assert.deepEqual([b.root.querySelector('#boardFilter'), b.root.querySelector('.board-filter')], [null, null], 'the filter is the board menu\'s Show row');
+    assert.deepEqual([b.root.querySelector('#boardFilter'), b.root.querySelector('.board-filter')], [null, null], 'the filter is the board menu\'s Filters row');
     assert.equal(nav.children.at(-1).id, 'paneToggle', 'the pane toggle is rightmost');
     assert.deepEqual([b.root.querySelector('#waitsChip'), nav.querySelector('[data-waits]')], [null, null]);
     assert.deepEqual([b.root.querySelector('#questionsLink'), b.root.querySelector('.q-count'), b.root.querySelector('.top #settingsLink'), b.root.querySelector('.board-foot')], [null, null, null, null]);
@@ -10489,7 +10489,7 @@ test("at every width the board header ends in search and the pane toggle, which 
 });
 
 // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
-test("the board menu's Active waits row counts what waits on the orchestrator, its tap closes the menu and opens the list in the file's order, a card's row opens the card, and at 0 the row stays, counting live while the menu is open", async () => {
+test("the board menu's Waits row counts what waits on the orchestrator, its tap closes the menu and opens the list in the file's order, a card's row opens the card, and at 0 the row stays, counting live while the menu is open", async () => {
   const ago = (m) => new Date(NOW - m * 60000).toISOString();
   const orchestratorWaits = [
     { key: 'w/T2', ref: 'T2', title: 'Work T2', kind: 'calls', since: ago(34), tone: 'red' },
@@ -10555,7 +10555,7 @@ test('Board settings has no Sharing, and the board opens with no shared strip', 
 });
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-test("the board's name opens the board menu, whose Join in terminal opens the sheet: the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
+test("the board's name opens the board menu, whose Orchestrator opens its panel: Working while a task is its topic, the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
   const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher, claudeAt: null });
   const join = { command: 'claude attach 3f9a1c7e' };
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('running'), join }, threads: {} });
@@ -10565,7 +10565,9 @@ test("the board's name opens the board menu, whose Join in terminal opens the sh
   assert.deepEqual([$('.top h1').textContent, open.textContent, $('#boardMenu').hidden], ['A', 'A', true]);
   b.page.fire(open, 'click', { target: open });
   assert.deepEqual([$('#boardMenu').hidden, open.getAttribute('aria-expanded')], [false, 'true']);
-  assert.match($('#boardMenu').textContent, /Join in terminal\s*Running/);
+  assert.match($('#boardMenu').textContent, /Orchestrator\s*Running/);
+  await b.change({ board: { ...b.view.B.state.board, items: [workCard('A1', { working: true })] } });
+  assert.match($('#boardMenu').textContent, /Orchestrator\s*Working/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-join-open]') });
   assert.deepEqual([$('#boardMenu').hidden, open.getAttribute('aria-expanded'), $('#joinSheet').open], [true, 'false', true]);
   assert.equal($('#joinBody code').textContent, 'claude attach 3f9a1c7e');
@@ -10595,40 +10597,62 @@ test("under Pause hub a board shows the hub's banner with Resume, and its menu h
 });
 
 // docs/adr/2026-12-18-1250-a-board-restarts-from-its-menu.md
-test("the board menu's Restart sits above Settings, confirms, posts the board's own route to the hub and shows Restarting… until it answers; cancel posts nothing and a refusal shows", async () => {
+// [One Orchestrator row holds its state, joining it and Restart](../docs/adr/2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md)
+const openPanel = (b) => {
+  b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
+  b.page.fire(b.root.querySelector('#boardMenu'), 'click', { target: b.root.querySelector('[data-join-open]') });
+};
+const tapRestart = (b) => b.page.fire(b.root.querySelector('#joinSheet'), 'click', { target: b.root.querySelector('[data-restart-board]') });
+test("the Orchestrator panel's Restart confirms, posts the board's own route to the hub and shows Restarting… until it answers; cancel posts nothing, a refusal shows and keeps the command, and a restart drops it", async () => {
   let release;
   const restart = { now: { title: 'Shop <A>' }, answer: () => new Promise((resolve) => { release = resolve; }) };
-  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, restart });
+  const checks = { at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher: 'running', claudeAt: null };
+  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks, join: { command: 'claude attach 3f9a1c7e' } }, threads: {}, restart });
   await b.settle();
   const $ = (s) => b.root.querySelector(s);
-  const openMenu = () => { if ($('#boardMenu').hidden) b.page.fire($('#boardMenuOpen'), 'click', { target: $('#boardMenuOpen') }); };
-  openMenu();
-  assert.match($('#boardMenu').textContent, /Join in terminal[\s\S]*Restart[\s\S]*Settings/);
-  b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
+  openPanel(b);
+  tapRestart(b);
   await b.settle();
   assert.deepEqual(b.confirms, ['Builds keep running.']);
   assert.deepEqual([b.confirmCards[0].title, b.confirmCards[0].ok, b.confirmCards[0].after], ['Restart Orchestrator?', 'Restart', '<p class="confirm-note">Nothing else is running.</p>']);
   assert.deepEqual(b.posts, [], 'cancel posts nothing');
   b.answers.confirm = true;
-  openMenu();
-  b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
+  tapRestart(b);
   await b.settle();
   assert.deepEqual(b.posts, [['/_hub/restart-board', { route: 'board-a' }]]);
-  openMenu();
   assert.deepEqual([$('[data-restart-board]').textContent, $('[data-restart-board]').disabled], ['Restarting…', true]);
-  b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
+  assert.match($('.join-state').textContent, /Restarting…/);
+  tapRestart(b);
   await b.settle();
   assert.equal(b.posts.length, 1, 'a second tap while it runs posts nothing');
-  release({ ok: true, json: async () => ({ route: 'board-a', title: 'Shop <A>', session: 'abc' }) });
-  await b.settle();
-  assert.equal(b.root.querySelector('.toast').textContent, 'Shop <A> is back.');
-  openMenu();
-  assert.equal($('[data-restart-board]').textContent, 'Restart');
-  b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
-  await b.settle();
   release({ ok: false, json: async () => ({ error: 'session 1234 did not stop' }) });
   await b.settle();
-  assert.equal(b.root.querySelectorAll('.toast').at(-1).textContent, 'session 1234 did not stop');
+  assert.equal($('#joinSheet .toast').textContent, 'session 1234 did not stop', 'said over the open panel');
+  assert.deepEqual([$('[data-restart-board]').textContent, $('#joinBody code').textContent], ['Restart', 'claude attach 3f9a1c7e']);
+  tapRestart(b);
+  await b.settle();
+  release({ ok: true, json: async () => ({ route: 'board-a', title: 'Shop <A>' }) });
+  await b.settle();
+  assert.equal(b.root.querySelectorAll('.toast').at(-1).textContent, 'Shop <A> is back.');
+  assert.equal($('#joinBody code'), null, 'the stopped session has no command');
+  assert.match($('#joinBody').textContent, /No session yet\s*A new session starts when something next waits on it\./);
+  b.view.unmount();
+});
+
+test('a server still starting after a restart reads Server not answering with no command, and a card link closes the panel over the board', async () => {
+  const restart = { now: { title: 'Shop' }, answer: () => ({ ok: false, status: 504, json: async () => ({ error: 'Shop’s server is still starting after 2 minutes. See kickflip logs shop.', stopped: true }) }) };
+  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), join: { command: 'claude attach 3f9a1c7e' } }, threads: {}, confirm: true, restart });
+  await b.settle();
+  openPanel(b);
+  b.view.B.linkDown();
+  tapRestart(b);
+  await b.settle();
+  const body = b.root.querySelector('#joinBody');
+  assert.match(body.textContent, /Server not answering/);
+  assert.equal(body.querySelector('code'), null);
+  b.page.win.location.hash = '#selectedCard=w%2FA1';
+  b.page.fire(vm.runInContext('window', b.page.win), 'hashchange');
+  assert.ok(!b.root.querySelector('#joinSheet').open || b.root.querySelector('#joinSheet').classList.contains('closing'));
   b.view.unmount();
 });
 
@@ -10637,8 +10661,8 @@ test("the restart card lists the task the orchestrator is on and each running he
   const listed = async (stops) => {
     const b = boardOnDom({ board: boardOf([workCard('A1', { file: 'w' })]), threads: {}, restart: { now: { title: 'Shop' }, stops } });
     await b.settle();
-    b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
-    b.page.fire(b.root.querySelector('#boardMenu'), 'click', { target: b.root.querySelector('[data-restart-board]') });
+    openPanel(b);
+    tapRestart(b);
     await b.settle();
     b.view.unmount();
     return b.confirmCards.map((c) => c.after);
@@ -10655,16 +10679,17 @@ test("the restart card lists the task the orchestrator is on and each running he
   assert.deepEqual(await listed(() => Promise.reject(new Error('offline'))), unread);
 });
 
-test("the board menu has no Restart for a board the hub doesn't run, and a request the hub never answers reads as a refusal while the board's own server is down", async () => {
+test("the Orchestrator panel has no Restart for a board the hub doesn't run, and a request the hub never answers reads as a refusal while the board's own server is down", async () => {
   const none = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, restart: { now: null } });
   await none.settle();
-  none.page.fire(none.root.querySelector('#boardMenuOpen'), 'click', { target: none.root.querySelector('#boardMenuOpen') });
+  openPanel(none);
+  assert.equal(none.root.querySelector('#joinSheet').open, true);
   assert.equal(none.root.querySelector('[data-restart-board]'), null);
   none.view.unmount();
   const down = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, confirm: true, restart: { now: { title: 'Shop' }, answer: () => Promise.reject(new Error('offline')) } });
   await down.settle();
-  down.page.fire(down.root.querySelector('#boardMenuOpen'), 'click', { target: down.root.querySelector('#boardMenuOpen') });
-  down.page.fire(down.root.querySelector('#boardMenu'), 'click', { target: down.root.querySelector('[data-restart-board]') });
+  openPanel(down);
+  tapRestart(down);
   await down.settle();
   assert.equal(down.root.querySelector('.toast').textContent, 'Could not restart Shop. Is the host awake?');
   down.view.unmount();
@@ -10789,7 +10814,7 @@ test('a resolved question card takes the green border beside its Resolved badge,
   assert.doesNotMatch(css, /\.q\.resolved[^{]*\.det[^{]*\{[^}]*display: none/, 'every description shows');
 });
 
-// The board menu's Show row and its second level, driven as the owner taps them: the name opens the menu, Show its
+// The board menu's Filters row and its second level, driven as the owner taps them: the name opens the menu, Filters its
 // second level, a choice picks and closes it.
 const showMenu = (b) => {
   const menu = () => b.root.querySelector('#boardMenu');
@@ -10807,7 +10832,7 @@ const showMenu = (b) => {
 
 // docs/adr/2026-12-21-1535-a-repaint-never-turns-one-control-into-another.md: a later listener on the menu
 // (app-waits.js) reads the click's target after the menu has repainted.
-test("the Show level's back row only goes back: with a wait on the board, its tap opens no Waits sheet", async () => {
+test("the Filters level's back row only goes back: with a wait on the board, its tap opens no Waits sheet", async () => {
   const orchestratorWaits = [{ key: 'w/T1', ref: 'T1', title: 'Work T1', kind: 'intake', since: new Date(NOW - 60_000).toISOString(), tone: 'grey' }];
   const b = boardOnDom({ board: { ...boardOf([workCard('T1')]), orchestratorWaits }, threads: {} });
   await b.settle();
@@ -10822,7 +10847,7 @@ test("the Show level's back row only goes back: with a wait on the board, its ta
 // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
 // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: Held is no box of its own; the owner's block is Blocked.
-test("the board menu's Show row picks one box to show: only its cards stay, in every lane, a lane's count reads N of M, and the row and the banner read it, the board's name carrying no line; All and the banner's × clear it", async () => {
+test("the board menu's Filters row picks one box to show: only its cards stay, in every lane, a lane's count reads N of M, and the row and the banner read it, the board's name carrying no line; All and the banner's × clear it", async () => {
   const owner = { ownerBlock: { until: null }, blocked: true };
   const cards = [
     workCard('R1', { phase: 'ready', ready: true }), workCard('R2', { phase: 'staging' }), workCard('D1', { phase: 'discussing', turn: 'owner' }), workCard('D2', { phase: 'new' }),
@@ -10843,7 +10868,7 @@ test("the board menu's Show row picks one box to show: only its cards stay, in e
   await m.open();
   assert.deepEqual(m.row(), ['All', false]);
   await m.tap('[data-show-open]');
-  assert.equal(m.menu().hidden, false, 'Show opens its second level in the same menu');
+  assert.equal(m.menu().hidden, false, 'Filters opens its second level in the same menu');
   assert.deepEqual(m.choices(), [['All', '11', 'true'], ['Action needed', '1', 'false'], ['Open questions', '1', 'false'], ['Ready', '2', 'false'], ['Blocked', '2', 'false']]);
   await m.tap('[data-show-back]');
   assert.deepEqual([m.menu().querySelector('[data-show-back]'), m.row()], [null, ['All', false]], 'the back row returns to the rows');

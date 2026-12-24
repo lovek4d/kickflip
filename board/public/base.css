@@ -223,7 +223,7 @@ main > * { transition: opacity .25s ease; }
 @keyframes card-tint { 0%, 25% { background: var(--accent-soft); } 100% { background: transparent; } }
 /* docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md: the board's name opens
    the board menu, a ▾ after it, level with the middle of a name that wraps; the menu, a popup, drops under the name
-   (above it on a phone, where the header is the bottom bar), and its Join in terminal opens the join sheet. */
+   (above it on a phone, where the header is the bottom bar), and its Orchestrator row opens the orchestrator's panel. */
 .top .brand { position: relative; }
 .title-menu { position: relative; display: block; max-width: 100%; overflow-wrap: anywhere;
   border: 0; background: none; margin: 0; padding: 2px 20px 2px 4px; border-radius: 8px; font: inherit; color: inherit; text-align: left; }
@@ -238,7 +238,7 @@ main > * { transition: opacity .25s ease; }
 .board-menu-item[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .board-menu-item .it { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .board-menu-item .menu-count { margin-left: auto; color: var(--muted); font-size: 12px; text-align: center; }
-/* docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row reads what the board filter
+/* docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Filters row reads what the board filter
    shows on its right, orange while it narrows the board, and opens its second level in the menu's place: a back row,
    then one choice per row with a radio and its count in its box's tone. The filter state shows in the banner at the top of the
    board, never under the board's name. */

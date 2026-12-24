@@ -1,4 +1,4 @@
-// The sheet the board menu's Active waits row opens (ui-header.js boardMenu), listing the cards and events waiting on the orchestrator, one row for each
+// The sheet the board menu's Waits row opens (ui-header.js boardMenu), listing the cards and events waiting on the orchestrator, one row for each
 // in the waits file's order (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md,
 // docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md; ui-waits.js
 // waitsRows picks the rows and waitsList draws them). A

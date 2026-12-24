@@ -376,9 +376,10 @@ export function sessionTurn(board, { records = sessionRecords } = {}) {
 
 const cursorPath = (board, session) => path.join(board.dir, 'data', `.watch-cursor-${session}.json`);
 const cursorFile = (board) => cursorPath(board, board.owner.session);
-// The owning session's watcher cursor on each watched log (../shared/retention.mjs unseen), 0 for none.
+// The owning session's watcher cursor on each watched log (../shared/retention.mjs unseen), or the start mark while no
+// session is recorded (markStart); 0 for none.
 export function watcherCursor(board) {
-  const cursor = board.owner?.session ? readJSON(cursorFile(board), {}) : {};
+  const cursor = readJSON(board.owner?.session ? cursorFile(board) : startCursorPath(board.dir), {});
   return Object.fromEntries(board.watch.map((file) => {
     const c = routeRecord(cursor, file);
     return [file, (Number.isSafeInteger(c) && c >= 0) || typeof c?.day === 'string' ? c : 0];
@@ -391,13 +392,11 @@ export const watchedCursors = (board) => Object.fromEntries(Object.entries(watch
 // to's first watcher prints every line since mark: a watcher left running after its session stopped may have printed
 // those to nobody. With no cursor for from, mark is the cursor.
 export function carryCursor(board, { from, to = from, mark = null }) {
-  const next = carriedCursor(board, { from, mark });
+  const next = woundBack(readJSON(cursorPath(board, from), null), mark);
   if (next) saveJSON(cursorPath(board, to), next);
 }
-// Session from's watcher cursor wound back to mark where it is past it, mark alone when from has none (or is null).
-// → the cursor, or null with neither
-function carriedCursor(board, { from, mark }) {
-  const cursor = from ? readJSON(cursorPath(board, from), null) : null;
+// cursor wound back to mark where it is past it, mark alone when cursor is null. → the cursor, or null with neither
+function woundBack(cursor, mark) {
   if (!cursor && !mark) return null;
   const next = Object.assign(Object.create(null), cursor);
   for (const [f, c] of Object.entries(mark || {})) next[f] = routeRecord(next, f) === undefined || cursorPast(next[f], c) ? c : next[f];
@@ -405,12 +404,14 @@ function carriedCursor(board, { from, mark }) {
 }
 
 // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md
-// data/.watch-start.json: the cursor the next session's first watcher starts from, which the hub writes before it
-// starts a session whose id it can't know yet (sessions.mjs startOrchestrator). It is session from's cursor wound back
-// to mark (carriedCursor); with neither, no file, and the first watcher starts from the logs' ends.
+// data/.watch-start.json: the cursor the next session's first watcher starts from, which the hub writes as a restart
+// takes the stopped session off the board (restart-board.mjs) and before it starts a session whose id it can't know yet
+// (sessions.mjs startOrchestrator). It is session from's cursor wound back to mark (woundBack); with from null, the start
+// mark already there, a restart's or a failed start's, wound back the same way. With neither, no file, and the first
+// watcher starts from the logs' ends.
 const startCursorPath = (dir) => path.join(dir, 'data', '.watch-start.json');
 export function markStart(board, { from, mark }) {
-  const next = carriedCursor(board, { from, mark });
+  const next = woundBack(readJSON(from ? cursorPath(board, from) : startCursorPath(board.dir), null), mark);
   if (next) saveJSON(startCursorPath(board.dir), next);
   else fs.rmSync(startCursorPath(board.dir), { force: true });
 }

@@ -149,11 +149,21 @@
     if (ctx?.window == null) return '';
     const words = `${Math.round(ctx.window)}% ctx`;
     const title = `${words}, ${Math.round(ctx.percent)}% to compact`;
-    const minutes = Math.floor((Date.now() - Date.parse(ctx.at)) / 60_000);
+    const age = staleAge(ctx);
     const tone = ctx.tone ? ` ${ctx.tone}` : '';
-    if (!(minutes >= CTX_STALE_MIN)) return `<span class="sb-ctx${tone}" title="${title}">${words}</span>`;
-    const age = minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
-    return `<span class="sb-ctx${tone} stale" title="${title}, read ${age} ago">${words}</span>`;
+    return `<span class="sb-ctx${tone}${age && ' stale'}" title="${title}${age && `, read ${age} ago`}">${words}</span>`;
+  }
+  // How old a reading past CTX_STALE_MIN is, '' for a newer one.
+  function staleAge({ at }) {
+    const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+    if (!(minutes >= CTX_STALE_MIN)) return '';
+    return minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
+  }
+  // The same reading as the board menu's Orchestrator panel says it (ui-header.js joinSheet), '' with none.
+  function contextLine(ctx) {
+    if (ctx?.window == null) return '';
+    const age = staleAge(ctx);
+    return `<p class="orch-ctx${ctx.tone ? ` ${ctx.tone}` : ''}${age && ' stale'}">Context window ${Math.round(ctx.window)}% used${age && `, read ${age} ago`}</p>`;
   }
   function askedWhen(iso, now) {
     const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
@@ -362,5 +372,5 @@
       + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, failedStart, loadSheet, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, contextLine, failedStart, loadSheet, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
 })();

@@ -4,6 +4,8 @@ status: accepted
 
 # One flow starts an orchestrator when a wait needs one
 
+Amended by [a restart always starts a new session](2026-12-24-1302-a-restart-always-starts-a-new-session.md): a Restart takes the stopped session off the board's record, so the flow starts a new one after it.
+
 A board's orchestrator could be started from six places: New board started one behind the open board
 ([the hub starts a new board's session](2026-10-31-0137-the-hub-starts-a-new-boards-session.md)), Restart and rename
 resumed the session they stopped, Reopen resumed the recorded one, the board page's tap on an asleep board posted

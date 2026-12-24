@@ -105,6 +105,15 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .join-cmd button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 64px; min-height: 36px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
 .join-cmd .join-wake { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .join-sheet kbd { font: 11.5px ui-monospace, Menlo, monospace; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--panel); }
+/* The Orchestrator panel (ui-header.js joinSheet): how full its context window is, joining it, then Restart, set apart. */
+.join-sheet .orch-ctx { margin: -6px 0 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.join-sheet .orch-ctx.notice { color: var(--color-notice); font-weight: 600; }
+.join-sheet .orch-ctx.danger { color: var(--color-danger); font-weight: 600; }
+.join-sheet .orch-ctx.stale { opacity: .6; }
+.join-sheet .orch-join { margin-top: 14px; }
+.join-sheet .orch-join > p:first-child { margin: 0 0 8px; }
+.join-sheet .orch-restart { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
+.join-sheet .orch-restart button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 10px; border-radius: 8px; font-size: 14px; }
 .hold-sheet .hold-lede { margin: 0 0 2px; font-size: 13.5px; line-height: 1.4; }
 .hold-sheet .hub-view .dur-chips .btn { min-height: 44px; font-size: 15px; }
 /* What Forever opens: what the block waits on, and its Block. */

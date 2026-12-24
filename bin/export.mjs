@@ -25,8 +25,9 @@ const EXPORT_SETTINGS = ['notifications', 'nightly', 'digest', 'codexShare'];
 const HOST_SETTINGS = ['tailnet', 'tailscale'];
 const BUNDLE = 'kickflip-board';
 const HUB_BUNDLE = 'kickflip-hub';
-// A watcher's cursor and pid record belong to this host's session (./wait-events.mjs).
-const SESSION_FILE = /^(\.watch-cursor-.*\.json|watcher\.json)$/;
+// A watcher's cursor, the next one's start mark (../hub/boards.mjs markStart) and the pid record belong to this host's
+// sessions (./wait-events.mjs).
+const SESSION_FILE = /^(\.watch-cursor-.*\.json|\.watch-start\.json|watcher\.json)$/;
 // What a hub export takes of each board's folder; the rest of it is this host's.
 const BOARD_PARTS = ['board.json', 'data', 'drafts', 'public'];
 // A lock's directory and a write in flight (../hub/locks.mjs, ../hub/boards.mjs saveJSON) are never a board's state.

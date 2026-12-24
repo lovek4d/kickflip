@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { joinOf } from '../hub/sessions.mjs';
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui.js', 'ui-header.js', 'ui-page-header.js']) {
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-header.js', 'ui-page-header.js', 'ui-sidebar.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -23,10 +23,14 @@ test("a board's join command is claude attach with the session id's first 8 char
   assert.equal(joinOf({ route: 'hub-orchestrator', hub: true, owner: {} }), null);
 });
 
-test("the join's state reads the server's link first, then the session's watcher", () => {
+test("the orchestrator's state reads a restart first, then the server's link, then the session's watcher, and Working only while it runs", () => {
   const st = (join, o) => ui.joinState(join, o);
   assert.equal(st(null, { watcher: 'running', link: 'online' }), 'none');
-  assert.equal(st(null, { watcher: 'running', link: 'offline' }), 'none');
+  assert.equal(st(null, { watcher: 'running', link: 'offline' }), 'down');
+  assert.equal(st(BG, { watcher: 'running', link: 'offline', restarting: true }), 'restarting');
+  assert.equal(st(BG, { watcher: 'running', working: true }), 'working');
+  assert.equal(st(BG, { watcher: 'asleep', working: true }), 'asleep');
+  assert.equal(st(BG, { watcher: 'stopped', working: true }), 'deaf');
   assert.equal(st(BG, { watcher: 'asleep', link: 'offline' }), 'down');
   assert.equal(st(BG, { watcher: 'running', link: 'online' }), 'awake');
   assert.equal(st(BG, { watcher: 'running', link: 'reconnecting' }), 'awake');
@@ -38,6 +42,8 @@ test("the join's state reads the server's link first, then the session's watcher
 
 test('an awake session shows its command with Copy and how to leave it running', () => {
   const bg = ui.joinSheet(BG, 'awake');
+  assert.match(text(bg), /^Running To join, run this in a terminal on the Mac that runs the hub: claude attach 3f9a1c7e Copy/);
+  assert.match(text(ui.joinSheet(BG, 'working')), /^Working To join, .* claude attach 3f9a1c7e Copy/);
   assert.match(bg, /<code[^>]*>claude attach 3f9a1c7e<\/code>/);
   assert.match(bg, /data-join-copy/);
   assert.doesNotMatch(bg, /data-join-wake/);
@@ -71,22 +77,47 @@ test('a board with no session yet shows no command, and one not listening keeps 
   const none = ui.joinSheet(null, 'none');
   assert.doesNotMatch(none, /<code/);
   assert.doesNotMatch(none, /data-join-copy|data-join-wake/);
-  assert.match(text(none), /No session yet/);
+  assert.equal(text(none), 'No session yet A new session starts when something next waits on it. The command to join it appears here then.');
+  assert.equal(text(ui.joinSheet(null, 'down')), 'Server not answering A new session starts when something next waits on it. The command to join it appears here then.');
   const deaf = ui.joinSheet(BG, 'deaf');
   assert.match(deaf, /data-join-copy/);
   assert.match(text(deaf), /Not listening/);
 });
 
-test("the board menu's Join in terminal row carries the session's state as a coloured dot and word", () => {
+// [One Orchestrator row holds its state, joining it and Restart](../docs/adr/2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md)
+test('the panel says how full the context window is under the state, in its tone, only while a session holds one', () => {
+  const justNow = new Date().toISOString();
+  const hoursAgo = new Date(Date.now() - 2 * 3600_000).toISOString();
+  assert.equal(ui.contextLine({ window: 61.6, tone: null, at: justNow }), '<p class="orch-ctx">Context window 62% used</p>');
+  assert.equal(ui.contextLine({ window: 84, tone: 'notice', at: hoursAgo }), '<p class="orch-ctx notice stale">Context window 84% used, read 2 h ago</p>');
+  assert.deepEqual([ui.contextLine(null), ui.contextLine(undefined), ui.contextLine({ percent: 3 })], ['', '', '']);
+  const shown = (join, state) => ui.joinSheet(join, state, { context: '<p>CTX</p>' }).includes('CTX');
+  assert.deepEqual(['working', 'awake', 'asleep', 'deaf', 'down', 'starting', 'restarting'].map((s) => shown(BG, s)), [true, true, true, true, true, false, false]);
+  assert.deepEqual(['none', 'down'].map((s) => shown(null, s)), [false, false]);
+});
+
+test("the panel ends in Restart for a board whose server the hub runs; while one runs it reads Restarting…, disabled, the old command greyed with no Copy", () => {
+  assert.doesNotMatch(ui.joinSheet(BG, 'awake'), /Restart/);
+  assert.match(text(ui.joinSheet(BG, 'awake', { restart: true })), /Restarting stops the work under way\. Restart$/);
+  const busy = ui.joinSheet(BG, 'restarting', { restart: true });
+  assert.match(busy, /it-orange[^]*Restarting…[^]*<div class="join-cmd asleep"><code>claude attach 3f9a1c7e<\/code><\/div><\/div>/);
+  assert.match(busy, /<button type="button" data-restart-board disabled><svg[^]*?<\/svg><span>Restarting…<\/span>/);
+  assert.doesNotMatch(busy, /data-join-copy|leaves it running/);
+  assert.doesNotMatch(ui.joinSheet(null, 'restarting', { restart: true }), /join-cmd|A new session/);
+});
+
+test("the board menu's Orchestrator row carries its state as a coloured dot and word", () => {
   const row = (state) => ui.boardMenu(state);
-  assert.match(row('awake'), /role="menuitem"[^>]*data-join-open/);
+  assert.match(row('awake'), /role="menuitem"[^>]*data-join-open aria-haspopup="dialog"/);
+  assert.match(row('working'), /it-orange[\s\S]*Working/);
+  assert.match(row('restarting'), /it-orange[\s\S]*Restarting…/);
   assert.match(row('awake'), /it-green[\s\S]*Running/);
   assert.match(row('asleep'), /it-grey[\s\S]*Asleep/);
   assert.match(row('starting'), /it-orange[\s\S]*Starting/);
   assert.match(row('down'), /it-red[\s\S]*Not answering/);
   assert.match(row('deaf'), /it-red[\s\S]*Not listening/);
   assert.match(row('none'), /it-grey[\s\S]*No session yet/);
-  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'none', 'starting']);
+  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'none', 'restarting', 'starting', 'working']);
 });
 
 test("a header with a title menu draws the title as the menu's button, its text still the title", () => {
@@ -99,29 +130,28 @@ test("a header with a title menu draws the title as the menu's button, its text 
 // docs/adr/2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md
 // docs/adr/2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md
 // docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md
-test("the board menu lists Active waits, Show, Join in terminal, Restart and Settings in that order, with no Pause and no divider, Settings the link the shell opens as Board Settings", () => {
-  const menu = ui.boardMenu('awake', { settings: true, restart: { busy: false } });
-  assert.deepEqual(plain([...menu.matchAll(/<\/svg><span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Show', 'Join in terminal', 'Restart', 'Settings']);
-  assert.match(menu, /data-restart-board[^>]*>/);
+test("the board menu lists Filters, Waits, Orchestrator and Settings in that order, with no Pause, no Restart and no divider, Settings the link the shell opens as Board Settings", () => {
+  const menu = ui.boardMenu('awake', { settings: true });
+  assert.deepEqual(plain([...menu.matchAll(/<\/svg><span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Filters', 'Waits', 'Orchestrator', 'Settings']);
   assert.match(menu, /<a role="menuitem" class="board-menu-item" href="settings\.html" id="settingsLink" aria-haspopup="dialog">/);
   assert.doesNotMatch(menu, /<hr|separator/);
-  assert.equal(menu.match(/›/g).length, 1, 'only the Show row, which opens a second level, has a chevron');
+  assert.equal(menu.match(/›/g).length, 1, 'only the Filters row, which opens a second level, has a chevron');
 });
 
 // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
-test("the menu's Show row reads what the board shows on its right, orange while the filter narrows it, and opens the second level", () => {
+test("the menu's Filters row reads what the board shows on its right, orange while the filter narrows it, and opens the second level", () => {
   const row = (show) => ui.boardMenu('awake', { show }).match(/<button [^>]*data-show-open[^]*?<\/button>/)[0];
-  assert.match(row({ words: 'All', on: false }), /^<button role="menuitem" class="board-menu-item" type="button" data-show-open aria-haspopup="menu"><svg[^]*?<\/svg><span>Show<\/span><span class="show-val"><span>All<\/span><span class="show-chev" aria-hidden="true">›<\/span><\/span><\/button>$/);
+  assert.match(row({ words: 'All', on: false }), /^<button role="menuitem" class="board-menu-item" type="button" data-show-open aria-haspopup="menu"><svg[^]*?<\/svg><span>Filters<\/span><span class="show-val"><span>All<\/span><span class="show-chev" aria-hidden="true">›<\/span><\/span><\/button>$/);
   assert.match(row({ words: 'Action needed, Open questions', on: true }), /<span class="show-val on"><span>Action needed, Open questions<\/span>/);
   assert.match(row({ words: 'A <b>', on: true }), /<span>A &lt;b&gt;<\/span>/);
   assert.match(ui.boardMenu('awake'), /show-val"><span>All</, 'All by default');
 });
 
-test("the Show row's second level is a back row, then one choice per row with its count in its box's tone, the shown one ticked", () => {
+test("the Filters row's second level is a back row, then one choice per row with its count in its box's tone, the shown one ticked", () => {
   const choices = [{ id: 'all', name: 'All', count: 18, tone: '', on: false }, { id: 'action', name: 'Action needed', count: 3, tone: 'notice', on: false },
     { id: 'questions', name: 'Open questions', count: 5, tone: 'info', on: false }, { id: 'ready', name: 'Ready', count: 6, tone: 'success', on: true }];
   const level = ui.boardShowMenu(choices);
-  assert.match(level, /^<button type="button" role="menuitem" class="board-menu-item show-back" data-show-back aria-label="Back to the board menu"><span class="show-chev big" aria-hidden="true">‹<\/span><span>Show<\/span><\/button><div class="show-hr" role="separator"><\/div>/);
+  assert.match(level, /^<button type="button" role="menuitem" class="board-menu-item show-back" data-show-back aria-label="Back to the board menu"><span class="show-chev big" aria-hidden="true">‹<\/span><span>Filters<\/span><\/button><div class="show-hr" role="separator"><\/div>/);
   assert.deepEqual(plain([...level.matchAll(/data-show-pick="(\w+)"[^>]*aria-checked="(\w+)"[^]*?<span>([^<]+)<\/span><span class="show-n( \w+)?">(\d+)</g)].map((m) => m.slice(1).join('|'))),
     ['all|false|All||18', 'action|false|Action needed| notice|3', 'questions|false|Open questions| info|5', 'ready|true|Ready| success|6']);
   assert.match(level, /<button type="button" role="menuitemradio" class="board-menu-item show-opt" data-show-pick="ready" aria-checked="true"><span class="show-radio"><\/span>/);
@@ -132,16 +162,10 @@ test("the menu's Settings is greyed until the header's controls are on", () => {
   assert.doesNotMatch(ui.boardMenu('awake', { settings: true, waits: { count: 1, tone: 'grey' } }), /aria-disabled/);
 });
 
-test("the menu's Restart row is absent for a board the hub doesn't run, and reads Restarting… disabled while its request is out", () => {
-  assert.doesNotMatch(ui.boardMenu('awake'), /Restart/);
-  const busy = ui.boardMenu('awake', { restart: { busy: true } });
-  assert.match(busy, /<button role="menuitem" class="board-menu-item" type="button" data-restart-board aria-disabled="true" disabled><svg[^]*?<\/svg><span>Restarting…<\/span>/);
-});
-
 // docs/adr/2026-12-02-0616-active-waits-is-the-board-menus-first-row.md
-test("the menu's Active waits row carries the count in the strongest tone on its right, and at 0 reads a plain grey 0 and takes no tap", () => {
+test("the menu's Waits row carries the count in the strongest tone on its right, and at 0 reads a plain grey 0 and takes no tap", () => {
   const menu = ui.boardMenu('awake', { waits: { count: 4, tone: 'orange' } });
-  assert.match(menu, /^<button role="menuitem" class="board-menu-item" type="button" data-waits aria-haspopup="dialog"><svg[^]*?<\/svg><span>Active waits<\/span><span class="menu-count tone-orange">4<\/span><\/button>/);
+  assert.match(menu, /<button role="menuitem" class="board-menu-item" type="button" data-waits aria-haspopup="dialog"><svg[^]*?<\/svg><span>Waits<\/span><span class="menu-count tone-orange">4<\/span><\/button>/);
   assert.match(ui.boardMenu('awake', { waits: { count: 1, tone: 'red' } }), /menu-count tone-red">1</);
-  assert.match(ui.boardMenu('awake'), /^<button [^>]*data-waits aria-haspopup="dialog" aria-disabled="true" disabled>[^]*?<span class="menu-count">0<\/span>/);
+  assert.match(ui.boardMenu('awake'), /<button [^>]*data-waits aria-haspopup="dialog" aria-disabled="true" disabled>[^]*?<span class="menu-count">0<\/span>/);
 });

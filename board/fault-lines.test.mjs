@@ -74,13 +74,13 @@ test("a logged-out Claude's line offers Reauth on every board, those it stopped 
   assert.deepEqual(lines([FAULTS.login], { here: 'shop', restart: true }), [['Claude is logged out · it does nothing on Shop, Blog (12m)', 'Reauth', '/_hub/']]);
 });
 
-test("a board's own fault names its menu's Restart in place of a button to itself", () => {
+test("a board's own fault says where its Restart is in place of a button to itself", () => {
   assert.deepEqual(lines([FAULTS.down, FAULTS.context], { here: 'shop', restart: true }), [
-    ['Shop is down · its server isn’t running (12m). Tap the board’s name, then Restart', null, null],
-    ['Shop’s context is full · its orchestrator stopped listening (12m). Tap the board’s name, then Restart', null, null],
+    ['Shop is down · its server isn’t running (12m). Tap the board’s name, then Orchestrator, then Restart', null, null],
+    ['Shop’s context is full · its orchestrator stopped listening (12m). Tap the board’s name, then Orchestrator, then Restart', null, null],
   ]);
   assert.deepEqual(lines([FAULTS.server, FAULTS.listening], { here: 'blog', restart: true }), [
-    ['Blog’s server didn’t come back · the hub restarted it and it still doesn’t answer. Tap the board’s name, then Restart', null, null],
+    ['Blog’s server didn’t come back · the hub restarted it and it still doesn’t answer. Tap the board’s name, then Orchestrator, then Restart', null, null],
     ['Shop isn’t listening · an event has waited (12m)', 'Open Shop', '/shop/'],
   ]);
   assert.deepEqual(lines([FAULTS.server], { here: 'blog', restart: false }), [['Blog’s server didn’t come back · the hub restarted it and it still doesn’t answer', null, null]]);
