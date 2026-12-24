@@ -336,17 +336,27 @@ export async function lastSteps(file, n, kind) {
   } finally { await handle.close(); }
 }
 
-// The last bytes of the log at file from its first whole line, as the log sheet shows it (GET /api/log): {text,
-// truncated: whether it began earlier, size}, null when the file is gone.
-export async function readTail(file, bytes = 256 * 1024) {
+// The last bytes of the log at file from its first whole line: {buffer, start: where in the file it begins, size,
+// written: when the file was last written, in ms}, null when the file is gone.
+export async function tailOf(file, bytes = 256 * 1024) {
   let handle;
   try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   try {
-    const { size } = await handle.stat();
-    const start = Math.max(0, size - bytes);
-    const buffer = Buffer.alloc(size - start);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-    const text = buffer.subarray(0, bytesRead).toString('utf8');
-    return { text: start ? text.slice(text.indexOf('\n') + 1) : text, truncated: start > 0, size };
+    const { size, mtimeMs } = await handle.stat();
+    // Whole ms, as Date.now gives, so a write is never later than a now read after it.
+    const written = Math.floor(mtimeMs);
+    const from = Math.max(0, size - bytes);
+    const buffer = Buffer.alloc(size - from);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
+    const read = buffer.subarray(0, bytesRead);
+    const cut = from ? read.indexOf(10) + 1 : 0;
+    return { buffer: read.subarray(cut), start: from + cut, size, written };
   } finally { await handle.close(); }
+}
+
+// The end of the log at file as the log sheet shows it (GET /api/log): {text, truncated: whether it began earlier, size},
+// null when the file is gone.
+export async function readTail(file, bytes = undefined) {
+  const tail = await tailOf(file, bytes);
+  return tail && { text: tail.buffer.toString('utf8'), truncated: tail.start > 0, size: tail.size };
 }

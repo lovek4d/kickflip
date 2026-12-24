@@ -11,7 +11,8 @@ import { originGitBy, pullSource } from './pull-main.mjs';
 import { buildFailure, namesWorktree } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
-import { buildLogFile, buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
+import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
+import { addOutput, beginOutput, startOutput } from '../board/build-output.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
@@ -72,13 +73,7 @@ const savedOf = (board) => {
   try { return fs.statSync(scriptAt(board, null)).mtimeMs; } catch { return undefined; }
 };
 const exists = (file) => fs.existsSync(file);
-function failureLog(board, key, error) {
-  const file = buildLogFile(board.dir, key);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, error.message + '\n', { mode: 0o600 });
-  fs.chmodSync(file, 0o600);
-  return file;
-}
+const failureLog = (board, key, error) => startOutput(board.dir, key, `${error.message}\n`);
 // Listens server on 127.0.0.1:port, trying again for up to PORT_HELD_MS while another process holds the port, which it
 // logs once.
 async function listenOn(server, port, log) {
@@ -392,7 +387,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     // Every run's failure names one reason: at the end of its log, where a script that exits silently would leave its own
     // last line looking like the cause, in hub.log, on its try.json entry and on the thread's line, over the log's end.
     const { reason, logged, why, whole } = await buildFailure(run.logFile, { code, signal, error });
-    if (!logged) fs.appendFileSync(run.logFile, `${reason}\n`, { mode: 0o600 });
+    if (!logged) addOutput(run.logFile, `${reason}\n`, { ownLine: true });
     log(`build /${board.route} ${key}: failed (${signal || `code ${code}`}): ${reason}`);
     update(board, key, { state: 'failed', port: undefined, https: undefined, error: reason });
     if (!isCard(key)) return;
@@ -458,10 +453,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     // since: when the run started, which its line counts from.
     const entry = { ...(isCard(key) ? previous : {}), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(isCard(key) ? { at: stamp(), head: sha } : {}) };
     for (const gone of ['port', 'https', 'error', 'waits', 'asked']) delete entry[gone];
-    const logFile = buildLogFile(board.dir, key);
-    fs.mkdirSync(path.dirname(logFile), { recursive: true });
-    fs.writeFileSync(logFile, preface, { mode: 0o600 });
-    fs.chmodSync(logFile, 0o600);
+    const logFile = startOutput(board.dir, key, preface);
     setEntry(state, key, entry);
     persist(board);
     const id = runKey(board, key);
@@ -501,7 +493,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const { board, key, worktree, logFile, finish } = run;
     const { state } = stateOf(board);
     const id = runKey(board, key);
-    const fd = fs.openSync(logFile, 'a');
+    beginOutput(logFile);
     const [wrapper, ...wrapped] = backgroundArgv([script, key, worktree]);
     const child = run.child = spawn(wrapper, wrapped, { cwd: worktree, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...run.turn.env, KICKFLIP_BOARD: board.route, HOST: '127.0.0.1' } });
@@ -510,8 +502,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     let failed;
     const fail = (message) => { failed ||= new Error(message); terminate(run); };
     child.on('error', (e) => { spawnError = e; });
-    child.stdout.on('data', (chunk) => fs.writeSync(fd, chunk));
-    child.stderr.on('data', (chunk) => fs.writeSync(fd, chunk));
+    for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (chunk) => addOutput(logFile, chunk));
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     lines.on('line', (line) => {
       const match = /^port (\d{1,5})$/.exec(line);
@@ -560,7 +551,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       clearTimeout(run.deadline);
       clearInterval(run.poll);
       lines.close();
-      fs.closeSync(fd);
       track((async () => {
         await terminate(run);
         await run.turn.release();

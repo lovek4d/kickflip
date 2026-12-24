@@ -17,6 +17,7 @@ import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from '.
 import { appendEvents, editJSON } from './files.mjs';
 import { editMessages } from './messages.mjs';
 import { buildLogFile } from './build-script.mjs';
+import { addOutput, startOutput, timesFileOf } from './build-output.mjs';
 
 import { watch as watchEvents } from '../bin/wait-events.mjs';
 import { readInbox } from '../bin/event-lines.mjs';
@@ -1941,7 +1942,13 @@ test("a task's build output is read by its key alone: another task's, main's and
     const answer = await log('t/A1');
     assert.deepEqual([answer.status, await answer.json()], [200, { text: 'output 0\n', truncated: false, size: 9 }]);
     for (const key of ['t/A2', 'u/A1', 'main', '', 't/../main', '../board.json', files[0]]) assert.equal((await log(key)).status, 404, key);
-  } finally { for (const file of files) fs.rmSync(file, { force: true }); }
+    // docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
+    const started = Date.now() - 60_000;
+    addOutput(startOutput(site, 't/A1', '', started), 'one\ntwo\n', { at: started + 5000 });
+    const { now, last, ...timed } = await (await log('t/A1')).json();
+    assert.deepEqual(timed, { text: 'one\ntwo\n', truncated: false, size: 8, times: [5000, 5000], started });
+    assert.ok(last > started && now >= last);
+  } finally { for (const file of files) for (const f of [file, timesFileOf(file)]) fs.rmSync(f, { force: true }); }
 });
 
 // The try and main mapping is domain.test.mjs's; this checks the server feeds it board.json, try.json and main.json.
@@ -2483,22 +2490,24 @@ test("while main's build is failing, the last 40 lines of its log ride the board
   const tryFile = path.join(site, 'data', 'try.json');
   const tryBefore = fs.existsSync(tryFile) ? fs.readFileSync(tryFile, 'utf8') : null;
   const logFile = path.join(site, 'data', 'try', 'main.log');
-  fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`);
-  fs.writeFileSync(logFile, 'x'.repeat(100_000) + '\n' + lines.join('\n') + '\n');
+  const T0 = Date.now() - 100_000;
+  startOutput(site, 'main', 'x'.repeat(100_000) + '\n', T0);
+  for (const [i, line] of lines.entries()) addOutput(logFile, `${line}\n`, { at: T0 + i * 1000 });
   const main = (state) => ({ kind: 'web', cards: {}, main: { script: true, sha: 'abcdef1234', slug: 'w', at: '2026-11-15T10:00:00.000Z', state, target: 'web' } });
   try {
     fs.writeFileSync(tryFile, JSON.stringify(main('failed')));
     await heard(tryFile);
     const failed = await (await fetch(`${base}/api/board`)).json();
     assert.deepEqual(failed.main.log, lines.slice(-40));
+    assert.deepEqual(failed.main.logTimes, lines.map((_, i) => i * 1000).slice(-40), 'each with its time into the build');
     fs.writeFileSync(tryFile, JSON.stringify(main('running')));
     await heard(tryFile);
     const patch = await (await fetch(`${base}/api/board?since=${failed.version}`)).json();
-    assert.equal(patch.set.main.log, null);
+    assert.deepEqual([patch.set.main.log, patch.set.main.logTimes], [null, null]);
   } finally {
     if (tryBefore === null) fs.rmSync(tryFile); else fs.writeFileSync(tryFile, tryBefore);
-    fs.rmSync(logFile);
+    for (const file of [logFile, timesFileOf(logFile)]) fs.rmSync(file);
     await heard(tryFile);
   }
 });

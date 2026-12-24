@@ -4,7 +4,7 @@
 globalThis.BoardView.part((B) => {
   const { $, state, toast } = B;
   const { BoardUI } = /** @type {any} */ (globalThis);
-  const { esc, buildOf, buildFoot, killAsk } = BoardUI;
+  const { buildOf, buildFoot, killAsk } = BoardUI;
   const sheet = $('#buildSheet');
   const body = sheet.querySelector('.reader-body');
   const LOG_MS = 2000;
@@ -13,12 +13,42 @@ globalThis.BoardView.part((B) => {
   let key = null;
   let drawn = null;
   let following = true;
+  // output: the build's output as last read (board/build-output.mjs readOutput), and readAt, this device's time then.
+  let output = null;
+  let readAt = 0;
   let reading = 0;
   let stopReading = null;
+  let stopCounting = null;
   const itemOf = (of) => state.board?.items.find((i) => i.key === of);
   const showing = () => sheet.open && !sheet.classList.contains('closing');
   const close = () => BoardUI.closeSheet(sheet, B.later);
   const toEnd = () => { if (following) body.scrollTop = body.scrollHeight; };
+
+  // The host's time now, by its own clock, whatever this device's says.
+  const hostNow = () => output.now + Date.now() - readAt;
+  // Whether the build is running, past its wait for a turn on the host, and its output says since when.
+  const counting = () => drawn.phase === 'building' && !drawn.waits && output.started !== undefined;
+  // The output's last row while the build runs: the time so far, and how long nothing new has come once that is a minute.
+  function count() {
+    stopCounting?.();
+    if (!B.alive() || !showing() || !output) return;
+    const row = body.querySelector('.build-now');
+    row.hidden = !counting();
+    if (row.hidden) return;
+    const now = hostNow();
+    row.querySelector('.build-at').dataset.at = BoardUI.buildClock(Math.max(0, now - output.started));
+    row.querySelector('.build-words').dataset.words = output.last === null ? BoardUI.withCount('No output yet', output.started, now)
+      : now - output.last < 60_000 ? 'building…' : BoardUI.withCount('no new output', output.last, now);
+    stopCounting = B.later(1000, count); // poll: build-now
+  }
+  function paintOutput() {
+    const { text, truncated, times } = output;
+    const latest = counting() ? hostNow() - output.started : times?.at(-1) ?? 0;
+    const lines = text ? BoardUI.timedLines(text.split('\n'), times) : counting() ? '' : 'No output yet.';
+    BoardUI.setHTML(body, `${truncated ? '<p class="muted">The end of the output. The host keeps all of it in the board’s data/try.</p>' : ''}<pre class="build-log${times ? ' timed' : ''}" style="--at:${BoardUI.timesWidth(latest)}" aria-label="Build output">${lines}<span class="build-now" hidden><span class="build-at"></span><i></i><span class="build-words"></span></span></pre>`);
+    count();
+    toEnd();
+  }
 
   // The build's output (GET /api/try/log), read again while it builds and after a read that got no answer. One with no output yet answers 404.
   async function readLog() {
@@ -32,8 +62,9 @@ globalThis.BoardView.part((B) => {
     } catch {}
     if (n !== reading || !B.alive() || !showing()) return;
     if (answer) {
-      BoardUI.setHTML(body, `${answer.truncated ? '<p class="muted">The end of the output. The host keeps all of it in the board’s data/try.</p>' : ''}<pre class="build-log" aria-label="Build output">${answer.text ? esc(answer.text) : 'No output yet.'}</pre>`);
-      toEnd();
+      output = answer;
+      readAt = Date.now();
+      paintOutput();
     }
     if (drawn.phase === 'building' || !answer) stopReading = B.later(LOG_MS, readLog); // poll: build-log
   }
@@ -49,9 +80,10 @@ globalThis.BoardView.part((B) => {
     const build = shownOf(key);
     if (!build) { close(); return; }
     const fresh = !drawn || drawn.phase !== build.phase || drawn.since !== build.since;
-    // A build started again fills the sheet from its first line.
-    if (drawn && drawn.since !== build.since) following = true;
+    // A build started again fills the sheet from its first line, once its output is read.
+    if (drawn && drawn.since !== build.since) { following = true; output = null; BoardUI.setHTML(body, ''); }
     drawn = build;
+    count();
     sheet.querySelector('.reader-ref').textContent = [itemOf(key).ref, build.sha?.slice(0, 7)].filter(Boolean).join(' · ');
     sheet.querySelector('.reader-live').hidden = build.phase !== 'building';
     BoardUI.setHTML(sheet.querySelector('.build-foot'), buildFoot(build));
@@ -63,6 +95,7 @@ globalThis.BoardView.part((B) => {
     if (!shownOf(of)) return;
     key = of;
     drawn = null;
+    output = null;
     following = true;
     BoardUI.setHTML(body, '');
     BoardUI.cutClose(sheet);

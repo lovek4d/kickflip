@@ -34,7 +34,11 @@ function mount() {
   win.fetch = async (to, opts = {}) => {
     const p = new URL(String(to), location.href).pathname;
     if (opts.method === 'POST' && p.includes('/api/try')) { win.posts.push(p.replace('/shop', '')); return json({ status: 'started' }); }
-    if (p.endsWith('/api/try/log')) return json({ text: win.log, truncated: false });
+    if (p.endsWith('/api/try/log')) {
+      // Line i came i × 9 s into the build, which started 700 s ago and last printed 250 s ago.
+      const now = Date.now();
+      return json({ text: win.log, truncated: false, times: win.log ? win.log.replace(/\n$/, '').split('\n').map((_, i) => i * 9000) : [], started: now - 700_000, last: win.log ? now - 250_000 : null, now });
+    }
     return json(p.endsWith('/api/board') ? answer() : p.endsWith('/api/thread') ? [] : p.endsWith('/api/sync') ? { threads: {}, notes: {}, questions: {} } : {});
   };
   win.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
@@ -164,11 +168,41 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['we
       assert.ok(at.scrolls && at.end <= 1, `the output scrolls inside the sheet and shows its end, was ${at.end} from it`);
       assert.ok(at.sideways <= 0, `nothing scrolls sideways, was ${at.sideways}`);
       await shot('2-building');
+      // docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
+      const column = await ev(`(() => {
+        const log = document.querySelector('#buildSheet .build-log');
+        const marks = [...log.querySelectorAll('.build-at')];
+        const drawn = marks.map((el) => { const s = getComputedStyle(el, '::before'); return { at: s.content, left: parseFloat(s.left), right: parseFloat(s.left) + parseFloat(s.width), colour: s.color, figures: s.fontVariantNumeric }; });
+        const range = document.createRange();
+        range.selectNodeContents(log);
+        const edge = log.getBoundingClientRect();
+        const text = [...log.childNodes].filter((n) => n.nodeType === 3).flatMap((n) => { const r = document.createRange(); r.selectNodeContents(n); return [...r.getClientRects()].filter((c) => c.width > 0); });
+        const last = log.querySelector('.build-now');
+        return { count: marks.length, first: drawn[0].at, last: drawn.at(-1), words: getComputedStyle(last.querySelector('.build-words'), '::after').content,
+          clear: Math.min(...text.map((c) => c.left)) - edge.left - drawn[0].right, over: Math.max(...text.map((c) => c.right)) - edge.right, muted: getComputedStyle(last).color === drawn[0].colour, figures: drawn[0].figures };
+      })()`);
+      assert.deepEqual([column.count, column.first, column.words], [LOG.split('\n').length + 1, '"0:00"', '"no new output (4m)"']);
+      assert.match(column.last.at, /^"11:4\d"$/);
+      assert.ok(column.clear >= 4 && column.over <= 0, `every row of the output, a wrapped line's too, keeps clear of the times and inside the box: ${JSON.stringify(column)}`);
+      assert.deepEqual([column.muted, column.figures], [true, 'tabular-nums']);
       // This listener runs after the sheet's own, so the sheet has read the scroll once it resolves.
       await ev("new Promise((ok) => { const b = document.querySelector('#buildSheet .reader-body'); b.addEventListener('scroll', () => ok(1), { once: true }); b.scrollTop = 0; })");
       await show({ state: 'running', since: 's1' }, `${LOG}\nmore`);
       assert.ok(await seen("document.querySelector('#buildSheet .build-log').textContent.endsWith('more')"), 'the output is read again while it builds');
       assert.equal(await ev("document.querySelector('#buildSheet .reader-body').scrollTop"), 0, 'a reader who scrolled up stays there');
+      // A real copy of the whole output, its counting row included: the script's own words, blank lines and all.
+      const spaced = 'npm ci\n\n\nadded 412 packages\n';
+      await show({ state: 'running', since: 's1' }, spaced);
+      assert.ok(await seen("document.querySelector('#buildSheet .build-log').textContent.startsWith('npm ci')"));
+      const copied = await ev(`(() => { const log = document.querySelector('#buildSheet .build-log'); getSelection().selectAllChildren(log); const text = String(getSelection());
+        let sent = null; document.addEventListener('copy', () => { sent = String(getSelection()); }, { once: true }); document.execCommand('copy'); getSelection().removeAllRanges(); return [text, sent]; })()`);
+      assert.deepEqual(copied.map((text) => text?.replace(/\n$/, '')), [spaced.trimEnd(), spaced.trimEnd()]);
+      await shot('2-quiet');
+      await show({ state: 'running', since: 's1' }, '');
+      assert.ok(await seen(`getComputedStyle(document.querySelector('#buildSheet .build-words'), '::after').content === '"No output yet (11m)"'`));
+      await shot('2-none');
+      await show({ state: 'running', since: 's1' }, LOG);
+      assert.ok(await seen("document.querySelectorAll('#buildSheet .build-at').length > 50"));
 
       await show({ state: 'failed', since: 's1' });
       at = await reach((p) => p.button[1] === 'danger' && p.foot[0]?.text === 'Rebuild');

@@ -56,6 +56,10 @@ test('a script either home holds files no task; only the missing ones get theirs
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 test("each script's task carries its contract and what to do", () => {
   const [testTask, build] = onboardingCards(has(), 'App');
+  // docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
+  assert.match(build.notes, /a short line as each step starts .*at least one every 30 seconds in a long step, with a count/);
+  assert.match(build.notes, /turn off a tool's output buffering/);
+  assert.match(build.notes, /no such line as exactly `port <n>`/);
   assert.match(testTask.notes, /`<test> <base>`, with the run's worktree as its working folder/);
   assert.match(testTask.notes, /ask the owner for the command that runs the repo's tests/);
   assert.match(testTask.notes, /stub that exits 0/);

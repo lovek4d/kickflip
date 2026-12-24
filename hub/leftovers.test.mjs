@@ -178,6 +178,8 @@ test("the sweep trims each board server's log to its days by the hub's start hea
   const tryDir = site('orch', 'data', 'try');
   const made = (name) => { const file = path.join(tryDir, name); write(file, 'serve output\n'); age(file, 40); return file; };
   const closed = made('orch__T-1.log');
+  // Written before the log's last output, so only the log's own age counts.
+  const [closedTimes, recentTimes] = [made('orch__T-1.times'), made('orch__T-2.times')];
   const recent = made('orch__T-2.log');
   age(recent, 5);
   const upCard = made('orch__T-3.log');
@@ -186,7 +188,7 @@ test("the sweep trims each board server's log to its days by the hub's start hea
 
   const swept = await sweepLeftovers({ now: NOW });
   assert.equal(fs.readFileSync(serverLog, 'utf8'), `${header(29).slice(1)}site on http://127.0.0.1:1/\nmore output\n`);
-  assert.equal(fs.existsSync(closed), false);
+  assert.deepEqual([closed, closedTimes].map((file) => fs.existsSync(file)), [false, false]);
   assert.equal(swept.logs.includes('orch__T-1.log'), true);
-  for (const kept of [recent, upCard, upMain]) assert.equal(fs.existsSync(kept), true);
+  for (const kept of [recent, recentTimes,upCard, upMain]) assert.equal(fs.existsSync(kept), true);
 });

@@ -307,7 +307,7 @@
 //   POST /api/try                {key}: forwards a card build or main retry to the hub's loopback /_hub/build
 //   POST /api/try/kill           {key}: a card's Kill, forwarded to the hub's loopback /_hub/kill. A card's Build or Kill
 //                                the hub took writes the owner's line, "Build started" or "Build killed".
-//   GET  /api/try/log?key=<card> {text, truncated, size}: its latest build's output; 404 for none
+//   GET  /api/try/log?key=<card> build-output.mjs readOutput; 404 for none
 //   POST /api/try/main/pull      {}: Main's refresh icon, forwarded to the hub's loopback /_hub/pull → {commits, error?}
 //   GET  /api/run?key=<card>&run=<its start> {notes, activity, activityGone}: an agent run's notes log and its log's
 //                                latest steps (run-read.mjs readRun); 404 for no such card or run. The reader sheet shows
@@ -413,7 +413,8 @@ import { audit, boardAudit } from '../shared/audit.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { compareAToZ } from '../shared/a-to-z.mjs';
-import { buildLogFile, listBuildTargets, listKickflipTargets } from './build-script.mjs';
+import { readOutput } from './build-output.mjs';
+import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
 import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha, startScriptRunner } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
@@ -1282,7 +1283,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       }
       if (p === '/api/try/log' && req.method === 'GET') {
         const it = (await sharedBoard()).items.find((i) => i.key === url.searchParams.get('key'));
-        const tail = it && await readTail(buildLogFile(here, it.key));
+        const tail = it && await readOutput(here, it.key);
         return json(res, tail ? 200 : 404, tail || { error: 'No build output.' });
       }
       // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md

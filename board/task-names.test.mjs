@@ -230,8 +230,6 @@ const PLAIN = {
   'app.js': ["esc(d.title)"],
   'app-pane.js': ["esc(d.title || '')"],
   'app-reader.js': ["esc(answer.error || 'Could not load this log.')", 'esc(answer.text)', "esc(answer.error || 'Could not load this run.')"],
-  // A build's own output.
-  'app-try.js': ['esc(answer.text)'],
   'ui.js': ["esc(p.error || 'Upload failed')"],
   // A refused blocker.
   'ui-card-links.js': ['esc(answer.error)'],

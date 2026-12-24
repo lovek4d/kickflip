@@ -25,6 +25,11 @@ Contract (docs/adr/2026-11-01-1846-a-boards-build-script-serves-or-builds-each-c
 - Or exit 0 with no port for an app build, publishing the install with \`board.mjs item set --install --install-sha\`.
 - The file is a regular file, executable, writable by no one but its owner.
 
+Show progress: the owner watches the script's output as it runs, each line with its time into the build beside it, so the lines need no time of their own.
+- Print a short line as each step starts (getting packages, compiling, signing, exporting), and at least one every 30 seconds in a long step, with a count where there is one, such as \`Compiling 120 of 480\`.
+- Print them from the script itself, and turn off a tool's output buffering where it can be: many tools hold their output back when it isn't a terminal.
+- Print no such line as exactly \`port <n>\`, which the hub takes for the website's port. The board reads no meaning from any other line, and nothing checks for them.
+
 What this task does:
 - Look at the repo for what it builds: a website or server, an iOS or Android app, a CLI, a library with nothing to serve.
 - If it finds one type, write \`build\` for it.

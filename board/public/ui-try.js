@@ -50,6 +50,18 @@
     if (build.phase === 'building') return `Kill ${ref}’s build? It stops where it is.`;
     return `Kill ${ref}’s build? Its ${build.kind === 'app' ? 'install link stops working' : 'server stops'} until you tap Build.`;
   }
+  // [Every line of a build's output shows its time into the build](../../docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md)
+  // A time into a build: 0:03, 6:10, 1:02:03.
+  function buildClock(ms) {
+    const s = Math.floor(ms / 1000);
+    const two = (n) => String(n % 60).padStart(2, '0');
+    return s < 3600 ? `${Math.floor(s / 60)}:${two(s)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60))}:${two(s)}`;
+  }
+  // The lines of a build's output, each after a mark that sheets.css draws its time from, times being their ms into the
+  // build. The mark holds no text, so a copy of the output is the output alone. With no times, the lines alone.
+  const timedLines = (lines, times) => lines.map((line, i) => `${times?.[i] == null ? '' : `<span class="build-at" data-at="${buildClock(times[i])}"></span>`}${esc(line)}`).join('\n');
+  // How many characters wide the column of times is, for output whose latest time is ms.
+  const timesWidth = (ms) => Math.max(5, buildClock(ms).length);
   const BRANCH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 3-11 6"/></svg>';
   // Main's refresh icon on a board with an origin (docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md),
   // the header's refresh icon as a ghost button right of the timestamp: it spins while a pull runs or a tap waits on the
@@ -80,5 +92,5 @@
     return `<div class="tb-main" role="region" aria-label="Main’s version"><div class="tb-main-left"><div class="tb-main-name">${BRANCH}${plain(repoURL, `<span>${esc(main.slug)}</span>`)}</div>`
       + `<div class="tb-main-commit"><span class="tb-main-text"><strong>${esc(main.branch)}</strong>@${plain(`${repoURL}/commit/${shown.sha}`, `<code>${esc(shown.sha)}</code>`)} <span class="muted">${esc(lasted(shown.at))}</span></span>${mainPull(main.pull, pulling)}</div></div><div class="meta">${status}${visit}</div></div>`;
   }
-  Object.assign(globalThis.BoardUI, { buildOf, buildButton, buildFoot, killAsk, mainBar });
+  Object.assign(globalThis.BoardUI, { buildOf, buildButton, buildFoot, killAsk, buildClock, timedLines, timesWidth, mainBar });
 })();

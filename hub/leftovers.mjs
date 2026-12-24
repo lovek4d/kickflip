@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
 import { buildLogFile } from '../board/build-script.mjs';
+import { timesFileOf } from '../board/build-output.mjs';
 import { liveLogs } from '../board/runs.mjs';
 import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/files.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
@@ -114,7 +115,7 @@ async function expireDays(home, now, manifest) {
   return deleted;
 }
 
-// The try serve logs in each board's data/try, deleted once last written over their days ago, but for one whose serve is
+// The try serve logs in each board's data/try, each deleted with its times file (board/build-output.mjs) once last written over their days ago, but for one whose serve is
 // up: its entry in data/try.json (hub/try.mjs) is running or ready. → their names
 async function expireTryLogs(now, manifest) {
   const expired = [];
@@ -128,7 +129,7 @@ async function expireTryLogs(now, manifest) {
     for (const name of (await list(dir)).filter((n) => n.endsWith('.log') && !up.has(n))) {
       const file = path.join(dir, name);
       if (now - (await fs.stat(file)).mtimeMs <= RETENTION['try-serve'] * DAY) continue;
-      await fs.rm(file, { force: true });
+      await Promise.all([file, timesFileOf(file)].map((gone) => fs.rm(gone, { force: true })));
       expired.push(name);
     }
   }

@@ -3,7 +3,7 @@
 // app-core.js and app-threads.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, timedLines, timesWidth, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits } = BoardUI;
 
   const mainSheet = $('#mainLogSheet');
   const mainRetry = $('#mainLogRetry');
@@ -11,7 +11,7 @@ BoardView.part((B) => {
   let postingMain = false;
   let followMainAfter = null;
   let mainState = null;
-  // The log lines the sheet shows, as JSON, so a board that brings the same lines leaves the sheet's scroll alone.
+  // The log lines the sheet shows and their times, as JSON, so a board that brings the same lines leaves the sheet's scroll alone.
   let shownLog = null;
   function mainReason(text = '') {
     $('#mainLogReason').textContent = text;
@@ -22,18 +22,20 @@ BoardView.part((B) => {
   }
   // A failing main's log lines ride the board (main.log; docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md), so the
   // sheet draws them from each board that carries them; while main rebuilds it keeps the last ones.
-  function paintMainLog(lines) {
-    if (JSON.stringify(lines) === shownLog) return;
-    shownLog = JSON.stringify(lines);
+  function paintMainLog(lines, times) {
+    if (JSON.stringify([lines, times]) === shownLog) return;
+    shownLog = JSON.stringify([lines, times]);
     const pre = $('#mainLogLines');
-    pre.innerHTML = lines.length ? lines.map((line) => esc(line)).join('\n') : 'No log was written.';
+    pre.classList.toggle('timed', Boolean(times));
+    pre.style.setProperty('--at', timesWidth(times?.at(-1) ?? 0));
+    pre.innerHTML = lines.length ? timedLines(lines, times) : 'No log was written.';
     pre.scrollTop = pre.scrollHeight;
   }
   function renderMainLog(main, load = null) {
     if (!mainSheet.open || mainSheet.classList.contains('closing') || !main) return;
     $('#mainLogTitle').textContent = 'Main’s build failed';
     $('#mainLogSource').innerHTML = `<code>${esc(main.script)}</code> stopped at main@<code>${esc(main.sha)}</code> · last lines of <code>data/try/main.log</code>`;
-    if (main.log) paintMainLog(main.log);
+    if (main.log) paintMainLog(main.log, main.logTimes);
     // Only a load begun after the POST resolved can settle this retry.
     const fresh = !postingMain && load !== null && (followMainAfter === null || load >= followMainAfter);
     if (fresh) {

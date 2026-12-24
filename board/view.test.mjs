@@ -5484,7 +5484,7 @@ async function buildBoardOn(kind, change = {}) {
   const answer = { of: { status: 'started' }, log: 'npm ci\n' };
   b.page.win.fetch = async (url, opts = {}) => {
     if (/\/api\/try(\/kill)?$/.test(url)) { posts.push([url.replace('https://mac.ts.net/board-a', ''), JSON.parse(opts.body)]); return { ok: !answer.of.error, json: async () => answer.of }; }
-    if (url.includes('/api/try/log')) { posts.push([url.replace('https://mac.ts.net/board-a', '')]); return { ok: true, status: 200, json: async () => ({ text: answer.log, truncated: false }) }; }
+    if (url.includes('/api/try/log')) { posts.push([url.replace('https://mac.ts.net/board-a', '')]); return { ok: true, status: 200, json: async () => ({ text: answer.log, truncated: false, ...answer.timed }) }; }
     return original(url, opts);
   };
   await b.settle();
@@ -5508,6 +5508,53 @@ test('Build starts at once with no question, a refusal toasts it, and the limit 
     assert.doesNotMatch(b.root.querySelector('[data-thread="w/R1"]')?.textContent || '', /Build started/, 'a build that never started leaves no line');
     b.view.unmount();
   }
+});
+
+// docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
+test('each line of the output has its time into the build, and the last row counts on by the host’s clock until the build ends', async () => {
+  // The host's clock is a day behind the device's.
+  const HOST = NOW - 86_400_000;
+  const b = await buildBoardOn('app', { state: 'running', since: 's1' });
+  const times = () => [...b.sheet.querySelectorAll('.build-at')].slice(0, -1).map((el) => el.dataset.at);
+  const row = () => { const el = b.sheet.querySelector('.build-now'); return el.hidden ? null : [el.querySelector('.build-at').dataset.at, el.querySelector('.build-words').dataset.words]; };
+  const text = () => b.sheet.querySelector('.build-log').textContent;
+  // The next answer: the build started ago seconds ago on the host, and last printed quiet seconds ago.
+  const answers = (log, at, ago, quiet) => { b.answer.log = log; b.answer.timed = { times: at, started: HOST - ago * 1000, last: quiet === null ? null : HOST - quiet * 1000, now: HOST }; };
+  const read = async () => { b.page.runTimers(2000); await b.settle(); };
+
+  answers('', [], 20, null);
+  await b.tap(b.root, '[data-build-open]');
+  assert.deepEqual([times(), row(), text()], [[], ['0:20', 'No output yet'], '']);
+  answers('', [], 135, null);
+  await read();
+  assert.deepEqual(row(), ['2:15', 'No output yet (2m)']);
+  answers('npm ci\n\n<b>done</b>\n', [3000, 370_000, 3_723_000], 3780, 57);
+  await read();
+  assert.deepEqual([times(), row(), text()], [['0:03', '6:10', '1:02:03'], ['1:03:00', 'building…'], 'npm ci\n\n<b>done</b>\n']);
+  answers('npm ci\n\n<b>done</b>\n', [3000, 370_000, 3_723_000], 614, 244);
+  await read();
+  assert.deepEqual(row(), ['10:14', 'no new output (4m)']);
+  b.page.advance(1000);
+  b.page.runTimers(1000);
+  assert.deepEqual(row(), ['10:15', 'no new output (4m)'], 'it counts on between the reads');
+
+  // The build ends: the row goes at once, and the times stay.
+  await b.shows({ state: 'failed', failedAt: 'f1' });
+  assert.deepEqual([times(), row()], [['0:03', '6:10', '1:02:03'], null]);
+
+  // A rebuild waits its turn, then starts both again.
+  answers('', [], 90, null);
+  await b.shows({ state: 'running', since: 's2', waits: 'next, after T-9’s tests' });
+  assert.deepEqual([times(), row(), text()], [[], null, 'No output yet.']);
+  answers('go\n', [1000], 2, 1);
+  await b.shows({ state: 'running', since: 's3', waits: undefined });
+  assert.deepEqual([times(), row()], [['0:01'], ['0:02', 'building…']]);
+
+  // Output from before the times were kept has none, and no counting row.
+  b.answer.timed = {};
+  await read();
+  assert.deepEqual([times(), row(), text()], [[], null, 'go\n']);
+  b.view.unmount();
 });
 
 test('the build sheet follows its build from its output to Visit or Install, and only Kill asks', async () => {
@@ -5585,7 +5632,7 @@ test('main paints above the lanes, and main failures open a log and retry sheet'
 
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a failing main's log lines ride the board, so the sheet
   // paints them at once and asks for nothing.
-  const failed = { ...data, main: { ...data.main, state: 'failed', log: ['<script>bad & worse</script>', 'stopped'] } };
+  const failed = { ...data, main: { ...data.main, state: 'failed', log: ['<script>bad & worse</script>', 'stopped'], logTimes: [4000, 61_000] } };
   await b.change({ board: failed });
   const original = b.page.win.fetch;
   const posts = [];
@@ -5614,6 +5661,7 @@ test('main paints above the lanes, and main failures open a log and retry sheet'
   const retry = b.root.querySelector('#mainLogRetry');
   assert.equal(sheet.open, true);
   assert.match(b.root.querySelector('#mainLogLines').innerHTML, /&lt;script&gt;bad &amp; worse&lt;\/script&gt;/, 'drawn in the same tick as the tap');
+  assert.deepEqual([...b.root.querySelectorAll('#mainLogLines .build-at')].map((el) => el.dataset.at), ['0:04', '1:01'], 'each line with its time into the build');
   await b.settle();
   assert.equal(b.root.querySelector('#mainLogTitle').textContent, 'Main’s build failed');
   assert.match(b.root.querySelector('#mainLogSource').textContent, /^\.kickflip\/build-web stopped at main@abcdef1/);

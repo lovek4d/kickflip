@@ -34,6 +34,7 @@ import { runLoggedOut } from '../hub/login-error.mjs';
 import { ADAPTERS, adapterOf, logsDir } from '../shared/run-log.mjs';
 import { threadCache } from './thread-cache.mjs';
 import { ownLog } from './run-read.mjs';
+import { readOutput } from './build-output.mjs';
 
 const dataOf = (site) => path.join(site, 'data');
 const repliesOf = (site) => path.join(dataOf(site), 'replies');
@@ -56,23 +57,13 @@ export async function outsideData(site) {
     hostHold, landHeld: { ...heldWords(false), bumped: heldWords(true) } };
 }
 
-// The last 40 lines of a hub run's log, data/try/<name>.log, from at most its last 64 KiB; [] with no log.
-async function tryLogTail(site, name) {
-  let file;
-  try {
-    file = await fs.open(path.join(site, 'data', 'try', `${name}.log`), 'r');
-    const { size } = await file.stat();
-    const start = Math.max(0, size - 64 * 1024);
-    const buffer = Buffer.alloc(size - start);
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
-    const lines = buffer.subarray(0, bytesRead).toString('utf8').split(/\r?\n/);
-    if (start) lines.shift();
-    if (lines.at(-1) === '') lines.pop();
-    return lines.slice(-40);
-  } catch (e) {
-    if (e.code === 'ENOENT') return [];
-    throw e;
-  } finally { await file?.close(); }
+// The last 40 lines of main's build, from at most its last 64 KiB, and each one's ms into the build (build-output.mjs
+// readOutput), null for output from before those were kept.
+async function mainOutput(site) {
+  const output = await readOutput(site, 'main', 64 * 1024);
+  const lines = output ? output.text.split(/\r?\n/) : [];
+  if (lines.at(-1) === '') lines.pop();
+  return { mainLog: lines.slice(-40), mainLogTimes: output?.times?.slice(-40) ?? null };
 }
 
 // Hidden events leave every list a page reads (docs/adr/2026-10-29-1639-dismissals-hide-on-the-server.md).
@@ -300,7 +291,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const tries = triesUnread ? { unread: true } : read;
   return {
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
-    mainLog: tries?.main?.state === 'failed' ? await tryLogTail(here, 'main') : null,
+    ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
     ...items, moved, alive, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),

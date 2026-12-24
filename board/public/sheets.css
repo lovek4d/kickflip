@@ -250,6 +250,15 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 /* The build sheet (app-try.js): the build's output scrolls between the head and its pair of buttons. */
 #buildSheet .reader-body { padding: 10px 12px; }
 .build-log { margin: 0; padding: 8px 10px; min-height: calc(100% - 16px); border-radius: 8px; background: var(--chip); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* A build's output with the time into the build at the left of each line, here and in Main's failure sheet: a column --at
+   characters wide, set wider past an hour (ui-try.js timesWidth), that a wrapped line keeps clear of. The times and the last row's words are drawn from attributes, so
+   they are no part of a copy. */
+.timed { --at: 5; position: relative; padding-left: calc(18px + var(--at) * 1ch); }
+.build-at::before { content: attr(data-at); position: absolute; left: 10px; width: calc(var(--at) * 1ch); text-align: right; white-space: pre; color: var(--muted); font-size: 10.5px; line-height: 17.25px; font-variant-numeric: tabular-nums; }
+.build-now { display: block; color: var(--muted); user-select: none; -webkit-user-select: none; }
+.build-now[hidden] { display: none; }
+.build-now i { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--muted); animation: reader-pulse 1.4s ease-in-out infinite; }
+.build-words::after { content: attr(data-words); }
 .build-foot { flex: none; padding: 0 12px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .build-note { margin: 10px 0 0; }
 /* A stale build's three buttons, the last as wide as its longer words. */

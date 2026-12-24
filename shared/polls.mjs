@@ -53,6 +53,7 @@ export const POLLS = Object.freeze([
   { id: 'run-log', where: 'board/public/app-reader.js' },
   { id: 'run', where: 'board/public/app-reader.js' },
   { id: 'build-log', where: 'board/public/app-try.js' },
+  { id: 'build-now', where: 'board/public/app-try.js' },
   { id: 'log-page', where: 'board/public/log.html' },
   { id: 'page-tick', where: 'board/public/app.js' },
   { id: 'down-check', where: 'board/public/app.js' },

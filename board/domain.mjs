@@ -1363,9 +1363,9 @@ export function buildBoard(snapshot) {
     // The script main's run used: its board's build target, the repo's .kickflip/ one, or the board's scripts/ one in
     // kickflip for a run that keeps when that script was saved (hub/try.mjs savedOf).
     script: run.saved ? `scripts/${buildNameOf(run.target)} in kickflip` : buildScriptOf(run.target),
-    // While its build is failing, the last lines of data/try/main.log, which Main's failure sheet shows
+    // A failing build's last lines and times, for Main's sheet
     // (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
-    log: run.state === 'failed' ? snapshot.mainLog || [] : null } : null;
+    log: run.state === 'failed' ? snapshot.mainLog || [] : null, logTimes: snapshot.mainLogTimes || null } : null;
 
   const merges = [];
   const unfiled = [];
