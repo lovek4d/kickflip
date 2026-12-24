@@ -105,7 +105,9 @@ async function withViewer({ phone, takes, dark = false, more = {}, draft = null,
       if (${inViewer(expression)}) ok(true); else if (!frames--) ok(false); else requestAnimationFrame(look); } catch (e) { no(e); } }; look(); })`), what);
     const loaded = () => new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
     const size = (w, h) => tab.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: phone });
-    const settle = () => ev('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    // Returns once what the page last changed is drawn. Chrome sends a press or a move to the page or to the design's frame
+    // by the last picture it drew, and only a screenshot waits for that picture: a page's animation frame runs before it.
+    const settle = () => tab.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 1 });
     await size(width, height);
     if (phone) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
@@ -120,7 +122,9 @@ async function withViewer({ phone, takes, dark = false, more = {}, draft = null,
     // One finger or the mouse, down at from, through each of the points, and up. Touches carry their own times, so a busy
     // host can't space them unevenly.
     const stroke = async (from, ...points) => {
-      const steps = points.flatMap((p, i) => { const last = points[i - 1] || from; return Array.from({ length: 8 }, (_, n) => ({ x: last.x + ((p.x - last.x) * (n + 1)) / 8, y: last.y + ((p.y - last.y) * (n + 1)) / 8 })); });
+      await follow(from, points.flatMap((p, i) => { const last = points[i - 1] || from; return Array.from({ length: 8 }, (_, n) => ({ x: last.x + ((p.x - last.x) * (n + 1)) / 8, y: last.y + ((p.y - last.y) * (n + 1)) / 8 })); }));
+    };
+    const follow = async (from, steps) => {
       const end = steps.at(-1) || from;
       if (phone) {
         const touch = (type, touchPoints) => tab.cdp('Input.dispatchTouchEvent', { type, timestamp: clock += 0.02, touchPoints });
@@ -130,12 +134,17 @@ async function withViewer({ phone, takes, dark = false, more = {}, draft = null,
         await touch('touchEnd', []);
       } else {
         const mouse = (type, p) => tab.cdp('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+        // A mouse is over what it presses before it presses it.
+        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...from });
+        await settle();
         await mouse('mousePressed', from);
         for (const p of steps) await mouse('mouseMoved', p);
         await mouse('mouseReleased', end);
       }
     };
     const press = async (...points) => { await stroke(points[0], ...points.slice(1)); await settle(); };
+    // A drag so fast that its first move is already at the end.
+    const flick = async (from, to) => { await follow(from, [to]); await settle(); };
     const middle = async (selector) => { const b = await at(`box(${JSON.stringify(selector)})`); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
     const tap = async (selector) => press(await middle(selector));
     const key = async (name, code) => {
@@ -150,7 +159,7 @@ async function withViewer({ phone, takes, dark = false, more = {}, draft = null,
       const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(shots, `${width}-${dark ? 'dark' : 'light'}-${name}.png`), Buffer.from(data, 'base64'));
     };
-    await fn({ board, ev, at, tap, press, middle, key, type, shot, size, settle, phone, width, height,
+    await fn({ board, ev, at, tap, press, flick, middle, key, type, shot, size, settle, phone, width, height,
       take: () => at('new URL(view.location.href).searchParams.get("variant")'),
       on: (act) => at(`$('[data-ps="${act}"]').classList.contains('ps-on')`),
       noteOpen: () => at(`!$('.ps-note').hidden`),
@@ -247,6 +256,21 @@ for (const phone of [true, false]) {
     });
   });
 }
+
+test('on a desktop a drag whose first move is already past the pill, over the design, still moves it, and the design has the mouse after', { skip: !chromeInstalled }, async () => {
+  await withViewer({ phone: false, takes: 'ABC' }, async (v) => {
+    for (const [part, by] of /** @type {[string, number][]} */ ([['.ps-name', -400], [LIKE, 300]])) {
+      const from = await v.middle(part);
+      const was = await v.at(`box('.ps-pill')`);
+      await v.flick(from, { x: from.x, y: from.y + by });
+      assert.equal((await v.at(`box('.ps-pill')`)).y, was.y + by, `from ${part}`);
+      assert.equal(await v.on('like'), false, 'a drag taps nothing');
+    }
+    await v.tap(NOTE);
+    await v.press({ x: 200, y: 300 });
+    await v.seen(`$('.ps-note').hidden`, 'a click on the design reached it, which closes the note');
+  });
+});
 
 for (const [takes, phone] of /** @type {[string, boolean][]} */ ([['A', true], ['AB', true], ['ABCDE', true], ['A', false], ['ABCDE', false]])) {
   test(`${takes.length} version(s) at ${phone ? 390 : 1280}px, light and dark: whole on the screen, nothing cut, each target 44px or more`, { skip: !chromeInstalled }, async () => {

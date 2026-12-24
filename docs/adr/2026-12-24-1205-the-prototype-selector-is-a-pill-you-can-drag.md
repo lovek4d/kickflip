@@ -19,6 +19,7 @@ The selector was a solid dark strip across the bottom in both themes. It showed 
 
 - The pill can cover a design's own bottom buttons, since a real design can't be padded to clear it: the owner drags it away.
 - The design is a frame, so its taps reach the viewer only as focus leaving it. That is how a tap on the design closes the note.
+- The frame also takes a mouse move that leaves the pill, even one the page captured with `setPointerCapture`: Chrome starts the capture only at the next move the page itself gets, so a drag whose first move was already past the pill was lost. While the mouse is on the pill or holds it, the pill's own full-page layer covers the design (lovek4d/kickflip#2008). A touch needs none of this: its moves stay with what it started on.
 - A page framed in the reader sheet reads the keyboard from the outermost page's visual viewport, the only one that knows of it.
 
 Considered: a filmstrip of small live pictures, a selector of dots that fades, and solid, compact and thumbnail pills. The owner chose the glass pill, without a ⋯ menu, words beside the heart or a Send on the pill.

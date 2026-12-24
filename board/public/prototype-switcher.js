@@ -149,6 +149,10 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
   /* Nearly opaque, so the pill keeps its own theme over any design. */
   background:color-mix(in srgb, var(--panel) 93%, transparent); -webkit-backdrop-filter:blur(22px) saturate(1.8); backdrop-filter:blur(22px) saturate(1.8);
   border:1px solid color-mix(in srgb, var(--text) 18%, transparent); box-shadow:0 12px 36px rgba(0,0,0,.34), 0 0 0 1px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.14); }
+/* The design is a frame, which takes a mouse move that leaves the pill whatever setPointerCapture asked for. While the
+   mouse is on the pill or holds it, the layer covers the design, so a drag's moves all come here. A touch stays with what
+   it started on, and its hover outlives it, so it covers nothing. */
+@media (hover: hover) and (pointer: fine) { .ps-switch:has(.ps-pill:hover, .ps-pill:active) { pointer-events:auto; } }
 .ps-pill:empty { display:none; }
 .ps-pill.ps-moving, .ps-pill.ps-moving button { cursor:grabbing; }
 /* In the page's top half the name goes last, so the letters stay put when a long one wraps. */
@@ -209,8 +213,8 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       if (e.button !== 0 || !e.isPrimary) return;
       dragged = false;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, slop: e.pointerType === 'mouse' ? 4 : 9, moving: false };
-      // The design is a frame, which would take the moves that leave the pill. Held by the button pressed, a plain tap's
-      // click is still that button's.
+      // The moves that leave the pill, over its layer (.ps-switch in CSS), stay the pill's. Held by the button pressed, a
+      // plain tap's click is still that button's.
       (e.target.closest('button') || pill).setPointerCapture(e.pointerId);
     });
     pill.addEventListener('pointermove', (e) => {
