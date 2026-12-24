@@ -3,20 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { boardStatus, pageStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, sidebarPause, listenSince } from './home.mjs';
 
-test('a failed needs read keeps the last good answer, still counted, and marks it stale only once it is 15 seconds old', () => {
+test('a failed needs read keeps the last good answer, still counted, and marks it stale once two looks in a row missed', () => {
   const good = { working: 1, count: 2, lanes: { review: 1, progress: 0, todo: 0 }, building: false };
-  const first = holdNeeds(null, good, 1000, 1000);
+  const first = holdNeeds(undefined, good, true);
   assert.equal(first.needs, good);
-  const soon = holdNeeds(first.good, null, 0, 1000 + 14_999);
-  assert.equal(soon.needs.count, 2);
-  assert.equal(soon.needs.stale, undefined);
-  const old = holdNeeds(first.good, null, 0, 1000 + 15_000);
-  assert.equal(old.needs.count, 2);
-  assert.equal(old.needs.stale, true);
-  assert.equal(old.good, first.good);
-  const back = holdNeeds(old.good, good, 99_000, 99_000);
-  assert.equal(back.needs.stale, undefined);
-  assert.equal(holdNeeds(null, null, 0, 5).needs, null);
+  const once = holdNeeds(first, null, true);
+  assert.equal(once.needs, good);
+  assert.equal(holdNeeds(once, null, false).needs, good, 'a read that is no look counts nothing');
+  const twice = holdNeeds(once, null, true);
+  assert.deepEqual(twice.needs, { ...good, stale: true });
+  assert.equal(twice.good, good);
+  assert.equal(holdNeeds(twice, good, false).needs, good);
+  assert.equal(holdNeeds(undefined, null, true).needs, null);
 });
 
 test("a row's status line is data: its status, whether it is stale, and its chips", () => {

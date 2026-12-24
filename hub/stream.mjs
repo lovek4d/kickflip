@@ -13,9 +13,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// targets() → [{route, port}], the boards to hold; sidebar({fresh}) → the sidebar data, fresh naming the routes whose
-// waiting counts to refetch; watched() → [{route, dir}], the boards whose data/watcher.json to watch; watch is fs.watch, which a test replaces.
-// → {handle(req, res), close(), changed(route), refresh(), afterSave(req, res, p), reconcile()}; the hub's 15 s clock runs refresh() and reconcile()
+// targets() → [{route, port}], the boards to hold; sidebar({fresh, look}) → the sidebar data, fresh naming the routes whose
+// waiting counts to refetch and look marking the 15-second look, which asks every board; watched() → [{route, dir}], the boards whose data/watcher.json to watch; watch is fs.watch, which a test replaces.
+// → {handle(req, res), close(), refresh(), look(), afterSave(req, res, p), reconcile()}; the hub's 15 s clock runs look() and reconcile()
 // (shared/polls.mjs), and the stream's own timer is the ping
 export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_000, settleMs = 300, watch = fs.watch, log = () => {} }) {
   const clients = new Set(); // open responses
@@ -32,9 +32,9 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
   const sidebarTo = (res, json) => res.write(`event: sidebar\ndata: ${json}\n\n`);
   const event = (type, data) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 
-  async function refreshSidebar(fresh = []) {
+  async function refreshSidebar(fresh = [], look = false) {
     let data;
-    try { data = await sidebar({ fresh: new Set(fresh) }); } catch (e) { log(`sidebar for the stream failed: ${e.message}`); return; }
+    try { data = await sidebar({ fresh: new Set(fresh), look }); } catch (e) { log(`sidebar for the stream failed: ${e.message}`); return; }
     const json = JSON.stringify(data);
     if (json === lastSidebar) return;
     lastSidebar = json;
@@ -163,13 +163,15 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
     stopHolding();
   }
 
-  const refresh = () => { if (clients.size) { write(event('hub', {})); refreshSidebar(); } };
+  // → a promise of the sidebar having been read and sent, or undefined with no page open.
+  const refresh = (look = false) => { if (clients.size) { write(event('hub', {})); return refreshSidebar([], look); } };
 
-  // refresh() sends the hub signal, and the sidebar when it differs; reconcile() reconnects a board stream that dropped and watches each board's watcher file.
+  // refresh() sends the hub signal, and the sidebar when it differs; look() does the same as the 15-second look; reconcile() reconnects a board stream that dropped and watches each board's watcher file.
   return {
     handle, close,
     reconcile: () => { if (clients.size) { reconcile(); watchWatchers(); } },
-    refresh,
+    refresh: () => refresh(),
+    look: () => refresh(true),
     // Runs refresh() once res has answered a write to one of the hub's settings.
     afterSave(req, res, p) {
       if (req.method === 'POST' && /^\/_hub\/(settings|push|claude-login)\//.test(p)) res.once('finish', () => { if (res.statusCode < 400) refresh(); });

@@ -665,7 +665,7 @@ test("a board whose repo fetch fails gets a Repo fetch link that settles, reads 
     assert.deepEqual([settling.ok, settling.state, settling.detail], [false, 'settling', detail]);
     write(faultsFile, { ...read(faultsFile), shop: { ...read(faultsFile).shop, 'repo-fetch': ago(200) } });
     assert.equal((await repoFetch()).state, 'broken');
-    // Health builds a board's links again once its copy is NEEDS_TTL (20 s) old.
+    // Health builds a board's links again once its copy is LINKS_TTL (20 s) old.
     clock.ahead += 20_000;
     const health = await hubRow();
     assert.notEqual(health.word, 'healthy');

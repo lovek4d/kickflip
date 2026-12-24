@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { freePorts } from '../shared/test-helpers.mjs';
 
-test("a board whose server goes down keeps its row's last word, stale after 15 seconds, and shows as a red line until it answers again", async (t) => {
+test("a board whose server goes down keeps its row's last word, stale after two missed looks, and shows as a red line until it answers again", async (t) => {
   const signals = await serverSignals(t);
   const pkg = path.join(home, 'pkg');
   const buildingSince = '2026-12-21T11:55:00.000Z';
@@ -27,6 +27,12 @@ http.createServer((req, res) => res.end(JSON.stringify({ items: [], building: tr
   };
   const working = { shape: 'pulse', colour: 'orange', word: 'working', since: buildingSince };
 
+  // The 15-second look runs only while a page holds the stream.
+  const page = new AbortController();
+  t.after(() => page.abort());
+  // Read to the end, since fetch drops the connection of a response nobody reads.
+  (await fetch(`${hub.base}/_hub/stream`, { signal: page.signal })).body?.pipeTo(new WritableStream()).catch(() => {});
+
   await hub.reconcile();
   const pid = await signals.up();
   await hub.reconcile();
@@ -38,6 +44,10 @@ http.createServer((req, res) => res.end(JSON.stringify({ items: [], building: tr
   const line = [{ kind: 'down', route: 'shop', title: 'Shop', since: wentDown, words: { head: 'Shop is down', says: 'its server isn’t running', tap: { label: 'Open Shop', href: '/shop/' } } }];
   assert.deepEqual(await read(), ['down', { status: working, stale: false, chips: null }, line]);
   clock.ms += 15_000;
+  await hub.look();
+  assert.deepEqual(await read(), ['down', { status: working, stale: false, chips: null }, line]);
+  clock.ms += 15_000;
+  await hub.look();
   assert.deepEqual(await read(), ['down', { status: working, stale: true, chips: null }, line]);
 
   clock.ms += 45_000;

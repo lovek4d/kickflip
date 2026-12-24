@@ -86,13 +86,13 @@ export function statusLine(status, needs) {
   return { status, stale: needs?.stale === true, chips };
 }
 
-const NEEDS_STALE_MS = 15_000;
-// A board's needs read against its last good answer: a failed read (null) keeps the last good one, marked stale from
-// NEEDS_STALE_MS after that good read. → {good: {at, needs} or null, needs: what the row shows}
-export function holdNeeds(good, read, readAt, now) {
-  if (read) return { good: { at: readAt, needs: read }, needs: read };
-  if (!good) return { good: null, needs: null };
-  return { good, needs: now - good.at >= NEEDS_STALE_MS ? { ...good.needs, stale: true } : good.needs };
+// A board's needs read against what was held: a good answer replaces the last and clears its misses; a failed one (null)
+// keeps the last good answer, and counts a miss when the 15-second look read it. Two misses mark it stale.
+// → {good, misses, needs: what the row shows}
+export function holdNeeds(held, read, look) {
+  const good = read || held?.good || null;
+  const misses = read ? 0 : (held?.misses || 0) + (look ? 1 : 0);
+  return { good, misses, needs: good && misses >= 2 ? { ...good, stale: true } : good };
 }
 
 // The sidebar's site rows, from hub.mjs status() rows, each site's readNeeds answer (a Map by route), the set of

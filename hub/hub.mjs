@@ -251,7 +251,8 @@ import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sen
 import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
-import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, listenSince, sidebarPause } from './home.mjs';
+import { sidebarSites, startRoute, hubHealth, listenSince, sidebarPause } from './home.mjs';
+import { needsCopies } from './needs-copy.mjs';
 import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mjs';
 import { startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld } from './auto-restarts.mjs';
@@ -1050,36 +1051,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // ---------- pages ----------
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // route -> {at, needs}: the last good answer, shown while reads fail (home.mjs holdNeeds).
-  const goodNeeds = new Map();
-  // route -> {at, needs}: needs is a promise of home.mjs readNeeds' answer from the site's GET /_claude/needs,
-  // or of null when the site doesn't serve it, errs or takes over NEEDS_TIMEOUT.
-  const needsCache = new Map();
-  const NEEDS_TTL = 20_000;
-  const NEEDS_TIMEOUT = 1500;
-  async function fetchNeeds(port) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/_claude/needs`, { signal: AbortSignal.timeout(NEEDS_TIMEOUT) });
-      if (!r.ok) return null;
-      return readNeeds(await r.json());
-    } catch { return null; }
-  }
-  // fresh: true refetches every site's answer, a Set of routes only those. A site with no owning session is never asked;
-  // one not up is a failed read.
-  async function waitingCounts(rows, { fresh = false } = {}) {
-    const owned = rows.filter((r) => r.owner && r.port);
-    for (const r of owned) {
-      const c = needsCache.get(r.route);
-      const up = r.state === 'up';
-      if (!up || fresh === true || fresh?.has?.(r.route) || !c || clock() - c.at >= NEEDS_TTL) needsCache.set(r.route, { at: clock(), needs: up && fetchNeeds(r.port) });
-    }
-    const reads = await Promise.all(owned.map((r) => needsCache.get(r.route).needs));
-    return new Map(owned.map((r, i) => {
-      const held = holdNeeds(goodNeeds.get(r.route) ?? null, reads[i], needsCache.get(r.route).at, clock());
-      if (held.good) goodNeeds.set(r.route, held.good); else goodNeeds.delete(r.route);
-      return [r.route, held.needs];
-    }));
-  }
+  const waitingCounts = needsCopies({ clock });
   // A site whose answer is unknown adds nothing.
   const badgeTotal = (waiting) => [...waiting.values()].reduce((n, w) => n + (w?.count || 0), 0);
 
@@ -1087,9 +1059,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // When the owner asked to resume each course's session that isn't running yet, by route.
   const courseResumes = new Map();
   // Each board's listenState (boards.mjs), read on every call since a session's watcher starts and exits underneath, and
-  // its linksOf, cached as long as the sites' needs or until its listen state, which the events link follows, changes.
+  // its linksOf, cached for LINKS_TTL or until its listen state, which the events link follows, changes.
   // → {links, listens, heardSince}, each route's linksOf, listenState and home.mjs listenSince
   const linksCache = new Map(); // route → {at, listen, links}
+  const LINKS_TTL = 20_000;
   function boardLinks(boards) {
     const links = new Map();
     const listens = new Map();
@@ -1103,7 +1076,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         listens.set(b.route, listen);
         heardSince.set(b.route, listenSince(listen, { wake: routeRecord(ctx.wakes, b.route), loggedOut }));
         let c = linksCache.get(b.route);
-        if (!c || c.listen !== listen || clock() - c.at >= NEEDS_TTL) {
+        if (!c || c.listen !== listen || clock() - c.at >= LINKS_TTL) {
           c = { at: clock(), listen, links: linksOf(b, { listen }) };
           linksCache.set(b.route, c);
         }
@@ -1114,10 +1087,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
 
   // What /_hub/sidebar.json serves, with the hub's code hashes and the status rows behind it for the hub's page.
-  async function sidebarState({ fresh = false } = {}) {
+  async function sidebarState({ fresh = false, look = false } = {}) {
     const now = new Date();
     const rows = status();
-    const waiting = await waitingCounts(rows, { fresh });
+    const waiting = await waitingCounts(rows, { fresh, look });
     const manifest = loadManifest();
     const boards = listBoards(manifest);
     const { links, listens, heardSince, running } = boardLinks(boards);
@@ -1220,7 +1193,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const stream = hubStream({
     targets: () => Object.entries(loadManifest().sites).filter(([, s]) => isBoardSite(s) && s.port).map(([route, s]) => ({ route, port: s.port })),
     watched: () => listBoards(loadManifest()).map(({ route, dir }) => ({ route, dir })),
-    sidebar: async ({ fresh }) => (await sidebarState({ fresh })).data,
+    sidebar: async (read) => (await sidebarState(read)).data,
     log,
   });
 
@@ -1929,7 +1902,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   let reminding = null;
   const jobs = {
     reconcile: () => { reconcileLogged(); stream.reconcile(); }, // poll: reconcile
-    'sidebar-refresh': () => stream.refresh(), // poll: sidebar-refresh
+    'sidebar-refresh': () => stream.look(), // poll: sidebar-refresh
     tick, // poll: tick
     'hung-check': () => checkHung().catch((e) => log('hung check failed:', e.message)), // poll: hung-check
     'self-restart': () => (codeRestarts ? track(selfRestart.check()).catch((e) => log('self-restart check failed:', e.message)) : null), // poll: self-restart
@@ -1947,7 +1920,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       timers.push(setInterval(() => { n++; for (const p of dueOn(clock, n)) jobs[p.id](); }, ms)); // poll: none, each job names its own
     }
   }
-  return { port: PORT, reconcile, hung: checkHung, tick, poll: runPoll, sweep: runSweep, settled, close, shutdown };
+  return { port: PORT, reconcile, hung: checkHung, look: stream.look, tick, poll: runPoll, sweep: runSweep, settled, close, shutdown };
 }
 
 // node hub/hub.mjs: the hub on KICKFLIP_HUB_PORT, else 4500, until SIGTERM or SIGINT.

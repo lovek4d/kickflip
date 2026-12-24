@@ -168,6 +168,28 @@ test("a board's change reaches /_hub/stream as change {route} with the sidebar's
   }
 });
 
+test("the 15-second look reads the sidebar as a look, which a write's refresh isn't, and only while a page is open", async (t) => {
+  mockTimers(t);
+  const reads = [];
+  const relay = hubStream({ targets: () => [], sidebar: async ({ look }) => { reads.push(look); return { n: reads.length }; }, settleMs: 10 });
+  const hub = http.createServer((req, res) => relay.handle(req, res));
+  await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', () => resolve(undefined)));
+  relay.look();
+  const page = listen(/** @type {import('node:net').AddressInfo} */ (hub.address()).port);
+  try {
+    await page.waitFor((events) => events.length === 1);
+    relay.refresh();
+    await page.waitFor((events) => events.filter((e) => e.type === 'sidebar').length === 2);
+    relay.look();
+    await page.waitFor((events) => events.filter((e) => e.type === 'sidebar').length === 3);
+    assert.deepEqual(reads, [false, false, true]);
+  } finally {
+    page.close();
+    relay.close();
+    await new Promise((r) => hub.close(r));
+  }
+});
+
 test("a watcher file written or removed in a board's data folder sends the sidebar at once, without a board change", async (t) => {
   mockTimers(t);
   const dir = tempDir('shell-watcher-');
