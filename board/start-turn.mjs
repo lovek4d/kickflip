@@ -12,6 +12,8 @@ import { BoardError } from './checks.mjs';
 import { blockWordsOf, BUILD_REFUSED } from './domain.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { releaseLaunched } from './headless.mjs';
+import { landTo } from './land-moves.mjs';
+import { openLand } from './land-state.mjs';
 import { builderFile, builderFiles, launchedSession, readRecord } from './runs.mjs';
 import { lockedSince, withFileLock } from '../hub/locks.mjs';
 
@@ -72,19 +74,43 @@ export const boardLaunched = (record) => Boolean(record.session?.pid) || dispatc
 // Review, its record stopped (markStopped).
 const neverRan = (record) => dispatched(record) && builds(record) && record.label === 'Builder' && !launchedSession(record);
 
-// Ends the card's build start that has no agent yet, for builder stop and item stall, which may run in another process
-// than the start: one still making its worktree takes it back and refuses (refuseStopped); one whose record is open is
-// abandoned, and its launch finds the record closed (launchEnded). Either leaves the task in Todo with a refusal line,
-// which the pull and the restarts leave alone until a new Start or builder pick. → whether there was one
+// Takes the rerun mark off each closed build of the card's, so the board server resumes none (build-resume.mjs
+// takeRerun), and marks it stopped. Its news stays for the next resume, and a land it was fixing has failed, or the land
+// pass would land or check it again. The take and this edit the record under its lock, so whichever comes second sees
+// the other: a build already taken reads open, and is stopped as a running one. → whether one waited
+async function endResume(site, key) {
+  const { source } = await loadItem(site, key);
+  const at = new Date().toISOString();
+  let ended = false;
+  for (const file of await builderFiles(source.dir, parseKey(key).id)) {
+    if (!(await readRecord(file))?.rerun) continue;
+    await editRecord(file, (record) => {
+      if (!record.rerun || !record.done) return;
+      delete record.rerun;
+      record.stopped = { run: 'build', at };
+      ended = true;
+    });
+  }
+  const land = ended ? openLand((await loadItem(site, key)).item) : null;
+  if (land?.state === 'fixing') await landTo(site, key, 'failed', { reason: 'its run was stopped', ...(land.check && { check: land.check }) });
+  return ended;
+}
+
+// Ends what the card's build has coming with no agent yet, for builder stop and item stall, which may run in another
+// process. A resume that waits loses its mark (endResume). A start still making its worktree takes it back and refuses
+// (refuseStopped); one whose record is open is abandoned, and its launch finds the record closed (launchEnded). Either
+// start leaves the task in Todo with a refusal line, which the pull and the restarts leave alone until a new Start or
+// builder pick. → 'resume', 'start', or null when there was neither
 export async function endStart(site, key) {
   const file = await builderFile(site, key);
   fs.mkdirSync(path.dirname(stopOf(file)), { recursive: true });
   fs.writeFileSync(stopOf(file), String(Date.now()));
+  if (await endResume(site, key)) return 'resume';
   const open = await editRecord(file, (record) => (isOpen(record) ? { ...record } : null));
-  if (!open) return lockedSince(turnOf(file)) !== null;
-  if (!neverRan(open)) return false;
+  if (!open) return lockedSince(turnOf(file)) === null ? null : 'start';
+  if (!neverRan(open)) return null;
   await abandonLaunch(site, key, STOPPED);
-  return true;
+  return 'start';
 }
 
 // Whether a launch of the card's agent has nothing to launch for any more: its run's record closed, or was stopped,

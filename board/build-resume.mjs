@@ -97,8 +97,9 @@ const resumedRun = (session, resume) => (session ? resume : {});
 
 // The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens
 // again, its hand-back, rerun mark and news off it (its label back to Builder when a lander's). → {news: the news's lines
-// for the resume's brief, undo(): puts them back, resumed(session): once the resume is up, clears the card's Next and
-// writes "Resumed: <text>", on the run when its own session carried on}, or null when no build is marked
+// for the resume's brief, undo(): puts them back, without the mark on a build stopped since (start-turn.mjs),
+// resumed(session): once the resume is up, clears the card's Next and writes "Resumed: <text>", on the run when its own
+// session carried on}, or null when no build is marked
 export async function takeRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return null;
@@ -124,7 +125,7 @@ export async function takeRerun(site, key) {
     news: newsLines(key, news),
     undo: async () => {
       if (!(await openBuild(site, key))) return;
-      await editJSON(file, (record) => { Object.assign(record, { done, handed_back, rerun, label, stopped, news: [...news, ...(record.news ?? [])] }); });
+      await editJSON(file, (record) => { Object.assign(record, { done, handed_back, label, news: [...news, ...(record.news ?? [])] }, record.stopped ? {} : { rerun, stopped }); });
     },
     resumed: async (session) => {
       await clearNext(site, key);
@@ -170,8 +171,8 @@ export async function markPaused(site, key) {
 }
 
 // The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause comes off
-// its record. → {undo(): puts the pause back, resumed(session): once the resume is up, the thread says why, on the run
-// when its own session carried on}, or null when it isn't paused
+// its record. → {undo(): puts the pause back, unless the build was stopped since, resumed(session): once the resume is
+// up, the thread says why, on the run when its own session carried on}, or null when it isn't paused
 export async function resumePaused(site, key) {
   const build = await openBuild(site, key);
   if (!build?.record.pause?.paused) return null;
@@ -187,7 +188,7 @@ export async function resumePaused(site, key) {
   return {
     undo: async () => {
       const now = await openBuild(site, key);
-      if (now) await editRecord(now.file, (record) => { record.pause = pause; });
+      if (now) await editRecord(now.file, (record) => { if (!record.stopped) record.pause = pause; });
     },
     resumed: (session) => appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }, resumedRun(session, resume)),
   };

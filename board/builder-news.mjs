@@ -66,15 +66,15 @@ export function writeStart(file, key, record, { dispatch, resumed, refuse }) {
   });
 }
 
-// The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun, or
-// closed with its land unfinished (land-state.mjs openLand). → {agent, file, record} or null
+// The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun,
+// closed and stopped, or closed with its land unfinished (land-state.mjs openLand). → {agent, file, record} or null
 export async function newsBuild(site, key) {
   const { item } = await loadItem(site, key);
   if (item.lane !== 'progress') return null;
   const [main, lander] = await buildRecords(site, key);
   if (running(lander) && !running(main)) return lander;
   const { record } = main;
-  return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun || openLand(item)) ? main : null;
+  return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun || record.stopped || openLand(item)) ? main : null;
 }
 
 // record with news {from, text} waiting on it.

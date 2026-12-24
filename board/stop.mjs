@@ -62,12 +62,18 @@ async function refuseIdle(site, key, ref) {
 
 // The orchestrator's `builder stop`: the card's board-launched builder, lander or rebase run stops with every process
 // under it, and its hand-back, marked so nothing relaunches it, with the stop's words as a thread line. A build whose
-// builder hasn't run yet ends where its start is (start-turn.mjs endStart), and a lander's session that hasn't checked
-// in stops with its land failed. runner {ps, grace} is headless.mjs stopRuns'. → {lines}
+// builder hasn't run yet ends where its start is, and one waiting to resume loses its mark (start-turn.mjs endStart),
+// and a lander's session that hasn't checked in stops with its land failed. runner {ps, grace} is headless.mjs
+// stopRuns'. → {lines}
 export async function stopBuild(site, key, runner = {}) {
   const ref = await cardName(site, key);
   const handing = handBackPids(ref, runner);
-  if (!handing.length && await endStart(site, key)) return { lines: stoppedLines(ref, `${stoppedWords('build')} before its builder ran`, []) };
+  const ended = handing.length ? null : await endStart(site, key);
+  if (ended === 'start') return { lines: stoppedLines(ref, `${stoppedWords('build')} before its builder ran`, []) };
+  if (ended === 'resume') {
+    await appendStatus(site, key, 'run-stopped', { words: stoppedWords('build') });
+    return { lines: stoppedLines(ref, stoppedWords('build'), []) };
+  }
   const [agent] = await launchedBuilds(site, key, runner);
   if (!agent && !handing.length) {
     const lander = await landerSession(site, key);

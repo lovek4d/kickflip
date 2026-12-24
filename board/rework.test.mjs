@@ -7,7 +7,9 @@ import { movesOf } from './domain.mjs';
 import * as store from './store.mjs';
 import { launchBuilder, releaseLaunch } from './headless.mjs';
 import { cardPR } from './card-pr.mjs';
-import { autoMergeBoard, boardWorktree, commit, git, itemOf, launched, onHome, onOrch, read, record, scratchRepo, site, threadOf, at, write } from './board-fixture.mjs';
+import { addEvents, autoMergeBoard, boardWorktree, commit, git, itemOf, launched, onHome, onOrch, question, read, record, scratchRepo, site, threadOf, at, write } from './board-fixture.mjs';
+import { stopBuild } from './stop.mjs';
+import { lockWaits, withFileLock } from '../hub/locks.mjs';
 
 const waveFile = () => at('waves', 'w', 'wave.json');
 const setA1 = (fields) => { const w = read(waveFile()); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(waveFile(), w); };
@@ -85,6 +87,42 @@ test('a plain reopen still waits In Review, and a resume on it then starts the f
   assert.deepEqual([itemOf().lane, itemOf().reworks, record().worktree.branch], ['progress', 2, `${was}-2`]);
   await settledIn('progress');
 });
+
+// Stops A1's new build once its record is written and before the resume that started it goes on: the start resolves the
+// card's answered question there, and waits for the lock on the questions file, held here.
+async function stopAsItReopens() {
+  const questions = site('orch', 'data', 'owner.json');
+  write(questions, { topics: [], items: [question('q1')] });
+  addEvents({ id: 'e2', ts: new Date().toISOString(), kind: 'owner-answer', data: { id: 'q1', choice: 'A' } });
+  const was = record().started;
+  let release;
+  const held = withFileLock(questions, () => new Promise((r) => { release = r; }), { heartbeat: true });
+  const waiting = new Promise((resolve) => {
+    const waited = (file) => { if (file === questions && record().started !== was) { lockWaits.off('wait', waited); resolve(undefined); } };
+    lockWaits.on('wait', waited);
+  });
+  const resumed = store.builderResume(site('orch'), 'w/A1', 'Rename the flag');
+  try {
+    await Promise.race([waiting, resumed.then(() => assert.fail('the resume never waited for the questions file'))]);
+    await stopBuild(site('orch'), 'w/A1');
+  } finally { release(); }
+  await Promise.all([held, resumed]);
+}
+
+for (const from of ['done', 'review']) {
+  test(`a stop as a task reopened from ${from} gets its new build leaves it in Todo with the refusal`, async (t) => {
+    onHome(t);
+    const repo = scratchRepo();
+    await landedA1(repo);
+    if (from === 'review') await ok('item', 'reopen', 'w/A1', '--text', 'one more look');
+    await stopAsItReopens();
+    assert.equal(itemOf().lane, 'todo');
+    assert.ok(record().done, 'its record is closed');
+    assert.equal(threadOf().filter((m) => m.line).at(-1).line, 'build-refused');
+    assert.equal(fs.existsSync(site('orch', 'data', 'headless-builders.json')), false, 'nothing is left to launch');
+    assert.equal(itemOf().rework_run.text, 'Rename the flag', 'the next start still has the words');
+  });
+}
 
 test("builder resume on a Done task whose old worktree holds uncommitted work refuses, changing nothing", async (t) => {
   onHome(t);

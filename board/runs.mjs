@@ -461,10 +461,10 @@ async function launchFixes(site, due, io, pass) {
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
 // Resumes the card's build in its own session (headless.mjs resumeBuilder), tracked as a fresh launch, for a cause on its
-// record, agent's (main, or a lander's own): take takes the cause off under the launch claim (takeRerun, resumePaused), answering {undo, resumed, …} or null
-// when it is gone. brief(facts, taken) and why(taken) are resumeBuilder's. A refused claim changes nothing. A launch still
-// due puts the cause back (undo), unless its agent runs, and one that failed is tried again RETRY_MS later, since the
-// write back itself brings in the next tick. resumed() writes the thread's line once the launch is up.
+// record, agent's (main, or a lander's own): take takes the cause off under the launch claim (takeRerun, resumePaused),
+// answering {undo, resumed, …} or null. brief(facts, taken) and why(taken) are resumeBuilder's. A launch still due, with
+// no agent running, or ended gives the cause back (undo). A failed one is tried again RETRY_MS later, the write back
+// bringing in the next tick. resumed() writes the thread's line once it is up.
 const RETRY_MS = 60_000;
 function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brief, why }) {
   const up = async ({ pid, log = undefined, resumed = false }, taken) => {
@@ -481,6 +481,7 @@ function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brie
     open: take,
     launch: (taken, claim) => resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch, agent }),
     up,
+    ended: (taken) => taken.undo(),
     says: ({ resumed }) => (resumed ? 'resumed' : 'fresh builder'),
     due: (_why, taken, pid) => taken && (pid ? up({ pid }, taken) : taken.undo()),
     failed: (e) => appendStatus(site, key, 'resume-failed', { error: e.message }),

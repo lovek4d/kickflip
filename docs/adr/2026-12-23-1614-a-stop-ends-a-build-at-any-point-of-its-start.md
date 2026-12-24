@@ -21,6 +21,20 @@ A stop was missed at three points of a start, and the build then ran:
 - **Where the task goes.** A build stopped before its builder ever ran goes back to Todo with a refusal line, "Couldn't start: the orchestrator stopped it before its builder ran". The pull and the restarts leave it until a new Start or `builder pick`. A build that ran stays In Progress, stopped, and a rebase or fix run leaves its task In Review. A stalled build whose builder never ran goes to Todo as well, and the pull leaves a stalled task.
 - **A stop sticks on a build with no process.** One that is paused, or whose process died, is marked stopped instead of refused, and its pause goes with it. `builder resume` takes the mark off.
 
+## Two more stops (lovek4d/kickflip#1936)
+
+A build with no open record still had a launch coming: a handed-back one marked to rerun, its resume held. And a
+reopened task's restart moved it to In Progress after its start, so a stop between the two was undone.
+
+- **A stop takes the rerun mark off** (`endStart`), and marks the closed record stopped, so nothing resumes the build
+  until `builder resume`. The news stays on the record for that resume, and a land being fixed reads failed, or the land
+  pass would take the build again. `takeRerun` takes the mark in an edit of the same record, so whichever comes second
+  sees the other: a mark already taken leaves an open record, stopped as a running build.
+- **A resume that doesn't launch gives nothing back to a stopped build.** Its hand-back and news return, the rerun mark
+  or pause doesn't. That holds for a launch held or failed, and for one that answers `runEnded`.
+- **A reopened task moves to In Progress before its build's start** (`rework.mjs restartReopened`), so a stop finds it
+  where it finds any start, and sends it to Todo. A start that refuses puts it back, unless it was stopped or closed.
+
 ## Considered
 
 - Opening the builder record before the worktree, so a stop finds it. A server that dies in between leaves a record that reads as a build still to come, and a stop would still need the check at the launch.

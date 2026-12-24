@@ -152,6 +152,65 @@ test('a stop on a fix run whose launch is held leaves its task In Review, stoppe
   await revive(orch(), items, { launch: never });
 });
 
+const CAUSE = 'its land hit a conflict';
+const fixing = { land: { state: 'fixing', since: TS, from: 'land', reason: CAUSE } };
+// A build handed back, or with handed false one a finish closed, marked rerun for the board server to resume.
+const waiting = (handed = true) => ({ ...ran, done: TS, ...(handed ? { handed_back: TS } : { finished: { at: TS, text: 'Checked it.' } }),
+  rerun: { at: TS, from: 'land', text: CAUSE }, news: [{ at: TS, from: 'land', text: CAUSE }] });
+const marks = () => ({ rerun: record().rerun, stopped: record().stopped?.run, closed: record().done, news: record().news?.map((n) => n.text) });
+const STOPPED = { rerun: undefined, stopped: 'build', closed: TS, news: [CAUSE] };
+const passes = async (launch) => tick(orch(), await items(), { launch }, launchesDue(await items(), await launchState(orch(), { grace: 0 })));
+// What the next resume of A1 is told, after the orchestrator's builder resume.
+async function resumedPrompt() {
+  await builderResume(orch(), KEY, 'Carry on');
+  const prompts = [];
+  await passes(async ({ prompt, log }) => { prompts.push(prompt); return { pid: process.pid, sessionId: 's0', log }; });
+  assert.equal(prompts.length, 1);
+  assert.equal(record().stopped, undefined);
+  return prompts[0];
+}
+
+for (const [what, item, handed] of /** @type {[string, any, boolean][]} */ ([['handed-back', fixing, true], ['finished', {}, false]])) {
+  test(`a stop on a ${what} build waiting to resume takes its mark off, and a later resume still prints its news`, async (t) => {
+    boardOf(t, item, waiting(handed));
+    busy('busy');
+    const { lines } = await stopBuild(orch(), KEY);
+    assert.deepEqual(lines, ['A1: build stopped by orchestrator']);
+    assert.deepEqual(marks(), STOPPED);
+    assert.equal(itemOf('A1').land?.state, item.land && 'failed');
+    assert.equal(threadOf('A1').at(-1).line, 'run-stopped');
+    busy('normal');
+    assert.deepEqual(await due(), [], 'neither a resume nor a land is due');
+    await assert.rejects(stopBuild(orch(), KEY), /isn't running/);
+    assert.match(await resumedPrompt(), new RegExp(`${CAUSE}[^]*Carry on`));
+  });
+}
+
+// The launch of a resume that a stop comes during: one that then fails, and one whose agent the stop ends.
+for (const [what, launchOf] of /** @type {[string, (t: any) => any][]} */ ([
+  ['then fails', () => async () => { await stopBuild(orch(), KEY); throw new Error('no claude'); }],
+  ['spawns its agent', (t) => agent(t, async () => { await stopBuild(orch(), KEY, { grace: Infinity }); }).launch],
+])) {
+  test(`a stop on a resume under way whose launch ${what} leaves no mark, and keeps its news`, async (t) => {
+    boardOf(t, fixing, waiting());
+    await passes(launchOf(t));
+    assert.deepEqual(marks(), STOPPED);
+    assert.equal(itemOf('A1').land.state, 'failed');
+    assert.deepEqual(await due(), []);
+    // Past the minute a failed launch waits before its next try.
+    const now = Date.now;
+    t.mock.method(Date, 'now', () => now() + 61_000);
+    assert.match(await resumedPrompt(), new RegExp(CAUSE));
+  });
+}
+
+test("a stop on a paused build's resume under way takes its pause off for good when the launch fails", async (t) => {
+  boardOf(t, {}, { ...ran, pause: { cause: 'usage', words: 'usage limit', at: TS, paused: TS } });
+  await passes(async () => { await stopBuild(orch(), KEY); throw new Error('no claude'); });
+  assert.deepEqual([record().pause, record().stopped?.run], [undefined, 'build']);
+  assert.deepEqual(await due(), []);
+});
+
 test('a stop leaves the claim of a launch under way, so no second launch of the run wins it', async (t) => {
   boardOf(t, {}, { dispatched: 'hub' });
   /** @type {boolean[]} */

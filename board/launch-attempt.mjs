@@ -38,6 +38,7 @@ const failures = new Map();
  * @property {(opened: any) => any} [opened] what else its open leaves, once the run is open
  * @property {(opened: any, claim: any) => Promise<any>} launch → headless.mjs launchBuilder's answer
  * @property {(launched: any, opened: any) => any} [up] saves the launch
+ * @property {(opened: any) => any} [ended] gives back what its open took, its run having ended first
  * @property {(launched: any) => string} [says] the audit log's result for it; without, its run's
  * record alone tells of the launch
  * @property {(why: 'held' | 'claimed' | 'unread' | 'failed', opened: any, pid: number | null) => any} [due] leaves the
@@ -122,8 +123,10 @@ export async function attemptLaunch(site, run, io, pass) {
     return;
   }
   failures.delete(failure);
-  if (launched.runEnded) log('ended', ENDED_FIRST);
-  else {
+  if (launched.runEnded) {
+    log('ended', ENDED_FIRST);
+    await run.ended?.(opened);
+  } else {
     await run.up?.(launched, opened);
     if (run.says) log(run.says(launched));
   }
