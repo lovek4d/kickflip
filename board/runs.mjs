@@ -54,7 +54,9 @@ import { goesBeside, launchBeside, launchBriefs, launchHelper, launchPlanner, la
 import { attemptLaunch, leaveDue } from './launch-attempt.mjs';
 import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews, writeStart } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
-import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, resumable, resumePaused, takeRerun } from './build-resume.mjs';
+import { dropPause, dropRerun, landFailed, markPaused, markRerun, requestPause, rerunRefused, resumable, resumePaused, takeRerun } from './build-resume.mjs';
+import { endEarlierRun } from './earlier-run.mjs';
+import { launchFailure } from './launch-holds.mjs';
 import { startInPlace, takeOver } from './takeover.mjs';
 import { launchLanders } from './land-pass.mjs';
 import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves.mjs';
@@ -118,7 +120,7 @@ const finishing = async (site, key) => runningFinish(await cardName(site, key));
 // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md
 // {<key>: whether its headless run works}: a card's tracked builder, else its lander (domain.mjs builderOf): its
 // process lives, or it is finishing. A gone one reads false once handedBack (revive), else untracked until the
-// next minute's pass relaunches it. One whose launch a hold keeps (pid null) reads 'held' until revive does.
+// next minute's pass relaunches it. One a hold keeps (pid null, not failed) reads 'held' until revive launches it.
 // Rebase runs (data/rebases.json) read the same way.
 export async function alive(site) {
   const map = Object.create(null);
@@ -126,7 +128,7 @@ export async function alive(site) {
   const landers = await readLanders(site);
   const rebases = await readJSON(fileOf(site, REBASES), {});
   for (const [key, entry] of [...Object.entries(landers), ...Object.entries(rebases), ...Object.entries(headless)]) {
-    if (entry?.pid === null && routeRecord(headless, key) === entry) map[key] = 'held';
+    if (entry?.pid === null && !entry.failed && routeRecord(headless, key) === entry) map[key] = 'held';
     if (!Number.isInteger(entry?.pid)) continue;
     if (pidAlive(entry.pid) || await finishing(site, key)) map[key] = true;
     else if (entry.handedBack) map[key] = false;
@@ -192,15 +194,15 @@ async function liveSpawn(site, key) {
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // [One launch attempt decides what a start that didn't launch leaves](../docs/adr/2026-12-23-1636-one-launch-attempt-decides-what-a-start-that-didnt-launch-leaves.md)
 // A build's launch (run, attemptLaunch's, its open answering {key, kind, model, worktree}), Claude or Codex, tracked in
-// headless-builders.json: with its process, or while it is still due with pid null, for revive to launch. Its record
-// opens before its claim, so a tap whose claim is held still opens one. One that fails puts the card back in Todo with
+// headless-builders.json: with its process, or while it is still due with pid null, for revive to launch. A tap's
+// record opens before its claim. One that fails puts the card back in Todo with
 // the reason (abandonLaunch). A busy Mac says so on the card (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
 /** @param {string} site @param {Omit<import('./launch-attempt.mjs').Launch, 'launch' | 'failed'>} run @param {any} io @param {any} pass */
 function launchBuild(site, run, io, pass) {
   const { key } = run;
   const track = ({ kind, model }, { pid, log }) => trackLaunch(site, key, { kind, model, relaunched: false, pid, log });
   return attemptLaunch(site, {
-    launch: (started) => launchBuilder(site, started, { launch: io.launch }),
+    launch: (started, claim) => launchBuilder(site, started, { launch: io.launch, claim }),
     up: (launched, started) => track(started, launched),
     due: async (why, started) => {
       if (!started) return;
@@ -483,7 +485,7 @@ function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brie
     up,
     ended: (taken) => taken.undo(),
     says: ({ resumed }) => (resumed ? 'resumed' : 'fresh builder'),
-    due: (_why, taken, pid) => taken && (pid ? up({ pid }, taken) : taken.undo()),
+    due: (_why, taken, pid, error) => taken && (pid ? up({ pid }, taken) : taken.undo(error)),
     failed: (e) => appendStatus(site, key, 'resume-failed', { error: e.message }),
   }, io, pass);
 }
@@ -519,15 +521,16 @@ async function resumeBuild(site, key, io, pass) {
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
-// A handed-back build marked rerun, by the orchestrator's builder resume, or a failed land or check, opens
-// (takeRerun) and its builder's own session resumes with the news since (resumeFor), or a new one starts (takeOver)
+// Once its earlier run is gone, a build marked rerun opens (takeRerun) and its session resumes with the news since
+// (resumeFor), or a new one starts (takeOver)
 async function rerunBuild(site, key, io, pass) {
   const build = await newsBuild(site, key);
   // A resume the last server launched and never marked up runs: its next command takes the mark off (takeNews).
   if (!build?.record.rerun || await buildLives(site, key)) return;
   const { record } = build;
+  if (await endEarlierRun(site, key, build, io)) { pass.refused = true; return; }
   const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, await unreadNews(site, record)) } };
-  if (!resumable(record)) return launchBuild(site, { key, entry, open: () => takeOver(site, key, build), says: () => 'new build' }, io, pass);
+  if (!resumable(record)) return launchBuild(site, { key, entry, claimed: true, open: () => takeOver(site, key, build), says: () => 'new build', refused: (e) => rerunRefused(build.file, e) }, io, pass);
   await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), agent: build.agent, record, kind: 'claude', tells: null,
     brief: (facts, { news }) => rerunBrief({ ...facts, news, from: record.rerun.from, pr: record.rerun.pr }), why: ({ news }) => news.join(' ') });
 }
@@ -536,9 +539,7 @@ async function rerunBuild(site, key, io, pass) {
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launch passes on built, the built board's items, over due, its launches due (domain.mjs launchesDue on
 // launchState): lands and checks (land-pass.mjs launchLanders), which no hold keeps but the ones
-// that need an agent, and, while no hold stands, the planners a hold queued, the agents due from briefs, the rebase runs,
-// the fix runs, the paused builds due to resume, the reruns the orchestrator asked for, the requested helpers, and the
-// planners and helpers whose launch was never made. Each pass takes its bumped cards' launches first and stops at the first launch
+// that need an agent, and, while no hold stands, each run of passes below. Each pass takes its bumped cards' launches first and stops at the first launch
 // a hold keeps, marking the pass held so the minute check runs the passes again once it lifts; a hold that keeps
 // bumped cards' launches too (a pause, not a busy host) ends the tick. → {held, refused}
 export async function tick(site, built, io, due) {
@@ -593,8 +594,7 @@ export async function unstarted(site, key) {
 // → the tracked map.
 export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, landing = async (_key) => null, held = () => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, isBumped = () => false,
   now = async (key, sets) => ({ entry: tracked[key], sets }), save = async (_key, _was, _entry) => {} }) {
-  // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: domain.mjs reviveStep
-  // decides each entry's step, as the launches due read it.
+  // domain.mjs reviveStep decides each entry's step, as the launches due read it.
   const next = {};
   for (const key of bumpedFirst(Object.keys(tracked), isBumped)) {
     const read = { open, stopped, paused };
@@ -649,8 +649,8 @@ async function reviveHeadless(site, built, io) {
       if (card.land) await landTo(site, card.key, 'failed', { reason: 'its builder exited twice' });
       await appendStatus(site, card.key, 'exited-twice');
     };
-    // One still due leaves its entry as it is, so only a launch or a failed one spends its relaunch. The next pass reads
-    // what ended one.
+    // One still due leaves its entry as it is, so only a launch or a failed one, which the entry keeps, spends its
+    // relaunch. The next pass reads what ended one.
     const relaunch = async (card, was) => {
       const { key } = card;
       let now = null;
@@ -663,7 +663,7 @@ async function reviveHeadless(site, built, io) {
         launch: () => launchBuilder(site, card, { launch: io.launch }),
         up: ({ pid, log }) => { now = { pid, log }; },
         says: () => (was.pid === null ? 'launched' : 'relaunched'),
-        due: async (why) => { now = why === 'claimed' ? await liveSpawn(site, key) : why === 'failed' ? { pid: null } : null; },
+        due: async (why, _card, _pid, e) => { now = why === 'claimed' ? await liveSpawn(site, key) : why === 'failed' ? { pid: null, failed: launchFailure(e, was.failed) } : null; },
         failed: (e) => appendStatus(site, key, 'relaunch-failed', { error: e.message }),
       }, io, {});
       return now;

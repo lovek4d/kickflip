@@ -97,6 +97,8 @@ async function board(t, { item, record, files = {}, ask, due, start }) {
   const records = () => fs.readdirSync(data('agents')).filter((n) => n.endsWith('.json') && !n.includes('@past-')).map((n) => data('agents', n));
   return {
     site, data, launched, launch, check, records,
+    // On the whole snapshot, which alone holds the tracked builds.
+    waits: async () => buildBoard(await readSnapshot(site, await outsideData(site))).items.find((i) => i.key === KEY).waits,
     open: () => records().filter((f) => { const r = readJSON(f); return r.started && !r.done; }),
     faults: () => (fs.existsSync(threadFile(site, KEY)) ? fs.readFileSync(threadFile(site, KEY), 'utf8').trim().split('\n').map((l) => JSON.parse(l).line).filter((l) => /-failed$|-refused$/.test(l)) : []),
   };
@@ -176,8 +178,14 @@ for (const [name, kind] of Object.entries(KINDS)) {
     const missing = fails(Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }));
     await b.check(missing);
     await b.check(missing);
+    // What is tried again keeps its failure, which waits on the orchestrator at once; a launch drops it.
+    const failures = async () => (await b.waits()).filter((w) => w.kind === 'resuming' && w.owed).map((w) => w.since);
+    const first = await failures();    assert.equal(first.length, kind.retried ? 1 : 0);
+    await b.check(missing);
     assert.deepEqual(b.faults(), [kind.line]);
+    assert.deepEqual(await failures(), first, 'one wait, however often it fails');
     await b.check();
+    assert.deepEqual(await failures(), []);
     await b.check();
     assert.deepEqual([b.launched.length, b.faults()], [kind.retried ? 1 : 0, [kind.line]]);
   });

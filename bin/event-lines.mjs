@@ -147,7 +147,7 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
   'builder-resume': { wakes: true, line: (e, c) => `${c}'s pause cleared (${e.data?.cleared}): tell its builder in your session to carry on where it stopped` },
   'brief-written': { wakes: false },
-  'prototype-overdue': { wakes: true, line: (e) => `prototype overdue on ${e.data?.key}: the board launches its prototype agent from your brief, so write the one it owes (item_brief ${e.data?.key} --kind prototype --file <draft.md>) or clear what holds its launch` },
+  'prototype-overdue': { wakes: true, line: (e) => `prototype overdue on ${e.data?.key}: the board launches its prototype agent from your brief, so write the one it owes (item_brief ${e.data?.key} --kind prototype --file <draft.md>)` },
   'owner-check-broken': { wakes: true, line: (e, c) => `${c}'s owner-step check can't run: ${e.data?.error}; fix it with item set --check, or drop it with --check "", and write one thread line saying which` },
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md
   'release-failed': { wakes: true, line: (e, c) => `${c}'s release ${e.data?.version} failed${e.data?.failure ? `: ${e.data.failure}` : ''}${e.data?.url ? ` (${e.data.url})` : ''}. Fix it and ship a patch release; if it publishes after all, its card says so` },

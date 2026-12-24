@@ -1,10 +1,12 @@
 // A builder resume on an In Review task whose last run was a lander: the lander ran on the card's main record, so the
 // rerun mark lands on a record labelled Lander. The mark is the card's run whatever agent ran last, so the card stays
-// In Progress and the server's rerun pass launches its builder; a mark no builder takes opens a wait on the orchestrator
+// In Progress and the server's rerun pass launches its builder; a mark whose launch fails opens a wait on the orchestrator
 // ([A resume marked on a lander's record is the card's run](../docs/adr/2026-12-14-1928-a-resume-marked-on-a-landers-record-is-the-cards-run.md)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBoard, launchesDue, RESUME_GRACE } from './domain.mjs';
+import { boardSteps } from './board-steps.mjs';
+import { buildBoard, launchesDue } from './domain.mjs';
+import { usageGate } from '../shared/usage-gate.mjs';
 
 const at = (m) => new Date(Date.parse('2026-12-14T10:00:00.000Z') + m * 60_000).toISOString();
 const openPR = { state: 'OPEN', isDraft: false, checks: { state: 'pass' }, reviews: {}, headRefOid: 'a'.repeat(40), headRefName: 'b' };
@@ -42,21 +44,23 @@ test('a finished lander with no resume marked still leaves its open PR In Review
   assert.equal(board(landed).card.lane, 'review');
 });
 
-test('a resume no builder takes within its grace opens a resuming wait on the orchestrator until one does', () => {
-  const grace = RESUME_GRACE / 60_000;
-  const resuming = (main, opts) => board(main, opts).card.waits.filter((w) => w.kind === 'resuming');
-  assert.deepEqual(resuming(landerMarked(), { now: at(grace - 1) }), [], 'none while the board may still take it');
-  const [wait] = resuming(landerMarked(), { now: at(grace + 1) });
-  assert.deepEqual([wait.since, wait.owed], [at(0), at(0)]);
-  assert.match(wait.next, /^Its builder resume hasn't started a builder: .* builder resume w\/A1 again or start a new build$/);
+test('a marked resume opens a resuming wait on the orchestrator only once a try at it failed, until one starts', () => {
+  const resuming = (main) => board(main, { now: at(60) }).card.waits.filter((w) => w.kind === 'resuming');
+  assert.deepEqual(resuming(landerMarked()), [], 'none while the board has it, however long');
+  const failed = landerMarked();
+  Object.assign(failed.rerun, { failed: { at: at(2), error: 'spawn claude ENOENT' } });
+  const [wait] = resuming(failed);
+  assert.deepEqual([wait.since, wait.owed], [at(2), at(2)]);
+  assert.match(wait.next, /spawn claude ENOENT/);
   // Taken (runs.mjs takeRerun): the mark is off and the record open again, so the wait ends.
   const { rerun: _, done: __, ...taken } = landerMarked({ label: 'Builder' });
-  assert.deepEqual(resuming(taken, { now: at(grace + 1) }), []);
+  assert.deepEqual(resuming(taken), []);
 });
 
-test('a resume dropped while its card read In Review still opens the wait', () => {
+test('a resume dropped while its card read In Review still opens a wait', () => {
   // A bounce back to In Review (the cause this fixes, or any other) leaves the mark on the record: the wait shows it.
-  const { card } = board(landerMarked({ label: 'install', kind: 'install' }), { now: at(RESUME_GRACE / 60_000 + 1) });
+  const { built, card } = board(landerMarked({ label: 'install', kind: 'install' }));
   assert.equal(card.lane, 'review');
-  assert.deepEqual(card.waits.filter((w) => w.kind === 'resuming').map((w) => w.since), [at(0)]);
+  const waits = boardSteps([], built.items, launchesDue(built.items), usageGate({}));
+  assert.deepEqual(waits.map((w) => [w.kind, w.since, Boolean(w.free)]), [['launch', at(0), true]]);
 });

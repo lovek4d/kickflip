@@ -41,8 +41,9 @@ const failures = new Map();
  * @property {(opened: any) => any} [ended] gives back what its open took, its run having ended first
  * @property {(launched: any) => string} [says] the audit log's result for it; without, its run's
  * record alone tells of the launch
- * @property {(why: 'held' | 'claimed' | 'unread' | 'failed', opened: any, pid: number | null) => any} [due] leaves the
- * launch due. opened is null when it never opened, pid the agent's when one runs though a step after its spawn failed
+ * @property {(why: 'held' | 'claimed' | 'unread' | 'failed', opened: any, pid: number | null, error?: Error) => any} [due] leaves the
+ * launch due. opened is null when it never opened, pid the agent's when one runs though a step after its spawn failed,
+ * error what a failed one failed with, which its request keeps
  * @property {(error: Error) => any} [refused] its open refused: gives it up, with its line; none leaves the audit log's alone
  * @property {(error: Error, opened: any) => any} failed it couldn't launch: its line, and what giving it up undoes
  * @property {{of?: string, after?: number}} [retries] a failed launch is tried again, not given up: of names the run,
@@ -105,7 +106,7 @@ export async function attemptLaunch(site, run, io, pass) {
       pass.refused = true;
       failures.set(failure, { said: true, at: Date.now() });
       log('failed', because('The launch failed', e));
-      await run.due?.('failed', opened, null);
+      await run.due?.('failed', opened, null, e);
       if (!last?.said) await run.failed(e, opened);
     } else {
       log('failed', because('The launch failed', e));

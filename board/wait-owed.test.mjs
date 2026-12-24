@@ -18,7 +18,7 @@ const CARD = Object.keys(WAIT_KINDS).filter((kind) => !OFF_CARD.includes(kind));
 const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'pr-comment'];
 const WORK = CARD.filter((kind) => !ANSWERS.includes(kind));
 const BLOCKED = ['unplanned', 'refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix'];
-const RESTARTED = ['resuming', 'unblocked', 'unowned', 'stale', 'calls', 'checking'];
+const RESTARTED = ['unblocked', 'unowned', 'stale', 'calls', 'checking'];
 
 const facts = (more = {}) => ({ writes: [], unblockedAt: null, resumedAt: null, blockEndedAt: null, unblockCheck: null, ...more });
 const card = (more = {}) => ({ key: 'w/A1', agents: [], builder: null, blocked: false, blockedUntil: null, ...more });
@@ -31,21 +31,21 @@ test('a wait nothing else has is owed from its since', () => {
 });
 
 test("a pause of the task's build keeps each wait its work opens, owed from when the build resumed", () => {
-  for (const builder of [{ held: true }, { pause: { paused: true } }]) assert.deepEqual(kept(owedOn({ builder })), [...WORK].sort());
+  const but = WORK.filter((kind) => kind !== 'resuming').sort();
+  for (const builder of [{ held: true }, { pause: { paused: true } }]) assert.deepEqual(kept(owedOn({ builder })), but, "all but its resume's own failure");
   const after = owedOn({ builder: { held: false } }, { resumedAt: iso(20) });
   for (const kind of WORK) assert.equal(after[kind], iso(20), kind);
   for (const kind of ANSWERS) assert.equal(after[kind], iso(0), `${kind} was owed all along`);
 });
 
-test("a hold on the build's restart keeps the waits the restart ends, marked held", () => {
-  assert.deepEqual(kept(owedOn({}, {}, { restartHeld: true })), [...RESTARTED].sort());
-  assert.equal(cardWait(card(), facts(), wait('stale'), { restartHeld: true }).held, true);
-  assert.equal(cardWait(card(), facts({ unblockCheck: '#9' }), wait('unblocked'), { restartHeld: true }).owed, iso(0), 'a blocker closed without landing asks whatever the board starts');
+test("a build the board is due to start again keeps the waits its start ends", () => {
+  assert.deepEqual(kept(owedOn({}, {}, { startDue: true })), [...RESTARTED].sort());
+  assert.equal(cardWait(card(), facts({ unblockCheck: '#9' }), wait('unblocked'), { startDue: true }).owed, iso(0), 'a blocker closed without landing asks whatever the board starts');
 });
 
 test('a build sent back leaves its other waits the board\'s, and resuming speaks for it', () => {
   const agents = [{ name: 'main', kind: 'claude', started: iso(-60), done: iso(-30), rerun: { at: iso(0) } }];
-  assert.deepEqual(kept(owedOn({ agents })), RESTARTED.filter((kind) => kind !== 'resuming').sort());
+  assert.deepEqual(kept(owedOn({ agents })), [...RESTARTED].sort());
 });
 
 test('a planner running keeps the investigate, owed from its end', () => {

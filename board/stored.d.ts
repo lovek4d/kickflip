@@ -525,11 +525,12 @@ export interface RunRecord {
   // The file beside the run notes that holds what the run was told (run-notes.mjs tell): {entries: Told[]}.
   told?: string;
   // taken: its resume is under way (build-resume.mjs resumePaused).
-  pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string; taken?: boolean };
+  pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string; taken?: boolean; failed?: { at: string; error: string } };
   stopped?: { run: string; at: string };
   // pr: the open PR an In Review task's build resumes on (resume.mjs reworkInReview). taken: what came off the record as
   // its resume began, while that is under way (build-resume.mjs takeRerun). summary: the orchestrator's of its words.
-  rerun?: { at: string; from: string; text: string; summary?: string; hit?: LandHit; pr?: number; taken?: Pick<RunRecord, 'done' | 'handed_back' | 'label' | 'stopped'> };
+  // failed: its last try's failure, and when it first failed. waits_on: the pid of the earlier run it waits on (earlier-run.mjs).
+  rerun?: { at: string; from: string; text: string; summary?: string; hit?: LandHit; pr?: number; failed?: { at: string; error: string }; waits_on?: number; taken?: Pick<RunRecord, 'done' | 'handed_back' | 'label' | 'stopped'> };
   // The earlier build, by its started, whose place this one takes, until its own builder start; pr: the open PR it goes
   // on with (takeover.mjs takeOver).
   takes_over?: { run: string; pr?: number };

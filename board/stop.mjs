@@ -10,7 +10,8 @@
 import { BoardError } from './checks.mjs';
 import { cardName, appendMessage, appendStatus } from './cards.mjs';
 import { landerSession } from './headless.mjs';
-import { bumpCard, isLanding, launchedBuilds, markStalled, pidLines, startsBy, stopHeldMerge } from './runs.mjs';
+import { earlierRun } from './earlier-run.mjs';
+import { builderFile, bumpCard, isLanding, launchedBuilds, markStalled, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
 import { boardLaunched, endStart, markStopped, openRecords } from './start-turn.mjs';
 import { builds } from './agent-kinds.mjs';
 import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
@@ -21,6 +22,7 @@ import { ps as livePs } from '../hub/live.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
+const NO_ANSWER = 'ps gave no answer, so nothing was stopped; run it again';
 
 // A stall reason that names something to wait for (a quiet host, a landing task) is a block until a condition.
 const WAIT_CONDITION = /\bwaiting\b|\bwait(s)? (for|until|on)\b|\buntil\b|\bonce (the|it|a|all|they|its)\b/i;
@@ -34,8 +36,17 @@ const HAND_BACK_WORDS = ', with its tests and push; a push already sent stays se
 function handBackPids(ref, runner) {
   const marks = handBacks(ref);
   const started = startsBy(runner)(marks.map((m) => m.pid));
-  if (!started) fail('ps gave no answer, so nothing was stopped; run it again');
+  if (!started) fail(NO_ANSWER);
   return marks.filter((m) => started.get(m.pid) <= m.at + 2000).map((m) => m.pid);
+}
+
+// Stops the run still going that the card's waiting resume waits on (earlier-run.mjs). It goes before the resume's mark
+// does, so a stop that fails here leaves the mark and can be run again. → the processes it stopped, or null when none ran
+async function stopEarlierRun(site, key, runner) {
+  const record = await readRecord(await builderFile(site, key));
+  const earlier = record?.rerun ? earlierRun(record, runner) : null;
+  if (earlier === undefined) fail(NO_ANSWER);
+  return earlier ? stopAll([earlier], runner) : null;
 }
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
@@ -62,17 +73,19 @@ async function refuseIdle(site, key, ref) {
 
 // The orchestrator's `builder stop`: the card's board-launched builder, lander or rebase run stops with every process
 // under it, and its hand-back, marked so nothing relaunches it, with the stop's words as a thread line. A build whose
-// builder hasn't run yet ends where its start is, and one waiting to resume loses its mark (start-turn.mjs endStart),
-// and a lander's session that hasn't checked in stops with its land failed. runner {ps, grace} is
+// builder hasn't run yet ends where its start is, one waiting to resume loses its earlier run, still going
+// (stopEarlierRun), then its mark (start-turn.mjs endStart), and a lander's session that hasn't checked in stops with its land failed. runner {ps, grace} is
 // process-tree.mjs stopAll's. → {lines}
 export async function stopBuild(site, key, runner = {}) {
   const ref = await cardName(site, key);
   const handing = handBackPids(ref, runner);
+  const earlier = await stopEarlierRun(site, key, runner);
   const ended = handing.length ? null : await endStart(site, key);
   if (ended === 'start') return { lines: stoppedLines(ref, `${stoppedWords('build')} before its builder ran`, []) };
   if (ended === 'resume') {
-    await appendStatus(site, key, 'run-stopped', { words: stoppedWords('build') });
-    return { lines: stoppedLines(ref, stoppedWords('build'), []) };
+    const words = `${stoppedWords('build')}: its waiting resume${earlier ? ' and its last run, still going' : ''}`;
+    await appendStatus(site, key, 'run-stopped', { words });
+    return { lines: stoppedLines(ref, words, earlier ?? []) };
   }
   const [agent] = await launchedBuilds(site, key, runner);
   if (!agent && !handing.length) {
@@ -86,7 +99,7 @@ export async function stopBuild(site, key, runner = {}) {
   }
   const run = await isLanding(site, key) ? 'land' : 'build';
   const words = `${stoppedWords(run)}${handing.length ? HAND_BACK_WORDS : ''}`;
-  const processes = await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], runner, words);
+  const processes = [...(earlier ?? []), ...await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], runner, words)];
   clearStoppedLand(ref, processes.map((p) => p.pid));
   return { lines: stoppedLines(ref, words, processes) };
 }
@@ -100,6 +113,7 @@ export async function stallCard(site, key, reason, runner = {}) {
   const ref = await cardName(site, key);
   if (WAIT_CONDITION.test(reason ?? '')) fail(`${ref}: "${reason}" is a wait for a condition, which waits on nobody: use item set ${ref} --blocked-until "<condition>". stall is for a stuck task you can't restart`);
   const handing = handBackPids(ref, runner);
+  const earlier = await stopEarlierRun(site, key, runner);
   const words = await markStalled(site, key, reason);
   if (!handing.length) await endStart(site, key);
   await markStopped(site, key, await isLanding(site, key) ? 'land' : 'build');
@@ -114,7 +128,7 @@ export async function stallCard(site, key, reason, runner = {}) {
   // A failed land stays failed: settled as its verified build's, the next pass would land it again.
   if ((await settledLand(site, key))?.state !== 'failed') await settleLand(site, key);
   await appendMessage(site, key, { text: `stalled by orchestrator: ${words}` });
-  return { lines: [`${ref} stalled: ${words}`, ...pidLines(processes)] };
+  return { lines: [`${ref} stalled: ${words}`, ...pidLines([...(earlier ?? []), ...processes])] };
 }
 
 const pgidOf = (pid, { ps = livePs }) => Number(ps(['-o', 'pgid=', '-p', String(pid)])?.trim()) || null;

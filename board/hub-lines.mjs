@@ -325,7 +325,7 @@ export const HUB_LINES = {
   // run names what exited: the builder, the lander, the check or the rebase run (runs.mjs reviveHeadless and launchRebases, land-pass.mjs).
   'exited-twice': { mark: FAULT, fault: true, wait: 'stale', text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'rebase run' } },
   'resume-failed': { mark: FAULT, fault: true, wait: 'resuming', ...failed("Couldn't resume the builder headless: ") },
-  'relaunch-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't relaunch the builder headless: ") },
+  'relaunch-failed': { mark: FAULT, fault: true, wait: 'resuming', ...failed("Couldn't relaunch the builder headless: ") },
   'lander-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't launch the lander; land it by hand: ") },
   'rebase-failed': { mark: FAULT, fault: true, wait: null, ...failed(({ pr }) => `PR ${pr} conflicts, but the rebase run couldn't start: `), longest: { pr: PR } },
   'rebase-launch-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't launch the rebase run; it reads stopped: ") },

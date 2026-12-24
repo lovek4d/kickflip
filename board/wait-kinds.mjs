@@ -29,7 +29,7 @@ export const WAIT_KINDS = {
   script: { step: 'read the script result', wakes: 'at once' },
   refused: { step: 'sort out the refused build', wakes: 'at once', holds: ['block'] },
   'build-failed': { step: 'fix the failed build', wakes: 'at once' },
-  resuming: { step: 'find out why the resume never started', wakes: 'at once', holds: ['block', 'restart'] },
+  resuming: { step: "fix what stopped its builder's start", wakes: 'at once', holds: ['block'] },
   unblocked: { step: 'act on the ended block', wakes: 'at once', holds: ['block', 'restart'] },
   unowned: { step: 'set what happens next', wakes: 'at once', holds: ['block', 'restart'] },
   stale: { step: 'find out why it stalled', wakes: 'at once', holds: ['restart'] },

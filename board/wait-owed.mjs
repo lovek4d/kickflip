@@ -22,22 +22,21 @@ export const blockKeeps = (it, wait) => it.blocked && !askedFor(wait)
 // (domain.mjs waitFactsOf). Its owed is since when the orchestrator owes it, or null while another has it:
 // - an open answer to someone is owed from its since, whoever has the card;
 // - a wait that says itself whose it is, as a land's does (land-step.mjs landWait), is another's while it says so;
-// - so is any wait while the task's build is paused, or its row's hand has it. restartHeld: a hold keeps the board from
-//   starting the build again (launch-holds.mjs heldRestarts), which held marks. A build sent back (rerun) is the
-//   resuming wait's to speak for, and a blocker closed without landing asks whatever the board starts;
+// - so is any wait while the task's build is paused, or its row's hand has it. startDue: the board is due to start the
+//   build again (launch-holds.mjs buildStarts), however long that takes. A start that failed is the resuming wait's to
+//   say, a paused build's too, and a blocker closed without landing asks whatever the board starts;
 // - else it is owed from the latest of its since and what last had it: a pause, a block, a planner.
 // request: the owner did it and has no answer yet. Words are open until answered; a tap, until the orchestrator writes.
 // picked is its pickup, once owed: the orchestrator's first write (facts.writes) or handover (workingSince) from then on.
 /** @returns {any} */
-export function cardWait(it, facts, wait, { restartHeld = false, workingSince = null } = {}) {
+export function cardWait(it, facts, wait, { startDue = false, workingSince = null } = {}) {
   const { kind } = wait;
   const since = holds(kind, 'block') ? latest(wait.since, facts.unblockedAt) : String(wait.since);
   const asked = askedFor(wait);
   const restarts = holds(kind, 'restart') && !(kind === 'unblocked' && facts.unblockCheck);
-  const held = restartHeld && restarts;
   const planners = holds(kind, 'planner') ? it.agents.filter((a) => plans(a) && a.started) : [];
-  const elsewhere = held || it.builder?.held || it.builder?.pause?.paused || planners.some((a) => !a.done)
-    || (restarts && kind !== 'resuming' && it.agents.some((a) => a.name === 'main' && a.rerun)) || (kind === 'unowned' && it.stuckSince);
+  const elsewhere = (kind !== 'resuming' && (it.builder?.held || it.builder?.pause?.paused)) || planners.some((a) => !a.done)
+    || (restarts && (startDue || it.agents.some((a) => a.name === 'main' && a.rerun))) || (kind === 'unowned' && it.stuckSince);
   const owed = 'owed' in wait ? wait.owed : asked ? since : elsewhere ? null
     : latest(since, facts.resumedAt, facts.blockEndedAt, ...planners.map((a) => a.done));
   const from = owed ?? since;
@@ -45,5 +44,5 @@ export function cardWait(it, facts, wait, { restartHeld = false, workingSince = 
     : [facts.writes.find((t) => t > from), workingSince].filter((t) => t && String(t) >= from).map(String).sort()[0] || null;
   const request = asked && kind !== PR_COMMENT && (WRITTEN.has(kind) || !facts.writes.some((t) => t > since));
   const { tap: _, ...said } = wait;
-  return { ...said, since, owed, picked, ...(held ? { held } : {}), ...(request ? { request } : {}) };
+  return { ...said, since, owed, picked, ...(request ? { request } : {}) };
 }

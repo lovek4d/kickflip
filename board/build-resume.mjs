@@ -6,6 +6,7 @@ import { editJSON, remove } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
 import { settleLand } from './land-moves.mjs';
+import { launchFailure } from './launch-holds.mjs';
 import { liveRun, newsBuild, newsLines, newsPointer, openBuild, pointNews } from './builder-news.mjs';
 import { appendStatus, readThreadLog, shownCard, threadFile } from './cards.mjs';
 import { clearNext } from './questions.mjs';
@@ -16,10 +17,18 @@ import { resumes } from '../shared/run-log.mjs';
 // Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
 export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean(sessionIdOf(record.session));
 
+// [A due launch is the board's until it fails, and the failure is stored](../docs/adr/2026-12-24-2345-a-due-launch-is-the-boards-until-it-fails.md)
+// The cause of a resume that didn't launch, a rerun mark or a pause, as it goes back on its record: with failed {at,
+// error} when its launch failed with error, and as it was when a hold or a refused claim kept it.
+const kept = (cause, error) => (error ? { ...cause, failed: launchFailure(error, cause.failed) } : cause);
+// Stores on the build's rerun mark, at file, that the new build in its place was refused with error (takeover.mjs).
+export const rerunRefused = (file, error) => editRecord(file, (record) => { if (record.rerun) record.rerun = kept(record.rerun, error); });
+
 // Gives the card's build, agent's record at file, news {from, text, summary?, hit?}: summary the orchestrator's of its
 // words, hit what a failed land or check hit (checks.mjs landRefusal), which the resume's line says (hub-lines.mjs
 // resumedWhy). One that isn't running is marked rerun {at, from, text, summary?, hit?, pr?}
-// for the board server to resume (takeRerun), unless a mark already waits, whose resume the news joins; pr is the open
+// for the board server to resume (takeRerun), unless a mark already waits, whose resume the news joins, a failure it kept
+// (failed) dropped, since the resume is asked for again; pr is the open
 // PR an In Review task's build resumes on (resume.mjs reworkInReview). A land the card has is then being fixed. A live
 // run (liveRun) reads the news itself and is never marked. A failed land's or check's news is its whole refusal, of which
 // the mark and the land keep the first line, for the thread and the card. → whether the build was marked
@@ -35,7 +44,8 @@ export async function markRerun(site, key, { agent, file }, news, pr) {
   const { live, record } = await editJSON(file, async (current) => {
     const live = liveRun(site, key, agent, current);
     await tell(site, key, current, news);
-    if (!live) current.rerun ??= mark;
+    if (!live && current.rerun) delete current.rerun.failed;
+    else if (!live) current.rerun = mark;
     return { live, record: current };
   });
   if (live) await pointNews(site, key, record);
@@ -101,8 +111,8 @@ const resumedRun = (session, resume) => (session ? resume : {});
 // The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens
 // again, its hand-back off it (its label back to Builder when a lander's). The mark stays, holding what came off
 // (taken), until the resume is up, so one cut off partway is taken again by a later pass. → {news: the unread news's
-// lines for the resume's brief, undo(): puts the hand-back back, without the mark on a build stopped or closed since
-// (start-turn.mjs), resumed(session): once the resume is up, takes the mark off, the news read, clears the card's Next
+// lines for the resume's brief, undo(error?): puts the hand-back back, without the mark on a build stopped or closed since
+// (start-turn.mjs), the mark keeping the error its launch failed with, resumed(session): once the resume is up, takes the mark off, the news read, clears the card's Next
 // and writes "Resumed: <why>", on the run when its own session carried on}, or null when no build is marked
 export async function takeRerun(site, key) {
   const build = await newsBuild(site, key);
@@ -110,7 +120,7 @@ export async function takeRerun(site, key) {
   const { file } = build;
   const taken = await editJSON(file, async (record) => {
     if (!record.rerun) return null;
-    const { taken: before, ...rerun } = record.rerun;
+    const { taken: before, waits_on: _, ...rerun } = record.rerun;
     const { done, handed_back, label, stopped } = before ?? record;
     const news = await unreadNews(site, record);
     const resume = await resumeOf(site, record, rerun.pr ? 'pr' : rerun.from);
@@ -128,9 +138,9 @@ export async function takeRerun(site, key) {
   const { back, stopped, rerun, news, resume } = taken;
   return {
     news: newsLines(key, news, build.record.kind),
-    undo: () => editRecord(file, (record) => {
+    undo: (error) => editRecord(file, (record) => {
       delete record.rerun;
-      if (!record.done) Object.assign(record, back, record.stopped ? {} : { rerun, stopped });
+      if (!record.done) Object.assign(record, back, record.stopped ? {} : { rerun: kept(rerun, error), stopped });
     }),
     resumed: async (session) => {
       const record = await editRecord(file, (current) => {
@@ -183,8 +193,8 @@ export async function markPaused(site, key) {
 }
 
 // The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause is marked
-// taken, and stays until the resume is up, as a rerun mark does (takeRerun). → {undo(): the pause stands again, unless the
-// build was stopped or closed since, resumed(session): once the resume is up, the pause comes off and the thread says
+// taken, and stays until the resume is up, as a rerun mark does (takeRerun). → {undo(error?): the pause stands again, unless the
+// build was stopped or closed since, keeping the error its launch failed with, resumed(session): once the resume is up, the pause comes off and the thread says
 // why, on the run when its own session carried on}, or null when it isn't paused
 export async function resumePaused(site, key) {
   const build = await openBuild(site, key);
@@ -199,9 +209,9 @@ export async function resumePaused(site, key) {
   if (!taken) return null;
   const { pause, resume } = taken;
   return {
-    undo: () => editRecord(file, (record) => {
+    undo: (error) => editRecord(file, (record) => {
       delete record.pause;
-      if (!record.done && !record.stopped) record.pause = pause;
+      if (!record.done && !record.stopped) record.pause = kept(pause, error);
     }),
     resumed: async (session) => {
       await editRecord(file, (record) => { if (record.pause?.taken) delete record.pause; });

@@ -179,7 +179,7 @@ for (const [what, item, handed] of /** @type {[string, any, boolean][]} */ ([['h
     boardWaiting(t, item, waiting(handed));
     busy('busy');
     const { lines } = await stopBuild(orch(), KEY);
-    assert.deepEqual(lines, ['A1: build stopped by orchestrator']);
+    assert.deepEqual(lines, ['A1: build stopped by orchestrator: its waiting resume']);
     assert.deepEqual(marks(), STOPPED);
     assert.equal(itemOf('A1').land?.state, item.land && 'failed');
     assert.equal(threadOf('A1').at(-1).line, 'run-stopped');

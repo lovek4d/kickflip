@@ -14,8 +14,11 @@ const UNDER_WAY = { grill: 'grilling', prototype: 'prototyping' };
 const agentFile = (name) => at('waves', 'w', 'agents', `${name}.json`);
 const build = { kind: 'claude', started: '2026-10-23T10:20:00.000Z' };
 
-// The board's view of A1 after the owner's request of kind, with what write() adds to it.
-async function requested(t, kind, ...writes) {
+const HOUR = 60 * 60000;
+
+// The board's view of A1 after the owner's request of kind, with what write() adds to it, and what is overdue after ms.
+const requested = (t, kind, ...writes) => requestedFor(t, kind, PROTOTYPE_WAIT, ...writes);
+async function requestedFor(t, kind, after, ...writes) {
   const was = process.env.HOME;
   process.env.HOME = at('..');
   t.after(() => { process.env.HOME = was; });
@@ -28,9 +31,28 @@ async function requested(t, kind, ...writes) {
   return {
     underWay: card[UNDER_WAY[kind]],
     waits: card.waits.map((w) => w.kind).filter((k) => k === WAIT[kind]),
-    overdue: overduePrototypes(built, events, Date.parse(ASKED) + PROTOTYPE_WAIT).map((w) => w.request),
+    overdue: overduePrototypes(built, events, Date.parse(ASKED) + after).map((w) => w.request),
   };
 }
+
+// A1 with briefs, its prototype asked for.
+const briefed = (...briefs) => [at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', phase: 'prototyping', created: '2026-10-21', briefs }] }];
+const BRIEF = { kind: 'prototype', at: ASKED, brief: { text: 'Draw it.', at: '2026-10-23T10:01:00.000Z' } };
+
+// [A due launch is the board's until it fails, and the failure is stored](../docs/adr/2026-12-24-2345-a-due-launch-is-the-boards-until-it-fails.md)
+test("a prototype whose brief is written is the board's to start, so a pause of an hour makes it no reminder", async (t) => {
+  assert.deepEqual((await requestedFor(t, 'prototype', HOUR, briefed(BRIEF))).overdue, []);
+});
+
+test('a prototype a hold queued is reminded of by nobody', async (t) => {
+  const queued = [site('orch', 'data', 'queued-planners.json'), { 'w/A1#prototype': { kind: 'prototype' } }];
+  assert.deepEqual((await requestedFor(t, 'prototype', HOUR, briefed(), queued)).overdue, []);
+});
+
+test('a prototype whose brief is still owed is reminded of, whatever other brief is written', async (t) => {
+  const { brief, ...owed } = BRIEF;
+  assert.deepEqual((await requestedFor(t, 'prototype', HOUR, briefed(owed, { ...BRIEF, kind: 'visual' }))).overdue, ['r1']);
+});
 
 for (const kind of ['prototype', 'grill']) {
   test(`a ${kind} round that ended with no question stays ended once a build starts`, async (t) => {

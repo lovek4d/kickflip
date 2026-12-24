@@ -139,7 +139,7 @@
 //                                resolves it (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
 //                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
-//                                PROTOTYPE_WAIT with no prototype agent running on the card (prototype-waits.mjs).
+//                                PROTOTYPE_WAIT with no prototype agent running or due (prototype-waits.mjs).
 //                                Each owes the orchestrator's brief for its agent, an orchestrator wait, and a grill,
 //                                prototype first moves a discussing or ready Todo card to its phase
 //                                (questions.mjs planAgain). Once the orchestrator writes the brief (item

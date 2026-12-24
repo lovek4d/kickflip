@@ -9,7 +9,6 @@ import { boardWith, home, at, write, read, threadOf, onHome, site, newsOf } from
 import * as store from './store.mjs';
 
 const STARTED = new Date(Date.now() - 7_200_000).toISOString();
-// Marked longer ago than domain.mjs RESUME_GRACE, so an untaken mark waits on the orchestrator.
 const MARKED = new Date(Date.now() - 3_600_000).toISOString();
 const GONE = 2 ** 22 + 12345;
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
@@ -64,13 +63,11 @@ test("an In Review task's open build whose process is gone is still marked for t
   assert.equal(record().rerun.text, 'Rename the button');
 });
 
-test("a mark stuck on a live run comes off at its builder's next command, and its resuming wait ends", async (t) => {
+test("a mark stuck on a live run comes off at its builder's next command", async (t) => {
   onHome(t);
   rebasing({ rerun: { at: MARKED, from: 'orchestrator', text: 'Rebase it', pr: 100 } });
-  assert.equal((await resumingWaits()).length, 1);
   const r = await reads();
   assert.equal(r.code, 0, r.err);
   assert.doesNotMatch(r.out, /New on/, 'its words were read before');
   assert.equal(record().rerun, undefined);
-  assert.deepEqual(await resumingWaits(), []);
 });

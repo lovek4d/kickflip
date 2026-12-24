@@ -2,6 +2,8 @@
 
 Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): a build sent back leaves its other waits the board's until it starts, hold or not, and the `unowned` wait can no longer wake before the hold is read.
 
+Amended by [a due launch is the board's until it fails, and the failure is stored](2026-12-24-2345-a-due-launch-is-the-boards-until-it-fails.md): such a wait is the board's while the launch is due, held or not, nothing is timed from the hold's end, and `resuming` opens only on a stored failure.
+
 2026-12-24
 
 Amends [a wait is timed from when the orchestrator owes it](2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md).

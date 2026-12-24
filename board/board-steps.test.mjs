@@ -117,7 +117,7 @@ const launches = (due, { gate = open, items = [card()], minutes = [0, 9, 10, 11]
 };
 
 test('a launch the board has due and doesn\'t make wakes once at 10 minutes', () => {
-  for (const run_ of ['planner', 'brief', 'unlaunched', 'rebase', 'fix', 'resume', 'helper', 'relaunch']) {
+  for (const run_ of ['planner', 'brief', 'unlaunched', 'rebase', 'fix', 'resume', 'helper', 'relaunch', 'restart']) {
     const { woke, step } = launches(launch(run_, { planner: ['planner', 'brief'].includes(run_) }));
     assert.deepEqual(woke, [['launch', 10]], run_);
     assert.match(step.waits[0].next, /audit w\/A1/, run_);
@@ -132,8 +132,8 @@ test('a launch a hold keeps never wakes, and one the hold lets through does', ()
   assert.deepEqual(launches(launch('brief', { planner: true }), { gate: busy }).woke, [['launch', 10]]);
 });
 
-test('a pull, a restart, a rerun, and a launch on a stalled or Done card are not this wait\'s', () => {
-  for (const run_ of ['pull', 'restart', 'rerun']) assert.deepEqual(launches(launch(run_)).step.waits, [], run_);
+test('a pull, and a launch on a stalled or Done card, are not this wait\'s', () => {
+  assert.deepEqual(launches(launch('pull')).step.waits, []);
   for (const more of [{ stalled: 'why' }, { lane: 'done' }]) assert.deepEqual(launches(launch('brief'), { items: [card(more)] }).step.waits, []);
 });
 

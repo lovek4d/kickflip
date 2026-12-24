@@ -2,6 +2,8 @@
 
 Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): 10 minutes, and a stuck task's restart, the `unowned` wait's, is one of the steps.
 
+Amended by [a due launch is the board's until it fails, and the failure is stored](2026-12-24-2345-a-due-launch-is-the-boards-until-it-fails.md): a resume no builder takes gets the `launch` wait too, after 10 minutes, in any lane.
+
 2026-12-23
 
 Amends [a wait is timed from when the orchestrator owes it](2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md): a land the board could start now is no longer in the board's hands for good.

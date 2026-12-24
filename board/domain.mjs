@@ -60,9 +60,8 @@ import { STAGING_CHECKS, STAGING_NEXT } from './staging-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
-import { RESUME_GRACE } from './wait-step.mjs';
 import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQuiet } from './silence.mjs';
-import { busyHolds, heldRestarts } from './launch-holds.mjs';
+import { buildStarts, busyHolds } from './launch-holds.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
 import { claudeAtOf, orchestratorLine, picksUp } from './orchestrator-words.mjs';
 import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt, textReadAt } from './message-state.mjs';
@@ -1070,7 +1069,7 @@ export function buildBoard(snapshot) {
   linkCards(items, byKey, storedLinks, cards);
   const due = launchesDue(items, { ...snapshot.launch, now });
   busyHolds(items, { hostHold: snapshot.hostHold, due });
-  const restartsHeld = heldRestarts(due, snapshot.landHeld);
+  const starts = buildStarts(due);
   // An event picked up works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
   // card's ask, a later orchestrator command on its card (actedOn), its ask becoming or folding into a card, or its card
   // leaving the board or closing after the pickup. An event on no card works until its reply. Working is display only: it
@@ -1129,11 +1128,9 @@ export function buildBoard(snapshot) {
     const questioned = (questionsOn.get(`item:${it.key}`) || []).some((q) => ['open', 'requested'].includes(q.state));
     // A rebase run's hand-back, its stale run or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    // A builder resume's rerun mark the board server hasn't taken within RESUME_GRACE, in any lane it can bounce to.
-    const rerunAt = it.agents.find((a) => a.name === 'main' && a.rerun)?.rerun.at;
-    const resumeAt = it.lane !== 'done' && rerunAt && now - Date.parse(rerunAt) >= RESUME_GRACE ? rerunAt : null;
-    const hands = { restartHeld: restartsHeld.has(it.key), workingSince: pickupSince.get(it.key) };
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (resumeAt || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, resumeAt, hands })
+    const startFailed = starts.failed.get(it.key);
+    const hands = { startDue: starts.due.has(it.key), workingSince: pickupSince.get(it.key) };
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1287,8 +1284,8 @@ export const reviveSets = (items) => ({
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
-// Each is {run, key, kind: claude | codex, bumped, planner, from: when its wait began or null, ...the run's own
-// fields}. Landers take their own step (landStep). → [launch]
+// Each is {run, key, kind: claude | codex, bumped, planner, from: when its wait began or null, failed?: {at, error} of a
+// build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
 export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, now = Date.now() } = {}) {
   const bump = bumpIn(items);
   const byKey = new Map(items.map((i) => [i.key, i]));
@@ -1305,13 +1302,13 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     // pauseWork orders the resumes.
     ...pauseWork(items, { now, cap, usageHeld: (kind) => Boolean(pausing[kind]) }).resume.map((key) => {
       const run = mainBuild(byKey.get(key));
-      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: bump(key), planner: false, from: run.pause.paused };
+      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: bump(key), planner: false, from: run.pause.paused, failed: run.pause.failed };
     }),
-    ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun.at })),
+    ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed }))(byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun)),
     ...of('helper', helpers, () => ({})),
     ...of('unlaunched', unlaunched(items), () => ({})),
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
-      (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null })),
+      (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null, failed: tracked[e.key].failed })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
     // pullOf orders the pulls.
     ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', bumped: bump(key), planner: false, from: byKey.get(key).readiedAt })),
@@ -1769,7 +1766,7 @@ function replyNext(it) {
   if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with ${relayTo(it.key)}, or answer it`;
   return next;
 }
-function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, hands }) {
+function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, hands }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
   const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === READER && !b.brief) ?? null;
@@ -1792,8 +1789,8 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, hand
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: askNext(it.key, facts.ask) },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
-    // Open until the board server takes the mark (build-resume.mjs takeRerun).
-    resumeAt && { kind: 'resuming', since: resumeAt, next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },
+    // Open until a later try starts it (launch-holds.mjs buildStarts).
+    startFailed && { kind: 'resuming', since: startFailed.at, next: `The board couldn't start its builder: ${startFailed.error}. It tries again by itself: fix what stopped it, or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
     ...facts.answers.map((s) => ({ kind: 'answer', from: 'board', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
     facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: investigateNext(it.key) },

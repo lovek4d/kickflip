@@ -24,9 +24,6 @@ export const REQUEST_REMIND_AFTER = 60000;
 export const REMIND_AFTER = 10 * 60000;
 // How long the session has after its turn ends before anything reminds it.
 const TURN_REST = 60000;
-// How long the board server has to start a build again before its wait is the orchestrator's: from a builder resume's
-// rerun mark, or from the end of the hold that kept the launch.
-export const RESUME_GRACE = 5 * 60000;
 // docs/adr/2026-11-16-1200-each-orchestrator-wait-carries-its-tone-from-the-server.md
 // How long a wait goes before it reads red.
 const RED_AFTER = 30 * 60000;
@@ -42,16 +39,7 @@ export function waitTone(wait, now) {
 // Wait w as this check times it. One on a step the board could take now (board-steps.mjs free, its Next once owed) keeps
 // since when in the stored list (freeSince, was's), and is owed REMIND_AFTER after that, a pickup from before then being
 // none of this wait's.
-// [A wait on a launch a hold keeps is the board's until the hold ends](../docs/adr/2026-12-24-1221-a-wait-on-a-launch-a-hold-keeps-is-the-boards.md)
-// One a hold keeps carries held (wait-owed.mjs). The stored list keeps when the hold ended (heldUntil), and the wait
-// is owed from then, once the board has had RESUME_GRACE to start the launch.
 function timed(w, was, now) {
-  const heldUntil = w.held ? null : was?.held ? now.toISOString() : was?.heldUntil;
-  if (heldUntil && isOwed(w)) {
-    if (now.getTime() - Date.parse(heldUntil) < RESUME_GRACE) return { ...w, owed: null, heldUntil };
-    const owed = [heldUntil, String(owedSince(w))].sort()[1];
-    return { ...w, owed, picked: w.picked >= owed ? w.picked : null, heldUntil };
-  }
   if (!w.free) return w;
   const { free, ...wait } = w;
   const freeSince = was?.freeSince ?? now.toISOString();

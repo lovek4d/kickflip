@@ -477,9 +477,9 @@ test('a builder resume whose last run still lives keeps its mark, news and hand-
   const b = await handedBackBuild(t);
   const before = b.record();
   assert.deepEqual(await b.tick(), { held: false, refused: true });
-  assert.equal(b.launched.length, 1, 'the claim is held');
-  assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'claimed elsewhere');
-  assert.deepEqual(b.record(), before);
+  assert.equal(b.launched.length, 1, 'nothing starts beside it');
+  assert.equal(b.logged.find((e) => e.call === 'end-run').result, 'left');
+  assert.deepEqual(b.record(), { ...before, rerun: { ...before.rerun, waits_on: b.pid } }, 'its mark names the run it waits on');
   assert.ok(before.done && before.handed_back && before.rerun);
   assert.deepEqual(waitingNews(b.site, before), [['orchestrator', 'Make it a button']]);
   assert.equal(b.item().next, "Verify the builder's judgment calls");
@@ -497,6 +497,18 @@ test('a builder resume whose last run still lives keeps its mark, news and hand-
   assert.equal(readJSON(path.join(b.data, 'headless-builders.json'))['t/R1'].pid, b.launched[1].pid);
 });
 
+test('a builder resume a server took and died before launching is launched by the next one, with no wait between', async (t) => {
+  const b = await handedBackBuild(t);
+  await b.gone(b.pid);
+  await runs.takeRerun(b.site, 't/R1');
+  assert.deepEqual([b.record().done, Boolean(b.record().rerun.taken)], [undefined, true]);
+  const owed = (await built(b.site)()).find((i) => i.key === 't/R1').waits.filter((w) => w.owed !== null);
+  assert.deepEqual(owed, []);
+  await b.tick();
+  assert.deepEqual([b.launched.length, b.launched[1].resume, b.record().rerun], [2, 'sess-1', undefined]);
+  assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
+});
+
 test('a builder resume whose spawn throws puts its mark, news and hand-back back, says so once, and tries again a minute later', async (t) => {
   const b = await handedBackBuild(t);
   await b.gone(b.pid);
@@ -505,7 +517,8 @@ test('a builder resume whose spawn throws puts its mark, news and hand-back back
   let tried = 0;
   const failing = { ...b.io, launch: async () => { tried += 1; throw new Error('spawn claude ENOENT'); } };
   assert.equal((await b.tick(failing)).refused, true);
-  assert.deepEqual(b.record(), before);
+  const failed = { at: new Date().toISOString(), error: 'spawn claude ENOENT' };
+  assert.deepEqual(b.record(), { ...before, rerun: { ...before.rerun, failed } }, 'the mark keeps the failure');
   assert.equal(b.item().next, "Verify the builder's judgment calls");
   assert.deepEqual([b.resumedLines(), b.failedLines()], [[], 1]);
 
@@ -514,8 +527,12 @@ test('a builder resume whose spawn throws puts its mark, news and hand-back back
   t.mock.timers.tick(60_000);
   await b.tick(failing);
   assert.deepEqual([tried, b.failedLines()], [2, 1]);
+  assert.deepEqual(b.record().rerun.failed, failed, 'from its first failure, so its wait opens once');
+  await builderResume(b.site, 't/R1', 'Make it a button');
+  assert.equal(b.record().rerun.failed, undefined, "asked for again, it is the board's again");
   t.mock.timers.tick(60_000);
   await b.tick();
+  assert.equal(b.record().rerun, undefined);
   assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
   assert.deepEqual(b.resumedLines(), ['Resumed: sent back by the orchestrator']);
 });
@@ -648,7 +665,8 @@ test('a cleared pause whose spawn throws keeps its pause', async (t) => {
   pauseIt(b);
   await b.gone(b.pid);
   await b.tick({ ...b.io, launch: async () => { throw new Error('spawn claude ENOENT'); } });
-  assert.deepEqual([b.record().pause, b.resumedLines(), b.failedLines()], [PAUSE, [], 1]);
+  const { failed, ...pause } = b.record().pause;
+  assert.deepEqual([pause, failed.error, b.resumedLines(), b.failedLines()], [PAUSE, 'spawn claude ENOENT', [], 1]);
 });
 
 test('a build started while its last run still exits waits for its launch, and revive launches it once that run is gone', async (t) => {

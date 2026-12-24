@@ -168,7 +168,7 @@ async function launchClaimed(site, key, agent, label, launch, { tells = null, ..
 // its log names by then, become the board's list (skills.mjs).
 // → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent, or {runEnded: true} when its
 // run was stopped or closed first (launchClaimed); rejects when the agent can't start.
-export async function launchBuilder(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree, skill }, { lander = false, handoff, claim, launch = launchAgent } = {}) {
+export async function launchBuilder(site, { key, kind = 'claude', model, agent: named = 'main', brief, text, files, asks, task, writes, worktree, skill }, { lander = false, handoff, claim = undefined, launch = launchAgent } = {}) {
   // A lander runs on its own record (agent-kinds.mjs LANDER_AGENT).
   const agent = lander ? LANDER_AGENT : named;
   const facts = await briefFacts(site, key);
