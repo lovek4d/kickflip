@@ -10,7 +10,7 @@ This supersedes in part [one Build button carries a task's build](2026-12-23-034
 
 ## Decision
 
-- **A stale build's sheet has Kill, Rebuild and Visit (stale), or Install (stale), on one row.** Rebuild asks nothing, as after a failure. Its line reads "Newer commits on the branch."
+- **A stale build's sheet has Kill, Rebuild and Visit (stale), or Install (stale), on one row.** Rebuild asks nothing, as after a failure. No line says there are newer commits: Rebuild and "(stale)" already do (lovek4d/kickflip#2005).
 - **"Not tested yet." shows in the sheet** in every state of the build while the builder's record is open, or while the task's land hasn't passed its check or is being fixed. It is read from those stored fields (`task-build.mjs` untested). A helper, a planner and an install build don't count.
 - **It is a line, not a gate.** Build never waited for tests, and still doesn't.
 

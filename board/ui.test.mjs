@@ -2329,9 +2329,9 @@ test("the build sheet's foot has Kill, Rebuild after a failure or both on a stal
     assert.ok(ready.includes(`<a class="button primary" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word}</a>`), ready);
     assert.equal(text(ready), `Kill ${word}`);
     const stale = foot(kind, { state: 'ready', stale: true, ...up });
-    assert.equal(text(stale), `Newer commits on the branch. Kill Rebuild ${word} (stale)`);
+    assert.equal(text(stale), `Kill Rebuild ${word} (stale)`);
     assert.match(stale, /<button type="button" data-build-kill>Kill<\/button><button type="button" data-build-rebuild>Rebuild<\/button>/);
-    assert.equal(text(foot(kind, { state: 'ready', stale: true, untested: true, ...up })), `Newer commits on the branch. Not tested yet. Kill Rebuild ${word} (stale)`);
+    assert.equal(text(foot(kind, { state: 'ready', stale: true, untested: true, ...up })), `Not tested yet. Kill Rebuild ${word} (stale)`);
     for (const [state, left] of [['running', 'Kill'], ['failed', 'Rebuild'], ['ready', 'Kill']]) {
       assert.equal(text(foot(kind, { state, untested: true, ...up })), `Not tested yet. ${left} ${word}`);
     }

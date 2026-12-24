@@ -39,7 +39,7 @@
     const acts = [...(build.phase === 'failed' ? [] : ['Kill']), ...(build.phase === 'failed' || stale ? ['Rebuild'] : [])];
     const go = openWord(build.kind);
     const note = [build.waits && `${esc(build.waits[0].toUpperCase() + build.waits.slice(1))}.`, build.phase === 'up' && !build.url && `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`,
-      stale && 'Newer commits on the branch.', build.untested && 'Not tested yet.'].filter(Boolean).join(' ');
+      build.untested && 'Not tested yet.'].filter(Boolean).join(' ');
     const open = build.url
       ? `<a class="button ${stale ? 'build-button tone-quiet' : 'primary'}" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ''}>${go}${stale ? ' (stale)' : ''}</a>`
       : `<button type="button" class="primary" disabled>${go}</button>`;

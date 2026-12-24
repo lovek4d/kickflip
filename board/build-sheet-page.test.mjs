@@ -224,7 +224,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) for (const kind of ['we
       assert.deepEqual(at.looks, [[true, true, '1', 'none'], [true, true, '1', 'none']], 'the sheet’s gray is the task’s: text, border and full strength');
       assert.equal(await ev("document.querySelector('#buildSheet .send-actions > a').getAttribute('href')"), kind === 'web' ? 'http://127.0.0.1:8500/' : up.url);
       assert.ok(at.foot.every((b) => b.inside && b.top === at.foot[0].top && b.height === 44), `three buttons on one row, each one line: ${JSON.stringify(at.foot)}`);
-      assert.equal(at.note, 'Newer commits on the branch. Not tested yet.');
+      assert.equal(at.note, 'Not tested yet.');
       await shot('5-stale');
       await press('[data-build-rebuild]');
       at = await reach((p) => p.posts.length === 3 || p.confirm);
