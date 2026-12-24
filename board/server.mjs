@@ -62,8 +62,8 @@
 //                                carries its last change's number as changed (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md):
 //                                a request whose If-None-Match names it answers 304 with no body
 //                                (docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md)
-//                                ?since=<n>: the answer is a patch of what changed after n, {since, version, generatedAt,
-//                                set, unset, lists, threads?, notes?, onHost} (sync.mjs patchSince, public/ui-patch.js),
+//                                ?since=<n>: a patch of what changed after n, {since, version, generatedAt,
+//                                set, unset, lists, offBoard?, threads?, notes?, onHost} (sync.mjs patchSince, public/ui-patch.js),
 //                                threads the lines each card's thread gained after n, or the whole thread
 //                                (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md), notes each card's notes
 //                                that changed after n, whole, null for none

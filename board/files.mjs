@@ -37,6 +37,31 @@ export const readJSON = async (f, fallback) => {
   try { return JSON.parse(text); } catch { keepBadBytes(f, text); return fallback; }
 };
 
+// [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md)
+// make(value) for f's JSON value ({} with no such file), kept in this process and made again once f's stamp (inode, size,
+// mtime) or by, what else make reads, moves. A failed read is told as every reader's is, and where its fallback stands it
+// gives what the last good read made, else make({}), and keeps nothing. make's answer is shared, so it is frozen.
+const made = new Map();
+export async function keptJSON(f, by, make) {
+  const of = (value) => Object.freeze(make(value));
+  let text, stamp;
+  try {
+    const st = await fs.stat(f);
+    stamp = [st.ino, st.size, st.mtimeMs, by].join('\n');
+    if (made.get(f)?.stamp === stamp) return made.get(f).value;
+    text = await fs.readFile(f, 'utf8');
+  } catch (e) {
+    failedRead(f, e);
+    if (e.code === 'ENOENT') made.delete(f);
+    return made.get(f)?.value ?? of({});
+  }
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { keepBadBytes(f, text); made.delete(f); return of({}); }
+  const value = of(parsed);
+  made.set(f, { stamp, value });
+  return value;
+}
+
 export const boardConfig = async (site) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}) : {}) });
 
 // Each item file the board shows: {slug, dir, file}. Builder records sit in <dir>/agents.

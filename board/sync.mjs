@@ -8,6 +8,8 @@
 // A whole board carries no threads; a patch carries, for each thread changed since, the lines added since, or the whole
 // thread when a line already sent was edited or removed since.
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: each card's notes ride it too, sent whole when they changed.
+// [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):
+// each name in offBoard ({<key>: <ref>}) is stamped by itself, so a patch carries the names that changed.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { replace } from './files.mjs';
@@ -15,7 +17,7 @@ import { replace } from './files.mjs';
 // Each list of records and the field that names a record in it.
 const LISTS = { items: 'key', owner: 'id', ownerTopics: 'id' };
 // Fields of a page board that are neither records nor stamped parts.
-const OWN = new Set(['version', 'generatedAt', 'onHost', ...Object.keys(LISTS)]);
+const OWN = new Set(['version', 'generatedAt', 'onHost', 'offBoard', ...Object.keys(LISTS)]);
 // The removals kept; a since older than the newest one dropped gets the whole board.
 export const TOMBSTONES_KEPT = 1000;
 // The appends kept per thread; a since older than the oldest kept gets the thread whole.
@@ -24,9 +26,10 @@ export const THREAD_APPENDS_KEPT = 50;
 const hash = (v) => crypto.createHash('sha1').update(JSON.stringify(v) ?? '').digest('base64url').slice(0, 16);
 
 // A board's stamped things by id → hash: each record (`<list>:<id>`, its own changed left out), each list's order
-// (`order:<list>`) and each other part (`part:<name>`).
+// (`order:<list>`), each archived card's name (`offBoard:<key>`), whose ref stands as its own hash, and each other part
+// (`part:<name>`).
 function hashes(board) {
-  const out = new Map();
+  const out = new Map(Object.entries(board.offBoard || {}).map(([key, ref]) => [`offBoard:${key}`, ref]));
   for (const [name, id] of Object.entries(LISTS)) {
     const list = board[name] || [];
     for (const { changed: _, ...r } of list) out.set(`${name}:${r[id]}`, hash(r));
@@ -92,7 +95,9 @@ export function stamp(sync, board, threads = new Map(), notes = new Map()) {
     for (const id of gone) { delete stamps[id]; delete kept[id]; }
     const tombstones = [...sync.tombstones.filter((t) => !now.has(t.id)), ...gone.map((id) => ({ id, n }))];
     const dropped = tombstones.splice(0, Math.max(0, tombstones.length - TOMBSTONES_KEPT));
-    next = { n, floor: Math.max(sync.floor, dropped.at(-1)?.n ?? sync.floor), stamps, hashes: kept, tombstones, threads: threadsNext || sync.threads || {}, notes: notesNext || sync.notes || {} };
+    // A sync file from when offBoard was one part: a page from then takes the whole board, as its code reads no names patch.
+    const wasPart = 'part:offBoard' in sync.hashes ? n : sync.floor;
+    next = { n, floor: Math.max(wasPart, dropped.at(-1)?.n ?? sync.floor), stamps, hashes: kept, tombstones, threads: threadsNext || sync.threads || {}, notes: notesNext || sync.notes || {} };
   }
   const out = { ...board, version: next.n };
   for (const [name, id] of Object.entries(LISTS)) {
@@ -102,21 +107,24 @@ export function stamp(sync, board, threads = new Map(), notes = new Map()) {
 }
 
 // board is the one sync last stamped, and threads and notes what it stamped beside it. → {since, version, generatedAt,
-// set, unset, lists: {<list>: {set, drop, order?}}, threads?: {<key>: {from, lines}}, notes?: {<key>: markdown or null}}
-// with what changed after since, or null when since is no number this sync can answer from. A thread's lines take the
-// place of its messages from index from on: from 0 is the whole thread.
+// set, unset, lists: {<list>: {set, drop, order?}}, offBoard?: {set: {<key>: ref}, drop: [key]},
+// threads?: {<key>: {from, lines}}, notes?: {<key>: markdown or null}} with what changed after since, or null when since
+// is no number this sync can answer from. A thread's lines take the place of its messages from index from on: from 0 is
+// the whole thread.
 export function patchSince(sync, board, since, threads = new Map(), notes = new Map()) {
   if (!Number.isInteger(since) || since < sync.floor || since > sync.n) return null;
   const after = (id) => sync.stamps[id] > since;
   const gone = sync.tombstones.filter((t) => t.n > since).map((t) => t.id);
+  const dropped = (kind) => gone.filter((id) => id.startsWith(`${kind}:`)).map((id) => id.slice(kind.length + 1));
   const set = {};
   for (const [k, v] of Object.entries(board)) if (!OWN.has(k) && after(`part:${k}`)) set[k] = v;
-  const unset = gone.filter((id) => id.startsWith('part:')).map((id) => id.slice('part:'.length));
+  const unset = dropped('part');
+  const names = { set: Object.fromEntries(Object.entries(board.offBoard || {}).filter(([key]) => after(`offBoard:${key}`))), drop: dropped('offBoard') };
   const lists = {};
   for (const [name, id] of Object.entries(LISTS)) {
     const p = {
       set: (board[name] || []).filter((r) => r.changed > since),
-      drop: gone.filter((g) => g.startsWith(`${name}:`)).map((g) => g.slice(name.length + 1)),
+      drop: dropped(name),
       ...(after(`order:${name}`) ? { order: (board[name] || []).map((r) => r[id]) } : {}),
     };
     if (p.set.length || p.drop.length || p.order) lists[name] = p;
@@ -129,7 +137,7 @@ export function patchSince(sync, board, since, threads = new Map(), notes = new 
   }
   const notesSent = {};
   for (const [key, t] of Object.entries(sync.notes || {})) if (t.n > since) notesSent[key] = notes.get(key);
-  return { since, version: sync.n, generatedAt: board.generatedAt, set, unset, lists, ...(Object.keys(sent).length ? { threads: sent } : {}),
+  return { since, version: sync.n, generatedAt: board.generatedAt, set, unset, lists, ...(Object.keys(names.set).length || names.drop.length ? { offBoard: names } : {}), ...(Object.keys(sent).length ? { threads: sent } : {}),
     ...(Object.keys(notesSent).length ? { notes: notesSent } : {}) };
 }
 

@@ -2,7 +2,9 @@
 // it by its ref, its ticket from the board's source once it has one, whether the card is on the board or archived.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { board, home, site, write } from './board-fixture.mjs';
+import fs from 'node:fs';
+import { board, home, read, site, write } from './board-fixture.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { ownerActions } from './domain.mjs';
 
@@ -40,27 +42,41 @@ test("item thread names each card by its ticket, a live one's and an archived on
 
 // docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
 const archivedCard = (n) => ({ ...ARCHIVED, key: `audit/T-${n}`, item: { ...ARCHIVED.item, id: `T-${n}`, ticket: `#${n}9` } });
-const named = {
-  "a card's title": () => write(site('audit', 'data', 'items.json'), { title: 'Audit', items: [{ id: 'T-2', title: 'feat: as T-5 did', created: '2026-11-24T11:00:00Z', lane: 'todo' }] }),
-  "a card's condition": () => write(site('audit', 'data', 'items.json'), { title: 'Audit', items: [{ id: 'T-2', title: 'feat: two', created: '2026-11-24T11:00:00Z', lane: 'todo', blocked_until: 'T-5 ships' }] }),
-  "a thread line's words": () => thread('audit/T-2', { text: 'T-5 already did this' }),
-  "a question's context": () => ask({ context: 'T-5 did this' }),
-  "an option's label": () => ask({ options: [{ id: 'A', label: 'As T-5 did' }, { id: 'B', label: 'Go' }] }),
-  "an option's description": () => ask({ options: [{ id: 'A', label: 'Wait', detail: 'T-5 waited' }, { id: 'B', label: 'Go' }] }),
-  "a live card's resolved question": () => ask({ resolved: 'Answered by T-5' }),
-  "an ask's text, by its whole key": () => write(site('audit', 'data', 'events.jsonl'), JSON.stringify({ id: 'a1', ts: '2026-11-24T09:59:00Z', kind: 'ask', data: { text: 'Redo audit/T-5' } }) + '\n'),
-};
-const ask = (over) => write(site('audit', 'data', 'owner.json'), { topics: [], items: [{ id: 'q1', topic: 'item:audit/T-2', question: 'Which?', options: [{ id: 'A', label: 'Wait' }, { id: 'B', label: 'Go' }], asked_at: '2026-11-25T10:00:00Z', ...over }] });
-for (const [place, name] of Object.entries(named)) {
-  test(`the board sends an archived card's ticket when only ${place} names it`, async () => {
-    await ticketedBoard();
-    write(site('audit', 'data', 'done-archive.json'), { cards: [ARCHIVED, archivedCard(5), archivedCard(6)] });
-    name();
-    const { builtBoard } = await import('./snapshot.mjs');
-    const { offBoard } = await builtBoard(site('audit'));
-    assert.deepEqual([offBoard['audit/T-5'], offBoard['audit/T-6']], ['#59', undefined], 'the named one, and no other of the archive');
-  });
-}
+// [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md)
+const archive = () => site('audit', 'data', 'done-archive.json');
+const offBoardOf = async () => (await (await import('./snapshot.mjs')).builtBoard(site('audit'))).offBoard;
+
+test("the board sends every archived card's ref, whether or not a text names it, and reads the archive again once it changes", async () => {
+  await ticketedBoard();
+  write(archive(), { cards: [ARCHIVED, archivedCard(5)] });
+  const first = await offBoardOf();
+  assert.deepEqual(first, { 'audit/T-3': '#9', 'audit/T-5': '#59' });
+  assert.equal(await offBoardOf(), first, 'an unchanged archive is not read again');
+  write(archive(), { cards: [ARCHIVED, archivedCard(5), archivedCard(6)] });
+  assert.deepEqual(await offBoardOf(), { 'audit/T-3': '#9', 'audit/T-5': '#59', 'audit/T-6': '#69' });
+  fs.rmSync(archive());
+  assert.deepEqual(await offBoardOf(), {}, 'an empty archive is no file');
+});
+
+test("the archived cards' refs follow the board's ticket source, with the archive's file as it was", async () => {
+  await ticketedBoard();
+  assert.deepEqual(await offBoardOf(), { 'audit/T-3': '#9' });
+  const { tickets: _, ...cfg } = read(site('audit', 'board.json'));
+  write(site('audit', 'board.json'), cfg);
+  assert.deepEqual(await offBoardOf(), { 'audit/T-3': 'T-3' });
+});
+
+test("an archive that can't be read keeps the names it last gave on a page, and stops work that writes from them", async () => {
+  await ticketedBoard();
+  await offBoardOf();
+  write(archive(), { cards: [ARCHIVED, archivedCard(5)] });
+  fs.chmodSync(archive(), 0o000);
+  try {
+    assert.deepEqual(await offBoardOf(), { 'audit/T-3': '#9' });
+    await assert.rejects(sureRead('nothing is sent', offBoardOf), /done-archive\.json can't be read, so nothing is sent/);
+  } finally { fs.chmodSync(archive(), 0o644); }
+  assert.deepEqual(await offBoardOf(), { 'audit/T-3': '#9', 'audit/T-5': '#59' }, 'the failed read was not kept');
+});
 
 test("cardName reads an archived card by its ticket, and a key on neither the board nor the archive by its id", async () => {
   await ticketedBoard();

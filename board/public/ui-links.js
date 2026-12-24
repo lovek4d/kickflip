@@ -17,8 +17,7 @@
   // stored ref to show short, `key` itself, and `base`, which a page other than the board sets to './' so a card link
   // opens the board. A ref shaped like a Linear id, such as INT-<n>, or a ticket #n links from anywhere; an item file's own short
   // id, such as B1, links only from that file's cards, since another item file's plan reuses those names. offBoard:
-  // {key: ref}, the archived cards the board's texts name (snapshot.mjs offBoardRefs), each known by its id, with the
-  // done ring.
+  // {key: ref}, every archived card (cards.mjs archivedRefs), each known by its id, with the done ring.
   const linkContext = (items, key = null, options = {}) => linkContexts(items, options)(key);
   // The contexts of one draw, key => its linkContext: what every card shares is worked out once.
   function linkContexts(items = [], { base = '', offBoard = {} } = {}) {

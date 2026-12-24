@@ -11,8 +11,7 @@ import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
 import { heedingReads, notingReads } from '../shared/sure-read.mjs';
 import { outsideTasks } from './outside-deps.mjs';
 import { tasksDrawn } from './task-ref.mjs';
-import { askedCard } from './ask-from.mjs';
-import { buildBoard, cardWords, outsideOf } from './domain.mjs';
+import { buildBoard, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { landable } from './landable.mjs';
@@ -225,30 +224,6 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
     incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };
 }
 
-// docs/adr/2026-11-25-1616-a-key-reads-by-its-ref-live-or-archived.md
-// docs/adr/2026-12-18-2103-every-task-name-on-a-page-goes-through-the-link-seam.md
-// The refs of the archived cards the board's texts name, {<key>: <ref>} (cards.mjs archivedRefs), for buildBoard's
-// cards map and the page's linkContext: a thread line's card, an ask's From line, a Parent, and each word naming a card
-// in any text of a card, its thread, a question that is open or on a live card, and an ask. The archive is read only
-// when one of those names a card off the item files.
-async function offBoardRefs(site, { files, threads, tickets }, events, owner) {
-  const live = new Set(files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => `${slug}/${it.id}`)));
-  const parents = files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => it.parent && (String(it.parent).includes('/') ? String(it.parent) : `${slug}/${it.parent}`)));
-  const wordsIn = (value, file) => textsOf(value).flatMap((text) => cardWords(text, file).map((w) => w.key));
-  const fileOf = (key) => (key.startsWith('ask:') ? null : key.slice(0, key.indexOf('/')));
-  const cardOf = (q) => (String(q.topic).startsWith('item:') ? q.topic.slice(5) : null);
-  const texts = [
-    ...files.flatMap(({ slug, itemFile }) => wordsIn(itemFile.items, slug)),
-    ...Object.entries(threads).flatMap(([key, lines]) => wordsIn(lines, fileOf(key))),
-    ...(owner.items || []).filter((q) => !q.resolved || live.has(cardOf(q))).flatMap((q) => wordsIn(q, cardOf(q) && fileOf(cardOf(q)))),
-    ...events.flatMap((e) => wordsIn([e.data, e.replies], e.data?.key ? fileOf(e.data.key) : null)),
-  ];
-  const named = [...Object.values(threads).flat().map((m) => m.card), ...events.map(askedCard), ...parents, ...texts];
-  return archivedRefs(site, [...new Set(named)].filter((k) => k && !live.has(k)), tickets);
-}
-// Every string a stored value holds, however deep.
-const textsOf = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsOf) : []);
-
 // The cards of board site whose agent waits on something the board runs (silence.mjs, run-looks.mjs): a command in the
 // host's line, or the card's land or hand-back, which may hold no place there. alive is runs.mjs alive's answer.
 // → {<key>: true}
@@ -318,7 +293,10 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     ...(tries?.main?.state === 'failed' ? await mainOutput(here) : { mainLog: null, mainLogTimes: null }),
     ...items, moved, alive, sessions: openSessions(files, landers, home), inLine, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null),
-    owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
+    owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] },
+    // [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):
+    // for buildBoard's cards map and the page's linkContext, whichever text names one.
+    offBoard: await archivedRefs(here, items.tickets),
     prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}),
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
     hostHold: outside.hostHold, launch: await launchState(here, { home }),

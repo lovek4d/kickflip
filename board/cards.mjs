@@ -23,7 +23,7 @@ import { fillRefs, isRef, longForm, placed, refLink, refsFault, saying, ticketRe
 import { blockSaid } from './block-words.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, editJSON, itemSources, namesIn, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
+import { appendLine, boardConfig, editJSON, itemSources, keptJSON, namesIn, readEvents, readJSON, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
@@ -529,14 +529,10 @@ export async function threadWords(site, key) {
 }
 
 // docs/adr/2026-11-25-1616-a-key-reads-by-its-ref-live-or-archived.md
-// The refs of the archived cards among keys, by tickets, the board's ticket source: {<key>: <ref>}. The archive is read
-// at each call, and only when keys holds one, since a land or an archiving pass writes it under a running server. A
-// command with no site (a wave file's builder) has no archive.
-export async function archivedRefs(site, keys, tickets) {
-  const want = new Set(keys);
-  if (!site || !want.size) return {};
-  return Object.fromEntries((await readArchive(site)).filter((a) => want.has(a.key)).map((a) => [a.key, refOf(null, a.item, tickets)]));
-}
+// Every archived card's ref, by tickets, the board's ticket source: {<key>: <ref>}, kept until the archive's file
+// changes. A command with no site (a wave file's builder) has no archive.
+export const archivedRefs = async (site, tickets) => (site ? keptJSON(archiveFile(site), JSON.stringify(tickets),
+  ({ cards }) => Object.fromEntries((cards || []).map((a) => [a.key, refOf(null, a.item, tickets)]))) : {});
 // Each <file>/<id> key's ref, wherever its card is: {key: {ref}} from the live card, else the archived one
 // (archivedRefs). A key on neither is left out, and reads by its stored id (domain.mjs keyRef).
 export async function refsOf(site, keys) {
@@ -550,7 +546,9 @@ export async function refsOf(site, keys) {
       if (want.has(key)) refs.set(key, { ref: refOf(itemFile, it, tickets) });
     }
   }
-  for (const [key, ref] of Object.entries(await archivedRefs(site, [...want].filter((k) => !refs.has(k)), tickets))) refs.set(key, { ref });
+  const off = [...want].filter((k) => !refs.has(k));
+  const archived = off.length ? await archivedRefs(site, tickets) : {};
+  for (const key of off) if (Object.hasOwn(archived, key)) refs.set(key, { ref: archived[key] });
   return refs;
 }
 
@@ -1736,8 +1734,8 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
 // docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md
 // data/done-archive.json {cards: [{key, file, archived_at, closed_at, item, questions, asks}]}, newest closed first:
 // the Done cards that left the board, each with when it closed (its Done card's sortAt), its item file entry and its
-// resolved questions from owner.json. The board build never reads it; GET /api/done builds a page of its cards as they
-// page in (docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md), and GET /api/thread reads an
+// resolved questions from owner.json. The board build reads its refs alone (archivedRefs); GET /api/done builds a page
+// of its cards as they page in (docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md), and GET /api/thread reads an
 // archived card's entry. An empty archive is no file. Its thread, notes and builder records stay where they are. asks
 // are the asks the card was made from that its move linked to it in data/ask-links.json, so the board still reads them
 // as gone into that card.
@@ -1748,7 +1746,7 @@ export const readArchive = async (site) => (await readJSON(archiveFile(site), { 
 // An entry's place, which GET /api/done's before= cursor names: newest first by its closing time, then by key.
 export const archiveRank = (a) => `${a.closed_at || ''}|${a.key}`;
 const byClosed = (a, b) => (archiveRank(a) < archiveRank(b) ? 1 : archiveRank(a) > archiveRank(b) ? -1 : 0);
-// How many cards the archive holds, kept in data/done-archive-count.json beside it so /api/board never reads the archive.
+// How many cards the archive holds, kept in data/done-archive-count.json beside it so /api/board never counts it.
 // An archive from before the count was kept is counted once, when first asked.
 const archiveCountFile = (site) => path.join(site, 'data', 'done-archive-count.json');
 export async function archiveCount(site) {

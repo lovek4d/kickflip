@@ -129,10 +129,9 @@ export const refOf = (itemFile, item, tickets) => (ticketIn(tickets, item.ticket
 // refsOf), else its stored id, read as refOf reads it: a text that names a card never shows its <file>/<id> key.
 export const keyRef = (key, cards) => cards.get(key)?.ref ?? key.slice(key.indexOf('/') + 1);
 // A text's words that name a card: a <file>/<id> key, or a bare id (letters, then a number: T-12, A1, ENG-3) of a
-// card in file, the board file the text belongs to. → [{at, word, key}], each word with the key it names, for refsIn
-// and for the keys whose refs a text needs.
+// card in file, the board file the text belongs to. → [{at, word, key}], each word with the key it names, for refsIn.
 const CARD_WORD = /(?<![\w./#-])(?:([\w-]+)\/)?([A-Za-z]+-?\d+)(?![\w-])/g;
-export const cardWords = (text, file) => [...String(text ?? '').matchAll(CARD_WORD)]
+const cardWords = (text, file) => [...String(text ?? '').matchAll(CARD_WORD)]
   .map((m) => ({ at: m.index, word: m[0], key: m[1] ? `${m[1]}/${m[2]}` : file ? `${file}/${m[2]}` : null })).filter((w) => w.key);
 // text with each word naming a card in cards (cardWords) read as that card's ref, as the page's linkText draws it.
 export function refsIn(text, cards, file) {
@@ -1261,8 +1260,8 @@ export function buildBoard(snapshot) {
   const tickets = snapshot.tickets;
   const cardHolds = new Map(events.filter((e) => e.kind === 'card-hold').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((e) => [e.data?.key, e]));
   const madeFrom = new Map();
-  // Every work card's ref by key, and the archived cards' the board's texts name (snapshot.mjs offBoard), for the lines
-  // that name a card.
+  // Every work card's ref by key, the archived ones' (cards.mjs archivedRefs) among them, for the lines that
+  // name a card.
   const cards = new Map([...Object.entries(snapshot.offBoard || {}).map(([key, ref]) => [key, { ref }]),
     ...snapshot.files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => [`${slug}/${it.id}`, { ref: refOf(itemFile, it, tickets) }]))]);
   const askLinks = snapshot.askLinks || {};
@@ -2120,7 +2119,7 @@ export const itemRefs = (items, offBoard = {}) => new Map([...Object.entries(off
 // Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>; questions, its open ones, oldest
 // first; url relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
 export function ownerActions(built) {
-  // A question's words name cards by their refs, the archived ones its board's texts name included (refsIn).
+  // A question's words name cards by their refs, the archived ones included (refsIn).
   const refs = itemRefs(built.items, built.offBoard);
   const open = (topic, file = null) => built.owner.filter((q) => q.topic === topic && q.state === 'open').map(({ id, question }) => ({ id, question: refsIn(question, refs, file) }));
   const cards = built.items.filter((it) => it.action && !closedLane(it)).map((it) => {

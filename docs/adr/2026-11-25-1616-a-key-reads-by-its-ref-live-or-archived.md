@@ -27,5 +27,8 @@ read as T-<n> in text the owner and the orchestrator read, and the orchestrator 
 - **Raw ids.** The withdraw refusal (`asks.mjs withdrawRefused`) and `report timing`'s first line name the card by
   its ref.
 
+Superseded in part by [the board sends every archived task's name](2026-12-24-2328-the-board-sends-every-archived-tasks-name.md):
+the board build's map holds every archived card, and their refs are kept until the archive's file changes.
+
 Related: docs/adr/2026-11-02-2100-a-card-is-named-by-its-boards-ticket-source.md,
 docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md.

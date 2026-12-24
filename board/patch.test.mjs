@@ -109,6 +109,37 @@ test("a patch carries the request's onHost beside the board, and applies only to
   assert.deepEqual(plain(was), before);
 });
 
+// [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md)
+const NAMES = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`w/T-${i}`, `#${i + 5000}`]));
+
+test("archiving one task sends its name alone, a new ticket that task's, and a reopened task's name goes", () => {
+  const { sync, board: was } = stamp(freshSync(START), board({ offBoard: NAMES }));
+  const archived = stamp(sync, board({ items: [card('w/A', 'progress'), card('ask:e1')], offBoard: { ...NAMES, 'w/B': '#7' } }));
+  const p = plain(patchSince(archived.sync, archived.board, was.version));
+  assert.deepEqual(p.offBoard, { set: { 'w/B': '#7' }, drop: [] });
+  assert.deepEqual(p.set, {}, 'no part of the board comes whole');
+  const held = applyPatch(was, p);
+  assert.deepEqual(plain(held), plain(archived.board));
+  assert.equal(was.offBoard['w/B'], undefined, 'the board the page held is left as it was');
+  const { 'w/T-0': _, ...rest } = NAMES;
+  const later = stamp(archived.sync, board({ offBoard: { ...rest, 'w/T-1': '#1' } }));
+  const q = plain(patchSince(later.sync, later.board, archived.board.version));
+  assert.deepEqual([q.offBoard.set, q.offBoard.drop.sort()], [{ 'w/T-1': '#1' }, ['w/B', 'w/T-0']]);
+  assert.deepEqual(plain(applyPatch(held, q)), plain(later.board));
+  const back = stamp(later.sync, board({ offBoard: { ...NAMES, 'w/T-1': '#1' } }));
+  assert.deepEqual(plain(patchSince(back.sync, back.board, was.version)).offBoard, { set: { 'w/T-0': '#5000', 'w/T-1': '#1' }, drop: ['w/B'] }, 'a name that comes back is dropped no more');
+  assert.equal(patchSince(back.sync, back.board, back.board.version).offBoard, undefined, 'a patch with no name changed carries none');
+});
+
+test('a sync file from when the names were one part gives a page from then the whole board, and patches from there on', () => {
+  const { sync: now } = stamp(freshSync(START), board());
+  const old = { ...now, stamps: { ...now.stamps, 'part:offBoard': now.n }, hashes: { ...now.hashes, 'part:offBoard': 'x' } };
+  const next = stamp(old, board({ offBoard: NAMES }));
+  assert.equal(patchSince(next.sync, next.board, old.n), null);
+  const later = stamp(next.sync, board({ offBoard: { ...NAMES, 'w/B': '#7' } }));
+  assert.deepEqual(plain(applyPatch(next.board, patchSince(later.sync, later.board, next.board.version))), plain(later.board));
+});
+
 // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md
 const { threadPatch } = context.BoardUI;
 const line = (text) => ({ ts: `2026-11-06T00:${text}`, who: 'claude', text });

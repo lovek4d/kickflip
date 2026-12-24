@@ -204,6 +204,13 @@ test("an archived card's id from another board file stays as written, and its wh
   assert.equal(ui.refWords('T-1', live), '#101', 'a card on the board is read from the board');
 });
 
+// [The board sends every archived task's name](../docs/adr/2026-12-24-2328-the-board-sends-every-archived-tasks-name.md)
+test('a text links as it did when the archived cards no text names are sent too', () => {
+  const rest = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`w/T-${i + 200}`, `#${i + 5000}`]));
+  const whole = ui.linkContext(ITEMS, 'w/T-2', { offBoard: { ...rest, 'w/T-9': '#109' } });
+  for (const text of [SAYS, 'T-10 and w/T-99, #5000, o/r#5001 and ENG-4', 'T-300x and https://x.test/T-300']) assert.equal(ui.linkText(text, whole), ui.linkText(text, links));
+});
+
 test('a name with no link is watched as a link is: its ring follows the card, and so does a number it gets later', () => {
   const keys = ui.ringKeys(ui.refText(SAYS, links) + ui.linkText('T-1', links));
   assert.deepEqual([...keys], ['w/T-1', 'w/T-3', 'w/T-9']);

@@ -1,8 +1,8 @@
 // Applies the board's patches on the page (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md): board/sync.mjs
 // patchSince makes one from the change number the page holds, and the page applies it to the board it holds. Cards
 // patch by key, questions and topics by id, each sent whole when it changed or dropped when gone, with the list's new
-// order when that changed; every other part of the board comes whole when it changed. onHost rides beside the board,
-// so it never moves the board's number.
+// order when that changed, and the archived tasks' names (offBoard) by key; every other part of the board comes whole
+// when it changed. onHost rides beside the board, so it never moves the board's number.
 (function () {
   const LISTS = { items: 'key', owner: 'id', ownerTopics: 'id' };
 
@@ -19,6 +19,10 @@
       for (const r of p.set) byId.set(r[id], r);
       const order = p.order || [...(board[name] || []).map((r) => r[id]).filter((k) => !gone.has(k)), ...fresh.map((r) => r[id])];
       next[name] = order.map((k) => byId.get(k));
+    }
+    if (patch.offBoard) {
+      next.offBoard = { ...board.offBoard, ...patch.offBoard.set };
+      for (const k of patch.offBoard.drop) delete next.offBoard[k];
     }
     return next;
   }
