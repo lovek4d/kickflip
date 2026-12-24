@@ -1,6 +1,6 @@
 # Every planner launches from the orchestrator's brief
 
-Amended by [research and review are one reader agent](2026-12-23-0100-research-and-review-are-one-reader-agent.md): a reader's brief also names its skills and model.
+Amended by [research and review are one reader agent](2026-12-23-0100-research-and-review-are-one-reader-agent.md): a reader's brief also names its skills and model. Amended by [a running visual reads visualizing](2026-12-23-1745-a-running-visual-reads-visualizing.md).
 
 Supersedes in part [staging, then ready](2026-11-07-0700-staging-then-ready.md) (`round_at` rounds), [a no-pick prototype answer starts the next round itself](2026-11-12-0100-a-no-pick-prototype-answer-starts-the-next-round-itself.md) and [a new task is a conversation](2026-11-12-0500-a-new-task-is-a-conversation.md) (`item visual`, and a Grill tap starting the round). Amends [every card arriving in Todo is grilled by the board](2026-11-04-2359-every-card-arriving-in-todo-is-grilled-by-the-board.md) and [a visual is a page an agent draws for a thread](2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md).
 

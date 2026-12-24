@@ -82,8 +82,8 @@ export const byLatestRun = (a, b) => Number(!a.done) - Number(!b.done)
   || String(a.done || '').localeCompare(String(b.done || '')) || String(a.started).localeCompare(String(b.started));
 // A planner's word, never a builder phase: its card reads it before the planner's first line and leads each line with
 // it (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md). A running visual agent's card
-// reads generating visual.
-const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating visual' };
+// reads visualizing.
+const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'visualizing' };
 export const plannerWord = (kind) => PLANNER_WORD[kindNow(kind)];
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
 // The kinds of agent the board launches only from the orchestrator's brief, and a card's status word while the

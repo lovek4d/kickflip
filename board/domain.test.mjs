@@ -2186,7 +2186,7 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
   assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
-  assert.deepEqual([drawing.planning, drawing.builder], ['generating visual', null]);
+  assert.deepEqual([drawing.planning, drawing.builder], ['visualizing', null]);
   for (const kind of ['grill', 'prototype', 'visual', 'reader']) for (const lane of ['progress', 'review']) {
     const it = one({ lane, briefs: [{ kind, at: at(5) }] });
     assert.deepEqual([it.waits[0]?.kind, it.waits[0]?.since], ['brief', at(5)], `${kind} in ${lane}`);

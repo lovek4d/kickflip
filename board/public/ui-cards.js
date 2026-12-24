@@ -505,7 +505,7 @@
     // A card shows its ticket, or Task when it has none.
     const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}`;
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating, planning prototype
-    // or planning visual while the orchestrator writes the brief, generating visual while a visual agent draws, in blue.
+    // or planning visual while the orchestrator writes the brief, visualizing while a visual agent draws, in blue.
     const status = it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning && !it.builder ? `<div class="line3 sub agent planner">${countedText('', it.planning, it.planningSince, links)}</div>`
       : it.landLine ? landStatus(it, links)
