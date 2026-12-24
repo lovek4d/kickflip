@@ -539,6 +539,8 @@ function followScenario() {
     async box(id) { await drawn(() => el(id).querySelector('form[data-reply] textarea')); return centre(el(id).querySelector('form[data-reply] textarea')); },
     settle,
     scrollNow,
+    // The card at x, y.
+    under: (x, y) => /** @type {HTMLElement} */ (document.elementFromPoint(x, y).closest('details.item')).dataset.key.slice(2),
     // Card id's top and the topmost other card on screen, with its top.
     where(id) { const other = topmost(id); return { top: top(id), other, otherTop: top(other) }; },
     top,
@@ -614,13 +616,16 @@ for (const width of [390, 1280]) {
         await ev(`T.place('t20', 300)`);
         await bump('t20');
         const scrolled = await ev('T.scrollNow()');
-        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: width / 2, y: 450, deltaX: 0, deltaY: 60 });
+        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 150, y: 450, deltaX: 0, deltaY: 60 });
         for (let i = 0; i < 50 && (await ev('T.scrollNow()')) === scrolled; i++) await ev('T.settle(1)');
         await ev('T.settle()');
         was = await ev(`T.where('t20')`);
+        // The wheel was a mouse's, so the card under it is the one held.
+        const under = await ev('T.under(150, 450)');
+        const underWas = await ev(`T.top('${under}')`);
         await ev(`T.move([['t20', 'progress']])`);
         let now = await ev(`T.where('t20')`);
-        near(was.otherTop, await ev(`T.top('${was.other}')`), `after the wheel the topmost card ${was.other} held`);
+        near(underWas, await ev(`T.top('${under}')`), `after the wheel the card under the mouse ${under} held`);
         assert.ok(Math.abs(now.top - was.top) > 1, `after the wheel the bumped card isn't followed: ${was.top} → ${now.top}`);
 
         // Done tapped and confirmed, the card goes to Done: the page keeps the topmost card on screen.

@@ -269,7 +269,7 @@ BoardView.part((B) => {
       BoardAttach.paint('item:' + key, B.site.root);
     }
     syncSends(el, key);
-    const html = threadMessages(lines, ctx, view);
+    const html = threadMessages(lines, ctx, { ...view, named: true });
     const rings = BoardUI.ringKeys(html);
     el.dataset.rings = JSON.stringify(rings);
     el.dataset.sig = JSON.stringify([lines, view, BoardUI.ringLanes(rings, ctx)]);

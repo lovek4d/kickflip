@@ -439,7 +439,8 @@
 
   // links: the thread's ui-links.js linkContext. view: {seenAt, more,
   // upto}, the card's seen mark from before it opened, its Show more taps and its newest line's ts when it first drew,
-  // draws the open card's window, so lines after `upto` add below without hiding older ones; null draws every line.
+  // draws the open card's window, so lines after `upto` add below without hiding older ones; null draws every line. named
+  // gives each line its data-line.
   function threadMessages(msgs, links = {}, view = null) {
     if (!msgs.length) return '<div class="muted small">No messages here yet.</div>';
     const { lines, live } = foldStatus(withReplies(msgs));
@@ -447,9 +448,13 @@
     const pinned = lines.slice(0, start).filter(waitingRun);
     const shown = lines.slice(start);
     if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
+    // With view.named the lines carry data-line, a name from stored fields that stays through repaints, which the page
+    // finds the line under the mouse again by (app-core.js hovered).
+    const nameOf = (m) => (m.folded ? `row ${rowKey(m)}` : m.began ? `began ${rowKey(m)}` : `${m.kind || m.who} ${m.ts}`);
+    const named = (m) => (view?.named ? line(m, links).replace(/^<\w+ class="[^"]*"/, (open) => `${open} data-line="${esc(nameOf(m))}"`) : line(m, links));
     // An unread line is watched by the page (app-threads.js watchUnread) by its time, which it reads as read once shown.
-    const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(m.ts)}">${line(m, links)}</div>` : line(m, links));
-    return pinned.map((m) => line(m, links)).join('') + (hidden ? moreButton(hidden) : '') + shown.map(drawn).join('') + live.map((m) => line(m, links)).join('');
+    const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(m.ts)}">${named(m)}</div>` : named(m));
+    return pinned.map(named).join('') + (hidden ? moreButton(hidden) : '') + shown.map(drawn).join('') + live.map(named).join('');
   }
 
   // The times of every unread line of a thread, drawn or not, oldest first: a line above the window is a gap in readMark
