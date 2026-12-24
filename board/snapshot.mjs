@@ -48,7 +48,7 @@ const repliesOf = (site) => path.join(dataOf(site), 'replies');
 export async function outsideData(site) {
   const here = path.resolve(site);
   const self = boardAt(here);
-  const gate = readUsageGate({ dir: here });
+  const gate = readUsageGate();
   const { busy } = readMachineHold();
   const kinds = Object.keys(ADAPTERS);
   const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: kinds.filter((kind) => onlyBusyHolds(gate, kind)) } : null;

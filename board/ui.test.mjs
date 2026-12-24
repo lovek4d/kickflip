@@ -3223,22 +3223,19 @@ test("the pause banner's icon and tint are red while work is paused or going, an
 });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test("Pause hub reads paused on the Hub row, with Resume on its banner, and Pause board in that board's header, neither on a board's row", () => {
+test("Pause hub reads paused on the Hub row and a board's header, with Resume on its banner, and not on a board's row", () => {
   const resets_at = new Date(NOW + 3600_000).toISOString();
   const until = ui.usageClock(resets_at);
-  const manual = (scope) => usageGate({ hubPause: scope === 'hub' ? resets_at : null, boardPause: scope === 'board' ? resets_at : null, now: NOW });
+  const pause = usageGate({ hubPause: resets_at, now: NOW });
   const working = { status: { shape: 'pulse', colour: 'orange', word: 'working' }, stale: false, chips: null };
-  const banner = context.HubUI.pauseBanner(manual('hub'));
+  const banner = context.HubUI.pauseBanner(pause);
   assert.equal(text(banner), `Work paused: you paused the hub. Resumes at ${until}. Resume`);
   assert.match(banner, /hold-banner ub-banner ub-paused/);
   assert.match(banner, /action="\/_hub\/settings\/hub-pause"><button class="btn quiet" name="pause" value="off">Resume/);
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'b', title: 'B', board: true, icon: '', sub: working }];
-  const hubPaused = ui.sidebar({ pause: manual('hub'), sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
+  const hubPaused = ui.sidebar({ pause, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.deepEqual([[...hubPaused.matchAll(PAUSED)].length, [...hubPaused.matchAll(/>working</g)].length], [1, 2], 'the Hub row alone');
-  const boardPaused = ui.sidebar({ pause: { state: 'normal' }, sites: [{ ...sites[0], pause: manual('board') }, sites[1]], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.deepEqual([[...boardPaused.matchAll(PAUSED)].length, [...boardPaused.matchAll(/>working</g)].length], [0, 2]);
-  assert.match(text(boardPaused), /healthy/);
-  assert.equal(ui.statusLine(null, { pause: manual('board') }), `<span class="fresh" title="Paused until ${until}"></span>`);
+  assert.equal(ui.statusLine(null, { pause }), `<span class="fresh" title="Paused until ${until}"></span>`);
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
@@ -3277,11 +3274,11 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   assert.match(context.HubUI.machineRow({ state: 'normal', reason: null }), /<span class="st ok">normal<\/span>/);
 });
 
-test('a Forever Pause hub or Pause board reads until you resume on the banner, the Hub row and the header', () => {
-  const forever = (scope) => usageGate({ hubPause: scope === 'hub' ? 'forever' : null, boardPause: scope === 'board' ? 'forever' : null, now: NOW });
-  assert.equal(text(context.HubUI.pauseBanner(forever('hub'))), 'Work paused: you paused the hub until you resume. Resume');
-  assert.match(text(ui.sidebar({ pause: forever('hub'), sites: [], hub: { tone: 'ok', word: 'healthy', detail: 'up' } })), /paused until you resume/);
-  assert.equal(ui.statusLine(null, { pause: forever('board') }), '<span class="fresh" title="Paused until you resume"></span>');
+test('a Forever Pause hub reads until you resume on the banner, the Hub row and the header', () => {
+  const pause = usageGate({ hubPause: 'forever', now: NOW });
+  assert.equal(text(context.HubUI.pauseBanner(pause)), 'Work paused: you paused the hub until you resume. Resume');
+  assert.match(text(ui.sidebar({ pause, sites: [], hub: { tone: 'ok', word: 'healthy', detail: 'up' } })), /paused until you resume/);
+  assert.equal(ui.statusLine(null, { pause }), '<span class="fresh" title="Paused until you resume"></span>');
 });
 
 // docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md
@@ -3947,6 +3944,14 @@ test("one helper draws every card reference: its current ref, linked to the card
   // A ref in the words of the board's own line links through it too.
   const blocked = ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'hub', line: 'build-paused', mark: 'Held', text: 'Paused: blocked by #620', fault: false }], links);
   assert.ok(blocked.includes(`blocked by ${ui.cardRef('hub/T-1', links, { was: '#620' })}`));
+});
+
+// docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md
+test("a stored line of a board's own pause, which no board has now, still draws as written", () => {
+  const line = { ts: ago(1), who: 'claude', kind: 'hub', line: 'paused', mark: 'Held', tone: 'grey', text: 'Paused: board paused', fault: false };
+  const html = ui.threadMessages([line], {});
+  assert.match(html, /class="msg status-line request hub".*it-pause/);
+  assert.match(text(html), /Paused: board paused/);
 });
 
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md

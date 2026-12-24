@@ -22,7 +22,7 @@ const HOST = () => {
   const w = /** @type {any} */ (window);
   const auto = {auto_review: false, auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
   w.api = {
-    '/orch/api/settings': { settings: { ...auto, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' } }, overrides: {}, defaults: auto, paused_until: null, pause_choices: [{ value: '1h', label: '1h', ms: 3600000 }, { value: 'forever', label: 'Forever', ms: null }] },
+    '/orch/api/settings': { settings: { ...auto, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' } }, overrides: {}, defaults: auto },
     '/orch/api/board': { kind: 'web', title: 'Orch', version: 1, generatedAt: '2026-12-18T10:00:00.000Z', items: [], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, reviewers: [{ id: 'r1', name: 'Ann', picked: true }, { id: 'r2', name: 'Bo', picked: false }] },
     '/orch/api/rules': { board: [{ id: 'one', text: 'Saved rule', by: 'owner' }], hub: [] },
     '/orch/api/schedules': { schedules: [{ id: 's1', text: 'Sweep the board', cadence: 'every 4h', due_at: '2026-12-18T20:00:00Z' }] },
@@ -59,7 +59,6 @@ const HOST = () => {
     '/orch/api/rules': (b) => { w.api['/orch/api/rules'].board = b.rules.map((r, i) => ({ id: r.id ?? `new${i}`, text: r.text, by: 'owner' })); return { rules: w.api['/orch/api/rules'].board, id: 1 }; },
     '/orch/api/permissions': (b) => { for (const p of w.api['/orch/api/permissions'].permissions) if (p.id === b.id) p.on = b.on; return w.api['/orch/api/permissions']; },
     '/orch/api/description': (b) => (w.api['/orch/api/description'] = { ...b, source: 'settings', at: '2026-12-02T12:00:00Z' }),
-    '/orch/api/pause': () => { w.api['/orch/api/settings'].paused_until = 'forever'; return { paused_until: 'forever' }; },
   };
   // beat(ms) runs each interval of that length at once.
   const beats = new Map();
@@ -199,7 +198,7 @@ test('with every answer saved and the live ones held, every part is drawn, and n
     await p.drawn('every part draws from its copy');
     assert.equal(await p.run(`text('#boardRepoValue')`), 'o/r · main');
     assert.equal(await p.run(`document.querySelectorAll('.copy-note').length`), 0, 'no copy line: the board is in reach');
-    for (const sel of ['[data-perm]', '[data-override="auto_review"][value="on"]', '[data-tk-source="none"]', '[data-landing="merge"]', '#pauseBoard button', '#rules [data-act="remove"]', '#schedules [data-act="edit"]', '#boardRepo', '[data-pick="r2"]']) await p.tap(sel);
+    for (const sel of ['[data-perm]', '[data-override="auto_review"][value="on"]', '[data-tk-source="none"]', '[data-landing="merge"]', '#rules [data-act="remove"]', '#schedules [data-act="edit"]', '#boardRepo', '[data-pick="r2"]']) await p.tap(sel);
     assert.equal(await p.run(`document.querySelector('[data-perm]').checked`), false);
     assert.equal(await p.run(`document.querySelector('[data-pick="r2"]').checked`), false);
     assert.equal(await p.run(`document.querySelector('[data-tk-source="linear"]').getAttribute('aria-pressed')`), 'true');
@@ -283,7 +282,7 @@ test('after a save, the next open shows the new value from the copy', { skip }, 
     await p.when(`(async () => (await copied('/orch/api/permissions')).permissions[0].on && (await copied('/orch/api/settings')).overrides.auto_review && (await copied('/orch/api/description')).description === 'Sells hats' && !(await copied('/orch/api/rules')).board.length)()`, 'each save reaches its copy');
     await p.run('closeSettings().then(() => { gate(); openSettings(); })');
     await p.when(`document.querySelector('[data-perm]')?.checked && text('#overridesCount') === '· 1' && document.querySelector('#boardDescription').value === 'Sells hats' && /No rules/.test(text('#rules'))`, 'the new values draw while the live answers are held');
-    assert.ok(await p.run(`document.querySelectorAll('#pauseBoard button').length`), 'a save keeps the rest of the answer');
+    assert.equal(await p.run(`document.querySelector('[data-tk-source="linear"]').getAttribute('aria-pressed')`), 'true', 'a save keeps the rest of the answer');
   } finally { await p.close(); }
 });
 
@@ -307,7 +306,7 @@ test('with no copy a part loads as before, and a copy of another shape is ignore
   try {
     await p.run('gate(); openSettings()');
     await p.when('asked.length > 5', 'the parts ask');
-    assert.match(await p.run(`text('#pauseBoard') + text('#boardTickets') + text('#boardRepoValue')`), /^Loading…Loading…Loading…$/);
+    assert.match(await p.run(`text('#boardTickets') + text('#boardRepoValue')`), /^Loading…Loading…$/);
     await p.run('release()');
     await p.drawn('the live answers draw');
     await p.when(`(async () => (await Promise.all(Object.keys(api).map(copied))).every(Boolean))()`, 'every answer is saved');
@@ -315,7 +314,7 @@ test('with no copy a part loads as before, and a copy of another shape is ignore
     await p.when('asked.length > 5', 'the parts ask');
     // The copies have been read once this read, asked after them, has answered.
     await p.run(`copied('/orch/api/settings').then(() => true)`);
-    assert.match(await p.run(`text('#pauseBoard') + text('#boardRepoValue')`), /^Loading…Loading…$/);
+    assert.match(await p.run(`text('#boardTickets') + text('#boardRepoValue')`), /^Loading…Loading…$/);
     await p.run('closeSettings().then(() => { down = true; openSettings(); })');
     await p.drawn('out of reach, any shape’s copy draws');
     assert.equal(await p.run(`text('.copy-note')`), 'Copy of Settings as of just now. Read only.');

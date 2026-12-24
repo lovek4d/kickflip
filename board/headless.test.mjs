@@ -1345,12 +1345,26 @@ test('on a busy host a Start tap starts a bumped task and leaves an unbumped one
   assert.deepEqual([b.item('S1').lane, b.record('S1').dispatched], ['progress', 'hub']);
 });
 
-const pauseBoard = (site) => fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't', paused_until: 'forever' }));
-const resumeBoard = (site) => fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
+const pauseHub = (home, paused_until) => {
+  const file = path.join(home, '.claude', 'kickflip', 'settings.json');
+  const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  fs.writeFileSync(file, JSON.stringify({ ...settings, paused_until }));
+};
+
+// [Only the hub pauses by hand](../docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md)
+test('a board that was paused by itself starts what the pause held as its server starts, and keeps its other settings', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: held', phase: 'ready', size: 'large' }]);
+  const boardFile = path.join(b.site, 'board.json');
+  const cfg = JSON.parse(fs.readFileSync(boardFile, 'utf8'));
+  fs.writeFileSync(boardFile, JSON.stringify({ ...cfg, paused_until: 'forever' }));
+  await b.start();
+  assert.deepEqual([b.runs.length, b.item('R1').lane], [1, 'progress']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(boardFile, 'utf8')), cfg);
+});
 
 test("a pause leaves a bumped task's Start tap ready, busy host or not, and clears an earlier refusal", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'U1', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
-  pauseBoard(b.site);
+  pauseHub(b.home, 'forever');
   bumpedBefore(b.data, 'U1');
   hostBusy(b.home);
   fs.writeFileSync(path.join(b.data, 'threads', 't__U1.jsonl'), `${JSON.stringify({ ts: '2026-11-01T00:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start: leftover" })}\n`);
@@ -1388,7 +1402,7 @@ test('a bad title still refuses a Start tap on a busy host', async (t) => {
 // The hold begins between the pass's read of the gate and the second task's start: during the first one's launch.
 for (const [what, begin, lift] of [
   ['a busy host', (b) => hostBusy(b.home), (b) => fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'))],
-  ['a pause', (b) => pauseBoard(b.site), (b) => resumeBoard(b.site)],
+  ['a pause', (b) => pauseHub(b.home, 'forever'), (b) => pauseHub(b.home)],
 ]) {
   test(`a task the pull picks as ${what} begins stays ready with no refusal, and the pull takes it once the hold lifts`, async (t) => {
     const b = oneLaunchBoard(t, [{ id: 'P1', title: 'feat: first', phase: 'ready', size: 'large' }, { id: 'P2', title: 'feat: second', phase: 'ready', size: 'large' }]);

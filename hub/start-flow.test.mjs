@@ -286,7 +286,7 @@ test('an orchestrator is out past the usage line, logged out or when the hub can
   const shop = boardAt(manifest.sites.shop.dir, manifest);
   const out = ({ state = 'normal', manual = null, loggedOut = [], wake = {}, board = shop } = {}) =>
     orchestratorOut(board, { gate: { state, manual }, loggedOut: new Set(loggedOut), wakes: { shop: wake } });
-  assert.deepEqual([out(), out({ state: 'going' }), out({ state: 'paused', manual: 'board' }), out({ wake: { started_at: ago(MIN) } })], [false, false, false, false]);
+  assert.deepEqual([out(), out({ state: 'going' }), out({ state: 'paused', manual: 'hub' }), out({ wake: { started_at: ago(MIN) } })], [false, false, false, false]);
   assert.deepEqual([out({ state: 'paused' }), out({ loggedOut: ['shop'] }), out({ loggedOut: ['login'] }), out({ wake: { lost_at: ago(MIN) } }), out({ wake: { error: 'no' } }),
     out({ board: { ...shop, owner: undefined } })], [true, true, true, true, true, true]);
 });

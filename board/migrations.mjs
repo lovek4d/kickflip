@@ -78,7 +78,18 @@ export const MIGRATIONS = [
   { id: 'stored-messages', scope: 'board', run: ({ site }) => storeMessages(site, [WORDS]) },
   { id: 'stored-kinds', scope: 'board', run: ({ site }) => storeMessages(site, [ACT, REPLY]) },
   { id: 'drop-working', scope: 'board', run: ({ site }) => dropWorking(site) },
+  { id: 'drop-board-pause', scope: 'board', run: ({ site }) => dropBoardPause(site) },
 ];
+
+// [Only the hub pauses by hand](../docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md)
+// A board that was paused by itself loses board.json's paused_until, before the server's first pass starts what the
+// pause held. → one line when it was there
+async function dropBoardPause(site) {
+  const file = path.join(site, 'board.json');
+  if (!('paused_until' in await readPlain(file))) return [];
+  await editJSON(file, (cfg) => { delete cfg.paused_until; }, { told: false });
+  return ['board.json: dropped paused_until'];
+}
 
 // [The working marks go, and a handover has one stamp](../docs/adr/2026-12-24-0135-the-working-marks-go-and-a-handover-has-one-stamp.md)
 const workingFile = (site) => path.join(site, 'data', 'working.json');

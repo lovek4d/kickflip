@@ -5,27 +5,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
+import { setHubPause } from '../shared/usage-gate.mjs';
 
 // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const asks = (dataDir) => eventLog(path.dirname(dataDir)).filter((e) => e.kind === 'ask');
 
-test('the board minute fires a due schedule, holds it while the board is paused, and Board Settings edits and removes it', async (t) => {
+test('the board minute fires a due schedule, holds it while the hub is paused, and Board Settings edits and removes it', async (t) => {
   const siteDir = fs.mkdtempSync(path.join(home, 'schedules-'));
   const dataDir = path.join(siteDir, 'data');
   fs.mkdirSync(path.join(dataDir, 'threads'), { recursive: true });
   const boardFile = path.join(siteDir, 'board.json');
   const due = new Date(Date.now() - 60_000).toISOString();
-  fs.writeFileSync(boardFile, JSON.stringify({ items: 'data/items.json', slug: 't', paused_until: 'forever', schedules: [{ id: 'news', text: 'Summarise the news', cadence: 'every 4h', due_at: due }] }));
+  fs.writeFileSync(boardFile, JSON.stringify({ items: 'data/items.json', slug: 't', schedules: [{ id: 'news', text: 'Summarise the news', cadence: 'every 4h', due_at: due }] }));
   fs.writeFileSync(path.join(dataDir, 'items.json'), JSON.stringify({ items: [] }));
+  await setHubPause('forever');
   const b = await startBoard(t, { site: siteDir });
   const minute = async () => { b.minute(); await b.settled(); };
 
   // Paused: the fire waits, its due time kept, so it comes once the pause lifts.
   await minute();
   assert.deepEqual([asks(dataDir).length, read(boardFile).schedules[0].due_at], [0, due]);
-  const { paused_until: _, ...unpaused } = read(boardFile);
-  fs.writeFileSync(boardFile, JSON.stringify(unpaused));
+  await setHubPause('off');
   await minute();
   const [ask] = asks(dataDir);
   assert.deepEqual([ask.data.text, ask.data.quick, ask.data.asked], ['Summarise the news', true, { by: 'schedule', schedule: 'news' }]);

@@ -98,12 +98,12 @@ test("a header with a title menu draws the title as the menu's button, its text 
 
 // docs/adr/2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md
 // docs/adr/2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md
-test("the board menu lists Active waits, Show, Join in terminal, Pause and Settings in that order, with no divider, Settings the link the shell opens as Board Settings", () => {
-  const menu = ui.boardMenu('awake', { settings: true, pause: { paused: false }, restart: { busy: false } });
-  assert.deepEqual(plain([...menu.matchAll(/<\/svg><span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Show', 'Join in terminal', 'Pause', 'Restart', 'Settings']);
+// docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md
+test("the board menu lists Active waits, Show, Join in terminal, Restart and Settings in that order, with no Pause and no divider, Settings the link the shell opens as Board Settings", () => {
+  const menu = ui.boardMenu('awake', { settings: true, restart: { busy: false } });
+  assert.deepEqual(plain([...menu.matchAll(/<\/svg><span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Show', 'Join in terminal', 'Restart', 'Settings']);
   assert.match(menu, /data-restart-board[^>]*>/);
   assert.match(menu, /<a role="menuitem" class="board-menu-item" href="settings\.html" id="settingsLink" aria-haspopup="dialog">/);
-  assert.match(menu, /data-pause-open[\s\S]*it-green[\s\S]*Running/);
   assert.doesNotMatch(menu, /<hr|separator/);
   assert.equal(menu.match(/›/g).length, 1, 'only the Show row, which opens a second level, has a chevron');
 });
@@ -133,18 +133,9 @@ test("the menu's Settings is greyed until the header's controls are on", () => {
 });
 
 test("the menu's Restart row is absent for a board the hub doesn't run, and reads Restarting… disabled while its request is out", () => {
-  assert.doesNotMatch(ui.boardMenu('awake', { pause: { paused: false } }), /Restart/);
+  assert.doesNotMatch(ui.boardMenu('awake'), /Restart/);
   const busy = ui.boardMenu('awake', { restart: { busy: true } });
   assert.match(busy, /<button role="menuitem" class="board-menu-item" type="button" data-restart-board aria-disabled="true" disabled><svg[^]*?<\/svg><span>Restarting…<\/span>/);
-});
-
-test("the menu's pause row becomes Resume in grey while the owner's Pause board holds, and shows another pause without a way to end it", () => {
-  const mine = ui.boardMenu('awake', { pause: { paused: true, mine: true, words: 'until 6 pm' } });
-  assert.match(mine, /data-pause-resume[\s\S]*Resume[\s\S]*it-grey[\s\S]*Paused until 6 pm/);
-  assert.doesNotMatch(mine, /data-pause-open/);
-  const hub = ui.boardMenu('awake', { pause: { paused: true, mine: false, words: 'until you resume' } });
-  assert.match(hub, /aria-disabled="true" disabled[\s\S]*it-grey[\s\S]*Paused until you resume/);
-  assert.doesNotMatch(hub, /data-pause-resume|data-pause-open/);
 });
 
 // docs/adr/2026-12-02-0616-active-waits-is-the-board-menus-first-row.md

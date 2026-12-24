@@ -17,7 +17,7 @@ import { writeSecret } from '../hub/secrets.mjs';
 import { publicKey } from '../hub/push.mjs';
 import { setPREmoji, setSlackOn } from '../hub/slack.mjs';
 import { addRule, writeHubRules } from '../hub/rules.mjs';
-import { addRuleTo, editRuleIn, removeRuleFrom, saveBoardDefault, saveBoardDescription, saveBoardSettings, setBoardPause } from '../board/settings.mjs';
+import { addRuleTo, editRuleIn, removeRuleFrom, saveBoardDefault, saveBoardDescription, saveBoardSettings } from '../board/settings.mjs';
 import { addSchedule, fireSchedules, removeSchedule, setSchedule } from '../board/schedules.mjs';
 import { deleteScript, writeScript } from '../board/build-script.mjs';
 import { useKickflipCopy } from '../board/script-homes.mjs';
@@ -56,11 +56,11 @@ test('a Board setting is one line with who, its old value and its new one, and a
   assert.ok(Date.parse(readSettingLines(boardAudit(site))[0].at));
 });
 
-test('an agent the board launched is named with its run, on Pause board as on any setting', async () => {
+test('an agent the board launched is named with its run', async () => {
   const run = { key: 'items/T-1', agent: 'main', label: 'Builder' };
   const builder = actorFromEnv(stampEnv('builder', run));
-  const end = await asActor(builder, () => setBoardPause(site, 'forever'));
-  assert.deepEqual(ofBoard(builder), [['paused_until', undefined, end]]);
+  await asActor(builder, () => saveBoardSettings(site, { skip_draft: true }));
+  assert.deepEqual(ofBoard(builder), [['skip_draft', undefined, true]]);
 });
 
 test('Hub settings get theirs, each Board default and overnight job by its name, and a new key in either file needs no code', async () => {

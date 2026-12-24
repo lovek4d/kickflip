@@ -5,7 +5,7 @@
 // docs/adr/2026-11-17-2300-slack-and-migrations-leave-store-mjs-for-their-own-modules.md).
 export { itemSources, readJSON, readLog, siteDir } from './files.mjs';
 export { BoardError } from './checks.mjs';
-export { readHandshake, ackPing, finishHandshake, pickReviewers, listReviewers, readBoardRules, settingsOf, overridesOf, saveBoardDefault, setBoardPause, readBoardSettings, DESCRIPTION_LIMIT, readBoardDescription, saveBoardDescription, describeBoard, descriptionDue, checkedDescription, opensPRs, saveBoardSettings, fallBackFromLinear, setBoardSetting, settingsLines, listRules, addRuleTo, editRuleIn, removeRuleFrom, saveBoardRules, boardRepoOf, homeStamp, copyLine, refuseCopy } from './settings.mjs';
+export { readHandshake, ackPing, finishHandshake, pickReviewers, listReviewers, readBoardRules, settingsOf, overridesOf, saveBoardDefault, readBoardSettings, DESCRIPTION_LIMIT, readBoardDescription, saveBoardDescription, describeBoard, descriptionDue, checkedDescription, opensPRs, saveBoardSettings, fallBackFromLinear, setBoardSetting, settingsLines, listRules, addRuleTo, editRuleIn, removeRuleFrom, saveBoardRules, boardRepoOf, homeStamp, copyLine, refuseCopy } from './settings.mjs';
 export { ASKERS, askItem } from './ask-item.mjs';
 export { writeReply, fileAsk, fileAsks, retitleAskCard, dropAskCard, withdrawRefused, answerCard, relateAsk, TRIAGE_PHASES, refuseInIntake, triageItem, unfoldAsk, moveAsk, passAsk, askBoard, answerBoardAsk, listBoardAsks, listAllBoards, fileTicketFor, recordReview, postIncomingReview, heldReview, applyReviewAnswer, markNoReply } from './asks.mjs';
 export { handoff } from './handoff.mjs';

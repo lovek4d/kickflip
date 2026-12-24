@@ -10,6 +10,8 @@ The board's foot under the lanes, with the bulb and the gear, is removed, along 
 
 Amended: the Repo review row is gone ([a review is a skill you run in a task](2026-12-23-0143-a-review-is-a-skill-you-run-in-a-task.md)).
 
+Amended: the Pause / Resume row is gone, and so is Pause board in Board Settings ([only the hub pauses by hand](2026-12-24-0307-only-the-hub-pauses-by-hand.md)).
+
 Amended: a Restart row follows Pause ([a board restarts from its menu, below Pause](2026-12-18-1250-a-board-restarts-from-its-menu.md)).
 
 Pause board also stays in Board Settings: that page's section and the sidebar redraw it drives are unchanged, and the menu is a second way in.

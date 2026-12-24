@@ -91,9 +91,9 @@ export async function listSchedules(site) {
 // Fires every schedule due at `now`, given the board's built cards (items, each {key, lane}). A schedule whose last task
 // is on the board short of Done skips this fire and notes it; else it files its text as a Start ask, which triage
 // stages, related to its last task when that is still on the board, and points at the new task. Either way its next
-// fire is one cadence on from now, so fires missed while the host slept or the board was paused come as one.
+// fire is one cadence on from now, so fires missed while the host slept or work was paused come as one.
 // The ask is written here, in the board server, and never posted to it, where only the owner's sign-in carries an
-// Start (implement-on-record.mjs). The caller holds it while the board is paused. → the lines it did.
+// Start (implement-on-record.mjs). The caller holds it while work is paused. → the lines it did.
 export async function fireSchedules(site, items, now = new Date()) {
   const lines = [];
   for (const s of await readSchedules(site)) {

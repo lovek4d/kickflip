@@ -76,7 +76,7 @@ export async function attemptLaunch(site, run, io, pass) {
     if (!opened) return null;
     io.stale();
     await run.opened?.(opened);
-    const gate = readUsageGate({ dir: site });
+    const gate = readUsageGate();
     const kind = opened.kind ?? run.kind ?? 'claude';
     if (await heldOn(gate, site, key, kind, run.planner)) throw holdError(pauseReasonFor(gate, kind), gate, kind);
     return run.launch(opened, claim);
@@ -90,7 +90,7 @@ export async function attemptLaunch(site, run, io, pass) {
     const unknown = opening && !(e instanceof BoardError);
     if (e.hold && !pid) {
       pass.held = true;
-      log('held', e.message, { gate: readUsageGate({ dir: site }) });
+      log('held', e.message, { gate: readUsageGate() });
       await run.due?.('held', opened, null);
     } else if (pid || unknown || isFailedRead(e)) {
       if (unknown && !isFailedRead(e)) console.error(`The launch of ${key} failed:`, e);

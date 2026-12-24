@@ -12,6 +12,7 @@ import { boardCss, desktopCss, outsideDesktopCss } from './board-css.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
 import { freshSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
+import { usageGate } from '../shared/usage-gate.mjs';
 
 // The patch the server sends a page holding from once the board reads to, as board/sync.mjs makes it, between the
 // versions the two boards name. threads, {from, to}, are the cards' threads beside each board.
@@ -981,54 +982,11 @@ test("Board Settings' Reviewers with an empty hub list says so and links Hub set
   view.unmount();
 });
 
-// docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test("Board Settings opens with Pause board: the duration picker's chips, Forever included, then until when with Resume, each saved at once", async () => {
-  const page = fakePage(memoryStorage().localStorage);
-  const root = new page.El();
-  const markup = page.win.AppViews.settings.markup({}, {});
-  assert.ok(markup.indexOf('<h2>Pause board</h2>') < markup.indexOf('<h2>Repo</h2>'), 'Pause board is at the top');
-  const until = new Date(NOW + 3 * 3600_000).toISOString();
-  const posts = [];
-  let paused = null;
-  let sidebar = 0;
-  page.win.fetch = async (url, opts = {}) => {
-    let body = {};
-    if (url.endsWith('/api/settings')) body = { settings: {}, overrides: {}, defaults: {}, paused_until: paused, pause_choices: [{ value: '1h', label: '1h', ms: 3600_000 }, { value: '3h', label: '3h', ms: 3 * 3600_000 }, { value: 'forever', label: 'Forever', ms: null }] };
-    if (url.endsWith('/api/pause')) {
-      posts.push(JSON.parse(opts.body));
-      const { pause } = JSON.parse(opts.body);
-      if (pause === 'soon') return { ok: false, status: 400, json: async () => ({ error: 'A pause ends after now and within 30 days.' }) };
-      paused = pause === 'off' ? null : pause === 'forever' ? 'forever' : until;
-      body = { paused_until: paused };
-    }
-    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
-  };
-  const view = page.win.AppViews.settings.create(root, '/orch', { sidebarChanged: () => { sidebar++; } });
-  view.mount();
-  await tick();
-  const box = root.querySelector('#pauseBoard');
-  const status = root.querySelector('#pauseBoardStatus');
-  const choices = () => [...box.innerHTML.matchAll(/name="pause" value="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(choices(), ['1h', '3h', 'forever']);
-  assert.match(box.innerHTML, /action="https:\/\/mac\.ts\.net\/orch\/api\/pause"/);
-  const submit = async (value) => { page.fire(box, 'submit', { target: new page.El(), submitter: Object.assign(new page.El(), { value }) }); await tick(); await tick(); };
-  await submit('3h');
-  assert.deepEqual(posts.at(-1), { pause: '3h' });
-  assert.deepEqual(choices(), ['off'], 'a paused board offers only Resume');
-  const pausedUntil = box.innerHTML, pausedSaid = status.textContent;
-  assert.equal(sidebar, 1, 'the sidebar redraws its paused row');
-  await submit('off');
-  assert.deepEqual(posts.at(-1), { pause: 'off' });
-  assert.notEqual(status.textContent, pausedSaid);
-  assert.deepEqual(choices(), ['1h', '3h', 'forever']);
-  await submit('forever');
-  assert.deepEqual(posts.at(-1), { pause: 'forever' });
-  assert.deepEqual(choices(), ['off']);
-  assert.notEqual(box.innerHTML, pausedUntil, 'a forever pause reads differently from one with an end');
-  await submit('off');
-  await submit('soon');
-  assert.equal(status.textContent, 'A pause ends after now and within 30 days.');
-  view.unmount();
+// docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md
+test('Board Settings opens with Description and has no Pause', () => {
+  const markup = fakePage(memoryStorage().localStorage).win.AppViews.settings.markup({}, {});
+  assert.equal(/<h2>([^<]+)<\/h2>/.exec(markup.slice(markup.indexOf('settings-body')))[1], 'Description');
+  assert.doesNotMatch(markup, /pause/i);
 });
 
 // docs/adr/2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md
@@ -4173,7 +4131,6 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     if (opts.method === 'POST' && u.pathname === '/_hub/restart-board') { posts.push([u.pathname, JSON.parse(opts.body)]); return restart.answer(); }
     if (opts.method === 'POST') { posts.push([u.pathname, JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
     gets.push(u.pathname);
-    if (u.pathname.endsWith('/api/settings')) return { ok: true, status: 200, json: async () => ({ pause_choices: [{ value: '1h', label: '1h', ms: 3600_000 }, { value: 'forever', label: 'Forever', ms: null }] }) };
     // A board with a version answers 304 to a request naming it, as board/server.mjs does.
     if (u.pathname.endsWith('/api/board') && server.board.version && opts.headers?.['if-none-match'] === `"${server.board.version}"`) return { ok: false, status: 304, json: async () => { throw new Error('a 304 has no body'); } };
     // A reload naming a version the server holds gets a patch from it, as board/server.mjs answerBoard does.
@@ -8151,7 +8108,6 @@ async function twoBoards({ shop, other = boardOf([workCard('O1')]), path = '/sho
     if (u.pathname.endsWith('/api/board')) return board;
     if (u.pathname.endsWith('/api/done')) { asked.push(u.search); return done(u.searchParams); }
     if (u.pathname.endsWith('/api/notes')) return { notes: {} };
-    if (u.pathname.endsWith('/api/settings')) return { pause_choices: [{ value: '1h', label: '1h', ms: 3_600_000 }] };
     return [];
   };
   const fetch = async (url) => ({ ok: true, status: 200, json: async () => structuredClone(answer(new URL(url, 'https://mac.ts.net/'))) });
@@ -8321,7 +8277,6 @@ test('each sheet open as the board is left is open again on the return, over the
   const cases = {
     '#sheet': () => s.page.fire(s.$('#compose'), 'click', { target: s.$('#compose') }),
     '#holdSheet': () => press(s.$('details.item[data-key="w/A1"]'), { 'data-confirm': 'hold', 'data-key': 'w/A1' }, s.root()),
-    '#pauseSheet': () => press(menu(), { 'data-pause-open': '' }),
     '#joinSheet': () => press(menu(), { 'data-join-open': '' }),
     '#mainLogSheet': () => press(s.$('#tryMain'), { 'data-main-log': '' }, s.root()),
     '#linksSheet': () => press(s.$('#lanes'), { 'data-hub-links': '' }, s.root()),
@@ -10493,42 +10448,28 @@ test("the board's name opens the board menu, whose Join in terminal opens the sh
   b.view.unmount();
 });
 
-test("the board menu's Pause opens the duration sheet and posts the chosen length, and Resume ends the owner's pause in one tap", async () => {
-  const pause = { now: { paused: false } };
-  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, pause });
+// docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md
+test("under Pause hub a board shows the hub's banner with Resume, and its menu has no Pause", async () => {
+  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, pause: { now: usageGate({ hubPause: 'forever' }) } });
   await b.settle();
   const $ = (s) => b.root.querySelector(s);
-  const openMenu = () => { if ($('#boardMenu').hidden) b.page.fire($('#boardMenuOpen'), 'click', { target: $('#boardMenuOpen') }); };
-  openMenu();
-  assert.match($('#boardMenu').textContent, /Join in terminal[\s\S]*Pause[\s\S]*Running[\s\S]*Settings/);
-  b.page.fire($('#boardMenu'), 'click', { target: $('[data-pause-open]') });
-  await b.settle();
-  assert.equal($('#pauseSheet').open, true);
-  assert.deepEqual([...$('#pauseBody').innerHTML.matchAll(/name="pause" value="([^"]+)"/g)].map((m) => m[1]), ['1h', 'forever']);
-  const chip = $('#pauseBody button[value="1h"]');
-  b.page.fire($('#pauseSheet'), 'submit', { target: $('#pauseBody form'), submitter: chip });
-  await b.settle();
-  assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/pause')), [['/board-a/api/pause', { pause: '1h' }]]);
-  pause.now = { paused: true, manual: 'board', resets_at: 'forever' };
-  await b.change({});
-  openMenu();
-  assert.match($('#boardMenu').textContent, /Resume\s*Paused until you resume/);
-  b.page.fire($('#boardMenu'), 'click', { target: $('[data-pause-resume]') });
-  await b.settle();
-  assert.deepEqual(b.posts.filter(([p]) => p.endsWith('/api/pause')).at(-1), ['/board-a/api/pause', { pause: 'off' }]);
+  assert.equal($('#pauseBanner').hidden, false);
+  assert.match($('#pauseBanner').innerHTML, /action="\/_hub\/settings\/hub-pause"/);
+  b.page.fire($('#boardMenuOpen'), 'click', { target: $('#boardMenuOpen') });
+  assert.doesNotMatch($('#boardMenu').textContent, /pause|resume/i);
   b.view.unmount();
 });
 
 // docs/adr/2026-12-18-1250-a-board-restarts-from-its-menu.md
-test("the board menu's Restart sits below Pause, confirms, posts the board's own route to the hub and shows Restarting… until it answers; cancel posts nothing and a refusal shows", async () => {
+test("the board menu's Restart sits above Settings, confirms, posts the board's own route to the hub and shows Restarting… until it answers; cancel posts nothing and a refusal shows", async () => {
   let release;
   const restart = { now: { title: 'Shop <A>' }, answer: () => new Promise((resolve) => { release = resolve; }) };
-  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, pause: { now: { paused: false } }, restart });
+  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, restart });
   await b.settle();
   const $ = (s) => b.root.querySelector(s);
   const openMenu = () => { if ($('#boardMenu').hidden) b.page.fire($('#boardMenuOpen'), 'click', { target: $('#boardMenuOpen') }); };
   openMenu();
-  assert.match($('#boardMenu').textContent, /Pause[\s\S]*Restart[\s\S]*Settings/);
+  assert.match($('#boardMenu').textContent, /Join in terminal[\s\S]*Restart[\s\S]*Settings/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-restart-board]') });
   await b.settle();
   assert.deepEqual(b.confirms, ['This stops Shop <A>’s session mid-task, along with any agent it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart Shop <A>?']);
@@ -10557,7 +10498,7 @@ test("the board menu's Restart sits below Pause, confirms, posts the board's own
 });
 
 test("the board menu has no Restart for a board the hub doesn't run, and a request the hub never answers reads as a refusal while the board's own server is down", async () => {
-  const none = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, pause: { now: { paused: false } }, restart: { now: null } });
+  const none = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, restart: { now: null } });
   await none.settle();
   none.page.fire(none.root.querySelector('#boardMenuOpen'), 'click', { target: none.root.querySelector('#boardMenuOpen') });
   assert.equal(none.root.querySelector('[data-restart-board]'), null);

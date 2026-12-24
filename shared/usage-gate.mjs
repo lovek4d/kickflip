@@ -1,6 +1,4 @@
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import { usageReader, DEFAULT_PAUSE_AT, nearFrom } from '../hub/usage.mjs';
 import { read as readSettingsFile, update as updateSettings, readCodexShare, readClaudeModel } from './hub-settings.mjs';
 import { FOREVER, durationEnd, storedEnd } from '../hub/duration.mjs';
@@ -15,11 +13,11 @@ const windows = ['five_hour', 'seven_day'];
 const sameReset = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 300_000;
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-// A manual pause's stored end (settings.json's paused_until for the hub, board.json's for a board) while it is still
-// ahead: an ISO time, or FOREVER, which lasts until the owner resumes it.
+// Pause hub's stored end (settings.json's paused_until) while it is still ahead: an ISO time, or FOREVER, which lasts
+// until the owner resumes it.
 const pausedUntil = (stored, now) => (stored === FOREVER || (typeof stored === 'string' && Date.parse(stored) > timeOf(now)) ? stored : null);
 
-// When a Pause hub or Pause board choice made at `now` ends, as it is stored (an ISO time or FOREVER), or null for off:
+// When a Pause hub choice made at `now` ends, as it is stored (an ISO time or FOREVER), or null for off:
 // the duration picker's chips, Forever included, and Custom (hub/duration.mjs). Throws {status: 400} for any other choice.
 export function pauseEnd(choice, now = new Date()) {
   if (choice === 'off') return null;
@@ -28,17 +26,17 @@ export function pauseEnd(choice, now = new Date()) {
   return storedEnd(end);
 }
 
-// A manual pause's end in words: `until <iso>`, or until the owner resumes it for FOREVER.
+// Pause hub's end in words: `until <iso>`, or until the owner resumes it for FOREVER.
 export const pauseUntilWords = (end) => (end === FOREVER ? 'until the owner resumes it' : `until ${end}`);
 
-// hubPause and boardPause are the manual pauses' stored ends (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md):
-// either, while ahead, pauses Claude and Codex work alike, over the usage pause and Keep going, the hub's first.
+// hubPause is Pause hub's stored end (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md):
+// while ahead, it pauses Claude and Codex work alike, over the usage pause and Keep going, with manual 'hub', else null.
 // machine is the Mac's state (machine-gate.mjs readMachineState), which the gate carries as it is: a busy Mac holds
 // new builds and landers (holdsWork, heldFor) and leaves state, the usage pause's, alone.
 // near (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md): under the line, a live Claude
 // window within twice the buffer of it, {window, used, resets_at, from, going}, else null; going while a Keep going near
 // the line (keepGoing.near) covers the window. tasksInProgressCap reads it.
-export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing, hubPause, boardPause, machine = MACHINE_NORMAL, now = Date.now() } = {}) {
+export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing, hubPause, machine = MACHINE_NORMAL, now = Date.now() } = {}) {
   const line = validPauseAt(pauseAt) ? pauseAt : DEFAULT_PAUSE_AT;
   const past = (reading) => line === 100 ? null : windows.find((key) => {
     const w = reading?.[key];
@@ -56,9 +54,9 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
   }
   const codexWindow = past(codex);
   const codexDetails = { past: Boolean(codexWindow), ...details(codex, codexWindow) };
-  const manual = pausedUntil(hubPause, now) ? 'hub' : pausedUntil(boardPause, now) ? 'board' : null;
-  const gate = manual
-    ? { pause_at: line, state: 'paused', manual, window: null, used: null, resets_at: pausedUntil(manual === 'hub' ? hubPause : boardPause, now), near: null, codex: codexDetails, machine }
+  const hubPausedUntil = pausedUntil(hubPause, now);
+  const gate = hubPausedUntil
+    ? { pause_at: line, state: 'paused', manual: 'hub', window: null, used: null, resets_at: hubPausedUntil, near: null, codex: codexDetails, machine }
     : { pause_at: line, state: window ? going ? 'going' : 'paused' : 'normal', manual: null, ...hit, near, codex: codexDetails, machine };
   return { ...gate, paused: gate.state === 'paused', week: weekTone(claude, line), banner: bannerOf(gate) };
 }
@@ -98,13 +96,8 @@ function nearOf(claude, line, now) {
   return window ? { window, used: claude[window].used_percentage, resets_at: claude[window].resets_at, from: nearFrom(line) } : null;
 }
 
-const readBoardJson = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')) || {}; } catch { return {}; } };
-// The end of Pause board on the board at dir, while it is ahead, else null.
-export const boardPausedUntil = (dir, now = Date.now()) => pausedUntil(readBoardJson(dir).paused_until, now);
-
-// dir is a board's site dir, whose own pause it reads too; without it only the hub's.
 const readers = new Map();
-export function readUsageGate({ home = os.homedir(), now = Date.now(), dir = null } = {}) {
+export function readUsageGate({ home = os.homedir(), now = Date.now() } = {}) {
   let reader = readers.get(home);
   if (!reader) {
     reader = { now: timeOf(now) };
@@ -115,7 +108,7 @@ export function readUsageGate({ home = os.homedir(), now = Date.now(), dir = nul
   reader.now = timeOf(now);
   const settings = readSettingsFile(home);
   return usageGate({ ...reader.usage({ codexShare: readCodexShare(reader.codex(), home) }), pauseAt: settings.pauseAt, keepGoing: settings.keepGoing,
-    hubPause: settings.paused_until, boardPause: dir ? boardPausedUntil(dir, now) : null, machine: readMachineState(home), now });
+    hubPause: settings.paused_until, machine: readMachineState(home), now });
 }
 
 // docs/adr/2026-12-10-1356-a-run-that-ended-well-or-ran-on-overage-isnt-a-limit-stop.md
@@ -183,20 +176,19 @@ function claudePick(setting, card) {
   return card.size === 'small' ? { model: 'sonnet', reason: 'Claude model is Auto and the task is small.' } : { model: 'opus', reason: "Claude model is Auto and the task isn't small." };
 }
 
-const MANUAL_WORDS = { hub: ['the hub', 'Pause hub in Hub settings'], board: ['this board', 'Pause board in Board settings'] };
 // A pause is worded before a busy Mac.
 export const pauseReason = (gate) => (gate.manual
-  ? `Work is paused: the owner paused ${MANUAL_WORDS[gate.manual][0]} ${pauseUntilWords(gate.resets_at)}. ${MANUAL_WORDS[gate.manual][1]} resumes it.`
+  ? `Work is paused: the owner paused the hub ${pauseUntilWords(gate.resets_at)}. Pause hub in Hub settings resumes it.`
   : gate.state === 'paused' ? ADAPTERS.claude.pauseWords(gate) : busyReason(gate));
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: the refusal of a launch it holds.
 const busyReason = (gate) => `Work is held: the host is busy (${gate.machine.reason}). It starts again when the host eases.`;
-// The kind of the hold pauseReasonFor words, for a gate that holds an agent of kind: manual (Pause hub or Pause board),
+// The kind of the hold pauseReasonFor words, for a gate that holds an agent of kind: manual (Pause hub),
 // usage (its adapter's usage line) or busy (the host).
 export const holdKindOf = (gate, kind) => (gate.manual ? 'manual' : adapterOf(kind).paused(gate) ? 'usage' : 'busy');
 // Whether gate holds a new build: a pause (usage or manual) or a busy Mac.
 export const holdsWork = (gate) => gate.state === 'paused' || gate.machine.state === 'busy';
-// The watcher's line while paused: `usage paused <iso> <window> <used>%`, or `usage paused <iso|forever> manual hub|board`.
-export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manual ? `manual ${gate.manual}` : `${gate.window} ${gate.used}%`}`;
+// The watcher's line while paused: `usage paused <iso> <window> <used>%`, or `usage paused <iso|forever> manual hub`.
+export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manual ? 'manual hub' : `${gate.window} ${gate.used}%`}`;
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
 // Whether gate holds an agent of kind: while its adapter's usage pauses it (run-log.mjs adapterOf: Codex past its own
@@ -217,13 +209,13 @@ export const onlyBusyHolds = (gate, kind) => gate.machine.state === 'busy' && !h
 export const tasksInProgressCap = (gate, cap) => (gate.near && !gate.near.going ? Math.ceil(cap / 2) : cap);
 // What holds the board server's launch of kind, in a card line's room: its pause, a busy host or the usage line.
 // → the words, or null when heldFor doesn't hold it, bumped as it reads it.
-export const launchHeldWords = (gate, kind, bumped = false) => (!heldFor(gate, kind, bumped) ? null : gate.manual ? `${gate.manual} paused`
+export const launchHeldWords = (gate, kind, bumped = false) => (!heldFor(gate, kind, bumped) ? null : gate.manual ? 'hub paused'
   : gate.machine.state === 'busy' && !bumped ? 'host busy' : 'usage paused');
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-// Whether gate pauses a running build of kind at its next stopping point: the pause line on its usage, Pause board or
+// Whether gate pauses a running build of kind at its next stopping point: the pause line on its usage, or
 // Pause hub. A busy Mac holds only new work, and lets running work finish. pausedWords names it on the card.
 export const pausesRunning = (gate, kind) => Boolean(gate.manual) || adapterOf(kind).paused(gate);
-export const pausedWords = (gate) => (gate.manual ? `${gate.manual} paused` : 'usage limit');
+export const pausedWords = (gate) => (gate.manual ? 'hub paused' : 'usage limit');
 // The words of what holds an agent of kind: the owner's pause, else its usage's pause in its adapter's words, else the busy host.
 export const pauseReasonFor = (gate, kind) => (gate.manual ? pauseReason(gate)
   : adapterOf(kind).paused(gate) ? adapterOf(kind).pauseWords(gate) : busyReason(gate));

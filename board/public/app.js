@@ -806,12 +806,6 @@ ${BoardQuestionsSheet.markup(' id="questionsSheet" aria-label="questions"')}
     <div id="joinBody"></div>
   </div>
 </dialog>
-<dialog id="pauseSheet" class="sheet" aria-labelledby="pauseTitle">
-  <div class="sheet-body">
-    ${globalThis.BoardUI.sheetHead({ id: 'pauseTitle', title: 'Pause board', close: 'id="pauseClose"' })}
-    <div id="pauseBody"></div>
-  </div>
-</dialog>
 <dialog id="linksSheet" class="sheet" aria-labelledby="linksTitle">
   <div class="sheet-body">
     ${globalThis.BoardUI.sheetHead({ id: 'linksTitle', title: 'Hub links', close: 'id="linksClose"' })}

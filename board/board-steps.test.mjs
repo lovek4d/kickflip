@@ -11,7 +11,7 @@ const base = Date.parse('2026-12-23T10:00:00.000Z');
 const at = (min) => new Date(base + min * 60000);
 const iso = (min) => at(min).toISOString();
 const open = usageGate({});
-const paused = usageGate(/** @type {any} */ ({ boardPause: '2999-01-01T00:00:00.000Z' }));
+const paused = usageGate(/** @type {any} */ ({ hubPause:'2999-01-01T00:00:00.000Z' }));
 
 // hub/T-1649's case: a reopened task's verified build, its builder's record closed, with no landers.json entry.
 const built = ({ land = { state: 'verified', since: iso(-60) }, item = {}, landHeld = {}, landers = {}, landSkips = {}, owner = {}, min = 0 } = {}) => buildBoard({

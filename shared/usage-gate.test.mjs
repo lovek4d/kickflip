@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine } from './usage-gate.mjs';
+import { usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine, pausedWords } from './usage-gate.mjs';
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { FOREVER } from '../hub/duration.mjs';
@@ -97,22 +97,21 @@ test("Keep going near the line restores the full cap until the window's reset, a
 });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test('a manual hub or board pause pauses all new work until its end, over the usage pause and Keep going, hub first', () => {
+test('Pause hub pauses all new work until its end, over the usage pause and Keep going', () => {
   const later = new Date(now + 7200_000).toISOString();
   const calm = { claude: reading(20, 20) };
   assert.deepEqual(gate({ ...calm, hubPause: later }), { pause_at: 90, state: 'paused', manual: 'hub', window: null, used: null, resets_at: later, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'manual', until: later, text: 'Work paused: you paused the hub. Resumes at {until}.' } });
-  assert.equal(gate({ ...calm, boardPause: later }).manual, 'board');
-  assert.equal(gate({ ...calm, hubPause: until, boardPause: later }).manual, 'hub', 'the hub pause covers every board');
   assert.equal(gate({ hubPause: later }).manual, 'hub', 'over the usage pause');
-  assert.equal(gate({ boardPause: later, keepGoing: { window: 'five_hour', until } }).state, 'paused', 'Keep going lifts only the usage pause');
-  for (const ended of [new Date(now).toISOString(), 'bad', null]) assert.equal(gate({ ...calm, hubPause: ended, boardPause: ended }).state, 'normal');
-  assert.equal(gate({ boardPause: later, now: Date.parse(later) }).manual, null, 'an ended board pause leaves the usage pause');
+  assert.equal(gate({ hubPause: later, keepGoing: { window: 'five_hour', until } }).state, 'paused', 'Keep going lifts only the usage pause');
+  for (const ended of [new Date(now).toISOString(), 'bad', null]) assert.equal(gate({ ...calm, hubPause: ended }).state, 'normal');
+  const ended = gate({ claude: reading(20, 95), hubPause: later, now: Date.parse(later) });
+  assert.deepEqual([ended.manual, ended.state], [null, 'paused'], 'an ended Pause hub leaves the usage pause');
   const hub = gate({ ...calm, hubPause: later });
-  const board = gate({ ...calm, boardPause: later });
-  assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(board, k)), [true, true, true], 'a manual pause holds Codex too');
-  assert.equal(pauseReason(hub), `Work is paused: the owner paused the hub until ${later}. Pause hub in Hub settings resumes it.`);
-  assert.equal(pauseReasonFor(board, 'codex'), `Work is paused: the owner paused this board until ${later}. Pause board in Board settings resumes it.`);
-  assert.equal(pausedLine(board), `usage paused ${later} manual board`);
+  assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(hub, k)), [true, true, true], 'it holds Codex too');
+  const words = `Work is paused: the owner paused the hub until ${later}. Pause hub in Hub settings resumes it.`;
+  assert.deepEqual([pauseReason(hub), pauseReasonFor(hub, 'codex')], [words, words]);
+  assert.deepEqual([launchHeldWords(hub, 'claude'), pausedWords(hub)], ['hub paused', 'hub paused']);
+  assert.equal(pausedLine(hub), `usage paused ${later} manual hub`);
   assert.equal(pausedLine(gate()), `usage paused ${until} five_hour 90%`);
 });
 
@@ -146,18 +145,15 @@ test('a busy host holds a build or lander of every kind, lets a planner through,
   assert.deepEqual(readUsageGate({ home: f.home, now }).machine, { state: 'busy', cause: 'load high',reason: 'load high', since: new Date(now).toISOString() });
 });
 
-test('a Forever manual pause lasts until it is lifted and says so', () => {
-  const forever = gate({ claude: reading(20, 20), boardPause: 'forever', now: now + 365 * 86_400_000 });
-  assert.deepEqual([forever.state, forever.manual, forever.resets_at], ['paused', 'board', 'forever']);
-  assert.equal(gate({ hubPause: 'forever', boardPause: 'forever' }).manual, 'hub');
-  assert.equal(pauseReason(forever), 'Work is paused: the owner paused this board until the owner resumes it. Pause board in Board settings resumes it.');
-  assert.equal(pausedLine(forever), 'usage paused forever manual board');
+test('a Forever Pause hub lasts until it is lifted and says so', () => {
+  const forever = gate({ claude: reading(20, 20), hubPause: 'forever', now: now + 365 * 86_400_000 });
+  assert.deepEqual([forever.state, forever.manual, forever.resets_at], ['paused', 'hub', 'forever']);
+  assert.equal(pauseReason(forever), 'Work is paused: the owner paused the hub until the owner resumes it. Pause hub in Hub settings resumes it.');
+  assert.equal(pausedLine(forever), 'usage paused forever manual hub');
 });
 
-test('the file reader reads the hub pause from settings and the board pause from its board.json', async (t) => {
+test('the file reader reads Pause hub from settings, and its writer keeps the other settings', async (t) => {
   const f = fixture(t);
-  const site = path.join(f.home, 'site');
-  fs.mkdirSync(site);
   f.write('settings.json', { rules: ['kept'] });
   assert.equal(await setHubPause('3h', { home: f.home, now: new Date(now) }), new Date(now + 3 * 3600_000).toISOString());
   assert.deepEqual(f.settings(), { rules: ['kept'], paused_until: new Date(now + 3 * 3600_000).toISOString() });
@@ -169,11 +165,6 @@ test('the file reader reads the hub pause from settings and the board pause from
   assert.equal(await setHubPause('off', { home: f.home, now: new Date(now) }), null);
   assert.deepEqual(f.settings(), { rules: ['kept'] });
   assert.equal(readUsageGate({ home: f.home, now }).state, 'normal');
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ paused_until: until }));
-  assert.equal(readUsageGate({ home: f.home, now, dir: site }).manual, 'board');
-  assert.equal(readUsageGate({ home: f.home, now }).state, 'normal', 'without the board, its pause is not read');
-  fs.writeFileSync(path.join(site, 'board.json'), '{');
-  assert.equal(readUsageGate({ home: f.home, now, dir: site }).state, 'normal');
 });
 
 test('the file reader follows setting changes and resets while writes preserve other settings', async (t) => {
@@ -367,7 +358,7 @@ test('only the busy host holds a build when no pause on its kind would hold it t
   const machine = { state: 'busy', reason: 'load high' };
   const read = (more) => ['claude', 'codex'].map((kind) => onlyBusyHolds(gate({ claude: reading(20), codex: reading(20), machine, ...more }), kind));
   assert.deepEqual(read({}), [true, true]);
-  assert.deepEqual(read({ boardPause: 'forever' }), [false, false]);
+  assert.deepEqual(read({ hubPause: 'forever' }), [false, false]);
   assert.deepEqual(read({ claude: reading(95) }), [false, true], 'a usage pause on Claude holds its builds past the busy host too');
   assert.deepEqual(read({ machine: undefined }), [false, false]);
 });

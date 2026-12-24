@@ -3577,7 +3577,7 @@ test("a hold's kind is the pause its words name first: the owner's, the agent's 
   assert.equal(holdKindOf(busy, 'claude'), 'busy');
   assert.equal(holdKindOf({ ...busy, state: 'paused' }, 'claude'), 'usage');
   assert.equal(holdKindOf({ ...busy, codex: { past: true } }, 'codex'), 'usage');
-  assert.equal(holdKindOf({ ...busy, state: 'paused', manual: 'board' }, 'claude'), 'manual');
+  assert.equal(holdKindOf({ ...busy, state: 'paused', manual: 'hub' }, 'claude'), 'manual');
 });
 
 // docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md

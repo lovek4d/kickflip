@@ -10,7 +10,7 @@ import { clearRefusal } from './runs.mjs';
 import { threadOf } from './domain.mjs';
 import { builtCards } from './snapshot.mjs';
 import { asActor, BOARD, OWNER } from './actor.mjs';
-import { saveBoardSettings, setBoardPause } from './settings.mjs';
+import { saveBoardSettings } from './settings.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 
 // The board's item files live under HOME, which the writes in this process read.
@@ -57,7 +57,6 @@ test('board.mjs audit <key> prints the task\'s records from its thread, each nam
 // docs/adr/2026-12-24-0951-every-setting-change-is-an-audit-line-kept-for-good.md
 test('board.mjs audit --settings prints the board\'s setting changes alone, made from its command or its page', async () => {
   assert.equal((await board('--site', 'orch', 'settings', 'set', 'skip-draft', 'on')).code, 0);
-  await asActor(OWNER, () => setBoardPause(orch(), 'off'));
   await asActor(OWNER, () => saveBoardSettings(orch(), { skip_draft: false }));
   audit(boardAudit(orch()), { call: 'triage', result: 'sent', reason: 'Auto triage is on.', inputs: {} });
   const printed = await board('--site', 'orch', 'audit', '--settings');

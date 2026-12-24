@@ -29,10 +29,6 @@
   title: () => 'Board Settings',
   markup: (view, { siteTitle = '' } = {}) => `<dialog class="settings-modal" id="boardSettingsModal" aria-labelledby="boardSettingsTitle">${globalThis.BoardUI.sheetHead({ id: 'boardSettingsTitle', title: 'Board settings', sub: BoardUI.esc(siteTitle), close: 'data-settings-dismiss', label: 'Close board settings', focus: true })}
 <div class="set settings-body">
-  <h2>Pause board</h2>
-  <div class="hub-view"><div class="group" id="pauseBoard"><p class="muted small block">Loading…</p></div></div>
-  <p class="muted small">Running steps finish. No new builders, planners or pulls start on this board until then, as when usage reaches the pause line.</p>
-  <p class="muted small" id="pauseBoardStatus" role="status"></p>
   <h2>Description</h2>
   <label class="who" for="boardDescription"><span><span>Description</span>
     <span class="muted small sub">The hub routes requests to this board by it.</span></span>
@@ -539,46 +535,9 @@
       }
     });
     let buildTarget = null, buildTargets = null;
-    // Pause board (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): the hub's duration
-    // picker (hub-kit.js) with the Block sheet's chips, Forever included, posting {pause} to api/pause at once. A Forever
-    // pause lasts until Resume.
-    const pauseBox = $('#pauseBoard');
-    const pickers = HubKit.durationPickers(B);
-    let pauseChoices = [];
-    const pausedWords = (end, now) => (end === 'forever' ? 'until you resume' : `until ${BoardUI.heldUntilWords(end, now)}`);
-    function paintPause(pausedUntil) {
-      const now = new Date();
-      const choices = pauseChoices.map((c) => ({ value: c.value, label: c.label, until: pausedWords(c.ms === null ? 'forever' : new Date(now.getTime() + c.ms), now) }));
-      pauseBox.innerHTML = HubKit.durationPicker({ id: 'pauseBoard', title: 'Pause board', icon: '', action: site.url('api/pause'), name: 'pause', button: 'Resume',
-        choices: pausedUntil ? null : choices, on: pausedUntil ? { title: `Paused ${pausedWords(pausedUntil === 'forever' ? 'forever' : new Date(pausedUntil), now)}` } : null });
-      pickers.painted();
-    }
-    B.on(pauseBox, 'submit', async (e) => {
-      e.preventDefault();
-      const form = e.target;
-      const pause = e.submitter?.value ?? form.querySelector('input[type="hidden"]')?.value;
-      const status = $('#pauseBoardStatus');
-      try {
-        const out = await BoardUI.waitOn(e.submitter || form.querySelector('input:not([type="hidden"])'), (async () => {
-          const r = await fetch(site.url('api/pause'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pause }) });
-          const body = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(body.error);
-          answers.keep(settingsURL, { paused_until: body.paused_until });
-          return body;
-        })(), { group: pauseBox.querySelectorAll('button') });
-        if (!B.alive()) return;
-        paintPause(out.paused_until);
-        status.textContent = out.paused_until ? 'Paused. New work on this board waits.' : 'Resumed. New work starts again.';
-        ctx.sidebarChanged?.();
-      } catch (error) {
-        if (B.alive()) status.textContent = error.message || 'Could not save. Is the host awake?';
-      }
-    });
     // Linear's teams and the key's state as the ticket editor first reads them, with draw, and asks again, without.
     const linearAnswer = (url, pick) => async (draw) => (draw ? answers.load(url, draw, { holds: '#ticketsForm', pick }) : pick((await answers.get(url)).body));
     answers.load(settingsURL, (d) => {
-      pauseChoices = d.pause_choices || [];
-      paintPause(d.paused_until);
       savedTickets = d.settings?.tickets || { source: 'none' };
       if (tickets) tickets.set(savedTickets);
       else tickets = BoardDialogs.ticketsControl($('#boardTickets'), { value: savedTickets, repo: () => repo.github || '', title: () => ctx.siteTitle || '',
@@ -600,7 +559,7 @@
       landing = landingOf(d.settings);
       for (const button of landingButtons()) button.disabled = false;
       syncPRs();
-    }, { holds: '#pauseBoard, #ticketsForm, #landingSection, #overrideRows, #buildTarget', onWait: waitIn('#overridesStatus') }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
+    }, { holds: '#ticketsForm, #landingSection, #overrideRows, #buildTarget', onWait: waitIn('#overridesStatus') }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
     // A setting's control keeps its face, disabled with a spinner beside it (ui.js waitOn), while POST api/settings saves
     // it. → {settings, overrides, defaults}
     const postSettings = (toggle, body, wait) => BoardUI.waitOn(toggle, sendSettings(body), wait);

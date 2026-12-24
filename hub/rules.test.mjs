@@ -387,7 +387,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).state, 'normal');
     });
     // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-    await t.test('Pause hub pauses every board until its end, Resume wakes them, and Pause board shows on its own row', async () => {
+    await t.test('Pause hub pauses every board until its end, and Resume wakes them', async () => {
       const post = (body, json = true) => fetch(`${base}/_hub/settings/hub-pause`, {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(json ? { accept: 'application/json' } : {}) }, body, redirect: 'manual',
       });
@@ -418,13 +418,6 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).paused_until, undefined);
       assert.deepEqual(resumed().slice(count).map((e) => e.data), [{ window: 'manual' }]);
       assert.deepEqual([(await post('pause=off', false)).headers.get('location')], ['/_hub/#pause']);
-      const boardFile = path.join(siteDir, 'board.json');
-      const board = JSON.parse(fs.readFileSync(boardFile, 'utf8'));
-      fs.writeFileSync(boardFile, JSON.stringify({ ...board, paused_until: new Date(Date.now() + 3600_000).toISOString() }));
-      const own = await (await fetch(`${base}/_hub/sidebar.json`)).json();
-      assert.notEqual(own.pause.manual, 'board', "the hub's own gate is not the board's");
-      assert.deepEqual([own.sites.find((s) => s.route === 'orch').pause.manual], ['board']);
-      fs.writeFileSync(boardFile, JSON.stringify(board));
     });
     await t.test('push notifications turn off and on again, keeping the other settings', async () => {
       const notify = async (body) => {

@@ -115,30 +115,21 @@
   });
   const TERMINAL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5"/><path d="M12 18h7"/></svg>';
   const COPY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
-  const PAUSE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5v14"/><path d="M15 5v14"/></svg>';
-  const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg>';
   const RESTART = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
   const HOURGLASS ='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>';
   const SLIDERS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h12"/><circle cx="18" cy="18" r="2"/></svg>';
   // The board menu's rows, in order: Active waits, its count on its right in the strongest tone (ui-waits.js waitsTone), at 0
   // a plain 0 that opens nothing; Show, with show {words, on}: what the board filter shows (ui-cards.js filterWords) on
-  // its right, orange while on, opening the second level (boardShowMenu; docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md); Join in terminal with the session's state on its right; Pause or
-  // Resume, with pause {paused, mine, words}: paused is the board's gate holding, mine that the owner's Pause board holds it,
-  // words when it ends. A pause that isn't the board's own is shown but can't be tapped, as Resume wouldn't end it.
-  // Restart, with restart {busy}, follows it for a board whose server the hub runs: busy while its request is out.
+  // its right, orange while on, opening the second level (boardShowMenu; docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md); Join in terminal with the session's state on its right;
+  // Restart, with restart {busy}, for a board whose server the hub runs: busy while its request is out.
   // Settings is last: the link the shell opens as Board Settings (aria-disabled until `settings`, the header's controls, is on).
-  const boardMenu = (state, { waits = { count: 0 }, show = { words: 'All', on: false }, settings = true, pause = null, restart = null } = {}) => {
+  const boardMenu = (state, { waits = { count: 0 }, show = { words: 'All', on: false }, settings = true, restart = null } = {}) => {
     const { iconText, GEAR } = globalThis.BoardUI;
     const s = JOIN_STATES[state];
     const row = (attrs, icon, name, right, tag = 'button') => `<${tag} role="menuitem" class="board-menu-item" ${attrs}>${icon}<span>${name}</span>${right}</${tag}>`;
     const rows = [row(`type="button" data-waits aria-haspopup="dialog"${waits.count ? '' : ' aria-disabled="true" disabled'}`, HOURGLASS, 'Active waits', `<span class="menu-count${waits.count ? ` tone-${waits.tone}` : ''}">${waits.count}</span>`),
       row('type="button" data-show-open aria-haspopup="menu"', SLIDERS, 'Show', `<span class="show-val${show.on ? ' on' : ''}"><span>${esc(show.words)}</span><span class="show-chev" aria-hidden="true">›</span></span>`),
       row('type="button" data-join-open', TERMINAL, 'Join in terminal', iconText('dot', s.colour, s.row || s.word))];
-    if (pause) {
-      rows.push(!pause.paused ? row('type="button" data-pause-open aria-haspopup="dialog"', PAUSE, 'Pause', iconText('dot', 'green', 'Running'))
-        : pause.mine ? row('type="button" data-pause-resume', PLAY, 'Resume', iconText('dot', 'grey', `Paused ${pause.words}`))
-        : row('type="button" aria-disabled="true" disabled', PAUSE, 'Pause', iconText('dot', 'grey', `Paused ${pause.words}`)));
-    }
     if (restart) rows.push(row(`type="button" data-restart-board${restart.busy ? ' aria-disabled="true" disabled' : ''}`, RESTART, restart.busy ? 'Restarting…' : 'Restart', ''));
     rows.push(row(`href="settings.html" id="settingsLink" aria-haspopup="dialog"${settings ? '' : ' aria-disabled="true" tabindex="-1"'}`, GEAR, 'Settings', '', 'a'));
     return rows.join('');

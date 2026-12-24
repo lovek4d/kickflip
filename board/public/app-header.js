@@ -1,7 +1,7 @@
 // The board view's header and GitHub status: the time since the last change signal or refresh, refresh, the In Review
 // header's GitHub line (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md);
 // the GitHub mark's Hub links sheet and a new board's setup checklist (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md);
-// and the board menu the board's name opens, with Active waits, Join in terminal, Settings and Pause. Needs app-core.js.
+// and the board menu the board's name opens, with Active waits, Show, Join in terminal, Restart and Settings. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, toast } = B;
   const { statusLine, quiet, githubLine, remoteLine, linksList, setupCard, pendingCheck, githubRefresh, headerControls } = BoardUI;
@@ -34,8 +34,8 @@ BoardView.part((B) => {
   // device stored before the hub sent faults has none.
   const renderFaults = () => renderStrip('#faultLines', HubUI.faultLines(B.faults?.() || [], { here: B.route, restart: Boolean(B.restart?.()) }));
   // The hub's pause banner (HubUI.pauseBanner) at the top of the board while the gate pauses or nears its line, its forms
-  // posting to the hub. Pause board's own pause has no hub form, so the header's title alone says it.
-  const renderPause = (pause) => renderStrip('#pauseBanner', pause?.manual === 'board' ? '' : HubUI.pauseBanner(pause));
+  // posting to the hub.
+  const renderPause = (pause) => renderStrip('#pauseBanner', HubUI.pauseBanner(pause));
   B.on($('#pauseBanner'), 'submit', async (ev) => {
     const form = ev.target;
     const action = form.getAttribute('action') || '';
@@ -100,17 +100,14 @@ BoardView.part((B) => {
   const joinSheet = $('#joinSheet');
   let level = 'rows';
   const joinNow = () => BoardUI.joinState(state.board?.join, { watcher: state.board?.checks?.watcher, link: state.link });
-  // The pause row reads the hub's pause for this board (B.pause): the owner's Pause board is manual 'board'.
   // The restart row shows while B.restart() gives the board's {title}: the hub runs its server (hub/restart-board.mjs restartable).
   let restarting = false;
   const menuOptions = () => {
-    const pause = B.pause?.();
-    const waits= BoardUI.waitsRows(state.board?.orchestratorWaits || []);
+    const waits = BoardUI.waitsRows(state.board?.orchestratorWaits || []);
     return {
       waits: { count: waits.length, tone: BoardUI.waitsTone(waits) },
       show: { words: BoardUI.filterWords(state.boardFilter), on: state.boardFilter.length > 0 },
       settings: headerControls(controls).settings,
-      pause: { paused: Boolean(pause?.paused), mine: pause?.manual === 'board', words: BoardUI.pauseUntilWords(pause?.resets_at) },
       restart: B.restart?.() ? { busy: restarting } : null,
     };
   };
@@ -148,35 +145,6 @@ BoardView.part((B) => {
   const barSize = new ResizeObserver(() => { if (bar.offsetHeight) rootStyle.setProperty('--bar-h', `${bar.offsetHeight}px`); });
   barSize.observe(bar);
   B.atUnmount(() => { barSize.disconnect(); rootStyle.removeProperty('--bar-h'); });
-  // Pause board from the menu: the duration chips (HubKit.durationPicker, as Board Settings draws them) in a sheet, and
-  // Resume at one tap, each posting {pause} to api/pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
-  const pauseSheet = $('#pauseSheet');
-  const pickers = HubKit.durationPickers(B);
-  const closePause = () => BoardUI.closeSheet(pauseSheet, B.later);
-  async function openPause() {
-    pauseSheet.classList.remove('closing');
-    BoardUI.setHTML($('#pauseBody'), '<p class="muted small">Loading…</p>');
-    BoardUI.openSheet(pauseSheet);
-    try {
-      const r = await fetch(B.site.url('api/settings'), { headers: { accept: 'application/json' } });
-      const { pause_choices: choices } = await r.json();
-      if (!B.alive() || !pauseSheet.open) return;
-      const now = Date.now();
-      const until = (ms) => BoardUI.pauseUntilWords(ms === null ? 'forever' : new Date(now + ms).toISOString());
-      $('#pauseBody').innerHTML = HubKit.durationPicker({ id: 'pauseMenu', title: 'Pause board', icon: '', action: B.site.url('api/pause'), name: 'pause', button: 'Resume',
-        choices: choices.map((c) => ({ value: c.value, label: c.label, until: until(c.ms) })) });
-      pickers.painted();
-    } catch { if (B.alive()) $('#pauseBody').textContent = 'Could not load the choices. Is the host awake?'; }
-  }
-  async function sendPause(pause, said) {
-    try {
-      const r = await fetch(B.site.url('api/pause'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pause }) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not save. Is the host awake?');
-      if (!B.alive()) return;
-      toast(said);
-      await B.loadBoard();
-    } catch (e) { if (B.alive()) toast(e.message); }
-  }
   // Restart board from the menu asks the hub (POST /_hub/restart-board), not the board, so it works while the board's own
   // server is stuck or down; the page waits out the restart as it does any (ui.js fetchJSON).
   async function restartBoard() {
@@ -211,23 +179,11 @@ BoardView.part((B) => {
       if (pick.dataset.showPick === 'all') B.clearFilter(); else B.showOnly([pick.dataset.showPick]);
       return;
     }
-    if (!hit('[data-waits], [data-join-open], #settingsLink, [data-pause-open], [data-pause-resume], [data-restart-board]')) return;
+    if (!hit('[data-waits], [data-join-open], #settingsLink, [data-restart-board]')) return;
     showMenu(false);
     if (hit('[data-restart-board]')) restartBoard();
     if (hit('[data-join-open]')) openJoin();
-    if (hit('[data-pause-open]')) openPause();
-    if (hit('[data-pause-resume]')) sendPause('off', 'Resumed. New work starts again.');
   });
-  B.on(pauseSheet, 'click', (ev) => { if (BoardUI.onBackdrop(ev, pauseSheet) || ev.target.closest('#pauseClose')) closePause(); });
-  B.on(pauseSheet, 'submit', (ev) => {
-    ev.preventDefault();
-    const pause = ev.submitter?.value ?? ev.target.querySelector('input[type="hidden"]')?.value;
-    closePause();
-    sendPause(pause, 'Paused. New work on this board waits.');
-  });
-  B.atUnmount(BoardUI.swipeToDismiss(pauseSheet));
-  B.on(pauseSheet, 'cancel', (ev) => { ev.preventDefault(); closePause(); });
-  B.keepSheet('pause', pauseSheet, () => true, openPause);
   function openJoin() {
     joinSheet.classList.remove('closing');
     BoardUI.openSheet(joinSheet);

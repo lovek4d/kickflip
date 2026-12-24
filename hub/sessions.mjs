@@ -536,14 +536,14 @@ const isLoggedOut = (board, loggedOut) => loggedOut.has(board.route) || loggedOu
 // docs/adr/2026-12-22-1130-waking-up-is-the-phase-before-thinking.md
 // Whether something keeps board's orchestrator from waking for a wait: its Claude is logged out, or it is asleep
 // (listen, boards.mjs listenState) and a pause holds its start. checkSessions starts by the same two rules.
-export const wakeHeld = (board, listen, { loggedOut = loggedOutRoutes(), gateOf = (b) => readUsageGate({ dir: b.dir }) } = {}) =>
-  isLoggedOut(board, loggedOut) || (listen === 'asleep' && pauseHoldsStart(board, gateOf(board)));
+export const wakeHeld = (board, listen, { loggedOut = loggedOutRoutes(), gateOf = readUsageGate } = {}) =>
+  isLoggedOut(board, loggedOut) || (listen === 'asleep' && pauseHoldsStart(board, gateOf()));
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
 // Whether board's orchestrator is out of usage or down, so it can't write a bell's summary: Claude's usage is past the
-// pause line, it is logged out, or the hub can't start it. Pause board and Pause hub hold builds, not its words, and one
+// pause line, it is logged out, or the hub can't start it. Pause hub holds builds, not its words, and one
 // that is only asleep, starting or busy writes once it can.
 /** @param {any} board @param {{loggedOut?: Set<string>, gate?: {state: string, manual: string | null}, wakes?: any}} [read] */
-export function orchestratorOut(board, { loggedOut = loggedOutRoutes(), gate = readUsageGate({ dir: board.dir }), wakes } = {}) {
+export function orchestratorOut(board, { loggedOut = loggedOutRoutes(), gate = readUsageGate(), wakes } = {}) {
   return cantStart(board, wakes) || isLoggedOut(board, loggedOut) || (gate.state === 'paused' && !gate.manual);
 }
 
@@ -565,7 +565,7 @@ export async function checkSessions({
   stop = (board) => withSessionLock(board.route, () => stopSession(sessionOf(readManifest(), board.route), { live })),
   move = (route) => withSessionLock(route, async ({ resume }) => { await stopSession(sessionOf(readManifest(), route), { live }); await resume({ live }); }),
   held = (board, record) => restartHeld({ dir: board.dir, record }),
-  gateOf = (board) => readUsageGate({ now, dir: board.dir }),
+  gateOf = () => readUsageGate({ now }),
 } = {}) {
   const out = { started: [], restarted: [], stopped: [], lost: [], failed: [] };
   const running = live();
@@ -603,12 +603,12 @@ export async function checkSessions({
     let { action, entry, deaf, landed } = await orchestratorStep(was, {
       listening: heard, live: isLive, waiting, counts: heard ? null : watchedCursors(board), idle: record?.status === 'idle', now: now.getTime(),
       held: async () => {
-        const why = gateOf(board).state === 'paused' ? 'its usage is paused' : await held(board, record);
+        const why = gateOf().state === 'paused' ? 'its usage is paused' : await held(board, record);
         if (why) logged('session-restart', 'held', `Its session isn't listening, but ${why}.`, { once: true });
         return Boolean(why);
       },
     });
-    if (action === 'start' && !deaf && pauseHoldsStart(board, gateOf(board))) { action = 'none'; delete entry.started_at; }
+    if (action === 'start' && !deaf && pauseHoldsStart(board, gateOf())) { action = 'none'; delete entry.started_at; }
     // A logged-out board starts nothing: each start's prompt would fail and queue up for the session to replay at once
     // after the login. The new login ends its outage (logged-out.mjs checkLoggedOut), so one start follows.
     if (action === 'start' && isLoggedOut(board, loggedOut)) {

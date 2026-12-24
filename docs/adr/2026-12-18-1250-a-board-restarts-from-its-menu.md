@@ -1,5 +1,7 @@
 # A board restarts from its menu, below Pause
 
+Superseded in part by [only the hub pauses by hand](2026-12-24-0307-only-the-hub-pauses-by-hand.md): the menu has no Pause row, so Restart sits below Join in terminal.
+
 The owner asked to "move board restart to the board context menu below pause, drop it from the hub page". It amends [a board restarts from its row on the Hub page](2026-11-02-1736-a-board-restarts-from-its-row-on-the-hub-page.md) and [the board menu holds Settings, Repo review and Pause](2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md).
 
 - **The row.** The board menu's **Restart** row sits right below Pause / Resume, above Settings. It asks the same confirm sheet, with the same words, and posts `POST /_hub/restart-board {route}` with the board's own route. While the request is out the row reads "Restarting…" and is disabled; an answer toasts "<title> is back up, and its session is listening.", and a refusal or an unreachable hub toasts the hub's error, or "Could not restart <title>. Is the host awake?".

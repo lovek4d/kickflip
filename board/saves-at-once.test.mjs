@@ -137,12 +137,12 @@ test('a join of a board and the move of its auto_triage each keep a setting save
   const kept = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = kept; });
-  const pausing = () => write(cfg(), { ...read(cfg()), paused_until: 'forever' });
-  await atOnce(cfg(), [() => boardFiles(site('orch'), { title: 'Joined', repo: home, ref: 'HEAD' })], pausing);
-  assert.deepEqual([read(cfg()).title, read(cfg()).paused_until], ['Joined', 'forever']);
-  write(cfg(), { ...read(cfg()), auto_triage: true, paused_until: undefined });
-  await atOnce(cfg(), [() => migrateTriage([{ dir: site('orch') }])], pausing);
-  assert.deepEqual(['auto_triage' in read(cfg()), read(cfg()).paused_until], [false, 'forever']);
+  const saving = () => write(cfg(), { ...read(cfg()), skip_draft: true });
+  await atOnce(cfg(), [() => boardFiles(site('orch'), { title: 'Joined', repo: home, ref: 'HEAD' })], saving);
+  assert.deepEqual([read(cfg()).title, read(cfg()).skip_draft], ['Joined', true]);
+  write(cfg(), { ...read(cfg()), auto_triage: true, skip_draft: undefined });
+  await atOnce(cfg(), [() => migrateTriage([{ dir: site('orch') }])], saving);
+  assert.deepEqual(['auto_triage' in read(cfg()), read(cfg()).skip_draft], [false, true]);
 });
 
 test('a join of a board whose board.json does not parse stops, and leaves it as it was', async (t) => {

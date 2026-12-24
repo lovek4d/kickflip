@@ -36,7 +36,7 @@
 //                             (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md), then
 //   quiet <text>              the fixed instruction to keep the terminal quiet (QUIET), then
 //   usage paused <iso> <window> <used>%  while Claude is paused, after rules/settings; hub work events wait for reset;
-//                             `usage paused <iso|forever> manual hub|board` under Pause hub or Pause board
+//                             `usage paused <iso|forever> manual hub` under Pause hub
 //   host busy <reason>        while the host is busy (../shared/machine-gate.mjs)
 //   held: <text>              after either, the fixed line saying the board starts the held work itself (HELD)
 //   link <name> <detail>: <LINK_FIX>  each hub link that doesn't reach the board (../hub/boards.mjs linksOf), the list its
@@ -261,7 +261,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       if (code.changed()) { log(UPDATED); return 0; }
       // Each pass reads the cursor the file holds.
       try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
-      const gate = readUsageGate({ dir: s.dir });
+      const gate = readUsageGate();
       const eligible = (line) => gate.state !== 'paused' || !heldUsageEvent(line);
       const now = matching(s, base);
       // The board records the wait a message opens about half a second after the message. The message's own wake told of

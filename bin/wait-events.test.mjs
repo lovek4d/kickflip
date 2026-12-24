@@ -111,14 +111,15 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
 });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
-test("a board's own pause holds its hub work as a usage pause does and names itself, until it is lifted", { timeout: 60000 }, async (t) => {
-  const home = tempDir('board-pause-watch-');
+test("Pause hub holds a board's hub work as a usage pause does and names itself, until it is lifted", { timeout: 60000 }, async (t) => {
+  const home = tempDir('hub-pause-watch-');
   const dir = path.join(home, 'site');
   const state = path.join(home, '.claude', 'kickflip');
   const events = path.join(dir, 'data', 'events.jsonl');
   const until = new Date(Date.now() + 3600_000).toISOString();
   write(path.join(state, 'manifest.json'), { sites: { shop: { dir, watch: ['data/events.jsonl'], owner: { session: 's1' } } } });
-  write(path.join(dir, 'board.json'), { title: 'Shop', paused_until: until });
+  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  write(path.join(state, 'settings.json'), { paused_until: until });
   write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 0 });
   write(events, JSON.stringify({ id: 'g', kind: 'github-change', ts: new Date().toISOString() }) + '\n');
   const first = inProcess(t, home, { pid: 900001 });
@@ -129,11 +130,11 @@ test("a board's own pause holds its hub work as a usage pause does and names its
   const out = first.out();
   assert.match(out, /^new reply on A1: inbox read w\/A1$/m);
   assert.doesNotMatch(out, /"kind":"github-change"/);
-  assert.match(out, new RegExp(`\\nusage paused ${until} manual board\\nheld: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand\\n`));
+  assert.match(out, new RegExp(`\\nusage paused ${until} manual hub\\nheld: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand\\n`));
   const second = inProcess(t, home, { pid: 900002 });
   await second.pass(2);
   assert.equal(second.finished(), false);
-  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  write(path.join(state, 'settings.json'), {});
   assert.equal(await second.run(), 0);
   const resumed = second.out();
   assert.match(resumed, /"kind":"github-change"/);

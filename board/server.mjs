@@ -232,7 +232,7 @@
 //                                app badge show it
 //                                (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
 //                                Within a minute of a block's time it unblocks the card (cards.mjs pickUp), once even across a restart.
-//                                Each minute, unless the board is paused, it fires the board's schedules that are due
+//                                Each minute, unless work is paused, it fires the board's schedules that are due
 //                                (schedules.mjs fireSchedules).
 //                                The Auto jobs below run on every board change and once at start, and on the minute
 //                                check only once a usage pause lifts, while an overnight triage is due or when a hub build slot is due to the board (build-turns.mjs turnDue). The server always starts and launches the build of the top pullable Todo cards, one per
@@ -284,8 +284,7 @@
 //   POST /api/schedules          {id, text?, cadence?} rewords or re-cadences one, or {id, remove: true} removes it, waking
 //                                no session → the same answer; an unknown id or a bad cadence → 400 {error}
 //   GET  /api/settings           {settings: the board's settings (settings.mjs settingsOf, read by readBoardSettings),
-//                                overrides: the Board defaults board.json sets, {key: value} (settings.mjs overridesOf), defaults: Hub settings' Board defaults,
-//                                paused_until: Pause board's end (an ISO time or forever) or null, pause_choices: holdChoices}
+//                                overrides: the Board defaults board.json sets, {key: value} (settings.mjs overridesOf), defaults: Hub settings' Board defaults}
 //   GET  /api/issue-backlog?mode=assigned|all  {backlog: {count, more} | null}: the open issues turning Pull in issues on in
 //                                mode would file now (tickets/issue-pull.mjs issueBacklog), null for a board that can't pull; 502 {error} when
 //                                GitHub can't be read (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md)
@@ -293,9 +292,6 @@
 //   GET  /api/scripts            Board Settings' Scripts (script-homes.mjs scriptsRequest); 404 off the manifest
 //   POST /api/scripts            {name, text | delete | use_kickflip | to_repo} (scriptsRequest), waking no session. → the same
 //                                answer; a refusal → 400 {error}
-//   POST /api/pause              {pause: <usage-gate.mjs pauseEnd choice | off>} → Pause board, board.json's paused_until
-//                                (settings.mjs setBoardPause; docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md),
-//                                then an Auto check. → {paused_until}; a bad choice → 400 {error}
 //   POST /api/settings           {auto_merge?, auto_review?, auto_close?, auto_start?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), linear_mirror?: boolean | null, pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
 //                                than a silent Board default (settings.mjs SILENT_DEFAULTS) moved a `settings {<changed setting>: value}` event, which wakes Claude, then, when auto_merge turned on,
 //                                `check-github {reason: "auto-merge"}` for one GitHub tick. → {settings, overrides, defaults, id}; a bad body → 400 {error}
@@ -386,7 +382,7 @@ import { readPrototypes } from './prototypes.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { askTapRefused } from './ask-tap.mjs';
-import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
+import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -401,7 +397,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
-import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning, boardPausedUntil } from '../shared/usage-gate.mjs';
+import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning } from '../shared/usage-gate.mjs';
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
@@ -942,7 +938,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         track(merge());
       }
       else if (effect.do === 'build') {
-        const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate({ dir: here })) }).free;
+        const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate()) }).free;
         // A build's launch wakes no session, so the tap answers with no event id.
         heldIf(await runs.start(here, key, 'build', { ...runIo, dispatch: 'tap', full }));
         id = null;
@@ -1222,7 +1218,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const autoOverrides = async () => ({ overrides: overridesOf(await readBoardJSON(here)), defaults: readBoardDefaults() });
       if (p === '/api/settings' && req.method === 'GET') {
         const settings = await readBoardSettings(here);
-        return json(res, 200, { settings, ...(await autoOverrides()), paused_until: boardPausedUntil(here), pause_choices: HOLD_CHOICES });
+        return json(res, 200, { settings, ...(await autoOverrides()) });
       }
       if (p === '/api/issue-backlog' && req.method === 'GET') {
         const mode = url.searchParams.get('mode');
@@ -1255,15 +1251,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         try {
           return json(res, 200, await scriptsRequest(here, { folder: source.repo, ref: mainRefOf(source), board: self.title, body, afterHome: (from) => followReleaseHome(source.repo, here, from) }));
         } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-      }
-      if (p === '/api/pause' && req.method === 'POST') {
-        const body = await readBody(req);
-        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).join() !== 'pause' || typeof body.pause !== 'string') return json(res, 400, { error: 'Send only {pause: a duration, a date and time, or off}.' });
-        let pausedUntil;
-        try { pausedUntil = await setBoardPause(here, body.pause); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-        if (pausedUntil) boardPaused = true;
-        track(checkAuto());
-        return json(res, 200, { paused_until: pausedUntil });
       }
       if (p === '/api/permissions') {
         const self = boardAt(here);
@@ -1392,10 +1379,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: each minute the board's schedules that are
-  // due fire (schedules.mjs fireSchedules), none while the board is paused (a usage pause, Pause board or Pause hub), so
+  // due fire (schedules.mjs fireSchedules), none while work is paused (a usage pause or Pause hub), so
   // the fires a pause held come as one when it lifts.
   const checkSchedules = boardPass('Schedule check', async () => {
-    if (readUsageGate({ dir: here }).state === 'paused') return;
+    if (readUsageGate().state === 'paused') return;
     const { lines } = await fireSchedules(here, (await wholeBoard()).items, now());
     for (const line of lines) logCall({ call: 'schedule', result: line });
   });
@@ -1432,11 +1419,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
   // board's data signals: the minute's check runs it.
   let launchDue = false;
-  // Whether the last check found this board's own pause in force: once it lifts with nothing else pausing, the board wakes
-  // its session with usage-resumed {window: 'manual'}, as the hub does every board when a hub-wide pause lifts
-  // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md). Setting a pause marks it at once, so a
-  // lift that follows before any check ran still wakes the session.
-  let boardPaused = false;
   const checkAuto = boardPass('Auto check', runAuto);
   async function runAuto() {
     if (stopping || await copy()) return;
@@ -1446,10 +1428,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const log = await readEvents(here);
     const { items, reviews } = await wholeBoard();
     const hold = await triageHold(log);
-    const gate = readUsageGate({ dir: here });
+    const gate = readUsageGate();
     const hubCap = tasksInProgressCap(gate, readTasksInProgress(home));
-    if (boardPaused && gate.state !== 'paused') await appendEvent('usage-resumed', { window: 'manual' });
-    boardPaused = gate.manual === 'board';
     await checkPauses(items, gate);
     const { idle, pullable, retitle, held: holding } = pullOf(items, { cap: cap(gate), hold });
     // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: the launches due,
@@ -1506,7 +1486,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
   // One pass of the card pauses (domain.mjs pauseWork) over the built items, with gate the usage gate: each running build
-  // a usage pause or Pause board or hub now holds is asked to pause, a pause whose cause cleared before its builder
+  // a usage pause or Pause hub now holds is asked to pause, a pause whose cause cleared before its builder
   // stopped comes off, and a build still running PAUSE_HARD_STOP after it was asked is marked paused and its
   // board-launched process stopped. pausesLive keeps the minute check running the pass while any pause stands. The
   // paused builds due to resume are the launches due's (domain.mjs launchesDue).
@@ -1619,7 +1599,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage; one with a from goes with the outside messages.
     const unhandled = eventWaits(log, { incoming:await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
-    const gate = readUsageGate({ dir: here });
+    const gate = readUsageGate();
     const ordered = orchestratorWaits(built, { pastLimit: lineWaits(here, built.items), outside: unhandled.filter((w) => w.from) });
     const cardWaits = boardSteps(ordered, built.items, launchesDue(built.items, await runs.launchState(here, { home })), gate);
     const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
@@ -1741,8 +1721,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(checkPickUps());
     track(checkSchedules());
     for (const check of changeChecks) if (check.stopped()) track(check());
-    // A pause standing, or a usage pause or Pause board or hub starting, runs the pause pass (checkPauses).
-    const gate = readUsageGate({ dir: here });
+    // A pause standing, or a usage pause or Pause hub starting, runs the pause pass (checkPauses).
+    const gate = readUsageGate();
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
     if (checkAuto.stopped() || launchDue || (heldByPause && !heldFor(gate, 'claude')) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
       || turnDue({ home, site: here, cap: tasksInProgressCap(gate, readTasksInProgress(home)) })) track(checkAuto());

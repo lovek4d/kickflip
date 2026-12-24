@@ -68,7 +68,7 @@ export async function launchLanders(site, items, stopped, io, pass) {
   }
   const waiting = await landable(site);
   for (const key of gone) if (status[key] !== 'landing' && !waiting.some((c) => c.key === key)) await saveRun(site, LANDERS, key, storedOf(sent[key]), null);
-  const gate = readUsageGate({ dir: site });
+  const gate = readUsageGate();
   const cards = new Map(items.map((i) => [i.key, i]));
   // The owner's Done closes a task as drawn before it is stored; a reopened one is open.
   const due = waiting.filter((c) => cards.has(c.key) && cards.get(c.key).lane !== 'done');

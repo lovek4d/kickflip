@@ -39,7 +39,7 @@
     const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M/i, (_, x) => `${x.toLowerCase()}m`);
     return new Date().toDateString() === d.toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
   }
-  // A pause's end in words: until its clock, or until you resume a Forever Pause hub or Pause board
+  // A pause's end in words: until its clock, or until you resume a Forever Pause hub
   // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
   const pauseUntilWords = (end) => (end === 'forever' ? 'until you resume' : `until ${usageClock(end)}`);
   const usageTone = (w) => w?.tone ?? 'none';

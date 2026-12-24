@@ -97,7 +97,7 @@ const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
 // marked on the pass.
 // A launch for a card (key) that is held writes the card's held line, once until the hold ends (cards.mjs appendHold).
 export async function heldNow(site, pass, { key, kind, bumped, planner }) {
-  const gate = readUsageGate({ dir: site });
+  const gate = readUsageGate();
   const held = heldFor(gate, kind, bumped, planner);
   if (!held) return held;
   pass.held = true;
@@ -146,7 +146,7 @@ async function readTracked(site) {
 // time before which a card stuck In Progress is restarted (grace ago), the board's cap and which kinds a pause holds, all under HOME
 // home. hold is the cards an unanswered overnight triage names (the server's).
 export async function launchState(site, { home = os.homedir(), hold = [], grace = STUCK_GRACE_MS } = {}) {
-  const gate = readUsageGate({ dir: site });
+  const gate = readUsageGate();
   const now = Date.now();
   return {
     queued: await queuedPlanners(site),
@@ -201,7 +201,7 @@ function launchBuild(site, run, io, pass) {
     up: (launched, started) => track(started, launched),
     due: async (why, started) => {
       if (!started) return;
-      if (why === 'held' && readUsageGate({ dir: site }).machine.state === 'busy') await appendHold(site, key, 'host-busy');
+      if (why === 'held' && readUsageGate().machine.state === 'busy') await appendHold(site, key, 'host-busy');
       await track(started, (why === 'claimed' && await liveSpawn(site, key)) || { pid: null, log: undefined });
     },
     failed: (e) => abandonLaunch(site, key, `the launch failed: ${e.message}`),
@@ -367,7 +367,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
   const sent = await readJSON(fileOf(site, REBASES), {});
   const held = await heldStarts(site);
   const bump = bumpIn(items);
-  const gate = readUsageGate({ dir: site });
+  const gate = readUsageGate();
   for (const [key, run] of Object.entries(sent)) {
     if (!Number.isInteger(run.pid) || run.handedBack || stopped.has(key) || pidAlive(run.pid)) continue;
     if (!items.find((i) => i.key === key)?.agents?.some((a) => a.started && !a.done && a.label === REBASE_LABEL)) continue;
@@ -673,7 +673,7 @@ async function reviveHeadless(site, built, io) {
       io.stale();
     };
     // A paused build, or one a block holds, waits as it is: its block's end relaunches it.
-    await reviveBuilders(tracked, open, { launch: relaunch, handBack, now, save: (key, was, entry) => saveRun(site, TRACKED, key, was, entry), landing: (key) => finishing(site, key), held: (kind, bumped) => heldFor(readUsageGate({ dir: site }), kind, bumped), stopped, paused,
+    await reviveBuilders(tracked, open, { launch: relaunch, handBack, now, save: (key, was, entry) => saveRun(site, TRACKED, key, was, entry), landing: (key) => finishing(site, key), held: (kind, bumped) => heldFor(readUsageGate(), kind, bumped), stopped, paused,
       limitedUntil: (entry) => limitStop(entry.log), atLimit, isBumped: bumpIn(items) });
   } finally {
     reviving.delete(site);
@@ -699,7 +699,7 @@ async function launchCutOffBuilds(site, io) {
 // busy host holds only the rest. A restart that fails is logged, and the card's unowned wait stays.
 const STUCK_GRACE_MS = 120000;
 async function restartStuckBuilds(site, built, io, { home, grace }) {
-  const gate = readUsageGate({ dir: site });
+  const gate = readUsageGate();
   if (heldFor(gate, 'claude', true)) return;
   const items = await built();
   for (const d of launchesDue(items, await launchState(site, { home, grace })).filter((l) => l.run === 'restart')) {
@@ -918,7 +918,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   if (pick && asked !== 'build' && asked !== pick.kind) fail(`--kind ${asked}: ${pick.kind} builds now. ${pick.reason} Pass --kind ${pick.kind}, or --kind build.`);
   const k = pick ? pick.kind : asked;
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: each kind is held by its own usage.
-  const gate = readUsageGate({ dir: site });
+  const gate = readUsageGate();
   // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: a start that takes up a dispatched record isn't held, the dispatch was the gate.
   // A busy host holds no bumped card's start (heldOn) or planner's; a --dir record has no card to be bumped.
   const planner = plans({ kind: k });
@@ -1109,7 +1109,7 @@ export const onlyRebased = (item, approved, head) => {
 // → {held: the owner's block as stored, or null, blockers: the names of its unfinished deps and its blocked-until condition
 // (blockerNames), hold: the words of the hold that keeps it, or null}.
 async function tapRefusals(site, key) {
-  const gate = readUsageGate({ dir: site });
+  const gate = readUsageGate();
   const hold = (await heldOn(gate, site, key, 'claude')) ? pauseReason(gate) : null;
   const { item } = await loadItem(site, key);
   if (hold && leftTodo(item)) throw holdError(hold, gate, 'claude');

@@ -3,10 +3,10 @@
   "board/asks.mjs": 55293,
   "board/cards.mjs": 137146,
   "board/domain.mjs": 211226,
-  "board/public/view-settings.js": 53538,
+  "board/public/view-settings.js": 50799,
   "board/questions.mjs": 60125,
-  "board/runs.mjs": 113290,
-  "board/server.mjs": 139552,
-  "hub/hub.mjs": 132567,
+  "board/runs.mjs": 113186,
+  "board/server.mjs": 137573,
+  "hub/hub.mjs": 132166,
   "hub/try.mjs": 54969
 }

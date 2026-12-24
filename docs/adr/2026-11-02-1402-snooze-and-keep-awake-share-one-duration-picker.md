@@ -1,6 +1,6 @@
 # Snooze and Keep awake share one duration picker
 
-Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): the snooze is gone. The picker serves Pause hub, Pause board and a task's hold.
+Superseded in part by [a bell pushes every change on its task, and little else pushes](2026-12-20-2050-a-bell-pushes-every-change-on-its-task-and-little-else-pushes.md): the snooze is gone. The picker serves Pause hub and a task's hold ([only the hub pauses by hand](2026-12-24-0307-only-the-hub-pauses-by-hand.md)).
 
 The owner asked on hub/INT-246 for a Keep awake setting that "runs caffeinate -ims for the duration requested, same format as snooze", off by default and able to run "indefinite … instead of 3 day", and for Snooze to get the same choices: "DRY. 1hr/3hr/6hr/1day/forever/custom".
 

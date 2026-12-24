@@ -272,7 +272,7 @@ import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
 import { colorsVersion, destOf, pageOf, shellHtml } from './shell.mjs';
 import { hubStream } from './stream.mjs';
 import { usageReader, checkUsagePause, contextReading } from './usage.mjs';
-import { readUsageGate, setPauseAt, setKeepGoing, setHubPause, boardPausedUntil } from '../shared/usage-gate.mjs';
+import { readUsageGate, setPauseAt, setKeepGoing, setHubPause } from '../shared/usage-gate.mjs';
 import { checkMachine, readMachine as readMac } from '../shared/machine-gate.mjs';
 import { logHostLoad } from './host-load-log.mjs';
 import { machineLoad, stopOrphan, boardBuilders, claudeSessions } from './machine-load.mjs';
@@ -1085,8 +1085,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const code = hubCodeState();
     const contexts = new Map(boards.map((b) => [b.route, contextReading(b.owner?.session)]).filter(([, reading]) => reading));
     const starting = startingBoards(manifest, now.getTime(), clonePercent, (rec) => startSignals(rec, { running }));
-    // A board under Pause board carries its own gate as pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
-    const pausedBoards = new Map(boards.filter((b) => boardPausedUntil(b.dir)).map((b) => [b.route, readUsageGate({ dir: b.dir })]));
     const gate = readUsageGate();
     // A course page's session is down or coming back (courseResumes) until it runs.
     const courses = new Map();
@@ -1096,8 +1094,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       else courses.set(r.route, courseResumes.has(r.route) ? 'starting' : 'asleep');
       heardSince.set(r.route, courseResumes.get(r.route));
     }
-    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, heardSince)
-      .map((s) => (pausedBoards.has(s.route) ? { ...s, pause: pausedBoards.get(s.route) } : s));
+    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, heardSince);
     const data = {
       code: code.running ?? null,
       version: VERSION,
@@ -1237,7 +1234,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const settingsData = async () => {
     const now = new Date();
     const gate = readUsageGate({ now });
-    const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
+    const pausedUntil = gate.manual ? endOf(gate.resets_at, now) : null;
     return { stamp: nextStamp(), ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
   };
 
