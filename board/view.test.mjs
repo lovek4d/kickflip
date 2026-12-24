@@ -4126,7 +4126,7 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
 // seen: card key → its readAt on the board, the read mark board/server.mjs keeps for every device.
 // streaming: {open}, the shell's change stream as the view reads it (BoardView.create's streaming), or null for a board
 // outside the shell.
-function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, threads, notes = undefined, confirm = false, realDialogs = false, send = null, width = 390, streaming = null, pause = null, restart = null }) {
+function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, threads, notes = undefined, confirm = false, realDialogs = false, send = null, width = 390, streaming = null, pause = null, exit = null }) {
   const { storage, localStorage } = memoryStorage(stored);
   const page = fakePage(localStorage);
   page.win.innerWidth = width;
@@ -4153,8 +4153,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   page.win.fetch = async (url, opts = {}) => {
     const u = new URL(url, 'https://mac.ts.net/');
     if (opts.method === 'POST' && u.pathname.endsWith('/api/drafts')) { posts.push([u.pathname, JSON.parse(opts.body)]); const at = `2026-11-13T12:00:00.${String(++draftSaves).padStart(3, '0')}Z`; return { ok: true, status: 200, json: async () => ({ at }) }; }
-    if (opts.method === 'POST' && u.pathname === '/_hub/restart-board') { posts.push([u.pathname, JSON.parse(opts.body)]); return restart.answer(); }
-    if (u.pathname === '/_hub/restart-board/board-a') return restart.stops ? restart.stops() : { ok: true, status: 200, json: async () => ({ busy: false, task: null, helpers: [] }) };
+    if (opts.method === 'POST' && u.pathname === '/_hub/exit-orchestrator') { posts.push([u.pathname, JSON.parse(opts.body)]); return exit.answer(); }
+    if (u.pathname === '/_hub/exit-orchestrator/board-a') return exit.stops ? exit.stops() : { ok: true, status: 200, json: async () => ({ busy: false, task: null, helpers: [] }) };
     if (opts.method === 'POST') { posts.push([u.pathname, JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
     gets.push(u.pathname);
     // A board with a version answers 304 to a request naming it, as board/server.mjs does.
@@ -4184,7 +4184,7 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.BoardView.markup({ title: 'A' });
   let signalled = null;
-  const view = page.win.BoardView.create(root, 'https://mac.ts.net/board-a', { signal: (fn) => { signalled = fn; return () => {}; }, ...(streaming ? { streaming: () => streaming.open } : {}), ...(pause ? { pause: () => pause.now } : {}), ...(restart ? { restart: () => restart.now } : {}) });
+  const view = page.win.BoardView.create(root, 'https://mac.ts.net/board-a', { signal: (fn) => { signalled = fn; return () => {}; }, ...(streaming ? { streaming: () => streaming.open } : {}), ...(pause ? { pause: () => pause.now } : {}) });
   view.mount();
   // open: the cards the owner has already opened in this page.
   for (const key of open) view.B.state.openItems.add(key);
@@ -8098,7 +8098,7 @@ test('the board menu\'s Settings opens a board-only modal over the same board, c
   const count = entries().length;
   const baseline = page.left();
   // The stubbed board view draws no menu, so the page's own row stands in for the one the view paints while it is open.
-  board.querySelector('#boardMenu').innerHTML = win.BoardUI.boardMenu('none');
+  board.querySelector('#boardMenu').innerHTML = win.BoardUI.boardMenu('asleep');
   const gear = board.querySelector('#boardMenu #settingsLink');
   doc.activeElement = gear;
   page.fire(doc, 'click', { target: gear, button: 0 });
@@ -10615,7 +10615,7 @@ test("the board's name opens the board menu, whose Orchestrator opens its panel:
   await b.change({ board: { ...b.view.B.state.board, checks: checks('asleep') } });
   assert.equal($('#joinBody button.join-wake'), null);
   assert.equal($('#joinBody [data-join-copy]'), null);
-  assert.match($('#joinBody').textContent, /Asleep: the hub starts it when something waits on it/);
+  assert.match($('#joinBody').textContent, /^Asleep[^]*The hub starts it when something waits on it\./);
   b.view.B.linkDown();
   assert.equal($('#joinBody code').textContent, 'claude attach 3f9a1c7e');
   assert.ok($('#joinBody [data-join-copy]'));
@@ -10635,56 +10635,79 @@ test("under Pause hub a board shows the hub's banner with Resume, and its menu h
   b.view.unmount();
 });
 
-// docs/adr/2026-12-18-1250-a-board-restarts-from-its-menu.md
-// [One Orchestrator row holds its state, joining it and Restart](../docs/adr/2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md)
+// [Exit stops the orchestrator, and the next wait starts a new one](../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
 const openPanel = (b) => {
   b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
   b.page.fire(b.root.querySelector('#boardMenu'), 'click', { target: b.root.querySelector('[data-join-open]') });
 };
-const tapRestart = (b) => b.page.fire(b.root.querySelector('#joinSheet'), 'click', { target: b.root.querySelector('[data-restart-board]') });
-test("the Orchestrator panel's Restart confirms, posts the board's own route to the hub and shows Restarting… until it answers; cancel posts nothing, a refusal shows and keeps the command, and a restart drops it", async () => {
+const tapExit = (b) => b.page.fire(b.root.querySelector('#joinSheet'), 'click', { target: b.root.querySelector('[data-exit]') });
+// A board whose orchestrator runs.
+const running = () => ({ ...boardOf([workCard('A1')]), checks: { at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher: 'running', claudeAt: null }, wakingSince: null, join: { command: 'claude attach 3f9a1c7e' } });
+test("the Orchestrator panel's Exit confirms in red, posts the board's own route to the hub and reads Exiting… until it answers; cancel posts nothing, and an exit shows no toast and reads Asleep, or Waking up while something waits", async () => {
   let release;
-  const restart = { now: { title: 'Shop <A>' }, answer: () => new Promise((resolve) => { release = resolve; }) };
-  const checks = { at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher: 'running', claudeAt: null };
-  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks, join: { command: 'claude attach 3f9a1c7e' } }, threads: {}, restart });
+  const b = boardOnDom({ board: running(), threads: {}, exit: { answer: () => new Promise((resolve) => { release = resolve; }) } });
   await b.settle();
   const $ = (s) => b.root.querySelector(s);
   openPanel(b);
-  tapRestart(b);
+  tapExit(b);
   await b.settle();
   assert.deepEqual(b.confirms, ['Builds keep running.']);
-  assert.deepEqual([b.confirmCards[0].title, b.confirmCards[0].ok, b.confirmCards[0].after], ['Restart Orchestrator?', 'Restart', '<p class="confirm-note">Nothing else is running.</p>']);
+  const { title, ok, danger, after } = b.confirmCards[0];
+  assert.deepEqual([title, ok, danger, after], ['Exit Orchestrator?', 'Exit', true, '<p class="confirm-note">Nothing else is running.</p>']);
   assert.deepEqual(b.posts, [], 'cancel posts nothing');
   b.answers.confirm = true;
-  tapRestart(b);
+  tapExit(b);
   await b.settle();
-  assert.deepEqual(b.posts, [['/_hub/restart-board', { route: 'board-a' }]]);
-  assert.deepEqual([$('[data-restart-board]').textContent, $('[data-restart-board]').disabled], ['Restarting…', true]);
-  assert.match($('.join-state').textContent, /Restarting…/);
-  tapRestart(b);
+  assert.deepEqual(b.posts, [['/_hub/exit-orchestrator', { route: 'board-a' }]]);
+  assert.deepEqual([$('[data-exit]').textContent, $('[data-exit]').disabled, $('.join-state').textContent], ['Exiting…', true, 'Running'], 'the state stays as it was');
+  tapExit(b);
   await b.settle();
   assert.equal(b.posts.length, 1, 'a second tap while it runs posts nothing');
-  release({ ok: false, json: async () => ({ error: 'session 1234 did not stop' }) });
+  release({ ok: true, json: async () => ({ route: 'board-a' }) });
   await b.settle();
-  assert.equal($('#joinSheet .toast').textContent, 'session 1234 did not stop', 'said over the open panel');
-  assert.deepEqual([$('[data-restart-board]').textContent, $('#joinBody code').textContent], ['Restart', 'claude attach 3f9a1c7e']);
-  tapRestart(b);
-  await b.settle();
-  release({ ok: true, json: async () => ({ route: 'board-a', title: 'Shop <A>' }) });
-  await b.settle();
-  assert.equal(b.root.querySelectorAll('.toast').at(-1).textContent, 'Shop <A> is back.');
-  assert.equal($('#joinBody code'), null, 'the stopped session has no command');
-  assert.match($('#joinBody').textContent, /No session yet\s*A new session starts when something next waits on it\./);
+  // The board on screen is still the one from before the exit.
+  assert.match($('#joinBody').textContent, /^Asleep\s*The hub starts it when something waits on it\./);
+  assert.deepEqual([$('#joinBody code'), $('[data-exit]'), b.root.querySelectorAll('.toast').length], [null, null, 0]);
+  const exited = { ...running(), join: null, checks: { ...running().checks, watcher: 'asleep' } };
+  await b.change({ board: { ...exited, wakingSince: new Date().toISOString() } });
+  assert.match($('#joinBody').textContent, /^Waking up[^]*A new session is starting\./);
+  assert.ok($('.join-state .gray-pulse'));
+  await b.change({ board: { ...running(), join: { command: 'claude attach b84e10d5' } } });
+  assert.deepEqual([$('.join-state').textContent, $('#joinBody code').textContent, $('[data-exit]').textContent], ['Running', 'claude attach b84e10d5', 'Exit']);
   b.view.unmount();
 });
 
-test('a server still starting after a restart reads Server not answering with no command, and a card link closes the panel over the board', async () => {
-  const restart = { now: { title: 'Shop' }, answer: () => ({ ok: false, status: 504, json: async () => ({ error: 'Shop’s server is still starting after 2 minutes. See kickflip logs shop.', stopped: true }) }) };
-  const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), join: { command: 'claude attach 3f9a1c7e' } }, threads: {}, confirm: true, restart });
+test('an exit that fails says why in red under Exit until the next tap, and in a toast only when the panel was closed meanwhile', async () => {
+  let release;
+  const b = boardOnDom({ board: running(), threads: {}, confirm: true, exit: { answer: () => new Promise((resolve) => { release = resolve; }) } });
+  await b.settle();
+  const $ = (s) => b.root.querySelector(s);
+  const toasts = () => b.root.querySelectorAll('.toast').map((el) => el.textContent);
+  const refuse = async () => { release({ ok: false, json: async () => ({ error: 'session 1234 did not stop' }) }); await b.settle(); };
+  openPanel(b);
+  tapExit(b);
+  await b.settle();
+  await refuse();
+  assert.deepEqual([$('.orch-failed').textContent, $('[data-exit]').textContent, $('#joinBody code').textContent, toasts()], ['session 1234 did not stop', 'Exit', 'claude attach 3f9a1c7e', []]);
+  tapExit(b);
+  await b.settle();
+  assert.equal($('.orch-failed'), null, 'the next tap clears it');
+  $('#joinSheet').open = false;
+  await refuse();
+  assert.deepEqual(toasts(), ['session 1234 did not stop']);
+  openPanel(b);
+  assert.equal($('.orch-failed').textContent, 'session 1234 did not stop', 'and it is still there on reopening');
+  await b.change({ board: { ...running(), join: { command: 'claude attach b84e10d5' } } });
+  assert.equal($('.orch-failed'), null, 'a new session has no failed exit');
+  b.view.unmount();
+});
+
+test("an exit while the board's own server is down reads Server not answering with no command, and a card link closes the panel over the board", async () => {
+  const b = boardOnDom({ board: running(), threads: {}, confirm: true, exit: { answer: () => ({ ok: true, status: 200, json: async () => ({ route: 'board-a' }) }) } });
   await b.settle();
   openPanel(b);
   b.view.B.linkDown();
-  tapRestart(b);
+  tapExit(b);
   await b.settle();
   const body = b.root.querySelector('#joinBody');
   assert.match(body.textContent, /Server not answering/);
@@ -10696,12 +10719,12 @@ test('a server still starting after a restart reads Server not answering with no
 });
 
 // [The restart card lists what a restart stops](../docs/adr/2026-12-24-0400-the-restart-card-lists-what-a-restart-stops.md)
-test("the restart card lists the task the orchestrator is on and each running helper, or says it couldn't check", async () => {
+test("the exit card lists the task the orchestrator is on and each running helper, or says it couldn't check", async () => {
   const listed = async (stops) => {
-    const b = boardOnDom({ board: boardOf([workCard('A1', { file: 'w' })]), threads: {}, restart: { now: { title: 'Shop' }, stops } });
+    const b = boardOnDom({ board: { ...running(), items: [workCard('A1', { file: 'w' })] }, threads: {}, exit: { stops } });
     await b.settle();
     openPanel(b);
-    tapRestart(b);
+    tapExit(b);
     await b.settle();
     b.view.unmount();
     return b.confirmCards.map((c) => c.after);
@@ -10718,20 +10741,16 @@ test("the restart card lists the task the orchestrator is on and each running he
   assert.deepEqual(await listed(() => Promise.reject(new Error('offline'))), unread);
 });
 
-test("the Orchestrator panel has no Restart for a board the hub doesn't run, and a request the hub never answers reads as a refusal while the board's own server is down", async () => {
-  const none = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, restart: { now: null } });
-  await none.settle();
-  openPanel(none);
-  assert.equal(none.root.querySelector('#joinSheet').open, true);
-  assert.equal(none.root.querySelector('[data-restart-board]'), null);
-  none.view.unmount();
-  const down = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, confirm: true, restart: { now: { title: 'Shop' }, answer: () => Promise.reject(new Error('offline')) } });
-  await down.settle();
-  openPanel(down);
-  tapRestart(down);
-  await down.settle();
-  assert.equal(down.root.querySelector('.toast').textContent, 'Could not restart Shop. Is the host awake?');
-  down.view.unmount();
+test('an exit the hub never answers, or refuses with no reason, asks whether the host is awake', async () => {
+  for (const answer of [() => Promise.reject(new Error('offline')), () => ({ ok: false, status: 403, json: async () => ({}) })]) {
+    const b = boardOnDom({ board: running(), threads: {}, confirm: true, exit: { answer } });
+    await b.settle();
+    openPanel(b);
+    tapExit(b);
+    await b.settle();
+    assert.equal(b.root.querySelector('.orch-failed').textContent, 'Could not exit A. Is the host awake?');
+    b.view.unmount();
+  }
 });
 
 // docs/adr/2026-11-05-2330-the-plus-lives-on-the-board-pane.md

@@ -112,7 +112,7 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
     const ctx = reading && { ...reading, tone: ctxTone(reading.window) };
     const status = board ? boardStatus(needs) : pageStatus({ ...needs, state: r.state, since: r.since, listen, heardSince: heardSince.get(r.route), lessons: r.lessons });
     return {
-      route: r.route, title: r.title, board, restart: board && r.restart === true, state: r.state, since: r.since ?? null, count: needs?.count || 0,
+      route: r.route, title: r.title, board, state: r.state, since: r.since ?? null, count: needs?.count || 0,
       changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(status, needs), listen: contextFull(listen, ctx) ? 'full' : listen, ctx,
     };
   });

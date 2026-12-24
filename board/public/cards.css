@@ -262,11 +262,10 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 /* [one board registry for every hub feature](docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md): the GitHub mark opens the Hub links sheet, with a red dot while a link is broken. */
 .lane-github .gh-links { position: relative; display: inline-flex; align-items: center; padding: 4px; margin: -4px -2px -4px -4px; font-size: inherit; line-height: 1; color: inherit; }
 .lane-github .links-dot { position: absolute; top: 1px; right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--color-danger); box-shadow: 0 0 0 1.5px var(--bg); }
-/* The Build button of a build that is out (ui-try.js buildButton): orange while it builds, red once it failed, green up,
-   gray once stale, as is the build sheet's link to a stale build (buildFoot). */
+/* The Build button of a build that is out (ui-try.js buildButton): orange while it builds, red once it failed (base.css's
+   filled red button), green up, gray once stale, as is the build sheet's link to a stale build (buildFoot). */
 .build-button { color: var(--on-accent); }
 .build-button.tone-notice { background: var(--color-notice); border-color: var(--color-notice); color: #1c1407; }
-.build-button.tone-danger { background: var(--color-danger); border-color: var(--color-danger); }
 .build-button.tone-ready { background: var(--color-success); border-color: var(--color-success); }
 .build-button.tone-quiet { background: var(--color-quiet); border-color: var(--color-quiet); color: var(--on-accent); }
 .build-button[aria-disabled="true"] { cursor: default; }

@@ -27,9 +27,9 @@ const FAULTS = {
   login: fault('login', 'Claude is logged out', 'it does nothing on Shop, Blog', 'Reauth', '/_hub/', { since }),
   down: fault('down', 'Shop is down', 'its server isn’t running', 'Open Shop', '/shop/', { route: 'shop', since }),
   server: fault('server', 'Blog’s server didn’t come back', 'the hub restarted it and it still doesn’t answer', 'Open Blog', '/blog/', { route: 'blog' }),
-  orchestrator: fault('orchestrator', 'Blog’s orchestrator didn’t come back', 'the hub restarted it and it still isn’t listening', 'Open Blog', '/blog/', { route: 'blog' }),
-  context: fault('context', 'Shop’s context is full', 'its orchestrator stopped listening', 'Open Shop', '/shop/', { route: 'shop', since }),
-  listening: fault('listening', 'Shop isn’t listening', 'an event has waited', 'Open Shop', '/shop/', { route: 'shop', since }),
+  orchestrator: fault('orchestrator', 'Blog’s orchestrator didn’t come back', 'the hub restarted it and it still isn’t listening', 'Open Blog', '/blog/', { route: 'blog', exit: true }),
+  context: fault('context', 'Shop’s context is full', 'its orchestrator stopped listening', 'Open Shop', '/shop/', { route: 'shop', since, exit: true }),
+  listening: fault('listening', 'Shop isn’t listening', 'an event has waited', 'Open Shop', '/shop/', { route: 'shop', since, exit: true }),
   main: { kind: 'main', words: { head: 'kickflip’s main failed its test run', says: 'first failing test: a <down> board pushes once', tap: { label: 'Open run', href: RUN, out: true } } },
   slack: fault('slack', 'Slack is not ready', 'Slack sends and reads wait until Claude’s connector answers: Slack connector refused', 'Open settings', '/_hub/#slack', { warn: true }),
 };
@@ -71,19 +71,19 @@ test('a fault an older hub sent with no words draws no line, and leaves the othe
 });
 
 test("a logged-out Claude's line offers Reauth on every board, those it stopped too", () => {
-  assert.deepEqual(lines([FAULTS.login], { here: 'shop', restart: true }), [['Claude is logged out · it does nothing on Shop, Blog (12m)', 'Reauth', '/_hub/']]);
+  assert.deepEqual(lines([FAULTS.login], { here: 'shop', exit: true }), [['Claude is logged out · it does nothing on Shop, Blog (12m)', 'Reauth', '/_hub/']]);
 });
 
-test("a board's own fault says where its Restart is in place of a button to itself", () => {
-  assert.deepEqual(lines([FAULTS.down, FAULTS.context], { here: 'shop', restart: true }), [
-    ['Shop is down · its server isn’t running (12m). Tap the board’s name, then Orchestrator, then Restart', null, null],
-    ['Shop’s context is full · its orchestrator stopped listening (12m). Tap the board’s name, then Orchestrator, then Restart', null, null],
+// [Exit stops the orchestrator, and the next wait starts a new one](../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
+test("a board's own fault has no button to itself, and one about its orchestrator says where Exit is while the panel offers it", () => {
+  assert.deepEqual(lines([FAULTS.down, FAULTS.context, FAULTS.listening], { here: 'shop', exit: true }), [
+    ['Shop is down · its server isn’t running (12m)', null, null],
+    ['Shop’s context is full · its orchestrator stopped listening (12m). Tap the board’s name, then Orchestrator, then Exit', null, null],
+    ['Shop isn’t listening · an event has waited (12m). Tap the board’s name, then Orchestrator, then Exit', null, null],
   ]);
-  assert.deepEqual(lines([FAULTS.server, FAULTS.listening], { here: 'blog', restart: true }), [
-    ['Blog’s server didn’t come back · the hub restarted it and it still doesn’t answer. Tap the board’s name, then Orchestrator, then Restart', null, null],
-    ['Shop isn’t listening · an event has waited (12m)', 'Open Shop', '/shop/'],
-  ]);
-  assert.deepEqual(lines([FAULTS.server], { here: 'blog', restart: false }), [['Blog’s server didn’t come back · the hub restarted it and it still doesn’t answer', null, null]]);
+  assert.deepEqual(lines([FAULTS.server, FAULTS.orchestrator, FAULTS.listening, FAULTS.main, FAULTS.slack], { here: 'blog', exit: true }).map(([words, label]) => [/Exit/.test(words), label]),
+    [[false, null], [true, null], [false, 'Open Shop'], [false, 'Open run'], [false, 'Open settings']]);
+  assert.deepEqual(lines([FAULTS.orchestrator], { here: 'blog', exit: false }), [['Blog’s orchestrator didn’t come back · the hub restarted it and it still isn’t listening', null, null]]);
 });
 
 // The board's scripts and styles in app.html's order, but the shell, which the page mounts the board in place of, and

@@ -41,7 +41,7 @@ http.createServer((req, res) => res.end('ok')).listen(Number(process.env.PORT), 
   await hub.reconcile();
   const fifth = await comesBack(4);
   assert.deepEqual(restarts().slice(1), [
-    ['restarted', 'asked by hand: Restart tap or kickflip restart', third, fourth],
+    ['restarted', 'asked by hand: kickflip restart', third, fourth],
     ['restarted', 'entry changed', fourth, fifth],
   ]);
 });

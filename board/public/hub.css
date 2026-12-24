@@ -168,7 +168,6 @@
 .hub-view .device-tag { margin-left: 6px; padding: 2px 7px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
 .hub-view .group > .row.device-confirm { flex-wrap: wrap; background: color-mix(in srgb, var(--color-danger) 8%, var(--panel)); font-size: 13px; }
 .hub-view .device-confirm > span { flex: 1; min-width: 150px; }
-.hub-view .device-confirm .btn.danger { color: var(--on-accent); background: var(--color-danger); border-color: var(--color-danger); }
 
 .hub-view .u-tone-ok { --u: var(--muted); }
 .hub-view .u-tone-high { --u: var(--color-notice); }

@@ -45,7 +45,6 @@ const TIMED = {
   'hub/presence.test.mjs': 4,
   'hub/readiness.test.mjs': 1,
   'hub/repos.test.mjs': 1,
-  'hub/restart-board.test.mjs': 2,
   'hub/sessions.test.mjs': 1,
   'hub/sign-in.test.mjs': 1,
   'hub/try.test.mjs': 1,

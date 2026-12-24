@@ -27,7 +27,7 @@ test('a hub with nothing stored has no faults', () => {
 
 test("a board whose event has waited is a fault while it isn't listening, and no longer once it listens or the hub starts its session", () => {
   store('deaf-state.json', { shop: { at: ago(2), since: ago(12) } });
-  assert.deepEqual(faults({ listens: { shop: 'deaf', blog: 'deaf' } }), [{ kind: 'listening', route: 'shop', title: 'Shop', since: ago(12) }], 'a board with no waiting event recorded is no fault');
+  assert.deepEqual(faults({ listens: { shop: 'deaf', blog: 'deaf' } }), [{ kind: 'listening', route: 'shop', title: 'Shop', since: ago(12), exit: true }], 'a board with no waiting event recorded is no fault');
   for (const listen of ['listening', 'starting', 'asleep']) assert.deepEqual(faults({ listens: { shop: listen } }), [], listen);
 });
 
@@ -35,8 +35,8 @@ test("an orchestrator that didn't come back is a fault with how its start went, 
   store('deaf-state.json', { shop: { at: ago(20), since: ago(30) } });
   store('resume-state.json', { shop: { down_since: ago(30), started_at: ago(10), restarted: true, lost_at: ago(5) }, blog: { down_since: ago(9), started_at: ago(8), error: 'claude exited 1', lost_at: ago(8) } });
   assert.deepEqual(faults({ listens: { shop: 'deaf', blog: 'deaf' } }), [
-    { kind: 'orchestrator', route: 'shop', title: 'Shop', restarted: true, error: null },
-    { kind: 'orchestrator', route: 'blog', title: 'Blog', restarted: false, error: 'claude exited 1' },
+    { kind: 'orchestrator', route: 'shop', title: 'Shop', restarted: true, error: null, exit: true },
+    { kind: 'orchestrator', route: 'blog', title: 'Blog', restarted: false, error: 'claude exited 1', exit: true },
   ]);
   assert.deepEqual(faults({ listens: { shop: 'listening', blog: 'listening' } }), []);
   store('resume-state.json', { shop: { down_since: ago(3), started_at: ago(1) } });
@@ -60,11 +60,11 @@ test('a board whose server is down is a fault from when it went down, and a page
 test("a board that stopped listening with its context full is a fault with no event waiting, and one whose start failed says that instead", () => {
   store('deaf-state.json', { shop: { at: ago(2), since: ago(12) } });
   const full = { listens: { shop: 'full' }, heard: { shop: ago(20) } };
-  assert.deepEqual(faults(full), [{ kind: 'context', route: 'shop', title: 'Shop', since: ago(20) }]);
+  assert.deepEqual(faults(full), [{ kind: 'context', route: 'shop', title: 'Shop', since: ago(20), exit: true }]);
   store('deaf-state.json', {});
-  assert.deepEqual(faults(full), [{ kind: 'context', route: 'shop', title: 'Shop', since: ago(20) }]);
+  assert.deepEqual(faults(full), [{ kind: 'context', route: 'shop', title: 'Shop', since: ago(20), exit: true }]);
   store('resume-state.json', { shop: { down_since: ago(30), started_at: ago(10), error: 'claude exited 1', lost_at: ago(10) } });
-  assert.deepEqual(faults(full), [{ kind: 'orchestrator', route: 'shop', title: 'Shop', restarted: false, error: 'claude exited 1' }]);
+  assert.deepEqual(faults(full), [{ kind: 'orchestrator', route: 'shop', title: 'Shop', restarted: false, error: 'claude exited 1', exit: true }]);
 });
 
 test("a red main is one fault however many boards share its repo, and a server that didn't come back is its board's", () => {

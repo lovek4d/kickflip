@@ -1,5 +1,7 @@
 # A restart always starts a new session
 
+Superseded in part by [Exit stops the orchestrator, and the next wait starts a new one](2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md): the button is Exit, in `hub/exit-orchestrator.mjs`, and waits on no server, so it has no `stopped` answer. The new session and the start mark are as below.
+
 Amends [a board restarts from its row on the Hub page](2026-11-02-1736-a-board-restarts-from-its-row-on-the-hub-page.md) and [one flow starts an orchestrator when a wait needs one](2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
 
 A board's Restart stopped the session and left it recorded, so the hub's start flow resumed that same session while its last turn was under an hour old. A restart is for an orchestrator that is stuck or off course, and a resumed one comes back with the context that got it there. The owner decided that Restart always starts a new session.

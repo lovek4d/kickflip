@@ -404,10 +404,10 @@ function woundBack(cursor, mark) {
 }
 
 // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md
-// data/.watch-start.json: the cursor the next session's first watcher starts from, which the hub writes as a restart
-// takes the stopped session off the board (restart-board.mjs) and before it starts a session whose id it can't know yet
+// data/.watch-start.json: the cursor the next session's first watcher starts from, which the hub writes as an exit
+// takes the stopped session off the board (exit-orchestrator.mjs) and before it starts a session whose id it can't know yet
 // (sessions.mjs startOrchestrator). It is session from's cursor wound back to mark (woundBack); with from null, the start
-// mark already there, a restart's or a failed start's, wound back the same way. With neither, no file, and the first
+// mark already there, an exit's or a failed start's, wound back the same way. With neither, no file, and the first
 // watcher starts from the logs' ends.
 const startCursorPath = (dir) => path.join(dir, 'data', '.watch-start.json');
 export function markStart(board, { from, mark }) {

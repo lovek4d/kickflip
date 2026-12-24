@@ -93,8 +93,8 @@ export async function joinFolder(io) {
 }
 
 // A board already on the folder: names it, records branch (the folder's default branch now) when it changed, and,
-// on a yes, restarts its session as the Hub page's Restart does (../hub/restart-board.mjs), or starts one when none is
-// recorded; the hub board's then opens here.
+// on a yes, stops its session as its Orchestrator panel's Exit does (../hub/exit-orchestrator.mjs), so the next wait
+// starts a new one, or starts one when none is recorded; the hub board's then opens here.
 async function restartFolderBoard(io, route, site, branch) {
   const { ask, canAsk, fail, out } = io;
   const title = site.title || route;
@@ -107,7 +107,7 @@ async function restartFolderBoard(io, route, site, branch) {
     });
     out(`Its branch is now ${branch}${site.branch ? ` (it was ${site.branch})` : ''}.`);
   }
-  if (!canAsk()) fail(site.hub === true ? 'Open its session with kickflip hub.' : 'Run kickflip join in a terminal to restart its session, or tap its name on its page, then Orchestrator, then Restart. kickflip join --name "<Board name>" adds another board on this folder.');
+  if (!canAsk()) fail(site.hub === true ? 'Open its session with kickflip hub.' : 'Run kickflip join in a terminal to restart its session, or tap its name on its page, then Orchestrator, then Exit. kickflip join --name "<Board name>" adds another board on this folder.');
   const answer = (await ask('Restart its session? (Y/n) ')).toLowerCase();
   if (answer && !'yes'.startsWith(answer)) return;
   if (!site.owner.session) {
@@ -115,9 +115,9 @@ async function restartFolderBoard(io, route, site, branch) {
     await io.startRecorded(route, { repo: folderOf(site) });
     return out('Its session is starting in the background.');
   }
-  const r = await fetch(`http://127.0.0.1:${io.hubPort}/_hub/restart-board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }), signal: AbortSignal.timeout(5 * 60_000) });
+  const r = await fetch(`http://127.0.0.1:${io.hubPort}/_hub/exit-orchestrator`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }), signal: AbortSignal.timeout(5 * 60_000) });
   const body = await r.json();
   if (!r.ok) fail(body.error);
-  out(site.hub === true ? `Restarted ${title}.` : `Restarted ${title}; the hub starts its orchestrator when something waits on it.`);
+  out(site.hub === true ? `Stopped ${title}’s session.` : `Stopped ${title}’s session; the hub starts a new one when something waits on it.`);
   if (site.hub === true) return io.openHub(folderOf(site));
 }

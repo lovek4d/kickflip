@@ -275,7 +275,7 @@ window.AppShell = (function () {
       let v;
       if (board) {
         const mine = () => data?.sites?.find((x) => x.route === route);
-        v = BoardView.create(root, siteRoot, { signal: signalFor(route), streaming, popped, pause: () => data?.pause, restart: () => (mine()?.restart ? { title: mine().title } : null), context: () => mine()?.ctx, away: () => data?.away, faults: () => data?.faults });
+        v = BoardView.create(root, siteRoot, { signal: signalFor(route), streaming, popped, pause: () => data?.pause, context: () => mine()?.ctx, away: () => data?.away, faults: () => data?.faults });
       } else {
         v = page.create(root, siteRoot, { view, siteTitle, boards, open: openHere, toggleSidebar: sidebar.toggle, keydown: sidebar.keydown, pointerdown: sidebar.pointerdown,
           reload: () => go(AppRouter.viewOf(location.href, { boards: boards() }), location.href, 'reload'), closeSidebar: sidebar.close,

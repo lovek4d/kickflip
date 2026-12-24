@@ -1,4 +1,4 @@
-// What a board's Restart would stop, which its confirm card lists as it opens: the orchestrator's session's turn, the
+// What a board's Exit would stop, which its confirm card lists as it opens: the orchestrator's session's turn, the
 // task that turn is on, and each Agent helper still running in it. Builders, planners, reviews, tests, lands and the
 // helpers a builder launched are processes of their own, which carry on.
 // [The restart card lists what a restart stops](../docs/adr/2026-12-24-0400-the-restart-card-lists-what-a-restart-stops.md)
@@ -46,15 +46,15 @@ function helpersOf(transcript, { since, now }) {
   });
 }
 
-// The hub's GET /_hub/restart-board/<route>: → [status, body], the body restartStops' answer or {error}.
+// The hub's GET /_hub/exit-orchestrator/<route>: → [status, body], the body exitStops' answer or {error}.
 export async function answerStops(route) {
-  try { return [200, await restartStops(route)]; } catch (e) { return [e.status || 500, { error: e.message }]; }
+  try { return [200, await exitStops(route)]; } catch (e) { return [e.status || 500, { error: e.message }]; }
 }
 
 // → {busy: whether the session's turn is under way, task: {key, ref, lane, title} it is on or null, helpers: [what each
 // running helper was asked to do]}. Throws when any of it can't be read.
-export async function restartStops(route, { live = liveSessions, now = Date.now(), home = os.homedir() } = {}) {
-  return sureRead("what a restart stops isn't known", async () => {
+export async function exitStops(route, { live = liveSessions, now = Date.now(), home = os.homedir() } = {}) {
+  return sureRead("what an exit stops isn't known", async () => {
     const manifest = readManifest();
     const board = listBoards(manifest).find((b) => b.route === route);
     if (!board) refuse('That board is not open.', 404);

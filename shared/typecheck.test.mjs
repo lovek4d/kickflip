@@ -211,7 +211,6 @@ const CEILINGS = {
   'hub/rename-board.test.mjs': 5,
   'hub/repos.mjs': 2,
   'hub/repos.test.mjs': 5,
-  'hub/restart-board.test.mjs': 6,
   'hub/restart-port.test.mjs': 2,
   'hub/router.mjs': 2,
   'hub/router.test.mjs': 26,

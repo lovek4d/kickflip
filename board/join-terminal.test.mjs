@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { joinOf } from '../hub/sessions.mjs';
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui.js', 'ui-header.js', 'ui-page-header.js', 'ui-sidebar.js']) {
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-progress-bar.js', 'ui-header.js', 'ui-page-header.js', 'ui-sidebar.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -23,21 +23,21 @@ test("a board's join command is claude attach with the session id's first 8 char
   assert.equal(joinOf({ route: 'hub-orchestrator', hub: true, owner: {} }), null);
 });
 
-test("the orchestrator's state reads a restart first, then the server's link, then the session's watcher, and Working only while it runs", () => {
-  const st = (join, o) => ui.joinState(join, o);
-  assert.equal(st(null, { watcher: 'running', link: 'online' }), 'none');
-  assert.equal(st(null, { watcher: 'running', link: 'offline' }), 'down');
-  assert.equal(st(BG, { watcher: 'running', link: 'offline', restarting: true }), 'restarting');
-  assert.equal(st(BG, { watcher: 'running', working: true }), 'working');
-  assert.equal(st(BG, { watcher: 'asleep', working: true }), 'asleep');
-  assert.equal(st(BG, { watcher: 'stopped', working: true }), 'deaf');
-  assert.equal(st(BG, { watcher: 'asleep', link: 'offline' }), 'down');
-  assert.equal(st(BG, { watcher: 'running', link: 'online' }), 'awake');
-  assert.equal(st(BG, { watcher: 'running', link: 'reconnecting' }), 'awake');
-  assert.equal(st(BG, { watcher: 'asleep', link: 'online' }), 'asleep');
-  assert.equal(st(BG, { watcher: 'starting', link: 'online' }), 'starting');
-  assert.equal(st(null, { watcher: 'starting', link: 'online' }), 'none');
-  assert.equal(st(BG, { watcher: 'stopped', link: 'online' }), 'deaf');
+test("the orchestrator's state reads the server's link first, then a wait it wakes for, then its watcher, and Working only while it runs", () => {
+  const st = ui.joinState;
+  assert.equal(st({ watcher: 'running', working: true }), 'working');
+  assert.equal(st({ watcher: 'asleep', working: true }), 'asleep');
+  assert.equal(st({ watcher: 'stopped', working: true }), 'deaf');
+  assert.equal(st({ watcher: 'asleep', link: 'offline' }), 'down');
+  assert.equal(st({ watcher: 'running', link: 'online' }), 'awake');
+  assert.equal(st({ watcher: 'running', link: 'reconnecting' }), 'awake');
+  assert.equal(st({ watcher: 'asleep', link: 'online' }), 'asleep');
+  assert.equal(st({ watcher: 'starting', link: 'online' }), 'starting');
+  assert.equal(st({ watcher: 'stopped', link: 'online' }), 'deaf');
+  const wakingSince = new Date().toISOString();
+  assert.deepEqual(['asleep', 'starting'].map((watcher) => st({ watcher, wakingSince })), ['waking', 'waking']);
+  assert.equal(st({ watcher: 'asleep', wakingSince, link: 'offline' }), 'down');
+  assert.equal(st({ watcher: 'asleep', wakingSince: null }), 'asleep');
 });
 
 test('an awake session shows its command with Copy and how to leave it running', () => {
@@ -49,7 +49,7 @@ test('an awake session shows its command with Copy and how to leave it running',
   assert.doesNotMatch(bg, /data-join-wake/);
   assert.match(text(bg), /Running/);
   assert.match(text(bg), /← \(agent view\) or Ctrl\+Z \(shell\) leaves it running/);
-  assert.match(text(bg), /\/exit ends the session; the hub starts one when something next waits on it\./);
+  assert.doesNotMatch(text(bg), /\/exit/);
 });
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
@@ -57,7 +57,7 @@ test('an asleep session shows its command greyed with no button, since only a wa
   const asleep = ui.joinSheet(BG, 'asleep');
   assert.match(asleep, /class="join-cmd asleep"/);
   assert.doesNotMatch(asleep, /<button[^>]*class="join-(wake|copy)"/);
-  assert.match(text(asleep), /Asleep: the hub starts it when something waits on it\./);
+  assert.match(text(asleep), /^Asleep To join.* The hub starts it when something waits on it\./);
   const starting = ui.joinSheet(BG, 'starting');
   assert.match(starting, /<button[^>]*aria-busy="true"[^>]*disabled[^>]*><\/button>/);
   assert.match(starting, /aria-label="Starting"/);
@@ -73,12 +73,14 @@ test('with the server down the sheet keeps the saved command with Copy and has n
   assert.match(text(down), /From the saved copy/);
 });
 
-test('a board with no session yet shows no command, and one not listening keeps the command with Copy', () => {
-  const none = ui.joinSheet(null, 'none');
-  assert.doesNotMatch(none, /<code/);
-  assert.doesNotMatch(none, /data-join-copy|data-join-wake/);
-  assert.equal(text(none), 'No session yet A new session starts when something next waits on it. The command to join it appears here then.');
-  assert.equal(text(ui.joinSheet(null, 'down')), 'Server not answering A new session starts when something next waits on it. The command to join it appears here then.');
+test('a board with no session shows no command and no Exit and says when one starts, and one not listening keeps the command with Copy', () => {
+  const lines = { asleep: 'Asleep The hub starts it when something waits on it.', down: 'Server not answering The hub starts it when something waits on it.',
+    waking: 'Waking up A new session is starting.', deaf: 'Not listening No session is running, and the hub can’t start one.' };
+  for (const [state, line] of Object.entries(lines)) {
+    const none = ui.joinSheet(null, state);
+    assert.doesNotMatch(none, /<code|<button/);
+    assert.equal(text(none), `${line} The command to join it appears here once it runs.`);
+  }
   const deaf = ui.joinSheet(BG, 'deaf');
   assert.match(deaf, /data-join-copy/);
   assert.match(text(deaf), /Not listening/);
@@ -92,32 +94,46 @@ test('the panel says how full the context window is under the state, in its tone
   assert.equal(ui.contextLine({ window: 84, tone: 'notice', at: hoursAgo }), '<p class="orch-ctx notice stale">Context window 84% used, read 2 h ago</p>');
   assert.deepEqual([ui.contextLine(null), ui.contextLine(undefined), ui.contextLine({ percent: 3 })], ['', '', '']);
   const shown = (join, state) => ui.joinSheet(join, state, { context: '<p>CTX</p>' }).includes('CTX');
-  assert.deepEqual(['working', 'awake', 'asleep', 'deaf', 'down', 'starting', 'restarting'].map((s) => shown(BG, s)), [true, true, true, true, true, false, false]);
-  assert.deepEqual(['none', 'down'].map((s) => shown(null, s)), [false, false]);
+  assert.deepEqual(['working', 'awake', 'asleep', 'deaf', 'down', 'starting', 'waking'].map((s) => shown(BG, s)), [true, true, true, true, true, false, false]);
+  assert.deepEqual(['asleep', 'down'].map((s) => shown(null, s)), [false, false]);
 });
 
-test("the panel ends in Restart for a board whose server the hub runs; while one runs it reads Restarting…, disabled, the old command greyed with no Copy", () => {
-  assert.doesNotMatch(ui.joinSheet(BG, 'awake'), /Restart/);
-  assert.match(text(ui.joinSheet(BG, 'awake', { restart: true })), /Restarting stops the work under way\. Restart$/);
-  const busy = ui.joinSheet(BG, 'restarting', { restart: true });
-  assert.match(busy, /it-orange[^]*Restarting…[^]*<div class="join-cmd asleep"><code>claude attach 3f9a1c7e<\/code><\/div><\/div>/);
-  assert.match(busy, /<button type="button" data-restart-board disabled><svg[^]*?<\/svg><span>Restarting…<\/span>/);
-  assert.doesNotMatch(busy, /data-join-copy|leaves it running/);
-  assert.doesNotMatch(ui.joinSheet(null, 'restarting', { restart: true }), /join-cmd|A new session/);
+// [Exit stops the orchestrator, and the next wait starts a new one](../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
+test('the panel ends in a red Exit under its one hint while there is a session to stop, not asleep, waking or starting; while it goes it reads Exiting…, disabled, and a failure says why below it', () => {
+  const offers = (join, state) => /data-exit/.test(ui.joinSheet(join, state));
+  assert.deepEqual(['working', 'awake', 'deaf', 'down', 'asleep', 'waking', 'starting'].map((s) => offers(BG, s)), [true, true, true, true, false, false, false]);
+  assert.deepEqual(['asleep', 'waking', 'down', 'deaf'].map((s) => offers(null, s)), [false, false, false, false]);
+  const panel = ui.joinSheet(BG, 'awake');
+  assert.match(text(panel), /It will restart automatically when needed\. Exit$/);
+  assert.equal(panel.match(/restart automatically/g).length, 1);
+  assert.match(panel, /<button type="button" class="filled-danger" data-exit><svg/);
+  const exiting = ui.joinSheet(BG, 'working', { exiting: true });
+  assert.match(exiting, /<button type="button" class="filled-danger" data-exit disabled><svg[^]*?<\/svg><span>Exiting…<\/span>/);
+  assert.match(text(exiting), /^Working To join.* claude attach 3f9a1c7e Copy/, 'the rest stays as it was');
+  assert.match(ui.joinSheet(BG, 'awake', { failed: 'session <1> did not stop' }), /<\/button><p class="orch-failed" role="alert">session &lt;1&gt; did not stop<\/p><\/div>$/);
+});
+
+test('while a wait starts it the panel and the menu row read Waking up with the grey pulsing dot, counted from when the wait began', () => {
+  const wakingSince = new Date(Date.now() - 3.3 * 60_000).toISOString();
+  const waking = ui.joinSheet(BG, 'waking', { wakingSince, context: '<p>CTX</p>' });
+  const mark = /<span class="gray-pulse" data-since="[^"]+" data-word="Waking up">[^]*?it-pulse[^]*?Waking up \(3m\)<\/span>/;
+  assert.match(waking, mark);
+  assert.match(ui.boardMenu('waking', { wakingSince }), mark);
+  assert.match(waking, /class="join-cmd asleep"/);
+  assert.doesNotMatch(waking, /<button|CTX/);
+  assert.match(text(waking), /The command works once it’s running\./);
 });
 
 test("the board menu's Orchestrator row carries its state as a coloured dot and word", () => {
   const row = (state) => ui.boardMenu(state);
   assert.match(row('awake'), /role="menuitem"[^>]*data-join-open aria-haspopup="dialog"/);
   assert.match(row('working'), /it-orange[\s\S]*Working/);
-  assert.match(row('restarting'), /it-orange[\s\S]*Restarting…/);
   assert.match(row('awake'), /it-green[\s\S]*Running/);
   assert.match(row('asleep'), /it-grey[\s\S]*Asleep/);
   assert.match(row('starting'), /it-orange[\s\S]*Starting/);
   assert.match(row('down'), /it-red[\s\S]*Not answering/);
   assert.match(row('deaf'), /it-red[\s\S]*Not listening/);
-  assert.match(row('none'), /it-grey[\s\S]*No session yet/);
-  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'none', 'restarting', 'starting', 'working']);
+  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'starting', 'waking', 'working']);
 });
 
 test("a header with a title menu draws the title as the menu's button, its text still the title", () => {

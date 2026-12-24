@@ -15,6 +15,12 @@ button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(-
   border-radius: 7px; padding: 6px 10px; }
 button:disabled { opacity: .5; cursor: default; }
 button.primary, a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* The filled red button: one that stops something (filled-danger: Exit), a failed build's (cards.css) and the hub page's
+   Remove on a device (hub.css). */
+button.filled-danger, .build-button.tone-danger, .hub-view .device-confirm .btn.danger { background: var(--color-danger); border-color: var(--color-danger); color: var(--on-accent); }
+button.filled-danger { font-weight: 600; }
+/* Disabled, a red tint with red words: at half opacity the filled button's words read at about 2.4:1. */
+button.filled-danger:disabled { opacity: 1; background: color-mix(in srgb, var(--color-danger) 10%, transparent); border-color: color-mix(in srgb, var(--color-danger) 35%, transparent); color: var(--color-danger); }
 a.button, button.button { display: inline-block; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; background: var(--panel); color: var(--text); text-decoration: none; }
 button.link-text { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 button.link-text:hover { text-decoration: underline; }
@@ -237,6 +243,7 @@ main > * { transition: opacity .25s ease; }
 .board-menu-item:is(:hover, :focus-visible) { background: var(--chip); }
 .board-menu-item[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .board-menu-item .it { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.board-menu-item > .gray-pulse { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .board-menu-item .menu-count { margin-left: auto; color: var(--muted); font-size: 12px; text-align: center; }
 /* docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Filters row reads what the board filter
    shows on its right, orange while it narrows the board, and opens its second level in the menu's place: a back row,

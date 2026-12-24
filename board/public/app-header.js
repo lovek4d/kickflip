@@ -32,7 +32,7 @@ BoardView.part((B) => {
   };
   // A red line for each hub fault that stands (HubUI.faultLines), above everything else on the board. A sidebar this
   // device stored before the hub sent faults has none.
-  const renderFaults = () => renderStrip('#faultLines', HubUI.faultLines(B.faults?.() || [], { here: B.route, restart: Boolean(B.restart?.()) }));
+  const renderFaults = () => renderStrip('#faultLines', HubUI.faultLines(B.faults?.() || [], { here: B.route, exit: globalThis.BoardUI.canExit(session(), joinNow()) }));
   // The hub's pause banner (HubUI.pauseBanner) at the top of the board while the gate pauses or nears its line, its forms
   // posting to the hub.
   const renderPause = (pause) => renderStrip('#pauseBanner', HubUI.pauseBanner(pause));
@@ -92,6 +92,7 @@ BoardView.part((B) => {
 
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
   // [One Orchestrator row holds its state, joining it and Restart](../../docs/adr/2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md)
+  // [Exit stops the orchestrator, and the next wait starts a new one](../../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
   // The board menu, which the board's name opens, and its Orchestrator row's panel (ui-header.js boardMenu, joinSheet). Each
   // repaints with the header's status while open, so a start, the session's watcher or the link going down shows at once.
   // The menu shows its rows, or the Filters row's second level in their place (ui-header.js boardShowMenu;
@@ -100,11 +101,18 @@ BoardView.part((B) => {
   const menuOpen = $('#boardMenuOpen');
   const joinSheet = $('#joinSheet');
   let level = 'rows';
-  let restarting = false;
-  const joinNow = () => BoardUI.joinState(state.board?.join, { watcher: state.board?.checks?.watcher, link: state.link, working: state.board?.items.some((it) => it.working), restarting });
+  // This page's Exit: whether its request is out; the command of the session it stopped, which the board on screen can
+  // still hold; and the last one that failed, {command: its session's, words: why}, until the next tap.
+  let exiting = false;
+  let exited = null;
+  let exitFailed = null;
+  const gone = () => Boolean(exited) && state.board?.join?.command === exited;
+  const session = () => (gone() ? null : state.board?.join ?? null);
+  const joinNow = () => BoardUI.joinState({ watcher: gone() ? 'asleep' : state.board?.checks?.watcher, link: state.link, working: state.board?.items.some((it) => it.working), wakingSince: state.board?.wakingSince });
   const menuOptions = () => {
     const waits = BoardUI.waitsRows(state.board?.orchestratorWaits || []);
     return {
+      wakingSince: state.board?.wakingSince,
       waits: { count: waits.length, tone: BoardUI.waitsTone(waits) },
       show: { words: BoardUI.filterWords(state.boardFilter), on: state.boardFilter.length > 0 },
       settings: headerControls(controls).settings,
@@ -118,11 +126,12 @@ BoardView.part((B) => {
     return [{ id: 'all', name: 'All', count: cards.length, tone: '', on: !state.boardFilter.length },
       ...BoardUI.FILTER_BOXES.map(({ id, name, tone }) => ({ id, name, count: counts[id], tone, on: B.showsOnly(id) }))];
   };
-  // The panel offers Restart while B.restart() gives the board's {title}: the hub runs its server (hub/restart-board.mjs
-  // restartable). B.context() is the session's context reading (hub/home.mjs sidebarSites).
+  // B.context() is the session's context reading (hub/home.mjs sidebarSites).
   function renderJoin() {
     if (!menu.hidden) BoardUI.setHTML(menu, level === 'show' ? BoardUI.boardShowMenu(showChoices()) : BoardUI.boardMenu(joinNow(), menuOptions()));
-    if (joinSheet.open) BoardUI.setHTML($('#joinBody'), BoardUI.joinSheet(state.board?.join, joinNow(), { context: globalThis.BoardUI.contextLine(B.context?.()), restart: Boolean(B.restart?.()) }));
+    if (!joinSheet.open) return;
+    const failed = exitFailed && exitFailed.command === session()?.command ? exitFailed.words : '';
+    BoardUI.setHTML($('#joinBody'), BoardUI.joinSheet(session(), joinNow(), { context: globalThis.BoardUI.contextLine(B.context?.()), wakingSince: state.board?.wakingSince, exiting, failed }));
   }
   // The page's own toast would show behind the open panel, so the panel has its own.
   let panelToasts = null;
@@ -150,16 +159,16 @@ BoardView.part((B) => {
   const barSize = new ResizeObserver(() => { if (bar.offsetHeight) rootStyle.setProperty('--bar-h', `${bar.offsetHeight}px`); });
   barSize.observe(bar);
   B.atUnmount(() => { barSize.disconnect(); rootStyle.removeProperty('--bar-h'); });
-  // The panel's Restart asks the hub (POST /_hub/restart-board), not the board, so it works while the board's own
-  // server is stuck or down; the page waits out the restart as it does any (ui.js fetchJSON).
-  // What goes under the card's line: the list of what a restart stops (hub/restart-stops.mjs), or the one sentence in
+  // The panel's Exit asks the hub (POST /_hub/exit-orchestrator), not the board, so it works while the board's own
+  // server is stuck or down.
+  // What goes under the card's line: the list of what an exit stops (hub/exit-stops.mjs), or the one sentence in
   // its place. A hub slow to answer still leaves the card to open.
-  async function restartStops() {
+  async function exitStops() {
     const unread = '<p class="confirm-note">Couldn’t check what’s running.</p>';
     const stop = new AbortController();
     const late = setTimeout(() => stop.abort(), 3000);
     try {
-      const r = await fetch(`/_hub/restart-board/${B.route}`, { headers: { accept: 'application/json' }, signal: stop.signal });
+      const r = await fetch(`/_hub/exit-orchestrator/${B.route}`, { headers: { accept: 'application/json' }, signal: stop.signal });
       if (!r.ok) return unread;
       const { busy, task, helpers } = await r.json();
       const entries = [
@@ -170,33 +179,32 @@ BoardView.part((B) => {
       return `<p class="confirm-list-head" id="confirmListHead">This will stop:</p><ul class="confirm-list" aria-labelledby="confirmListHead">${entries.map((e) => `<li>${e}</li>`).join('')}</ul>`;
     } catch { return unread; } finally { clearTimeout(late); }
   }
-  let askingRestart = false;
-  async function restartBoard() {
-    const { title } = B.restart();
-    if (restarting || askingRestart) return;
-    askingRestart = true;
-    const after = await restartStops();
-    const yes = B.alive() && await B.confirm('Builds keep running.', { title: 'Restart Orchestrator?', after, ok: 'Restart' });
-    askingRestart = false;
+  let askingExit = false;
+  async function exitOrchestrator() {
+    if (exiting || askingExit) return;
+    exitFailed = null;
+    renderJoin();
+    askingExit = true;
+    const after = await exitStops();
+    const yes = B.alive() && await B.confirm('Builds keep running.', { title: 'Exit Orchestrator?', after, ok: 'Exit', danger: true });
+    askingExit = false;
     if (!yes) return;
-    restarting = true;
+    const command = session()?.command;
+    exiting = true;
     renderJoin();
-    const old = state.board?.join?.command;
-    let stopped = false;
-    let said;
+    const unreached = `Could not exit ${state.board.title}. Is the host awake?`;
+    let failed = '';
     try {
-      const r = await fetch('/_hub/restart-board', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ route: B.route }) });
-      const out = await r.json().catch(() => null);
-      stopped = Boolean(out && (r.ok || out.stopped));
-      said = r.ok && out ? `${out.title} is back.` : out?.error || `Could not restart ${title}. Is the host awake?`;
-    } catch { said = `Could not restart ${title}. Is the host awake?`; }
-    restarting = false;
+      const r = await fetch('/_hub/exit-orchestrator', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ route: B.route }) });
+      if (!r.ok) failed = (await r.json()).error || unreached;
+    } catch { failed = unreached; }
+    exiting = false;
     if (!B.alive()) return;
-    // The board on screen can be older than the restart, a server still starting sends no newer one, and the command it
-    // holds names the session just stopped.
-    if (stopped && state.board?.join?.command === old) state.board.join = null;
-    renderJoin();
-    say(said);
+    if (failed) exitFailed = { command, words: failed };
+    else exited = command;
+    renderStatus();
+    // With the panel open, its red line says why; the toast is for one closed meanwhile.
+    if (failed && !joinSheet.open) toast(failed);
   }
   B.on(menu, 'click', (ev) => {
     const hit = (sel) => ev.target.closest(sel);
@@ -228,12 +236,12 @@ BoardView.part((B) => {
   B.on($('#joinClose'), 'click', closeJoin);
   B.on(joinSheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, joinSheet)) { closeJoin(); return; }
-    if (ev.target.closest('[data-restart-board]')) restartBoard();
+    if (ev.target.closest('[data-exit]')) exitOrchestrator();
     if (ev.target.closest('[data-join-copy]')) {
       Promise.resolve().then(() => navigator.clipboard.writeText(state.board.join.command)).then(() => say('Copied'), () => say('Couldn’t copy'));
     }
   });
-  // The restart card's task link opens that task on the board, under the panel, so the panel closes.
+  // The exit card's task link opens that task on the board, under the panel, so the panel closes.
   B.on(window, 'hashchange', () => { if (joinSheet.open) closeJoin(); });
   B.atUnmount(BoardUI.swipeToDismiss(joinSheet));
   B.on(joinSheet, 'cancel', (ev) => { ev.preventDefault(); closeJoin(); });

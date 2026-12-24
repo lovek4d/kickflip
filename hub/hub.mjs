@@ -56,9 +56,9 @@
 //   /_hub/rename-board POST {route, to, title?} renames a board with its route, or with to its route, its title alone →
 //                     {route, title, session?, left?}, or {error} (rename-board.mjs). A path under a route a board was
 //                     renamed from is redirected to its new one (routes.mjs currentRoute)
-//   /_hub/restart-board POST {route} stops the board's session and restarts its server; the start flow starts its
-//                     orchestrator when a wait needs one → {route, title}, or {error} (restart-board.mjs)
-//   /_hub/restart-board/<route> GET what that restart would stop (restart-stops.mjs)
+//   /_hub/exit-orchestrator POST {route} stops the board's session; the start flow starts a new one when a wait needs
+//                     it → {route}, or {error} (exit-orchestrator.mjs)
+//   /_hub/exit-orchestrator/<route> GET what that exit would stop (exit-stops.mjs)
 //   /_hub/check-update POST from the version in the hub page's footer: runs upgrade.mjs check() now and answers its result
 //                     ({state: clone | same | pulling | failed, latest?, error?, commit?})
 //   /_hub/restart-hub POST answers {restarting, command} (the hub service's restart command, for a restart by hand), then
@@ -258,8 +258,8 @@ import { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } fr
 import { requestCourse, resumeCourse, courseLessons } from './new-course.mjs';
 import { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } from './close-board.mjs';
 import { renameBoard, renameCheck } from './rename-board.mjs';
-import { answerRestart, restartable } from './restart-board.mjs';
-import { answerStops } from './restart-stops.mjs';
+import { answerExit } from './exit-orchestrator.mjs';
+import { answerStops } from './exit-stops.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { BOARD_PUBLIC, COLORS, appAnswer } from './bundle.mjs';
 import { colorsVersion, destOf, pageOf, shellHtml } from './shell.mjs';
@@ -322,9 +322,9 @@ function browserOf(ua = '') {
 const OPEN_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/favicon.ico', '/_hub/kickflip.png', '/_hub/hub.css', '/_hub/colors.css']);
 // The hub's paths a process on this host calls with no cookie (needOf 'agent'), [method, path]: builds, kills and pulls
 // (board.mjs build, a board server's Build, Kill and Main refresh), the PermissionDenied hook's denials, the CLI's poll, status
-// and board rename and restart, and push.mjs's needs.
+// and board rename and orchestrator exit, and push.mjs's needs.
 const AGENT_PATHS = [
-  ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|permission-denied|mcp)$/],
+  ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|exit-orchestrator|permission-denied|mcp)$/],
   ['GET', /^\/_hub\/(status|needs)\.json$/],
 ];
 
@@ -559,8 +559,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const closingResponses = new Set();
   // Whether the hub page's Restart hub is out (/_hub/restart-hub).
   let hubRestarting = false;
-  // Routes whose Restart (restart-board.mjs) is running; the session wake waits them out.
-  const restarting = new Set();
+  // Routes whose orchestrator is exiting (exit-orchestrator.mjs) or that are being renamed; the session wake waits them out.
+  const busyRoutes = new Set();
   // Routes being renamed (rename-board.mjs), whose boards no try run starts for meanwhile.
   const renaming = new Set();
   const tryManifest = () => {
@@ -623,12 +623,12 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         log(`${route} entry changed; restarting it`);
         stop(route);
         p.restarts = 0;
-        // restart_at, the last of keyOf's fields, is what the Restart tap and kickflip restart change.
-        p.restart = { why: JSON.parse(p.key).at(-1) !== (site.restart_at || 0) ? 'asked by hand: Restart tap or kickflip restart' : 'entry changed' };
+        // restart_at, the last of keyOf's fields, is what kickflip restart changes.
+        p.restart = { why: JSON.parse(p.key).at(-1) !== (site.restart_at || 0) ? 'asked by hand: kickflip restart' : 'entry changed' };
         continue;
       }
       // docs/adr/2026-11-16-1500-new-code-restarts-on-a-busy-board-once-no-land-is-landing.md
-      const onDisk = codeRestarts && p?.child && p.code && !p.stopping && !restarting.has(route) && !closingResponses.has(route) ? boardCode(site) : null;
+      const onDisk = codeRestarts && p?.child && p.code && !p.stopping && !busyRoutes.has(route) && !closingResponses.has(route) ? boardCode(site) : null;
       if (onDisk) p.newCode = onDisk === p.code ? null : onDisk;
       if (onDisk && p.newCode) {
         const held = codeRestartHeld();
@@ -662,7 +662,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const sites = loadManifest().sites;
     await Promise.all([...procs].map(([route, p]) => {
       const site = routeRecord(sites, route);
-      return site && isBoardSite(site) && !restarting.has(route) && !closingResponses.has(route) ? watchHung(route, site, p) : null;
+      return site && isBoardSite(site) && !busyRoutes.has(route) && !closingResponses.has(route) ? watchHung(route, site, p) : null;
     }));
   }
 
@@ -833,7 +833,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   const sessionCheck = { running: null };
   function runSessionCheck() {
-    if (sessionCheck.running || closingResponses.size || restarting.size) return;
+    if (sessionCheck.running || closingResponses.size || busyRoutes.size) return;
     // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: a board the hub joins for a
     // fresh orchestrator gets the poll its own join used to ask for, not waited on.
     sessionCheck.running = checkSessions({ manifest: loadManifest(), poll: () => runPoll({ flush: false }).catch((e) => log('poll failed:', e.message)) }).then((r) => {
@@ -1017,7 +1017,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const lessons = serves === 'files' ? courseLessons(s.dir) : null;
       return {
         route, title: s.title || route, description: s.description || '', icon: s.icon || null, color: s.color || null, port: s.port ?? null, serves, state,
-        since: since ? new Date(since).toISOString() : null, exitCode: p.exitCode ?? null, owner: s.owner || null, restart: restartable(s), changedAt: changedAt(route, s) || null, created: s.created || null,
+        since: since ? new Date(since).toISOString() : null, exitCode: p.exitCode ?? null, owner: s.owner || null, changedAt: changedAt(route, s) || null, created: s.created || null,
         ...(lessons === null ? {} : { lessons }),
         log: path.join(LOGS, route + '.log'),
       };
@@ -1298,10 +1298,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         return sendJSON(200, result);
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
-    if (p === '/_hub/restart-board' && req.method === 'POST') {
-      return sendJSON(...await answerRestart(() => readJSONBody(req), { restarting, sessionCheck, stream, log, serverUp: serverAnswers, portUp: probe }));
+    if (p === '/_hub/exit-orchestrator' && req.method === 'POST') {
+      return sendJSON(...await answerExit(() => readJSONBody(req), { busyRoutes, sessionCheck, stream, log }));
     }
-    const stops = /^\/_hub\/restart-board\/([a-z0-9-]+)$/.exec(p);
+    const stops = /^\/_hub\/exit-orchestrator\/([a-z0-9-]+)$/.exec(p);
     if (stops && req.method === 'GET') return sendJSON(...await answerStops(stops[1]));
     const renameAsk = /^\/_hub\/rename-board\/([a-z0-9-]+)$/.exec(p);
     if (renameAsk && req.method === 'GET') {
@@ -1312,9 +1312,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       let route;
       try {
         const input = await readJSONBody(req);
-        if (restarting.has(input.route)) return sendJSON(409, { error: 'That board is already restarting.' });
+        if (busyRoutes.has(input.route)) return sendJSON(409, { error: 'That board is already being renamed, or its orchestrator is exiting.' });
         route = input.route;
-        restarting.add(route);
+        busyRoutes.add(route);
         if (typeof input.to === 'string' && input.to !== route) renaming.add(route);
         await sessionCheck.running;
         const result = await renameBoard(route, input.to, { title: input.title, whileStopped, serverUp: serverAnswers,
@@ -1326,7 +1326,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) {
         if (route) log(`rename /${route} failed: ${e.message}`);
         return sendJSON(e.status || 400, { error: e.message });
-      } finally { restarting.delete(route); renaming.delete(route); stream.refresh(); }
+      } finally { busyRoutes.delete(route); renaming.delete(route); stream.refresh(); }
     }
     if (p === '/_hub/restart-hub' && req.method === 'POST') {
       try {

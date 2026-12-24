@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const { HELPER_QUIET, restartStops } = await import('./restart-stops.mjs');
+const { HELPER_QUIET, exitStops } = await import('./exit-stops.mjs');
 
 const session = '12345678-1234-1234-1234-123456789abc';
 const repo = path.join(home, 'repo');
@@ -13,7 +13,7 @@ const transcripts = path.join(home, '.claude', 'projects', repo.replace(/[^a-zA-
 const now = Date.now();
 const record = { sessionId: session, pid: 1, kind: 'bg', status: 'busy', startedAt: now - 3 * HELPER_QUIET };
 const live = (over = {}) => () => new Map([[session, { ...record, ...over }]]);
-const read = (over) => restartStops('shop', { live: live(over), now });
+const read = (over) => exitStops('shop', { live: live(over), now });
 
 // A helper as Claude Code records one beside the session's transcript; wrote: its transcript's last write.
 function helper(id, meta, wrote = now) {
@@ -33,7 +33,7 @@ function setup(topic = { key: 'work/A1', since: new Date(now).toISOString() }) {
   write(path.join(transcripts, `${session}.jsonl`), '');
 }
 
-test("a restart stops the task the orchestrator's turn is on and each helper still running", async () => {
+test("an exit stops the task the orchestrator's turn is on and each helper still running", async () => {
   setup();
   helper('a', { description: 'Find the callers', finished: true });
   helper('b', { description: 'Read the logs' });
@@ -51,7 +51,7 @@ test('an idle turn lists no task; a busy one with no task still reads busy', asy
 test("a helper whose end was never recorded drops once it goes quiet, or when it belongs to the session's earlier process", async () => {
   setup();
   helper('quiet', { description: 'Gone quiet' }, now - HELPER_QUIET - 1000);
-  helper('before', { description: 'Cut off by the last restart' }, now - 60_000);
+  helper('before', { description: 'Cut off as the session last stopped' }, now - 60_000);
   helper('running', { description: 'Still going' }, now);
   assert.deepEqual((await read({ startedAt: now - 30_000 })).helpers, ['Still going']);
 });
@@ -59,9 +59,9 @@ test("a helper whose end was never recorded drops once it goes quiet, or when it
 test('nothing is listed with no live session, and a read that fails throws rather than reading as nothing', async () => {
   setup();
   helper('b', { description: 'Read the logs' });
-  assert.deepEqual(await restartStops('shop', { live: () => new Map(), now }), { busy: false, task: null, helpers: [] });
-  await assert.rejects(restartStops('shop', { live: () => null, now }), /ps gave no answer/);
-  await assert.rejects(restartStops('nowhere', { live: live(), now }), /not open/);
+  assert.deepEqual(await exitStops('shop', { live: () => new Map(), now }), { busy: false, task: null, helpers: [] });
+  await assert.rejects(exitStops('shop', { live: () => null, now }), /ps gave no answer/);
+  await assert.rejects(exitStops('nowhere', { live: live(), now }), /not open/);
   fs.rmSync(path.join(site, 'data', 'topic.json'));
   fs.mkdirSync(path.join(site, 'data', 'topic.json'));
   await assert.rejects(read(), /topic\.json can't be read/);

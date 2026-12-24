@@ -1,5 +1,7 @@
 # The hub writes each fault line's words
 
+Superseded in part by [Exit stops the orchestrator, and the next wait starts a new one](2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md): the page names Exit, not Restart, on a fault that carries `exit`.
+
 lovek4d/kickflip#1848. [A red line per hub fault tops every board](2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md) had the page turn each fault's kind into its line. A page left open while the hub updates runs older code than the hub, so a new kind had no words there and the page threw while drawing the lines, just when a fault stood.
 
 - **Each fault carries `words`**: its line's bold head, what it says, and its tap, written by `hub/faults.mjs` `hubFaults` as plain text the page escapes.

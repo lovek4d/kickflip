@@ -20,14 +20,15 @@ const openBoard = (route, title) => ({ label: `Open ${title}`, href: `/${encodeU
 // boardLinks). servers: the routes whose server the hub restarted and that still doesn't answer (hub.mjs watchHung).
 // → the faults, a logged-out Claude first, which stands for its boards' own not listening, then the boards'. Each has
 // words: {head, says, tap: {label, href, out?: opens outside the hub}}, plain text the page draws whatever the kind; the
-// page counts how long from since, on a fault that has one.
+// page counts how long from since, on a fault that has one. exit: true marks one about the orchestrator, which its
+// board's Exit ends; no other fault carries it.
 //   {kind: 'login', boards, since}   boards: the title of every board it stopped
 //   {kind: 'down', route, title, since}   its server isn't running
 //   {kind: 'server', route, title}
-//   {kind: 'orchestrator', route, title, restarted, error}   its start failed (error) or never listened; restarted, the
+//   {kind: 'orchestrator', route, title, restarted, error, exit}   its start failed (error) or never listened; restarted, the
 //                                          hub first stopped a session that wasn't listening
-//   {kind: 'context', route, title, since}   it stopped listening with its context full
-//   {kind: 'listening', route, title, since}   an event has waited since then
+//   {kind: 'context', route, title, since, exit}   it stopped listening with its context full
+//   {kind: 'listening', route, title, since, exit}   an event has waited since then
 //   {kind: 'main', repo, branch, workflow, failure, url}   failure: the run's first failing test, or null
 //   {kind: 'slack', why, warn: true}   last, so the orange line sits under the red ones; only while Slack is on
 /** @param {{sites: {route: string, title: string, board: boolean, state: string, since: string | null, listen?: string}[], heardSince: Map<string, string | null>, servers: string[], now: number}} state */
@@ -54,9 +55,9 @@ export function hubFaults({ sites, heardSince, servers, now }) {
       const restarted = Boolean(wake.restarted);
       const error = wake.error ?? null;
       const says = error ? `the hub couldn’t ${restarted ? 'restart' : 'start'} it: ${error}` : `the hub ${restarted ? 'restarted' : 'started'} it and it still isn’t listening`;
-      faults.push({ kind: 'orchestrator', route, title, restarted, error, words: { head: `${title}’s orchestrator didn’t come back`, says, tap } });
-    } else if (listen === 'full') faults.push({ kind: 'context', route, title, since: heardSince.get(route) ?? null, words: { head: `${title}’s context is full`, says: 'its orchestrator stopped listening', tap } });
-    else if (waited) faults.push({ kind: 'listening', route, title, since: waited.since, words: { head: `${title} isn’t listening`, says: 'an event has waited', tap } });
+      faults.push({ kind: 'orchestrator', route, title, restarted, error, exit: true, words: { head: `${title}’s orchestrator didn’t come back`, says, tap } });
+    } else if (listen === 'full') faults.push({ kind: 'context', route, title, since: heardSince.get(route) ?? null, exit: true, words: { head: `${title}’s context is full`, says: 'its orchestrator stopped listening', tap } });
+    else if (waited) faults.push({ kind: 'listening', route, title, since: waited.since, exit: true, words: { head: `${title} isn’t listening`, says: 'an event has waited', tap } });
   }
   for (const { repo, branch, workflow, failure, url } of Object.values(readJSON(mainCIFile(), {}))) {
     faults.push({ kind: 'main', repo, branch, workflow, failure, url, words: { head: `${repo.split('/').at(-1)}’s ${branch} failed its ${workflow} run`,
