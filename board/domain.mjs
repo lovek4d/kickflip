@@ -366,10 +366,10 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const briefing = owed?.kind ?? null;
   const drawing = agents.find((a) => plannerWord(a.kind) && kindNow(a.kind) !== READER && beside(a) && a.started && !a.done);
   // What holds the card's land (land-step.mjs shownLand), from the snapshot's landers, landHeld ({<kind>: words}, a
-  // bumped card's landHeld.bumped), landSkips and landSessions. buildBoard takes it once it knows what blocks the card.
+  // bumped card's landHeld.bumped), landSkips and landSessions. buildBoard takes it once it has the card's block.
   const lander = routeRecord(landers, key);
   const landFrom = {
-    verified: landRound(agents, land), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, session: landSession,
+    now, verified: landRound(agents, land), entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, session: landSession,
     held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null,
     heldAt: thread.filter((m) => m.line === 'held' || m.line === 'held-ended').map((m) => String(m.ts)).sort().at(-1),
     rests: landRests(it, agents) && !unverifiedOf(it, agents),

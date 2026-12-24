@@ -18,7 +18,8 @@
 // GitHub's hourly limit refused the land and holds until the land's limited time (now is before it). held: the
 // launch waits for the hold to clear. launch: a session's first launch for a verification resumes the card's builder, a
 // relaunch takes a fresh lander (fresh).
-// → {step, relaunched, fresh?, held?, blocked?, until?}, relaunched the count the entry records with a launch now.
+// → {step, relaunched, fresh?, held?, blocked?, until?, words?}, relaunched the count the entry records with a launch now,
+// words the limit's, with its reset's day read from now.
 import { limitWords } from '../shared/gh.mjs';
 import { LAND_STATES, STEPS } from './land-state.mjs';
 
@@ -30,7 +31,7 @@ export function landStep({ land = null, verified, entry, alive = false, held = n
   if (skip?.step === 'blocked') return { ...skip, ...(land?.check ? { check: true } : {}), relaunched: count };
   if (land?.state === 'failed' || (again && count > 0 && !limited)) return { step: 'fault', relaunched: count };
   if (skip) return { ...skip, relaunched: count };
-  if (Date.parse(land?.limited) > now) return { step: 'rate-limited', until: land.limited, relaunched: count };
+  if (Date.parse(land?.limited) > now) return { step: 'rate-limited', until: land.limited, words: limitWords(land.limited, undefined, new Date(now)), relaunched: count };
   if (held && session) return { step: 'held', held, relaunched: count };
   return { step: 'launch', fresh: again, relaunched: again && !limited ? count + 1 : count };
 }
@@ -42,7 +43,7 @@ export const LAND_HOLDS = {
   running: { tone: 'live', card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
   held: { tone: 'quiet', card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
   blocked: { tone: 'quiet', card: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${blocked}`, next: ({ blocked, check }) => `${check ? 'Check' : 'Landing'} blocked ${blocked}; the board ${check ? 'checks' : 'lands'} it once nothing blocks it` },
-  'rate-limited': { tone: 'quiet', card: ({ until }) => `Landing held: ${limitWords(until)}`, next: ({ until }) => `Landing held: ${limitWords(until)}; the board lands it after that` },
+  'rate-limited': { tone: 'quiet', card: ({ words }) => `Landing held: ${words}`, next: ({ words }) => `Landing held: ${words}; the board lands it after that` },
   asking: { tone: 'quiet', card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board lands it once it is answered' },
   'worktree-gone': { tone: 'danger', card: () => "Can't land: its worktree is gone", next: (_, { key, stall }) => `Its worktree is gone, so it can't land: restore ${key}'s worktree from its branch, or ${stall}` },
 };

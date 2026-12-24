@@ -5,6 +5,7 @@ import { boardSteps } from './board-steps.mjs';
 import { buildBoard, launchesDue, orchestratorWaits, waitsStep } from './domain.mjs';
 import { needsOrchestrator } from './wait-step.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
+import { clock } from '../hub/schedule.mjs';
 
 const base = Date.parse('2026-12-23T10:00:00.000Z');
 const at = (min) => new Date(base + min * 60000);
@@ -59,8 +60,7 @@ test('a build held for a known reason never wakes', () => {
     'a running lander': { landers: { 'w/A1': { verified: iso(-60), alive: true, pid: 1 } } },
     'a block': { item: { blocked_until: 'the release ships' } },
     'a land already running': { landSkips: { 'w/A1': { step: 'running' } } },
-    // The limit is read by the clock, not the test's.
-    'GitHub\'s limit': { land: { state: 'verified', since: iso(-60), limited: '2999-01-01T00:00:00.000Z' } },
+    'GitHub\'s limit': { land: { state: 'verified', since: iso(-60), limited: iso(600) } },
     'a running land': { land: { state: 'landing', since: iso(-60), run: { pid: 1 } } },
   };
   for (const [name, more] of Object.entries(held)) {
@@ -68,6 +68,12 @@ test('a build held for a known reason never wakes', () => {
     assert.deepEqual(woke.filter(([kind]) => kind === 'checking'), [], name);
     for (const w of step.waits.filter((x) => x.kind === 'checking')) assert.equal(w.owed, null, name);
   }
+});
+
+test('a land held for GitHub\'s limit says when it resets by the board\'s day, not the clock\'s', () => {
+  const land = { state: 'verified', since: iso(-60), limited: iso(600) };
+  const [card] = built({ land }).items;
+  assert.equal(card.landLine.words, `Landing held: GitHub rate limited, resets at ${clock(at(600), at(0))}`);
 });
 
 test('a check the board has running never wakes', () => {
